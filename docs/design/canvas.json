@@ -1,0 +1,411 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Agents.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "3 Agents and skills",
+      "w": 1440,
+      "x": 0,
+      "y": 1020
+    },
+    "Connections.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "6 Settings: connections and MCP servers",
+      "w": 1440,
+      "x": 1520,
+      "y": 2040
+    },
+    "Email.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "5 Workspace: replying to an email",
+      "w": 1440,
+      "x": 0,
+      "y": 2040
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "1 Workspace: projects, threads and the diff",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Providers.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "4 Settings: providers",
+      "w": 1440,
+      "x": 1520,
+      "y": 1020
+    },
+    "Skills.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "7 Skills: manage and import",
+      "w": 1440,
+      "x": 0,
+      "y": 3060
+    },
+    "Workflows.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "2 Workflows: Architect, Developer, Reviewer loop",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WsAll.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "F All threads",
+      "w": 1440,
+      "x": 1520,
+      "y": 3000
+    },
+    "WsApproval.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "B An agent asks before running a command",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "WsDone.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "E Finished: commit and pull request",
+      "w": 1440,
+      "x": 0,
+      "y": 3000
+    },
+    "WsFailed.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "C A run stops, with the terminal open",
+      "w": 1440,
+      "x": 0,
+      "y": 1500
+    },
+    "WsNew.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "A New thread",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "WsRounds.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "D Review rounds run out",
+      "w": 1440,
+      "x": 1520,
+      "y": 1500
+    },
+    "WsStates.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "G Reference: thread states and data",
+      "w": 1440,
+      "x": 0,
+      "y": 4500
+    },
+    "WsTerminal.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "workspace",
+      "title": "H Terminal: your shell and agent commands",
+      "w": 1440,
+      "x": 1520,
+      "y": 4500
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-24T21:40:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "heading",
+    "b-wsnew-0",
+    "b-wsnew-1",
+    "b-wsnew-2",
+    "b-wsapproval-0",
+    "b-wsapproval-1",
+    "b-wsapproval-2",
+    "b-wsfailed-0",
+    "b-wsfailed-1",
+    "b-wsfailed-2",
+    "b-wsrounds-0",
+    "b-wsrounds-1",
+    "b-wsrounds-2",
+    "b-wsdone-0",
+    "b-wsdone-1",
+    "b-wsdone-2",
+    "b-wsall-0",
+    "b-wsall-1",
+    "b-wsall-2",
+    "b-wsstates-0",
+    "b-wsstates-1",
+    "ws-heading",
+    "note-8y8m4x",
+    "b-wsterminal-0",
+    "b-wsterminal-1",
+    "b-wsterminal-2"
+  ],
+  "notes": {
+    "b-wsall-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: This is what opens at launch and whenever no thread is selected. The groups always come in this order, and an empty group is hidden.",
+      "w": 440,
+      "x": 1520,
+      "y": 3960
+    },
+    "b-wsall-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: The limit on running threads is a setting. Threads over it wait in Queued, oldest first. Start now runs one over the limit, once.",
+      "w": 440,
+      "x": 2020,
+      "y": 3960
+    },
+    "b-wsall-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Each row's button is the single most useful next move for its state: Review, Retry, Open or Start now. Clicking anywhere else on the row opens the thread.",
+      "w": 440,
+      "x": 2520,
+      "y": 3960
+    },
+    "b-wsapproval-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: A request carries the tool, its exact input, the agent's reason, and which permission rule caught it. The step is paused, not ended.",
+      "w": 440,
+      "x": 1520,
+      "y": 960
+    },
+    "b-wsapproval-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Three answers. Allow once. Always allow stores a rule on this thread only (here, commands starting npm install). Deny goes back to the agent as a refusal, with your note if you type one in the composer.",
+      "w": 440,
+      "x": 2020,
+      "y": 960
+    },
+    "b-wsapproval-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Raising a request sets the thread to needs_you, shows the diamond in the side panel and on All threads, and sends a system notification. There is no timeout: it waits.",
+      "w": 440,
+      "x": 2520,
+      "y": 960
+    },
+    "b-wsdone-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Finishing a workflow never commits. The right panel switches from Diff to Commit, and its file list is every change the thread made.",
+      "w": 440,
+      "x": 0,
+      "y": 3960
+    },
+    "b-wsdone-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: The app runs git itself, with your own git identity and credentials, never the agent. The message is drafted by one small model call over the diff. Opening a pull request needs the GitHub connection; without it the switch is off and says why.",
+      "w": 440,
+      "x": 500,
+      "y": 3960
+    },
+    "b-wsdone-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: \"Run another workflow\" keeps the thread and its worktree, and starts a fresh copy of the chosen workflow at step 1 with the history as context.",
+      "w": 440,
+      "x": 1000,
+      "y": 3960
+    },
+    "b-wsfailed-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Two kinds of failure. A command that exits non-zero is an ordinary tool result the agent reads and acts on. This card is the other kind: the run itself broke. Only that sets the thread to failed.",
+      "w": 440,
+      "x": 0,
+      "y": 2460
+    },
+    "b-wsfailed-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Retry replays from the last saved event, so tool calls that finished are not run twice. Switch provider retries the same step elsewhere; hide it when only one provider is connected.",
+      "w": 440,
+      "x": 500,
+      "y": 2460
+    },
+    "b-wsfailed-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: One shell per thread, started in its worktree and kept alive while the drawer is closed. Each command an agent runs gets its own read-only tab. \"Send output to thread\" adds that tab's text as a message.",
+      "w": 440,
+      "x": 1000,
+      "y": 2460
+    },
+    "b-wsnew-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: The thread record is created when the first message is sent, not when this empty thread opens. Keep the half-written task as a draft per project, so switching away doesn't lose it.",
+      "w": 440,
+      "x": 0,
+      "y": 960
+    },
+    "b-wsnew-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: \"New worktree\" runs git worktree add under the app's data folder, on a new branch from the base shown. \"My checkout\" works in the folder as it is. Deleting a thread offers to remove its worktree.",
+      "w": 440,
+      "x": 500,
+      "y": 960
+    },
+    "b-wsnew-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Sending copies the chosen workflow into the thread. The chips on and under the composer hold what the thread starts with: workflow or single agent, permissions, provider, where it runs, worktree and base branch. Picking Scratchpad in place of a project hides the worktree and branch pickers: the thread gets its own empty folder in the app's data and no git. If the running-thread limit is reached, the thread starts as queued and the line under the composer says so.",
+      "w": 440,
+      "x": 1000,
+      "y": 960
+    },
+    "b-wsrounds-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Shown when a loop reaches max_rounds and the workflow says to ask. The thread is needs_you with the reason rounds_exhausted.",
+      "w": 440,
+      "x": 1520,
+      "y": 2460
+    },
+    "b-wsrounds-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: One more round raises the limit by one for this thread. Accept as it is leaves the loop as if approved and records that you overrode the reviewer. Take over opens the shell and keeps the thread paused. Stop ends it.",
+      "w": 440,
+      "x": 2020,
+      "y": 2460
+    },
+    "b-wsrounds-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Earlier rounds collapse into one row so the open finding stays in view. Expanding the row shows them in full.",
+      "w": 440,
+      "x": 2520,
+      "y": 2460
+    },
+    "b-wsstates-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: The plain working state is screen 1 and the email thread is screen 5, both on the Screens page. The email's \"You approve\" stop is needs_you with the reason held_send.",
+      "w": 440,
+      "x": 0,
+      "y": 5460
+    },
+    "b-wsstates-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Every status mark in the app comes from this table. needs_you always uses the diamond, whatever the reason, so one glance at the side panel shows what is waiting on you.",
+      "w": 440,
+      "x": 500,
+      "y": 5460
+    },
+    "b-wsterminal-0": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Two kinds of tab. A shell tab is yours: a real pseudo-terminal (node-pty in Electron's main process, xterm.js in the window, bytes over IPC) running your login shell in the thread's worktree. A command tab belongs to an agent: every Bash tool call is its own child process, its output streamed into a read-only tab and saved in the thread's event log. Agents never type into your shell.",
+      "w": 440,
+      "x": 1520,
+      "y": 5460
+    },
+    "b-wsterminal-1": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Lifetime. Terminals belong to the thread, not the drawer. Closing the drawer or switching threads leaves them running; deleting the thread or quitting the app ends them. Keep a capped scrollback per tab. A command tab can be reopened later from its row in the thread. A long-running agent command, like a dev server, is a background task with a Stop button and counts in \"1 running\".",
+      "w": 440,
+      "x": 2020,
+      "y": 5460
+    },
+    "b-wsterminal-2": {
+      "fill": "blue",
+      "page": "workspace",
+      "text": "Build note: Into the thread. Select text and Send selection, or send a whole tab. It attaches to your next message; nothing is sent on its own. Agent commands still pass through the thread's permission mode first, so a command tab can sit at \"waiting for you\". \"Run again in my shell\" copies the command into your shell tab without running it. A scratchpad thread opens its shell in the thread's own folder.",
+      "w": 440,
+      "x": 2520,
+      "y": 5460
+    },
+    "heading": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "Saffron: agent workbench",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "note-8y8m4x": {
+      "bold": false,
+      "kind": "title1",
+      "size": 24,
+      "text": "wer.\\[1\\]",
+      "w": 240,
+      "x": 885,
+      "y": -467
+    },
+    "ws-heading": {
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "workspace",
+      "text": "Workspace flows: states, steps and build notes",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Workflows.dc.html",
+    "Agents.dc.html",
+    "Providers.dc.html",
+    "Email.dc.html",
+    "Connections.dc.html",
+    "Skills.dc.html",
+    "WsNew.dc.html",
+    "WsApproval.dc.html",
+    "WsFailed.dc.html",
+    "WsRounds.dc.html",
+    "WsDone.dc.html",
+    "WsAll.dc.html",
+    "WsStates.dc.html",
+    "WsTerminal.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "screens",
+      "name": "Screens"
+    },
+    {
+      "id": "workspace",
+      "name": "Workspace flows"
+    }
+  ],
+  "title": "Saffron: agent workbench"
+}

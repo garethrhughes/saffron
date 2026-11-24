@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saffron provider settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#61afef}a:hover{color:#7cc0f5}
+.dr{--surface:#282c34;--surface-alt:#21252b;--panel-bg:#2c313a;--surface-raised:#3e4451;--surface-active:#3e4451;--border-color:#3e4451;--border-light:#333842;--title-ink:#d7dce5;--text-primary:#abb2bf;--text-secondary:#9da5b4;--rail-bg:#1b1e24;--rail-active-bg:#2d3036;--rail-icon-rest:#6e7177;--rail-icon-active:#e6e9ef;--rail-indicator:#61afef;--rail-action:#61afef;--rail-action-ink:#1b1e24;--primary:#4874c8;--primary-fg:#ffffff;--accent:#61afef;--ok:#98c379;--warn:#e5c07b;--danger:#e06c75;--kbd-border:#4b5263;--kbd-bg:#2c313a;--kbd-ink:#abb2bf;--term-bg:#21252b}
+.dr[data-theme="light"]{--surface:#ffffff;--surface-alt:#f8fafc;--panel-bg:#f6f9fe;--surface-raised:#e2e8f0;--surface-active:#dbeafe;--border-color:#e2e8f0;--border-light:#f1f5f9;--title-ink:#0f172a;--text-primary:#1e293b;--text-secondary:#475569;--rail-bg:#0f172a;--rail-active-bg:#242b3d;--rail-icon-rest:#676d7b;--rail-icon-active:#f6f9fe;--rail-indicator:#487cee;--rail-action:#1d4ed8;--rail-action-ink:#ffffff;--primary:#2563eb;--primary-fg:#ffffff;--accent:#1d4ed8;--ok:#15803d;--warn:#92400e;--danger:#991b1b;--kbd-border:#cbd5e1;--kbd-bg:#f8fafc;--kbd-ink:#334155;--term-bg:#f8fafc}
+.dr[data-theme="flexoki-dark"]{--surface:#100f0f;--surface-alt:#1c1b1a;--panel-bg:#1c1b1a;--surface-raised:#343331;--surface-active:#122f2c;--border-color:#282726;--border-light:#1c1b1a;--title-ink:#e6e4d9;--text-primary:#cecdc3;--text-secondary:#b7b5ac;--rail-bg:#100f0f;--rail-active-bg:#282726;--rail-icon-rest:#6f6e69;--rail-icon-active:#f2f0e5;--rail-indicator:#3aa99f;--rail-action:#3aa99f;--rail-action-ink:#100f0f;--primary:#3aa99f;--primary-fg:#100f0f;--accent:#3aa99f;--ok:#879a39;--warn:#d0a215;--danger:#d14d41;--kbd-border:#403e3c;--kbd-bg:#1c1b1a;--kbd-ink:#b7b5ac;--term-bg:#1c1b1a}
+.dr button{font:inherit;cursor:pointer}
+.dr kbd{font-family:'Geist Mono',ui-monospace,Menlo,monospace;font-size:11px;line-height:1;padding:3px 5px;border-radius:4px;border:1px solid var(--kbd-border);background:var(--kbd-bg);color:var(--kbd-ink)}
+@media (max-width:760px){.dr{height:auto!important;flex-direction:column!important}.dr-rail{flex-direction:row!important;width:auto!important;padding:8px 12px!important}.dr-panel{width:auto!important}.dr-split{flex-direction:column!important}.dr-diff{width:auto!important;border-left:0!important}.dr-wrap{flex-wrap:wrap!important}}
+</style>
+</helmet>
+<div class="dr" data-theme="{{theme}}" style="height: 100vh; min-height: 640px; display: flex; overflow: hidden; background: var(--surface); color: var(--text-primary); font-family: 'Geist', Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.45">
+
+<nav class="dr-rail" aria-label="Destinations" style="width: 56px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--rail-bg); padding: 12px 0">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--rail-indicator)" stroke-width="2" stroke-linecap="round" role="img" aria-label="Saffron" style="display: block; flex: none; margin-bottom: 10px"><path d="M3 4h18v16H3z"></path><path d="M12 4v16"></path><path d="M12 12h9"></path></svg>
+<button aria-label="New thread" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-action); color: var(--rail-action-ink); margin-bottom: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+<button aria-label="Workspace" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v16H3z"></path><path d="M3 9h18"></path><path d="m7 13 2 2-2 2"></path><path d="M12 17h4"></path></svg></button>
+<button aria-label="Workflows" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h6v6H3z"></path><path d="M15 14h6v6h-6z"></path><path d="M9 7h5a4 4 0 0 1 4 4v3"></path><path d="M15 17h-5a4 4 0 0 1-4-4v-3"></path></svg></button>
+<button aria-label="Agents and skills" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14v11H5z"></path><path d="M12 8V4"></path><path d="M9 13h.01"></path><path d="M15 13h.01"></path><path d="M2 13v2"></path><path d="M22 13v2"></path></svg></button>
+<button aria-label="Run history" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0-9-9"></path><path d="M3 5v7h7"></path><path d="M12 8v4l3 2"></path></svg></button>
+<button aria-label="Settings" aria-current="page" style="margin-top: auto; position: relative; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-active-bg); color: var(--rail-icon-active)"><span style="position: absolute; left: -9px; top: 9px; width: 3px; height: 20px; border-radius: 0 3px 3px 0; background: var(--rail-indicator)"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10"></path><path d="M18 7h2"></path><path d="M4 17h2"></path><path d="M10 17h10"></path><path d="M16 5v4"></path><path d="M8 15v4"></path></svg></button>
+<span style="width: 30px; height: 30px; flex: none; border-radius: 999px; background: var(--primary); color: var(--primary-fg); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">GH</span>
+</nav>
+
+<aside class="dr-panel" aria-label="Settings sections" style="width: 248px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); background: var(--panel-bg); overflow: hidden">
+<p style="margin: 0; padding: 16px 16px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Settings</p>
+<div style="flex: 1; min-height: 0; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px">
+<div style="border-radius: 7px; padding: 6px 9px">General</div>
+<div style="border-radius: 7px; padding: 6px 9px; background: var(--surface-active); color: var(--title-ink); font-weight: 500">Providers</div>
+<div style="border-radius: 7px; padding: 6px 9px">Connections</div>
+<div style="border-radius: 7px; padding: 6px 9px">Projects</div>
+<div style="border-radius: 7px; padding: 6px 9px">Appearance</div>
+<div style="border-radius: 7px; padding: 6px 9px">Keyboard</div>
+</div>
+</aside>
+
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); overflow: hidden">
+<header style="flex: none; padding: 18px 24px 14px; border-bottom: 1px solid var(--border-color)">
+<div style="max-width: 760px; display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; color: var(--title-ink)">Providers</h1>
+<p style="margin: 0; color: var(--text-secondary)">Where models come from. Agents and workflow steps pick a provider and a model from this list.</p>
+</div>
+</header>
+
+<div style="flex: 1; min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; max-width: 760px">
+
+<section aria-labelledby="pv-anthropic" style="border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden">
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 10px; padding: 14px 16px">
+<h2 id="pv-anthropic" style="margin: 0; font-size: 16px; font-weight: 600; color: var(--title-ink)">Anthropic</h2>
+<span style="border-radius: 999px; background: var(--surface-raised); padding: 3px 7px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; line-height: 1; color: var(--title-ink)">Default</span>
+<span style="flex: 1"></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ok)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="m4 12 5 5L20 6"></path></svg>Connected</span>
+</div>
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border-light); background: var(--surface-alt); padding: 12px 16px">
+<div style="flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px">
+<span style="font-weight: 500; color: var(--title-ink)">Claude token</span>
+<span style="font-size: 12px; color: var(--text-secondary)">Kept in your system keychain. Saffron never writes it to a file or a log.</span>
+</div>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Replace token</button>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: transparent; color: var(--danger); padding: 6px 12px; font-size: 13px; font-weight: 500">Disconnect</button>
+</div>
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border-light); padding: 12px 16px">
+<span style="flex: 1; min-width: 120px; font-weight: 500; color: var(--title-ink)">Models</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px">
+<span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 3px 10px; color: var(--title-ink)">opus</span>
+<span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 3px 10px; color: var(--title-ink)">sonnet</span>
+<span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 3px 10px; color: var(--title-ink)">haiku</span>
+</div>
+</div>
+</section>
+
+<section aria-labelledby="pv-bedrock" style="border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden">
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 10px; padding: 14px 16px">
+<h2 id="pv-bedrock" style="margin: 0; font-size: 16px; font-weight: 600; color: var(--title-ink)">Amazon Bedrock</h2>
+<span style="border-radius: 999px; background: var(--surface-raised); padding: 3px 7px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; line-height: 1; color: var(--title-ink)">Later</span>
+<span style="flex: 1"></span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary)"><span aria-hidden="true" style="width: 7px; height: 7px; box-sizing: border-box; border-radius: 999px; border: 1.5px solid currentColor"></span>Not set up</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px; border-top: 1px solid var(--border-light); background: var(--surface-alt); padding: 14px 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pv-profile" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">AWS profile</label>
+<input id="pv-profile" type="text" disabled placeholder="[YOUR AWS PROFILE]" style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface); color: var(--title-ink); padding: 8px 10px">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="pv-region" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Region</label>
+<input id="pv-region" type="text" disabled placeholder="[YOUR REGION]" style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface); color: var(--title-ink); padding: 8px 10px">
+</div>
+</div>
+<p style="margin: 0; border-top: 1px solid var(--border-light); padding: 12px 16px; font-size: 12px; color: var(--text-secondary)">Not built yet. The form is here to show that a second provider is one more card and one more adapter file.</p>
+</section>
+
+<section aria-labelledby="pv-how" style="border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<h2 id="pv-how" style="margin: 0; font-size: 13px; font-weight: 600; color: var(--title-ink)">What a provider has to supply</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: var(--accent)">models()</span><span style="font-size: 12px; color: var(--text-secondary)">What it can run, for the pickers.</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: var(--accent)">stream()</span><span style="font-size: 12px; color: var(--text-secondary)">Run a turn and stream events back.</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: var(--accent)">credentials()</span><span style="font-size: 12px; color: var(--text-secondary)">How it signs in, drawn as its card here.</span></div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","flexoki-dark"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'dark' };
+}
+}
+</script>
+</body>
+</html>

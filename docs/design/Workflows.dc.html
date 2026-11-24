@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saffron workflows</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#61afef}a:hover{color:#7cc0f5}
+.dr{--surface:#282c34;--surface-alt:#21252b;--panel-bg:#2c313a;--surface-raised:#3e4451;--surface-active:#3e4451;--border-color:#3e4451;--border-light:#333842;--title-ink:#d7dce5;--text-primary:#abb2bf;--text-secondary:#9da5b4;--rail-bg:#1b1e24;--rail-active-bg:#2d3036;--rail-icon-rest:#6e7177;--rail-icon-active:#e6e9ef;--rail-indicator:#61afef;--rail-action:#61afef;--rail-action-ink:#1b1e24;--primary:#4874c8;--primary-fg:#ffffff;--accent:#61afef;--ok:#98c379;--warn:#e5c07b;--danger:#e06c75;--kbd-border:#4b5263;--kbd-bg:#2c313a;--kbd-ink:#abb2bf;--term-bg:#21252b}
+.dr[data-theme="light"]{--surface:#ffffff;--surface-alt:#f8fafc;--panel-bg:#f6f9fe;--surface-raised:#e2e8f0;--surface-active:#dbeafe;--border-color:#e2e8f0;--border-light:#f1f5f9;--title-ink:#0f172a;--text-primary:#1e293b;--text-secondary:#475569;--rail-bg:#0f172a;--rail-active-bg:#242b3d;--rail-icon-rest:#676d7b;--rail-icon-active:#f6f9fe;--rail-indicator:#487cee;--rail-action:#1d4ed8;--rail-action-ink:#ffffff;--primary:#2563eb;--primary-fg:#ffffff;--accent:#1d4ed8;--ok:#15803d;--warn:#92400e;--danger:#991b1b;--kbd-border:#cbd5e1;--kbd-bg:#f8fafc;--kbd-ink:#334155;--term-bg:#f8fafc}
+.dr[data-theme="flexoki-dark"]{--surface:#100f0f;--surface-alt:#1c1b1a;--panel-bg:#1c1b1a;--surface-raised:#343331;--surface-active:#122f2c;--border-color:#282726;--border-light:#1c1b1a;--title-ink:#e6e4d9;--text-primary:#cecdc3;--text-secondary:#b7b5ac;--rail-bg:#100f0f;--rail-active-bg:#282726;--rail-icon-rest:#6f6e69;--rail-icon-active:#f2f0e5;--rail-indicator:#3aa99f;--rail-action:#3aa99f;--rail-action-ink:#100f0f;--primary:#3aa99f;--primary-fg:#100f0f;--accent:#3aa99f;--ok:#879a39;--warn:#d0a215;--danger:#d14d41;--kbd-border:#403e3c;--kbd-bg:#1c1b1a;--kbd-ink:#b7b5ac;--term-bg:#1c1b1a}
+.dr button{font:inherit;cursor:pointer}
+.dr kbd{font-family:'Geist Mono',ui-monospace,Menlo,monospace;font-size:11px;line-height:1;padding:3px 5px;border-radius:4px;border:1px solid var(--kbd-border);background:var(--kbd-bg);color:var(--kbd-ink)}
+@media (max-width:760px){.dr{height:auto!important;flex-direction:column!important}.dr-rail{flex-direction:row!important;width:auto!important;padding:8px 12px!important}.dr-panel{width:auto!important}.dr-split{flex-direction:column!important}.dr-diff{width:auto!important;border-left:0!important}.dr-wrap{flex-wrap:wrap!important}}
+</style>
+</helmet>
+<div class="dr" data-theme="{{theme}}" style="height: 100vh; min-height: 640px; display: flex; overflow: hidden; background: var(--surface); color: var(--text-primary); font-family: 'Geist', Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.45">
+
+<nav class="dr-rail" aria-label="Destinations" style="width: 56px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--rail-bg); padding: 12px 0">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--rail-indicator)" stroke-width="2" stroke-linecap="round" role="img" aria-label="Saffron" style="display: block; flex: none; margin-bottom: 10px"><path d="M3 4h18v16H3z"></path><path d="M12 4v16"></path><path d="M12 12h9"></path></svg>
+<button aria-label="New thread" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-action); color: var(--rail-action-ink); margin-bottom: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+<button aria-label="Workspace" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v16H3z"></path><path d="M3 9h18"></path><path d="m7 13 2 2-2 2"></path><path d="M12 17h4"></path></svg></button>
+<button aria-label="Workflows" aria-current="page" style="position: relative; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-active-bg); color: var(--rail-icon-active)"><span style="position: absolute; left: -9px; top: 9px; width: 3px; height: 20px; border-radius: 0 3px 3px 0; background: var(--rail-indicator)"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h6v6H3z"></path><path d="M15 14h6v6h-6z"></path><path d="M9 7h5a4 4 0 0 1 4 4v3"></path><path d="M15 17h-5a4 4 0 0 1-4-4v-3"></path></svg></button>
+<button aria-label="Agents and skills" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14v11H5z"></path><path d="M12 8V4"></path><path d="M9 13h.01"></path><path d="M15 13h.01"></path><path d="M2 13v2"></path><path d="M22 13v2"></path></svg></button>
+<button aria-label="Run history" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0-9-9"></path><path d="M3 5v7h7"></path><path d="M12 8v4l3 2"></path></svg></button>
+<button aria-label="Settings" style="margin-top: auto; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10"></path><path d="M18 7h2"></path><path d="M4 17h2"></path><path d="M10 17h10"></path><path d="M16 5v4"></path><path d="M8 15v4"></path></svg></button>
+<span style="width: 30px; height: 30px; flex: none; border-radius: 999px; background: var(--primary); color: var(--primary-fg); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">GH</span>
+</nav>
+
+<aside class="dr-panel" aria-label="Workflows" style="width: 248px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); background: var(--panel-bg); overflow: hidden">
+<p style="margin: 0; padding: 16px 16px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Workflows</p>
+<div style="flex: 1; min-height: 0; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px">
+<p style="margin: 6px 0 4px; padding: 0 9px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Offered in saffron</p>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px; background: var(--surface-active); color: var(--title-ink)"><span style="flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Feature build</span><span style="font-size: 12px">3</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Quick fix</span><span style="font-size: 12px; color: var(--text-secondary)">2</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Infosec sweep</span><span style="font-size: 12px; color: var(--text-secondary)">1</span></div>
+<p style="margin: 14px 0 4px; padding: 0 9px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Offered everywhere</p>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Release</span><span style="font-size: 12px; color: var(--text-secondary)">2</span></div>
+<button style="display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; padding: 6px 9px; background: transparent; color: var(--text-secondary); text-align: left">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+<span style="flex: 1">New workflow</span>
+</button>
+</div>
+<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Workflows live inside Saffron. The number is how many steps each has.</p>
+</aside>
+
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface)">
+<header class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 24px 14px; border-bottom: 1px solid var(--border-color)">
+<div class="dr-wrap" style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px">
+<h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; color: var(--title-ink)">Feature build</h1>
+<span style="color: var(--text-secondary)">Architect, Developer, Reviewer · 3 steps, 1 loop</span>
+</div>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Duplicate</button>
+<button style="display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; background: var(--primary); color: var(--primary-fg); padding: 7px 12px; font-size: 13px; font-weight: 600"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"></path></svg>Run on a new thread</button>
+</header>
+
+<div class="dr-split" style="flex: 1; min-height: 0; display: flex">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 24px; background: var(--surface-alt); overflow: hidden">
+
+<div class="dr-wrap" style="flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 24px">
+<div style="flex: 1 1 400px; min-width: 0; max-width: 460px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 12px; border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 10px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Start</span><span style="font-weight: 600; color: var(--title-ink)">Your task</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary)">and a project or inbox</span></div>
+<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 12px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 1</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Architect</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">opus</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Hands on a plan</span></div>
+<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 4px; border: 1.5px dashed var(--accent); border-radius: 14px; padding: 10px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px; font-size: 12px; color: var(--title-ink)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5l2 2"></path><path d="M20 4v5h-5"></path><path d="M20 12a8 8 0 0 1-14 5l-2-2"></path><path d="M4 20v-5h5"></path></svg><span style="flex: 1; font-weight: 600">Loop until the reviewer approves</span><span>at most <span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace">3</span> rounds</span></div>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 12px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 2</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Developer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Hands on a diff</span></div>
+<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 10px; background: var(--surface); padding: 12px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 3</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Reviewer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Approves or sends back</span></div>
+<p style="margin: 6px 4px 0; font-size: 12px; color: var(--text-secondary)">Changes requested go back to Developer.</p>
+</div>
+<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 10px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">End</span><span style="font-weight: 600; color: var(--title-ink)">Done</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary)">ready to commit</span></div>
+<button style="align-self: flex-start; margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>Add a step</button>
+</div>
+
+<div style="flex: 1 1 260px; min-width: 0; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border-color); padding: 8px 14px">
+<span style="flex: 1; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Definition</span>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-weight: 500">Export</button>
+</div>
+<pre style="margin: 0; padding: 12px 14px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.7; color: var(--text-primary); overflow: hidden">name: Feature build
+steps:
+  - agent: architect
+    hands_on: plan
+  - loop:
+      until: reviewer.approved
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - agent: developer
+        - agent: reviewer
+          fresh_each_round: true</pre>
+<p style="margin: 0; border-top: 1px solid var(--border-color); padding: 8px 14px; font-size: 12px; color: var(--text-secondary)">Kept in Saffron. Nothing is written to your projects.</p>
+</div>
+</div>
+</div>
+
+<aside class="dr-diff" aria-label="Step settings" style="width: 300px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; border-left: 1px solid var(--border-color); background: var(--surface); padding: 18px 20px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 3</span>
+<h2 style="margin: 0; font-size: 17px; font-weight: 600; color: var(--title-ink)">Reviewer</h2>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="wf-agent" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Agent</label>
+<select id="wf-agent" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 6px 10px"><option>reviewer</option><option>infosec</option><option>architect</option></select>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="wf-provider" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Provider</label>
+<select id="wf-provider" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 6px 10px"><option>Anthropic</option></select>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="wf-model" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Model</label>
+<select id="wf-model" style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>sonnet</option><option>opus</option><option>haiku</option></select>
+</div>
+</div>
+
+<div style="display: flex; align-items: flex-start; gap: 12px; border-top: 1px solid var(--border-color); padding-top: 14px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span id="wf-fresh" style="font-weight: 500; color: var(--title-ink)">Fresh agent each round</span>
+<span style="font-size: 12px; color: var(--text-secondary)">Every round starts a new reviewer that hasn't seen the last one.</span>
+</div>
+<button role="switch" aria-checked="true" aria-labelledby="wf-fresh" style="width: 34px; height: 20px; flex: none; border: 0; border-radius: 999px; background: var(--primary); padding: 2px; display: flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 999px; background: #ffffff"></span></button>
+</div>
+
+<fieldset style="margin: 0; border: 0; border-top: 1px solid var(--border-color); padding: 14px 0 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 500; color: var(--title-ink)">It is given</legend>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">The architect's plan</label>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">The diff since the last round</label>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">Test output</label>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" style="accent-color: var(--primary)">The whole thread</label>
+</fieldset>
+
+<div style="border-top: 1px solid var(--border-color); padding-top: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1">When it approves</span><span style="font-weight: 500; color: var(--title-ink)">Done</span></div>
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1">When it asks for changes</span><span style="font-weight: 500; color: var(--title-ink)">Back to Developer</span></div>
+<div style="display: flex; align-items: center; gap: 8px"><label for="wf-out" style="flex: 1">When rounds run out</label><select id="wf-out" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 4px 8px"><option>Stop and ask me</option><option>Stop</option><option>Carry on</option></select></div>
+</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","flexoki-dark"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'dark' };
+}
+}
+</script>
+</body>
+</html>

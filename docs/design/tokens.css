@@ -1,0 +1,93 @@
+/* Saffron theme tokens, lifted from the design frames.
+   Role names follow Squirrel Notes (surface, panel, rail, title ink, ...).
+   The first block is Dark; set data-theme="light" or "flexoki-dark" on the root for the others. */
+
+.dr {
+  --surface:#282c34;
+  --surface-alt:#21252b;
+  --panel-bg:#2c313a;
+  --surface-raised:#3e4451;
+  --surface-active:#3e4451;
+  --border-color:#3e4451;
+  --border-light:#333842;
+  --title-ink:#d7dce5;
+  --text-primary:#abb2bf;
+  --text-secondary:#9da5b4;
+  --rail-bg:#1b1e24;
+  --rail-active-bg:#2d3036;
+  --rail-icon-rest:#6e7177;
+  --rail-icon-active:#e6e9ef;
+  --rail-indicator:#61afef;
+  --rail-action:#61afef;
+  --rail-action-ink:#1b1e24;
+  --primary:#4874c8;
+  --primary-fg:#ffffff;
+  --accent:#61afef;
+  --ok:#98c379;
+  --warn:#e5c07b;
+  --danger:#e06c75;
+  --kbd-border:#4b5263;
+  --kbd-bg:#2c313a;
+  --kbd-ink:#abb2bf;
+  --term-bg:#21252b;
+}
+
+.dr[data-theme="light"] {
+  --surface:#ffffff;
+  --surface-alt:#f8fafc;
+  --panel-bg:#f6f9fe;
+  --surface-raised:#e2e8f0;
+  --surface-active:#dbeafe;
+  --border-color:#e2e8f0;
+  --border-light:#f1f5f9;
+  --title-ink:#0f172a;
+  --text-primary:#1e293b;
+  --text-secondary:#475569;
+  --rail-bg:#0f172a;
+  --rail-active-bg:#242b3d;
+  --rail-icon-rest:#676d7b;
+  --rail-icon-active:#f6f9fe;
+  --rail-indicator:#487cee;
+  --rail-action:#1d4ed8;
+  --rail-action-ink:#ffffff;
+  --primary:#2563eb;
+  --primary-fg:#ffffff;
+  --accent:#1d4ed8;
+  --ok:#15803d;
+  --warn:#92400e;
+  --danger:#991b1b;
+  --kbd-border:#cbd5e1;
+  --kbd-bg:#f8fafc;
+  --kbd-ink:#334155;
+  --term-bg:#f8fafc;
+}
+
+.dr[data-theme="flexoki-dark"] {
+  --surface:#100f0f;
+  --surface-alt:#1c1b1a;
+  --panel-bg:#1c1b1a;
+  --surface-raised:#343331;
+  --surface-active:#122f2c;
+  --border-color:#282726;
+  --border-light:#1c1b1a;
+  --title-ink:#e6e4d9;
+  --text-primary:#cecdc3;
+  --text-secondary:#b7b5ac;
+  --rail-bg:#100f0f;
+  --rail-active-bg:#282726;
+  --rail-icon-rest:#6f6e69;
+  --rail-icon-active:#f2f0e5;
+  --rail-indicator:#3aa99f;
+  --rail-action:#3aa99f;
+  --rail-action-ink:#100f0f;
+  --primary:#3aa99f;
+  --primary-fg:#100f0f;
+  --accent:#3aa99f;
+  --ok:#879a39;
+  --warn:#d0a215;
+  --danger:#d14d41;
+  --kbd-border:#403e3c;
+  --kbd-bg:#1c1b1a;
+  --kbd-ink:#b7b5ac;
+  --term-bg:#1c1b1a;
+}

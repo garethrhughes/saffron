@@ -19,6 +19,9 @@ A desktop app for running coding agents and multi-step workflows against your pr
 | `docs/design/README.md` | The design handoff: decisions, open proposals, and every screen with its build notes |
 | `docs/design/*.dc.html` | One file per screen, as design source to read |
 | `docs/design/tokens.css` | Colour roles for the Dark, Default Light and Flexoki Dark themes |
+| `docs/engineering-posture.md` | Stack, distribution, observability and security answers, most still to confirm |
+| `docs/proposals/`, `docs/decisions/`, `docs/features/` | Proposals, decision records, feature briefs |
+| `docs/privacy/`, `docs/risk-register.md`, `docs/corrections-log.md` | Process documents |
 | `AGENTS.md` | Instructions for coding agents |
 | `CLAUDE.md` | Imports `AGENTS.md` for Claude Code |
 

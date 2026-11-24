@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saffron skills</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#61afef}a:hover{color:#7cc0f5}
+.dr{--surface:#282c34;--surface-alt:#21252b;--panel-bg:#2c313a;--surface-raised:#3e4451;--surface-active:#3e4451;--border-color:#3e4451;--border-light:#333842;--title-ink:#d7dce5;--text-primary:#abb2bf;--text-secondary:#9da5b4;--rail-bg:#1b1e24;--rail-active-bg:#2d3036;--rail-icon-rest:#6e7177;--rail-icon-active:#e6e9ef;--rail-indicator:#61afef;--rail-action:#61afef;--rail-action-ink:#1b1e24;--primary:#4874c8;--primary-fg:#ffffff;--accent:#61afef;--ok:#98c379;--warn:#e5c07b;--danger:#e06c75;--kbd-border:#4b5263;--kbd-bg:#2c313a;--kbd-ink:#abb2bf;--term-bg:#21252b}
+.dr[data-theme="light"]{--surface:#ffffff;--surface-alt:#f8fafc;--panel-bg:#f6f9fe;--surface-raised:#e2e8f0;--surface-active:#dbeafe;--border-color:#e2e8f0;--border-light:#f1f5f9;--title-ink:#0f172a;--text-primary:#1e293b;--text-secondary:#475569;--rail-bg:#0f172a;--rail-active-bg:#242b3d;--rail-icon-rest:#676d7b;--rail-icon-active:#f6f9fe;--rail-indicator:#487cee;--rail-action:#1d4ed8;--rail-action-ink:#ffffff;--primary:#2563eb;--primary-fg:#ffffff;--accent:#1d4ed8;--ok:#15803d;--warn:#92400e;--danger:#991b1b;--kbd-border:#cbd5e1;--kbd-bg:#f8fafc;--kbd-ink:#334155;--term-bg:#f8fafc}
+.dr[data-theme="flexoki-dark"]{--surface:#100f0f;--surface-alt:#1c1b1a;--panel-bg:#1c1b1a;--surface-raised:#343331;--surface-active:#122f2c;--border-color:#282726;--border-light:#1c1b1a;--title-ink:#e6e4d9;--text-primary:#cecdc3;--text-secondary:#b7b5ac;--rail-bg:#100f0f;--rail-active-bg:#282726;--rail-icon-rest:#6f6e69;--rail-icon-active:#f2f0e5;--rail-indicator:#3aa99f;--rail-action:#3aa99f;--rail-action-ink:#100f0f;--primary:#3aa99f;--primary-fg:#100f0f;--accent:#3aa99f;--ok:#879a39;--warn:#d0a215;--danger:#d14d41;--kbd-border:#403e3c;--kbd-bg:#1c1b1a;--kbd-ink:#b7b5ac;--term-bg:#1c1b1a}
+.dr button{font:inherit;cursor:pointer}
+.dr kbd{font-family:'Geist Mono',ui-monospace,Menlo,monospace;font-size:11px;line-height:1;padding:3px 5px;border-radius:4px;border:1px solid var(--kbd-border);background:var(--kbd-bg);color:var(--kbd-ink)}
+@media (max-width:760px){.dr{height:auto!important;flex-direction:column!important}.dr-rail{flex-direction:row!important;width:auto!important;padding:8px 12px!important}.dr-panel{width:auto!important}.dr-split{flex-direction:column!important}.dr-diff{width:auto!important;border-left:0!important}.dr-wrap{flex-wrap:wrap!important}}
+</style>
+</helmet>
+<div class="dr" data-theme="{{theme}}" style="height: 100vh; min-height: 640px; display: flex; overflow: hidden; background: var(--surface); color: var(--text-primary); font-family: 'Geist', Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.45">
+
+<nav class="dr-rail" aria-label="Destinations" style="width: 56px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--rail-bg); padding: 12px 0">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--rail-indicator)" stroke-width="2" stroke-linecap="round" role="img" aria-label="Saffron" style="display: block; flex: none; margin-bottom: 10px"><path d="M3 4h18v16H3z"></path><path d="M12 4v16"></path><path d="M12 12h9"></path></svg>
+<button aria-label="New thread" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-action); color: var(--rail-action-ink); margin-bottom: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+<button aria-label="Workspace" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v16H3z"></path><path d="M3 9h18"></path><path d="m7 13 2 2-2 2"></path><path d="M12 17h4"></path></svg></button>
+<button aria-label="Workflows" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h6v6H3z"></path><path d="M15 14h6v6h-6z"></path><path d="M9 7h5a4 4 0 0 1 4 4v3"></path><path d="M15 17h-5a4 4 0 0 1-4-4v-3"></path></svg></button>
+<button aria-label="Agents and skills" aria-current="page" style="position: relative; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-active-bg); color: var(--rail-icon-active)"><span style="position: absolute; left: -9px; top: 9px; width: 3px; height: 20px; border-radius: 0 3px 3px 0; background: var(--rail-indicator)"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14v11H5z"></path><path d="M12 8V4"></path><path d="M9 13h.01"></path><path d="M15 13h.01"></path><path d="M2 13v2"></path><path d="M22 13v2"></path></svg></button>
+<button aria-label="Run history" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0-9-9"></path><path d="M3 5v7h7"></path><path d="M12 8v4l3 2"></path></svg></button>
+<button aria-label="Settings" style="margin-top: auto; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10"></path><path d="M18 7h2"></path><path d="M4 17h2"></path><path d="M10 17h10"></path><path d="M16 5v4"></path><path d="M8 15v4"></path></svg></button>
+<span style="width: 30px; height: 30px; flex: none; border-radius: 999px; background: var(--primary); color: var(--primary-fg); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">GH</span>
+</nav>
+
+<aside class="dr-panel" aria-label="Agents and skills" style="width: 248px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); background: var(--panel-bg); overflow: hidden">
+<p style="margin: 0; padding: 16px 16px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Agents and skills</p>
+<div style="flex: 1; min-height: 0; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px">
+<p style="margin: 6px 0 4px; padding: 0 9px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Agents</p>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">architect</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">opus</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">developer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">reviewer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">infosec</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">opus</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">design</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">technical-writer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">release</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span></div>
+<p style="margin: 14px 0 4px; padding: 0 9px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Skills</p>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px; background: var(--surface-active); color: var(--title-ink)"><span style="flex: 1; font-weight: 500">caveman</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px"><span style="flex: 1">ci-local</span></div>
+<button style="display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; padding: 6px 9px; background: transparent; color: var(--text-secondary); text-align: left">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+<span style="flex: 1">New agent or skill</span>
+</button>
+<button style="display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; padding: 6px 9px; background: transparent; color: var(--text-secondary); text-align: left">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M4 20h16"></path></svg>
+<span style="flex: 1">Import a skill</span>
+</button>
+</div>
+<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Agents and skills live inside Saffron, not in your projects.</p>
+</aside>
+
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface)">
+<header class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 24px 14px; border-bottom: 1px solid var(--border-color)">
+<div class="dr-wrap" style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px">
+<h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; color: var(--title-ink)">caveman</h1>
+<span style="font-size: 12px; color: var(--text-secondary)">Skill, kept in Saffron</span>
+</div>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Duplicate</button>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Export</button>
+</header>
+
+<div class="dr-split" style="flex: 1; min-height: 0; display: flex">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 20px; padding: 24px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="sk-desc" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">When agents should reach for it</label>
+<input id="sk-desc" type="text" placeholder="[YOUR SKILL'S DESCRIPTION]" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 8px 10px">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Agents that carry it</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--title-ink)">developer</span><span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--title-ink)">reviewer</span><button style="border: 1px dashed var(--text-secondary); border-radius: 999px; background: transparent; padding: 3px 10px; font-size: 12px; color: var(--text-secondary)">Add</button></div>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex; border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden">
+<div style="width: 180px; flex: none; box-sizing: border-box; border-right: 1px solid var(--border-color); background: var(--surface-alt); padding: 8px; display: flex; flex-direction: column; gap: 2px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px">
+<p style="margin: 2px 0 4px; padding: 0 8px; font-family: 'Geist', Arial, sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Files</p>
+<div style="border-radius: 7px; padding: 5px 8px; background: var(--surface-active); color: var(--title-ink)">SKILL.md</div>
+<div style="border-radius: 7px; padding: 5px 8px">SOURCE.md</div>
+<button style="margin-top: 4px; border: 0; border-radius: 7px; background: transparent; padding: 5px 8px; text-align: left; font-family: 'Geist', Arial, sans-serif; font-size: 12px; color: var(--text-secondary)">Add a file</button>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<label for="sk-body" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">SKILL.md</label>
+<textarea id="sk-body" style="flex: 1; min-height: 200px; resize: none; border: 0; outline: 0; background: var(--term-bg); color: var(--text-primary); padding: 12px 14px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.7">[YOUR SKILL'S INSTRUCTIONS]
+
+Each file in the skill opens here as text and saves inside Saffron.</textarea>
+</div>
+</div>
+</div>
+
+<aside class="dr-diff" aria-label="Import and origin" style="width: 320px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; border-left: 1px solid var(--border-color); background: var(--surface); padding: 18px 20px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Import a skill</h2>
+<button style="display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-alt); color: var(--title-ink); padding: 10px 12px; text-align: left"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">From a folder</span><span style="font-size: 12px; color: var(--text-secondary)">Any folder with a SKILL.md in it</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<button style="display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-alt); color: var(--title-ink); padding: 10px 12px; text-align: left"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">From a file</span><span style="font-size: 12px; color: var(--text-secondary)">A .zip or .skill package</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<button style="display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-alt); color: var(--title-ink); padding: 10px 12px; text-align: left"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">From a Git address</span><span style="font-size: 12px; color: var(--text-secondary)">A repository, or a folder inside one</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<p style="margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-secondary)">Importing makes a copy inside Saffron. The original is left alone and later changes to it don't follow.</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border-color); padding-top: 16px">
+<h2 style="margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Where this one came from</h2>
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1; min-width: 0; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: var(--title-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">[WHERE IT WAS IMPORTED FROM]</span></div>
+<button style="align-self: flex-start; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500; padding: 5px 10px; font-size: 12px">Import again to update</button>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-color); padding-top: 16px">
+<h2 style="margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Safety</h2>
+<div style="display: flex; align-items: flex-start; gap: 12px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span id="sk-ask" style="font-weight: 500; color: var(--title-ink)">Ask before running its scripts</span>
+<span style="font-size: 12px; color: var(--text-secondary)">An imported skill can carry code. This one has none.</span>
+</div>
+<button role="switch" aria-checked="true" aria-labelledby="sk-ask" style="width: 34px; height: 20px; flex: none; border: 0; border-radius: 999px; background: var(--primary); padding: 2px; display: flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 999px; background: #ffffff"></span></button>
+</div>
+</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","flexoki-dark"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'dark' };
+}
+}
+</script>
+</body>
+</html>
