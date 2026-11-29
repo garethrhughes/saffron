@@ -1,23 +1,42 @@
 # Saffron design handoff
 
-Saffron is a desktop app (Electron) for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas on 2026-11-25. Read this file first, then open the frame you are building.
+Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30. Read this file first, then open the frame you are building.
+
+## Changed on 2026-11-30
+
+The owner changed or added these. Where a frame or note elsewhere still says otherwise, this list wins.
+
+- **Stack: .NET, not Electron.** The UI framework is not chosen; .NET MAUI is a candidate. Microsoft's MAUI does not target desktop Linux, and the Linux route (the Avalonia backend for MAUI) was a preview as of 2026. The owner develops on Linux and macOS, so settle this before anything else.
+- **Files live in `.saffron/`.** Agents, skills, workflows, schedules, connections (without secrets) and reports are files on disk that can be checked in. This replaces "kept inside the app". Saffron still does not read other tools' files such as `.claude/`.
+- **Agents have an interface.** Each agent declares the JSON it returns. The UI and workflow conditions read that JSON, never prose.
+- **Workflows gain blocks:** conditional loops, if statements and a report step. Every stage of a run can be opened to see what happened.
+- **Schedules.** A workflow can run on a cron schedule, on this computer only, with no cloud. An inbox or Slack scan is a scheduled workflow. This replaces "no inbox watching": there is still no always-on watcher.
+
+Superseded by the above: the "Terminal" build notes that name node-pty and xterm.js (they assumed Electron), and any frame text saying something is "kept in Saffron".
+
+`AGENTS.md` and the root `README.md` were written before these changes. They still say Electron, TypeScript and "live inside the app". Bring them into line before planning.
 
 ## What is in this folder
 
-- `*.dc.html`: one file per screen. Plain HTML with inline styles, so sizes, spacing and colours can be read straight from the markup. The `{{theme}}` hole and the small script at the bottom of each file belong to the design tool and are not app code.
+- `*.dc.html`: one file per screen. Plain HTML with inline styles, so sizes, spacing and colours can be read straight from the markup. The `{{theme}}` hole and the small script at the bottom of each file belong to the design tool and are not app code. The HTML is a reference for layout and values, not markup to port.
 - `canvas.json`: the canvas index. It lists every frame, its title and page, and holds the build notes as `notes`.
 - `tokens.css`: the colour roles for the three themes drawn (Dark, Default Light, Flexoki Dark).
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
+Frames re-exported on 2026-11-30: `Main`, `Workflows`, `Agents`, `Skills`, `Connections`, plus the new `Schedules` and `RunView`. The others are as exported on 2026-11-25.
+
 ## Decisions already made
 
-- Electron app. It works with a Claude token first. Model access sits behind a provider interface so others (Amazon Bedrock) can be added later without touching core.
+- .NET desktop app (see above). It works with a Claude token first. Model access sits behind a provider interface so others (Amazon Bedrock) can be added later without touching core.
 - Layout follows T3 Code's model: projects and threads in a side panel, one thread in the middle, a diff panel beside it, a terminal drawer below.
 - Look and structure borrow from Squirrel Notes: a 56px rail, a library-style side panel, Geist for text and Geist Mono only for literal things (paths, commands, models, counts), semantic colour roles per theme.
-- Agents, skills, workflows and connections are all kept inside the app. Nothing is read from or written to `.claude/` or the project. Import and export are the only bridges.
-- Workflows have names (for example "Feature build") and are drawn top to bottom.
-- Gmail and MCP servers are connections an agent can be given. There is no inbox watching and no Inboxes group.
+- Agents, skills, workflows, schedules and connections are Saffron's own files under `.saffron/`. Import and export bring things in from elsewhere.
+- Agents return declared JSON.
+- Workflows have names, are drawn top to bottom, and are built from agent steps, loops, ifs and a report.
+- A run is visible stage by stage.
+- Schedules are local cron. No cloud.
+- Gmail and MCP servers are connections an agent can be given.
 - The side panel has a Scratchpad for threads with no project folder.
 - Nothing is sent by email without the user approving the exact text.
 
@@ -25,12 +44,18 @@ The frames do not render on their own: they load a `support.js` runtime that is 
 
 These come from the designer, not from the product owner. Check before building on them.
 
+- Layout of `.saffron/`: `agents/`, `skills/`, `workflows/`, `schedules/`, `reports/`, `connections.yml` in the project, and a `~/.saffron/` for the Scratchpad and anything offered in every project.
+- Whether thread history and event logs also live under `.saffron/`, and whether they are git-ignored.
+- The workflow file format and condition syntax shown on the Workflows frame.
+- The report is one Markdown file per run under `.saffron/reports/`.
+- An agent whose output fails validation is retried once, then the step fails.
+- Missed scheduled runs: run once on next launch, or skip. Unattended runs stop at anything that sends, posts, commits or deletes.
+- Where Schedules sits in the navigation (drawn under Workflows).
 - The app runs git itself, and finishing a workflow never commits.
 - A cap on threads running at once, with a Queued state.
 - A thread takes a copy of its workflow when it starts.
 - The thread states and event log on the reference frame (`WsStates.dc.html`).
-- Terminal plumbing: node-pty in the main process, xterm.js in the window.
-- Example content (the provider-interface task, file paths, the email, model per agent, the `ci-local` skill, the workflow definition format) is illustrative.
+- Example content (the provider-interface task, file paths, the email, model per agent, the `ci-local` skill, the agents' output fields, schedule names) is illustrative.
 
 ## Screens and build notes
 
@@ -38,9 +63,12 @@ These come from the designer, not from the product owner. Check before building 
 
 **1 Workspace: projects, threads and the diff** (`Main.dc.html`)
 
-**2 Workflows: Architect, Developer, Reviewer loop** (`Workflows.dc.html`)
+**2 Workflows: loops, conditions and a report** (`Workflows.dc.html`)
+- Four kinds of block: agent step, loop, if, report. A loop or an if holds other blocks. Both take a condition over the JSON a step returned: a field, a comparison and a value, with several joined by all or any. A loop also has a round cap and what to do when it runs out.
+- The report block gathers every step's returned JSON and summary into one Markdown report under .saffron/reports/, opened from the run view. A workflow is a file in .saffron/workflows/, so it can be checked in. The diagram and the file are two views of the same thing; editing either updates the other.
 
 **3 Agents and skills** (`Agents.dc.html`)
+- Agent interface. Each agent declares the fields it returns. The runner asks for that JSON at the end of every run and validates it; one retry if it doesn't parse, then the step fails. The UI never scrapes prose: status marks, the file list, findings and workflow conditions all read these fields. Agents, skills and connections are files under .saffron/ (connections without their secrets).
 
 **4 Settings: providers** (`Providers.dc.html`)
 
@@ -49,6 +77,16 @@ These come from the designer, not from the product owner. Check before building 
 **6 Settings: connections and MCP servers** (`Connections.dc.html`)
 
 **7 Skills: manage and import** (`Skills.dc.html`)
+
+**8 Schedules: workflows on a local cron** (`Schedules.dc.html`)
+- Local only. The scheduler lives in the app; no cloud service is involved. A schedule fires only while Saffron is running, so offer start at login and a tray icon. Each firing starts an ordinary thread, tagged with its schedule.
+- Missed runs. On launch, compare each schedule's last run with its cron expression and apply its policy: run once, or skip. Never replay a backlog. Times are in the computer's own time zone.
+- Unattended runs keep every stop. Anything that would send, post, commit or delete parks the thread at needs_you. A schedule is a file in .saffron/schedules/ holding the cron expression, the workflow, where it runs and these limits.
+
+**9 Workflow run: every stage can be opened** (`RunView.dc.html`)
+- The Stages view is drawn from the thread's event log: one row per step execution. A loop shows a row per round, and an if shows the branch taken, including steps it skipped.
+- Opening a stage shows what it was given, what it returned (fields drawn from its JSON, with the raw JSON beside), its tool calls, and the condition that decided what ran next.
+- Run again from here starts a new run at that stage with the same inputs. The earlier run stays in the history. The report is one of the stages and opens from the header too.
 
 ### Workspace flows
 

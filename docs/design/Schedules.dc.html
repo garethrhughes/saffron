@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saffron schedules</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#61afef}a:hover{color:#7cc0f5}
+.dr{--surface:#282c34;--surface-alt:#21252b;--panel-bg:#2c313a;--surface-raised:#3e4451;--surface-active:#3e4451;--border-color:#3e4451;--border-light:#333842;--title-ink:#d7dce5;--text-primary:#abb2bf;--text-secondary:#9da5b4;--rail-bg:#1b1e24;--rail-active-bg:#2d3036;--rail-icon-rest:#6e7177;--rail-icon-active:#e6e9ef;--rail-indicator:#61afef;--rail-action:#61afef;--rail-action-ink:#1b1e24;--primary:#4874c8;--primary-fg:#ffffff;--accent:#61afef;--ok:#98c379;--warn:#e5c07b;--danger:#e06c75;--kbd-border:#4b5263;--kbd-bg:#2c313a;--kbd-ink:#abb2bf;--term-bg:#21252b}
+.dr[data-theme="light"]{--surface:#ffffff;--surface-alt:#f8fafc;--panel-bg:#f6f9fe;--surface-raised:#e2e8f0;--surface-active:#dbeafe;--border-color:#e2e8f0;--border-light:#f1f5f9;--title-ink:#0f172a;--text-primary:#1e293b;--text-secondary:#475569;--rail-bg:#0f172a;--rail-active-bg:#242b3d;--rail-icon-rest:#676d7b;--rail-icon-active:#f6f9fe;--rail-indicator:#487cee;--rail-action:#1d4ed8;--rail-action-ink:#ffffff;--primary:#2563eb;--primary-fg:#ffffff;--accent:#1d4ed8;--ok:#15803d;--warn:#92400e;--danger:#991b1b;--kbd-border:#cbd5e1;--kbd-bg:#f8fafc;--kbd-ink:#334155;--term-bg:#f8fafc}
+.dr[data-theme="flexoki-dark"]{--surface:#100f0f;--surface-alt:#1c1b1a;--panel-bg:#1c1b1a;--surface-raised:#343331;--surface-active:#122f2c;--border-color:#282726;--border-light:#1c1b1a;--title-ink:#e6e4d9;--text-primary:#cecdc3;--text-secondary:#b7b5ac;--rail-bg:#100f0f;--rail-active-bg:#282726;--rail-icon-rest:#6f6e69;--rail-icon-active:#f2f0e5;--rail-indicator:#3aa99f;--rail-action:#3aa99f;--rail-action-ink:#100f0f;--primary:#3aa99f;--primary-fg:#100f0f;--accent:#3aa99f;--ok:#879a39;--warn:#d0a215;--danger:#d14d41;--kbd-border:#403e3c;--kbd-bg:#1c1b1a;--kbd-ink:#b7b5ac;--term-bg:#1c1b1a}
+.dr button{font:inherit;cursor:pointer}
+.dr kbd{font-family:'Geist Mono',ui-monospace,Menlo,monospace;font-size:11px;line-height:1;padding:3px 5px;border-radius:4px;border:1px solid var(--kbd-border);background:var(--kbd-bg);color:var(--kbd-ink)}
+@media (max-width:760px){.dr{height:auto!important;flex-direction:column!important}.dr-rail{flex-direction:row!important;width:auto!important;padding:8px 12px!important}.dr-panel{width:auto!important}.dr-split{flex-direction:column!important}.dr-diff{width:auto!important;border-left:0!important}.dr-wrap{flex-wrap:wrap!important}}
+</style>
+</helmet>
+<div class="dr" data-theme="{{theme}}" style="height: 100vh; min-height: 640px; display: flex; overflow: hidden; background: var(--surface); color: var(--text-primary); font-family: 'Geist', Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.45">
+
+<nav class="dr-rail" aria-label="Destinations" style="width: 56px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--rail-bg); padding: 12px 0">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--rail-indicator)" stroke-width="2" stroke-linecap="round" role="img" aria-label="Saffron" style="display: block; flex: none; margin-bottom: 10px"><path d="M3 4h18v16H3z"></path><path d="M12 4v16"></path><path d="M12 12h9"></path></svg>
+<button aria-label="New thread" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-action); color: var(--rail-action-ink); margin-bottom: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+<button aria-label="Workspace" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v16H3z"></path><path d="M3 9h18"></path><path d="m7 13 2 2-2 2"></path><path d="M12 17h4"></path></svg></button>
+<button aria-label="Workflows" aria-current="page" style="position: relative; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: var(--rail-active-bg); color: var(--rail-icon-active)"><span style="position: absolute; left: -9px; top: 9px; width: 3px; height: 20px; border-radius: 0 3px 3px 0; background: var(--rail-indicator)"></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 4h6v6H3z"></path><path d="M15 14h6v6h-6z"></path><path d="M9 7h5a4 4 0 0 1 4 4v3"></path><path d="M15 17h-5a4 4 0 0 1-4-4v-3"></path></svg></button>
+<button aria-label="Agents and skills" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14v11H5z"></path><path d="M12 8V4"></path><path d="M9 13h.01"></path><path d="M15 13h.01"></path><path d="M2 13v2"></path><path d="M22 13v2"></path></svg></button>
+<button aria-label="Run history" style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0-9-9"></path><path d="M3 5v7h7"></path><path d="M12 8v4l3 2"></path></svg></button>
+<button aria-label="Settings" style="margin-top: auto; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--rail-icon-rest)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10"></path><path d="M18 7h2"></path><path d="M4 17h2"></path><path d="M10 17h10"></path><path d="M16 5v4"></path><path d="M8 15v4"></path></svg></button>
+<span style="width: 30px; height: 30px; flex: none; border-radius: 999px; background: var(--primary); color: var(--primary-fg); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">GH</span>
+</nav>
+
+<aside class="dr-panel" aria-label="Schedules" style="width: 248px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; border-right: 1px solid var(--border-color); background: var(--panel-bg); overflow: hidden">
+<p style="margin: 0; padding: 16px 16px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Workflows</p>
+<div style="flex: 1; min-height: 0; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px">
+<p style="margin: 6px 0 4px; padding: 0 9px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Schedules</p>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px; background: var(--surface-active); color: var(--title-ink); font-weight: 500"><span role="img" aria-label="On" style="width: 8px; height: 8px; margin: 0 2px; flex: none; border-radius: 999px; background: var(--ok)"></span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Morning inbox scan</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px; "><span role="img" aria-label="On" style="width: 8px; height: 8px; margin: 0 2px; flex: none; border-radius: 999px; background: var(--ok)"></span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Slack catch-up</span></div>
+<div style="display: flex; align-items: center; gap: 8px; border-radius: 7px; padding: 6px 9px; "><span role="img" aria-label="Paused" style="width: 8px; height: 8px; margin: 0 2px; flex: none; box-sizing: border-box; border-radius: 999px; border: 1.5px solid var(--text-secondary)"></span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Weekly dependency check</span></div>
+<button style="display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; padding: 6px 9px; background: transparent; color: var(--text-secondary); text-align: left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span style="flex: 1">New schedule</span></button>
+<p style="margin: 14px 0 4px; padding: 0 9px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Workflows</p>
+<div style="border-radius: 7px; padding: 6px 9px">Feature build</div>
+<div style="border-radius: 7px; padding: 6px 9px">Quick fix</div>
+<div style="border-radius: 7px; padding: 6px 9px">Inbox scan</div>
+<div style="border-radius: 7px; padding: 6px 9px">Email reply</div>
+</div>
+<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Schedules run on this computer. Nothing is sent to a cloud service.</p>
+</aside>
+
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface)">
+<header class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 24px 14px; border-bottom: 1px solid var(--border-color)">
+<div class="dr-wrap" style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px"><h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; color: var(--title-ink)">Morning inbox scan</h1><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: var(--text-secondary)">~/.saffron/schedules/morning-inbox-scan.yml</span></div>
+<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Run now</button>
+<button style="border: 0; border-radius: 8px; background: var(--primary); color: var(--primary-fg); padding: 7px 12px; font-size: 13px; font-weight: 600">Save</button>
+</header>
+<div class="dr-split" style="flex: 1; min-height: 0; display: flex">
+<div style="flex: 1 1 0; min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 20px; overflow: hidden">
+<div style="max-width: 680px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: flex-start; gap: 12px"><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span id="sc-on" style="font-weight: 500; color: var(--title-ink)">On</span><span style="font-size: 12px; color: var(--text-secondary)">Fires only while Saffron is running on this computer.</span></div><button role="switch" aria-checked="true" aria-labelledby="sc-on" style="width: 34px; height: 20px; flex: none; border: 0; border-radius: 999px; background: var(--primary); padding: 2px; display: flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 999px; background: #ffffff"></span></button></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px; "><label for="sc-wf" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Run this workflow</label><select id="sc-wf" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>Inbox scan</option><option>Feature build</option><option>Quick fix</option><option>Email reply</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 6px; "><label for="sc-in" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">In</label><select id="sc-in" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>Scratchpad</option><option>saffron</option><option>squirrel-notes</option><option>fragile</option></select></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span id="sc-when" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">When</span>
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 10px">
+<div role="group" aria-label="How often" style="display: flex; gap: 2px; border-radius: 8px; background: var(--surface-raised); padding: 2px"><button aria-pressed="true" style="border: 0; border-radius: 6px; background: var(--surface); color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-weight: 600; ">Weekdays</button><button aria-pressed="false" style="border: 0; border-radius: 6px; background: transparent; color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-weight: 400; ">Every day</button><button aria-pressed="false" style="border: 0; border-radius: 6px; background: transparent; color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-weight: 400; ">Every hour</button><button aria-pressed="false" style="border: 0; border-radius: 6px; background: transparent; color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-weight: 400; ">Custom</button></div>
+<label for="sc-time" style="font-size: 12px; color: var(--text-secondary)">at</label><input id="sc-time" type="text" value="08:00" style="width: 64px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px">
+</div>
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 10px">
+<label for="sc-cron" style="font-size: 12px; color: var(--text-secondary)">cron</label><input id="sc-cron" type="text" value="0 8 * * 1-5" style="width: 150px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px">
+<span style="flex: 1; min-width: 160px; font-size: 12px; color: var(--title-ink)">At 8:00, Monday to Friday, in this computer's time zone</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; "><label for="sc-miss" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">If Saffron was closed or the computer asleep</label><select id="sc-miss" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>Run once when Saffron is next open</option><option>Skip it</option></select></div>
+<fieldset style="margin: 0; border: 0; border-top: 1px solid var(--border-color); padding: 16px 0 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 500; color: var(--title-ink)">With nobody watching</legend>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked disabled style="accent-color: var(--primary)">Anything that sends, posts, commits or deletes stops and waits for me</label>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">Finish with a report</label>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">Notify me when it needs me</label>
+<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" style="accent-color: var(--primary)">Notify me when it finishes with nothing to do</label>
+</fieldset>
+</div>
+</div>
+<aside class="dr-diff" aria-label="Recent runs" style="width: 340px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; border-left: 1px solid var(--border-color); background: var(--surface); padding: 18px 20px; overflow: hidden">
+<h2 style="margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary); margin-bottom: 4px">Recent runs</h2>
+<div style="display: flex; align-items: flex-start; gap: 10px; border-top: 1px solid var(--border-light); padding: 9px 0"><span style="padding-top: 4px"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; margin: 0 2px; flex: none; border-radius: 1px; background: var(--warn); transform: rotate(45deg)"></span></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="color: var(--title-ink)">Needs you</span><span style="font-size: 12px; color: var(--text-secondary)">Replies drafted, waiting to be sent</span></span><button style="border: 0; background: transparent; color: var(--title-ink); font-size: 12px; text-decoration: underline">Open</button></div>
+<div style="display: flex; align-items: flex-start; gap: 10px; border-top: 1px solid var(--border-light); padding: 9px 0"><span style="padding-top: 4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="3" stroke-linecap="round" role="img" aria-label="Done" style="flex: none"><path d="m4 12 5 5L20 6"></path></svg></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="color: var(--title-ink)">Report ready</span><span style="font-size: 12px; color: var(--text-secondary)">Nothing needed a reply</span></span><button style="border: 0; background: transparent; color: var(--title-ink); font-size: 12px; text-decoration: underline">Open</button></div>
+<div style="display: flex; align-items: flex-start; gap: 10px; border-top: 1px solid var(--border-light); padding: 9px 0"><span style="padding-top: 4px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="3" stroke-linecap="round" role="img" aria-label="Stopped" style="flex: none"><path d="M6 6l12 12"></path><path d="M18 6 6 18"></path></svg></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="color: var(--title-ink)">Stopped</span><span style="font-size: 12px; color: var(--text-secondary)">The Gmail sign-in had expired</span></span><button style="border: 0; background: transparent; color: var(--title-ink); font-size: 12px; text-decoration: underline">Open</button></div>
+<div style="display: flex; align-items: flex-start; gap: 10px; border-top: 1px solid var(--border-light); padding: 9px 0"><span style="padding-top: 4px"><span role="img" aria-label="Skipped" style="width: 8px; height: 2px; margin: 0 2px; flex: none; background: var(--text-secondary)"></span></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="color: var(--title-ink)">Skipped</span><span style="font-size: 12px; color: var(--text-secondary)">Saffron was closed; ran once on next open</span></span><button style="border: 0; background: transparent; color: var(--title-ink); font-size: 12px; text-decoration: underline">Open</button></div>
+<p style="margin: 10px 0 0; font-size: 12px; line-height: 1.55; color: var(--text-secondary)">Each run is an ordinary thread. Open one to see every stage and its report.</p>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","flexoki-dark"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'dark' };
+}
+}
+</script>
+</body>
+</html>

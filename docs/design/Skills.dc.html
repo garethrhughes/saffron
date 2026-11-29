@@ -56,14 +56,14 @@ a{color:#61afef}a:hover{color:#7cc0f5}
 <span style="flex: 1">Import a skill</span>
 </button>
 </div>
-<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Agents and skills live inside Saffron, not in your projects.</p>
+<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Saved under .saffron/ in the project, so they can be checked in.</p>
 </aside>
 
 <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface)">
 <header class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 24px 14px; border-bottom: 1px solid var(--border-color)">
 <div class="dr-wrap" style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px">
 <h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; color: var(--title-ink)">caveman</h1>
-<span style="font-size: 12px; color: var(--text-secondary)">Skill, kept in Saffron</span>
+<span style="font-size: 12px; color: var(--text-secondary)">.saffron/skills/caveman/</span>
 </div>
 <button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Duplicate</button>
 <button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Export</button>
@@ -92,7 +92,7 @@ a{color:#61afef}a:hover{color:#7cc0f5}
 <label for="sk-body" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">SKILL.md</label>
 <textarea id="sk-body" style="flex: 1; min-height: 200px; resize: none; border: 0; outline: 0; background: var(--term-bg); color: var(--text-primary); padding: 12px 14px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.7">[YOUR SKILL'S INSTRUCTIONS]
 
-Each file in the skill opens here as text and saves inside Saffron.</textarea>
+Each file in the skill opens here as text and saves into that folder.</textarea>
 </div>
 </div>
 </div>
@@ -103,7 +103,7 @@ Each file in the skill opens here as text and saves inside Saffron.</textarea>
 <button style="display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-alt); color: var(--title-ink); padding: 10px 12px; text-align: left"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">From a folder</span><span style="font-size: 12px; color: var(--text-secondary)">Any folder with a SKILL.md in it</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <button style="display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-alt); color: var(--title-ink); padding: 10px 12px; text-align: left"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">From a file</span><span style="font-size: 12px; color: var(--text-secondary)">A .zip or .skill package</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <button style="display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-alt); color: var(--title-ink); padding: 10px 12px; text-align: left"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">From a Git address</span><span style="font-size: 12px; color: var(--text-secondary)">A repository, or a folder inside one</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button>
-<p style="margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-secondary)">Importing makes a copy inside Saffron. The original is left alone and later changes to it don't follow.</p>
+<p style="margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-secondary)">Importing copies it into .saffron/skills/. The original is left alone and later changes to it don't follow.</p>
 </div>
 
 <div style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border-color); padding-top: 16px">

@@ -47,14 +47,14 @@ a{color:#61afef}a:hover{color:#7cc0f5}
 <span style="flex: 1">New workflow</span>
 </button>
 </div>
-<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Workflows live inside Saffron. The number is how many steps each has.</p>
+<p style="flex: none; margin: 0; border-top: 1px solid var(--border-color); padding: 10px 16px; font-size: 12px; color: var(--text-secondary)">Saved in .saffron/workflows/. The number is how many steps each has.</p>
 </aside>
 
 <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface)">
 <header class="dr-wrap" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 24px 14px; border-bottom: 1px solid var(--border-color)">
 <div class="dr-wrap" style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px">
 <h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; color: var(--title-ink)">Feature build</h1>
-<span style="color: var(--text-secondary)">Architect, Developer, Reviewer · 3 steps, 1 loop</span>
+<span style="color: var(--text-secondary)">4 steps, 1 loop, 1 condition, 1 report</span>
 </div>
 <button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500">Duplicate</button>
 <button style="display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; background: var(--primary); color: var(--primary-fg); padding: 7px 12px; font-size: 13px; font-weight: 600"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"></path></svg>Run on a new thread</button>
@@ -64,86 +64,77 @@ a{color:#61afef}a:hover{color:#7cc0f5}
 <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 24px; background: var(--surface-alt); overflow: hidden">
 
 <div class="dr-wrap" style="flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 24px">
-<div style="flex: 1 1 400px; min-width: 0; max-width: 460px; display: flex; flex-direction: column; gap: 4px">
-<div style="display: flex; align-items: center; gap: 12px; border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 10px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Start</span><span style="font-weight: 600; color: var(--title-ink)">Your task</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary)">and a project or inbox</span></div>
-<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
-<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 12px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 1</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Architect</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">opus</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Hands on a plan</span></div>
-<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
-<div style="display: flex; flex-direction: column; gap: 4px; border: 1.5px dashed var(--accent); border-radius: 14px; padding: 10px">
-<div style="display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px; font-size: 12px; color: var(--title-ink)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5l2 2"></path><path d="M20 4v5h-5"></path><path d="M20 12a8 8 0 0 1-14 5l-2-2"></path><path d="M4 20v-5h5"></path></svg><span style="flex: 1; font-weight: 600">Loop until the reviewer approves</span><span>at most <span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace">3</span> rounds</span></div>
-<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 12px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 2</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Developer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Hands on a diff</span></div>
-<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
-<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 10px; background: var(--surface); padding: 12px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 3</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Reviewer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Approves or sends back</span></div>
-<p style="margin: 6px 4px 0; font-size: 12px; color: var(--text-secondary)">Changes requested go back to Developer.</p>
+<div style="flex: 1 1 400px; min-width: 0; max-width: 470px; display: flex; flex-direction: column; gap: 3px">
+<div style="display: flex; align-items: center; gap: 12px; border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 9px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Start</span><span style="font-weight: 600; color: var(--title-ink)">Your task</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary)">and a project or the scratchpad</span></div>
+<svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 1v16"></path><path d="m7 12 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 11px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 1</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Architect</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">opus</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Returns a plan</span></div>
+<svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 1v16"></path><path d="m7 12 5 5 5-5"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 3px; border: 1.5px dashed var(--accent); border-radius: 14px; padding: 9px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px; font-size: 12px; color: var(--title-ink)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M4 12a8 8 0 0 1 14-5l2 2"></path><path d="M20 4v5h-5"></path><path d="M20 12a8 8 0 0 1-14 5l-2-2"></path><path d="M4 20v-5h5"></path></svg><span style="font-weight: 600">Loop until</span><span style="flex: 1; min-width: 0; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">reviewer.verdict == "approved"</span><span style="color: var(--text-secondary)">at most 3 rounds</span></div>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 11px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 2</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Developer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Returns a diff</span></div>
+<svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 1v16"></path><path d="m7 12 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 11px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 3</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Reviewer</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">sonnet</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Returns a verdict</span></div>
 </div>
-<svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 2v17"></path><path d="m7 14 5 5 5-5"></path></svg>
-<div style="display: flex; align-items: center; gap: 12px; border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 10px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">End</span><span style="font-weight: 600; color: var(--title-ink)">Done</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary)">ready to commit</span></div>
-<button style="align-self: flex-start; margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 6px 12px; font-size: 13px; font-weight: 500"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>Add a step</button>
+<svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 1v16"></path><path d="m7 12 5 5 5-5"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 3px; border: 1.5px solid var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 14px; padding: 9px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px; font-size: 12px; color: var(--title-ink)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M12 3v6"></path><path d="M12 9 5 15v6"></path><path d="m12 9 7 6v6"></path></svg><span style="font-weight: 600">If</span><span style="flex: 1; min-width: 0; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">developer.touches_security == true</span><span style="color: var(--text-secondary)">otherwise skip</span></div>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 11px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 4</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Infosec</span><span style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">opus</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px">Returns findings</span></div>
+</div>
+<svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 1v16"></path><path d="m7 12 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); padding: 11px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Report</span><span style="font-size: 14px; font-weight: 600; color: var(--title-ink)">Write the report</span><span style="flex: 1; min-width: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: var(--text-secondary)">.saffron/reports/</span></div>
+<svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-left: 22px"><path d="M12 1v16"></path><path d="m7 12 5 5 5-5"></path></svg>
+<div style="display: flex; align-items: center; gap: 12px; border: 1px dashed var(--text-secondary); border-radius: 10px; padding: 9px 14px"><span style="width: 52px; flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">End</span><span style="font-weight: 600; color: var(--title-ink)">Done</span><span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; color: var(--text-secondary)">ready to commit</span></div>
+<div class="dr-wrap" style="display: flex; align-items: center; gap: 6px; margin-top: 10px"><span style="font-size: 12px; color: var(--text-secondary)">Add</span>
+<button style="border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 5px 10px; font-size: 12px; font-weight: 500">Agent step</button>
+<button style="border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 5px 10px; font-size: 12px; font-weight: 500">Loop</button>
+<button style="border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 5px 10px; font-size: 12px; font-weight: 500">If</button>
+<button style="border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 5px 10px; font-size: 12px; font-weight: 500">Report</button>
+</div>
 </div>
 
 <div style="flex: 1 1 260px; min-width: 0; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface); overflow: hidden">
 <div style="display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border-color); padding: 8px 14px">
-<span style="flex: 1; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Definition</span>
-<button style="border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-raised); color: var(--title-ink); padding: 4px 10px; font-size: 12px; font-weight: 500">Export</button>
+<span style="flex: 1; min-width: 0; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: var(--title-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">.saffron/workflows/feature-build.yml</span>
 </div>
-<pre style="margin: 0; padding: 12px 14px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.7; color: var(--text-primary); overflow: hidden">name: Feature build
+<pre style="margin: 0; padding: 12px 14px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.65; color: var(--text-primary); overflow: hidden">name: Feature build
 steps:
   - agent: architect
-    hands_on: plan
   - loop:
-      until: reviewer.approved
+      until: reviewer.verdict == "approved"
       max_rounds: 3
       on_exhausted: ask
       steps:
         - agent: developer
         - agent: reviewer
-          fresh_each_round: true</pre>
-<p style="margin: 0; border-top: 1px solid var(--border-color); padding: 8px 14px; font-size: 12px; color: var(--text-secondary)">Kept in Saffron. Nothing is written to your projects.</p>
+          fresh_each_round: true
+  - if: developer.touches_security == true
+    steps:
+      - agent: infosec
+  - report:
+      from: all
+      save_to: .saffron/reports/</pre>
+<p style="margin: 0; border-top: 1px solid var(--border-color); padding: 8px 14px; font-size: 12px; color: var(--text-secondary)">A file in the project, so it can be checked in. The diagram edits this file.</p>
 </div>
 </div>
 </div>
 
-<aside class="dr-diff" aria-label="Step settings" style="width: 300px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; border-left: 1px solid var(--border-color); background: var(--surface); padding: 18px 20px; overflow: hidden">
-<div style="display: flex; flex-direction: column; gap: 2px">
-<span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">Step 3</span>
-<h2 style="margin: 0; font-size: 17px; font-weight: 600; color: var(--title-ink)">Reviewer</h2>
+<aside class="dr-diff" aria-label="Condition settings" style="width: 300px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; border-left: 1px solid var(--border-color); background: var(--surface); padding: 18px 20px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary)">If block</span><h2 style="margin: 0; font-size: 17px; font-weight: 600; color: var(--title-ink)">Security check needed?</h2></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="wf-name" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Name</label><input id="wf-name" type="text" value="Security check needed?" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"></div>
+<fieldset style="margin: 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 500; color: var(--title-ink)">Run the steps inside when</legend>
+<label for="wf-f" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Field</label><select id="wf-f" style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>developer.touches_security</option><option>developer.tests</option><option>developer.files_changed</option><option>reviewer.verdict</option></select>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<label for="wf-op" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Comparison</label><select id="wf-op" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>is</option><option>is not</option><option>contains</option><option>is more than</option></select>
+<label for="wf-v" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Value</label><select id="wf-v" style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>true</option><option>false</option></select>
 </div>
-
-<div style="display: flex; flex-direction: column; gap: 6px">
-<label for="wf-agent" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Agent</label>
-<select id="wf-agent" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 6px 10px"><option>reviewer</option><option>infosec</option><option>architect</option></select>
-</div>
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
-<div style="display: flex; flex-direction: column; gap: 6px">
-<label for="wf-provider" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Provider</label>
-<select id="wf-provider" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 6px 10px"><option>Anthropic</option></select>
-</div>
-<div style="display: flex; flex-direction: column; gap: 6px">
-<label for="wf-model" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Model</label>
-<select id="wf-model" style="font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>sonnet</option><option>opus</option><option>haiku</option></select>
-</div>
-</div>
-
-<div style="display: flex; align-items: flex-start; gap: 12px; border-top: 1px solid var(--border-color); padding-top: 14px">
-<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-<span id="wf-fresh" style="font-weight: 500; color: var(--title-ink)">Fresh agent each round</span>
-<span style="font-size: 12px; color: var(--text-secondary)">Every round starts a new reviewer that hasn't seen the last one.</span>
-</div>
-<button role="switch" aria-checked="true" aria-labelledby="wf-fresh" style="width: 34px; height: 20px; flex: none; border: 0; border-radius: 999px; background: var(--primary); padding: 2px; display: flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 999px; background: #ffffff"></span></button>
-</div>
-
-<fieldset style="margin: 0; border: 0; border-top: 1px solid var(--border-color); padding: 14px 0 0; display: flex; flex-direction: column; gap: 8px">
-<legend style="float: left; width: 100%; padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 500; color: var(--title-ink)">It is given</legend>
-<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">The architect's plan</label>
-<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">The diff since the last round</label>
-<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--primary)">Test output</label>
-<label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" style="accent-color: var(--primary)">The whole thread</label>
+<button style="align-self: flex-start; border: 1px dashed var(--text-secondary); border-radius: 8px; background: transparent; color: var(--title-ink); padding: 4px 10px; font-size: 12px">Add another condition</button>
 </fieldset>
-
-<div style="border-top: 1px solid var(--border-color); padding-top: 14px; display: flex; flex-direction: column; gap: 10px">
-<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1">When it approves</span><span style="font-weight: 500; color: var(--title-ink)">Done</span></div>
-<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1">When it asks for changes</span><span style="font-weight: 500; color: var(--title-ink)">Back to Developer</span></div>
-<div style="display: flex; align-items: center; gap: 8px"><label for="wf-out" style="flex: 1">When rounds run out</label><select id="wf-out" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 4px 8px"><option>Stop and ask me</option><option>Stop</option><option>Carry on</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 6px; "><label for="wf-else" style="font-size: 12px; font-weight: 500; color: var(--title-ink)">Otherwise</label><select id="wf-else" style="font: inherit; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-alt); color: var(--title-ink); padding: 7px 10px"><option>Skip to the next step</option><option>Stop and ask me</option><option>End the workflow</option></select></div>
+<div style="border-top: 1px solid var(--border-color); padding-top: 14px; display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary)">Where the fields come from</h3>
+<p style="margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-secondary)">Conditions read the JSON each agent returns. Loops use the same builder for their "until".</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 11px"><span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 2px 8px; color: var(--title-ink)">summary</span><span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 2px 8px; color: var(--title-ink)">files_changed</span><span style="border: 1px solid var(--border-color); border-radius: 999px; padding: 2px 8px; color: var(--title-ink)">tests</span><span style="border: 1px solid var(--accent); border-radius: 999px; padding: 2px 8px; color: var(--title-ink)">touches_security</span></div>
 </div>
 </aside>
 </div>
