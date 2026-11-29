@@ -1,0 +1,410 @@
+{
+  "label": "b-gate-ask-rule",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/b-gate-ask-rule/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/b-gate-ask-rule/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash,Read --setting-sources '' --strict-mcp-config --disable-slash-commands --settings '{\"permissions\":{\"ask\":[\"Bash\",\"Read\"]}}'",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 5,
+    "first_stdout_ms": 738,
+    "init_ms": 738,
+    "turn1_first_delta_ms": 5543,
+    "turn1_result_ms": 5558,
+    "exit_ms": 6138
+  },
+  "events": {
+    "assistant": 4,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 19,
+    "stream_event/content_block_delta/text_delta": 1,
+    "stream_event/content_block_start": 4,
+    "stream_event/content_block_stop": 4,
+    "stream_event/message_delta": 4,
+    "stream_event/message_start": 4,
+    "stream_event/message_stop": 4,
+    "system/init": 1,
+    "system/status": 4,
+    "user": 3
+  },
+  "textDeltas": {
+    "count": 1,
+    "first_ms": 5543,
+    "last_ms": 5543,
+    "distinctArrivalMs": 1
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "112bb6c8-be7d-46be-97bb-eaeb3793ce30",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash",
+      "Read"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-b-gate-ask-rule-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 56091,
+      "at": "2026-11-29T22:04:03.2227559+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "echo s3-readonly",
+            "description": "Echo s3-readonly string"
+          },
+          "tool_use_id": "toolu_01D77Rta5YQyqhRrSQRLvs6K"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01D77Rta5YQyqhRrSQRLvs6K",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:04:04.7751893+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"echo s3-readonly\",\"description\":\"Echo s3-readonly string\"}}",
+      "at": "2026-11-29T22:04:04.7837366+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Read",
+          "input": {
+            "file_path": "/home/gareth/Documents/saffron/spikes/s3-cli/work/b-gate-ask-rule/project/README.txt"
+          },
+          "tool_use_id": "toolu_014ufmdHFyNWotDMpmC35P9Z"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_014ufmdHFyNWotDMpmC35P9Z",
+          "progressToken": 2
+        }
+      },
+      "at": "2026-11-29T22:04:06.1376750+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"file_path\":\"/home/gareth/Documents/saffron/spikes/s3-cli/work/b-gate-ask-rule/project/README.txt\"}}",
+      "at": "2026-11-29T22:04:06.1377698+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "ls",
+            "description": "List files in current directory"
+          },
+          "tool_use_id": "toolu_01DZNWBbjAkwGYKaQt7ktpx6"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01DZNWBbjAkwGYKaQt7ktpx6",
+          "progressToken": 3
+        }
+      },
+      "at": "2026-11-29T22:04:07.2945298+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"ls\",\"description\":\"List files in current directory\"}}",
+      "at": "2026-11-29T22:04:07.2946304+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1927,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01D77Rta5YQyqhRrSQRLvs6K",
+      "input": {
+        "command": "echo s3-readonly",
+        "description": "Echo s3-readonly string"
+      }
+    },
+    {
+      "t_ms": 2098,
+      "kind": "tool_result",
+      "id": "toolu_01D77Rta5YQyqhRrSQRLvs6K",
+      "is_error": false,
+      "content": "\"s3-readonly\""
+    },
+    {
+      "t_ms": 3300,
+      "kind": "tool_use",
+      "name": "Read",
+      "id": "toolu_014ufmdHFyNWotDMpmC35P9Z",
+      "input": {
+        "file_path": "/home/gareth/Documents/saffron/spikes/s3-cli/work/b-gate-ask-rule/project/README.txt"
+      }
+    },
+    {
+      "t_ms": 3327,
+      "kind": "tool_result",
+      "id": "toolu_014ufmdHFyNWotDMpmC35P9Z",
+      "is_error": null,
+      "content": "\"1\\tempty spike project\\n2\\t\""
+    },
+    {
+      "t_ms": 4465,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01DZNWBbjAkwGYKaQt7ktpx6",
+      "input": {
+        "command": "ls",
+        "description": "List files in current directory"
+      }
+    },
+    {
+      "t_ms": 4486,
+      "kind": "tool_result",
+      "id": "toolu_01DZNWBbjAkwGYKaQt7ktpx6",
+      "is_error": false,
+      "content": "\"README.txt\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 4564,
+      "stop_reason": "end_turn",
+      "session_id": "112bb6c8-be7d-46be-97bb-eaeb3793ce30",
+      "total_cost_usd": 0.0011291600000000001,
+      "usage": {
+        "input_tokens": 8,
+        "cache_creation_input_tokens": 3856,
+        "cache_read_input_tokens": 23116,
+        "output_tokens": 252,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 3856,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 3,
+            "cache_read_input_tokens": 6811,
+            "cache_creation_input_tokens": 107,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 107
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 8,
+          "outputTokens": 252,
+          "cacheReadInputTokens": 23116,
+          "cacheCreationInputTokens": 3856,
+          "webSearchRequests": 0,
+          "costUSD": 0.0011291600000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3856,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 4,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "done",
+      "ttft_ms": 1218,
+      "type": "result",
+      "duration_ms": 4853,
+      "uuid": "8cb67cf7-7ab7-4203-9ec1-81b43f08507f",
+      "begun_message_ids": [
+        "msg_011ChXyaHoesNJ2o6nPE7Eq5",
+        "msg_011ChXyaPf9Kysc5gZUbHcrT",
+        "msg_011ChXyaUjEfGYS5eWZzehEY",
+        "msg_011ChXyaZef7ytwNtV4FcvU5"
+      ],
+      "ttft_stream_ms": 1044,
+      "time_to_request_ms": 77,
+      "first_content_frame_ms": 1045,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 8,
+          "outputTokens": 252,
+          "cacheReadInputTokens": 23116,
+          "cacheCreationInputTokens": 3856,
+          "webSearchRequests": 0,
+          "costUSD": 0.0011291600000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3856,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "done\ndone\n"
+}

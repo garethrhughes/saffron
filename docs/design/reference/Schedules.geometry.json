@@ -8,6 +8,38 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1338,
+   "y": 15,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1338,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1370,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1402,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
@@ -138,7 +170,7 @@
   {
    "tag": "button",
    "label": "Run now",
-   "x": 1270.5,
+   "x": 1170.5,
    "y": 18,
    "w": 79,
    "h": 33
@@ -146,7 +178,7 @@
   {
    "tag": "button",
    "label": "Save",
-   "x": 1361,
+   "x": 1261,
    "y": 18,
    "w": 55,
    "h": 33

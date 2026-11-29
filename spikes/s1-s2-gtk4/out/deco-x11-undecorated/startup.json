@@ -1,0 +1,86 @@
+[
+  {
+    "frame": 1,
+    "sinceMainMs": 732.4,
+    "sinceProcessStartMs": 752,
+    "pageAllocated": "1440x900",
+    "contentArranged": "-1x-1"
+  },
+  {
+    "frame": 2,
+    "sinceMainMs": 771.9,
+    "sinceProcessStartMs": 791,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 3,
+    "sinceMainMs": 772.2,
+    "sinceProcessStartMs": 792,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 4,
+    "sinceMainMs": 787.9,
+    "sinceProcessStartMs": 807,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 5,
+    "sinceMainMs": 804.2,
+    "sinceProcessStartMs": 824,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 6,
+    "sinceMainMs": 820.4,
+    "sinceProcessStartMs": 840,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 7,
+    "sinceMainMs": 837.6,
+    "sinceProcessStartMs": 857,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 8,
+    "sinceMainMs": 853.8,
+    "sinceProcessStartMs": 873,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 9,
+    "sinceMainMs": 871,
+    "sinceProcessStartMs": 891,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 10,
+    "sinceMainMs": 887.2,
+    "sinceProcessStartMs": 907,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 11,
+    "sinceMainMs": 904.4,
+    "sinceProcessStartMs": 924,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  },
+  {
+    "frame": 12,
+    "sinceMainMs": 920.6,
+    "sinceProcessStartMs": 940,
+    "pageAllocated": "1440x900",
+    "contentArranged": "1440x900"
+  }
+]

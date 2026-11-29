@@ -8,6 +8,38 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1338,
+   "y": 15,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1338,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1370,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1402,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
@@ -162,7 +194,7 @@
   {
    "tag": "div",
    "label": "Thread view",
-   "x": 1155,
+   "x": 1051,
    "y": 12.5,
    "w": 158.5,
    "h": 29.5
@@ -170,7 +202,7 @@
   {
    "tag": "button",
    "label": "Conversation",
-   "x": 1157,
+   "x": 1053,
    "y": 14.5,
    "w": 92,
    "h": 25.5
@@ -178,7 +210,7 @@
   {
    "tag": "button",
    "label": "Stages",
-   "x": 1250.5,
+   "x": 1146.5,
    "y": 14.5,
    "w": 60.5,
    "h": 25.5
@@ -186,7 +218,7 @@
   {
    "tag": "button",
    "label": "Open report",
-   "x": 1325,
+   "x": 1221,
    "y": 12,
    "w": 95,
    "h": 31

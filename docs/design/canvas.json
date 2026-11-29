@@ -190,7 +190,9 @@
     "b-schedules-2",
     "b-runview-0",
     "b-runview-1",
-    "b-runview-2"
+    "b-runview-2",
+    "b-main-0",
+    "b-main-1"
   ],
   "notes": {
     "b-agents-0": {
@@ -199,6 +201,20 @@
       "w": 440,
       "x": 3040,
       "y": 1020
+    },
+    "b-main-0": {
+      "fill": "blue",
+      "text": "Build note: Window controls live in each screen's existing top bar; there is no separate title bar. The frame's \"platform\" tweak switches them. Windows: minimise, maximise and close flush in the top right corner, 46 by 32 each; close turns red on hover. Linux: three round 24px buttons at the right of the top bar. macOS: traffic lights at the top left, drawn by the system, in place of the app mark. The lights are 52px across and do not fit a 56px rail, so on macOS the rail is 72px wide and the lights sit centred in it with 10px either side. Everything to the right of the rail is 16px narrower on macOS.",
+      "w": 440,
+      "x": 3040,
+      "y": 2040
+    },
+    "b-main-1": {
+      "fill": "blue",
+      "text": "Build note: The top bar reserves room at its right end for the controls (124px on Linux, 154px on Windows), so its own buttons shift left by that much. The top bar is the drag region, except its buttons; double-click maximises. The Linux buttons follow GTK and assume the app draws its own window frame. On KDE Plasma the window manager normally draws a title bar, so either opt into client-side decorations there or hide these buttons and keep the system frame.",
+      "w": 440,
+      "x": 3540,
+      "y": 2040
     },
     "b-runview-0": {
       "fill": "blue",

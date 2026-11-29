@@ -8,6 +8,38 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1338,
+   "y": 15,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1338,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1370,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1402,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
@@ -122,7 +154,7 @@
   {
    "tag": "div",
    "label": "View",
-   "x": 1159,
+   "x": 1059,
    "y": 19.5,
    "w": 132.5,
    "h": 29.5
@@ -130,7 +162,7 @@
   {
    "tag": "button",
    "label": "Form",
-   "x": 1161,
+   "x": 1061,
    "y": 21.5,
    "w": 48.5,
    "h": 25.5
@@ -138,7 +170,7 @@
   {
    "tag": "button",
    "label": "Markdown",
-   "x": 1211.5,
+   "x": 1111.5,
    "y": 21.5,
    "w": 78,
    "h": 25.5
@@ -146,7 +178,7 @@
   {
    "tag": "button",
    "label": "Try in a thread",
-   "x": 1303.5,
+   "x": 1203.5,
    "y": 18,
    "w": 112.5,
    "h": 33

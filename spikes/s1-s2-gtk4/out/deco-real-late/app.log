@@ -1,0 +1,10 @@
+
+(Spike.Linux:100792): Gtk-CRITICAL **: 09:42:02.495: Unable to connect to the accessibility bus at 'unix:path=/run/user/1001/at-spi/bus_0,guid=6db89ce2969ee18f5a4438336b0c8f33': Could not connect: No such file or directory
+
+(Spike.Linux:100792): Gtk-WARNING **: 09:42:02.496: gtk_window_set_titlebar() called on a realized window
+
+(Spike.Linux:100792): Gtk-WARNING **: 09:42:02.534: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x60de19ead0e0 with width 16 and height -13
+
+(Spike.Linux:100792): Gtk-WARNING **: 09:42:02.534: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x60de19eeefe0 with width 16 and height -13
+
+(Spike.Linux:100792): Gtk-WARNING **: 09:42:02.534: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x60de19ef1270 with width 16 and height -13

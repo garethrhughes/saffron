@@ -1,0 +1,410 @@
+{
+  "renderer": "ToplevelHelper / GSK_RENDERER=(default) / GDK_BACKEND=(default)",
+  "rows": 10000,
+  "afterLoad": {
+    "scrollValue": 0,
+    "scrollUpper": 1045484,
+    "pageSize": 900,
+    "atBottom": false,
+    "mappedRows": 13,
+    "firstMapped": 0,
+    "lastMapped": 12,
+    "rowViewsAlive": 205,
+    "inflationsTotal": 205,
+    "rssMb": 313.2,
+    "gcHeapMb": 13.8
+  },
+  "idle": {
+    "frameMs": {
+      "count": 121,
+      "p50": 0.12,
+      "p95": 0.24,
+      "p99": 0.31,
+      "max": 0.33,
+      "mean": 0.14
+    },
+    "frameIntervalMs": {
+      "count": 120,
+      "p50": 16.29,
+      "p95": 17.27,
+      "p99": 17.38,
+      "max": 17.42,
+      "mean": 16.65
+    },
+    "over16_7": 0
+  },
+  "jumpToLast": {
+    "ms": 1165,
+    "state": {
+      "scrollValue": 594964,
+      "scrollUpper": 595864,
+      "pageSize": 900,
+      "atBottom": true,
+      "mappedRows": 13,
+      "firstMapped": 9987,
+      "lastMapped": 9999,
+      "rowViewsAlive": 410,
+      "inflationsTotal": 410,
+      "rssMb": 321.9,
+      "gcHeapMb": 24.7
+    }
+  },
+  "streamNoAssist": {
+    "updates": 90,
+    "updatesPerSecond": 30,
+    "textLength": 1524,
+    "handlerMs": {
+      "count": 90,
+      "p50": 0.04,
+      "p95": 0.09,
+      "p99": 1.47,
+      "max": 1.47,
+      "mean": 0.07
+    },
+    "handlerFirst50Ms": {
+      "count": 50,
+      "p50": 0.04,
+      "p95": 0.16,
+      "p99": 1.47,
+      "max": 1.47,
+      "mean": 0.08
+    },
+    "handlerLast50Ms": {
+      "count": 50,
+      "p50": 0.04,
+      "p95": 0.07,
+      "p99": 0.28,
+      "max": 0.28,
+      "mean": 0.05
+    },
+    "frames": {
+      "frameMs": {
+        "count": 263,
+        "p50": 0.2,
+        "p95": 0.74,
+        "p99": 0.91,
+        "max": 1.18,
+        "mean": 0.28
+      },
+      "frameIntervalMs": {
+        "count": 263,
+        "p50": 15.13,
+        "p95": 17.74,
+        "p99": 17.87,
+        "max": 18,
+        "mean": 11.43
+      },
+      "over16_7": 0
+    }
+  },
+  "streamNoAssistState": {
+    "rowHeightBefore": 37,
+    "rowHeightAfter": 37,
+    "label": {
+      "textLength": 1524,
+      "layoutHeightPx": 358.4,
+      "lines": 16,
+      "allocatedHeight": 23
+    },
+    "state": {
+      "scrollValue": 594964,
+      "scrollUpper": 595864,
+      "pageSize": 900,
+      "atBottom": true,
+      "mappedRows": 13,
+      "firstMapped": 9987,
+      "lastMapped": 9999,
+      "rowViewsAlive": 410,
+      "inflationsTotal": 0,
+      "rssMb": 324.8,
+      "gcHeapMb": 25.4
+    },
+    "measures": {
+      "lastRow": 0,
+      "otherRows": 0,
+      "otherRowCount": 0,
+      "inflations": 0
+    }
+  },
+  "streamStick": {
+    "updates": 151,
+    "updatesPerSecond": 30.2,
+    "textLength": 3940,
+    "handlerMs": {
+      "count": 151,
+      "p50": 0.05,
+      "p95": 0.09,
+      "p99": 0.12,
+      "max": 0.21,
+      "mean": 0.06
+    },
+    "handlerFirst50Ms": {
+      "count": 50,
+      "p50": 0.05,
+      "p95": 0.09,
+      "p99": 0.12,
+      "max": 0.12,
+      "mean": 0.05
+    },
+    "handlerLast50Ms": {
+      "count": 50,
+      "p50": 0.05,
+      "p95": 0.09,
+      "p99": 0.11,
+      "max": 0.11,
+      "mean": 0.06
+    },
+    "frames": {
+      "frameMs": {
+        "count": 300,
+        "p50": 0.1,
+        "p95": 1.33,
+        "p99": 1.43,
+        "max": 1.57,
+        "mean": 0.55
+      },
+      "frameIntervalMs": {
+        "count": 300,
+        "p50": 16.25,
+        "p95": 18.31,
+        "p99": 18.46,
+        "max": 18.5,
+        "mean": 16.66
+      },
+      "over16_7": 0
+    }
+  },
+  "streamStickState": {
+    "rowHeightBefore": 37,
+    "rowHeightAfter": 37,
+    "state": {
+      "scrollValue": 594964,
+      "scrollUpper": 595864,
+      "pageSize": 900,
+      "atBottom": true,
+      "mappedRows": 13,
+      "firstMapped": 9987,
+      "lastMapped": 9999,
+      "rowViewsAlive": 410,
+      "inflationsTotal": 0,
+      "rssMb": 327.5,
+      "gcHeapMb": 27.3
+    },
+    "measures": {
+      "lastRow": 0,
+      "otherRows": 0,
+      "otherRowCount": 0,
+      "inflations": 0
+    }
+  },
+  "streamStickRemeasure": {
+    "updates": 151,
+    "updatesPerSecond": 30.2,
+    "textLength": 6356,
+    "handlerMs": {
+      "count": 151,
+      "p50": 5.12,
+      "p95": 6.91,
+      "p99": 9.49,
+      "max": 23.91,
+      "mean": 5.16
+    },
+    "handlerFirst50Ms": {
+      "count": 50,
+      "p50": 3.92,
+      "p95": 4.38,
+      "p99": 7.04,
+      "max": 7.04,
+      "mean": 3.98
+    },
+    "handlerLast50Ms": {
+      "count": 50,
+      "p50": 5.74,
+      "p95": 9.02,
+      "p99": 9.49,
+      "max": 9.49,
+      "mean": 6.08
+    },
+    "frames": {
+      "frameMs": {
+        "count": 402,
+        "p50": 0.24,
+        "p95": 0.8,
+        "p99": 0.93,
+        "max": 3.89,
+        "mean": 0.29
+      },
+      "frameIntervalMs": {
+        "count": 402,
+        "p50": 16.09,
+        "p95": 18.94,
+        "p99": 22.35,
+        "max": 35.35,
+        "mean": 12.45
+      },
+      "over16_7": 0
+    }
+  },
+  "streamStickRemeasureState": {
+    "rowHeightBefore": 37,
+    "rowHeightAfter": 1493,
+    "label": {
+      "textLength": 6356,
+      "layoutHeightPx": 1500.8,
+      "lines": 67,
+      "allocatedHeight": 1479
+    },
+    "state": {
+      "scrollValue": 595031,
+      "scrollUpper": 597320,
+      "pageSize": 900,
+      "atBottom": false,
+      "mappedRows": 12,
+      "firstMapped": 9988,
+      "lastMapped": 9999,
+      "rowViewsAlive": 410,
+      "inflationsTotal": 0,
+      "rssMb": 334.8,
+      "gcHeapMb": 21.6
+    },
+    "measures": {
+      "lastRow": 176,
+      "otherRows": 275,
+      "otherRowCount": 11,
+      "inflations": 0
+    }
+  },
+  "jumpTo5000": {
+    "frames": {
+      "frameMs": {
+        "count": 85,
+        "p50": 0.04,
+        "p95": 1.58,
+        "p99": 5.86,
+        "max": 5.86,
+        "mean": 0.34
+      },
+      "frameIntervalMs": {
+        "count": 85,
+        "p50": 16.08,
+        "p95": 18.18,
+        "p99": 154.56,
+        "max": 154.56,
+        "mean": 13.41
+      },
+      "over16_7": 0
+    },
+    "state": {
+      "scrollValue": 296403,
+      "scrollUpper": 594275,
+      "pageSize": 900,
+      "atBottom": false,
+      "mappedRows": 13,
+      "firstMapped": 5003,
+      "lastMapped": 5015,
+      "rowViewsAlive": 718,
+      "inflationsTotal": 308,
+      "rssMb": 343.7,
+      "gcHeapMb": 28.3
+    },
+    "inflations": 308
+  },
+  "jumpBackToLast": {
+    "scrollValue": 593200,
+    "scrollUpper": 597342,
+    "pageSize": 900,
+    "atBottom": false,
+    "mappedRows": 11,
+    "firstMapped": 9967,
+    "lastMapped": 9977,
+    "rowViewsAlive": 961,
+    "inflationsTotal": 551,
+    "rssMb": 361.2,
+    "gcHeapMb": 40.6
+  },
+  "scroll": {
+    "frames": {
+      "frameMs": {
+        "count": 423,
+        "p50": 4.1,
+        "p95": 16.08,
+        "p99": 29.36,
+        "max": 33.67,
+        "mean": 4.53
+      },
+      "frameIntervalMs": {
+        "count": 423,
+        "p50": 7.17,
+        "p95": 22.36,
+        "p99": 34.77,
+        "max": 59.8,
+        "mean": 9.47
+      },
+      "over16_7": 20
+    },
+    "inflations": 2319,
+    "state": {
+      "scrollValue": 583781,
+      "scrollUpper": 595551,
+      "pageSize": 900,
+      "atBottom": false,
+      "mappedRows": 8,
+      "firstMapped": 9813,
+      "lastMapped": 9820,
+      "rowViewsAlive": 3280,
+      "inflationsTotal": 2319,
+      "rssMb": 431,
+      "gcHeapMb": 75
+    }
+  },
+  "appendOneRow": {
+    "handlerMs": 116,
+    "scrollValueBefore": 594986,
+    "state": {
+      "scrollValue": 0,
+      "scrollUpper": 594604,
+      "pageSize": 900,
+      "atBottom": false,
+      "mappedRows": 13,
+      "firstMapped": 0,
+      "lastMapped": 12,
+      "rowViewsAlive": 3658,
+      "inflationsTotal": 2697,
+      "rssMb": 452,
+      "gcHeapMb": 85.6
+    },
+    "frames": {
+      "frameMs": {
+        "count": 62,
+        "p50": 0.14,
+        "p95": 0.32,
+        "p99": 6.67,
+        "max": 6.67,
+        "mean": 0.32
+      },
+      "frameIntervalMs": {
+        "count": 62,
+        "p50": 16.29,
+        "p95": 17.32,
+        "p99": 138.58,
+        "max": 138.58,
+        "mean": 18.11
+      },
+      "over16_7": 0
+    }
+  },
+  "finalAfterForcedGc": {
+    "scrollValue": 0,
+    "scrollUpper": 594604,
+    "pageSize": 900,
+    "atBottom": false,
+    "mappedRows": 13,
+    "firstMapped": 0,
+    "lastMapped": 12,
+    "rowViewsAlive": 3658,
+    "inflationsTotal": 2697,
+    "rssMb": 447.1,
+    "gcHeapMb": 74.6
+  },
+  "idleCpuPercentOfOneCore": 2.2
+}

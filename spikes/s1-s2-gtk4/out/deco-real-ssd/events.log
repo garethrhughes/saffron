@@ -1,0 +1,6 @@
+436.0 create page shell theme=dark corrected=True
+543.5 deco mode=ssd applied before show (realized=False)
+609.0 page handler connected
+2150.4 deco facts: display=Display composited=True rgba=True decorated=True titlebar=none cssClasses=[background] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'
+2151.4 dump written
+2193.2 status pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1440x900 surfaceOffset=0,0 active=True maximized=False

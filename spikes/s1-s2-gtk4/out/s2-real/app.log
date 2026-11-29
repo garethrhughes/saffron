@@ -1,0 +1,8 @@
+
+(Spike.Linux:77901): Gtk-CRITICAL **: 09:20:57.381: Unable to connect to the accessibility bus at 'unix:path=/run/user/1001/at-spi/bus_0,guid=6db89ce2969ee18f5a4438336b0c8f33': Could not connect: No such file or directory
+
+(Spike.Linux:77901): Gtk-WARNING **: 09:20:57.414: GtkGizmo 0x5f3e89b5cc80 (slider) reported min width -2, but sizes must be >= 0
+
+(Spike.Linux:77901): Gtk-WARNING **: 09:20:57.414: GtkGizmo 0x5f3e89c72100 (slider) reported min height -2, but sizes must be >= 0
+
+(Spike.Linux:77901): Gtk-WARNING **: 09:20:57.451: Trying to measure GtkLabel 0x5f3e89bdded0 for width of 0, but it needs at least 57

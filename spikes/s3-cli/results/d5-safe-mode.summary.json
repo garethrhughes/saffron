@@ -1,0 +1,190 @@
+{
+  "label": "d5-safe-mode",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/tmp/claude-1001/-home-gareth-Documents-saffron/3be02518-b328-4844-b1c0-7bd207af7934/scratchpad/s3/d5-safe-mode/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /tmp/claude-1001/-home-gareth-Documents-saffron/3be02518-b328-4844-b1c0-7bd207af7934/scratchpad/s3/d5-safe-mode/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash,Read --safe-mode",
+  "envAdded": [],
+  "exitCode": 1,
+  "marks": {
+    "turn1_sent_ms": 7,
+    "first_stdout_ms": 500,
+    "init_ms": 500,
+    "exit_ms": 3171
+  },
+  "events": {
+    "assistant": 2,
+    "rate_limit_event": 1,
+    "stream_event/content_block_delta/input_json_delta": 8,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "stream_event/content_block_delta/thinking_delta": 2,
+    "stream_event/content_block_start": 2,
+    "stream_event/content_block_stop": 2,
+    "stream_event/message_delta": 1,
+    "stream_event/message_start": 1,
+    "stream_event/message_stop": 1,
+    "system/init": 1,
+    "system/status": 2,
+    "system/thinking_tokens": 2,
+    "user": 1
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,terminal_slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "1c641d7e-83da-4f5d-abd4-8c1b2616581f",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash",
+      "Read"
+    ],
+    "mcp_servers": [],
+    "slash_commands": [
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "claude-approvals",
+      "loop",
+      "schedule",
+      "send-to-project",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring",
+      "advisor",
+      "agents",
+      "auto-mode-setup",
+      "autocompact",
+      "clear",
+      "color",
+      "compact",
+      "config",
+      "output-style",
+      "context",
+      "effort",
+      "fast",
+      "focus",
+      "heapdump",
+      "init",
+      "mcp",
+      "import",
+      "model",
+      "__remote-workflow",
+      "workflow-launch-exec",
+      "reload-plugins",
+      "reload-skills",
+      "rename",
+      "ultrareview",
+      "security-review",
+      "usage-credits",
+      "extra-usage",
+      "usage",
+      "insights",
+      "recap",
+      "skill-doctor",
+      "goal",
+      "design-consent",
+      "design-revoke",
+      "list-agents",
+      "team-onboarding"
+    ],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "web-fetch"
+    ],
+    "skills": [
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "claude-approvals",
+      "loop",
+      "schedule",
+      "send-to-project",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring"
+    ],
+    "plugins": [
+      {
+        "name": "typescript-lsp",
+        "path": "/home/gareth/.claude/plugins/cache/claude-plugins-official/typescript-lsp/1.0.0",
+        "source": "typescript-lsp@claude-plugins-official",
+        "version": "1.0.0"
+      },
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ]
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [],
+  "tools": [
+    {
+      "t_ms": 2370,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_012aeFJ5LBU8pnae4bJTstSh",
+      "input": {
+        "command": "touch s3-allow-probe.txt",
+        "description": "Create s3-allow-probe.txt in the working directory"
+      }
+    },
+    {
+      "t_ms": 2385,
+      "kind": "tool_result",
+      "id": "toolu_012aeFJ5LBU8pnae4bJTstSh",
+      "is_error": true,
+      "content": "\"\\u003Ctool_use_error\\u003EError calling tool (Bash): Error: MCP tool mcp__saffron-bridge__approve (passed via --permission-prompt-tool) not found. Available MCP tools: none\\u003C/tool_use_error\\u003E\""
+    }
+  ],
+  "results": [],
+  "assistantText": ""
+}

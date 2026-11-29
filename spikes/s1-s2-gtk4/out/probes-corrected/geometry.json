@@ -1,0 +1,1651 @@
+[
+  {
+    "id": "font:Geist400",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 16,
+      "w": 331,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 16,
+      "w": 331,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 330.974,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 32px",
+      "loadedFont": "Geist 24"
+    }
+  },
+  {
+    "id": "font:Geist500",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 60,
+      "w": 340,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 60,
+      "w": 340,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 339.231,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Medium, 32px",
+      "loadedFont": "Geist Medium 24"
+    }
+  },
+  {
+    "id": "font:Geist600",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 104,
+      "w": 348,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 104,
+      "w": 348,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 347.388,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 32px",
+      "loadedFont": "Geist Semi-Bold 24"
+    }
+  },
+  {
+    "id": "font:Geist700",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 148,
+      "w": 331,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 148,
+      "w": 331,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 330.974,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 32px",
+      "loadedFont": "Geist 24"
+    }
+  },
+  {
+    "id": "font:GeistMono400",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 192,
+      "w": 385,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 192,
+      "w": 385,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 384.004,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Mono 32px",
+      "loadedFont": "Geist Mono 24"
+    }
+  },
+  {
+    "id": "font:GeistMono500",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 236,
+      "w": 385,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 236,
+      "w": 385,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 384.004,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Mono Medium, 32px",
+      "loadedFont": "Geist Mono Medium 24"
+    }
+  },
+  {
+    "id": "font:GeistMono600",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 280,
+      "w": 385,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 280,
+      "w": 385,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 384.004,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Mono SemiBold, 32px",
+      "loadedFont": "Geist Mono Semi-Bold 24"
+    }
+  },
+  {
+    "id": "font:Geist700\u002BBold",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 324,
+      "w": 356,
+      "h": 42
+    },
+    "gtk": {
+      "x": 16,
+      "y": 324,
+      "w": 356,
+      "h": 42
+    },
+    "label": {
+      "text": "Hamburgefonstiv 0123",
+      "markup": "Hamburgefonstiv 0123",
+      "layoutWidthPx": 355.741,
+      "layoutHeightPx": 41.601,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Bold 32px",
+      "loadedFont": "Geist Bold 24"
+    }
+  },
+  {
+    "id": "lh:naive:13:1.45:1",
+    "type": "Label",
+    "maui": {
+      "x": 425,
+      "y": 16,
+      "w": 25,
+      "h": 25
+    },
+    "gtk": {
+      "x": 425,
+      "y": 16,
+      "w": 25,
+      "h": 25
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 24.829,
+      "layoutHeightPx": 24.506,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "lh:naive:13:1.45:4",
+    "type": "Label",
+    "maui": {
+      "x": 462,
+      "y": 16,
+      "w": 25,
+      "h": 99
+    },
+    "gtk": {
+      "x": 462,
+      "y": 16,
+      "w": 25,
+      "h": 99
+    },
+    "label": {
+      "text": "Line\nLine\nLine\nLine",
+      "markup": "Line\nLine\nLine\nLine",
+      "layoutWidthPx": 24.829,
+      "layoutHeightPx": 98.023,
+      "lineCount": 4,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "lh:fixed:13:1.45:1",
+    "type": "Label",
+    "maui": {
+      "x": 499,
+      "y": 16,
+      "w": 25,
+      "h": 19
+    },
+    "gtk": {
+      "x": 499,
+      "y": 16,
+      "w": 25,
+      "h": 19
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 24.829,
+      "layoutHeightPx": 18.851,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "lh:fixed:13:1.45:4",
+    "type": "Label",
+    "maui": {
+      "x": 536,
+      "y": 16,
+      "w": 25,
+      "h": 76
+    },
+    "gtk": {
+      "x": 536,
+      "y": 16,
+      "w": 25,
+      "h": 76
+    },
+    "label": {
+      "text": "Line\nLine\nLine\nLine",
+      "markup": "Line\nLine\nLine\nLine",
+      "layoutWidthPx": 24.829,
+      "layoutHeightPx": 75.402,
+      "lineCount": 4,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "lh:none:13:1.45:1",
+    "type": "Label",
+    "maui": {
+      "x": 573,
+      "y": 16,
+      "w": 25,
+      "h": 17
+    },
+    "gtk": {
+      "x": 573,
+      "y": 16,
+      "w": 25,
+      "h": 17
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 24.829,
+      "layoutHeightPx": 16.9,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "lh:naive:14:1.6:1",
+    "type": "Label",
+    "maui": {
+      "x": 610,
+      "y": 16,
+      "w": 27,
+      "h": 30
+    },
+    "gtk": {
+      "x": 610,
+      "y": 16,
+      "w": 27,
+      "h": 30
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 26.739,
+      "layoutHeightPx": 29.121,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "lh:naive:14:1.6:4",
+    "type": "Label",
+    "maui": {
+      "x": 649,
+      "y": 16,
+      "w": 27,
+      "h": 117
+    },
+    "gtk": {
+      "x": 649,
+      "y": 16,
+      "w": 27,
+      "h": 117
+    },
+    "label": {
+      "text": "Line\nLine\nLine\nLine",
+      "markup": "Line\nLine\nLine\nLine",
+      "layoutWidthPx": 26.739,
+      "layoutHeightPx": 116.484,
+      "lineCount": 4,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "lh:fixed:14:1.6:1",
+    "type": "Label",
+    "maui": {
+      "x": 688,
+      "y": 16,
+      "w": 27,
+      "h": 23
+    },
+    "gtk": {
+      "x": 688,
+      "y": 16,
+      "w": 27,
+      "h": 23
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 26.739,
+      "layoutHeightPx": 22.4,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "lh:fixed:14:1.6:4",
+    "type": "Label",
+    "maui": {
+      "x": 727,
+      "y": 16,
+      "w": 27,
+      "h": 90
+    },
+    "gtk": {
+      "x": 727,
+      "y": 16,
+      "w": 27,
+      "h": 90
+    },
+    "label": {
+      "text": "Line\nLine\nLine\nLine",
+      "markup": "Line\nLine\nLine\nLine",
+      "layoutWidthPx": 26.739,
+      "layoutHeightPx": 89.602,
+      "lineCount": 4,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "lh:none:14:1.6:1",
+    "type": "Label",
+    "maui": {
+      "x": 766,
+      "y": 16,
+      "w": 27,
+      "h": 19
+    },
+    "gtk": {
+      "x": 766,
+      "y": 16,
+      "w": 27,
+      "h": 19
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 26.739,
+      "layoutHeightPx": 18.2,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "lh:naive:17:1.3:1",
+    "type": "Label",
+    "maui": {
+      "x": 805,
+      "y": 16,
+      "w": 33,
+      "h": 29
+    },
+    "gtk": {
+      "x": 805,
+      "y": 16,
+      "w": 33,
+      "h": 29
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 32.471,
+      "layoutHeightPx": 28.729,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 17px",
+      "loadedFont": "Geist 12.75"
+    }
+  },
+  {
+    "id": "lh:naive:17:1.3:4",
+    "type": "Label",
+    "maui": {
+      "x": 850,
+      "y": 16,
+      "w": 33,
+      "h": 115
+    },
+    "gtk": {
+      "x": 850,
+      "y": 16,
+      "w": 33,
+      "h": 115
+    },
+    "label": {
+      "text": "Line\nLine\nLine\nLine",
+      "markup": "Line\nLine\nLine\nLine",
+      "layoutWidthPx": 32.471,
+      "layoutHeightPx": 114.918,
+      "lineCount": 4,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 17px",
+      "loadedFont": "Geist 12.75"
+    }
+  },
+  {
+    "id": "lh:fixed:17:1.3:1",
+    "type": "Label",
+    "maui": {
+      "x": 895,
+      "y": 16,
+      "w": 33,
+      "h": 23
+    },
+    "gtk": {
+      "x": 895,
+      "y": 16,
+      "w": 33,
+      "h": 23
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 32.471,
+      "layoutHeightPx": 22.1,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 17px",
+      "loadedFont": "Geist 12.75"
+    }
+  },
+  {
+    "id": "lh:fixed:17:1.3:4",
+    "type": "Label",
+    "maui": {
+      "x": 940,
+      "y": 16,
+      "w": 33,
+      "h": 89
+    },
+    "gtk": {
+      "x": 940,
+      "y": 16,
+      "w": 33,
+      "h": 89
+    },
+    "label": {
+      "text": "Line\nLine\nLine\nLine",
+      "markup": "Line\nLine\nLine\nLine",
+      "layoutWidthPx": 32.471,
+      "layoutHeightPx": 88.398,
+      "lineCount": 4,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 17px",
+      "loadedFont": "Geist 12.75"
+    }
+  },
+  {
+    "id": "lh:none:17:1.3:1",
+    "type": "Label",
+    "maui": {
+      "x": 985,
+      "y": 16,
+      "w": 33,
+      "h": 23
+    },
+    "gtk": {
+      "x": 985,
+      "y": 16,
+      "w": 33,
+      "h": 23
+    },
+    "label": {
+      "text": "Line",
+      "markup": "Line",
+      "layoutWidthPx": 32.471,
+      "layoutHeightPx": 22.1,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 17px",
+      "loadedFont": "Geist 12.75"
+    }
+  },
+  {
+    "id": "radius:7",
+    "type": "Border",
+    "maui": {
+      "x": 16,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 16,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "radius:8",
+    "type": "Border",
+    "maui": {
+      "x": 108,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 108,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "radius:10",
+    "type": "Border",
+    "maui": {
+      "x": 200,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 200,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "radius:12",
+    "type": "Border",
+    "maui": {
+      "x": 292,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 292,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "radius:14",
+    "type": "Border",
+    "maui": {
+      "x": 384,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 384,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "radius:999",
+    "type": "Border",
+    "maui": {
+      "x": 476,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 476,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "radius:8-stroked",
+    "type": "Border",
+    "maui": {
+      "x": 568,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 568,
+      "y": 376,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:border-1",
+    "type": "Border",
+    "maui": {
+      "x": 16,
+      "y": 426,
+      "w": 58,
+      "h": 40
+    },
+    "gtk": {
+      "x": 16,
+      "y": 426,
+      "w": 58,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:border-1.5",
+    "type": "Border",
+    "maui": {
+      "x": 86,
+      "y": 426,
+      "w": 59,
+      "h": 40
+    },
+    "gtk": {
+      "x": 85.5,
+      "y": 425.5,
+      "w": 60,
+      "h": 41
+    }
+  },
+  {
+    "id": "stroke:border-2",
+    "type": "Border",
+    "maui": {
+      "x": 157,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    },
+    "gtk": {
+      "x": 157,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:border-1.5-r8",
+    "type": "Border",
+    "maui": {
+      "x": 229,
+      "y": 426,
+      "w": 59,
+      "h": 40
+    },
+    "gtk": {
+      "x": 228.5,
+      "y": 425.5,
+      "w": 60,
+      "h": 41
+    }
+  },
+  {
+    "id": "stroke:border-dash",
+    "type": "Border",
+    "maui": {
+      "x": 300,
+      "y": 426,
+      "w": 58,
+      "h": 40
+    },
+    "gtk": {
+      "x": 300,
+      "y": 426,
+      "w": 58,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:rect-1",
+    "type": "Rectangle",
+    "maui": {
+      "x": 370,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    },
+    "gtk": {
+      "x": 370,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:rect-1.5",
+    "type": "Rectangle",
+    "maui": {
+      "x": 442,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    },
+    "gtk": {
+      "x": 442,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:rect-1.5-r8",
+    "type": "Rectangle",
+    "maui": {
+      "x": 514,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    },
+    "gtk": {
+      "x": 514,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:rect-dash",
+    "type": "Rectangle",
+    "maui": {
+      "x": 586,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    },
+    "gtk": {
+      "x": 586,
+      "y": 426,
+      "w": 60,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:ellipse-1.5",
+    "type": "Ellipse",
+    "maui": {
+      "x": 658,
+      "y": 426,
+      "w": 40,
+      "h": 40
+    },
+    "gtk": {
+      "x": 658,
+      "y": 426,
+      "w": 40,
+      "h": 40
+    }
+  },
+  {
+    "id": "stroke:ring-8",
+    "type": "Ellipse",
+    "maui": {
+      "x": 710,
+      "y": 442,
+      "w": 8,
+      "h": 8
+    },
+    "gtk": {
+      "x": 710,
+      "y": 442,
+      "w": 8,
+      "h": 8
+    }
+  },
+  {
+    "id": "stroke:box-1",
+    "type": "BoxView",
+    "maui": {
+      "x": 730,
+      "y": 445.5,
+      "w": 60,
+      "h": 1
+    },
+    "gtk": {
+      "x": 730,
+      "y": 445.5,
+      "w": 60,
+      "h": 1
+    }
+  },
+  {
+    "id": "stroke:box-1.5",
+    "type": "BoxView",
+    "maui": {
+      "x": 802,
+      "y": 445.25,
+      "w": 60,
+      "h": 1.5
+    },
+    "gtk": {
+      "x": 802,
+      "y": 445.25,
+      "w": 60,
+      "h": 1
+    }
+  },
+  {
+    "id": "stroke:box-1-at-half-px",
+    "type": "BoxView",
+    "maui": {
+      "x": 874,
+      "y": 436.5,
+      "w": 60,
+      "h": 1
+    },
+    "gtk": {
+      "x": 874,
+      "y": 436.5,
+      "w": 60,
+      "h": 1
+    }
+  },
+  {
+    "id": "trunc:tail",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 476,
+      "w": 200,
+      "h": 17
+    },
+    "gtk": {
+      "x": 16,
+      "y": 476,
+      "w": 200,
+      "h": 17
+    },
+    "label": {
+      "text": "Model calls behind a Provider interface that is far too long to fit",
+      "markup": "Model calls behind a Provider interface that is far too long to fit",
+      "layoutWidthPx": 200,
+      "layoutHeightPx": 16.9,
+      "lineCount": 1,
+      "ellipsizeMode": "End",
+      "isEllipsized": true,
+      "wrap": false,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "trunc:nowrap",
+    "type": "Label",
+    "maui": {
+      "x": 228,
+      "y": 476,
+      "w": 200,
+      "h": 17
+    },
+    "gtk": {
+      "x": 228,
+      "y": 476,
+      "w": 200,
+      "h": 17
+    },
+    "label": {
+      "text": "Model calls behind a Provider interface that is far too long to fit",
+      "markup": "Model calls behind a Provider interface that is far too long to fit",
+      "layoutWidthPx": 374.047,
+      "layoutHeightPx": 16.9,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": false,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "trunc:maxlines-2",
+    "type": "Label",
+    "maui": {
+      "x": 440,
+      "y": 476,
+      "w": 200,
+      "h": 17
+    },
+    "gtk": {
+      "x": 440,
+      "y": 476,
+      "w": 200,
+      "h": 17
+    },
+    "label": {
+      "text": "Model calls behind a Provider interface that is far too long to fit Model calls behind a Provider interface that is far too long to fit",
+      "markup": "Model calls behind a Provider interface that is far too long to fit Model calls behind a Provider interface that is far too long to fit",
+      "layoutWidthPx": 200,
+      "layoutHeightPx": 16.9,
+      "lineCount": 1,
+      "ellipsizeMode": "End",
+      "isEllipsized": true,
+      "wrap": false,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "trunc:wrap",
+    "type": "Label",
+    "maui": {
+      "x": 652,
+      "y": 476,
+      "w": 200,
+      "h": 34
+    },
+    "gtk": {
+      "x": 652,
+      "y": 476,
+      "w": 200,
+      "h": 34
+    },
+    "label": {
+      "text": "Model calls behind a Provider interface that is far too long to fit",
+      "markup": "Model calls behind a Provider interface that is far too long to fit",
+      "layoutWidthPx": 196.012,
+      "layoutHeightPx": 33.801,
+      "lineCount": 2,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "transform:upper",
+    "type": "Label",
+    "maui": {
+      "x": 864,
+      "y": 476,
+      "w": 65,
+      "h": 17
+    },
+    "gtk": {
+      "x": 864,
+      "y": 476,
+      "w": 65,
+      "h": 17
+    },
+    "label": {
+      "text": "workspace",
+      "markup": "workspace",
+      "layoutWidthPx": 64.948,
+      "layoutHeightPx": 16.9,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 13px",
+      "loadedFont": "Geist 9.75"
+    }
+  },
+  {
+    "id": "track:0",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 520,
+      "w": 287,
+      "h": 16
+    },
+    "gtk": {
+      "x": 16,
+      "y": 520,
+      "w": 287,
+      "h": 16
+    },
+    "label": {
+      "text": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "markup": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "layoutWidthPx": 286.039,
+      "layoutHeightPx": 15.6,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 12px",
+      "loadedFont": "Geist Semi-Bold 9"
+    }
+  },
+  {
+    "id": "track:0.84",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 538,
+      "w": 319,
+      "h": 32
+    },
+    "gtk": {
+      "x": 16,
+      "y": 538,
+      "w": 319,
+      "h": 32
+    },
+    "label": {
+      "text": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "markup": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "layoutWidthPx": 262.539,
+      "layoutHeightPx": 31.199,
+      "lineCount": 2,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 12px",
+      "loadedFont": "Geist Semi-Bold 9"
+    }
+  },
+  {
+    "id": "track:3",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 572,
+      "w": 404,
+      "h": 32
+    },
+    "gtk": {
+      "x": 16,
+      "y": 572,
+      "w": 404,
+      "h": 32
+    },
+    "label": {
+      "text": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "markup": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "layoutWidthPx": 331.664,
+      "layoutHeightPx": 31.199,
+      "lineCount": 2,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 12px",
+      "loadedFont": "Geist Semi-Bold 9"
+    }
+  },
+  {
+    "id": "track:nowrap:0.84",
+    "type": "Label",
+    "maui": {
+      "x": 16,
+      "y": 606,
+      "w": 319,
+      "h": 16
+    },
+    "gtk": {
+      "x": 16,
+      "y": 606,
+      "w": 319,
+      "h": 16
+    },
+    "label": {
+      "text": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "markup": "WORKSPACE PROJECTS AGENTS IN THIS THREAD",
+      "layoutWidthPx": 318.793,
+      "layoutHeightPx": 15.6,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": false,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 12px",
+      "loadedFont": "Geist Semi-Bold 9"
+    }
+  },
+  {
+    "id": "span:mixed",
+    "type": "Label",
+    "maui": {
+      "x": 444,
+      "y": 520,
+      "w": 398,
+      "h": 37
+    },
+    "gtk": {
+      "x": 444,
+      "y": 520,
+      "w": 398,
+      "h": 37
+    },
+    "label": {
+      "text": "Both findings stand. provider.models() bold semi tracked",
+      "markup": "Both findings stand. \u003Cspan foreground=\u0022#FF0000\u0022 font_family=\u0022Geist Mono\u0022 weight=\u0022400\u0022 size=\u00229600\u0022\u003Eprovider.models()\u003C/span\u003E\u003Cspan foreground=\u0022#00A000\u0022 weight=\u0022bold\u0022\u003E bold\u003C/span\u003E\u003Cspan foreground=\u0022#0000FF\u0022 font_family=\u0022Geist\u0022 weight=\u0022600\u0022\u003E semi\u003C/span\u003E\u003Cspan letter_spacing=\u00222304\u0022\u003E tracked\u003C/span\u003E",
+      "layoutWidthPx": 327.718,
+      "layoutHeightPx": 36.4,
+      "lineCount": 2,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "spanref:mono-12.5",
+    "type": "Label",
+    "maui": {
+      "x": 444,
+      "y": 559,
+      "w": 128,
+      "h": 17
+    },
+    "gtk": {
+      "x": 444,
+      "y": 559,
+      "w": 128,
+      "h": 17
+    },
+    "label": {
+      "text": "provider.models()",
+      "markup": "provider.models()",
+      "layoutWidthPx": 127.5,
+      "layoutHeightPx": 16.25,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Mono 12.5px",
+      "loadedFont": "Geist Mono 9.375"
+    }
+  },
+  {
+    "id": "spanref:tracked-3",
+    "type": "Label",
+    "maui": {
+      "x": 444,
+      "y": 578,
+      "w": 74,
+      "h": 37
+    },
+    "gtk": {
+      "x": 444,
+      "y": 578,
+      "w": 74,
+      "h": 37
+    },
+    "label": {
+      "text": " tracked",
+      "markup": " tracked",
+      "layoutWidthPx": 67.042,
+      "layoutHeightPx": 36.4,
+      "lineCount": 2,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "path:stock-history-24",
+    "type": "Path",
+    "maui": {
+      "x": 16,
+      "y": 668,
+      "w": 24,
+      "h": 24
+    },
+    "gtk": {
+      "x": 16,
+      "y": 668,
+      "w": 24,
+      "h": 24
+    }
+  },
+  {
+    "id": "path:stock-history-18-uniform",
+    "type": "Path",
+    "maui": {
+      "x": 52,
+      "y": 671,
+      "w": 18,
+      "h": 18
+    },
+    "gtk": {
+      "x": 52,
+      "y": 671,
+      "w": 18,
+      "h": 18
+    }
+  },
+  {
+    "id": "path:stock-history-96-uniform",
+    "type": "Path",
+    "maui": {
+      "x": 82,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    },
+    "gtk": {
+      "x": 82,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    }
+  },
+  {
+    "id": "path:fixed-history-24",
+    "type": "Path",
+    "maui": {
+      "x": 190,
+      "y": 668,
+      "w": 24,
+      "h": 24
+    },
+    "gtk": {
+      "x": 190,
+      "y": 668,
+      "w": 24,
+      "h": 24
+    }
+  },
+  {
+    "id": "path:fixed-history-18",
+    "type": "Path",
+    "maui": {
+      "x": 226,
+      "y": 671,
+      "w": 18,
+      "h": 18
+    },
+    "gtk": {
+      "x": 226,
+      "y": 671,
+      "w": 18,
+      "h": 18
+    }
+  },
+  {
+    "id": "path:fixed-history-96",
+    "type": "Path",
+    "maui": {
+      "x": 256,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    },
+    "gtk": {
+      "x": 256,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    }
+  },
+  {
+    "id": "path:caps-round-96",
+    "type": "Path",
+    "maui": {
+      "x": 364,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    },
+    "gtk": {
+      "x": 364,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    }
+  },
+  {
+    "id": "path:caps-flat-96",
+    "type": "Path",
+    "maui": {
+      "x": 472,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    },
+    "gtk": {
+      "x": 472,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    }
+  },
+  {
+    "id": "path:tint-red",
+    "type": "Path",
+    "maui": {
+      "x": 580,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    },
+    "gtk": {
+      "x": 580,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    }
+  },
+  {
+    "id": "path:tint-blue",
+    "type": "Path",
+    "maui": {
+      "x": 688,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    },
+    "gtk": {
+      "x": 688,
+      "y": 632,
+      "w": 96,
+      "h": 96
+    }
+  },
+  {
+    "id": "hover:border",
+    "type": "Border",
+    "maui": {
+      "x": 16,
+      "y": 738,
+      "w": 80,
+      "h": 40
+    },
+    "gtk": {
+      "x": 16,
+      "y": 738,
+      "w": 80,
+      "h": 40
+    }
+  },
+  {
+    "id": "hover:path",
+    "type": "Path",
+    "maui": {
+      "x": 112,
+      "y": 738,
+      "w": 40,
+      "h": 40
+    },
+    "gtk": {
+      "x": 112,
+      "y": 738,
+      "w": 40,
+      "h": 40
+    }
+  },
+  {
+    "id": "select:native",
+    "type": "Label",
+    "maui": {
+      "x": 168,
+      "y": 738,
+      "w": 331,
+      "h": 40
+    },
+    "gtk": {
+      "x": 168,
+      "y": 738,
+      "w": 331,
+      "h": 40
+    },
+    "label": {
+      "text": "Selectable text in a message, drag across me",
+      "markup": "Selectable text in a message, drag across me",
+      "layoutWidthPx": 330.836,
+      "layoutHeightPx": 20.8,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 16px",
+      "loadedFont": "Geist 12"
+    }
+  },
+  {
+    "id": "select:stock",
+    "type": "Label",
+    "maui": {
+      "x": 515,
+      "y": 738,
+      "w": 231,
+      "h": 40
+    },
+    "gtk": {
+      "x": 515,
+      "y": 738,
+      "w": 231,
+      "h": 40
+    },
+    "label": {
+      "text": "Stock label, drag across me too",
+      "markup": "Stock label, drag across me too",
+      "layoutWidthPx": 230.404,
+      "layoutHeightPx": 20.8,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist 16px",
+      "loadedFont": "Geist 12"
+    }
+  },
+  {
+    "id": "keys:editor-hooked",
+    "type": "Editor",
+    "maui": {
+      "x": 16,
+      "y": 788,
+      "w": 300,
+      "h": 80
+    },
+    "gtk": {
+      "x": 16,
+      "y": 788,
+      "w": 300,
+      "h": 18
+    }
+  },
+  {
+    "id": "keys:editor-stock",
+    "type": "Editor",
+    "maui": {
+      "x": 332,
+      "y": 788,
+      "w": 300,
+      "h": 80
+    },
+    "gtk": {
+      "x": 332,
+      "y": 788,
+      "w": 300,
+      "h": 18
+    }
+  },
+  {
+    "id": "keys:entry-stock",
+    "type": "Entry",
+    "maui": {
+      "x": 648,
+      "y": 788,
+      "w": 200,
+      "h": 80
+    },
+    "gtk": {
+      "x": 648,
+      "y": 812,
+      "w": 200,
+      "h": 32
+    }
+  }
+]

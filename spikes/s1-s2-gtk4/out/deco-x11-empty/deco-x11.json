@@ -1,0 +1,215 @@
+{
+ "mode": "empty",
+ "window": {
+  "x": 357,
+  "y": 177,
+  "w": 1486,
+  "h": 946
+ },
+ "xprop": [
+  "_NET_FRAME_EXTENTS:  not found.",
+  "_GTK_FRAME_EXTENTS(CARDINAL) = 23, 23, 23, 23",
+  "_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x3, 0x1, 0x0, 0x0, 0x0",
+  "_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED",
+  "_NET_WM_ALLOWED_ACTIONS(ATOM) = _NET_WM_ACTION_MOVE, _NET_WM_ACTION_RESIZE, _NET_WM_ACTION_MINIMIZE, _NET_WM_ACTION_MAXIMIZE_VERT, _NET_WM_ACTION_MAXIMIZE_HORZ, _NET_WM_ACTION_FULLSCREEN, _NET_WM_ACTION_CHANGE_DESKTOP, _NET_WM_ACTION_CLOSE"
+ ],
+ "status": "pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False",
+ "facts": [
+  "display=Display composited=True rgba=True decorated=True titlebar=Box cssClasses=[background,csd] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'"
+ ],
+ "dragHeader": {
+  "before": {
+   "x": 357,
+   "y": 177,
+   "w": 1486,
+   "h": 946
+  },
+  "after": {
+   "x": 507,
+   "y": 267,
+   "w": 1486,
+   "h": 946
+  },
+  "moved": [
+   150,
+   90
+  ]
+ },
+ "dragRail": {
+  "moved": [
+   -60,
+   -40
+  ]
+ },
+ "dragPanelTitle": {
+  "moved": [
+   -60,
+   -40
+  ]
+ },
+ "clickPause": {
+  "taps": [
+   "6882.0 tap button:Pause",
+   "7785.3 tap button:Pause"
+  ],
+  "movedByDragOnButton": [
+   0,
+   0
+  ]
+ },
+ "doubleClick": {
+  "before": {
+   "x": 387,
+   "y": 187,
+   "w": 1486,
+   "h": 946
+  },
+  "maximized": {
+   "x": 0,
+   "y": 0,
+   "w": 2200,
+   "h": 1300
+  },
+  "state": [
+   "_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_FOCUSED"
+  ],
+  "restored": {
+   "x": 387,
+   "y": 187,
+   "w": 1486,
+   "h": 946
+  },
+  "log": [
+   "8530.3 drag-region header: double-click, toggling maximise",
+   "9966.5 drag-region header: double-click, toggling maximise"
+  ]
+ },
+ "rightClick": {
+  "log": [
+   "11185.5 drag-region header: right-click, show_window_menu returned True"
+  ],
+  "newXWindowsWhileMenuOpen": 2
+ },
+ "controls": [
+  "controls [image-button.minimize@30x30 image-button.maximize@30x30 image-button.close@30x30] allocated 90x30 empty=False"
+ ],
+ "buttons": {
+  "clicksNeededToMaximise": 2,
+  "afterMaximise": [
+   "_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_FOCUSED"
+  ],
+  "clicksNeededToRestore": 1,
+  "afterRestore": [
+   "_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED"
+  ],
+  "afterMinimise": [
+   "_NET_WM_STATE(ATOM) = _NET_WM_STATE_HIDDEN"
+  ],
+  "afterClose": {
+   "log": [
+    "39397.0 close-request"
+   ],
+   "windowStillThere": false
+  }
+ },
+ "resizeGrowth (width, height) after a 40 px outward drag": {
+  "4 px outside the visible edge": {
+   "top": [
+    0,
+    40
+   ],
+   "bottom": [
+    0,
+    40
+   ],
+   "left": [
+    40,
+    0
+   ],
+   "right": [
+    40,
+    0
+   ],
+   "top-left": [
+    40,
+    40
+   ],
+   "top-right": [
+    40,
+    40
+   ],
+   "bottom-left": [
+    40,
+    40
+   ],
+   "bottom-right": [
+    40,
+    40
+   ]
+  },
+  "2 px inside the visible edge": {
+   "top": [
+    0,
+    0
+   ],
+   "bottom": [
+    0,
+    0
+   ],
+   "left": [
+    0,
+    0
+   ],
+   "right": [
+    0,
+    0
+   ],
+   "top-left": [
+    0,
+    0
+   ],
+   "top-right": [
+    520,
+    160
+   ],
+   "bottom-left": [
+    0,
+    0
+   ],
+   "bottom-right": [
+    0,
+    0
+   ]
+  }
+ },
+ "afterResize": {
+  "window": {
+   "x": 0,
+   "y": 0,
+   "w": 2200,
+   "h": 1300
+  },
+  "status": "pointer=2199,1299 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True"
+ },
+ "snapLeft": {
+  "before": {
+   "x": 0,
+   "y": 0,
+   "w": 2200,
+   "h": 1300
+  },
+  "after": {
+   "x": -23,
+   "y": -23,
+   "w": 1146,
+   "h": 1346
+  },
+  "status": "pointer=-1,-1 cursor=default state=[Focused] window=1100x1300 surface=1146x1346 surfaceOffset=23,23 active=True maximized=False",
+  "afterDragOut": {
+   "x": 87,
+   "y": 137,
+   "w": 1726,
+   "h": 1186
+  }
+ }
+}

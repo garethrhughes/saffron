@@ -1,0 +1,172 @@
+{
+ "mode": "undecorated",
+ "window": {
+  "x": 380,
+  "y": 200,
+  "w": 1440,
+  "h": 900
+ },
+ "xprop": [
+  "_NET_FRAME_EXTENTS:  not found.",
+  "_GTK_FRAME_EXTENTS:  not found.",
+  "_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x3, 0x1, 0x0, 0x0, 0x0",
+  "_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED",
+  "_NET_WM_ALLOWED_ACTIONS(ATOM) = _NET_WM_ACTION_MOVE, _NET_WM_ACTION_RESIZE, _NET_WM_ACTION_MINIMIZE, _NET_WM_ACTION_MAXIMIZE_VERT, _NET_WM_ACTION_MAXIMIZE_HORZ, _NET_WM_ACTION_FULLSCREEN, _NET_WM_ACTION_CHANGE_DESKTOP, _NET_WM_ACTION_CLOSE"
+ ],
+ "status": "pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1440x900 surfaceOffset=0,0 active=True maximized=False",
+ "facts": [
+  "display=Display composited=True rgba=True decorated=False titlebar=none cssClasses=[background] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'"
+ ],
+ "dragHeader": {
+  "before": {
+   "x": 380,
+   "y": 200,
+   "w": 1440,
+   "h": 900
+  },
+  "after": {
+   "x": 530,
+   "y": 290,
+   "w": 1440,
+   "h": 900
+  },
+  "moved": [
+   150,
+   90
+  ]
+ },
+ "dragRail": {
+  "moved": [
+   -60,
+   -40
+  ]
+ },
+ "dragPanelTitle": {
+  "moved": [
+   -60,
+   -40
+  ]
+ },
+ "clickPause": {
+  "taps": [
+   "6874.4 tap button:Pause",
+   "7778.3 tap button:Pause"
+  ],
+  "movedByDragOnButton": [
+   0,
+   0
+  ]
+ },
+ "doubleClick": {
+  "before": {
+   "x": 410,
+   "y": 210,
+   "w": 1440,
+   "h": 900
+  },
+  "maximized": {
+   "x": 0,
+   "y": 0,
+   "w": 2200,
+   "h": 1300
+  },
+  "state": [
+   "_NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_FOCUSED"
+  ],
+  "restored": {
+   "x": 410,
+   "y": 210,
+   "w": 1440,
+   "h": 900
+  },
+  "log": [
+   "8523.2 drag-region header: double-click, toggling maximise",
+   "9944.3 drag-region header: double-click, toggling maximise"
+  ]
+ },
+ "rightClick": {
+  "log": [
+   "11159.3 drag-region header: right-click, show_window_menu returned True"
+  ],
+  "newXWindowsWhileMenuOpen": 2
+ },
+ "resizeGrowth (width, height) after a 40 px outward drag": {
+  "4 px outside the visible edge": {
+   "top": [
+    0,
+    0
+   ],
+   "bottom": [
+    0,
+    0
+   ],
+   "left": [
+    0,
+    0
+   ],
+   "right": [
+    0,
+    0
+   ],
+   "top-left": [
+    0,
+    0
+   ],
+   "top-right": [
+    0,
+    0
+   ],
+   "bottom-left": [
+    0,
+    0
+   ],
+   "bottom-right": [
+    0,
+    0
+   ]
+  },
+  "2 px inside the visible edge": {
+   "top": [
+    0,
+    0
+   ],
+   "bottom": [
+    0,
+    0
+   ],
+   "left": [
+    0,
+    0
+   ],
+   "right": [
+    0,
+    0
+   ],
+   "top-left": [
+    0,
+    0
+   ],
+   "top-right": [
+    0,
+    0
+   ],
+   "bottom-left": [
+    0,
+    0
+   ],
+   "bottom-right": [
+    0,
+    0
+   ]
+  }
+ },
+ "afterResize": {
+  "window": {
+   "x": 330,
+   "y": 130,
+   "w": 1440,
+   "h": 900
+  },
+  "status": "pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1440x900 surfaceOffset=0,0 active=True maximized=False"
+ }
+}

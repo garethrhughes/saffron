@@ -1,0 +1,259 @@
+{
+  "label": "c2-schema-impossible",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/c2-schema-impossible/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --tools '' --setting-sources '' --strict-mcp-config --disable-slash-commands --max-turns 8 --json-schema '{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":10,\"maximum\":5}},\"required\":[\"n\"],\"additionalProperties\":false}'",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 11,
+    "first_stdout_ms": 494,
+    "init_ms": 494,
+    "turn1_first_delta_ms": 4648,
+    "turn1_result_ms": 9456,
+    "exit_ms": 9983
+  },
+  "events": {
+    "assistant": 7,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 6,
+    "stream_event/content_block_delta/signature_delta": 3,
+    "stream_event/content_block_delta/text_delta": 77,
+    "stream_event/content_block_delta/thinking_delta": 7,
+    "stream_event/content_block_start": 7,
+    "stream_event/content_block_stop": 7,
+    "stream_event/message_delta": 4,
+    "stream_event/message_start": 4,
+    "stream_event/message_stop": 4,
+    "system/init": 1,
+    "system/status": 4,
+    "system/thinking_tokens": 7,
+    "user": 3
+  },
+  "textDeltas": {
+    "count": 77,
+    "first_ms": 4648,
+    "last_ms": 9444,
+    "distinctArrivalMs": 73
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "45cc14a1-1cf1-45c5-9d8f-b4d991acfed6",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "StructuredOutput"
+    ],
+    "mcp_servers": [],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-c2-schema-impossible-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [],
+  "tools": [
+    {
+      "t_ms": 3314,
+      "kind": "tool_use",
+      "name": "StructuredOutput",
+      "id": "toolu_01A5zdLBcQdxzGwm4cHQUUSL",
+      "input": {
+        "n": 7
+      }
+    },
+    {
+      "t_ms": 3326,
+      "kind": "tool_result",
+      "id": "toolu_01A5zdLBcQdxzGwm4cHQUUSL",
+      "is_error": true,
+      "content": "\"Output does not match required schema: /n: must be \\u003C= 5, /n: must be \\u003E= 10\""
+    },
+    {
+      "t_ms": 7847,
+      "kind": "tool_use",
+      "name": "StructuredOutput",
+      "id": "toolu_01LMZEy7VGTz9mGqNZbX8dML",
+      "input": {
+        "n": 5
+      }
+    },
+    {
+      "t_ms": 7851,
+      "kind": "tool_result",
+      "id": "toolu_01LMZEy7VGTz9mGqNZbX8dML",
+      "is_error": true,
+      "content": "\"Output does not match required schema: /n: must be \\u003E= 10\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 8677,
+      "stop_reason": "end_turn",
+      "session_id": "45cc14a1-1cf1-45c5-9d8f-b4d991acfed6",
+      "total_cost_usd": 0.00175122,
+      "usage": {
+        "input_tokens": 10,
+        "cache_creation_input_tokens": 5407,
+        "cache_read_input_tokens": 14232,
+        "output_tokens": 1053,
+        "output_tokens_details": {
+          "thinking_tokens": 617
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 5407,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 142,
+            "cache_read_input_tokens": 5105,
+            "cache_creation_input_tokens": 302,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 302
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 1053,
+          "cacheReadInputTokens": 14232,
+          "cacheCreationInputTokens": 5407,
+          "webSearchRequests": 0,
+          "costUSD": 0.00175122,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 617,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 5407,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 4,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "I called the tool again with `n = 5`, and it was rejected with \"must be >= 10\". That confirms the problem: the schema requires `n >= 10` and `n <= 5`, so no integer can pass. Retrying won't change the result.\n\nTo get a valid response, the schema's `minimum` (10) or `maximum` (5) needs to change. I haven't edited anything in the project. If you tell me the intended range, I can fix the schema.",
+      "ttft_ms": 2779,
+      "type": "result",
+      "duration_ms": 9006,
+      "uuid": "3515ab0d-3c0a-4a64-a696-a4e91cc9e11e",
+      "begun_message_ids": [
+        "msg_011ChXyeYAikcAmsvr7XtqEv",
+        "msg_011ChXyejMuhnS2RmC52fCvN",
+        "msg_011ChXyeuFydeRuiasxDJfbA",
+        "msg_011ChXyf4eXQ5UFZVjqc6Y4Q"
+      ],
+      "ttft_stream_ms": 1165,
+      "time_to_request_ms": 291,
+      "first_content_frame_ms": 1166,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 1053,
+          "cacheReadInputTokens": 14232,
+          "cacheCreationInputTokens": 5407,
+          "webSearchRequests": 0,
+          "costUSD": 0.00175122,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 617,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 5407,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "I couldn't return a valid value. The output schema requires `n` to be both at least 10 and at most 5, and no integer satisfies both bounds. I submitted 7, and the validator rejected it for breaking each bound. Any other integer would fail one of them the same way.\n\nThis looks like the cause of the project name, \"c2-schema-impossible\". To fix it, the schema's `minimum` and `maximum` need to be corrected, or the range needs to be changed so the two bounds don't conflict. I haven't changed anything in the project. If you tell me which bounds you want, I can update the schema.\nI called the tool again with `n = 5`, and it was rejected with \"must be >= 10\". That confirms the problem: the schema requires `n >= 10` and `n <= 5`, so no integer can pass. Retrying won't change the result.\n\nTo get a valid response, the schema's `minimum` (10) or `maximum` (5) needs to change. I haven't edited anything in the project. If you tell me the intended range, I can fix the schema.\nI called the tool again with `n = 5`, and it was rejected with \"must be >= 10\". That confirms the problem: the schema requires `n >= 10` and `n <= 5`, so no integer can pass. Retrying won't change the result.\n\nTo get a valid response, the schema's `minimum` (10) or `maximum` (5) needs to change. I haven't edited anything in the project. If you tell me the intended range, I can fix the schema.\n"
+}

@@ -1,0 +1,296 @@
+{
+  "label": "b-idle-20s-silent",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/b-idle-20s-silent/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/b-idle-20s-silent/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands",
+  "envAdded": [
+    "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=20000"
+  ],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 4,
+    "first_stdout_ms": 533,
+    "init_ms": 533,
+    "turn1_first_delta_ms": 32910,
+    "turn1_result_ms": 33127,
+    "exit_ms": 33510
+  },
+  "events": {
+    "assistant": 3,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 9,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "stream_event/content_block_delta/text_delta": 10,
+    "stream_event/content_block_delta/thinking_delta": 1,
+    "stream_event/content_block_start": 3,
+    "stream_event/content_block_stop": 3,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 10,
+    "first_ms": 32910,
+    "last_ms": 33118,
+    "distinctArrivalMs": 8
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "51625ad1-ca3c-4770-8f43-ee05a9b930ff",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-b-idle-20s-silent-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "wait:50",
+      "pid": 87689,
+      "at": "2026-11-29T22:31:53.1008254+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-perm-test.txt && echo created",
+            "description": "Create s3-perm-test.txt and print confirmation"
+          },
+          "tool_use_id": "toolu_01XNbTmL6hm3EJtBTVycdK3B"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01XNbTmL6hm3EJtBTVycdK3B",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:31:54.5790994+00:00"
+    },
+    {
+      "event": "cancelled-while-waiting",
+      "at": "2026-11-29T22:32:25.9373321+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1744,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01XNbTmL6hm3EJtBTVycdK3B",
+      "input": {
+        "command": "touch s3-perm-test.txt && echo created",
+        "description": "Create s3-perm-test.txt and print confirmation"
+      }
+    },
+    {
+      "t_ms": 31776,
+      "kind": "tool_result",
+      "id": "toolu_01XNbTmL6hm3EJtBTVycdK3B",
+      "is_error": true,
+      "content": "\"\\u003Ctool_use_error\\u003EError calling tool (Bash): MCP server \\u0022saffron-bridge\\u0022 tool \\u0022approve\\u0022 sent no response or progress for 30s; aborting. If this server is configured in your MCP settings, set a per-server \\u0022timeout\\u0022 (ms) to allow longer silent runs for just this server; otherwise set CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT (ms) globally (0 disables).\\u003C/tool_use_error\\u003E\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 2550,
+      "stop_reason": "end_turn",
+      "session_id": "51625ad1-ca3c-4770-8f43-ee05a9b930ff",
+      "total_cost_usd": 0.0009436000000000002,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3786,
+        "cache_read_input_tokens": 8200,
+        "output_tokens": 208,
+        "output_tokens_details": {
+          "thinking_tokens": 46
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 3786,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 108,
+            "cache_read_input_tokens": 5850,
+            "cache_creation_input_tokens": 286,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 286
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 208,
+          "cacheReadInputTokens": 8200,
+          "cacheCreationInputTokens": 3786,
+          "webSearchRequests": 0,
+          "costUSD": 0.0009436000000000002,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 46,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3786,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The command timed out before it returned: the `saffron-bridge` MCP server sent no response for 30 seconds, so I can't confirm whether `s3-perm-test.txt` was created.",
+      "ttft_ms": 1230,
+      "type": "result",
+      "duration_ms": 32617,
+      "uuid": "a95c3f3c-8451-4d96-a05b-0ee5e989b43b",
+      "begun_message_ids": [
+        "msg_011ChY1hNnV4h9A5aMY2Pua5",
+        "msg_011ChY1jgLDwJFohymRLACAT"
+      ],
+      "ttft_stream_ms": 981,
+      "time_to_request_ms": 56,
+      "first_content_frame_ms": 983,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 208,
+          "cacheReadInputTokens": 8200,
+          "cacheCreationInputTokens": 3786,
+          "webSearchRequests": 0,
+          "costUSD": 0.0009436000000000002,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 46,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3786,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The command timed out before it returned: the `saffron-bridge` MCP server sent no response for 30 seconds, so I can't confirm whether `s3-perm-test.txt` was created.\nThe command timed out before it returned: the `saffron-bridge` MCP server sent no response for 30 seconds, so I can't confirm whether `s3-perm-test.txt` was created.\n"
+}

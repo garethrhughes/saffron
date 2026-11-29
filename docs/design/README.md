@@ -6,15 +6,15 @@ Saffron is a desktop app for running coding agents and multi-step workflows agai
 
 The owner changed or added these. Where a frame or note elsewhere still says otherwise, this list wins.
 
-- **Stack: .NET, not Electron.** Decided since: .NET MAUI on .NET 11, drawn with native MAUI XAML and no web view. Windows and macOS use MAUI's supported targets; Linux uses the experimental GTK4 backend from `dotnet/maui-labs` ([ADR 0002](../decisions/0002-maui-desktop-shell.md), [0003](../decisions/0003-native-maui-xaml-renderer.md), [0004](../decisions/0004-target-dotnet-11.md)).
+- **Stack: .NET, not Electron.** The UI framework is not chosen; .NET MAUI is a candidate. Microsoft's MAUI does not target desktop Linux, and the Linux route (the Avalonia backend for MAUI) was a preview as of 2026. The owner develops on Linux and macOS, so settle this before anything else.
 - **Files live in `.saffron/`.** Agents, skills, workflows, schedules, connections (without secrets) and reports are files on disk that can be checked in. This replaces "kept inside the app". Saffron still does not read other tools' files such as `.claude/`.
 - **Agents have an interface.** Each agent declares the JSON it returns. The UI and workflow conditions read that JSON, never prose.
 - **Workflows gain blocks:** conditional loops, if statements and a report step. Every stage of a run can be opened to see what happened.
 - **Schedules.** A workflow can run on a cron schedule, on this computer only, with no cloud. An inbox or Slack scan is a scheduled workflow. This replaces "no inbox watching": there is still no always-on watcher.
 
-Superseded by the above: any frame text saying something is "kept in Saffron". The "Terminal" build note in this file no longer names node-pty and xterm.js; the copy of that note in `canvas.json` (`b-wsterminal-0`) still does and is superseded.
+Superseded by the above: the "Terminal" build notes that name node-pty and xterm.js (they assumed Electron), and any frame text saying something is "kept in Saffron".
 
-`AGENTS.md` and the root `README.md` were brought into line with these changes on 2026-11-30, when the architecture plan ([proposal 0001](../proposals/0001-architecture-plan.md)) was approved. The plan and the records in `docs/decisions/` say how each screen is built; where a build note below disagrees with them, they win. The plan's section 14 lists what the frames leave undrawn (DQ-1 to DQ-11).
+`AGENTS.md` and the root `README.md` were written before these changes. They still say Electron, TypeScript and "live inside the app". Bring them into line before planning.
 
 ## What is in this folder
 
@@ -25,7 +25,7 @@ Superseded by the above: any frame text saying something is "kept in Saffron". T
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Frames re-exported on 2026-11-30: `Main`, `Workflows`, `Agents`, `Skills`, `Connections`, `Email`, `WsNew`, `WsTerminal`, plus the new `Schedules` and `RunView`. The others are unchanged since 2026-11-25. All seventeen match the canvas as of the reference renders.
+All seventeen frames were re-exported on 2026-11-30 with window controls in the top bar, and match the reference renders.
 
 ## Decisions already made
 
@@ -39,26 +39,24 @@ Frames re-exported on 2026-11-30: `Main`, `Workflows`, `Agents`, `Skills`, `Conn
 - Schedules are local cron. No cloud.
 - Gmail and MCP servers are connections an agent can be given.
 - The side panel has a Scratchpad for threads with no project folder.
+- Window controls for Linux (GTK style), macOS and Windows sit in each screen's existing top bar. There is no separate title bar; frames are 1440 by 900.
 - Nothing is sent by email without the user approving the exact text.
 
 ## Proposed, not yet confirmed
 
-These came from the designer, not from the product owner. Most were settled when the plan was approved on 2026-11-30:
+These come from the designer, not from the product owner. Check before building on them.
 
-- Layout of `.saffron/`: settled as drawn ([ADR 0005](../decisions/0005-app-data-sqlite-and-saffron-files.md)).
-- Thread history and event logs: they do **not** live under `.saffron/`. They are a database in the OS app-data folder (0005).
-- The workflow file format and condition syntax: settled and extended with gate, run, publish and call blocks, which are not drawn yet ([0010](../decisions/0010-workflow-format-v1.md)).
-- The report is one Markdown file per run under `.saffron/reports/`: settled (0005).
-- An agent whose output fails validation is retried once, then the step fails: settled ([0011](../decisions/0011-thread-model.md)).
-- The app runs git itself: settled. "Finishing a workflow never commits" is amended: a `publish` block may commit, push and open a pull request, and always asks first ([0012](../decisions/0012-git-snapshots-and-publish.md)).
-- A cap on threads running at once, with a Queued state: settled (0011).
-- A thread takes a copy of its workflow when it starts: settled, and the copy includes its agents and skills (0011).
-- The thread states and event log on the reference frame (`WsStates.dc.html`): settled, with more `needs_you` reasons and event kinds (0011).
-
-Still proposed, not confirmed:
-
-- Missed scheduled runs: run once on next launch, or skip. (That unattended runs stop at anything that sends, posts, commits or deletes is settled, [0016](../decisions/0016-schedules-replace-no-inbox-watching.md).)
+- Layout of `.saffron/`: `agents/`, `skills/`, `workflows/`, `schedules/`, `reports/`, `connections.yml` in the project, and a `~/.saffron/` for the Scratchpad and anything offered in every project.
+- Whether thread history and event logs also live under `.saffron/`, and whether they are git-ignored.
+- The workflow file format and condition syntax shown on the Workflows frame.
+- The report is one Markdown file per run under `.saffron/reports/`.
+- An agent whose output fails validation is retried once, then the step fails.
+- Missed scheduled runs: run once on next launch, or skip. Unattended runs stop at anything that sends, posts, commits or deletes.
 - Where Schedules sits in the navigation (drawn under Workflows).
+- The app runs git itself, and finishing a workflow never commits.
+- A cap on threads running at once, with a Queued state.
+- A thread takes a copy of its workflow when it starts.
+- The thread states and event log on the reference frame (`WsStates.dc.html`).
 - Example content (the provider-interface task, file paths, the email, model per agent, the `ci-local` skill, the agents' output fields, schedule names) is illustrative.
 
 ## Screens and build notes
@@ -66,6 +64,8 @@ Still proposed, not confirmed:
 ### Screens
 
 **1 Workspace: projects, threads and the diff** (`Main.dc.html`)
+- Window controls live in each screen's existing top bar; there is no separate title bar. The frame's "platform" tweak switches them. Windows: minimise, maximise and close flush in the top right corner, 46 by 32 each; close turns red on hover. Linux: three round 24px buttons at the right of the top bar. macOS: traffic lights at the top left, drawn by the system, in place of the app mark. The lights are 52px across and do not fit a 56px rail, so on macOS the rail is 72px wide and the lights sit centred in it with 10px either side. Everything to the right of the rail is 16px narrower on macOS.
+- The top bar reserves room at its right end for the controls (124px on Linux, 154px on Windows), so its own buttons shift left by that much. The top bar is the drag region, except its buttons; double-click maximises. The Linux buttons follow GTK and assume the app draws its own window frame. On KDE Plasma the window manager normally draws a title bar, so either opt into client-side decorations there or hide these buttons and keep the system frame.
 
 **2 Workflows: loops, conditions and a report** (`Workflows.dc.html`)
 - Four kinds of block: agent step, loop, if, report. A loop or an if holds other blocks. Both take a condition over the JSON a step returned: a field, a comparison and a value, with several joined by all or any. A loop also has a round cap and what to do when it runs out.
@@ -115,7 +115,7 @@ Still proposed, not confirmed:
 - Earlier rounds collapse into one row so the open finding stays in view. Expanding the row shows them in full.
 
 **E Finished: commit and pull request** (`WsDone.dc.html`)
-- Finishing a workflow never commits unless it has a `publish` block, which shows this same panel and waits for you ([ADR 0012](../decisions/0012-git-snapshots-and-publish.md)). The right panel switches from Diff to Commit, and its file list is every change the thread made.
+- Finishing a workflow never commits. The right panel switches from Diff to Commit, and its file list is every change the thread made.
 - The app runs git itself, with your own git identity and credentials, never the agent. The message is drafted by one small model call over the diff. Opening a pull request needs the GitHub connection; without it the switch is off and says why.
 - "Run another workflow" keeps the thread and its worktree, and starts a fresh copy of the chosen workflow at step 1 with the history as context.
 
@@ -129,6 +129,6 @@ Still proposed, not confirmed:
 - Every status mark in the app comes from this table. needs_you always uses the diamond, whatever the reason, so one glance at the side panel shows what is waiting on you.
 
 **H Terminal: your shell and agent commands** (`WsTerminal.dc.html`)
-- Two kinds of tab. A shell tab is yours: a real pseudo-terminal, driven from .NET with a native view ([ADR 0013](../decisions/0013-terminal.md)), running your login shell in the thread's worktree. A command tab belongs to an agent: every Bash tool call is its own child process, its output streamed into a read-only tab and saved in the thread's event log. Agents never type into your shell.
+- Two kinds of tab. A shell tab is yours: a real pseudo-terminal (node-pty in Electron's main process, xterm.js in the window, bytes over IPC) running your login shell in the thread's worktree. A command tab belongs to an agent: every Bash tool call is its own child process, its output streamed into a read-only tab and saved in the thread's event log. Agents never type into your shell.
 - Lifetime. Terminals belong to the thread, not the drawer. Closing the drawer or switching threads leaves them running; deleting the thread or quitting the app ends them. Keep a capped scrollback per tab. A command tab can be reopened later from its row in the thread. A long-running agent command, like a dev server, is a background task with a Stop button and counts in "1 running".
 - Into the thread. Select text and Send selection, or send a whole tab. It attaches to your next message; nothing is sent on its own. Agent commands still pass through the thread's permission mode first, so a command tab can sit at "waiting for you". "Run again in my shell" copies the command into your shell tab without running it. A scratchpad thread opens its shell in the thread's own folder.

@@ -1,0 +1,6 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+
+(Spike.Linux:77196): Gtk-WARNING **: 09:20:14.144: GtkGizmo 0x568cbe95c330 (slider) reported min width -2, but sizes must be >= 0
+
+(Spike.Linux:77196): Gtk-WARNING **: 09:20:14.144: GtkGizmo 0x568cbe9a6360 (slider) reported min height -2, but sizes must be >= 0

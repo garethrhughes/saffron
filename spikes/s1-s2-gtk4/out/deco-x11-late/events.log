@@ -1,0 +1,160 @@
+475.0 create page shell theme=dark corrected=True
+583.6 deco mode=late applied before show (realized=False)
+659.1 page handler connected
+666.7 deco mode=late applied after show (realized=True)
+2199.8 deco facts: display=Display composited=True rgba=True decorated=True titlebar=Box cssClasses=[background,csd] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'
+2200.9 dump written
+2242.7 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+3643.5 status pointer=1000,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+3712.3 drag-region header: begin_move at surface 1023,51
+3723.6 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+4725.2 status pointer=28,4 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+4778.3 drag-region nav:Destinations: begin_move at surface 51,27
+4805.3 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+5767.0 status pointer=180,24 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+5827.9 drag-region p:Workspace: begin_move at surface 203,47
+5847.1 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+6808.8 status pointer=1068,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+6876.3 tap button:Pause
+7570.1 status pointer=1078,33 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+7610.1 status pointer=1083,36 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+7650.2 status pointer=1098,43 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+7690.3 status pointer=1103,46 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+7730.3 status pointer=1118,53 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+7770.4 status pointer=1128,58 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+7779.7 tap button:Pause
+8451.5 status pointer=1000,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+8524.6 drag-region header: double-click, toggling maximise
+8533.3 status pointer=1000,28 cursor=default state=[Maximized, Focused] window=1440x900 surface=1486x946 surfaceOffset=0,0 active=True maximized=True
+8602.0 status pointer=1410,238 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+9884.2 status pointer=1000,28 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+9952.8 drag-region header: double-click, toggling maximise
+9976.3 status pointer=1000,28 cursor=default state=[Focused] window=1394x854 surface=1440x900 surfaceOffset=23,23 active=True maximized=False
+10015.6 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+11137.6 status pointer=1000,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+11168.1 drag-region header: right-click, show_window_menu returned True
+11177.7 status pointer=1000,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=False maximized=False
+12379.8 status pointer=1000,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+12926.9 command: controls [image-button.minimize@30x30 image-button.maximize@30x30 image-button.close@30x30] allocated 90x30 empty=False
+13301.5 status pointer=1375,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+14430.5 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=1440x900 surface=1486x946 surfaceOffset=0,0 active=True maximized=True
+14491.1 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+15572.8 status pointer=2135,28 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+15658.5 status pointer=-1,-1 cursor=default state=[Focused] window=1394x854 surface=1440x900 surfaceOffset=23,23 active=True maximized=False
+15697.8 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+16659.4 status pointer=1345,28 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+16739.6 status pointer=-1,-1 cursor=default state=[Minimized, Suspended] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=False maximized=False
+17703.4 status pointer=-1,-1 cursor=default state=[0] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=False maximized=False
+18705.1 status pointer=719,-4 cursor=default state=[0] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=False maximized=False
+18745.2 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+18787.3 status pointer=-1,-1 cursor=default state=[Focused] window=1440x903 surface=1486x949 surfaceOffset=23,23 active=True maximized=False
+18833.0 status pointer=-1,-1 cursor=default state=[Focused] window=1440x910 surface=1486x956 surfaceOffset=23,23 active=True maximized=False
+18873.0 status pointer=-1,-1 cursor=default state=[Focused] window=1440x917 surface=1486x963 surfaceOffset=23,23 active=True maximized=False
+18913.0 status pointer=-1,-1 cursor=default state=[Focused] window=1440x920 surface=1486x966 surfaceOffset=23,23 active=True maximized=False
+18954.5 status pointer=-1,-1 cursor=default state=[Focused] window=1440x927 surface=1486x973 surfaceOffset=23,23 active=True maximized=False
+19004.0 status pointer=-1,-1 cursor=default state=[Focused] window=1440x937 surface=1486x983 surfaceOffset=23,23 active=True maximized=False
+19041.5 status pointer=-1,-1 cursor=default state=[Focused] window=1440x940 surface=1486x986 surfaceOffset=23,23 active=True maximized=False
+19762.8 status pointer=719,943 cursor=default state=[Focused] window=1440x940 surface=1486x986 surfaceOffset=23,23 active=True maximized=False
+19802.8 status pointer=-1,-1 cursor=default state=[Focused] window=1440x940 surface=1486x986 surfaceOffset=23,23 active=True maximized=False
+19883.0 status pointer=-1,-1 cursor=default state=[Focused] window=1440x950 surface=1486x996 surfaceOffset=23,23 active=True maximized=False
+19923.0 status pointer=-1,-1 cursor=default state=[Focused] window=1440x953 surface=1486x999 surfaceOffset=23,23 active=True maximized=False
+19968.4 status pointer=-1,-1 cursor=default state=[Focused] window=1440x960 surface=1486x1006 surfaceOffset=23,23 active=True maximized=False
+20008.4 status pointer=-1,-1 cursor=default state=[Focused] window=1440x970 surface=1486x1016 surfaceOffset=23,23 active=True maximized=False
+20053.5 status pointer=-1,-1 cursor=default state=[Focused] window=1440x973 surface=1486x1019 surfaceOffset=23,23 active=True maximized=False
+20093.5 status pointer=-1,-1 cursor=default state=[Focused] window=1440x980 surface=1486x1026 surfaceOffset=23,23 active=True maximized=False
+20814.8 status pointer=-4,489 cursor=default state=[Focused] window=1440x980 surface=1486x1026 surfaceOffset=23,23 active=True maximized=False
+20854.8 status pointer=-1,-1 cursor=default state=[Focused] window=1440x980 surface=1486x1026 surfaceOffset=23,23 active=True maximized=False
+20899.3 status pointer=-1,-1 cursor=default state=[Focused] window=1443x980 surface=1489x1026 surfaceOffset=23,23 active=True maximized=False
+20939.3 status pointer=-1,-1 cursor=default state=[Focused] window=1447x980 surface=1493x1026 surfaceOffset=23,23 active=True maximized=False
+20990.4 status pointer=-1,-1 cursor=default state=[Focused] window=1457x980 surface=1503x1026 surfaceOffset=23,23 active=True maximized=False
+21041.2 status pointer=-1,-1 cursor=default state=[Focused] window=1463x980 surface=1509x1026 surfaceOffset=23,23 active=True maximized=False
+21087.1 status pointer=-1,-1 cursor=default state=[Focused] window=1470x980 surface=1516x1026 surfaceOffset=23,23 active=True maximized=False
+21134.3 status pointer=-1,-1 cursor=default state=[Focused] window=1480x980 surface=1526x1026 surfaceOffset=23,23 active=True maximized=False
+21895.5 status pointer=1483,489 cursor=default state=[Focused] window=1480x980 surface=1526x1026 surfaceOffset=23,23 active=True maximized=False
+21935.5 status pointer=-1,-1 cursor=default state=[Focused] window=1480x980 surface=1526x1026 surfaceOffset=23,23 active=True maximized=False
+21975.6 status pointer=-1,-1 cursor=default state=[Focused] window=1483x980 surface=1529x1026 surfaceOffset=23,23 active=True maximized=False
+22020.0 status pointer=-1,-1 cursor=default state=[Focused] window=1493x980 surface=1539x1026 surfaceOffset=23,23 active=True maximized=False
+22074.4 status pointer=-1,-1 cursor=default state=[Focused] window=1500x980 surface=1546x1026 surfaceOffset=23,23 active=True maximized=False
+22115.6 status pointer=-1,-1 cursor=default state=[Focused] window=1507x980 surface=1553x1026 surfaceOffset=23,23 active=True maximized=False
+22155.6 status pointer=-1,-1 cursor=default state=[Focused] window=1513x980 surface=1559x1026 surfaceOffset=23,23 active=True maximized=False
+22195.7 status pointer=-1,-1 cursor=default state=[Focused] window=1517x980 surface=1563x1026 surfaceOffset=23,23 active=True maximized=False
+22957.1 status pointer=-4,-4 cursor=default state=[Focused] window=1517x980 surface=1563x1026 surfaceOffset=23,23 active=True maximized=False
+22997.1 status pointer=-1,-1 cursor=default state=[Focused] window=1517x980 surface=1563x1026 surfaceOffset=23,23 active=True maximized=False
+23037.2 status pointer=-1,-1 cursor=default state=[Focused] window=1520x983 surface=1566x1029 surfaceOffset=23,23 active=True maximized=False
+23083.2 status pointer=-1,-1 cursor=default state=[Focused] window=1530x993 surface=1576x1039 surfaceOffset=23,23 active=True maximized=False
+23123.2 status pointer=-1,-1 cursor=default state=[Focused] window=1534x997 surface=1580x1043 surfaceOffset=23,23 active=True maximized=False
+23173.1 status pointer=-1,-1 cursor=default state=[Focused] window=1540x1003 surface=1586x1049 surfaceOffset=23,23 active=True maximized=False
+23218.2 status pointer=-1,-1 cursor=default state=[Focused] window=1550x1013 surface=1596x1059 surfaceOffset=23,23 active=True maximized=False
+23258.3 status pointer=-1,-1 cursor=default state=[Focused] window=1554x1017 surface=1600x1063 surfaceOffset=23,23 active=True maximized=False
+24019.6 status pointer=1557,-4 cursor=default state=[Focused] window=1554x1017 surface=1600x1063 surfaceOffset=23,23 active=True maximized=False
+24067.7 status pointer=-1,-1 cursor=default state=[Focused] window=1553x1017 surface=1599x1063 surfaceOffset=23,23 active=True maximized=False
+24107.8 status pointer=-1,-1 cursor=default state=[Focused] window=1556x1020 surface=1602x1066 surfaceOffset=23,23 active=True maximized=False
+24147.9 status pointer=-1,-1 cursor=default state=[Focused] window=1560x1024 surface=1606x1070 surfaceOffset=23,23 active=True maximized=False
+24197.5 status pointer=-1,-1 cursor=default state=[Focused] window=1570x1034 surface=1616x1080 surfaceOffset=23,23 active=True maximized=False
+24237.5 status pointer=-1,-1 cursor=default state=[Focused] window=1576x1040 surface=1622x1086 surfaceOffset=23,23 active=True maximized=False
+24295.4 status pointer=-1,-1 cursor=default state=[Focused] window=1586x1050 surface=1632x1096 surfaceOffset=23,23 active=True maximized=False
+24335.7 status pointer=-1,-1 cursor=default state=[Focused] window=1593x1057 surface=1639x1103 surfaceOffset=23,23 active=True maximized=False
+24375.6 status pointer=1597,-4 cursor=default state=[Focused] window=1593x1057 surface=1639x1103 surfaceOffset=23,23 active=True maximized=False
+25096.8 status pointer=-4,1060 cursor=default state=[Focused] window=1593x1057 surface=1639x1103 surfaceOffset=23,23 active=True maximized=False
+25136.9 status pointer=-1,-1 cursor=default state=[Focused] window=1593x1057 surface=1639x1103 surfaceOffset=23,23 active=True maximized=False
+25195.3 status pointer=-1,-1 cursor=default state=[Focused] window=1600x1064 surface=1646x1110 surfaceOffset=23,23 active=True maximized=False
+25236.4 status pointer=-1,-1 cursor=default state=[Focused] window=1606x1070 surface=1652x1116 surfaceOffset=23,23 active=True maximized=False
+25319.5 status pointer=-1,-1 cursor=default state=[Focused] window=1620x1084 surface=1666x1130 surfaceOffset=23,23 active=True maximized=False
+25359.6 status pointer=-1,-1 cursor=default state=[Focused] window=1623x1087 surface=1669x1133 surfaceOffset=23,23 active=True maximized=False
+25412.5 status pointer=-1,-1 cursor=default state=[Focused] window=1633x1097 surface=1679x1143 surfaceOffset=23,23 active=True maximized=False
+26173.6 status pointer=1636,1100 cursor=default state=[Focused] window=1633x1097 surface=1679x1143 surfaceOffset=23,23 active=True maximized=False
+26213.7 status pointer=-1,-1 cursor=default state=[Focused] window=1633x1097 surface=1679x1143 surfaceOffset=23,23 active=True maximized=False
+26262.2 status pointer=-1,-1 cursor=default state=[Focused] window=1640x1104 surface=1686x1150 surfaceOffset=23,23 active=True maximized=False
+26304.8 status pointer=-1,-1 cursor=default state=[Focused] window=1646x1110 surface=1692x1156 surfaceOffset=23,23 active=True maximized=False
+26344.8 status pointer=-1,-1 cursor=default state=[Focused] window=1650x1114 surface=1696x1160 surfaceOffset=23,23 active=True maximized=False
+26389.7 status pointer=-1,-1 cursor=default state=[Focused] window=1656x1120 surface=1702x1166 surfaceOffset=23,23 active=True maximized=False
+26436.8 status pointer=-1,-1 cursor=default state=[Focused] window=1666x1130 surface=1712x1176 surfaceOffset=23,23 active=True maximized=False
+26487.9 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+26527.9 status pointer=1676,1140 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+27249.2 status pointer=836,2 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+27325.8 drag-region header: begin_move at surface 859,25
+27329.3 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28290.9 status pointer=836,1134 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28371.1 status pointer=836,1141 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28411.1 status pointer=836,1147 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28451.2 status pointer=836,1154 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28491.3 status pointer=836,1157 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28531.3 status pointer=836,1167 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28571.3 status pointer=836,1171 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+28611.4 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+29332.6 status pointer=2,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+29412.8 status pointer=-1,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+29443.2 drag-region nav:Destinations: begin_move at surface 25,591
+29452.9 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30414.5 status pointer=1670,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30494.6 status pointer=1680,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30534.7 status pointer=1683,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30574.7 status pointer=1690,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30614.8 status pointer=1697,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30654.8 status pointer=1703,568 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+30694.9 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+31456.2 status pointer=2,2 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+31536.3 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+31542.6 drag-region nav:Destinations: begin_move at surface 25,25
+32497.9 status pointer=1670,2 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+32578.0 status pointer=1673,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+32593.2 drag-region header: begin_move at surface 1693,25
+32618.1 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+32858.5 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=1673x1137 surface=1719x1183 surfaceOffset=0,0 active=True maximized=True
+32907.0 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+33548.1 status pointer=2,1297 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+33628.2 status pointer=0,1299 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+34629.9 status pointer=2197,1297 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+34710.0 status pointer=2199,1299 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+35671.6 status pointer=1100,28 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+35742.8 drag-region header: begin_move at surface 1100,28
+35751.8 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=2200x1300 surface=2200x1300 surfaceOffset=0,0 active=True maximized=True
+35844.8 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+36967.4 status pointer=-1,-1 cursor=default state=[Focused] window=1100x1300 surface=1146x1346 surfaceOffset=23,23 active=True maximized=False
+37007.5 status pointer=0,500 cursor=default state=[Focused] window=1100x1300 surface=1146x1346 surfaceOffset=23,23 active=True maximized=False
+37969.2 status pointer=550,28 cursor=default state=[Focused] window=1100x1300 surface=1146x1346 surfaceOffset=23,23 active=True maximized=False
+38042.9 drag-region header: begin_move at surface 573,51
+38049.3 status pointer=-1,-1 cursor=default state=[Focused] window=1100x1300 surface=1146x1346 surfaceOffset=23,23 active=True maximized=False
+38089.3 status pointer=-1,-1 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+39331.5 status pointer=1638,28 cursor=default state=[Focused] window=1673x1137 surface=1719x1183 surfaceOffset=23,23 active=True maximized=False
+39388.6 close-request

@@ -1,0 +1,160 @@
+{
+  "label": "e4-dummy-token-hook-scrub",
+  "auth": "no credential, separate CLAUDE_CONFIG_DIR",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/e4-dummy-token-hook-scrub/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --tools '' --setting-sources '' --strict-mcp-config --disable-slash-commands --settings '{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"bash /home/gareth/Documents/saffron/spikes/s3-cli/e-probe.sh > HOOK_FIRED_envprobe 2>&1\"}]}]}}'",
+  "envAdded": [
+    "CLAUDE_CODE_OAUTH_TOKEN=dummy-not-a-real-token",
+    "SAFFRON_DUMMY_MARKER=dummy-value-1",
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1",
+    "CLAUDE_CONFIG_DIR=/home/gareth/Documents/saffron/spikes/s3-cli/work/dummy-token-config2"
+  ],
+  "exitCode": 1,
+  "marks": {
+    "turn1_sent_ms": 12,
+    "first_stdout_ms": 1169,
+    "init_ms": 1365,
+    "turn1_result_ms": 3597,
+    "exit_ms": 4405
+  },
+  "events": {
+    "assistant": 1,
+    "result/success": 1,
+    "system/api_retry": 2,
+    "system/hook_response": 1,
+    "system/hook_started": 1,
+    "system/init": 1,
+    "system/status": 1
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "3d6978cd-cbc5-4f88-93d9-ed9973c4946c",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [],
+    "mcp_servers": [],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/Documents/saffron/spikes/s3-cli/work/dummy-token-config2/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-e4-dummy-token-hook-scrub-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [
+    "HOOK_FIRED_envprobe (14 lines)"
+  ],
+  "bridgeLog": [],
+  "tools": [],
+  "results": [
+    {
+      "duration_api_ms": 0,
+      "stop_reason": "stop_sequence",
+      "session_id": "3d6978cd-cbc5-4f88-93d9-ed9973c4946c",
+      "total_cost_usd": 0,
+      "usage": {
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 0,
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {},
+      "permission_denials": [],
+      "terminal_reason": "api_error",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": true,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": 401,
+      "api_error_type": "authentication_error",
+      "api_error_origin": "first_party",
+      "result": "Failed to authenticate. API Error: 401 Invalid bearer token",
+      "type": "result",
+      "duration_ms": 2397,
+      "uuid": "d3a6f780-79eb-45a1-a84e-43a2799df743",
+      "begun_message_ids": [],
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {}
+    }
+  ],
+  "assistantText": "Failed to authenticate. API Error: 401 Invalid bearer token\nFailed to authenticate. API Error: 401 Invalid bearer token\n"
+}

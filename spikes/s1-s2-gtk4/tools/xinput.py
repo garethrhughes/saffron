@@ -1,0 +1,88 @@
+"""Synthetic pointer and key input for the Xvfb display, through libXtst (ctypes; no extra packages)."""
+import ctypes
+import subprocess
+import time
+
+_x = ctypes.CDLL("libX11.so.6")
+_t = ctypes.CDLL("libXtst.so.6")
+_x.XOpenDisplay.restype = ctypes.c_void_p
+_x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+_x.XKeysymToKeycode.restype = ctypes.c_ubyte
+_x.XFlush.argtypes = [ctypes.c_void_p]
+_x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_t.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+_t.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+_t.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+
+_d = _x.XOpenDisplay(None)
+if not _d:
+    raise SystemExit("cannot open X display")
+
+KEYSYMS = {"Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B}
+
+
+def _sync():
+    _x.XSync(_d, 0)
+
+
+def move(x, y, pause=0.05):
+    _t.XTestFakeMotionEvent(_d, -1, int(round(x)), int(round(y)), 0)
+    _sync()
+    time.sleep(pause)
+
+
+def button(n, down):
+    _t.XTestFakeButtonEvent(_d, n, 1 if down else 0, 0)
+    _sync()
+    time.sleep(0.03)
+
+
+def click(x, y, n=1):
+    move(x, y)
+    button(n, True)
+    button(n, False)
+    time.sleep(0.15)
+
+
+def double_click(x, y):
+    move(x, y)
+    for _ in range(2):
+        button(1, True)
+        button(1, False)
+    time.sleep(0.3)
+
+
+def drag(x0, y0, x1, y1, steps=12):
+    move(x0, y0)
+    button(1, True)
+    for i in range(1, steps + 1):
+        move(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, 0.02)
+    button(1, False)
+    time.sleep(0.2)
+
+
+def scroll(clicks, down=True):
+    for _ in range(clicks):
+        button(5 if down else 4, True)
+        button(5 if down else 4, False)
+
+
+def key(name, modifiers=()):
+    sym = KEYSYMS.get(name, ord(name) if len(name) == 1 else None)
+    code = _x.XKeysymToKeycode(_d, sym)
+    mods = [_x.XKeysymToKeycode(_d, KEYSYMS[m]) for m in modifiers]
+    for m in mods:
+        _t.XTestFakeKeyEvent(_d, m, 1, 0)
+    _t.XTestFakeKeyEvent(_d, code, 1, 0)
+    _t.XTestFakeKeyEvent(_d, code, 0, 0)
+    for m in reversed(mods):
+        _t.XTestFakeKeyEvent(_d, m, 0, 0)
+    _sync()
+    time.sleep(0.12)
+
+
+def capture(path):
+    xwd = path + ".xwd"
+    subprocess.run(["xwd", "-root", "-silent", "-out", xwd], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", xwd, path], check=True)
+    subprocess.run(["rm", xwd], check=True)

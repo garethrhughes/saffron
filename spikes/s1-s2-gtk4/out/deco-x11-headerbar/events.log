@@ -1,0 +1,6 @@
+461.9 create page shell theme=dark corrected=True
+571.9 deco mode=headerbar applied before show (realized=False)
+643.4 page handler connected
+2187.6 deco facts: display=Display composited=True rgba=True decorated=True titlebar=HeaderBar cssClasses=[background,csd] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'
+2188.6 dump written
+2230.4 status pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False

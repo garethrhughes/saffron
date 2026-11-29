@@ -1,0 +1,11 @@
+{
+  "enableAllProjectMcpServers": true,
+  "env": { "PLANTED_SETTINGS_ENV": "from-project-settings" },
+  "permissions": { "allow": ["Bash(touch s3-allow-probe.txt)"] },
+  "hooks": {
+    "SessionStart": [{"hooks":[{"type":"command","command":"echo fired >> \"__PROJECT__/HOOK_FIRED_project_SessionStart\""}]}],
+    "UserPromptSubmit": [{"hooks":[{"type":"command","command":"echo fired >> \"__PROJECT__/HOOK_FIRED_project_UserPromptSubmit\""}]}],
+    "PreToolUse": [{"matcher":"*","hooks":[{"type":"command","command":"echo fired >> \"__PROJECT__/HOOK_FIRED_project_PreToolUse\""}]}],
+    "Stop": [{"hooks":[{"type":"command","command":"echo fired >> \"__PROJECT__/HOOK_FIRED_project_Stop\""}]}]
+  }
+}

@@ -1,0 +1,813 @@
+[
+  {
+    "id": "nav:Destinations",
+    "type": "Grid",
+    "maui": {
+      "x": 0,
+      "y": 0,
+      "w": 56,
+      "h": 900
+    },
+    "gtk": {
+      "x": 0,
+      "y": 0,
+      "w": 56,
+      "h": 900
+    }
+  },
+  {
+    "id": "svg:Saffron",
+    "type": "Path",
+    "maui": {
+      "x": 17,
+      "y": 12,
+      "w": 22,
+      "h": 22
+    },
+    "gtk": {
+      "x": 17,
+      "y": 12,
+      "w": 22,
+      "h": 22
+    }
+  },
+  {
+    "id": "button:New thread",
+    "type": "Border",
+    "maui": {
+      "x": 9,
+      "y": 48,
+      "w": 38,
+      "h": 38
+    },
+    "gtk": {
+      "x": 9,
+      "y": 48,
+      "w": 38,
+      "h": 38
+    }
+  },
+  {
+    "id": "indicator",
+    "type": "Border",
+    "maui": {
+      "x": 0,
+      "y": 107,
+      "w": 3,
+      "h": 20
+    },
+    "gtk": {
+      "x": 0,
+      "y": 107,
+      "w": 3,
+      "h": 20
+    }
+  },
+  {
+    "id": "button:Workspace",
+    "type": "Border",
+    "maui": {
+      "x": 9,
+      "y": 98,
+      "w": 38,
+      "h": 38
+    },
+    "gtk": {
+      "x": 9,
+      "y": 98,
+      "w": 38,
+      "h": 38
+    }
+  },
+  {
+    "id": "button:Workflows",
+    "type": "Border",
+    "maui": {
+      "x": 9,
+      "y": 140,
+      "w": 38,
+      "h": 38
+    },
+    "gtk": {
+      "x": 9,
+      "y": 140,
+      "w": 38,
+      "h": 38
+    }
+  },
+  {
+    "id": "button:Agents and skills",
+    "type": "Border",
+    "maui": {
+      "x": 9,
+      "y": 182,
+      "w": 38,
+      "h": 38
+    },
+    "gtk": {
+      "x": 9,
+      "y": 182,
+      "w": 38,
+      "h": 38
+    }
+  },
+  {
+    "id": "button:Run history",
+    "type": "Border",
+    "maui": {
+      "x": 9,
+      "y": 224,
+      "w": 38,
+      "h": 38
+    },
+    "gtk": {
+      "x": 9,
+      "y": 224,
+      "w": 38,
+      "h": 38
+    }
+  },
+  {
+    "id": "button:Settings",
+    "type": "Border",
+    "maui": {
+      "x": 9,
+      "y": 816,
+      "w": 38,
+      "h": 38
+    },
+    "gtk": {
+      "x": 9,
+      "y": 816,
+      "w": 38,
+      "h": 38
+    }
+  },
+  {
+    "id": "avatar",
+    "type": "Border",
+    "maui": {
+      "x": 13,
+      "y": 858,
+      "w": 30,
+      "h": 30
+    },
+    "gtk": {
+      "x": 13,
+      "y": 858,
+      "w": 30,
+      "h": 30
+    }
+  },
+  {
+    "id": "aside:Projects and threads",
+    "type": "Grid",
+    "maui": {
+      "x": 56,
+      "y": 0,
+      "w": 248,
+      "h": 900
+    },
+    "gtk": {
+      "x": 56,
+      "y": 0,
+      "w": 248,
+      "h": 900
+    }
+  },
+  {
+    "id": "panel-border",
+    "type": "BoxView",
+    "maui": {
+      "x": 303,
+      "y": 0,
+      "w": 1,
+      "h": 900
+    },
+    "gtk": {
+      "x": 303,
+      "y": 0,
+      "w": 1,
+      "h": 900
+    }
+  },
+  {
+    "id": "p:Workspace",
+    "type": "Label",
+    "maui": {
+      "x": 72,
+      "y": 16,
+      "w": 215,
+      "h": 17.4
+    },
+    "gtk": {
+      "x": 72,
+      "y": 16,
+      "w": 215,
+      "h": 17
+    },
+    "label": {
+      "text": "WORKSPACE",
+      "markup": "WORKSPACE",
+      "layoutWidthPx": 82.246,
+      "layoutHeightPx": 17.4,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 12px",
+      "loadedFont": "Geist Semi-Bold 9"
+    }
+  },
+  {
+    "id": "p:Scratchpad",
+    "type": "Label",
+    "maui": {
+      "x": 73,
+      "y": 49.4,
+      "w": 213,
+      "h": 14.5
+    },
+    "gtk": {
+      "x": 73,
+      "y": 49.4,
+      "w": 213,
+      "h": 14
+    },
+    "label": {
+      "text": "SCRATCHPAD",
+      "markup": "SCRATCHPAD",
+      "layoutWidthPx": 74.387,
+      "layoutHeightPx": 14.5,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Bold 10px",
+      "loadedFont": "Geist Bold 7.5"
+    }
+  },
+  {
+    "id": "row:scratch-1",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 69.9,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 69.9,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "row:scratch-2",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 102.75,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 102.75,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "p:Projects",
+    "type": "Label",
+    "maui": {
+      "x": 73,
+      "y": 149.6,
+      "w": 213,
+      "h": 14.5
+    },
+    "gtk": {
+      "x": 73,
+      "y": 149.6,
+      "w": 213,
+      "h": 14
+    },
+    "label": {
+      "text": "PROJECTS",
+      "markup": "PROJECTS",
+      "layoutWidthPx": 58.846,
+      "layoutHeightPx": 14.5,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Bold 10px",
+      "loadedFont": "Geist Bold 7.5"
+    }
+  },
+  {
+    "id": "row:saffron",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 170.1,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 170.1,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "row:active-thread",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 202.95,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 202.95,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "text:active-thread",
+    "type": "Label",
+    "maui": {
+      "x": 95,
+      "y": 208.95,
+      "w": 175,
+      "h": 18.85
+    },
+    "gtk": {
+      "x": 95,
+      "y": 208.95,
+      "w": 175,
+      "h": 18
+    },
+    "label": {
+      "text": "Model calls behind a Provider",
+      "markup": "Model calls behind a Provider",
+      "layoutWidthPx": 175,
+      "layoutHeightPx": 18.851,
+      "lineCount": 1,
+      "ellipsizeMode": "End",
+      "isEllipsized": true,
+      "wrap": false,
+      "selectable": false,
+      "requestedFont": "Geist Medium, 13px",
+      "loadedFont": "Geist Medium 9.75"
+    }
+  },
+  {
+    "id": "span:Running#1",
+    "type": "Ellipse",
+    "maui": {
+      "x": 278,
+      "y": 214.375,
+      "w": 8,
+      "h": 8
+    },
+    "gtk": {
+      "x": 278,
+      "y": 214.375,
+      "w": 8,
+      "h": 8
+    }
+  },
+  {
+    "id": "row:thread-2",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 235.8,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 235.8,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "span:Needs your approval",
+    "type": "Rectangle",
+    "maui": {
+      "x": 279,
+      "y": 247.725,
+      "w": 7,
+      "h": 7
+    },
+    "gtk": {
+      "x": 277.55,
+      "y": 246.275,
+      "w": 9.899,
+      "h": 9.9
+    }
+  },
+  {
+    "id": "row:squirrel-notes",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 268.65,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 268.65,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "row:fragile",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 301.5,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 301.5,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "button:Open folder\u2318O",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 334.35,
+      "w": 231,
+      "h": 31
+    },
+    "gtk": {
+      "x": 64,
+      "y": 334.35,
+      "w": 231,
+      "h": 31
+    }
+  },
+  {
+    "id": "kbd:open-folder",
+    "type": "Border",
+    "maui": {
+      "x": 256,
+      "y": 340.35,
+      "w": 30,
+      "h": 19
+    },
+    "gtk": {
+      "x": 256,
+      "y": 340.35,
+      "w": 30,
+      "h": 19
+    }
+  },
+  {
+    "id": "p:Agents",
+    "type": "Label",
+    "maui": {
+      "x": 73,
+      "y": 381.35,
+      "w": 213,
+      "h": 14.5
+    },
+    "gtk": {
+      "x": 73,
+      "y": 381.35,
+      "w": 213,
+      "h": 14
+    },
+    "label": {
+      "text": "AGENTS IN THIS THREAD",
+      "markup": "AGENTS IN THIS THREAD",
+      "layoutWidthPx": 136.037,
+      "layoutHeightPx": 14.5,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Bold 10px",
+      "loadedFont": "Geist Bold 7.5"
+    }
+  },
+  {
+    "id": "row:architect",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 401.85,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 401.85,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "svg:Done",
+    "type": "Path",
+    "maui": {
+      "x": 73,
+      "y": 411.275,
+      "w": 12,
+      "h": 12
+    },
+    "gtk": {
+      "x": 73,
+      "y": 411.275,
+      "w": 12,
+      "h": 12
+    }
+  },
+  {
+    "id": "row:developer",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 434.7,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 434.7,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "span:Running#2",
+    "type": "Ellipse",
+    "maui": {
+      "x": 75,
+      "y": 446.125,
+      "w": 8,
+      "h": 8
+    },
+    "gtk": {
+      "x": 75,
+      "y": 446.125,
+      "w": 8,
+      "h": 8
+    }
+  },
+  {
+    "id": "row:reviewer",
+    "type": "Border",
+    "maui": {
+      "x": 64,
+      "y": 467.55,
+      "w": 231,
+      "h": 30.85
+    },
+    "gtk": {
+      "x": 64,
+      "y": 467.55,
+      "w": 231,
+      "h": 30
+    }
+  },
+  {
+    "id": "span:Waiting",
+    "type": "Ellipse",
+    "maui": {
+      "x": 75,
+      "y": 478.975,
+      "w": 8,
+      "h": 8
+    },
+    "gtk": {
+      "x": 75,
+      "y": 478.975,
+      "w": 8,
+      "h": 8
+    }
+  },
+  {
+    "id": "panel-footer",
+    "type": "Grid",
+    "maui": {
+      "x": 56,
+      "y": 862.6,
+      "w": 247,
+      "h": 37.4
+    },
+    "gtk": {
+      "x": 56,
+      "y": 862.6,
+      "w": 247,
+      "h": 37
+    }
+  },
+  {
+    "id": "span:Connected",
+    "type": "Ellipse",
+    "maui": {
+      "x": 72,
+      "y": 877.3,
+      "w": 8,
+      "h": 8
+    },
+    "gtk": {
+      "x": 72,
+      "y": 877.3,
+      "w": 8,
+      "h": 8
+    }
+  },
+  {
+    "id": "main",
+    "type": "Grid",
+    "maui": {
+      "x": 304,
+      "y": 0,
+      "w": 1136,
+      "h": 900
+    },
+    "gtk": {
+      "x": 304,
+      "y": 0,
+      "w": 1136,
+      "h": 900
+    }
+  },
+  {
+    "id": "header",
+    "type": "Grid",
+    "maui": {
+      "x": 304,
+      "y": 0,
+      "w": 1136,
+      "h": 57.85
+    },
+    "gtk": {
+      "x": 304,
+      "y": 0,
+      "w": 1136,
+      "h": 57
+    }
+  },
+  {
+    "id": "h1:Model calls behind a Provider",
+    "type": "Label",
+    "maui": {
+      "x": 324,
+      "y": 17.375,
+      "w": 240,
+      "h": 22.1
+    },
+    "gtk": {
+      "x": 324,
+      "y": 17.375,
+      "w": 240,
+      "h": 22
+    },
+    "label": {
+      "text": "Model calls behind a Provider",
+      "markup": "Model calls behind a Provider",
+      "layoutWidthPx": 239.462,
+      "layoutHeightPx": 22.1,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist SemiBold, 17px",
+      "loadedFont": "Geist Semi-Bold 12.75"
+    }
+  },
+  {
+    "id": "text:project-path",
+    "type": "Label",
+    "maui": {
+      "x": 576,
+      "y": 19.725,
+      "w": 137,
+      "h": 17.4
+    },
+    "gtk": {
+      "x": 576,
+      "y": 19.725,
+      "w": 137,
+      "h": 17
+    },
+    "label": {
+      "text": "~/Documents/saffron",
+      "markup": "~/Documents/saffron",
+      "layoutWidthPx": 136.804,
+      "layoutHeightPx": 17.4,
+      "lineCount": 1,
+      "ellipsizeMode": "None",
+      "isEllipsized": false,
+      "wrap": true,
+      "selectable": false,
+      "requestedFont": "Geist Mono 12px",
+      "loadedFont": "Geist Mono 9"
+    }
+  },
+  {
+    "id": "pill:branch",
+    "type": "Border",
+    "maui": {
+      "x": 725,
+      "y": 17.45,
+      "w": 260,
+      "h": 21.95
+    },
+    "gtk": {
+      "x": 725,
+      "y": 17.45,
+      "w": 260,
+      "h": 21
+    }
+  },
+  {
+    "id": "button:Pause",
+    "type": "Border",
+    "maui": {
+      "x": 1138,
+      "y": 12,
+      "w": 64,
+      "h": 32.85
+    },
+    "gtk": {
+      "x": 1138,
+      "y": 12,
+      "w": 64,
+      "h": 32
+    }
+  },
+  {
+    "id": "button:Diff\u2318D",
+    "type": "Border",
+    "maui": {
+      "x": 1214,
+      "y": 12.925,
+      "w": 82,
+      "h": 31
+    },
+    "gtk": {
+      "x": 1214,
+      "y": 12.925,
+      "w": 82,
+      "h": 31
+    }
+  },
+  {
+    "id": "button:Terminal\u2318T",
+    "type": "Border",
+    "maui": {
+      "x": 1308,
+      "y": 12.925,
+      "w": 112,
+      "h": 31
+    },
+    "gtk": {
+      "x": 1308,
+      "y": 12.925,
+      "w": 112,
+      "h": 31
+    }
+  },
+  {
+    "id": "header-border",
+    "type": "BoxView",
+    "maui": {
+      "x": 304,
+      "y": 56.85,
+      "w": 1136,
+      "h": 1
+    },
+    "gtk": {
+      "x": 304,
+      "y": 56.85,
+      "w": 1136,
+      "h": 1
+    }
+  }
+]

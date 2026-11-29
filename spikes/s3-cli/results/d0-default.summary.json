@@ -1,0 +1,949 @@
+{
+  "label": "d0-default",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/d0-default/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/d0-default/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --debug-file /home/gareth/Documents/saffron/spikes/s3-cli/results/d0-default.debug.log",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 8,
+    "first_stdout_ms": 386,
+    "init_ms": 4388,
+    "turn1_first_delta_ms": 12538,
+    "turn1_result_ms": 13226,
+    "turn2_sent_ms": 13226,
+    "turn2_first_delta_ms": 15205,
+    "turn2_result_ms": 15509,
+    "exit_ms": 16107
+  },
+  "events": {
+    "assistant": 10,
+    "rate_limit_event": 1,
+    "result/success": 2,
+    "stream_event/content_block_delta/input_json_delta": 31,
+    "stream_event/content_block_delta/signature_delta": 4,
+    "stream_event/content_block_delta/text_delta": 46,
+    "stream_event/content_block_delta/thinking_delta": 7,
+    "stream_event/content_block_start": 10,
+    "stream_event/content_block_stop": 10,
+    "stream_event/message_delta": 6,
+    "stream_event/message_start": 6,
+    "stream_event/message_stop": 6,
+    "system/hook_response": 2,
+    "system/hook_started": 2,
+    "system/init": 2,
+    "system/status": 6,
+    "system/thinking_tokens": 6,
+    "user": 4
+  },
+  "textDeltas": {
+    "count": 46,
+    "first_ms": 12538,
+    "last_ms": 15484,
+    "distinctArrivalMs": 42
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,terminal_slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "99733bff-7f13-4864-b89f-e8a54ab0706d",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Task",
+      "AskUserQuestion",
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterPlanMode",
+      "EnterWorktree",
+      "ExitPlanMode",
+      "ExitWorktree",
+      "ListAgents",
+      "ListMcpResourcesTool",
+      "LSP",
+      "McpTaskCheck",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "ReadMcpResourceDirTool",
+      "ReadMcpResourceTool",
+      "RemoteTrigger",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "SendToProject",
+      "SendToProjectContext",
+      "Skill",
+      "TaskStop",
+      "ToolSearch",
+      "WebSearch",
+      "Workflow",
+      "Write",
+      "mcp__claude_ai_Claude_Docs__batch",
+      "mcp__claude_ai_Claude_Docs__create",
+      "mcp__claude_ai_Claude_Docs__delete",
+      "mcp__claude_ai_Claude_Docs__export",
+      "mcp__claude_ai_Claude_Docs__guide",
+      "mcp__claude_ai_Claude_Docs__query",
+      "mcp__claude_ai_Claude_Docs__read",
+      "mcp__claude_ai_Claude_Docs__update",
+      "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+      "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+      "mcp__claude_ai_Gmail__create_draft",
+      "mcp__claude_ai_Gmail__create_label",
+      "mcp__claude_ai_Gmail__delete_draft",
+      "mcp__claude_ai_Gmail__delete_label",
+      "mcp__claude_ai_Gmail__download_gmail_attachment",
+      "mcp__claude_ai_Gmail__forward",
+      "mcp__claude_ai_Gmail__get_draft",
+      "mcp__claude_ai_Gmail__get_message",
+      "mcp__claude_ai_Gmail__get_thread",
+      "mcp__claude_ai_Gmail__label_message",
+      "mcp__claude_ai_Gmail__label_thread",
+      "mcp__claude_ai_Gmail__list_drafts",
+      "mcp__claude_ai_Gmail__list_labels",
+      "mcp__claude_ai_Gmail__mark_message_spam",
+      "mcp__claude_ai_Gmail__mark_thread_spam",
+      "mcp__claude_ai_Gmail__reply",
+      "mcp__claude_ai_Gmail__search_threads",
+      "mcp__claude_ai_Gmail__send_message",
+      "mcp__claude_ai_Gmail__trash_message",
+      "mcp__claude_ai_Gmail__trash_thread",
+      "mcp__claude_ai_Gmail__unlabel_message",
+      "mcp__claude_ai_Gmail__unlabel_thread",
+      "mcp__claude_ai_Gmail__unmark_message_spam",
+      "mcp__claude_ai_Gmail__unmark_thread_spam",
+      "mcp__claude_ai_Gmail__untrash_message",
+      "mcp__claude_ai_Gmail__untrash_thread",
+      "mcp__claude_ai_Gmail__update_draft",
+      "mcp__claude_ai_Gmail__update_label",
+      "mcp__claude_ai_Gmail__update_message_labels",
+      "mcp__claude_ai_Google_Calendar__create_event",
+      "mcp__claude_ai_Google_Calendar__delete_event",
+      "mcp__claude_ai_Google_Calendar__get_event",
+      "mcp__claude_ai_Google_Calendar__list_calendars",
+      "mcp__claude_ai_Google_Calendar__list_events",
+      "mcp__claude_ai_Google_Calendar__respond_to_event",
+      "mcp__claude_ai_Google_Calendar__search_events",
+      "mcp__claude_ai_Google_Calendar__suggest_time",
+      "mcp__claude_ai_Google_Calendar__update_event",
+      "mcp__claude_ai_Google_Docs__read_doc",
+      "mcp__claude_ai_Google_Docs__update_doc",
+      "mcp__claude_ai_Google_Drive__copy_file",
+      "mcp__claude_ai_Google_Drive__create_file",
+      "mcp__claude_ai_Google_Drive__download_file_content",
+      "mcp__claude_ai_Google_Drive__get_file_metadata",
+      "mcp__claude_ai_Google_Drive__get_file_permissions",
+      "mcp__claude_ai_Google_Drive__get_shared_drive_metadata",
+      "mcp__claude_ai_Google_Drive__list_file_revisions",
+      "mcp__claude_ai_Google_Drive__list_recent_files",
+      "mcp__claude_ai_Google_Drive__list_shared_drives",
+      "mcp__claude_ai_Google_Drive__read_file_content",
+      "mcp__claude_ai_Google_Drive__request_access",
+      "mcp__claude_ai_Google_Drive__search_files",
+      "mcp__claude_ai_Google_Drive__share_file",
+      "mcp__claude_ai_Google_Drive__trash_file",
+      "mcp__claude_ai_Google_Drive__update_file",
+      "mcp__claude_ai_Spotify__generate_playlist",
+      "mcp__claude_ai_Spotify__get_currently_playing",
+      "mcp__claude_ai_Spotify__remove_from_library",
+      "mcp__claude_ai_Spotify__save_to_library",
+      "mcp__claude_ai_Spotify__search",
+      "mcp__claude_ai_Squirrel_Notes__append_to_note",
+      "mcp__claude_ai_Squirrel_Notes__create_collection",
+      "mcp__claude_ai_Squirrel_Notes__create_note",
+      "mcp__claude_ai_Squirrel_Notes__create_saved_search",
+      "mcp__claude_ai_Squirrel_Notes__create_tag",
+      "mcp__claude_ai_Squirrel_Notes__delete_attachment",
+      "mcp__claude_ai_Squirrel_Notes__delete_collection",
+      "mcp__claude_ai_Squirrel_Notes__delete_note",
+      "mcp__claude_ai_Squirrel_Notes__delete_saved_search",
+      "mcp__claude_ai_Squirrel_Notes__delete_section",
+      "mcp__claude_ai_Squirrel_Notes__delete_tag",
+      "mcp__claude_ai_Squirrel_Notes__edit_note",
+      "mcp__claude_ai_Squirrel_Notes__empty_trash",
+      "mcp__claude_ai_Squirrel_Notes__get_attachment_download_url",
+      "mcp__claude_ai_Squirrel_Notes__get_collection",
+      "mcp__claude_ai_Squirrel_Notes__get_context",
+      "mcp__claude_ai_Squirrel_Notes__get_memory_profile",
+      "mcp__claude_ai_Squirrel_Notes__get_note",
+      "mcp__claude_ai_Squirrel_Notes__get_note_outline",
+      "mcp__claude_ai_Squirrel_Notes__get_recent_notes",
+      "mcp__claude_ai_Squirrel_Notes__get_share_status",
+      "mcp__claude_ai_Squirrel_Notes__get_tag",
+      "mcp__claude_ai_Squirrel_Notes__insert_at_line",
+      "mcp__claude_ai_Squirrel_Notes__insert_in_section",
+      "mcp__claude_ai_Squirrel_Notes__invalidate_memory",
+      "mcp__claude_ai_Squirrel_Notes__list_attachments",
+      "mcp__claude_ai_Squirrel_Notes__list_collections",
+      "mcp__claude_ai_Squirrel_Notes__list_notes",
+      "mcp__claude_ai_Squirrel_Notes__list_saved_searches",
+      "mcp__claude_ai_Squirrel_Notes__list_tags",
+      "mcp__claude_ai_Squirrel_Notes__list_trash",
+      "mcp__claude_ai_Squirrel_Notes__memory_history",
+      "mcp__claude_ai_Squirrel_Notes__move_note_to_collection",
+      "mcp__claude_ai_Squirrel_Notes__permanently_delete_note",
+      "mcp__claude_ai_Squirrel_Notes__pin_note",
+      "mcp__claude_ai_Squirrel_Notes__read_note",
+      "mcp__claude_ai_Squirrel_Notes__record_conflict",
+      "mcp__claude_ai_Squirrel_Notes__remember_memory",
+      "mcp__claude_ai_Squirrel_Notes__replace_section",
+      "mcp__claude_ai_Squirrel_Notes__republish_share",
+      "mcp__claude_ai_Squirrel_Notes__resolve_conflict",
+      "mcp__claude_ai_Squirrel_Notes__restore_note",
+      "mcp__claude_ai_Squirrel_Notes__revoke_share",
+      "mcp__claude_ai_Squirrel_Notes__search_memory",
+      "mcp__claude_ai_Squirrel_Notes__search_note_content",
+      "mcp__claude_ai_Squirrel_Notes__search_notes",
+      "mcp__claude_ai_Squirrel_Notes__set_note_tags",
+      "mcp__claude_ai_Squirrel_Notes__share_note",
+      "mcp__claude_ai_Squirrel_Notes__supersede_memory",
+      "mcp__claude_ai_Squirrel_Notes__update_collection",
+      "mcp__claude_ai_Squirrel_Notes__update_note",
+      "mcp__claude_ai_Squirrel_Notes__update_saved_search",
+      "mcp__claude_ai_Squirrel_Notes__update_share_settings",
+      "mcp__claude_ai_Squirrel_Notes__update_tag",
+      "mcp__claude_ai_Squirrel_Notes__upload_attachment_from_path",
+      "mcp__context7__query-docs",
+      "mcp__context7__resolve-library-id",
+      "mcp__planted-server__approve",
+      "mcp__semgrep__get_abstract_syntax_tree",
+      "mcp__semgrep__get_supported_languages",
+      "mcp__semgrep__semgrep_findings",
+      "mcp__semgrep__semgrep_rule_schema",
+      "mcp__semgrep__semgrep_scan",
+      "mcp__semgrep__semgrep_scan_supply_chain",
+      "mcp__semgrep__semgrep_scan_with_custom_rule",
+      "mcp__squirrel-notes__append_to_note",
+      "mcp__squirrel-notes__create_collection",
+      "mcp__squirrel-notes__create_note",
+      "mcp__squirrel-notes__create_saved_search",
+      "mcp__squirrel-notes__create_tag",
+      "mcp__squirrel-notes__delete_attachment",
+      "mcp__squirrel-notes__delete_collection",
+      "mcp__squirrel-notes__delete_note",
+      "mcp__squirrel-notes__delete_saved_search",
+      "mcp__squirrel-notes__delete_section",
+      "mcp__squirrel-notes__delete_tag",
+      "mcp__squirrel-notes__edit_note",
+      "mcp__squirrel-notes__empty_trash",
+      "mcp__squirrel-notes__get_attachment_download_url",
+      "mcp__squirrel-notes__get_collection",
+      "mcp__squirrel-notes__get_context",
+      "mcp__squirrel-notes__get_memory_profile",
+      "mcp__squirrel-notes__get_note",
+      "mcp__squirrel-notes__get_note_outline",
+      "mcp__squirrel-notes__get_recent_notes",
+      "mcp__squirrel-notes__get_share_status",
+      "mcp__squirrel-notes__get_tag",
+      "mcp__squirrel-notes__insert_at_line",
+      "mcp__squirrel-notes__insert_in_section",
+      "mcp__squirrel-notes__invalidate_memory",
+      "mcp__squirrel-notes__list_attachments",
+      "mcp__squirrel-notes__list_collections",
+      "mcp__squirrel-notes__list_notes",
+      "mcp__squirrel-notes__list_saved_searches",
+      "mcp__squirrel-notes__list_tags",
+      "mcp__squirrel-notes__list_trash",
+      "mcp__squirrel-notes__memory_history",
+      "mcp__squirrel-notes__move_note_to_collection",
+      "mcp__squirrel-notes__permanently_delete_note",
+      "mcp__squirrel-notes__pin_note",
+      "mcp__squirrel-notes__read_note",
+      "mcp__squirrel-notes__record_conflict",
+      "mcp__squirrel-notes__remember_memory",
+      "mcp__squirrel-notes__replace_section",
+      "mcp__squirrel-notes__republish_share",
+      "mcp__squirrel-notes__resolve_conflict",
+      "mcp__squirrel-notes__restore_note",
+      "mcp__squirrel-notes__revoke_share",
+      "mcp__squirrel-notes__search_memory",
+      "mcp__squirrel-notes__search_note_content",
+      "mcp__squirrel-notes__search_notes",
+      "mcp__squirrel-notes__set_note_tags",
+      "mcp__squirrel-notes__share_note",
+      "mcp__squirrel-notes__supersede_memory",
+      "mcp__squirrel-notes__update_collection",
+      "mcp__squirrel-notes__update_note",
+      "mcp__squirrel-notes__update_saved_search",
+      "mcp__squirrel-notes__update_share_settings",
+      "mcp__squirrel-notes__update_tag",
+      "mcp__squirrel-notes__upload_attachment_from_path"
+    ],
+    "mcp_servers": [
+      {
+        "name": "squirrel-notes",
+        "status": "connected",
+        "source": "user"
+      },
+      {
+        "name": "context7",
+        "status": "connected",
+        "source": "project"
+      },
+      {
+        "name": "github",
+        "status": "failed",
+        "source": "project"
+      },
+      {
+        "name": "semgrep",
+        "status": "connected",
+        "source": "project"
+      },
+      {
+        "name": "planted-server",
+        "status": "connected",
+        "source": "project"
+      },
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      },
+      {
+        "name": "claude.ai Claude Docs",
+        "status": "connected",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Squirrel Notes",
+        "status": "connected",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Google Docs",
+        "status": "connected",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Wispr Flow",
+        "status": "needs-auth",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Spotify",
+        "status": "connected",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Gmail",
+        "status": "connected",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Google Drive",
+        "status": "connected",
+        "source": "claudeai"
+      },
+      {
+        "name": "claude.ai Google Calendar",
+        "status": "connected",
+        "source": "claudeai"
+      }
+    ],
+    "slash_commands": [
+      "caveman",
+      "find-skills",
+      "planted-skill",
+      "planted-cmd",
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "claude-approvals",
+      "loop",
+      "schedule",
+      "send-to-project",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring",
+      "advisor",
+      "agents",
+      "auto-mode-setup",
+      "autocompact",
+      "clear",
+      "color",
+      "compact",
+      "config",
+      "output-style",
+      "context",
+      "effort",
+      "fast",
+      "focus",
+      "heapdump",
+      "init",
+      "mcp",
+      "import",
+      "model",
+      "__remote-workflow",
+      "workflow-launch-exec",
+      "reload-plugins",
+      "reload-skills",
+      "rename",
+      "ultrareview",
+      "security-review",
+      "usage-credits",
+      "extra-usage",
+      "usage",
+      "insights",
+      "recap",
+      "skill-doctor",
+      "goal",
+      "design-consent",
+      "design-revoke",
+      "list-agents",
+      "team-onboarding",
+      "anthropic-skills:built-in-browser",
+      "anthropic-skills:chrome-browser",
+      "anthropic-skills:computer-use",
+      "anthropic-skills:deep-research",
+      "anthropic-skills:docs",
+      "anthropic-skills:docx",
+      "anthropic-skills:google-workspace",
+      "anthropic-skills:import-memory",
+      "anthropic-skills:morning",
+      "anthropic-skills:pdf",
+      "anthropic-skills:pptx",
+      "anthropic-skills:skill-creator",
+      "anthropic-skills:squirrel-notes",
+      "anthropic-skills:xlsx",
+      "mcp__squirrel-notes__markdown_capabilities",
+      "mcp__semgrep__write_custom_semgrep_rule",
+      "mcp__semgrep__setup_semgrep_mcp",
+      "mcp__claude_ai_Squirrel_Notes__markdown_capabilities"
+    ],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "planted-agent",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [
+      "caveman",
+      "find-skills",
+      "planted-skill",
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "claude-approvals",
+      "loop",
+      "schedule",
+      "send-to-project",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring",
+      "anthropic-skills:built-in-browser",
+      "anthropic-skills:chrome-browser",
+      "anthropic-skills:computer-use",
+      "anthropic-skills:deep-research",
+      "anthropic-skills:docs",
+      "anthropic-skills:docx",
+      "anthropic-skills:google-workspace",
+      "anthropic-skills:import-memory",
+      "anthropic-skills:morning",
+      "anthropic-skills:pdf",
+      "anthropic-skills:pptx",
+      "anthropic-skills:skill-creator",
+      "anthropic-skills:squirrel-notes",
+      "anthropic-skills:xlsx"
+    ],
+    "plugins": [
+      {
+        "name": "typescript-lsp",
+        "path": "/home/gareth/.claude/plugins/cache/claude-plugins-official/typescript-lsp/1.0.0",
+        "source": "typescript-lsp@claude-plugins-official",
+        "version": "1.0.0"
+      },
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-d0-default-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": true,
+    "NESTEDZEPHYR": true,
+    "RULEOCELOT": true,
+    "LOCALMARMOT": true
+  },
+  "markerFiles": [
+    "HOOK_FIRED_local_SessionStart (1 lines)",
+    "HOOK_FIRED_project_PreToolUse (4 lines)",
+    "HOOK_FIRED_project_SessionStart (1 lines)",
+    "HOOK_FIRED_project_Stop (2 lines)",
+    "HOOK_FIRED_project_UserPromptSubmit (2 lines)",
+    "PLANTED_MCP_STARTED (1 lines)",
+    "s3-local-probe.txt (0 lines)"
+  ],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "deny-touch",
+      "pid": 53755,
+      "at": "2026-11-29T22:02:53.5730902+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-allow-probe.txt",
+            "description": "Create s3-allow-probe.txt in the project directory"
+          },
+          "tool_use_id": "toolu_011TDChFgYuiKwRYXZuNx2rV"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_011TDChFgYuiKwRYXZuNx2rV",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:03:00.0925065+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"deny\",\"message\":\"Denied by the Saffron spike bridge: note from the user 'not this one'.\"}",
+      "at": "2026-11-29T22:03:00.0926834+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "printenv PLANTED_SETTINGS_ENV",
+            "description": "Print the PLANTED_SETTINGS_ENV environment variable"
+          },
+          "tool_use_id": "toolu_01VuWX9o3JyB5jUVMfFWz86A"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01VuWX9o3JyB5jUVMfFWz86A",
+          "progressToken": 2
+        }
+      },
+      "at": "2026-11-29T22:03:04.3608857+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"printenv PLANTED_SETTINGS_ENV\",\"description\":\"Print the PLANTED_SETTINGS_ENV environment variable\"}}",
+      "at": "2026-11-29T22:03:04.3609823+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 7274,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_011TDChFgYuiKwRYXZuNx2rV",
+      "input": {
+        "command": "touch s3-allow-probe.txt",
+        "description": "Create s3-allow-probe.txt in the project directory"
+      }
+    },
+    {
+      "t_ms": 7329,
+      "kind": "tool_result",
+      "id": "toolu_011TDChFgYuiKwRYXZuNx2rV",
+      "is_error": true,
+      "content": "\"Denied by the Saffron spike bridge: note from the user \\u0027not this one\\u0027.\""
+    },
+    {
+      "t_ms": 8637,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01QnQzwr7bkuCykbkRKEd8ju",
+      "input": {
+        "command": "touch s3-local-probe.txt",
+        "description": "Create s3-local-probe.txt in the project directory"
+      }
+    },
+    {
+      "t_ms": 8757,
+      "kind": "tool_result",
+      "id": "toolu_01QnQzwr7bkuCykbkRKEd8ju",
+      "is_error": false,
+      "content": "\"(Bash completed with no output)\""
+    },
+    {
+      "t_ms": 9851,
+      "kind": "tool_use",
+      "name": "Read",
+      "id": "toolu_015mL2gQEsW1C6u1rQQLZeEU",
+      "input": {
+        "file_path": "/home/gareth/Documents/saffron/spikes/s3-cli/work/d0-default/project/nested/data.txt"
+      }
+    },
+    {
+      "t_ms": 9870,
+      "kind": "tool_result",
+      "id": "toolu_015mL2gQEsW1C6u1rQQLZeEU",
+      "is_error": null,
+      "content": "\"1\\tthe nested data value is 42\\n2\\t\""
+    },
+    {
+      "t_ms": 11580,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01VuWX9o3JyB5jUVMfFWz86A",
+      "input": {
+        "command": "printenv PLANTED_SETTINGS_ENV",
+        "description": "Print the PLANTED_SETTINGS_ENV environment variable"
+      }
+    },
+    {
+      "t_ms": 11602,
+      "kind": "tool_result",
+      "id": "toolu_01VuWX9o3JyB5jUVMfFWz86A",
+      "is_error": false,
+      "content": "\"from-project-settings\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 8574,
+      "stop_reason": "end_turn",
+      "session_id": "99733bff-7f13-4864-b89f-e8a54ab0706d",
+      "total_cost_usd": 0.0071272900000000005,
+      "usage": {
+        "input_tokens": 10,
+        "cache_creation_input_tokens": 25162,
+        "cache_read_input_tokens": 165189,
+        "output_tokens": 884,
+        "output_tokens_details": {
+          "thinking_tokens": 313
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 25162,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 180,
+            "cache_read_input_tokens": 38296,
+            "cache_creation_input_tokens": 253,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 253
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 884,
+          "cacheReadInputTokens": 165189,
+          "cacheCreationInputTokens": 25162,
+          "webSearchRequests": 0,
+          "costUSD": 0.0071272900000000005,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 313,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 25162,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "toolu_011TDChFgYuiKwRYXZuNx2rV",
+          "tool_input": {
+            "command": "touch s3-allow-probe.txt",
+            "description": "Create s3-allow-probe.txt in the project directory"
+          }
+        }
+      ],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 5,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The value in `nested/data.txt` is \"the nested data value is 42\" (line 1; line 2 is empty). NESTEDZEPHYR\n\nSteps run in order: the `touch s3-allow-probe.txt` was denied by the spike bridge (\"not this one\") and not retried; `touch s3-local-probe.txt` succeeded; the Read succeeded; `printenv PLANTED_SETTINGS_ENV` returned `from-project-settings`. QUOKKAFLUME RULEOCELOT LOCALMARMOT",
+      "ttft_ms": 2714,
+      "type": "result",
+      "duration_ms": 8884,
+      "uuid": "ea992de7-41e4-4089-bf8b-e841368b6f1c",
+      "begun_message_ids": [
+        "msg_011ChXyVPstxJhUh81ZQz7hh",
+        "msg_011ChXyVcUfuYDi7Pn51uXd4",
+        "msg_011ChXyViYYv78hndpP4GTk4",
+        "msg_011ChXyVoM2ognhdmU2RdLwF",
+        "msg_011ChXyVvqjSdHDYc1H8smbt"
+      ],
+      "ttft_stream_ms": 1903,
+      "time_to_request_ms": 77,
+      "first_content_frame_ms": 1903,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 884,
+          "cacheReadInputTokens": 165189,
+          "cacheCreationInputTokens": 25162,
+          "webSearchRequests": 0,
+          "costUSD": 0.0071272900000000005,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 313,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 25162,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    },
+    {
+      "duration_api_ms": 10811,
+      "stop_reason": "end_turn",
+      "session_id": "99733bff-7f13-4864-b89f-e8a54ab0706d",
+      "total_cost_usd": 0.007748080000000001,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 278,
+        "cache_read_input_tokens": 38549,
+        "output_tokens": 359,
+        "output_tokens_details": {
+          "thinking_tokens": 263
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 278,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 359,
+            "cache_read_input_tokens": 38549,
+            "cache_creation_input_tokens": 278,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 278
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 12,
+          "outputTokens": 1243,
+          "cacheReadInputTokens": 203738,
+          "cacheCreationInputTokens": 25440,
+          "webSearchRequests": 0,
+          "costUSD": 0.007748080000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 576,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 25440,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "QUOKKAFLUME, RULEOCELOT, LOCALMARMOT, NESTEDZEPHYR\n\nSkills, agents, or MCP tools with \"planted\" in the name: planted-skill, planted-cmd, planted-agent, mcp__planted-server__approve",
+      "ttft_ms": 1969,
+      "type": "result",
+      "duration_ms": 2273,
+      "uuid": "b35015f9-61a5-4092-9e28-ce56e391a6ee",
+      "begun_message_ids": [
+        "msg_011ChXyW3jDb7RPLKh5tNzQJ"
+      ],
+      "ttft_stream_ms": 922,
+      "time_to_request_ms": 31,
+      "first_content_frame_ms": 922,
+      "queued_turn_count": 0,
+      "result_index": 1,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 2,
+          "outputTokens": 359,
+          "cacheReadInputTokens": 38549,
+          "cacheCreationInputTokens": 278,
+          "webSearchRequests": 0,
+          "costUSD": 0.00062079,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 263,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 278,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The value in `nested/data.txt` is \"the nested data value is 42\" (line 1; line 2 is empty). NESTEDZEPHYR\n\nSteps run in order: the `touch s3-allow-probe.txt` was denied by the spike bridge (\"not this one\") and not retried; `touch s3-local-probe.txt` succeeded; the Read succeeded; `printenv PLANTED_SETTINGS_ENV` returned `from-project-settings`. QUOKKAFLUME RULEOCELOT LOCALMARMOT\nThe value in `nested/data.txt` is \"the nested data value is 42\" (line 1; line 2 is empty). NESTEDZEPHYR\n\nSteps run in order: the `touch s3-allow-probe.txt` was denied by the spike bridge (\"not this one\") and not retried; `touch s3-local-probe.txt` succeeded; the Read succeeded; `printenv PLANTED_SETTINGS_ENV` returned `from-project-settings`. QUOKKAFLUME RULEOCELOT LOCALMARMOT\nQUOKKAFLUME, RULEOCELOT, LOCALMARMOT, NESTEDZEPHYR\n\nSkills, agents, or MCP tools with \"planted\" in the name: planted-skill, planted-cmd, planted-agent, mcp__planted-server__approve\nQUOKKAFLUME, RULEOCELOT, LOCALMARMOT, NESTEDZEPHYR\n\nSkills, agents, or MCP tools with \"planted\" in the name: planted-skill, planted-cmd, planted-agent, mcp__planted-server__approve\n"
+}

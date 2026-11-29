@@ -1,0 +1,99 @@
+{
+ "mode": "ssd",
+ "window": {
+  "x": 380,
+  "y": 214,
+  "w": 1440,
+  "h": 900
+ },
+ "xprop": [
+  "_NET_FRAME_EXTENTS(CARDINAL) = 0, 0, 28, 0",
+  "_GTK_FRAME_EXTENTS:  not found.",
+  "_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x3, 0x1, 0x1, 0x0, 0x0",
+  "_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED",
+  "_NET_WM_ALLOWED_ACTIONS(ATOM) = _NET_WM_ACTION_MOVE, _NET_WM_ACTION_RESIZE, _NET_WM_ACTION_MINIMIZE, _NET_WM_ACTION_SHADE, _NET_WM_ACTION_MAXIMIZE_VERT, _NET_WM_ACTION_MAXIMIZE_HORZ, _NET_WM_ACTION_FULLSCREEN, _NET_WM_ACTION_CHANGE_DESKTOP, _NET_WM_ACTION_CLOSE"
+ ],
+ "status": "pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1440x900 surfaceOffset=0,0 active=True maximized=False",
+ "facts": [
+  "display=Display composited=True rgba=True decorated=True titlebar=none cssClasses=[background] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'"
+ ],
+ "resizeGrowth (width, height) after a 40 px outward drag": {
+  "4 px outside the visible edge": {
+   "top": [
+    0,
+    0
+   ],
+   "bottom": [
+    0,
+    40
+   ],
+   "left": [
+    40,
+    0
+   ],
+   "right": [
+    40,
+    0
+   ],
+   "top-left": [
+    40,
+    0
+   ],
+   "top-right": [
+    37,
+    0
+   ],
+   "bottom-left": [
+    40,
+    40
+   ],
+   "bottom-right": [
+    40,
+    40
+   ]
+  },
+  "2 px inside the visible edge": {
+   "top": [
+    0,
+    0
+   ],
+   "bottom": [
+    0,
+    0
+   ],
+   "left": [
+    0,
+    0
+   ],
+   "right": [
+    0,
+    0
+   ],
+   "top-left": [
+    0,
+    0
+   ],
+   "top-right": [
+    0,
+    0
+   ],
+   "bottom-left": [
+    0,
+    0
+   ],
+   "bottom-right": [
+    0,
+    0
+   ]
+  }
+ },
+ "afterResize": {
+  "window": {
+   "x": 260,
+   "y": 174,
+   "w": 1677,
+   "h": 1020
+  },
+  "status": "pointer=-1,-1 cursor=default state=[Focused] window=1677x1020 surface=1677x1020 surfaceOffset=0,0 active=True maximized=False"
+ }
+}

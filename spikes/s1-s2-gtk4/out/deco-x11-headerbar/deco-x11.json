@@ -1,0 +1,20 @@
+{
+ "mode": "headerbar",
+ "window": {
+  "x": 357,
+  "y": 177,
+  "w": 1486,
+  "h": 946
+ },
+ "xprop": [
+  "_NET_FRAME_EXTENTS:  not found.",
+  "_GTK_FRAME_EXTENTS(CARDINAL) = 23, 23, 23, 23",
+  "_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x3, 0x1, 0x0, 0x0, 0x0",
+  "_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED",
+  "_NET_WM_ALLOWED_ACTIONS(ATOM) = _NET_WM_ACTION_MOVE, _NET_WM_ACTION_RESIZE, _NET_WM_ACTION_MINIMIZE, _NET_WM_ACTION_MAXIMIZE_VERT, _NET_WM_ACTION_MAXIMIZE_HORZ, _NET_WM_ACTION_FULLSCREEN, _NET_WM_ACTION_CHANGE_DESKTOP, _NET_WM_ACTION_CLOSE"
+ ],
+ "status": "pointer=-1,-1 cursor=default state=[Focused] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False",
+ "facts": [
+  "display=Display composited=True rgba=True decorated=True titlebar=HeaderBar cssClasses=[background,csd] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'"
+ ]
+}

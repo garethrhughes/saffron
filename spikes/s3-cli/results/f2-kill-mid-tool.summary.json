@@ -1,0 +1,215 @@
+{
+  "label": "f2-kill-mid-tool",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/f2-kill-mid-tool/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/f2-kill-mid-tool/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands",
+  "envAdded": [],
+  "exitCode": 137,
+  "marks": {
+    "turn1_sent_ms": 3,
+    "first_stdout_ms": 505,
+    "init_ms": 505,
+    "killed_ms": 8259,
+    "killed_why": "saw '\"command\":\"for i in'",
+    "exit_ms": 8273
+  },
+  "events": {
+    "assistant": 2,
+    "rate_limit_event": 1,
+    "stream_event/content_block_delta/input_json_delta": 18,
+    "stream_event/content_block_start": 2,
+    "stream_event/content_block_stop": 2,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/task_started": 1,
+    "user": 1
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "3dd5daa0-28f1-4207-b0cb-5c3b9026bbc7",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-f2-kill-mid-tool-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [
+    "ran-ticks.log (5 lines)",
+    "ran.log (1 lines)"
+  ],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 61136,
+      "at": "2026-11-29T22:05:59.3761446+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "date +%s%N >> ran.log",
+            "description": "Append nanosecond timestamp to ran.log"
+          },
+          "tool_use_id": "toolu_01GwjZRX33ju3f7cRZsbmzyE"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01GwjZRX33ju3f7cRZsbmzyE",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:06:00.9331560+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"date \\u002B%s%N \\u003E\\u003E ran.log\",\"description\":\"Append nanosecond timestamp to ran.log\"}}",
+      "at": "2026-11-29T22:06:00.9333346+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "for i in $(seq 1 15); do echo t >> ran-ticks.log; sleep 1; done",
+            "description": "Append 15 ticks to ran-ticks.log, one per second"
+          },
+          "tool_use_id": "toolu_01BytJQJzmGaDSGV6ufVMjWx"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01BytJQJzmGaDSGV6ufVMjWx",
+          "progressToken": 2
+        }
+      },
+      "at": "2026-11-29T22:06:02.3724969+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"for i in $(seq 1 15); do echo t \\u003E\\u003E ran-ticks.log; sleep 1; done\",\"description\":\"Append 15 ticks to ran-ticks.log, one per second\"}}",
+      "at": "2026-11-29T22:06:02.3726821+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1808,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01GwjZRX33ju3f7cRZsbmzyE",
+      "input": {
+        "command": "date +%s%N >> ran.log",
+        "description": "Append nanosecond timestamp to ran.log"
+      }
+    },
+    {
+      "t_ms": 1952,
+      "kind": "tool_result",
+      "id": "toolu_01GwjZRX33ju3f7cRZsbmzyE",
+      "is_error": false,
+      "content": "\"(Bash completed with no output)\""
+    },
+    {
+      "t_ms": 3258,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01BytJQJzmGaDSGV6ufVMjWx",
+      "input": {
+        "command": "for i in $(seq 1 15); do echo t >> ran-ticks.log; sleep 1; done",
+        "description": "Append 15 ticks to ran-ticks.log, one per second"
+      }
+    }
+  ],
+  "results": [],
+  "assistantText": ""
+}

@@ -1,0 +1,23 @@
+475.4 create page shell theme=dark corrected=True
+587.5 deco mode=empty applied before show (realized=False)
+652.8 page handler connected
+2197.9 deco facts: display=Display composited=True rgba=True decorated=True titlebar=Box cssClasses=[background,csd] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'
+2198.9 dump written
+2240.5 status pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+3802.1 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=3840x2110 surface=3840x2110 surfaceOffset=0,0 active=True maximized=True
+4849.8 status pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+5779.1 status pointer=-1,-1 cursor=default state=[Focused, Tiled, TopTiled, RightResizable, BottomTiled, LeftTiled] window=1920x2110 surface=1966x2156 surfaceOffset=23,23 active=True maximized=False
+7465.2 status pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+8505.6 command: controls [image-button.minimize@28x28 image-button.maximize@28x28 image-button.close@28x28] allocated 92x28 empty=False
+9306.0 command: activating window control 'maximize'
+9588.4 status pointer=-1,-1 cursor=default state=[Maximized, Focused] window=3840x2110 surface=3840x2110 surfaceOffset=0,0 active=True maximized=True
+10406.1 command: activating window control 'maximize'
+10710.1 status pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+11606.8 command: activating window control 'minimize'
+11872.2 status pointer=-1,-1 cursor=default state=[TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=False maximized=False
+12152.6 status pointer=-1,-1 cursor=default state=[TopResizable, RightResizable, BottomResizable, LeftResizable, Suspended] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=False maximized=False
+12673.4 status pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False
+13608.4 command: gtk-decoration-layout='menu:close'
+14408.5 command: controls [image-button.close@28x28] allocated 92x28 empty=False
+15609.2 command: activating window control 'close'
+15862.5 close-request

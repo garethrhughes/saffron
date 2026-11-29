@@ -8,6 +8,38 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1338,
+   "y": 15,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1338,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1370,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1402,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
@@ -114,7 +146,7 @@
   {
    "tag": "button",
    "label": "Duplicate",
-   "x": 1151.5,
+   "x": 1051.5,
    "y": 18,
    "w": 84,
    "h": 33
@@ -122,7 +154,7 @@
   {
    "tag": "button",
    "label": "Run on a new thread",
-   "x": 1247.5,
+   "x": 1147.5,
    "y": 18,
    "w": 168.5,
    "h": 33
@@ -162,9 +194,9 @@
   {
    "tag": "pre",
    "label": "name: Feature build steps: - agent: architect - ",
-   "x": 803,
+   "x": 783,
    "y": 125,
-   "w": 312,
+   "w": 332,
    "h": 332.5
   },
   {

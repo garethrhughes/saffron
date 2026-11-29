@@ -1,0 +1,52 @@
+741.4 create page probes theme=dark corrected=False
+913.0 page handler connected
+2455.1 dump written
+2654.9 selection select:native none
+6255.3 selection select:native 0-21
+6455.4 selection select:native 0-41
+8610.8 key keyval=0x61 name=a shift=False ctrl=False focus=TextView inHooked=True
+8611.9 text keys:editor-hooked a
+8729.2 key keyval=0xff0d name=Return shift=False ctrl=False focus=TextView inHooked=True
+8729.3 SEND keys:editor-hooked a
+8849.3 key keyval=0x62 name=b shift=False ctrl=False focus=TextView inHooked=True
+8849.6 text keys:editor-hooked ab
+8969.5 key keyval=0xffe1 name=Shift_L shift=False ctrl=False focus=TextView inHooked=True
+8969.8 key keyval=0xff0d name=Return shift=True ctrl=False focus=TextView inHooked=True
+8970.0 text keys:editor-hooked ab\n
+9089.7 key keyval=0x63 name=c shift=False ctrl=False focus=TextView inHooked=True
+9089.9 text keys:editor-hooked ab\nc
+9209.9 key keyval=0xffe3 name=Control_L shift=False ctrl=False focus=TextView inHooked=True
+9210.2 key keyval=0x6b name=k shift=False ctrl=True focus=TextView inHooked=True
+9330.1 key keyval=0xffe3 name=Control_L shift=False ctrl=False focus=TextView inHooked=True
+9330.3 key keyval=0xffe1 name=Shift_L shift=False ctrl=True focus=TextView inHooked=True
+9330.4 key keyval=0x50 name=P shift=True ctrl=True focus=TextView inHooked=True
+10311.2 key keyval=0x61 name=a shift=False ctrl=False focus=TextView inHooked=False
+10311.5 text keys:editor-stock a
+10431.0 key keyval=0xff0d name=Return shift=False ctrl=False focus=TextView inHooked=False
+10431.2 text keys:editor-stock a\n
+10551.2 key keyval=0x62 name=b shift=False ctrl=False focus=TextView inHooked=False
+10551.5 text keys:editor-stock a\nb
+10671.4 key keyval=0xffe1 name=Shift_L shift=False ctrl=False focus=TextView inHooked=False
+10671.7 key keyval=0xff0d name=Return shift=True ctrl=False focus=TextView inHooked=False
+10671.8 text keys:editor-stock a\nb\n
+10791.6 key keyval=0x63 name=c shift=False ctrl=False focus=TextView inHooked=False
+10791.8 text keys:editor-stock a\nb\nc
+10911.8 key keyval=0xffe3 name=Control_L shift=False ctrl=False focus=TextView inHooked=False
+10912.0 key keyval=0x6b name=k shift=False ctrl=True focus=TextView inHooked=False
+11031.9 key keyval=0xffe3 name=Control_L shift=False ctrl=False focus=TextView inHooked=False
+11032.1 key keyval=0xffe1 name=Shift_L shift=False ctrl=True focus=TextView inHooked=False
+11032.2 key keyval=0x50 name=P shift=True ctrl=True focus=TextView inHooked=False
+12013.0 key keyval=0x61 name=a shift=False ctrl=False focus=Text inHooked=False
+12013.9 text keys:entry-stock a
+12132.9 key keyval=0xff0d name=Return shift=False ctrl=False focus=Text inHooked=False
+12253.1 key keyval=0x62 name=b shift=False ctrl=False focus=Text inHooked=False
+12253.9 text keys:entry-stock ab
+12373.2 key keyval=0xffe1 name=Shift_L shift=False ctrl=False focus=Text inHooked=False
+12373.4 key keyval=0xff0d name=Return shift=True ctrl=False focus=Text inHooked=False
+12493.4 key keyval=0x63 name=c shift=False ctrl=False focus=Text inHooked=False
+12493.8 text keys:entry-stock abc
+12613.5 key keyval=0xffe3 name=Control_L shift=False ctrl=False focus=Text inHooked=False
+12613.6 key keyval=0x6b name=k shift=False ctrl=True focus=Text inHooked=False
+12733.7 key keyval=0xffe3 name=Control_L shift=False ctrl=False focus=Text inHooked=False
+12733.9 key keyval=0xffe1 name=Shift_L shift=False ctrl=True focus=Text inHooked=False
+12734.0 key keyval=0x50 name=P shift=True ctrl=True focus=Text inHooked=False

@@ -8,6 +8,38 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1338,
+   "y": 15,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1338,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1370,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1402,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
@@ -162,7 +194,7 @@
   {
    "tag": "button",
    "label": "Pause",
-   "x": 1149,
+   "x": 1045,
    "y": 12,
    "w": 63.5,
    "h": 33
@@ -170,7 +202,7 @@
   {
    "tag": "button",
    "label": "Diff⌘D",
-   "x": 1224.5,
+   "x": 1120.5,
    "y": 13,
    "w": 76.5,
    "h": 31
@@ -178,7 +210,7 @@
   {
    "tag": "button",
    "label": "Terminal⌘T",
-   "x": 1313,
+   "x": 1209,
    "y": 13,
    "w": 107,
    "h": 31

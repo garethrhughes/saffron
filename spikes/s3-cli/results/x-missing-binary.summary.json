@@ -1,0 +1,21 @@
+{
+  "label": "x-missing-binary",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/x-missing-binary/project",
+  "command": "/nonexistent/claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku",
+  "envAdded": [],
+  "spawnError": "Win32Exception: An error occurred trying to start process '/nonexistent/claude' with working directory '/home/gareth/Documents/saffron/spikes/s3-cli/work/x-missing-binary/project'. No such file or directory",
+  "marks": {},
+  "events": {},
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [],
+  "tools": [],
+  "results": [],
+  "assistantText": ""
+}

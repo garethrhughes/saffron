@@ -1,0 +1,302 @@
+{
+  "label": "b-garbage",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/tmp/claude-1001/-home-gareth-Documents-saffron/3be02518-b328-4844-b1c0-7bd207af7934/scratchpad/s3/b-garbage/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /tmp/claude-1001/-home-gareth-Documents-saffron/3be02518-b328-4844-b1c0-7bd207af7934/scratchpad/s3/b-garbage/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 5,
+    "first_stdout_ms": 594,
+    "init_ms": 594,
+    "turn1_first_delta_ms": 2766,
+    "turn1_result_ms": 2927,
+    "exit_ms": 3750
+  },
+  "events": {
+    "assistant": 2,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 7,
+    "stream_event/content_block_delta/text_delta": 7,
+    "stream_event/content_block_start": 2,
+    "stream_event/content_block_stop": 2,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 7,
+    "first_ms": 2766,
+    "last_ms": 2902,
+    "distinctArrivalMs": 6
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "2ffe7caf-2e1f-4292-a82e-44c2edec99a6",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-tmp-claude-1001--home-gareth-Documents-saffron-3be02518-b328-4844-b1c0-7bd207af7934-scratchpad-s3-b-garbage-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "garbage",
+      "pid": 49085,
+      "at": "2026-11-29T22:00:49.1141626+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-perm-test.txt && echo created",
+            "description": "Create test file and echo created"
+          },
+          "tool_use_id": "toolu_017isz4ejqkJvSDSKFfcE3HH"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_017isz4ejqkJvSDSKFfcE3HH",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:00:50.6102613+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "yes",
+      "at": "2026-11-29T22:00:50.6103833+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1789,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_017isz4ejqkJvSDSKFfcE3HH",
+      "input": {
+        "command": "touch s3-perm-test.txt && echo created",
+        "description": "Create test file and echo created"
+      }
+    },
+    {
+      "t_ms": 1837,
+      "kind": "tool_result",
+      "id": "toolu_017isz4ejqkJvSDSKFfcE3HH",
+      "is_error": true,
+      "content": "\"The permission prompt tool returned an invalid permission result. Expected {behavior: \\u0027allow\\u0027, updatedInput?: object} or {behavior: \\u0027deny\\u0027, message: string}. updatedPermissions may hold at most 4096 updates, rules and directories in all.\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 2270,
+      "stop_reason": "end_turn",
+      "session_id": "2ffe7caf-2e1f-4292-a82e-44c2edec99a6",
+      "total_cost_usd": 0.00041987999999999997,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1236,
+        "cache_read_input_tokens": 10778,
+        "output_tokens": 129,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 1236,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 39,
+            "cache_read_input_tokens": 5903,
+            "cache_creation_input_tokens": 208,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 208
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 129,
+          "cacheReadInputTokens": 10778,
+          "cacheCreationInputTokens": 1236,
+          "webSearchRequests": 0,
+          "costUSD": 0.00041987999999999997,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 1236,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "toolu_017isz4ejqkJvSDSKFfcE3HH",
+          "tool_input": {
+            "command": "touch s3-perm-test.txt && echo created",
+            "description": "Create test file and echo created"
+          }
+        }
+      ],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The command did not run: the permission prompt returned an invalid result, so `s3-perm-test.txt` was not created.",
+      "ttft_ms": 1221,
+      "type": "result",
+      "duration_ms": 2362,
+      "uuid": "891eb124-ea59-4a11-8f0c-f1a2b142ac49",
+      "begun_message_ids": [
+        "msg_011ChXyKyXBbCa7apb39SWtD",
+        "msg_011ChXyL4rQ6QkKvyucocHb1"
+      ],
+      "ttft_stream_ms": 990,
+      "time_to_request_ms": 57,
+      "first_content_frame_ms": 991,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 129,
+          "cacheReadInputTokens": 10778,
+          "cacheCreationInputTokens": 1236,
+          "webSearchRequests": 0,
+          "costUSD": 0.00041987999999999997,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 1236,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The command did not run: the permission prompt returned an invalid result, so `s3-perm-test.txt` was not created.\nThe command did not run: the permission prompt returned an invalid result, so `s3-perm-test.txt` was not created.\n"
+}

@@ -1,0 +1,103 @@
+{
+ "mode": "late",
+ "session": "wayland",
+ "desktop": "KDE",
+ "kwin": {
+  "found": true,
+  "caption": "Saffron spike",
+  "frame": [
+   1200,
+   605,
+   1440,
+   900
+  ],
+  "client": [
+   1200,
+   605,
+   1440,
+   900
+  ],
+  "buffer": [
+   1177,
+   582,
+   1486,
+   946
+  ],
+  "noBorder": false,
+  "minimized": false,
+  "maximizeMode": 0,
+  "tiled": null,
+  "active": true,
+  "screen": [
+   0,
+   0,
+   3840,
+   2110
+  ]
+ },
+ "serverSideDecoration": {
+  "top": 0,
+  "left": 0,
+  "bottom": 0,
+  "right": 0
+ },
+ "facts": [
+  "display=Display composited=True rgba=True decorated=True titlebar=Box cssClasses=[background,csd] gtk-decoration-layout='icon:minimize,maximize,close' gtk-titlebar-double-click='toggle-maximize' gtk-titlebar-right-click='menu'"
+ ],
+ "status": "pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False",
+ "captured": true,
+ "kwinMaximise": {
+  "status": "pointer=-1,-1 cursor=default state=[Maximized, Focused] window=3840x2110 surface=3840x2110 surfaceOffset=0,0 active=True maximized=True",
+  "frame": [
+   0,
+   0,
+   3840,
+   2110
+  ]
+ },
+ "kwinQuickTileLeft": {
+  "status": "pointer=-1,-1 cursor=default state=[Focused, Tiled, TopTiled, RightResizable, BottomTiled, LeftTiled] window=1920x2110 surface=1966x2156 surfaceOffset=23,23 active=True maximized=False",
+  "frame": [
+   0,
+   0,
+   1920,
+   2110
+  ],
+  "tile": [
+   0,
+   0,
+   1920,
+   2160
+  ]
+ },
+ "afterUntile": {
+  "status": "pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False",
+  "frame": [
+   1200,
+   605,
+   1440,
+   900
+  ]
+ },
+ "controls": [
+  "controls [image-button.minimize@30x30 image-button.maximize@30x30 image-button.close@30x30] allocated 90x30 empty=False"
+ ],
+ "buttonMaximise": {
+  "status": "pointer=-1,-1 cursor=default state=[Maximized, Focused] window=3840x2110 surface=3840x2110 surfaceOffset=0,0 active=True maximized=True",
+  "kwinMaximizeMode": 3
+ },
+ "buttonRestore": {
+  "status": "pointer=-1,-1 cursor=default state=[Focused, TopResizable, RightResizable, BottomResizable, LeftResizable] window=1440x900 surface=1486x946 surfaceOffset=23,23 active=True maximized=False",
+  "kwinMaximizeMode": 0
+ },
+ "buttonMinimise": {
+  "kwinMinimized": true
+ },
+ "controlsAfterLayout 'menu:close'": [
+  "controls [image-button.close@30x30] allocated 90x30 empty=False"
+ ],
+ "buttonClose": {
+  "closeRequestLogged": true,
+  "processExited": true
+ }
+}

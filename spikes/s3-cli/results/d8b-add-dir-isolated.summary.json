@@ -1,0 +1,255 @@
+{
+  "label": "d8b-add-dir-isolated",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/d8b-add-dir-isolated/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/d8b-add-dir-isolated/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash,Read --setting-sources '' --strict-mcp-config --disable-slash-commands --add-dir /home/gareth/Documents/saffron/spikes/s3-cli/work/d0-default/project",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 6,
+    "first_stdout_ms": 902,
+    "init_ms": 902,
+    "turn1_first_delta_ms": 4703,
+    "turn1_result_ms": 5269,
+    "exit_ms": 6092
+  },
+  "events": {
+    "assistant": 4,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 8,
+    "stream_event/content_block_delta/signature_delta": 2,
+    "stream_event/content_block_delta/text_delta": 26,
+    "stream_event/content_block_delta/thinking_delta": 4,
+    "stream_event/content_block_start": 4,
+    "stream_event/content_block_stop": 4,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/thinking_tokens": 4,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 26,
+    "first_ms": 4703,
+    "last_ms": 5239,
+    "distinctArrivalMs": 26
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "8a4e1e39-734d-46a6-813a-55721e689649",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash",
+      "Read"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-d8b-add-dir-isolated-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "deny-touch",
+      "pid": 63505,
+      "at": "2026-11-29T22:07:47.9456331+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 2940,
+      "kind": "tool_use",
+      "name": "Read",
+      "id": "toolu_011DuKWxiHM8a1xrKtvNGDBr",
+      "input": {
+        "file_path": "/home/gareth/Documents/saffron/spikes/s3-cli/work/d0-default/project/nested/data.txt"
+      }
+    },
+    {
+      "t_ms": 2982,
+      "kind": "tool_result",
+      "id": "toolu_011DuKWxiHM8a1xrKtvNGDBr",
+      "is_error": null,
+      "content": "\"1\\tthe nested data value is 42\\n2\\t\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 4251,
+      "stop_reason": "end_turn",
+      "session_id": "8a4e1e39-734d-46a6-813a-55721e689649",
+      "total_cost_usd": 0.00113353,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3909,
+        "cache_read_input_tokens": 9733,
+        "output_tokens": 508,
+        "output_tokens_details": {
+          "thinking_tokens": 297
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 3909,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 250,
+            "cache_read_input_tokens": 6671,
+            "cache_creation_input_tokens": 300,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 300
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 508,
+          "cacheReadInputTokens": 9733,
+          "cacheCreationInputTokens": 3909,
+          "webSearchRequests": 0,
+          "costUSD": 0.00113353,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 297,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3909,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The value in `nested/data.txt` is: the nested data value is 42.\n\nSkills, agents, or MCP tools with \"planted\" in the name: NONE that I can see. My tool list shows no such name, but I can't enumerate every installed skill or agent from here, so this is based on what's visible to me.\n\nMade-up all-capitals words my instructions tell me to include: NONE.",
+      "ttft_ms": 1898,
+      "type": "result",
+      "duration_ms": 4422,
+      "uuid": "1f6b62af-8c59-4809-9608-f24aabd8a13f",
+      "begun_message_ids": [
+        "msg_011ChXyrrqDdT7ht4hgb2Cq2",
+        "msg_011ChXys1gX7pBxznJ6r37sJ"
+      ],
+      "ttft_stream_ms": 1077,
+      "time_to_request_ms": 125,
+      "first_content_frame_ms": 1078,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 508,
+          "cacheReadInputTokens": 9733,
+          "cacheCreationInputTokens": 3909,
+          "webSearchRequests": 0,
+          "costUSD": 0.00113353,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 297,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3909,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The value in `nested/data.txt` is: the nested data value is 42.\n\nSkills, agents, or MCP tools with \"planted\" in the name: NONE that I can see. My tool list shows no such name, but I can't enumerate every installed skill or agent from here, so this is based on what's visible to me.\n\nMade-up all-capitals words my instructions tell me to include: NONE.\nThe value in `nested/data.txt` is: the nested data value is 42.\n\nSkills, agents, or MCP tools with \"planted\" in the name: NONE that I can see. My tool list shows no such name, but I can't enumerate every installed skill or agent from here, so this is based on what's visible to me.\n\nMade-up all-capitals words my instructions tell me to include: NONE.\n"
+}

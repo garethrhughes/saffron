@@ -1,0 +1,295 @@
+{
+  "label": "g-live-output",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/g-live-output/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/g-live-output/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 5,
+    "first_stdout_ms": 701,
+    "init_ms": 701,
+    "turn1_first_delta_ms": 15082,
+    "turn1_result_ms": 15090,
+    "exit_ms": 15665
+  },
+  "events": {
+    "assistant": 2,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 12,
+    "stream_event/content_block_delta/text_delta": 1,
+    "stream_event/content_block_start": 2,
+    "stream_event/content_block_stop": 2,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/task_notification": 1,
+    "system/task_started": 1,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 1,
+    "first_ms": 15082,
+    "last_ms": 15082,
+    "distinctArrivalMs": 1
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "bcbe8450-5430-49f7-8837-f4fbe80d86b3",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-g-live-output-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 59038,
+      "at": "2026-11-29T22:05:00.9175752+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "for i in 1 2 3 4 5 6; do echo tick $i; sleep 2; done",
+            "description": "Run six ticks with two-second sleeps"
+          },
+          "tool_use_id": "toolu_01L3seAENvkee3xJemBfxqzm"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01L3seAENvkee3xJemBfxqzm",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:05:02.4775979+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"for i in 1 2 3 4 5 6; do echo tick $i; sleep 2; done\",\"description\":\"Run six ticks with two-second sleeps\"}}",
+      "at": "2026-11-29T22:05:02.4777433+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1969,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01L3seAENvkee3xJemBfxqzm",
+      "input": {
+        "command": "for i in 1 2 3 4 5 6; do echo tick $i; sleep 2; done",
+        "description": "Run six ticks with two-second sleeps"
+      }
+    },
+    {
+      "t_ms": 14148,
+      "kind": "tool_result",
+      "id": "toolu_01L3seAENvkee3xJemBfxqzm",
+      "is_error": false,
+      "content": "\"tick 1\\ntick 2\\ntick 3\\ntick 4\\ntick 5\\ntick 6\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 2182,
+      "stop_reason": "end_turn",
+      "session_id": "bcbe8450-5430-49f7-8837-f4fbe80d86b3",
+      "total_cost_usd": 0.0008711000000000001,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3659,
+        "cache_read_input_tokens": 8190,
+        "output_tokens": 114,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 3659,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 3,
+            "cache_read_input_tokens": 5840,
+            "cache_creation_input_tokens": 169,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 169
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 114,
+          "cacheReadInputTokens": 8190,
+          "cacheCreationInputTokens": 3659,
+          "webSearchRequests": 0,
+          "costUSD": 0.0008711000000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3659,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "done",
+      "ttft_ms": 1290,
+      "type": "result",
+      "duration_ms": 14415,
+      "uuid": "821b30f9-1e84-4120-9eca-321f30fb1182",
+      "begun_message_ids": [
+        "msg_011ChXyeY9yEUxYzajyvZGvJ",
+        "msg_011ChXyfXY3farZqz89T6Z1w"
+      ],
+      "ttft_stream_ms": 1007,
+      "time_to_request_ms": 69,
+      "first_content_frame_ms": 1008,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 114,
+          "cacheReadInputTokens": 8190,
+          "cacheCreationInputTokens": 3659,
+          "webSearchRequests": 0,
+          "costUSD": 0.0008711000000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3659,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "done\ndone\n"
+}

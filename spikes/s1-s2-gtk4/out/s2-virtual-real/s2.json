@@ -1,0 +1,247 @@
+{
+  "afterLoad": {
+    "mauiScrollY": 0,
+    "gtkScrollValue": 0,
+    "gtkUpper": 600278,
+    "total": 600278,
+    "viewport": 900,
+    "atBottom": false,
+    "firstVisible": 0,
+    "lastVisible": 12,
+    "realized": 18,
+    "pool": 18,
+    "inflationsTotal": 18,
+    "rssMb": 293.1,
+    "gcHeapMb": 11.9
+  },
+  "idle": {
+    "frameMs": {
+      "count": 193,
+      "p50": 0.15,
+      "p95": 0.21,
+      "p99": 0.3,
+      "max": 0.31,
+      "mean": 0.1
+    },
+    "frameIntervalMs": {
+      "count": 192,
+      "p50": 7.03,
+      "p95": 17.09,
+      "p99": 17.38,
+      "max": 23.34,
+      "mean": 10.37
+    },
+    "over16_7": 0
+  },
+  "jumpToLast": {
+    "mauiScrollY": 599721,
+    "gtkScrollValue": 599721,
+    "gtkUpper": 600621,
+    "total": 600621,
+    "viewport": 900,
+    "atBottom": true,
+    "firstVisible": 9987,
+    "lastVisible": 9999,
+    "realized": 16,
+    "pool": 37,
+    "inflationsTotal": 37,
+    "rssMb": 296.4,
+    "gcHeapMb": 13.3
+  },
+  "streamStick": {
+    "updates": 151,
+    "textLength": 2500,
+    "handlerMs": {
+      "count": 151,
+      "p50": 1.28,
+      "p95": 2.28,
+      "p99": 2.43,
+      "max": 2.56,
+      "mean": 1.32
+    },
+    "handlerFirst50Ms": {
+      "count": 50,
+      "p50": 0.67,
+      "p95": 1.1,
+      "p99": 1.8,
+      "max": 1.8,
+      "mean": 0.7
+    },
+    "handlerLast50Ms": {
+      "count": 50,
+      "p50": 1.88,
+      "p95": 2.4,
+      "p99": 2.56,
+      "max": 2.56,
+      "mean": 1.94
+    },
+    "frames": {
+      "frameMs": {
+        "count": 525,
+        "p50": 0.01,
+        "p95": 0.74,
+        "p99": 0.95,
+        "max": 9.83,
+        "mean": 0.2
+      },
+      "frameIntervalMs": {
+        "count": 525,
+        "p50": 6.12,
+        "p95": 17.81,
+        "p99": 18.47,
+        "max": 25.89,
+        "mean": 9.53
+      },
+      "over16_7": 0
+    },
+    "rowHeightBefore": 37,
+    "rowHeightAfter": 597,
+    "measures": {
+      "lastRow": 453,
+      "otherRows": 3572,
+      "otherRowCount": 15
+    },
+    "state": {
+      "mauiScrollY": 600281,
+      "gtkScrollValue": 600281,
+      "gtkUpper": 601181,
+      "total": 601181,
+      "viewport": 900,
+      "atBottom": true,
+      "firstVisible": 9995,
+      "lastVisible": 9999,
+      "realized": 9,
+      "pool": 37,
+      "inflationsTotal": 37,
+      "rssMb": 310.3,
+      "gcHeapMb": 10.7
+    }
+  },
+  "jumpTo5000": {
+    "frames": {
+      "frameMs": {
+        "count": 61,
+        "p50": 0.01,
+        "p95": 0.03,
+        "p99": 1.24,
+        "max": 1.24,
+        "mean": 0.03
+      },
+      "frameIntervalMs": {
+        "count": 61,
+        "p50": 17.07,
+        "p95": 17.1,
+        "p99": 18.31,
+        "max": 18.31,
+        "mean": 16.26
+      },
+      "over16_7": 0
+    },
+    "state": {
+      "mauiScrollY": 300278,
+      "gtkScrollValue": 300278,
+      "gtkUpper": 601549,
+      "total": 601549,
+      "viewport": 900,
+      "atBottom": false,
+      "firstVisible": 5000,
+      "lastVisible": 5009,
+      "realized": 19,
+      "pool": 37,
+      "inflationsTotal": 37,
+      "rssMb": 310.5,
+      "gcHeapMb": 10.9
+    },
+    "topOf5000": 300252
+  },
+  "scroll": {
+    "frames": {
+      "frameMs": {
+        "count": 573,
+        "p50": 0.68,
+        "p95": 1.27,
+        "p99": 1.46,
+        "max": 5.17,
+        "mean": 0.76
+      },
+      "frameIntervalMs": {
+        "count": 573,
+        "p50": 6.95,
+        "p95": 7.7,
+        "p99": 11.25,
+        "max": 18.2,
+        "mean": 7
+      },
+      "over16_7": 0
+    },
+    "inflations": 0,
+    "state": {
+      "mauiScrollY": 583459,
+      "gtkScrollValue": 583459,
+      "gtkUpper": 608509,
+      "total": 608508,
+      "viewport": 900,
+      "atBottom": false,
+      "firstVisible": 9713,
+      "lastVisible": 9722,
+      "realized": 18,
+      "pool": 37,
+      "inflationsTotal": 37,
+      "rssMb": 314.1,
+      "gcHeapMb": 15.6
+    }
+  },
+  "appendOneRow": {
+    "handlerMs": 0,
+    "scrollValueBefore": 607608,
+    "frames": {
+      "frameMs": {
+        "count": 61,
+        "p50": 0.01,
+        "p95": 0.02,
+        "p99": 0.78,
+        "max": 0.78,
+        "mean": 0.02
+      },
+      "frameIntervalMs": {
+        "count": 61,
+        "p50": 17.07,
+        "p95": 17.09,
+        "p99": 17.14,
+        "max": 17.14,
+        "mean": 16.23
+      },
+      "over16_7": 0
+    },
+    "state": {
+      "mauiScrollY": 607608,
+      "gtkScrollValue": 607608,
+      "gtkUpper": 608567,
+      "total": 608567,
+      "viewport": 900,
+      "atBottom": false,
+      "firstVisible": 9995,
+      "lastVisible": 9999,
+      "realized": 10,
+      "pool": 37,
+      "inflationsTotal": 37,
+      "rssMb": 314.1,
+      "gcHeapMb": 16
+    }
+  },
+  "finalAfterForcedGc": {
+    "mauiScrollY": 607608,
+    "gtkScrollValue": 607608,
+    "gtkUpper": 608567,
+    "total": 608567,
+    "viewport": 900,
+    "atBottom": false,
+    "firstVisible": 9995,
+    "lastVisible": 9999,
+    "realized": 10,
+    "pool": 37,
+    "inflationsTotal": 37,
+    "rssMb": 316.5,
+    "gcHeapMb": 7.9
+  }
+}

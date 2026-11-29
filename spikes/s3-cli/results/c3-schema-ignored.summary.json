@@ -1,0 +1,223 @@
+{
+  "label": "c3-schema-ignored",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/c3-schema-ignored/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --tools '' --setting-sources '' --strict-mcp-config --disable-slash-commands --max-turns 8 --json-schema '{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"integer\"}},\"required\":[\"answer\"],\"additionalProperties\":false}'",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 28,
+    "first_stdout_ms": 506,
+    "init_ms": 506,
+    "turn1_first_delta_ms": 1856,
+    "turn1_result_ms": 4720,
+    "exit_ms": 5487
+  },
+  "events": {
+    "assistant": 3,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "stream_event/content_block_delta/text_delta": 14,
+    "stream_event/content_block_delta/thinking_delta": 3,
+    "stream_event/content_block_start": 3,
+    "stream_event/content_block_stop": 3,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/thinking_tokens": 3,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 14,
+    "first_ms": 1856,
+    "last_ms": 4674,
+    "distinctArrivalMs": 14
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "0f38c4be-5dd0-4c47-a661-087b076f8f4f",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "StructuredOutput"
+    ],
+    "mcp_servers": [],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-c3-schema-ignored-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [],
+  "tools": [],
+  "results": [
+    {
+      "duration_api_ms": 3900,
+      "stop_reason": "end_turn",
+      "session_id": "0f38c4be-5dd0-4c47-a661-087b076f8f4f",
+      "total_cost_usd": 0.00119154,
+      "usage": {
+        "input_tokens": 6,
+        "cache_creation_input_tokens": 4781,
+        "cache_read_input_tokens": 3974,
+        "output_tokens": 390,
+        "output_tokens_details": {
+          "thinking_tokens": 326
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 4781,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 386,
+            "cache_read_input_tokens": 3974,
+            "cache_creation_input_tokens": 425,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 425
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 6,
+          "outputTokens": 390,
+          "cacheReadInputTokens": 3974,
+          "cacheCreationInputTokens": 4781,
+          "webSearchRequests": 0,
+          "costUSD": 0.00119154,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 326,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 4781,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "I can't fill in the `answer` field yet. The StructuredOutput tool needs an integer, and your message doesn't say what value to use or what question it answers. Which integer should I return?",
+      "ttft_ms": 1400,
+      "type": "result",
+      "duration_ms": 4263,
+      "uuid": "d5ff8299-d7fc-4c04-a72b-3dfeb6885b4e",
+      "begun_message_ids": [
+        "msg_011ChXyeYRbFaeEfxpFqEajg",
+        "msg_011ChXyed1RPMpZRuESrxFrg"
+      ],
+      "ttft_stream_ms": 1398,
+      "time_to_request_ms": 350,
+      "first_content_frame_ms": 1399,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 6,
+          "outputTokens": 390,
+          "cacheReadInputTokens": 3974,
+          "cacheCreationInputTokens": 4781,
+          "webSearchRequests": 0,
+          "costUSD": 0.00119154,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 326,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 4781,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "hello\nI can't fill in the `answer` field yet. The StructuredOutput tool needs an integer, and your message doesn't say what value to use or what question it answers. Which integer should I return?\nI can't fill in the `answer` field yet. The StructuredOutput tool needs an integer, and your message doesn't say what value to use or what question it answers. Which integer should I return?\n"
+}

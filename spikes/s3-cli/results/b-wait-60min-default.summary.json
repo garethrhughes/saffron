@@ -1,0 +1,292 @@
+{
+  "label": "b-wait-60min",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/tmp/claude-1001/-home-gareth-Documents-saffron/3be02518-b328-4844-b1c0-7bd207af7934/scratchpad/s3/b-wait-60min/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /tmp/claude-1001/-home-gareth-Documents-saffron/3be02518-b328-4844-b1c0-7bd207af7934/scratchpad/s3/b-wait-60min/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 3,
+    "first_stdout_ms": 505,
+    "init_ms": 505,
+    "turn1_first_delta_ms": 1802857,
+    "turn1_result_ms": 1803244,
+    "exit_ms": 1803818
+  },
+  "events": {
+    "assistant": 2,
+    "rate_limit_event": 2,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 8,
+    "stream_event/content_block_delta/text_delta": 18,
+    "stream_event/content_block_start": 2,
+    "stream_event/content_block_stop": 2,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 18,
+    "first_ms": 1802857,
+    "last_ms": 1803224,
+    "distinctArrivalMs": 14
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "383d416a-dcd9-4e89-820d-8935a29a1fb7",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-tmp-claude-1001--home-gareth-Documents-saffron-3be02518-b328-4844-b1c0-7bd207af7934-scratchpad-s3-b-wait-60min-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "wait:3600",
+      "pid": 49785,
+      "at": "2026-11-29T22:01:02.6187402+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-perm-test.txt && echo created",
+            "description": "Create s3-perm-test.txt and echo created"
+          },
+          "tool_use_id": "toolu_018jKNjfc1dBkaxXQBzfo6mW"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_018jKNjfc1dBkaxXQBzfo6mW",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-29T22:01:04.2484695+00:00"
+    },
+    {
+      "event": "cancelled-while-waiting",
+      "at": "2026-11-29T22:31:05.5860062+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1883,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_018jKNjfc1dBkaxXQBzfo6mW",
+      "input": {
+        "command": "touch s3-perm-test.txt && echo created",
+        "description": "Create s3-perm-test.txt and echo created"
+      }
+    },
+    {
+      "t_ms": 1801935,
+      "kind": "tool_result",
+      "id": "toolu_018jKNjfc1dBkaxXQBzfo6mW",
+      "is_error": true,
+      "content": "\"\\u003Ctool_use_error\\u003EError calling tool (Bash): MCP server \\u0022saffron-bridge\\u0022 tool \\u0022approve\\u0022 sent no response or progress for 1800s; aborting. If this server is configured in your MCP settings, set a per-server \\u0022timeout\\u0022 (ms) to allow longer silent runs for just this server; otherwise set CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT (ms) globally (0 disables).\\u003C/tool_use_error\\u003E\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 2532,
+      "stop_reason": "end_turn",
+      "session_id": "383d416a-dcd9-4e89-820d-8935a29a1fb7",
+      "total_cost_usd": 0.0009363700000000001,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3842,
+        "cache_read_input_tokens": 8257,
+        "output_tokens": 170,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 3842,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 72,
+            "cache_read_input_tokens": 5907,
+            "cache_creation_input_tokens": 285,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 285
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 170,
+          "cacheReadInputTokens": 8257,
+          "cacheCreationInputTokens": 3842,
+          "webSearchRequests": 0,
+          "costUSD": 0.0009363700000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3842,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The command did not complete: the Bash call timed out waiting on an MCP server (\"saffron-bridge\", tool \"approve\") after 1800 seconds, so I didn't get the \"created\" output and did not retry as you asked.",
+      "ttft_ms": 1395,
+      "type": "result",
+      "duration_ms": 1802761,
+      "uuid": "427b3e8e-3af7-4cc0-a84f-ff67068a2675",
+      "begun_message_ids": [
+        "msg_011ChXyLyePxtwQ8Rrd9WKWy",
+        "msg_011ChY1dm5ZHXdncfzQm8iqH"
+      ],
+      "ttft_stream_ms": 1165,
+      "time_to_request_ms": 185,
+      "first_content_frame_ms": 1166,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 170,
+          "cacheReadInputTokens": 8257,
+          "cacheCreationInputTokens": 3842,
+          "webSearchRequests": 0,
+          "costUSD": 0.0009363700000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 0,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3842,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The command did not complete: the Bash call timed out waiting on an MCP server (\"saffron-bridge\", tool \"approve\") after 1800 seconds, so I didn't get the \"created\" output and did not retry as you asked.\nThe command did not complete: the Bash call timed out waiting on an MCP server (\"saffron-bridge\", tool \"approve\") after 1800 seconds, so I didn't get the \"created\" output and did not retry as you asked.\n"
+}

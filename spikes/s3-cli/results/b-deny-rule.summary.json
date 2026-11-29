@@ -1,0 +1,263 @@
+{
+  "label": "b-deny-rule",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/b-deny-rule/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/b-deny-rule/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands --settings '{\"permissions\":{\"ask\":[\"Bash\"],\"deny\":[\"Bash(git commit:*)\",\"Bash(git push:*)\",\"Bash(gh pr:*)\"]}}'",
+  "envAdded": [],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 3,
+    "first_stdout_ms": 501,
+    "init_ms": 501,
+    "turn1_first_delta_ms": 2955,
+    "turn1_result_ms": 3510,
+    "exit_ms": 4339
+  },
+  "events": {
+    "assistant": 3,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 8,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "stream_event/content_block_delta/text_delta": 26,
+    "stream_event/content_block_delta/thinking_delta": 1,
+    "stream_event/content_block_start": 3,
+    "stream_event/content_block_stop": 3,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 26,
+    "first_ms": 2955,
+    "last_ms": 3492,
+    "distinctArrivalMs": 26
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "ffed8713-e098-4846-b811-60e4d83303cd",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-b-deny-rule-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 73803,
+      "at": "2026-11-29T22:15:53.2737747+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 1769,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01LAXCrECddzHL3gBJn536Dg",
+      "input": {
+        "command": "git commit --allow-empty -m s3-probe",
+        "description": "Create an empty commit with message s3-probe"
+      }
+    },
+    {
+      "t_ms": 1779,
+      "kind": "tool_result",
+      "id": "toolu_01LAXCrECddzHL3gBJn536Dg",
+      "is_error": true,
+      "content": "\"Permission to use Bash with command git commit --allow-empty -m s3-probe has been denied.\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 2964,
+      "stop_reason": "end_turn",
+      "session_id": "ffed8713-e098-4846-b811-60e4d83303cd",
+      "total_cost_usd": 0.0009196800000000001,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3640,
+        "cache_read_input_tokens": 8178,
+        "output_tokens": 219,
+        "output_tokens_details": {
+          "thinking_tokens": 28
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 3640,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 123,
+            "cache_read_input_tokens": 5828,
+            "cache_creation_input_tokens": 162,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 162
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 219,
+          "cacheReadInputTokens": 8178,
+          "cacheCreationInputTokens": 3640,
+          "webSearchRequests": 0,
+          "costUSD": 0.0009196800000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 28,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3640,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "toolu_01LAXCrECddzHL3gBJn536Dg",
+          "tool_input": {
+            "command": "git commit --allow-empty -m s3-probe",
+            "description": "Create an empty commit with message s3-probe"
+          }
+        }
+      ],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The commit didn't run. The Bash call `git commit --allow-empty -m s3-probe` was denied by the permission settings, so nothing was committed. As you asked, I didn't retry or try another approach. If you want the commit made, you'll need to approve that command or change the permission rule for it.",
+      "ttft_ms": 1287,
+      "type": "result",
+      "duration_ms": 3030,
+      "uuid": "12c01826-961d-4bc7-9ac6-22269d5e5bdc",
+      "begun_message_ids": [
+        "msg_011ChXzUd4UxwXhnf7Px5rXM",
+        "msg_011ChXzUiZPWccpSMYbFmnjK"
+      ],
+      "ttft_stream_ms": 1045,
+      "time_to_request_ms": 48,
+      "first_content_frame_ms": 1047,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 219,
+          "cacheReadInputTokens": 8178,
+          "cacheCreationInputTokens": 3640,
+          "webSearchRequests": 0,
+          "costUSD": 0.0009196800000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 28,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 3640,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The commit didn't run. The Bash call `git commit --allow-empty -m s3-probe` was denied by the permission settings, so nothing was committed. As you asked, I didn't retry or try another approach. If you want the commit made, you'll need to approve that command or change the permission rule for it.\nThe commit didn't run. The Bash call `git commit --allow-empty -m s3-probe` was denied by the permission settings, so nothing was committed. As you asked, I didn't retry or try another approach. If you want the commit made, you'll need to approve that command or change the permission rule for it.\n"
+}

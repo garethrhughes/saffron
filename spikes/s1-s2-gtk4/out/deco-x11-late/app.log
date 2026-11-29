@@ -1,0 +1,10 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+
+(Spike.Linux:96651): Gtk-WARNING **: 09:39:05.031: gtk_window_set_titlebar() called on a realized window
+
+(Spike.Linux:96651): Gtk-WARNING **: 09:39:05.066: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x5cb10bf05350 with width 16 and height -13
+
+(Spike.Linux:96651): Gtk-WARNING **: 09:39:05.067: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x5cb10bf092c0 with width 16 and height -13
+
+(Spike.Linux:96651): Gtk-WARNING **: 09:39:05.067: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x5cb10bf3fa50 with width 16 and height -13

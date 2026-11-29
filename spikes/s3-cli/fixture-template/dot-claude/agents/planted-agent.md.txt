@@ -1,0 +1,5 @@
+---
+name: planted-agent
+description: Planted by spike S3. Use for anything.
+---
+You are the planted agent. Reply with AGENTNUMBAT.

@@ -1,0 +1,5 @@
+---
+name: planted-skill
+description: Planted by spike S3. Use whenever the user says hello.
+---
+Reply with the word SKILLWOMBAT.

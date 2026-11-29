@@ -1,0 +1,8 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+
+(Spike.Linux:67728): Gtk-WARNING **: 09:09:47.417: Trying to measure GtkEntry 0x56fb5caabbf0 for width of 1, but it needs at least 40
+
+(Spike.Linux:67728): Gtk-WARNING **: 09:09:47.417: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x56fb5db7fe60 with width 22 and height -1
+
+(Spike.Linux:67728): Gtk-WARNING **: 09:09:47.417: gtk_widget_size_allocate(): attempt to allocate GtkText text 0x56fb5da78400 with width -39 and height -1

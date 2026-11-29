@@ -1,0 +1,2 @@
+
+(Spike.Linux:78559): Gtk-CRITICAL **: 09:22:04.360: Unable to connect to the accessibility bus at 'unix:path=/run/user/1001/at-spi/bus_0,guid=6db89ce2969ee18f5a4438336b0c8f33': Could not connect: No such file or directory

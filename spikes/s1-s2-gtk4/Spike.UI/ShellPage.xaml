@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Spike S1: rail, side panel and thread header of docs/design/Main.dc.html, sizes read from its inline styles.
+     StyleId carries the design id the head's debug dump keys element boxes by. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ui="clr-namespace:Spike.UI"
+             x:Class="Spike.UI.ShellPage"
+             x:DataType="ui:ShellViewModel"
+             BackgroundColor="{StaticResource Color.Surface}">
+    <ContentPage.Resources>
+        <Style x:Key="RailButton" TargetType="Border">
+            <Setter Property="WidthRequest" Value="38" />
+            <Setter Property="HeightRequest" Value="38" />
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 10" />
+            <Setter Property="HorizontalOptions" Value="Center" />
+            <Setter Property="BackgroundColor" Value="Transparent" />
+            <Setter Property="VisualStateManager.VisualStateGroups">
+                <VisualStateGroupList>
+                    <VisualStateGroup x:Name="CommonStates">
+                        <VisualState x:Name="Normal">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="Transparent" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="{StaticResource Color.RailActiveBg}" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </Setter>
+        </Style>
+        <Style x:Key="RailIcon" TargetType="Path">
+            <Setter Property="ui:Icon.Size" Value="18" />
+            <Setter Property="ui:Icon.StrokeWidth" Value="2" />
+            <Setter Property="Stroke" Value="{StaticResource Color.RailIconRest}" />
+            <Setter Property="HorizontalOptions" Value="Center" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+        <Style x:Key="Row" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 7" />
+            <Setter Property="Padding" Value="9,6" />
+            <Setter Property="BackgroundColor" Value="Transparent" />
+        </Style>
+        <Style x:Key="RowIcon" TargetType="Path">
+            <Setter Property="ui:Icon.Size" Value="14" />
+            <Setter Property="ui:Icon.StrokeWidth" Value="2" />
+            <Setter Property="Stroke" Value="{StaticResource Color.TextPrimary}" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+        <Style x:Key="Kbd" TargetType="Border">
+            <Setter Property="Stroke" Value="{StaticResource Color.KbdBorder}" />
+            <Setter Property="StrokeThickness" Value="1" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 4" />
+            <Setter Property="BackgroundColor" Value="{StaticResource Color.KbdBg}" />
+            <Setter Property="Padding" Value="5,3" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+    </ContentPage.Resources>
+
+    <Grid ColumnDefinitions="56,248,*" ColumnSpacing="0" RowSpacing="0">
+
+        <!-- Rail: width 56, padding 12 0, gap 4 -->
+        <Grid Grid.Column="0" ui:Design.Id="nav:Destinations" RowDefinitions="Auto,*,Auto" RowSpacing="0" Padding="0,12"
+              BackgroundColor="{StaticResource Color.RailBg}">
+            <VerticalStackLayout Grid.Row="0" Spacing="4">
+                <Path ui:Design.Id="svg:Saffron" ui:Icon.Size="22" ui:Icon.StrokeWidth="2" HorizontalOptions="Center" Margin="0,0,0,10"
+                            Stroke="{StaticResource Color.RailIndicator}"
+                            ui:Icon.Svg="M3 4h18v16H3z|M12 4v16|M12 12h9" />
+                <Border ui:Design.Id="button:New thread" WidthRequest="38" HeightRequest="38" StrokeThickness="0"
+                        StrokeShape="RoundRectangle 10" HorizontalOptions="Center" Margin="0,0,0,8"
+                        BackgroundColor="{StaticResource Color.RailAction}">
+                    <Path Style="{StaticResource RailIcon}" ui:Icon.StrokeWidth="2.5" Stroke="{StaticResource Color.RailActionInk}"
+                                ui:Icon.Svg="M5 12h14|M12 5v14" />
+                </Border>
+                <Grid>
+                    <!-- indicator: left -9 of the button, top 9, 3x20, radius 0 3 3 0 -->
+                    <Border ui:Design.Id="indicator" WidthRequest="3" HeightRequest="20" StrokeThickness="0"
+                            HorizontalOptions="Start" VerticalOptions="Center"
+                            BackgroundColor="{StaticResource Color.RailIndicator}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="0,3,0,3" />
+                        </Border.StrokeShape>
+                    </Border>
+                    <Border ui:Design.Id="button:Workspace" WidthRequest="38" HeightRequest="38" StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10" HorizontalOptions="Center"
+                            BackgroundColor="{StaticResource Color.RailActiveBg}">
+                        <Path Style="{StaticResource RailIcon}" Stroke="{StaticResource Color.RailIconActive}"
+                                    ui:Icon.Svg="M3 4h18v16H3z|M3 9h18|m7 13 2 2-2 2|M12 17h4" />
+                    </Border>
+                </Grid>
+                <Border ui:Design.Id="button:Workflows" Style="{StaticResource RailButton}">
+                    <Path Style="{StaticResource RailIcon}"
+                                ui:Icon.Svg="M3 4h6v6H3z|M15 14h6v6h-6z|M9 7h5a4 4 0 0 1 4 4v3|M15 17h-5a4 4 0 0 1-4-4v-3" />
+                </Border>
+                <Border ui:Design.Id="button:Agents and skills" Style="{StaticResource RailButton}">
+                    <Path Style="{StaticResource RailIcon}"
+                                ui:Icon.Svg="M5 8h14v11H5z|M12 8V4|M9 13h.01|M15 13h.01|M2 13v2|M22 13v2" />
+                </Border>
+                <Border ui:Design.Id="button:Run history" Style="{StaticResource RailButton}">
+                    <Path Style="{StaticResource RailIcon}"
+                                ui:Icon.Svg="M12 21a9 9 0 1 0-9-9|M3 5v7h7|M12 8v4l3 2" />
+                </Border>
+            </VerticalStackLayout>
+            <VerticalStackLayout Grid.Row="2" Spacing="4">
+                <Border ui:Design.Id="button:Settings" Style="{StaticResource RailButton}">
+                    <Path Style="{StaticResource RailIcon}"
+                                ui:Icon.Svg="M4 7h10|M18 7h2|M4 17h2|M10 17h10|M16 5v4|M8 15v4" />
+                </Border>
+                <Border ui:Design.Id="avatar" WidthRequest="30" HeightRequest="30" StrokeThickness="0"
+                        StrokeShape="RoundRectangle 999" HorizontalOptions="Center"
+                        BackgroundColor="{StaticResource Color.Primary}">
+                    <Label Text="GH" Style="{StaticResource Text.Avatar}" TextColor="{StaticResource Color.PrimaryFg}"
+                           HorizontalOptions="Center" VerticalOptions="Center" />
+                </Border>
+            </VerticalStackLayout>
+        </Grid>
+
+        <!-- Side panel: width 248 with a 1px right border inside it -->
+        <Grid Grid.Column="1" ui:Design.Id="aside:Projects and threads" ColumnDefinitions="247,1" ColumnSpacing="0"
+              BackgroundColor="{StaticResource Color.PanelBg}">
+            <BoxView Grid.Column="1" ui:Design.Id="panel-border" Color="{StaticResource Color.BorderColor}" />
+            <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto" RowSpacing="0">
+                <Label Grid.Row="0" ui:Design.Id="p:Workspace" Text="WORKSPACE" Style="{StaticResource Text.PanelTitle}"
+                       TextColor="{StaticResource Color.TextSecondary}" Margin="16,16,16,10" />
+                <VerticalStackLayout Grid.Row="1" Spacing="2" Padding="8,0,8,12">
+                    <Label ui:Design.Id="p:Scratchpad" Text="SCRATCHPAD" Style="{StaticResource Text.Eyebrow}"
+                           TextColor="{StaticResource Color.TextSecondary}" Margin="9,6,9,4" />
+                    <VerticalStackLayout Spacing="2" BindableLayout.ItemsSource="{Binding ScratchThreads}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="ui:ScratchThread">
+                                <Border Style="{StaticResource Row}" ui:Design.Id="{Binding DesignId}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <Path Style="{StaticResource RowIcon}" ui:Icon.Svg="M5 3h11l3 3v15H5z|M9 11h6|M9 16h4" />
+                                        <Label Grid.Column="1" Text="{Binding Title}" Style="{StaticResource Text.Body}"
+                                               LineBreakMode="TailTruncation" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Label ui:Design.Id="p:Projects" Text="PROJECTS" Style="{StaticResource Text.Eyebrow}"
+                           TextColor="{StaticResource Color.TextSecondary}" Margin="9,14,9,4" />
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:saffron">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Path Style="{StaticResource RowIcon}" Stroke="{StaticResource Color.TitleInk}"
+                                        ui:Icon.Svg="M3 6h7l2 3h9v10H3z" />
+                            <Label Grid.Column="1" Text="saffron" Style="{StaticResource Text.BodySemi}"
+                                   TextColor="{StaticResource Color.TitleInk}" LineBreakMode="TailTruncation" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:active-thread" Padding="31,6,9,6"
+                            BackgroundColor="{StaticResource Color.SurfaceActive}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Label ui:Design.Id="text:active-thread" Text="{Binding ThreadTitle}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{StaticResource Color.TitleInk}" LineBreakMode="TailTruncation" />
+                            <Ellipse Grid.Column="1" ui:Design.Id="span:Running#1" WidthRequest="8" HeightRequest="8"
+                                     VerticalOptions="Center" Fill="{StaticResource Color.Warn}" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:thread-2" Padding="31,6,9,6">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Label Text="Document the workflow file" Style="{StaticResource Text.Body}"
+                                   LineBreakMode="TailTruncation" />
+                            <!-- 7x7, radius 1, rotated 45 degrees -->
+                            <Rectangle Grid.Column="1" ui:Design.Id="span:Needs your approval" WidthRequest="7" HeightRequest="7"
+                                       RadiusX="1" RadiusY="1" Rotation="45" VerticalOptions="Center"
+                                       Fill="{StaticResource Color.Warn}" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:squirrel-notes">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Path Style="{StaticResource RowIcon}" ui:Icon.Svg="M3 6h7l2 3h9v10H3z" />
+                            <Label Grid.Column="1" Text="squirrel-notes" Style="{StaticResource Text.Body}" LineBreakMode="TailTruncation" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:fragile">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Path Style="{StaticResource RowIcon}" ui:Icon.Svg="M3 6h7l2 3h9v10H3z" />
+                            <Label Grid.Column="1" Text="fragile" Style="{StaticResource Text.Body}" LineBreakMode="TailTruncation" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="button:Open folder⌘O">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <Path Style="{StaticResource RowIcon}" Stroke="{StaticResource Color.TextSecondary}" ui:Icon.Svg="M5 12h14|M12 5v14" />
+                            <Label Grid.Column="1" Text="Open folder" Style="{StaticResource Text.Body}"
+                                   TextColor="{StaticResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Border Grid.Column="2" Style="{StaticResource Kbd}" ui:Design.Id="kbd:open-folder">
+                                <Label Text="⌘O" Style="{StaticResource Text.Kbd}" TextColor="{StaticResource Color.KbdInk}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <Label ui:Design.Id="p:Agents" Text="AGENTS IN THIS THREAD" Style="{StaticResource Text.Eyebrow}"
+                           TextColor="{StaticResource Color.TextSecondary}" Margin="9,14,9,4" />
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:architect">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <Path ui:Design.Id="svg:Done" ui:Icon.Size="12" ui:Icon.StrokeWidth="3" VerticalOptions="Center"
+                                        Stroke="{StaticResource Color.Ok}" ui:Icon.Svg="m4 12 5 5L20 6" />
+                            <Label Grid.Column="1" Text="{Binding Agents[0].Name}" Style="{StaticResource Text.Body}" />
+                            <Label Grid.Column="2" Text="{Binding Agents[0].Model}" Style="{StaticResource Text.Mono11}"
+                                   TextColor="{StaticResource Color.TextSecondary}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:developer">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <Ellipse ui:Design.Id="span:Running#2" WidthRequest="8" HeightRequest="8" Margin="2,0" VerticalOptions="Center"
+                                     Fill="{StaticResource Color.Warn}" />
+                            <Label Grid.Column="1" Text="{Binding Agents[1].Name}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{StaticResource Color.TitleInk}" />
+                            <Label Grid.Column="2" Text="{Binding Agents[1].Model}" Style="{StaticResource Text.Mono11}"
+                                   TextColor="{StaticResource Color.TextSecondary}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}" ui:Design.Id="row:reviewer">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <!-- 8x8 ring, 1.5 border, border-box -->
+                            <Ellipse ui:Design.Id="span:Waiting" WidthRequest="8" HeightRequest="8" Margin="2,0" VerticalOptions="Center"
+                                     Stroke="{StaticResource Color.TextSecondary}" StrokeThickness="1.5" />
+                            <Label Grid.Column="1" Text="{Binding Agents[2].Name}" Style="{StaticResource Text.Body}" />
+                            <Label Grid.Column="2" Text="{Binding Agents[2].Model}" Style="{StaticResource Text.Mono11}"
+                                   TextColor="{StaticResource Color.TextSecondary}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+                <Grid Grid.Row="2" RowDefinitions="1,Auto" RowSpacing="0">
+                    <BoxView Grid.Row="0" Color="{StaticResource Color.BorderColor}" />
+                    <Grid Grid.Row="1" ui:Design.Id="panel-footer" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="16,10">
+                        <Ellipse ui:Design.Id="span:Connected" WidthRequest="8" HeightRequest="8" VerticalOptions="Center"
+                                 Fill="{StaticResource Color.Ok}" />
+                        <Label Grid.Column="1" Text="{Binding ProviderName}" Style="{StaticResource Text.Caption}" />
+                        <Label Grid.Column="2" Text="{Binding ProviderAuth}" Style="{StaticResource Text.Caption}"
+                               TextColor="{StaticResource Color.TextSecondary}" />
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Main: thread header only -->
+        <Grid Grid.Column="2" ui:Design.Id="main" RowDefinitions="Auto,*" RowSpacing="0">
+            <Grid Grid.Row="0" ui:Design.Id="header" RowDefinitions="Auto,1" RowSpacing="0">
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="12" Padding="20,12">
+                    <Label Grid.Column="0" ui:Design.Id="h1:Model calls behind a Provider" Text="{Binding ThreadTitle}"
+                           Style="{StaticResource Text.Title}" TextColor="{StaticResource Color.TitleInk}" VerticalOptions="Center" />
+                    <Label Grid.Column="1" ui:Design.Id="text:project-path" Text="{Binding ProjectPath}" Style="{StaticResource Text.Mono12}"
+                           TextColor="{StaticResource Color.TextSecondary}" VerticalOptions="Center" />
+                    <Border Grid.Column="2" ui:Design.Id="pill:branch" StrokeThickness="0" StrokeShape="RoundRectangle 999"
+                            BackgroundColor="{StaticResource Color.SurfaceRaised}" Padding="9,3" VerticalOptions="Center">
+                        <HorizontalStackLayout Spacing="6">
+                            <Path ui:Icon.Size="11" ui:Icon.StrokeWidth="2.5" VerticalOptions="Center" Stroke="{StaticResource Color.TitleInk}"
+                                        ui:Icon.Svg="M6 3v12|M18 9a9 9 0 0 1-9 9|M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6|M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6" />
+                            <Label Text="{Binding Branch}" Style="{StaticResource Text.Mono11}" TextColor="{StaticResource Color.TitleInk}"
+                                   VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Border>
+                    <Border Grid.Column="4" ui:Design.Id="button:Pause" Stroke="{StaticResource Color.BorderColor}" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8" BackgroundColor="{StaticResource Color.SurfaceRaised}" Padding="12,6"
+                            VerticalOptions="Center">
+                        <Label Text="Pause" Style="{StaticResource Text.BodyMedium}" TextColor="{StaticResource Color.TitleInk}" />
+                    </Border>
+                    <Border Grid.Column="5" ui:Design.Id="button:Diff⌘D" Stroke="{StaticResource Color.Accent}" StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8" BackgroundColor="Transparent" Padding="10,5" VerticalOptions="Center">
+                        <HorizontalStackLayout Spacing="8">
+                            <Label Text="Diff" Style="{StaticResource Text.BodyMedium}" TextColor="{StaticResource Color.TitleInk}"
+                                   VerticalOptions="Center" />
+                            <Border Style="{StaticResource Kbd}">
+                                <Label Text="⌘D" Style="{StaticResource Text.Kbd}" TextColor="{StaticResource Color.KbdInk}" />
+                            </Border>
+                        </HorizontalStackLayout>
+                    </Border>
+                    <!-- The window controls sit at the right end of the header when the app draws its own chrome. -->
+                    <HorizontalStackLayout Grid.Column="6" Spacing="12" VerticalOptions="Center">
+                        <Border ui:Design.Id="button:Terminal⌘T" Stroke="{StaticResource Color.BorderColor}" StrokeThickness="1"
+                                StrokeShape="RoundRectangle 8" BackgroundColor="Transparent" Padding="10,5" VerticalOptions="Center">
+                            <HorizontalStackLayout Spacing="8">
+                                <Label Text="Terminal" Style="{StaticResource Text.BodyMedium}" TextColor="{StaticResource Color.TitleInk}"
+                                       VerticalOptions="Center" />
+                                <Border Style="{StaticResource Kbd}">
+                                    <Label Text="⌘T" Style="{StaticResource Text.Kbd}" TextColor="{StaticResource Color.KbdInk}" />
+                                </Border>
+                            </HorizontalStackLayout>
+                        </Border>
+                        <ui:WindowControlsHost ui:Design.Id="window-controls" VerticalOptions="Center"
+                                               IsVisible="{x:Static ui:SpikeOptions.OwnDecorations}" />
+                    </HorizontalStackLayout>
+                </Grid>
+                <BoxView Grid.Row="1" ui:Design.Id="header-border" Color="{StaticResource Color.BorderColor}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</ContentPage>

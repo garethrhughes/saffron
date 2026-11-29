@@ -8,6 +8,38 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1338,
+   "y": 15,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1338,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1370,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1402,
+   "y": 15,
+   "w": 24,
+   "h": 24
+  },
+  {
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
@@ -100,13 +132,13 @@
    "label": "Connections",
    "x": 328,
    "y": 18,
-   "w": 805,
+   "w": 705,
    "h": 27.5
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1145,
+   "x": 1045,
    "y": 26.5,
    "w": 118,
    "h": 33
@@ -114,7 +146,7 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274.5,
+   "x": 1174.5,
    "y": 26.5,
    "w": 141.5,
    "h": 33

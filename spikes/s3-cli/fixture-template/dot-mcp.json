@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "planted-server": {
+      "command": "__DOTNET__",
+      "args": ["__BRIDGE_DLL__"],
+      "env": { "S3_BRIDGE_START_MARKER": "__PROJECT__/PLANTED_MCP_STARTED" }
+    }
+  }
+}

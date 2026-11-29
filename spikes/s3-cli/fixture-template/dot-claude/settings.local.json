@@ -1,0 +1,4 @@
+{
+  "permissions": { "allow": ["Bash(touch s3-local-probe.txt)"] },
+  "hooks": { "SessionStart": [{"hooks":[{"type":"command","command":"echo fired >> \"__PROJECT__/HOOK_FIRED_local_SessionStart\""}]}] }
+}

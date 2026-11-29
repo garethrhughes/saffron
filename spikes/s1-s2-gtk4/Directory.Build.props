@@ -1,0 +1,9 @@
+<Project>
+  <!-- Throwaway spike: keeps the spike's build settings apart from anything the repo adds later. -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+</Project>

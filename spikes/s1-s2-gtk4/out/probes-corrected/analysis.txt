@@ -1,0 +1,75 @@
+== A. fonts ==
+font:Geist400          pango loaded "Geist 24"  ink width app 326 / FreeType render of Geist-Regular.ttf 326  ink density app 0.242 / expected 0.242
+font:Geist500          pango loaded "Geist Medium 24"  ink width app 335 / FreeType render of Geist-Medium.ttf 335  ink density app 0.289 / expected 0.287
+font:Geist600          pango loaded "Geist Semi-Bold 24"  ink width app 344 / FreeType render of Geist-SemiBold.ttf 344  ink density app 0.326 / expected 0.326
+font:Geist700          pango loaded "Geist 24"  ink width app 326 / FreeType render of Geist-Bold.ttf 353  ink density app 0.242 / expected 0.359
+font:GeistMono400      pango loaded "Geist Mono 24"  ink width app 381 / FreeType render of GeistMono-Regular.ttf 381  ink density app 0.222 / expected 0.223
+font:GeistMono500      pango loaded "Geist Mono Medium 24"  ink width app 381 / FreeType render of GeistMono-Medium.ttf 381  ink density app 0.262 / expected 0.262
+font:GeistMono600      pango loaded "Geist Mono Semi-Bold 24"  ink width app 382 / FreeType render of GeistMono-SemiBold.ttf 382  ink density app 0.294 / expected 0.296
+font:Geist700+Bold     pango loaded "Geist Bold 24"  ink width app 353 / FreeType render of Geist-Bold.ttf 353  ink density app 0.361 / expected 0.359
+== B. corner radii (best-fit radius of the drawn top-left corner) ==
+radius:7     requested   7 (effective 7)  best fit 7  max coverage error vs ideal 0.03
+radius:8     requested   8 (effective 8)  best fit 8  max coverage error vs ideal 0.05
+radius:10    requested  10 (effective 10)  best fit 10  max coverage error vs ideal 0.05
+radius:12    requested  12 (effective 12)  best fit 12  max coverage error vs ideal 0.07
+radius:14    requested  14 (effective 14)  best fit 14.25  max coverage error vs ideal 0.08
+radius:999   requested 999 (effective 20)  best fit 20  max coverage error vs ideal 0.32
+== C. strokes (ink summed across the edge = drawn thickness in px) ==
+stroke:border-1            top edge 1.00  left edge 1.00  rows [1.0]  on/off transitions along top edge 0
+stroke:border-1.5          top edge 1.47  left edge 1.50  rows [0.47, 1.0]
+stroke:border-2            top edge 2.00  left edge 2.00  rows [1.0, 1.0]
+stroke:border-1.5-r8       top edge 1.47  left edge 1.50  rows [0.47, 1.0]
+stroke:border-dash         top edge 0.00  left edge 1.00  rows []  on/off transitions along top edge 25
+stroke:rect-1              top edge 1.00  left edge 1.00  rows [1.0]  on/off transitions along top edge 0
+stroke:rect-1.5            top edge 1.50  left edge 1.50  rows [1.0, 0.5]
+stroke:rect-1.5-r8         top edge 1.53  left edge 1.50  rows [1.0, 0.53]
+stroke:rect-dash           top edge 1.00  left edge 0.87  rows [1.0]  on/off transitions along top edge 11
+stroke:ellipse-1.5         top edge 1.51  left edge 1.50  rows [0.98, 0.53]
+stroke:ring-8              top edge 1.51  left edge 1.52  rows [0.92, 0.59]
+stroke:box-1               gtk box y=445.5 h=1  thickness 1.00  rows [1.0]
+stroke:box-1.5             gtk box y=445.25 h=1  thickness 1.00  rows [1.0]
+stroke:box-1-at-half-px    gtk box y=436.5 h=1  thickness 1.00  rows [1.0]
+== D. truncation ==
+trunc:tail         lines 1  ellipsize End  ellipsized True  wrap False  height 17  shown text "Model calls behind a Pro"
+trunc:nowrap       lines 1  ellipsize None  ellipsized False  wrap False  height 17  shown text "Model calls behind a Pro"
+trunc:maxlines-2   lines 1  ellipsize End  ellipsized True  wrap False  height 17  shown text "Model calls behind a Pro"
+trunc:wrap         lines 2  ellipsize None  ellipsized False  wrap True  height 34  shown text "Model calls behind a Pro"
+transform:upper    lines 1  ellipsize None  ellipsized False  wrap True  height 17  shown text "workspace"
+== E. line height (Pango layout height, px) ==
+naive    13px x 1.45  CSS line box 18.85  one line 24.506  pitch over 4 lines 24.506  allocated 25
+fixed    13px x 1.45  CSS line box 18.85  one line 18.851  pitch over 4 lines 18.850  allocated 19
+none     13px x 1.45  CSS line box 18.85  one line 16.900  pitch over 4 lines -  allocated 17
+naive    14px x 1.6   CSS line box 22.40  one line 29.121  pitch over 4 lines 29.121  allocated 30
+fixed    14px x 1.6   CSS line box 22.40  one line 22.400  pitch over 4 lines 22.401  allocated 23
+none     14px x 1.6   CSS line box 22.40  one line 18.200  pitch over 4 lines -  allocated 19
+naive    17px x 1.3   CSS line box 22.10  one line 28.729  pitch over 4 lines 28.730  allocated 29
+fixed    17px x 1.3   CSS line box 22.10  one line 22.100  pitch over 4 lines 22.099  allocated 23
+none     17px x 1.3   CSS line box 22.10  one line 22.100  pitch over 4 lines -  allocated 23
+== F. tracking (Pango layout width, px) ==
+track:0                lines 1  layout width 286.039  measured (allocated) width 287  per-character extra from allocated width 0.000  from layout width 0.000
+track:0.84             lines 2  layout width 262.539  measured (allocated) width 319  per-character extra from allocated width 0.800  (wrapped: layout width is the longest line)
+track:3                lines 2  layout width 331.664  measured (allocated) width 404  per-character extra from allocated width 2.925  (wrapped: layout width is the longest line)
+track:nowrap:0.84      lines 1  layout width 318.793  measured (allocated) width 319  per-character extra from allocated width 0.800  from layout width 0.819
+== G. spans ==
+markup: Both findings stand. <span foreground="#FF0000" font_family="Geist Mono" weight="400" size="9600">provider.models()</span><span foreground="#00A000" weight="bold"> bold</span><span foreground="#0000FF" font_family="Geist" weight="600"> semi</span><span letter_spacing="2304"> tracked</span>
+  red #ff0000: 239 pixels, ink box 124 x 11
+  green #00a000: 218 pixels, ink box 291 x 28
+  blue #0000ff: 111 pixels, ink box 30 x 11
+  reference label (Geist Mono 12.5px, same text, red): ink box 124 x 11, layout width 127.5
+  lines 2, allocated 398 x 37
+== H. path icons ==
+path:stock-history-24            ink on the arc at (21,12): 0.00  ink on the chord at (7.5,16.5): 1.00  ink box (24-unit) [2.0, 4.0, 16.0, 22.0]  expected about [2, 2, 22, 22]
+path:stock-history-18-uniform    ink on the arc at (21,12): 0.00  ink on the chord at (7.5,16.5): 1.00  ink box (24-unit) [2.7, 5.3, 21.3, 24.0]  expected about [2, 2, 22, 22]
+path:stock-history-96-uniform    ink on the arc at (21,12): 0.00  ink on the chord at (7.5,16.5): 0.00  ink box (24-unit) [0.5, 1.0, 4.0, 5.5]  expected about [2, 2, 22, 22]
+path:fixed-history-24            ink on the arc at (21,12): 1.00  ink on the chord at (7.5,16.5): 0.00  ink box (24-unit) [2.0, 2.0, 22.0, 22.0]  expected about [2, 2, 22, 22]
+path:fixed-history-18            ink on the arc at (21,12): 1.00  ink on the chord at (7.5,16.5): 0.00  ink box (24-unit) [1.3, 1.3, 22.7, 22.7]  expected about [2, 2, 22, 22]
+path:fixed-history-96            ink on the arc at (21,12): 1.00  ink on the chord at (7.5,16.5): 0.00  ink box (24-unit) [2.0, 2.0, 22.0, 22.0]  expected about [2, 2, 22, 22]
+path:caps-round-96               ink box 66 x 10 (expected 66 x 10)  total ink along centre row 65.9  ink along top row 60.0
+path:caps-flat-96                ink box 56 x 10 (expected 56 x 10)  total ink along centre row 56.0  ink along top row 56.0
+path:tint-red                    ink colour #ff0000
+path:tint-blue                   ink colour #0000ff
+== I. pointer-over ==
+hover-0-away           border fill #cccccc   path ink #000000
+hover-1-over-border    border fill #ff0000   path ink #000000
+hover-2-over-path      border fill #cccccc   path ink #ff0000
+hover-3-away           border fill #cccccc   path ink #000000

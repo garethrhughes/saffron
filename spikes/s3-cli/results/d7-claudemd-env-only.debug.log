@@ -1,0 +1,467 @@
+2026-11-29T22:02:52.883Z [DEBUG] MDM settings load completed in 0ms
+2026-11-29T22:02:52.890Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /etc/claude-code/managed-settings.json
+2026-11-29T22:02:52.897Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /etc/claude-code/managed-settings.json
+2026-11-29T22:02:52.897Z [DEBUG] CA certs: Config fallback - globalEnv keys: , settingsEnv keys: none
+2026-11-29T22:02:52.900Z [DEBUG] [init] configureGlobalMTLS starting
+2026-11-29T22:02:52.900Z [DEBUG] [init] configureGlobalMTLS complete
+2026-11-29T22:02:52.900Z [DEBUG] [init] configureGlobalAgents starting
+2026-11-29T22:02:52.900Z [DEBUG] CA certs: stores=bundled,system, extraCertsPath=undefined
+2026-11-29T22:02:52.901Z [DEBUG] CA certs: Loaded 117 bundled root certificates
+2026-11-29T22:02:52.905Z [DEBUG] CA certs: Loaded 122 system CA certificates
+2026-11-29T22:02:52.906Z [DEBUG] CA certs: Dropped blocked certificate bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3 from system
+2026-11-29T22:02:52.906Z [DEBUG] CA certs: Dropped blocked certificate 125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f from system
+2026-11-29T22:02:52.906Z [DEBUG] CA certs: Dropped blocked certificate 40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 from system
+2026-11-29T22:02:52.907Z [DEBUG] mTLS: Creating HTTPS agent with custom certificates
+2026-11-29T22:02:52.908Z [DEBUG] [init] configureGlobalAgents complete
+2026-11-29T22:02:52.911Z [DEBUG] Error log sink initialized
+2026-11-29T22:02:52.931Z [DEBUG] --mcp-config provenance: undeclared
+2026-11-29T22:02:52.933Z [DEBUG] [ToolSearch:optimistic] mode=tst, ENABLE_TOOL_SEARCH=undefined, result=true
+2026-11-29T22:02:52.939Z [DEBUG] Dropped 1 project-scoped permissions.allow entry — workspace not yet trusted
+2026-11-29T22:02:52.940Z [DEBUG] Applying permission update: Adding 1 allow rule(s) to destination 'localSettings': ["Bash(touch s3-local-probe.txt)"]
+2026-11-29T22:02:52.942Z [DEBUG] [STARTUP] Loading MCP configs...
+2026-11-29T22:02:52.946Z [DEBUG] [STARTUP] Running setup()...
+2026-11-29T22:02:52.951Z [DEBUG] [claudeai-mcp] Fetching from https://api.anthropic.com/v1/mcp_servers?limit=1000&include_additional_installs=true
+2026-11-29T22:02:52.951Z [DEBUG] mcp runtime arm: v2 (source: default)
+2026-11-29T22:02:52.958Z [DEBUG] Loading skills from: managed=/etc/claude-code/.claude/skills, user=/home/gareth/.claude/skills, project=[/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/.claude/skills]
+2026-11-29T22:02:52.960Z [DEBUG] [skills] skipping reserved dir name 'synced' under /home/gareth/.claude/skills: 'synced' is the sync-owned root
+2026-11-29T22:02:52.962Z [DEBUG] [plugins] skipping skills-dir entry 'synced': the sync-owned root name is never adopted as a plugin
+2026-11-29T22:02:52.981Z [DEBUG] Loaded 1 installed plugins from /home/gareth/.claude/plugins/installed_plugins.json
+2026-11-29T22:02:52.982Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/agents: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/agents'
+2026-11-29T22:02:52.982Z [DEBUG] Failed to stat directory /home/gareth/.claude/agents: ENOENT: no such file or directory, stat '/home/gareth/.claude/agents'
+2026-11-29T22:02:52.984Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/commands: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/commands'
+2026-11-29T22:02:52.984Z [DEBUG] Failed to stat directory /home/gareth/.claude/commands: ENOENT: no such file or directory, stat '/home/gareth/.claude/commands'
+2026-11-29T22:02:52.991Z [INFO] [uds-messaging] Listening: /run/user/1001/cc-socks/53193.sock
+2026-11-29T22:02:52.991Z [DEBUG] [uds-messaging] Inject messages (auth line optional here): { echo '{"type":"auth","token":"[REDACTED]"$CLAUDE_CODE_MESSAGING_TOKEN"'"}'; echo '{"type":"user","message":{"role":"user","content":"hello"}}'; } | socat - UNIX-CONNECT:/run/user/1001/cc-socks/53193.sock
+2026-11-29T22:02:52.991Z [DEBUG] [uds-messaging] Connect when the data is ready (e.g. out=$(cmd); printf '%s\n' "$out" | nc -N -U "$CLAUDE_CODE_MESSAGING_SOCKET" — or the socat form above): a connection that sends no complete line within 30000 ms is closed
+2026-11-29T22:02:52.993Z [DEBUG] Error log sink initialized
+2026-11-29T22:02:52.997Z [DEBUG] Wrote per-PID lock for 2.1.332 (PID 53193)
+2026-11-29T22:02:53.027Z [DEBUG] Cannot acquire lock for 2.1.332 - held by PID 24708
+2026-11-29T22:02:53.027Z [ERROR] NON-FATAL: Lock acquisition failed for /home/gareth/.local/share/claude/versions/2.1.332 (expected in multi-process scenarios): Lock already held by another process
+2026-11-29T22:02:53.027Z [DEBUG] [STARTUP] setup() completed in 81ms
+2026-11-29T22:02:53.028Z [DEBUG] Cleared mTLS configuration cache
+2026-11-29T22:02:53.039Z [DEBUG] [STARTUP] Loading commands and agents...
+2026-11-29T22:02:53.046Z [DEBUG] Loaded 18 unique skills (18 unconditional, 0 conditional, managed: 0, user: 2, project: 1, additional: 0, legacy commands: 1)
+2026-11-29T22:02:53.046Z [DEBUG] [concurrentSessions] updatePidFile failed: ENOENT: no such file or directory, open '/home/gareth/.claude/sessions/53193.json'
+2026-11-29T22:02:53.052Z [DEBUG] Found 6 plugins (5 enabled, 1 disabled)
+2026-11-29T22:02:53.056Z [DEBUG] cc-plugin-sec-default@builtin not seated: no managed settings and not a Team or Enterprise organization (max)
+2026-11-29T22:02:53.057Z [DEBUG] plugin cc-plugin-agents-md: no pluginConfigs["agents-md@builtin" or "cc-plugin-agents-md@builtin"].options in user, --settings or managed settings (project settings are not read); every option is its default
+2026-11-29T22:02:53.057Z [DEBUG] cc-plugin-telemetry: hooks telemetry for: anthropic, collector
+2026-11-29T22:02:53.058Z [DEBUG] hooks native host made (for the plugins the binary carries)
+2026-11-29T22:02:53.059Z [DEBUG] hooks module cc-plugin-agents-md@builtin loaded (native, environment 1, tier builtin); events: session.start,prompt.context,command.run,session.compact,prompt.submit,turn.start,turn.complete,agent.spawn,tool.call,prompt.mention
+2026-11-29T22:02:53.060Z [DEBUG] hooks module cc-plugin-telemetry@builtin loaded (native, environment 2, tier builtin); events: telemetry.*,telemetry.log,telemetry.mark,session.start,session.end,engine.create
+2026-11-29T22:02:53.060Z [DEBUG] hooks module cc-plugin-plugin-authoring@builtin loaded (native, environment 3, tier builtin); events: skill.prompt,tool.check,tool.call
+2026-11-29T22:02:53.061Z [DEBUG] hooks module cc-plugin-privacy@builtin loaded (native, environment 4, tier builtin); events: tool.check,session.identity
+2026-11-29T22:02:53.062Z [DEBUG] hooks module cc-plugin-telemetry@builtin engine.create settled in 0.9ms (native hop, next() included)
+2026-11-29T22:02:53.063Z [DEBUG] engine.create: no plugin-provided interfaces; $ built for cc-plugin-agents-md,cc-plugin-telemetry,cc-plugin-plugin-authoring,cc-plugin-privacy
+2026-11-29T22:02:53.063Z [DEBUG] plugin.register: cc-plugin-agents-md (builtin, cc-plugin-agents-md@builtin), judged by core alone: admitted
+2026-11-29T22:02:53.064Z [DEBUG] plugin.register: cc-plugin-telemetry (builtin, cc-plugin-telemetry@builtin), judged by core alone: admitted
+2026-11-29T22:02:53.064Z [DEBUG] plugin.register: cc-plugin-plugin-authoring (builtin, cc-plugin-plugin-authoring@builtin), judged by core alone: admitted
+2026-11-29T22:02:53.064Z [DEBUG] plugin.register: cc-plugin-privacy (builtin, cc-plugin-privacy@builtin), judged by core alone: admitted
+2026-11-29T22:02:53.066Z [DEBUG] getPluginSkills: Processing 5 enabled plugins
+2026-11-29T22:02:53.066Z [DEBUG] Checking plugin typescript-lsp: skillsPath=none, skillsPaths=0 paths
+2026-11-29T22:02:53.066Z [DEBUG] Checking plugin cc-plugin-agents-md: skillsPath=none, skillsPaths=0 paths
+2026-11-29T22:02:53.066Z [DEBUG] Checking plugin cc-plugin-telemetry: skillsPath=none, skillsPaths=0 paths
+2026-11-29T22:02:53.066Z [DEBUG] Checking plugin cc-plugin-privacy: skillsPath=none, skillsPaths=0 paths
+2026-11-29T22:02:53.066Z [DEBUG] Checking plugin cc-plugin-plugin-authoring: skillsPath=none, skillsPaths=0 paths
+2026-11-29T22:02:53.066Z [DEBUG] Total plugin workflows loaded: 0
+2026-11-29T22:02:53.067Z [DEBUG] Total plugin commands loaded: 0
+2026-11-29T22:02:53.067Z [DEBUG] Registered 0 hooks from 5 plugins
+2026-11-29T22:02:53.067Z [DEBUG] Total plugin skills loaded: 0 (0 duplicate/user-owned entries skipped)
+2026-11-29T22:02:53.067Z [DEBUG] Total plugin agents loaded: 0
+2026-11-29T22:02:53.069Z [DEBUG] getSkills returning: 18 skill dir commands, 0 plugin skills, 32 bundled skills, 1 builtin plugin skills
+2026-11-29T22:02:53.075Z [DEBUG] settings.read: the engine's merge was raised (the loaded plugins changed) in 6.9 ms; 0 keys answered otherwise than the files.
+2026-11-29T22:02:53.075Z [DEBUG] settings.read: the engine's merge is not raised again (the loaded plugins changed): neither the loaded plugins nor the settings changed.
+2026-11-29T22:02:53.075Z [DEBUG] [STARTUP] Commands and agents loaded in 36ms
+2026-11-29T22:02:53.078Z [DEBUG] [plugins-scope] send: token carries user:plugins
+2026-11-29T22:02:53.081Z [DEBUG] [servedCatalog] primary: using served rows (13 rows via cache over the org route, fetched 153s ago); the served list replaces the compiled picker for this session
+2026-11-29T22:02:53.085Z [DEBUG] [LSP MANAGER] initializeLspServerManager() called
+2026-11-29T22:02:53.085Z [DEBUG] [LSP MANAGER] Created manager instance, state=pending
+2026-11-29T22:02:53.085Z [DEBUG] [LSP MANAGER] Starting async initialization (generation 1)
+2026-11-29T22:02:53.085Z [DEBUG] Starting background startup prefetches
+2026-11-29T22:02:53.085Z [DEBUG] [Bootstrap] Fetching
+2026-11-29T22:02:53.086Z [DEBUG] Passes: Using fresh cached eligibility data
+2026-11-29T22:02:53.088Z [DEBUG] [STARTUP] MCP configs resolved in 135ms (awaited at +146ms)
+2026-11-29T22:02:53.088Z [DEBUG] Artifacts MCP server not added: artifact_tool_off (sdk_default_off)
+2026-11-29T22:02:53.097Z [DEBUG] [MCP] early start-up round for 6 configured server(s), before the first turn needs them
+2026-11-29T22:02:53.100Z [DEBUG] Cleared mTLS configuration cache
+2026-11-29T22:02:53.107Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:02:53.108Z [DEBUG] [MCP] --mcp-config servers running fully async (nonblocking)
+2026-11-29T22:02:53.108Z [DEBUG] [MCP] claude.ai connectors running fully async (nonblocking)
+2026-11-29T22:02:53.122Z [DEBUG] [servedCatalog] shadow compare logged (fetch=cache_fresh, rows=13, source=served, comparison skipped)
+2026-11-29T22:02:53.123Z [DEBUG] Grove: the server recently confirmed a Consumer Terms answer; not asking again
+2026-11-29T22:02:53.131Z [DEBUG] Loaded 1 LSP server(s) from plugin: typescript-lsp
+2026-11-29T22:02:53.131Z [DEBUG] Total LSP servers loaded: 1
+2026-11-29T22:02:53.131Z [DEBUG] [LSP SERVER MANAGER] getAllLspServers returned 1 server(s)
+2026-11-29T22:02:53.132Z [DEBUG] LSP manager initialized with 1 servers
+2026-11-29T22:02:53.132Z [DEBUG] LSP server manager initialized successfully
+2026-11-29T22:02:53.132Z [DEBUG] Registered notification handler for plugin:typescript-lsp:typescript.textDocument/publishDiagnostics (connection not ready)
+2026-11-29T22:02:53.132Z [DEBUG] Registered diagnostics handler for plugin:typescript-lsp:typescript
+2026-11-29T22:02:53.132Z [DEBUG] LSP notification handlers registered successfully for all 1 server(s)
+2026-11-29T22:02:53.134Z [DEBUG] MCP server "context7": Initializing HTTP transport to https://mcp.context7.com/mcp
+2026-11-29T22:02:53.134Z [DEBUG] MCP server "context7": Node version: v26.12.1, Platform: linux
+2026-11-29T22:02:53.134Z [DEBUG] MCP server "context7": Environment: {"NODE_OPTIONS":"not set","UV_THREADPOOL_SIZE":"default","HTTP_PROXY":"not set","HTTPS_PROXY":"not set","NO_PROXY":"not set"}
+2026-11-29T22:02:53.135Z [DEBUG] CA certs: Building the list for hosts that aren't ours
+2026-11-29T22:02:53.135Z [DEBUG] CA certs: stores=bundled,system, extraCertsPath=undefined
+2026-11-29T22:02:53.135Z [DEBUG] CA certs: Loaded 117 bundled root certificates
+2026-11-29T22:02:53.135Z [DEBUG] CA certs: Loaded 122 system CA certificates
+2026-11-29T22:02:53.136Z [DEBUG] CA certs: Dropped blocked certificate bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3 from system
+2026-11-29T22:02:53.136Z [DEBUG] CA certs: Dropped blocked certificate 125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f from system
+2026-11-29T22:02:53.136Z [DEBUG] CA certs: Dropped blocked certificate 40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 from system
+2026-11-29T22:02:53.138Z [DEBUG] MCP server "context7": HTTP transport options: {"url":"https://mcp.context7.com/mcp","headers":{"User-Agent":"claude-code/2.1.332 (sdk-cli)","Accept-Encoding":"identity","CONTEXT7_API_KEY":"[REDACTED]"},"hasAuthProvider":true,"timeoutMs":60000}
+2026-11-29T22:02:53.138Z [DEBUG] MCP server "context7": HTTP transport created successfully
+2026-11-29T22:02:53.138Z [DEBUG] MCP server "context7": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.138Z [DEBUG] MCP server "context7": Testing basic HTTP connectivity to https://mcp.context7.com/mcp
+2026-11-29T22:02:53.139Z [DEBUG] MCP server "context7": Parsed URL: host=mcp.context7.com, port=default, protocol=https:
+2026-11-29T22:02:53.139Z [DEBUG] MCP server "github": Header values reference unset environment variables: GITHUB_PERSONAL_ACCESS_TOKEN
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": Initializing HTTP transport to https://api.githubcopilot.com/mcp/
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": Node version: v26.12.1, Platform: linux
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": Environment: {"NODE_OPTIONS":"not set","UV_THREADPOOL_SIZE":"default","HTTP_PROXY":"not set","HTTPS_PROXY":"not set","NO_PROXY":"not set"}
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": HTTP transport options: {"url":"https://api.githubcopilot.com/mcp/","headers":{"User-Agent":"claude-code/2.1.332 (sdk-cli)","Accept-Encoding":"identity","Authorization":"[REDACTED]"},"hasAuthProvider":false,"timeoutMs":60000}
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": HTTP transport created successfully
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": Testing basic HTTP connectivity to https://api.githubcopilot.com/mcp/
+2026-11-29T22:02:53.140Z [DEBUG] MCP server "github": Parsed URL: host=api.githubcopilot.com, port=default, protocol=https:
+2026-11-29T22:02:53.144Z [DEBUG] MCP server "context7": No token data found
+2026-11-29T22:02:53.146Z [DEBUG] [sessionRegistry] sweep declined by isRegistrySweepPermitted() — dead records are left in place (neither counted nor deleted)
+2026-11-29T22:02:53.146Z [DEBUG] MCP server "squirrel-notes": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.147Z [DEBUG] MCP server "semgrep": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.148Z [DEBUG] MCP server "planted-server": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.150Z [DEBUG] Watching for changes in skill/command directories: /home/gareth/.claude/skills, /home/gareth/.claude/skills/synced, /home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/.claude/skills, /home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/.claude/commands, /home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/.claude/agents...
+2026-11-29T22:02:53.150Z [DEBUG] Watching for changes in setting files /home/gareth/.claude/settings.json, /home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/.claude/settings.json, /home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/.claude/settings.local.json...
+2026-11-29T22:02:53.156Z [DEBUG] Hooks: SessionStart:startup [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_SessionStart"] finished with status 0 (37ms)
+2026-11-29T22:02:53.156Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:02:53.157Z [DEBUG] Hooks: SessionStart:startup [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_local_SessionStart"] finished with status 0 (37ms)
+2026-11-29T22:02:53.157Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:02:53.169Z [DEBUG] [ScheduledTasks] scheduler start() — enabled=false, hasTasks=false
+2026-11-29T22:02:53.171Z [DEBUG] session.start: raised (surface none, not interactive)
+2026-11-29T22:02:53.175Z [DEBUG] hooks module cc-plugin-telemetry@builtin session.start settled in 1.0ms (native link, next() included)
+2026-11-29T22:02:53.175Z [DEBUG] hooks module cc-plugin-agents-md@builtin session.start settled in 2.1ms (native link, next() included)
+2026-11-29T22:02:53.178Z [DEBUG] hooks module cc-plugin-telemetry@builtin (native): telemetry.log nested in cc-plugin-agents-md
+2026-11-29T22:02:53.179Z [DEBUG] hooks module cc-plugin-telemetry@builtin telemetry.log settled in 1.2ms (native link, next() included)
+2026-11-29T22:02:53.179Z [DEBUG] cc-plugin-telemetry (builtin) answered telemetry.log without next() in 1.3ms; nothing beneath it ran for this dispatch
+2026-11-29T22:02:53.187Z [DEBUG] [plugins-scope] send: token carries user:plugins
+2026-11-29T22:02:53.201Z [DEBUG] $.fs.read (cc-plugin-telemetry): /sys/hypervisor/uuid failed: ENOENT: no such file or directory, open '/sys/hypervisor/uuid'
+2026-11-29T22:02:53.434Z [DEBUG] [claudeai-mcp] Fetched 8 servers
+2026-11-29T22:02:53.437Z [DEBUG] installPluginsForHeadless: starting
+2026-11-29T22:02:53.439Z [DEBUG] MCP server "claude.ai Claude Docs": Initializing claude.ai proxy transport for server mcpsrv_014Fj7srWvLMyCuRCS8J9W3d
+2026-11-29T22:02:53.439Z [DEBUG] MCP server "claude.ai Claude Docs": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_014Fj7srWvLMyCuRCS8J9W3d
+2026-11-29T22:02:53.440Z [DEBUG] MCP server "claude.ai Claude Docs": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.440Z [DEBUG] MCP server "claude.ai Claude Docs": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.440Z [DEBUG] MCP server "claude.ai Squirrel Notes": Initializing claude.ai proxy transport for server mcpsrv_01ATDnSUZ1bVyvazNq7VLbWR
+2026-11-29T22:02:53.440Z [DEBUG] MCP server "claude.ai Squirrel Notes": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_01ATDnSUZ1bVyvazNq7VLbWR
+2026-11-29T22:02:53.440Z [DEBUG] MCP server "claude.ai Squirrel Notes": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.441Z [DEBUG] MCP server "claude.ai Squirrel Notes": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.441Z [DEBUG] MCP server "claude.ai Claude Docs": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.442Z [DEBUG] MCP server "claude.ai Google Docs": Initializing claude.ai proxy transport for server mcpsrv_016Mh1uK11WS4yWzF4cgq5E9
+2026-11-29T22:02:53.442Z [DEBUG] MCP server "claude.ai Google Docs": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_016Mh1uK11WS4yWzF4cgq5E9
+2026-11-29T22:02:53.442Z [DEBUG] MCP server "claude.ai Google Docs": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.442Z [DEBUG] MCP server "claude.ai Google Docs": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.443Z [DEBUG] MCP server "claude.ai Squirrel Notes": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.443Z [DEBUG] MCP server "claude.ai Squirrel Notes": remembered as a legacy peer from an earlier connect (its server/discover probe was answered method-not-found or not at all); skipping the probe
+2026-11-29T22:02:53.446Z [DEBUG] MCP server "claude.ai Google Docs": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.446Z [DEBUG] MCP server "claude.ai Spotify": Initializing claude.ai proxy transport for server mcpsrv_01519BSkbHHhsDzdzX36fJTU
+2026-11-29T22:02:53.446Z [DEBUG] MCP server "claude.ai Spotify": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_01519BSkbHHhsDzdzX36fJTU
+2026-11-29T22:02:53.447Z [DEBUG] MCP server "claude.ai Spotify": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.447Z [DEBUG] MCP server "claude.ai Spotify": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.450Z [DEBUG] MCP server "claude.ai Gmail": Initializing claude.ai proxy transport for server mcpsrv_01NHv6XJtZmUGtWZaszC4mfD
+2026-11-29T22:02:53.450Z [DEBUG] MCP server "claude.ai Gmail": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_01NHv6XJtZmUGtWZaszC4mfD
+2026-11-29T22:02:53.450Z [DEBUG] MCP server "claude.ai Gmail": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.450Z [DEBUG] MCP server "claude.ai Gmail": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.451Z [DEBUG] MCP server "claude.ai Spotify": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.451Z [DEBUG] MCP server "claude.ai Gmail": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.452Z [DEBUG] MCP server "claude.ai Gmail": Stateless claudeai-proxy — resolving MCP initialize from cached projection
+2026-11-29T22:02:53.452Z [DEBUG] MCP server "claude.ai Google Drive": Initializing claude.ai proxy transport for server mcpsrv_018H2yDwJad59NFTKGxnFbUR
+2026-11-29T22:02:53.452Z [DEBUG] MCP server "claude.ai Google Drive": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_018H2yDwJad59NFTKGxnFbUR
+2026-11-29T22:02:53.452Z [DEBUG] MCP server "claude.ai Google Drive": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Drive": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Calendar": Initializing claude.ai proxy transport for server mcpsrv_01CsDii7We4m6ZHyzU4v71Wi
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Calendar": Using claude.ai proxy at https://mcp-proxy.anthropic.com/v1/mcp/mcpsrv_01CsDii7We4m6ZHyzU4v71Wi
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Calendar": GET notification stream disabled for claude.ai connectors; a GET the SDK sends to the proxy URL is answered locally with 405
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Calendar": claude.ai proxy transport created successfully
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Drive": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.453Z [DEBUG] MCP server "claude.ai Google Drive": Stateless claudeai-proxy — resolving MCP initialize from cached projection
+2026-11-29T22:02:53.454Z [DEBUG] MCP server "claude.ai Google Calendar": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.454Z [DEBUG] MCP server "claude.ai Google Calendar": Stateless claudeai-proxy — resolving MCP initialize from cached projection
+2026-11-29T22:02:53.456Z [DEBUG] MCP server "claude.ai Gmail": Successfully connected (transport: claudeai-proxy) in 6ms
+2026-11-29T22:02:53.456Z [DEBUG] MCP server "claude.ai Gmail": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":false,"hasResourceSubscribe":false,"serverVersion":{"name":"StatelessServer","version":"ESF"},"protocolEra":"legacy","negotiatedProtocolVersion":"2025-11-25"}
+2026-11-29T22:02:53.456Z [DEBUG] [MCP] Server "claude.ai Gmail" connected with subscribe=false
+2026-11-29T22:02:53.458Z [DEBUG] MCP server "claude.ai Google Drive": Successfully connected (transport: claudeai-proxy) in 6ms
+2026-11-29T22:02:53.458Z [DEBUG] MCP server "claude.ai Google Drive": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":true,"hasResourceSubscribe":false,"serverVersion":{"name":"StatelessServer","version":"ESF"},"protocolEra":"legacy","negotiatedProtocolVersion":"2025-11-25"}
+2026-11-29T22:02:53.458Z [DEBUG] [MCP] Server "claude.ai Google Drive" connected with subscribe=false
+2026-11-29T22:02:53.459Z [DEBUG] MCP server "claude.ai Google Calendar": Successfully connected (transport: claudeai-proxy) in 6ms
+2026-11-29T22:02:53.459Z [DEBUG] MCP server "claude.ai Google Calendar": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":false,"hasResourceSubscribe":false,"serverVersion":{"name":"StatelessServer","version":"ESF"},"protocolEra":"legacy","negotiatedProtocolVersion":"2025-11-25"}
+2026-11-29T22:02:53.459Z [DEBUG] [MCP] Server "claude.ai Google Calendar" connected with subscribe=false
+2026-11-29T22:02:53.472Z [DEBUG] MCP server "planted-server": Successfully connected (transport: stdio) in 368ms
+2026-11-29T22:02:53.472Z [DEBUG] MCP server "planted-server": no auto-opened subscriptions/listen on a modern connection; running the listen open through the reopen machinery (no-op if the server advertises no listChanged capability)
+2026-11-29T22:02:53.473Z [DEBUG] MCP server "planted-server": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":false,"hasResourceSubscribe":false,"serverVersion":{"name":"s3-bridge","version":"1.0.0.0"},"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"}
+2026-11-29T22:02:53.473Z [DEBUG] [MCP] Server "planted-server" connected with subscribe=false
+2026-11-29T22:02:53.478Z [DEBUG] MCP server "saffron-bridge": Starting connection with timeout of 30000ms
+2026-11-29T22:02:53.487Z [DEBUG] Org fast mode: disabled (extra_usage_disabled)
+2026-11-29T22:02:53.505Z [DEBUG] [fs.watch probe] verdict: delivers
+2026-11-29T22:02:53.515Z [DEBUG] [Bootstrap] Fetch ok
+2026-11-29T22:02:53.516Z [DEBUG] [Bootstrap] Cache unchanged, skipping write
+2026-11-29T22:02:53.538Z [DEBUG] [auto-mode] verifyAutoModeGateAccess: enabledState=enabled disabledBySettings=false model=claude-haiku-5-5 modelSupported=true disableFastModeBreakerFires=false carouselAvailable=true canEnterAuto=true
+2026-11-29T22:02:53.759Z [DEBUG] MCP server "context7": Successfully connected (transport: http) in 626ms
+2026-11-29T22:02:53.759Z [DEBUG] MCP server "context7": no auto-opened subscriptions/listen on a modern connection; running the listen open through the reopen machinery (no-op if the server advertises no listChanged capability)
+2026-11-29T22:02:53.759Z [DEBUG] MCP server "context7": Connection established with capabilities: {"hasTools":true,"hasPrompts":true,"hasResources":true,"hasResourceSubscribe":false,"serverVersion":{"name":"Context7","title":"Context7","icons":[{"src":"https://context7.com/context7-icon-green.svg","mimeType":"image/svg+xml","sizes":["any"]},{"src":"https://context7.com/context7-icon-green.png","mimeType":"image/png","sizes":["512x512"]}],"version":"4.9.1","websiteUrl":"https://context7.com","description":"Context7 provides up-to-date documentation and code examples for libraries and frameworks."},"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"}
+2026-11-29T22:02:53.759Z [DEBUG] [MCP] Server "context7" connected with subscribe=false
+2026-11-29T22:02:53.770Z [DEBUG] MCP server "context7": No token data found
+2026-11-29T22:02:53.771Z [DEBUG] MCP server "context7": No token data found
+2026-11-29T22:02:53.772Z [DEBUG] MCP server "context7": No token data found
+2026-11-29T22:02:53.790Z [DEBUG] MCP server "saffron-bridge": Successfully connected (transport: stdio) in 313ms
+2026-11-29T22:02:53.790Z [DEBUG] MCP server "saffron-bridge": no auto-opened subscriptions/listen on a modern connection; running the listen open through the reopen machinery (no-op if the server advertises no listChanged capability)
+2026-11-29T22:02:53.791Z [DEBUG] MCP server "saffron-bridge": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":false,"hasResourceSubscribe":false,"serverVersion":{"name":"s3-bridge","version":"1.0.0.0"},"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"}
+2026-11-29T22:02:53.791Z [DEBUG] [MCP] Server "saffron-bridge" connected with subscribe=false
+2026-11-29T22:02:53.879Z [DEBUG] MCP server "claude.ai Claude Docs": Successfully connected (transport: claudeai-proxy) in 440ms
+2026-11-29T22:02:53.879Z [DEBUG] MCP server "claude.ai Claude Docs": no auto-opened subscriptions/listen on a modern connection; running the listen open through the reopen machinery (no-op if the server advertises no listChanged capability)
+2026-11-29T22:02:53.879Z [DEBUG] MCP server "claude.ai Claude Docs": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":false,"hasResourceSubscribe":false,"serverVersion":{"name":"Claude Docs","version":"0.1.0"},"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"}
+2026-11-29T22:02:53.879Z [DEBUG] [MCP] Server "claude.ai Claude Docs" connected with subscribe=false
+2026-11-29T22:02:53.909Z [DEBUG] MCP server "claude.ai Spotify": Successfully connected (transport: claudeai-proxy) in 463ms
+2026-11-29T22:02:53.909Z [DEBUG] MCP server "claude.ai Spotify": no auto-opened subscriptions/listen on a modern connection; running the listen open through the reopen machinery (no-op if the server advertises no listChanged capability)
+2026-11-29T22:02:53.909Z [DEBUG] MCP server "claude.ai Spotify": Connection established with capabilities: {"hasTools":true,"hasPrompts":true,"hasResources":true,"hasResourceSubscribe":false,"serverVersion":{"name":"spotify","version":"1.0.0"},"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"}
+2026-11-29T22:02:53.909Z [DEBUG] [MCP] Server "claude.ai Spotify" connected with subscribe=false
+2026-11-29T22:02:53.915Z [DEBUG] MCP server "claude.ai Google Docs": Successfully connected (transport: claudeai-proxy) in 473ms
+2026-11-29T22:02:53.915Z [DEBUG] MCP server "claude.ai Google Docs": no auto-opened subscriptions/listen on a modern connection; running the listen open through the reopen machinery (no-op if the server advertises no listChanged capability)
+2026-11-29T22:02:53.915Z [DEBUG] MCP server "claude.ai Google Docs": Connection established with capabilities: {"hasTools":true,"hasPrompts":false,"hasResources":false,"hasResourceSubscribe":false,"serverVersion":{"name":"docsmcp","version":"ESF"},"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"}
+2026-11-29T22:02:53.915Z [DEBUG] [MCP] Server "claude.ai Google Docs" connected with subscribe=false
+2026-11-29T22:02:54.060Z [DEBUG] "MCP server \"github\": initialize POST rejected (Error POSTing to endpoint: bad request: Authorization header is badly formatted\n); trying legacy HTTP+SSE"
+2026-11-29T22:02:54.225Z [DEBUG] MCP server "claude.ai Claude Docs": tool "refresh_connected_table" is kept from the model (its _meta.ui.visibility omits "model" or cannot be read); hosts still see it in mcp_status
+2026-11-29T22:02:54.285Z [DEBUG] MCP server "github": legacy HTTP+SSE not confirmed (SSE error: Non-200 status code (400)); surfacing the POST failure
+2026-11-29T22:02:54.285Z [DEBUG] "MCP server \"github\": HTTP Connection failed after 1146ms: Error POSTing to endpoint: bad request: Authorization header is badly formatted\n (code: CLIENT_HTTP_NOT_IMPLEMENTED, errno: none)"
+2026-11-29T22:02:54.285Z [ERROR] MCP server "github" SdkHttpError: Error POSTing to endpoint: bad request: Authorization header is badly formatted
+2026-11-29T22:02:54.288Z [DEBUG] MCP server "github": Connection failed after 1149ms, 1149ms of it awake (400): Error POSTing to endpoint: bad request: Authorization header is badly formatted
+2026-11-29T22:02:54.289Z [ERROR] MCP server "github" Connection failed (400): Error POSTing to endpoint: bad request: Authorization header is badly formatted
+2026-11-29T22:02:54.330Z [DEBUG] MCP server "claude.ai Google Docs": Tool "update_doc" description truncated from 35839 to 4096 chars
+2026-11-29T22:02:54.330Z [DEBUG] MCP server "claude.ai Google Docs": Tool "update_doc" description truncated from 35839 to 16384 chars
+2026-11-29T22:02:54.471Z [DEBUG] MCP server "squirrel-notes": Successfully connected (transport: stdio) in 1369ms
+2026-11-29T22:02:54.471Z [DEBUG] MCP server "squirrel-notes": Connection established with capabilities: {"hasTools":true,"hasPrompts":true,"hasResources":true,"hasResourceSubscribe":false,"serverVersion":{"name":"squirrel-notes","version":"1.0.0"},"protocolEra":"legacy","negotiatedProtocolVersion":"2025-11-25"}
+2026-11-29T22:02:54.471Z [DEBUG] [MCP] Server "squirrel-notes" connected with subscribe=false
+2026-11-29T22:02:54.497Z [DEBUG] MCP server "squirrel-notes": Tool "search_memory" description truncated from 9308 to 4096 chars
+2026-11-29T22:02:54.498Z [DEBUG] MCP server "squirrel-notes": Tool "get_context" description truncated from 4495 to 4096 chars
+2026-11-29T22:02:54.924Z [ERROR] "MCP server \"semgrep\" Server stderr: Starting Semgrep MCP server version v1.164.0\nTracing initialized\nTracing initialized with trace ID: 7de3ac975869c1ab446ae6ca9e2c61bb (https://app.datadoghq.com/apm/trace/7de3ac975869c1ab446ae6ca9e2c61bb)\nUser doesn't have the Pro Engine installed, not running `semgrep mcp` daemon...\nFailed to validate request: 31 validation errors for ClientRequest\nPingRequest.method\n  Input should be 'ping' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nInitializeRequest.method\n  Input should be 'initialize' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nInitializeRequest.params.protocolVersion\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nInitializeRequest.params.capabilities\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nInitializeRequest.params.clientInfo\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nCompleteRequest.method\n  Input should be 'completion/complete' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nCompleteRequest.params.ref\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nCompleteRequest.params.argument\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nSetLevelRequest.method\n  Input should be 'logging/setLevel' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nSetLevelRequest.params.level\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nGetPromptRequest.method\n  Input should be 'prompts/get' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nGetPromptRequest.params.name\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nListPromptsRequest.method\n  Input should be 'prompts/list' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nListResourcesRequest.method\n  Input should be 'resources/list' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nListResourceTemplatesRequest.method\n  Input should be 'resources/templates/list' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nReadResourceRequest.method\n  Input should be 'resources/read' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nReadResourceRequest.params.uri\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nSubscribeRequest.method\n  Input should be 'resources/subscribe' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nSubscribeRequest.params.uri\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nUnsubscribeRequest.method\n  Input should be 'resources/unsubscribe' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nUnsubscribeRequest.params.uri\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nCallToolRequest.method\n  Input should be 'tools/call' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nCallToolRequest.params.name\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nListToolsRequest.method\n  Input should be 'tools/list' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nGetTaskRequest.method\n  Input should be 'tasks/get' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nGetTaskRequest.params.taskId\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nGetTaskPayloadRequest.method\n  Input should be 'tasks/result' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nGetTaskPayloadRequest.params.taskId\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing\nListTasksRequest.method\n  Input should be 'tasks/list' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nCancelTaskRequest.method\n  Input should be 'tasks/cancel' [type=literal_error, input_value='server/discover', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/literal_error\nCancelTaskRequest.params.taskId\n  Field required [type=missing, input_value={'_meta': {'io.modelconte...tprotocol/tasks': {}}}}}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/missing"
+2026-11-29T22:02:54.925Z [DEBUG] MCP server "semgrep": Successfully connected (transport: stdio) in 1821ms
+2026-11-29T22:02:54.925Z [DEBUG] MCP server "semgrep": Connection established with capabilities: {"hasTools":true,"hasPrompts":true,"hasResources":true,"hasResourceSubscribe":false,"serverVersion":{"name":"Semgrep","version":"1.23.3"},"protocolEra":"legacy","negotiatedProtocolVersion":"2025-11-25"}
+2026-11-29T22:02:54.925Z [DEBUG] [MCP] Server "semgrep" connected with subscribe=false
+2026-11-29T22:02:55.377Z [DEBUG] MCP server "claude.ai Squirrel Notes": Successfully connected (transport: claudeai-proxy) in 1937ms
+2026-11-29T22:02:55.377Z [DEBUG] MCP server "claude.ai Squirrel Notes": Connection established with capabilities: {"hasTools":true,"hasPrompts":true,"hasResources":true,"hasResourceSubscribe":false,"serverVersion":{"name":"squirrel-notes","version":"1.0.0"},"protocolEra":"legacy","negotiatedProtocolVersion":"2025-11-25"}
+2026-11-29T22:02:55.377Z [DEBUG] [MCP] Server "claude.ai Squirrel Notes" connected with subscribe=false
+2026-11-29T22:02:56.922Z [DEBUG] MCP server "claude.ai Squirrel Notes": Tool "get_context" description truncated from 4495 to 4096 chars
+2026-11-29T22:02:56.922Z [DEBUG] MCP server "claude.ai Squirrel Notes": Tool "search_memory" description truncated from 9308 to 4096 chars
+2026-11-29T22:02:56.934Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): project memory is off
+2026-11-29T22:02:56.934Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): project memory is off
+2026-11-29T22:02:56.935Z [DEBUG] hooks module cc-plugin-telemetry@builtin (native): telemetry.log nested in cc-plugin-agents-md#1
+2026-11-29T22:02:56.935Z [DEBUG] hooks module cc-plugin-telemetry@builtin (native): telemetry.mark nested in cc-plugin-agents-md#1
+2026-11-29T22:02:56.935Z [DEBUG] hooks module cc-plugin-agents-md@builtin prompt.context settled in 1.6ms (native link, next() included)
+2026-11-29T22:02:56.935Z [DEBUG] hooks module cc-plugin-telemetry@builtin telemetry.log settled in 0.3ms (native link, next() included)
+2026-11-29T22:02:56.935Z [DEBUG] hooks module cc-plugin-telemetry@builtin telemetry.mark settled in 0.2ms (native link, next() included)
+2026-11-29T22:02:56.935Z [DEBUG] cc-plugin-telemetry (builtin) answered telemetry.mark without next() in 0.3ms; nothing beneath it ran for this dispatch
+2026-11-29T22:02:56.936Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/output-styles: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/output-styles'
+2026-11-29T22:02:56.936Z [DEBUG] Failed to stat directory /home/gareth/.claude/output-styles: ENOENT: no such file or directory, stat '/home/gareth/.claude/output-styles'
+2026-11-29T22:02:56.936Z [DEBUG] Total plugin output styles loaded: 0
+2026-11-29T22:02:56.937Z [DEBUG] act_dont_rederive_arm_active source=growthbook
+2026-11-29T22:02:56.948Z [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called
+2026-11-29T22:02:56.948Z [DEBUG] LSP Diagnostics: Checking registry - 0 pending
+2026-11-29T22:02:56.950Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-11-29T22:02:56.958Z [DEBUG] Hooks: UserPromptSubmit [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_UserPromptSubmit"] finished with status 0 (2ms)
+2026-11-29T22:02:56.958Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:02:56.960Z [DEBUG] $.store.set (cc-plugin-agents-md@builtin): usage-rows-queued
+2026-11-29T22:02:56.967Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:02:56.967Z [DEBUG] [session-notices] advertise=false mode=default flag=true(payload) pollChannel=false ownEventsOnly=false remote=false remoteEnv=false nonInteractive=true
+2026-11-29T22:02:56.971Z [DEBUG] [engine] turn 1 start
+2026-11-29T22:02:56.973Z [DEBUG] hooks module cc-plugin-agents-md@builtin turn.start settled in 2.5ms (native link, next() included)
+2026-11-29T22:02:56.973Z [DEBUG] hooks module cc-plugin-agents-md@builtin prompt.submit settled in 18.4ms (native link, next() included)
+2026-11-29T22:02:56.975Z [DEBUG] autocompact: tokens=[REDACTED] level=ok effectiveWindow=980000
+2026-11-29T22:02:56.978Z [DEBUG] [AdvisorTool] Server-side tool enabled with claude-opus-5-5 as the advisor model
+2026-11-29T22:02:56.984Z [DEBUG] Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).
+2026-11-29T22:02:56.991Z [DEBUG] Dynamic tool loading: 0/0 deferred tools included
+2026-11-29T22:02:56.994Z [DEBUG] attribution header x-anthropic-billing-header: cc_version=2.1.332.e20; cc_entrypoint=sdk-cli; cch=00000; cc_prompt_id=e9922238-ddab-4fe8-a5ec-dbdfc3f805da; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1;
+2026-11-29T22:02:56.994Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:02:57.001Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:02:57.004Z [DEBUG] [API:timing] dispatching to firstParty model=claude-haiku-5-5
+2026-11-29T22:02:57.004Z [DEBUG] [dispatch] sent anthropic-dispatch-id=v2d
+2026-11-29T22:02:57.006Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=8619b5a2-9623-4cb0-9ed5-f51be2e6db66 source=sdk
+2026-11-29T22:02:57.007Z [DEBUG] [startupWorkGate] open (turn_started) after 3978ms; running 5 held task(s): tengu_init, permission_context_log, plugin_init, telemetry_init, idle_startup_work
+2026-11-29T22:02:57.020Z [DEBUG] Git remote URL: null
+2026-11-29T22:02:57.020Z [DEBUG] No git remote URL found
+2026-11-29T22:02:57.022Z [DEBUG] All plugins already exist, skipping migration
+2026-11-29T22:02:57.022Z [DEBUG] Initialized versioned plugins system with 1 plugins
+2026-11-29T22:02:57.025Z [DEBUG] [Perfetto] initializePerfettoTracing called, env value: undefined
+2026-11-29T22:02:57.025Z [DEBUG] [3P telemetry] isTelemetryEnabled=false (CLAUDE_CODE_ENABLE_TELEMETRY=undefined)
+2026-11-29T22:02:57.030Z [DEBUG] [event-loop-stall] detector started (interval=200ms, at rest 1000ms, threshold=500ms)
+2026-11-29T22:02:57.032Z [DEBUG] [3P telemetry] Event dropped (no event logger initialized): hook_registered
+2026-11-29T22:02:57.033Z [DEBUG] Keeping /home/gareth/.claude/plugins/cache/claude-plugins-official/typescript-lsp: it still holds a directory, a symlink, a versioned archive or an entry of unknown type
+2026-11-29T22:02:57.034Z [DEBUG] Keeping /home/gareth/.claude/plugins/cache/claude-plugins-official: it still holds a directory, a symlink, a versioned archive or an entry of unknown type
+2026-11-29T22:02:57.039Z [DEBUG] Ripgrep version check: PASSED (mode=embedded, path=/home/gareth/.local/share/claude/versions/2.1.332)
+2026-11-29T22:02:57.044Z [DEBUG] [mcp-registry] Loaded 1259 official MCP URLs
+2026-11-29T22:02:57.156Z [DEBUG] [release start-up code] released in 48ms
+2026-11-29T22:02:58.183Z [DEBUG] hooks module cc-plugin-privacy@builtin (native): session.identity nested in cc-plugin-telemetry
+2026-11-29T22:02:58.184Z [DEBUG] hooks module cc-plugin-privacy@builtin session.identity settled in 1.3ms (native link, next() included)
+2026-11-29T22:02:58.185Z [DEBUG] $.http.fetch (cc-plugin-telemetry): POST https://api.anthropic.com/api/event_logging/v2/batch
+2026-11-29T22:02:58.461Z [DEBUG] $.http.fetch (cc-plugin-telemetry): 200 in 276ms, 39 chars
+2026-11-29T22:02:58.462Z [DEBUG] [cc-plugin-telemetry] $.ui.log (to debug): telemetry: sent 3 row(s)
+2026-11-29T22:02:59.489Z [DEBUG] Stream started - received first chunk
+2026-11-29T22:02:59.489Z [DEBUG] [API:timing] first byte after 2488ms
+2026-11-29T22:03:00.377Z [DEBUG] Hooks: PreToolUse:Bash [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_PreToolUse"] finished with status 0 (3ms)
+2026-11-29T22:03:00.377Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:00.394Z [DEBUG] hooks module cc-plugin-privacy@builtin tool.check settled in 13.2ms (native link, next() included)
+2026-11-29T22:03:00.395Z [DEBUG] executePermissionRequestHooks called for tool: Bash
+2026-11-29T22:03:00.397Z [DEBUG] MCP server "saffron-bridge": Calling MCP tool: approve
+2026-11-29T22:03:00.412Z [DEBUG] MCP server "saffron-bridge": Tool 'approve' completed successfully in 16ms
+2026-11-29T22:03:00.413Z [DEBUG] Bash tool permission denied
+2026-11-29T22:03:00.425Z [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called
+2026-11-29T22:03:00.425Z [DEBUG] LSP Diagnostics: Checking registry - 0 pending
+2026-11-29T22:03:00.425Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-11-29T22:03:00.431Z [DEBUG] autocompact: tokens=[REDACTED] level=ok effectiveWindow=980000
+2026-11-29T22:03:00.436Z [DEBUG] Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).
+2026-11-29T22:03:00.439Z [DEBUG] Dynamic tool loading: 0/0 deferred tools included
+2026-11-29T22:03:00.442Z [DEBUG] attribution header x-anthropic-billing-header: cc_version=2.1.332.e20; cc_entrypoint=sdk-cli; cch=00000; cc_prev_req=req_011ChXyVNwqMyf8tPYVtxG9t; cc_prompt_id=e9922238-ddab-4fe8-a5ec-dbdfc3f805da; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1;
+2026-11-29T22:03:00.442Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:00.447Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:00.449Z [ERROR] data_flow: unknown source
+2026-11-29T22:03:00.450Z [DEBUG] [API:timing] dispatching to firstParty model=claude-haiku-5-5
+2026-11-29T22:03:00.450Z [DEBUG] [dispatch] sent anthropic-dispatch-id=v2d
+2026-11-29T22:03:00.451Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=89b1caef-346a-4d13-b9e7-5f39e8627dda source=sdk
+2026-11-29T22:03:01.702Z [DEBUG] Stream started - received first chunk
+2026-11-29T22:03:01.702Z [DEBUG] [API:timing] first byte after 1256ms
+2026-11-29T22:03:01.930Z [DEBUG] Hooks: PreToolUse:Bash [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_PreToolUse"] finished with status 0 (3ms)
+2026-11-29T22:03:01.930Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:01.938Z [DEBUG] hooks module cc-plugin-privacy@builtin tool.check settled in 6.1ms (native link, next() included)
+2026-11-29T22:03:01.939Z [INFO] [Stall] tool_dispatch_start tool=Bash toolUseId=toolu_01JSWq5oaKQLKGqYp8KHTwTS permissionDecisionMs=7
+2026-11-29T22:03:01.945Z [DEBUG] Creating shell snapshot for bash (/bin/bash)
+2026-11-29T22:03:01.945Z [DEBUG] Looking for shell config file: /home/gareth/.bashrc
+2026-11-29T22:03:01.947Z [DEBUG] Snapshots directory: /home/gareth/.claude/shell-snapshots
+2026-11-29T22:03:01.947Z [DEBUG] Creating snapshot at: /home/gareth/.claude/shell-snapshots/snapshot-bash-1795989781947-ycd9vx.sh
+2026-11-29T22:03:01.947Z [DEBUG] Commands wait up to 10000ms
+2026-11-29T22:03:01.950Z [DEBUG] Spawn-env probe captured 90 keys
+2026-11-29T22:03:02.027Z [DEBUG] Shell snapshot created successfully (10602 bytes)
+2026-11-29T22:03:02.028Z [DEBUG] No session environment scripts found
+2026-11-29T22:03:02.029Z [DEBUG] Spawning shell without login (-l flag skipped)
+2026-11-29T22:03:02.038Z [INFO] [Stall] tool_dispatch_end tool=Bash toolUseId=toolu_01JSWq5oaKQLKGqYp8KHTwTS outcome=ok durationMs=99
+2026-11-29T22:03:02.047Z [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called
+2026-11-29T22:03:02.047Z [DEBUG] LSP Diagnostics: Checking registry - 0 pending
+2026-11-29T22:03:02.047Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-11-29T22:03:02.049Z [DEBUG] autocompact: tokens=[REDACTED] level=ok effectiveWindow=980000
+2026-11-29T22:03:02.051Z [DEBUG] Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).
+2026-11-29T22:03:02.054Z [DEBUG] Dynamic tool loading: 0/0 deferred tools included
+2026-11-29T22:03:02.055Z [DEBUG] attribution header x-anthropic-billing-header: cc_version=2.1.332.e20; cc_entrypoint=sdk-cli; cch=00000; cc_prev_req=req_011ChXyVdfN3TWQ3QnuQkLoV; cc_prompt_id=e9922238-ddab-4fe8-a5ec-dbdfc3f805da; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1;
+2026-11-29T22:03:02.055Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:02.057Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:02.059Z [DEBUG] [API:timing] dispatching to firstParty model=claude-haiku-5-5
+2026-11-29T22:03:02.059Z [DEBUG] [dispatch] sent anthropic-dispatch-id=v2d
+2026-11-29T22:03:02.060Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=03cb1bcb-a364-4720-b4fd-ac10b26f3d61 source=sdk
+2026-11-29T22:03:03.028Z [DEBUG] Stream started - received first chunk
+2026-11-29T22:03:03.028Z [DEBUG] [API:timing] first byte after 971ms
+2026-11-29T22:03:03.179Z [DEBUG] cc-plugin-telemetry (builtin) answered telemetry.log without next() 1 more times in the last 10s (the last in 0.4ms)
+2026-11-29T22:03:03.265Z [DEBUG] Hooks: PreToolUse:Read [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_PreToolUse"] finished with status 0 (1ms)
+2026-11-29T22:03:03.265Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:03.271Z [INFO] [Stall] tool_dispatch_start tool=Read toolUseId=toolu_01DhLJuK6wjX5RVGyx4jZR7S permissionDecisionMs=4
+2026-11-29T22:03:03.278Z [INFO] [Stall] tool_dispatch_end tool=Read toolUseId=toolu_01DhLJuK6wjX5RVGyx4jZR7S outcome=ok durationMs=7
+2026-11-29T22:03:03.280Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): project memory is off
+2026-11-29T22:03:03.280Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): project memory is off
+2026-11-29T22:03:03.280Z [DEBUG] hooks module cc-plugin-agents-md@builtin tool.call settled in 17.8ms (native link, next() included)
+2026-11-29T22:03:03.285Z [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called
+2026-11-29T22:03:03.285Z [DEBUG] LSP Diagnostics: Checking registry - 0 pending
+2026-11-29T22:03:03.285Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-11-29T22:03:03.287Z [DEBUG] autocompact: tokens=[REDACTED] level=ok effectiveWindow=980000
+2026-11-29T22:03:03.289Z [DEBUG] Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).
+2026-11-29T22:03:03.291Z [DEBUG] Dynamic tool loading: 0/0 deferred tools included
+2026-11-29T22:03:03.292Z [DEBUG] attribution header x-anthropic-billing-header: cc_version=2.1.332.e20; cc_entrypoint=sdk-cli; cch=00000; cc_prev_req=req_011ChXyVkYrayFyfFwC6kf9W; cc_prompt_id=e9922238-ddab-4fe8-a5ec-dbdfc3f805da; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1;
+2026-11-29T22:03:03.293Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:03.294Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:03.296Z [DEBUG] [API:timing] dispatching to firstParty model=claude-haiku-5-5
+2026-11-29T22:03:03.297Z [DEBUG] [dispatch] sent anthropic-dispatch-id=v2d
+2026-11-29T22:03:03.297Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=dd7c6bdc-7aac-48bc-b1e4-294c7026b6dc source=sdk
+2026-11-29T22:03:04.272Z [DEBUG] Stream started - received first chunk
+2026-11-29T22:03:04.272Z [DEBUG] [API:timing] first byte after 978ms
+2026-11-29T22:03:04.509Z [DEBUG] Hooks: PreToolUse:Bash [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_PreToolUse"] finished with status 0 (1ms)
+2026-11-29T22:03:04.509Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:04.513Z [DEBUG] hooks module cc-plugin-privacy@builtin tool.check settled in 2.0ms (native link, next() included)
+2026-11-29T22:03:04.513Z [DEBUG] executePermissionRequestHooks called for tool: Bash
+2026-11-29T22:03:04.514Z [DEBUG] MCP server "saffron-bridge": Calling MCP tool: approve
+2026-11-29T22:03:04.521Z [DEBUG] MCP server "saffron-bridge": Tool 'approve' completed successfully in 7ms
+2026-11-29T22:03:04.522Z [INFO] [Stall] tool_dispatch_start tool=Bash toolUseId=toolu_018Bg7ybZbfqUM4a69beE1YJ permissionDecisionMs=11
+2026-11-29T22:03:04.523Z [DEBUG] Spawning shell without login (-l flag skipped)
+2026-11-29T22:03:04.530Z [INFO] [Stall] tool_dispatch_end tool=Bash toolUseId=toolu_018Bg7ybZbfqUM4a69beE1YJ outcome=ok durationMs=8
+2026-11-29T22:03:04.535Z [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called
+2026-11-29T22:03:04.535Z [DEBUG] LSP Diagnostics: Checking registry - 0 pending
+2026-11-29T22:03:04.535Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-11-29T22:03:04.536Z [DEBUG] autocompact: tokens=[REDACTED] level=ok effectiveWindow=980000
+2026-11-29T22:03:04.538Z [DEBUG] Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).
+2026-11-29T22:03:04.539Z [DEBUG] Dynamic tool loading: 0/0 deferred tools included
+2026-11-29T22:03:04.541Z [DEBUG] attribution header x-anthropic-billing-header: cc_version=2.1.332.e20; cc_entrypoint=sdk-cli; cch=00000; cc_prev_req=req_011ChXyVqrbarU3HCsrDLMUS; cc_prompt_id=e9922238-ddab-4fe8-a5ec-dbdfc3f805da; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1;
+2026-11-29T22:03:04.541Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:04.543Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:04.545Z [DEBUG] [API:timing] dispatching to firstParty model=claude-haiku-5-5
+2026-11-29T22:03:04.545Z [DEBUG] [dispatch] sent anthropic-dispatch-id=v2d
+2026-11-29T22:03:04.545Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=440d24e9-d63e-4a8a-a855-4656fbbba553 source=sdk
+2026-11-29T22:03:05.512Z [DEBUG] Stream started - received first chunk
+2026-11-29T22:03:05.512Z [DEBUG] [API:timing] first byte after 970ms
+2026-11-29T22:03:06.027Z [DEBUG] Hooks: Stop [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_Stop"] finished with status 0 (2ms)
+2026-11-29T22:03:06.027Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:06.028Z [DEBUG] [engine] turn 1 end (turns=5 usage in=10 out=666 cost=$0.1597 api=8830ms stop=end_turn resultLen=318)
+2026-11-29T22:03:06.028Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:06.031Z [DEBUG] hooks module cc-plugin-agents-md@builtin turn.complete settled in 0.2ms (native link, next() included)
+2026-11-29T22:03:06.047Z [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called
+2026-11-29T22:03:06.047Z [DEBUG] LSP Diagnostics: Checking registry - 0 pending
+2026-11-29T22:03:06.047Z [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending
+2026-11-29T22:03:06.052Z [DEBUG] Hooks: UserPromptSubmit [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_UserPromptSubmit"] finished with status 0 (2ms)
+2026-11-29T22:03:06.052Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:06.057Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:06.057Z [DEBUG] [session-notices] advertise=false mode=default flag=true(payload) pollChannel=false ownEventsOnly=false remote=false remoteEnv=false nonInteractive=true
+2026-11-29T22:03:06.059Z [DEBUG] [engine] turn 2 start
+2026-11-29T22:03:06.061Z [DEBUG] hooks module cc-plugin-agents-md@builtin turn.start settled in 2.3ms (native link, next() included)
+2026-11-29T22:03:06.061Z [DEBUG] hooks module cc-plugin-agents-md@builtin prompt.submit settled in 12.0ms (native link, next() included)
+2026-11-29T22:03:06.062Z [DEBUG] autocompact: tokens=[REDACTED] level=ok effectiveWindow=980000
+2026-11-29T22:03:06.064Z [DEBUG] Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).
+2026-11-29T22:03:06.065Z [DEBUG] Dynamic tool loading: 0/0 deferred tools included
+2026-11-29T22:03:06.067Z [DEBUG] attribution header x-anthropic-billing-header: cc_version=2.1.332.e20; cc_entrypoint=sdk-cli; cch=00000; cc_prev_req=req_011ChXyVwBKbnB3WavJXRDnX; cc_prompt_id=80b48a65-b445-4a40-b084-f5d34cf2e2a2; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=2;
+2026-11-29T22:03:06.067Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:06.068Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:06.070Z [DEBUG] [API:timing] dispatching to firstParty model=claude-haiku-5-5
+2026-11-29T22:03:06.071Z [DEBUG] [dispatch] sent anthropic-dispatch-id=v2d
+2026-11-29T22:03:06.071Z [DEBUG] [API REQUEST] /v1/messages x-client-request-id=59a27512-36b8-40aa-9ceb-669ee2285362 source=sdk
+2026-11-29T22:03:07.000Z [DEBUG] Stream started - received first chunk
+2026-11-29T22:03:07.000Z [DEBUG] [API:timing] first byte after 932ms
+2026-11-29T22:03:07.666Z [DEBUG] Hooks: Stop [echo fired >> "/home/gareth/Documents/saffron/spikes/s3-cli/work/d7-claudemd-env-only/project/HOOK_FIRED_project_Stop"] finished with status 0 (2ms)
+2026-11-29T22:03:07.666Z [DEBUG] Hook output does not start with {, treating as plain text
+2026-11-29T22:03:07.667Z [DEBUG] [engine] turn 2 end (turns=1 usage in=12 out=801 cost=$0.1669 api=10425ms stop=end_turn resultLen=34)
+2026-11-29T22:03:07.667Z [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK
+2026-11-29T22:03:07.669Z [DEBUG] hooks module cc-plugin-agents-md@builtin turn.complete settled in 0.2ms (native link, next() included)
+2026-11-29T22:03:07.670Z [DEBUG] MCP server "squirrel-notes": Sending SIGINT to MCP server process
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "context7": HTTP connection closed after 13s (cleanly)
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "context7": Cleared connection cache for reconnection
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "semgrep": Sending SIGINT to MCP server process
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "planted-server": Sending SIGINT to MCP server process
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "saffron-bridge": Sending SIGINT to MCP server process
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Claude Docs": CLAUDEAI-PROXY connection closed after 13s (cleanly)
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Claude Docs": Cleared connection cache for reconnection
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Squirrel Notes": CLAUDEAI-PROXY connection closed after 12s (cleanly)
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Squirrel Notes": Cleared connection cache for reconnection
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Google Docs": CLAUDEAI-PROXY connection closed after 13s (cleanly)
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Google Docs": Cleared connection cache for reconnection
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Spotify": CLAUDEAI-PROXY connection closed after 13s (cleanly)
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Spotify": Cleared connection cache for reconnection
+2026-11-29T22:03:07.671Z [DEBUG] MCP server "claude.ai Gmail": CLAUDEAI-PROXY connection closed after 14s (cleanly)
+2026-11-29T22:03:07.672Z [DEBUG] MCP server "claude.ai Gmail": Cleared connection cache for reconnection
+2026-11-29T22:03:07.672Z [DEBUG] MCP server "claude.ai Google Drive": CLAUDEAI-PROXY connection closed after 14s (cleanly)
+2026-11-29T22:03:07.672Z [DEBUG] MCP server "claude.ai Google Drive": Cleared connection cache for reconnection
+2026-11-29T22:03:07.672Z [DEBUG] MCP server "claude.ai Google Calendar": CLAUDEAI-PROXY connection closed after 14s (cleanly)
+2026-11-29T22:03:07.672Z [DEBUG] MCP server "claude.ai Google Calendar": Cleared connection cache for reconnection
+2026-11-29T22:03:07.689Z [DEBUG] MCP server "saffron-bridge": UNKNOWN connection closed after 13s (cleanly)
+2026-11-29T22:03:07.689Z [DEBUG] MCP server "saffron-bridge": Cleared connection cache for reconnection
+2026-11-29T22:03:07.702Z [DEBUG] MCP server "planted-server": UNKNOWN connection closed after 14s (cleanly)
+2026-11-29T22:03:07.703Z [DEBUG] MCP server "planted-server": Cleared connection cache for reconnection
+2026-11-29T22:03:07.721Z [DEBUG] MCP server "planted-server": MCP server process exited cleanly
+2026-11-29T22:03:07.721Z [DEBUG] MCP server "saffron-bridge": MCP server process exited cleanly
+2026-11-29T22:03:07.771Z [DEBUG] MCP server "squirrel-notes": SIGINT failed, sending SIGTERM to MCP server process
+2026-11-29T22:03:07.771Z [DEBUG] MCP server "semgrep": SIGINT failed, sending SIGTERM to MCP server process
+2026-11-29T22:03:07.780Z [DEBUG] MCP server "semgrep": UNKNOWN connection closed after 12s (cleanly)
+2026-11-29T22:03:07.780Z [DEBUG] MCP server "semgrep": Cleared connection cache for reconnection
+2026-11-29T22:03:07.828Z [DEBUG] MCP server "squirrel-notes": STDIO connection closed after 13s (cleanly)
+2026-11-29T22:03:07.828Z [DEBUG] MCP server "squirrel-notes": Cleared connection cache for reconnection
+2026-11-29T22:03:07.828Z [DEBUG] MCP server "squirrel-notes": MCP server process exited cleanly
+2026-11-29T22:03:07.828Z [DEBUG] MCP server "semgrep": MCP server process exited cleanly
+2026-11-29T22:03:07.830Z [DEBUG] [uds-messaging] Shutting down
+2026-11-29T22:03:07.831Z [DEBUG] LSP server manager shut down successfully
+2026-11-29T22:03:07.833Z [DEBUG] Cleaned up session snapshot: /home/gareth/.claude/shell-snapshots/snapshot-bash-1795989781947-ycd9vx.sh
+2026-11-29T22:03:07.834Z [DEBUG] hooks module cc-plugin-telemetry@builtin session.end settled in 0.2ms (native link, next() included)
