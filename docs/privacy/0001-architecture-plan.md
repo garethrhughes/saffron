@@ -156,9 +156,11 @@ legal review needed
 - **Residual risk:** the database and blobs are protected only by the OS account and disk
   encryption; the provider receives thread content by design; the subscription token may be
   readable by commands an agent runs; a project's own Claude files may reach a run; reports can be
-  checked in; no thread export exists; processor region and retention are unverified. Existing
-  register row: R-001 (unrelated to personal data). The proposal lists rows to raise under "Risks
-  to raise"; none has been written to the register and none has an id yet.
+  checked in; no thread export exists; processor region and retention are unverified. Register
+  rows, written 2026-11-30: R-010 (local data not encrypted by Saffron), R-005 (token readable by
+  agent commands), R-004 (a project's Claude files reaching a run; open, D-4), R-011 (reports
+  checked in), R-013 (no export; processor region and retention uncited), R-006 (the subscription
+  path in a public build; deferred). R-001 is unrelated to personal data.
 - **Decision:** proceed with conditions
 - **Conditions:** (1) the owner fills "Applicable regimes and lawful basis" and reviews this
   document; (2) each slice that adds a store replaces the proposal references in the Data table

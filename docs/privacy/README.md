@@ -43,16 +43,23 @@ With any "yes": `**Result:** PIA: [docs/privacy/NNNN-short-title.md](../privacy/
 | Infosec | `infosec` | Required with any PIA; reads it against the diff |
 | Decision | Gareth Hughes | Fills the regimes field; confirms decisions taken on their behalf |
 
-<!-- Optional guard: if scripts/__tests__/privacy-screening.test.mjs is installed, say so
-here. It checks the mechanics, not that an answer is true. -->
+A guard is installed: `node --test scripts/__tests__/privacy-screening.test.mjs` (name the
+file; a directory argument fails on current Node). It checks the mechanics (the screening
+table, links, headings, the index), not that an answer is true.
 
 ## Open gaps
 
-- *(what the inventory's seeding found that the product does not yet do, each with its
-  risk-register row)*
+No code exists, so the inventory was seeded from the plan and has found nothing in the product
+yet. What the plan itself leaves open:
+
+- No export of a thread's history; Anthropic's region and retention are not yet cited (R-013).
+- The database and blobs are not encrypted by Saffron (R-010).
+- Reports are project files and can be checked in (R-011).
+- A project's own Claude files may reach a run on the subscription-token path (R-004, open).
+- Every deletion path in the inventory is planned, not built; none may be relied on yet.
 
 ## Index
 
 | # | Title | Feature / proposal / PR | Decision | Date | Review by |
 |---|---|---|---|---|---|
-| [0001](0001-architecture-plan.md) | Architecture plan | Proposal [0001](../proposals/0001-architecture-plan.md) | proceed with conditions (on Gareth Hughes's behalf, pending their review) | 2026-11-30 | Slice 1 landing, D-4 answered, or 2027-11-30, whichever is first |
+| [0001](0001-architecture-plan.md) | Architecture plan | Proposal [0001](../proposals/0001-architecture-plan.md) | proceed with conditions (confirmed by Gareth Hughes, 2026-11-30: "PIA is fine") | 2026-11-30 | Slice 1 landing, D-4 answered, or 2027-11-30, whichever is first |

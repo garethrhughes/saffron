@@ -1,0 +1,48 @@
+# 0017 — Performance budgets are targets, fixed after spike S2
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Decided by:** Gareth Hughes, 2026-11-30 (D-10): "Accept these targets", and "Approved"
+(proposal 0001). He did not name a reference machine; his Linux development machine is assumed:
+pending review, to confirm when S2 runs.
+**Amends / Supersedes:** none.
+**Privacy:** screening all No · **Risks:** R-001
+**Proposal:** [0001 §6](../proposals/0001-architecture-plan.md#6-performance), D-10
+
+## Context
+
+The owner made performance a first-class requirement. The budgets in the proposal are proposed
+numbers, not measurements, and nothing has been built to measure.
+
+## Options Considered
+
+- **A — Adopt the table as targets and fix the numbers once S2 has measured the GTK4 list.**
+- **B — Set no numbers until the app exists.** Nothing to design against.
+
+## Decision
+
+> The budget table in proposal 0001 §6 stands as the target (cold start 1.0 s on Linux and
+> Windows, token to pixel p95 50 ms, p95 frame time 16.7 ms while streaming, and the rest). The
+> design rules that serve it are binding from the first commit: AOT-ready code on every
+> project, nothing but batched view-state deltas on the UI thread, streamed text coalesced to at
+> most 30 flushes a second with only the tail block mutable, and a single-writer store whose
+> appends are an enqueue. The numbers are measured on the reference machine and fixed in an
+> amendment after S2.
+
+## Rationale
+
+Budgets shape the design only if they exist before it; fixing them before any measurement would
+be a guess recorded as a fact.
+
+## Consequences
+
+- **Positive:** a performance test per budget from slice 1.
+- **Negative / trade-offs:** NativeAOT is documented for Mac Catalyst only; Windows and Linux use
+  ReadyToRun and trimming until S8 says otherwise.
+- **Risks:** rests on **S2**, not run. If a `CollectionView` on GTK4 cannot meet the frame budget,
+  the thread view becomes a Saffron virtual panel, and if that fails, a custom-drawn transcript;
+  the budgets themselves change only by amendment.
+
+## Related Decisions
+
+- [0003](0003-native-maui-xaml-renderer.md), [0009](0009-packaging-and-updates.md)

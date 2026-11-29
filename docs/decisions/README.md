@@ -4,3 +4,18 @@
 |---|---|---|---|
 | [0001](0001-switch-skillset-to-dotnet.md) | Switch the active skillset to dotnet | Accepted | 2026-11-30 |
 | [0002](0002-maui-desktop-shell.md) | .NET MAUI is the desktop shell | Accepted | 2026-11-30 |
+| [0003](0003-native-maui-xaml-renderer.md) | Native MAUI XAML renderer, MVVM state, no web view | Accepted | 2026-11-30 |
+| [0004](0004-target-dotnet-11.md) | Target .NET 11 and MAUI 11 on all heads | Accepted | 2026-11-30 |
+| [0005](0005-app-data-sqlite-and-saffron-files.md) | App data: SQLite for history, `.saffron/` files for definitions | Accepted | 2026-11-30 |
+| [0006](0006-provider-interface-claude-code-cli-first.md) | Agent-turn provider interface; Claude Code CLI adapter first | Accepted | 2026-11-30 |
+| [0007](0007-secrets-keychain-store.md) | Secrets through a per-OS keychain store with no fallback | Accepted | 2026-11-30 |
+| [0008](0008-process-boundaries.md) | Process boundaries: engine in-process, UI behind Contracts, one bridge and MCP hub | Accepted | 2026-11-30 |
+| [0009](0009-packaging-and-updates.md) | Packaging and updates: unsigned GitHub releases with an in-app update check | Accepted | 2026-11-30 |
+| [0010](0010-workflow-format-v1.md) | Workflow format v1: gate, run, publish and call blocks, step ids and inputs | Accepted | 2026-11-30 |
+| [0011](0011-thread-model.md) | Thread model: states, reasons, event kinds, running cap, the thread's copy | Accepted | 2026-11-30 |
+| [0012](0012-git-snapshots-and-publish.md) | Git: shadow snapshots; publishing needs the user's approval | Accepted | 2026-11-30 |
+| [0013](0013-terminal.md) | Terminal: .NET pseudo-terminal, native view, ANSI log view for command tabs | Accepted | 2026-11-30 |
+| [0014](0014-tool-choices-and-rule-overrides.md) | Tool choices and overrides of the shared rules | Accepted | 2026-11-30 |
+| [0015](0015-design-fidelity.md) | Design fidelity: generated tokens, committed references, visual regression | Accepted | 2026-11-30 |
+| [0016](0016-schedules-replace-no-inbox-watching.md) | Schedules replace "no inbox watching"; the handoff's newer decisions are settled | Accepted | 2026-11-30 |
+| [0017](0017-performance-budgets.md) | Performance budgets are targets, fixed after spike S2 | Accepted | 2026-11-30 |

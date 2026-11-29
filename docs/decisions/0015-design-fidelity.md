@@ -1,0 +1,54 @@
+# 0015 — Design fidelity: generated tokens, committed references, visual regression
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Decided by:** Gareth Hughes, 2026-11-30: "Approved" (proposal 0001). On references (D-8):
+"Yes" to "the design tool can export a PNG per frame and theme". How the committed references
+were actually made differs from that answer; see Consequences. Pending review on that point.
+**Amends / Supersedes:** gives the settled line "semantic colour roles per theme and never a raw
+hex in a component" its mechanism.
+**Privacy:** screening all No · **Risks:** R-007
+**Proposal:** [0001 §5](../proposals/0001-architecture-plan.md#5-design-fidelity), D-8
+
+## Context
+
+The look has to match the frames exactly on three renderers. The frames carry exact sizes in
+inline styles and three themes of colour roles in `tokens.css`; they also contain a few raw
+colours with no role. Text rasterisers differ, so pixel-identical text is not achievable.
+
+## Options Considered
+
+- **A — Generate theme resources from `tokens.css`; keep metrics and text styles in two named
+  tables; check geometry, colour and pixels against committed references.**
+- **B — Hand-copy colours and sizes into components and review by eye.** Drifts silently.
+
+## Decision
+
+> `docs/design/tokens.css` is the only source of colour. A build-time generator emits one
+> resource dictionary per theme, plus derived roles for each `color-mix` in the frames. Geist
+> and Geist Mono ship as static files, one alias per weight. Every dimension lives in `Metrics`
+> or `TextStyles`, unrounded. Tests fail on a hex literal or a direct `Color` construction in
+> `Saffron.UI`. Each UI slice is checked against `docs/design/reference/`: element boxes within
+> tolerance, sampled colours equal to their token, and a perceptual pixel diff with glyph
+> interiors masked. Visual regression is required evidence for UI work.
+
+## Rationale
+
+Generation makes "never a raw hex" a build property, and a committed reference makes fidelity
+something a reviewer can check instead of assert.
+
+## Consequences
+
+- **Positive:** a theme change is one file; drift is caught in CI on Linux.
+- **Negative / trade-offs:** raw colours in the frames (switch thumb, skill dots, links) need
+  roles from the designer before they can be built (DQ-1).
+- **Risks:** rests on **S1** and **S9**, not run. **The references on disk were rendered from
+  the frames in headless Chromium, not exported from the design tool**
+  ([`reference/README.md`](../design/reference/README.md)); the proposal records D-8 as
+  "exports" and says a render tool was not approved. Their geometry is rounded to half a pixel
+  and comes from Chromium's text shaping, so the 0.5 px Linux tolerance in the proposal may not
+  hold for boxes that depend on text width (R-007). The tolerance is fixed after S9.
+
+## Related Decisions
+
+- [0003](0003-native-maui-xaml-renderer.md), [0014](0014-tool-choices-and-rule-overrides.md)

@@ -7,6 +7,9 @@ choosing the Linux GTK4 backend after being told it is not officially supported.
 **Amends / Supersedes:** Supersedes the settled "Electron desktop app" line in
 `AGENTS.md`. Settles the desktop-shell question left open by
 [0001](0001-switch-skillset-to-dotnet.md).
+**Amended by:** [0003](0003-native-maui-xaml-renderer.md) (native XAML, no Blazor Hybrid),
+[0004](0004-target-dotnet-11.md) (.NET 11, not ".NET 10+"), [0013](0013-terminal.md) (the
+terminal view)
 **Privacy:** screening all No · **Risks:** R-001
 
 ## Context

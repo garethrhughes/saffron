@@ -4,11 +4,18 @@
 **Status:** Accepted (Gareth Hughes, 2026-11-30: "Approved")
 **Author:** Architect Agent
 **Related ADRs:** builds on [0001](../decisions/0001-switch-skillset-to-dotnet.md) and
-[0002](../decisions/0002-maui-desktop-shell.md); the ADRs this plan would produce are listed in
-[ADRs to write](#adrs-to-write-once-approved). None is written yet.
+[0002](../decisions/0002-maui-desktop-shell.md); produced ADRs 0003 to 0017, indexed in
+[docs/decisions/README.md](../decisions/README.md).
 **Privacy:** PIA [docs/privacy/0001-architecture-plan.md](../privacy/0001-architecture-plan.md)
 **Owner's answers:** D-1 to D-3 and D-5 to D-11 answered on 2026-11-30 and recorded under
 [Decisions](#decisions). D-4 is open until spike S3. The plan was approved on 2026-11-30.
+
+**After approval:** this document is kept as approved. Where it says something is not yet
+written or fixed (the ADR list, "Risks to raise", the stale instructions in section 13), the
+[decision records](../decisions/README.md), the [risk register](../risk-register.md) and
+`AGENTS.md` are the current state. Section 5 predates `docs/design/reference/`: the references
+are 2x renders with geometry files, described in that folder's README, and the 0.5 px tolerance
+is fixed after spike S9 ([ADR 0015](../decisions/0015-design-fidelity.md)).
 
 How to read the evidence marks in this document:
 

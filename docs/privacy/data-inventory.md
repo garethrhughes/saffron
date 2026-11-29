@@ -17,32 +17,31 @@ and it is an open item: before any claim rests on it, read the code to the end a
 replace the word with a file and line. This is an engineering inventory, not a legal
 record of processing.
 
-**Classes:** the project's data classification scheme (see `AGENTS.md`), for example
-`public` / `internal` / `confidential` / `pii`, or `restricted` / `metadata` / `pii`.
+**Classes:** `public` / `internal` / `confidential` / `pii` (`AGENTS.md`).
 
-**Where:** the accounts, regions and processors every store below lives in, with the
-file that sets each (IaC, config). Processors' own regions and retention: `unverified`
-until their documentation is cited.
+**Where:** everything Saffron stores is on the user's own machine: the app-data folder, the
+project folder and the OS keychain. There is no Saffron account, server, cloud region or
+operator. Processors' own regions and retention: `unverified` until their documentation is cited.
 
 ## What the seeding found
 
 Read these before relying on any "deleted" below. One numbered item per gap between what
-the product says and what the code does (for example: account deletion that leaves some
-tables behind, purge jobs written but not running, soft-deletes that keep a row, no
-export, no backups configured), each with the file and the risk-register row.
+the product says and what the code does, each with the file and the risk-register row.
 
-1. *(none yet)*
+1. No code exists. Every deletion path below is what the plan says will be built; none can be
+   relied on, and each needs a test when its slice lands (PIA 0001, condition 2).
+2. No export of a thread's history is planned (R-013).
+3. The pre-migration copy of the database keeps deleted threads until the next successful start
+   (proposal 0001 §7).
 
 ## Account
 
-| Record / field | Class | Where | Who can read it | Retention | Deletion path | Source |
-|---|---|---|---|---|---|---|
-| `users.email` | pii | primary database | operator (admin screen); identity provider is the source | life of the account | account deletion (`path/to/service:line`) | `path/to/entity:line` |
+None. Saffron has no accounts. The user signs in to each provider and connection, which hold
+their own account data.
 
 ## Content
 
-| Record / field | Class | Where | Who can read it | Retention | Deletion path | Source |
-|---|---|---|---|---|---|---|
+Held on the user's device only; see "On the user's device".
 
 ## Logs, audit and telemetry
 

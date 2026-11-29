@@ -8,17 +8,19 @@ through `CLAUDE.md`, which is only the import `@AGENTS.md`; edit this file, neve
 
 Agents follow `.claude/RULES.md` plus the `dotnet` overlay, `.claude/rules/dotnet.md`
 ([ADR 0001](docs/decisions/0001-switch-skillset-to-dotnet.md)). Its C# conventions,
-typed options, lockfile, logging and testing principles apply. Saffron has no server,
-so its ASP.NET Core backend rules, EF Core production-migration rules, per-request
-middleware and `IHttpClientFactory` wiring, and AWS/Azure secrets managers do not apply
-as written; secrets go in the system keychain. Its tool choices (Serilog, xUnit,
-FluentAssertions, NSubstitute) are defaults until the architect's plan picks them.
-This file wins where they differ.
+typed options, lockfile, logging and testing principles apply. Saffron has no server and
+no browser UI, so the overlay's ASP.NET Core, EF Core migration, request-middleware,
+`IHttpClientFactory` and cloud secrets rules do not apply as written. The overrides are
+listed under [Overrides of the shared rules](#overrides-of-the-shared-rules). This file
+wins where they differ. The files under `.claude/` and `.opencode/` are an upstream copy:
+do not edit them.
 
 ## Status
 
-Nothing is built yet. The repository holds the design handoff in `docs/design/` and
-these instructions. The first job is an architecture plan, not code.
+The architecture plan is approved
+([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). No application
+code exists yet. Spikes S1 to S6 and S9 run before slice 1; their questions and what a
+failure changes are in the plan's section 15, and the build order is in section 16.
 
 ## What Saffron is
 
@@ -29,88 +31,131 @@ named workflow such as Architect, Developer, Reviewer with a review loop.
 
 ## Read before deciding
 
-1. `docs/design/README.md`: the handoff. Decisions, open proposals, and every screen
-   with its build notes.
-2. The frame for the screen in hand, `docs/design/<Name>.dc.html`. It is plain HTML
+1. `docs/proposals/0001-architecture-plan.md`: the approved plan, and
+   `docs/decisions/README.md`: the decisions it produced.
+2. `docs/design/README.md`: the handoff. Every screen with its build notes.
+3. The frame for the screen in hand, `docs/design/<Name>.dc.html`. It is plain HTML
    with inline styles: read sizes, spacing and colours from it, do not round them.
-3. `docs/design/WsStates.dc.html`: thread states, what a thread stores, the event log.
-4. `docs/design/tokens.css`: the colour roles for the three themes.
+4. `docs/design/WsStates.dc.html`: thread states, what a thread stores, the event log.
+5. `docs/design/tokens.css`: the colour roles for the three themes.
+6. `docs/design/reference/`: a render of every frame in each theme, with element boxes.
 
 The `.dc.html` files are design source. Do not import them, run them, or copy their
 `{{theme}}` holes and bottom script into the app.
 
 ## Settled decisions
 
-Do not revisit these without the owner saying so.
+Do not revisit these without the owner saying so. Detail is in the linked record.
 
-- .NET MAUI desktop app on .NET 10+: Windows and macOS (Mac Catalyst) on the
-  supported targets, Linux on the experimental GTK4 backend from `dotnet/maui-labs`
-  ([0002](docs/decisions/0002-maui-desktop-shell.md), risk R-001).
+- .NET MAUI desktop app on .NET 11: Windows and macOS (Mac Catalyst) on the supported
+  targets, Linux on the experimental GTK4 backend from `dotnet/maui-labs`, as its own
+  head project ([0002](docs/decisions/0002-maui-desktop-shell.md),
+  [0004](docs/decisions/0004-target-dotnet-11.md), risk R-001).
 - Skillset is `dotnet`: C# for app code
   ([0001](docs/decisions/0001-switch-skillset-to-dotnet.md)).
-- Works with a Claude token first. Every model call goes through a provider
-  interface so another provider (Amazon Bedrock) is a new adapter and no core change.
-- Agents, skills, workflows and connections live inside the app. Saffron does not
-  read or write `.claude/`, `.mcp.json` or anything else in a project to find them.
-  Import and export are the only bridges.
-- Workflows have names and are shown top to bottom.
-- Gmail and MCP servers are connections an agent can be given. No inbox watching.
-  Google Calendar, GitHub and stdio MCP servers are in scope too.
+- Native MAUI XAML with compiled bindings and `CommunityToolkit.Mvvm`. One window, no
+  Shell, no Blazor, no web view
+  ([0003](docs/decisions/0003-native-maui-xaml-renderer.md)).
+- Works with a Claude token first: the subscription token, then an API key. Every model
+  call goes through an agent-turn provider interface, so another provider (Amazon
+  Bedrock) is a new adapter and no core change. The first adapter drives the installed
+  Claude Code CLI ([0006](docs/decisions/0006-provider-interface-claude-code-cli-first.md)).
+- Agents, skills, workflows, schedules and connections (without secrets) are Saffron's
+  own files under `.saffron/` in a project and `~/.saffron/` for every project. Threads
+  and events are a SQLite database in the OS app-data folder. Saffron does not read or
+  write `.claude/`, `.mcp.json` or any other tool's files to find definitions; import and
+  export are the only bridges ([0005](docs/decisions/0005-app-data-sqlite-and-saffron-files.md)).
+- Secrets live only in the OS keychain, through `ISecretStore`, with no fallback
+  ([0007](docs/decisions/0007-secrets-keychain-store.md)).
+- The engine runs in the app process in UI-free assemblies. The agent runtime sees one
+  MCP server, `saffron-bridge`, backed by an in-app hub that gates every tool. No
+  listening port ([0008](docs/decisions/0008-process-boundaries.md)).
+- Workflows have names, are shown top to bottom, and are YAML files built from agent,
+  loop, if, gate, run, publish, call and report blocks. An agent declares the JSON it
+  returns; the UI and conditions read only that
+  ([0010](docs/decisions/0010-workflow-format-v1.md)).
+- Thread states, `needs_you` reasons and event kinds; a cap on working threads with a
+  Queued state; a thread copies its workflow, agents and skills when it starts
+  ([0011](docs/decisions/0011-thread-model.md)).
+- The app runs git itself and takes shadow snapshots. Agents never commit or push.
+  Nothing is committed, pushed or opened as a pull request without the user approving
+  it ([0012](docs/decisions/0012-git-snapshots-and-publish.md)).
+- Terminal: a pseudo-terminal driven from .NET with a native view; command tabs are an
+  ANSI log view ([0013](docs/decisions/0013-terminal.md)).
+- Gmail and MCP servers are connections an agent can be given. Google Calendar, GitHub
+  and stdio MCP servers are in scope too. A workflow can run on a local cron schedule;
+  there is no always-on watcher
+  ([0016](docs/decisions/0016-schedules-replace-no-inbox-watching.md)).
 - The side panel has a Scratchpad for threads with no project folder.
 - An email is never sent without the user approving the exact text.
 - Layout follows the T3 Code model (projects, threads, diff, terminal). Visual
   language follows Squirrel Notes: 56px rail, library-style side panel, Geist for
   text, Geist Mono only for literal things (paths, commands, model names, counts),
-  semantic colour roles per theme and never a raw hex in a component.
+  semantic colour roles per theme and never a raw hex in a component. Colours are
+  generated from `tokens.css`; UI work is checked against `docs/design/reference/`
+  ([0015](docs/decisions/0015-design-fidelity.md)).
+- Performance budgets are targets, fixed after spike S2
+  ([0017](docs/decisions/0017-performance-budgets.md)).
+- Releases are unsigned builds on GitHub with an in-app update check
+  ([0009](docs/decisions/0009-packaging-and-updates.md)).
 
-## Proposed, not settled
+## Open
 
-These come from the design pass. Confirm with the owner, or raise a decision, before
-building on them.
-
-- The app runs git itself; finishing a workflow never commits.
-- A cap on threads running at once, with a Queued state.
-- A thread takes a copy of its workflow when it starts.
-- The thread states and event kinds on the reference frame.
-- Terminal: a pseudo-terminal driven from .NET. The view (xterm.js in a
-  BlazorWebView, or a native control) depends on the renderer choice below.
-- The workflow definition format shown on the Workflows frame.
-
-## Open decisions for the architect
-
-- Renderer: MAUI XAML or Blazor Hybrid (BlazorWebView), and state management. It has
-  to work on the GTK4 backend (Blazor there needs WebKitGTK 6).
-- Where app data lives on disk and in what store (threads, events, agents, skills,
-  workflows, connections).
-- How an agent run is driven: which SDK or CLI sits behind the Anthropic provider,
-  and what the provider interface has to expose for it.
-- Secrets: the Claude token and connection credentials belong in the system
-  keychain, never in a file or a log. Pick the mechanism.
-- Process boundaries: what runs in the app process and what runs apart (agent runs,
-  the terminal, stdio MCP servers), and what UI code may call.
-- Packaging and updates for Linux, macOS and Windows.
+- **D-4:** what to do if a subscription-token run cannot be stopped from loading a
+  project's `.claude/` and `CLAUDE.md`. Waits on spike S3(d). Slice 2 does not start
+  until S3(d) has a written result and, if it failed, the owner has answered
+  ([plan, Decisions](docs/proposals/0001-architecture-plan.md#decisions)).
+- Offering the subscription-token path in a public build: deferred by the owner (R-006).
+- From the design pass, not confirmed: the missed-run policy for schedules, where
+  Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
+  section 14.
+- Chosen by the architect, not yet asked: reports under `.saffron/reports/`, the
+  shortcut scheme on Linux and Windows, Pause as `stopped`.
 
 ## Rules that hold from the start
 
 - C# with nullable reference types on and warnings as errors. No `dynamic` without a
-  comment saying why. Any JavaScript in a web view follows the typescript overlay's
-  conventions.
+  comment saying why. Every project is AOT-compatible: compiled bindings,
+  source-generated JSON, regex and logging.
+- There is no web view. The one allowed exception is the shell tab if spike S7 fails
+  ([0013](docs/decisions/0013-terminal.md)); JavaScript there follows the typescript
+  overlay.
 - UI code (pages, views, view models, components) never touches the filesystem, git,
-  child processes or the network directly. It calls application services through
-  typed interfaces.
-- A provider adapter is the only place a vendor SDK or model id may appear.
-- Never log a token, a credential, an email body or a terminal's contents.
+  child processes or the network directly. `Saffron.UI` references `Saffron.Contracts`
+  only; the build fails otherwise.
+- Nothing but applying batched view-state deltas runs on the UI thread.
+- A provider adapter is the only place a vendor SDK, CLI flag or model id may appear.
+- Never log a token, a credential, an email body or a terminal's contents; nor task
+  text, tool input or output, or file contents.
 - In Claude Code, do not `cd`. Use absolute paths: `git -C <repo>`,
   `dotnet build <path>`, `dotnet test <path>`.
 - Build in slices that each end in something that runs. First slice: the app shell
   (rail, side panel, empty thread) and one single-agent thread streaming against a
   Claude token, with the event log underneath.
 
+## Overrides of the shared rules
+
+Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrides.md).
+
+- Tools: Serilog, xUnit, NSubstitute, Shouldly (not FluentAssertions).
+- Tests run the engine against a real SQLite file and a fake provider; there is no
+  `WebApplicationFactory` or Testcontainers.
+- Logs are configured in code. The correlation fields are `threadId`, `runId` and
+  `stepExecutionId`. 14 daily files.
+- Migrations are numbered SQL scripts; a copy of the database taken first is the rollback.
+- The 5 s HTTP timeout holds for ordinary calls. A model stream has a connect timeout
+  and an idle timeout.
+- Visual regression against the frames is required evidence for UI work, not a
+  "snapshot test". The design check uses the 1440x900 design size and the minimum
+  window size, not 375/768/1440 px or a 320 px reflow. Accessibility is checked
+  through MAUI semantic properties and keyboard operation.
+- Where the shared agent files speak of controllers, API clients, `npm`, `.env` files
+  or web markup, apply the intent to a local desktop app.
+
 ## Process
 
-- Plan first. The architect writes a plan against the handoff; the owner approves it
-  before any code.
-- Decisions that change something above go in `docs/decisions/` as short records.
+- The plan is approved. A change to it goes in `docs/decisions/` as a short record,
+  with one line here.
 - Keep this file small. Detail belongs in `docs/`, with a link from here.
 - Proposals go in `docs/proposals/NNNN-title.md`, feature briefs in `docs/features/`,
   UI design plans in `docs/design/` beside the handoff.
@@ -120,22 +165,25 @@ building on them.
 | Setting | Value |
 |---|---|
 | CI on pull requests | GitHub Actions; standard tests must pass (not set up yet) |
-| Commands run before a PR | The test suite, incl. `node --test scripts/__tests__/`; full list set with the solution file |
+| Commands run before a PR | `node --test scripts/__tests__/privacy-screening.test.mjs` today. Once the solution exists, also `dotnet restore --locked-mode`, `dotnet build` (warnings as errors), `dotnet test`, `dotnet format --verify-no-changes` and the fidelity suite, each with the solution path |
 | Issue tracking | GitHub issues (no Jira) |
 | Privacy adoption point | Feature docs and proposals from 0001 |
 | Privacy and risk decisions | Gareth Hughes |
-| Privacy guard | `scripts/__tests__/privacy-screening.test.mjs` |
+| Privacy guard | `scripts/__tests__/privacy-screening.test.mjs` (name the file; a directory argument fails on current Node) |
+| Data classes | `public` / `internal` / `confidential` / `pii` |
 | Changelog | `CHANGELOG.md`, 300 characters per entry |
 
 ## Posture
 
-Runs entirely on the user's machine: no cloud, IaC or hosted backend. No telemetry for
-now. Local logs in the OS default location with default retention. No compliance
-framework. Releases on GitHub for Linux, macOS and Windows, signed eventually as the
-Squirrel Notes desktop builds are. Detail: `docs/engineering-posture.md`.
+Runs entirely on the user's machine: no cloud, IaC or hosted backend. No telemetry.
+Local logs in the app-data folder, 14 daily files. No compliance framework. Releases on
+GitHub for Linux, macOS and Windows, unsigned; signing is not planned
+([0009](docs/decisions/0009-packaging-and-updates.md)). Detail:
+`docs/engineering-posture.md`.
 
 ## Not set up yet
 
-- The shared agent skillset (architect, developer, reviewer, infosec, design) is in
-  `.claude/` and `.opencode/skills/`, not yet committed.
-- No solution or project files, no CI, no app tests (only the privacy guard).
+- No solution or project files, no `.gitignore`, no CI, no app tests (only the privacy
+  guard).
+- .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and
+  Windows only.
