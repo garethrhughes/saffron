@@ -1,0 +1,299 @@
+{
+ "frame": "Main.dc.html",
+ "title": "1 Workspace: projects, threads and the diff",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Projects and threads",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "span",
+   "label": "Running",
+   "x": 278,
+   "y": 214.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Needs your approval",
+   "x": 277.5,
+   "y": 246,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "button",
+   "label": "Open folder⌘O",
+   "x": 64,
+   "y": 334.5,
+   "w": 231,
+   "h": 31
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 73,
+   "y": 411,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Running",
+   "x": 75,
+   "y": 446,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Waiting",
+   "x": 75,
+   "y": 479,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 72,
+   "y": 877.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "main",
+   "label": "Model calls behind a Provider ~/Documents/saffro",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "Model calls behind a Provider ~/Documents/saffro",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 58
+  },
+  {
+   "tag": "h1",
+   "label": "Model calls behind a Provider",
+   "x": 324,
+   "y": 17.5,
+   "w": 239.5,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Pause",
+   "x": 1149,
+   "y": 12,
+   "w": 63.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Diff⌘D",
+   "x": 1224.5,
+   "y": 13,
+   "w": 76.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal⌘T",
+   "x": 1313,
+   "y": 13,
+   "w": 107,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "Thread",
+   "x": 304,
+   "y": 104,
+   "w": 716,
+   "h": 796
+  },
+  {
+   "tag": "button",
+   "label": "Plan in four steps: a Provider interface, an Ant",
+   "x": 328,
+   "y": 236.5,
+   "w": 668,
+   "h": 57.5
+  },
+  {
+   "tag": "input",
+   "label": "#dr-msg",
+   "x": 343,
+   "y": 810.5,
+   "w": 638,
+   "h": 22.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 343,
+   "y": 844.5,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 443,
+   "y": 844.5,
+   "w": 79,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Ask before edits",
+   "x": 530,
+   "y": 844.5,
+   "w": 127.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Send",
+   "x": 951,
+   "y": 843,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "aside",
+   "label": "Changes",
+   "x": 1020,
+   "y": 104,
+   "w": 420,
+   "h": 796
+  },
+  {
+   "tag": "h2",
+   "label": "Changes",
+   "x": 1037,
+   "y": 120.5,
+   "w": 203.5,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 1250.5,
+   "y": 116,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 1252.5,
+   "y": 118,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 1330.5,
+   "y": 118,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Commit",
+   "x": 1263.5,
+   "y": 857,
+   "w": 73.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open PR",
+   "x": 1345,
+   "y": 857,
+   "w": 79,
+   "h": 33
+  }
+ ]
+}

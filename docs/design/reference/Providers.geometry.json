@@ -1,0 +1,187 @@
+{
+ "frame": "Providers.dc.html",
+ "title": "4 Settings: providers",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "main",
+   "label": "Providers Where models come from. Agents and wor",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "Providers Where models come from. Agents and wor",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 83
+  },
+  {
+   "tag": "h1",
+   "label": "Providers",
+   "x": 328,
+   "y": 18,
+   "w": 760,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "Anthropic Default Connected Claude token Kept in",
+   "x": 328,
+   "y": 107,
+   "w": 760,
+   "h": 167
+  },
+  {
+   "tag": "h2",
+   "label": "#pv-anthropic",
+   "x": 345,
+   "y": 122,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 851,
+   "y": 175,
+   "w": 113.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Disconnect",
+   "x": 976.5,
+   "y": 175,
+   "w": 94.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "Amazon Bedrock Later Not set up AWS profile Regi",
+   "x": 328,
+   "y": 290,
+   "w": 760,
+   "h": 182
+  },
+  {
+   "tag": "h2",
+   "label": "#pv-bedrock",
+   "x": 345,
+   "y": 305,
+   "w": 130.5,
+   "h": 23
+  },
+  {
+   "tag": "input",
+   "label": "#pv-profile",
+   "x": 345,
+   "y": 380.5,
+   "w": 355,
+   "h": 34
+  },
+  {
+   "tag": "input",
+   "label": "#pv-region",
+   "x": 716,
+   "y": 380.5,
+   "w": 355,
+   "h": 34
+  },
+  {
+   "tag": "section",
+   "label": "What a provider has to supply models()What it ca",
+   "x": 328,
+   "y": 488,
+   "w": 760,
+   "h": 95.5
+  },
+  {
+   "tag": "h2",
+   "label": "#pv-how",
+   "x": 345,
+   "y": 503,
+   "w": 726,
+   "h": 19
+  }
+ ]
+}

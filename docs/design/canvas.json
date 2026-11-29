@@ -43,6 +43,22 @@
       "x": 1520,
       "y": 1020
     },
+    "RunView.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "9 Workflow run: every stage can be opened",
+      "w": 1440,
+      "x": 0,
+      "y": 4080
+    },
+    "Schedules.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "8 Schedules: workflows on a local cron",
+      "w": 1440,
+      "x": 1520,
+      "y": 3060
+    },
     "Skills.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -130,22 +146,6 @@
       "w": 1440,
       "x": 1520,
       "y": 4500
-    },
-    "Schedules.dc.html": {
-      "x": 1520,
-      "y": 3060,
-      "w": 1440,
-      "h": 900,
-      "title": "8 Schedules: workflows on a local cron",
-      "expand": "fill"
-    },
-    "RunView.dc.html": {
-      "x": 0,
-      "y": 4080,
-      "w": 1440,
-      "h": 900,
-      "title": "9 Workflow run: every stage can be opened",
-      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -181,9 +181,81 @@
     "ws-heading",
     "b-wsterminal-0",
     "b-wsterminal-1",
-    "b-wsterminal-2"
+    "b-wsterminal-2",
+    "b-workflows-0",
+    "b-workflows-1",
+    "b-agents-0",
+    "b-schedules-0",
+    "b-schedules-1",
+    "b-schedules-2",
+    "b-runview-0",
+    "b-runview-1",
+    "b-runview-2"
   ],
   "notes": {
+    "b-agents-0": {
+      "fill": "blue",
+      "text": "Build note: Agent interface. Each agent declares the fields it returns. The runner asks for that JSON at the end of every run and validates it; one retry if it doesn't parse, then the step fails. The UI never scrapes prose: status marks, the file list, findings and workflow conditions all read these fields. Agents, skills and connections are files under .saffron/ (connections without their secrets).",
+      "w": 440,
+      "x": 3040,
+      "y": 1020
+    },
+    "b-runview-0": {
+      "fill": "blue",
+      "text": "Build note: The Stages view is drawn from the thread's event log: one row per step execution. A loop shows a row per round, and an if shows the branch taken, including steps it skipped.",
+      "w": 440,
+      "x": 0,
+      "y": 5040
+    },
+    "b-runview-1": {
+      "fill": "blue",
+      "text": "Build note: Opening a stage shows what it was given, what it returned (fields drawn from its JSON, with the raw JSON beside), its tool calls, and the condition that decided what ran next.",
+      "w": 440,
+      "x": 500,
+      "y": 5040
+    },
+    "b-runview-2": {
+      "fill": "blue",
+      "text": "Build note: Run again from here starts a new run at that stage with the same inputs. The earlier run stays in the history. The report is one of the stages and opens from the header too.",
+      "w": 440,
+      "x": 1000,
+      "y": 5040
+    },
+    "b-schedules-0": {
+      "fill": "blue",
+      "text": "Build note: Local only. The scheduler lives in the app; no cloud service is involved. A schedule fires only while Saffron is running, so offer start at login and a tray icon. Each firing starts an ordinary thread, tagged with its schedule.",
+      "w": 440,
+      "x": 1520,
+      "y": 4020
+    },
+    "b-schedules-1": {
+      "fill": "blue",
+      "text": "Build note: Missed runs. On launch, compare each schedule's last run with its cron expression and apply its policy: run once, or skip. Never replay a backlog. Times are in the computer's own time zone.",
+      "w": 440,
+      "x": 2020,
+      "y": 4020
+    },
+    "b-schedules-2": {
+      "fill": "blue",
+      "text": "Build note: Unattended runs keep every stop. Anything that would send, post, commit or delete parks the thread at needs_you. A schedule is a file in .saffron/schedules/ holding the cron expression, the workflow, where it runs and these limits.",
+      "w": 440,
+      "x": 2520,
+      "y": 4020
+    },
+    "b-workflows-0": {
+      "fill": "blue",
+      "text": "Build note: Four kinds of block: agent step, loop, if, report. A loop or an if holds other blocks. Both take a condition over the JSON a step returned: a field, a comparison and a value, with several joined by all or any. A loop also has a round cap and what to do when it runs out.",
+      "w": 440,
+      "x": 3040,
+      "y": 0
+    },
+    "b-workflows-1": {
+      "fill": "blue",
+      "text": "Build note: The report block gathers every step's returned JSON and summary into one Markdown report under .saffron/reports/, opened from the run view. A workflow is a file in .saffron/workflows/, so it can be checked in. The diagram and the file are two views of the same thing; editing either updates the other.",
+      "w": 440,
+      "x": 3540,
+      "y": 0
+    },
     "b-wsall-0": {
       "fill": "blue",
       "page": "workspace",
@@ -384,69 +456,6 @@
       "w": 240,
       "x": 0,
       "y": -300
-    },
-    "b-workflows-0": {
-      "x": 3040,
-      "y": 0,
-      "w": 440,
-      "text": "Build note: Four kinds of block: agent step, loop, if, report. A loop or an if holds other blocks. Both take a condition over the JSON a step returned: a field, a comparison and a value, with several joined by all or any. A loop also has a round cap and what to do when it runs out.",
-      "fill": "blue"
-    },
-    "b-workflows-1": {
-      "x": 3540,
-      "y": 0,
-      "w": 440,
-      "text": "Build note: The report block gathers every step's returned JSON and summary into one Markdown report under .saffron/reports/, opened from the run view. A workflow is a file in .saffron/workflows/, so it can be checked in. The diagram and the file are two views of the same thing; editing either updates the other.",
-      "fill": "blue"
-    },
-    "b-agents-0": {
-      "x": 3040,
-      "y": 1020,
-      "w": 440,
-      "text": "Build note: Agent interface. Each agent declares the fields it returns. The runner asks for that JSON at the end of every run and validates it; one retry if it doesn't parse, then the step fails. The UI never scrapes prose: status marks, the file list, findings and workflow conditions all read these fields. Agents, skills and connections are files under .saffron/ (connections without their secrets).",
-      "fill": "blue"
-    },
-    "b-schedules-0": {
-      "x": 1520,
-      "y": 4020,
-      "w": 440,
-      "text": "Build note: Local only. The scheduler lives in the app; no cloud service is involved. A schedule fires only while Saffron is running, so offer start at login and a tray icon. Each firing starts an ordinary thread, tagged with its schedule.",
-      "fill": "blue"
-    },
-    "b-schedules-1": {
-      "x": 2020,
-      "y": 4020,
-      "w": 440,
-      "text": "Build note: Missed runs. On launch, compare each schedule's last run with its cron expression and apply its policy: run once, or skip. Never replay a backlog. Times are in the computer's own time zone.",
-      "fill": "blue"
-    },
-    "b-schedules-2": {
-      "x": 2520,
-      "y": 4020,
-      "w": 440,
-      "text": "Build note: Unattended runs keep every stop. Anything that would send, post, commit or delete parks the thread at needs_you. A schedule is a file in .saffron/schedules/ holding the cron expression, the workflow, where it runs and these limits.",
-      "fill": "blue"
-    },
-    "b-runview-0": {
-      "x": 0,
-      "y": 5040,
-      "w": 440,
-      "text": "Build note: The Stages view is drawn from the thread's event log: one row per step execution. A loop shows a row per round, and an if shows the branch taken, including steps it skipped.",
-      "fill": "blue"
-    },
-    "b-runview-1": {
-      "x": 500,
-      "y": 5040,
-      "w": 440,
-      "text": "Build note: Opening a stage shows what it was given, what it returned (fields drawn from its JSON, with the raw JSON beside), its tool calls, and the condition that decided what ran next.",
-      "fill": "blue"
-    },
-    "b-runview-2": {
-      "x": 1000,
-      "y": 5040,
-      "w": 440,
-      "text": "Build note: Run again from here starts a new run at that stage with the same inputs. The earlier run stays in the history. The report is one of the stages and opens from the header too.",
-      "fill": "blue"
     }
   },
   "order": [

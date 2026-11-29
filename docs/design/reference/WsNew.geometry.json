@@ -1,0 +1,211 @@
+{
+ "frame": "WsNew.dc.html",
+ "title": "A New thread",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Projects and threads",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "span",
+   "label": "Working",
+   "x": 276,
+   "y": 247,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Needs you",
+   "x": 275.5,
+   "y": 279,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 72,
+   "y": 877.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "main",
+   "label": "New thread saffron Diff⌘D Terminal⌘T Send a mess",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "New thread saffron Diff⌘D Terminal⌘T",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 56
+  },
+  {
+   "tag": "h1",
+   "label": "New thread",
+   "x": 324,
+   "y": 16.5,
+   "w": 94,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Diff⌘D",
+   "x": 1224.5,
+   "y": 12,
+   "w": 76.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal⌘T",
+   "x": 1313,
+   "y": 12,
+   "w": 107,
+   "h": 31
+  },
+  {
+   "tag": "textarea",
+   "label": "#nt-task",
+   "x": 477,
+   "y": 727.5,
+   "w": 790,
+   "h": 68
+  },
+  {
+   "tag": "button",
+   "label": "Feature build",
+   "x": 477,
+   "y": 809,
+   "w": 109.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Ask before edits",
+   "x": 594.5,
+   "y": 809,
+   "w": 127.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Anthropic",
+   "x": 730,
+   "y": 809,
+   "w": 90.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 1237,
+   "y": 807.5,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "saffron",
+   "x": 466,
+   "y": 856.5,
+   "w": 75.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "New worktree",
+   "x": 577.5,
+   "y": 856.5,
+   "w": 115,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "main",
+   "x": 734,
+   "y": 856.5,
+   "w": 65,
+   "h": 27.5
+  }
+ ]
+}

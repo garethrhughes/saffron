@@ -1,0 +1,371 @@
+{
+ "frame": "WsFailed.dc.html",
+ "title": "C A run stops, with the terminal open",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Projects and threads",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Stopped",
+   "x": 274,
+   "y": 212.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Working",
+   "x": 276,
+   "y": 247,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 72,
+   "y": 877.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "main",
+   "label": "Model calls behind a Provider feat/provider-inte",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "Model calls behind a Provider feat/provider-inte",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 56
+  },
+  {
+   "tag": "h1",
+   "label": "Model calls behind a Provider",
+   "x": 324,
+   "y": 16.5,
+   "w": 239.5,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Diff⌘D",
+   "x": 1224.5,
+   "y": 12,
+   "w": 76.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal⌘T",
+   "x": 1313,
+   "y": 12,
+   "w": 107,
+   "h": 31
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 415,
+   "y": 72.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Stopped",
+   "x": 542.5,
+   "y": 72.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Waiting",
+   "x": 681.5,
+   "y": 74.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "section",
+   "label": "Thread",
+   "x": 304,
+   "y": 102.5,
+   "w": 716,
+   "h": 797.5
+  },
+  {
+   "tag": "svg",
+   "label": "Handed off",
+   "x": 917.5,
+   "y": 126,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "button",
+   "label": "Plan in four steps: a Provider interface, an Ant",
+   "x": 328,
+   "y": 155,
+   "w": 668,
+   "h": 57.5
+  },
+  {
+   "tag": "svg",
+   "label": "Stopped",
+   "x": 931.5,
+   "y": 230.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Stopped",
+   "x": 343,
+   "y": 358,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "button",
+   "label": "Retry from here",
+   "x": 343,
+   "y": 439,
+   "w": 121.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Switch provider",
+   "x": 472.5,
+   "y": 439,
+   "w": 121,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Stop the thread",
+   "x": 601.5,
+   "y": 439,
+   "w": 121,
+   "h": 33
+  },
+  {
+   "tag": "input",
+   "label": "#ws-msg",
+   "x": 343,
+   "y": 577.5,
+   "w": 638,
+   "h": 22.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 343,
+   "y": 611.5,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 443,
+   "y": 611.5,
+   "w": 74.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Ask before edits",
+   "x": 525.5,
+   "y": 611.5,
+   "w": 127.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Send",
+   "x": 951,
+   "y": 610,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Shell",
+   "x": 316,
+   "y": 674,
+   "w": 47.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "npm test -- providers",
+   "x": 367.5,
+   "y": 674,
+   "w": 171,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Send output to thread",
+   "x": 839,
+   "y": 674,
+   "w": 141,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 984,
+   "y": 674,
+   "w": 24,
+   "h": 25.5
+  },
+  {
+   "tag": "pre",
+   "label": "$ npm test -- providers PASS test/providers/cont",
+   "x": 304,
+   "y": 706.5,
+   "w": 716,
+   "h": 193.5
+  },
+  {
+   "tag": "aside",
+   "label": "Changes",
+   "x": 1020,
+   "y": 102.5,
+   "w": 420,
+   "h": 797.5
+  },
+  {
+   "tag": "h2",
+   "label": "Changes",
+   "x": 1037,
+   "y": 118.5,
+   "w": 203.5,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 1250.5,
+   "y": 114.5,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 1252.5,
+   "y": 116.5,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 1330.5,
+   "y": 116.5,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Commit",
+   "x": 1263.5,
+   "y": 857,
+   "w": 73.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open PR",
+   "x": 1345,
+   "y": 857,
+   "w": 79,
+   "h": 33
+  }
+ ]
+}

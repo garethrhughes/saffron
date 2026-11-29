@@ -1,0 +1,107 @@
+{
+ "frame": "WsStates.dc.html",
+ "title": "G Reference: thread states and data",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "main",
+   "label": "Thread states and what a thread storesProposed m",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "tag": "h1",
+   "label": "Thread states and what a thread stores",
+   "x": 32,
+   "y": 28,
+   "w": 392,
+   "h": 30.5
+  },
+  {
+   "tag": "table",
+   "label": "StateEntered whenLeaves when draftThe new-thread",
+   "x": 32,
+   "y": 78.5,
+   "w": 798.5,
+   "h": 338.5
+  },
+  {
+   "tag": "span",
+   "label": "Waiting",
+   "x": 44,
+   "y": 114.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Queued",
+   "x": 44,
+   "y": 157,
+   "w": 8,
+   "h": 2
+  },
+  {
+   "tag": "span",
+   "label": "Working",
+   "x": 44,
+   "y": 190,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Needs you",
+   "x": 42.5,
+   "y": 235.5,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "svg",
+   "label": "Stopped",
+   "x": 42,
+   "y": 288.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 42,
+   "y": 344.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Stopped",
+   "x": 42,
+   "y": 391.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "h2",
+   "label": "A thread stores",
+   "x": 862.5,
+   "y": 78.5,
+   "w": 545.5,
+   "h": 15
+  },
+  {
+   "tag": "h2",
+   "label": "Event kinds in the log",
+   "x": 862.5,
+   "y": 406.5,
+   "w": 545.5,
+   "h": 15
+  }
+ ]
+}

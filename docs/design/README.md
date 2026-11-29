@@ -21,10 +21,11 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 - `*.dc.html`: one file per screen. Plain HTML with inline styles, so sizes, spacing and colours can be read straight from the markup. The `{{theme}}` hole and the small script at the bottom of each file belong to the design tool and are not app code. The HTML is a reference for layout and values, not markup to port.
 - `canvas.json`: the canvas index. It lists every frame, its title and page, and holds the build notes as `notes`.
 - `tokens.css`: the colour roles for the three themes drawn (Dark, Default Light, Flexoki Dark).
+- `reference/`: a 2x PNG of every frame in each theme, and a geometry file per frame with element boxes. See `reference/README.md`.
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Frames re-exported on 2026-11-30: `Main`, `Workflows`, `Agents`, `Skills`, `Connections`, plus the new `Schedules` and `RunView`. The others are as exported on 2026-11-25.
+Frames re-exported on 2026-11-30: `Main`, `Workflows`, `Agents`, `Skills`, `Connections`, `Email`, `WsNew`, `WsTerminal`, plus the new `Schedules` and `RunView`. The others are unchanged since 2026-11-25. All seventeen match the canvas as of the reference renders.
 
 ## Decisions already made
 

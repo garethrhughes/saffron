@@ -1,0 +1,331 @@
+{
+ "frame": "WsDone.dc.html",
+ "title": "E Finished: commit and pull request",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Projects and threads",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 274,
+   "y": 212.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 274,
+   "y": 245,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 72,
+   "y": 877.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "main",
+   "label": "Model calls behind a Provider feat/provider-inte",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "Model calls behind a Provider feat/provider-inte",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 56
+  },
+  {
+   "tag": "h1",
+   "label": "Model calls behind a Provider",
+   "x": 324,
+   "y": 16.5,
+   "w": 239.5,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Commit⌘D",
+   "x": 1198.5,
+   "y": 12,
+   "w": 103,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal⌘T",
+   "x": 1313,
+   "y": 12,
+   "w": 107,
+   "h": 31
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 415,
+   "y": 72.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 542.5,
+   "y": 72.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 676.5,
+   "y": 72.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "section",
+   "label": "Thread",
+   "x": 304,
+   "y": 102.5,
+   "w": 716,
+   "h": 797.5
+  },
+  {
+   "tag": "svg",
+   "label": "Handed off",
+   "x": 917.5,
+   "y": 126,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "button",
+   "label": "Plan in four steps: a Provider interface, an Ant",
+   "x": 328,
+   "y": 155,
+   "w": 668,
+   "h": 57.5
+  },
+  {
+   "tag": "svg",
+   "label": "Handed off",
+   "x": 917.5,
+   "y": 230.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Approved",
+   "x": 925.5,
+   "y": 299.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 343,
+   "y": 386,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "button",
+   "label": "Run another workflow on this thread",
+   "x": 754.5,
+   "y": 378.5,
+   "w": 226.5,
+   "h": 27.5
+  },
+  {
+   "tag": "input",
+   "label": "#ws-msg",
+   "x": 343,
+   "y": 810.5,
+   "w": 638,
+   "h": 22.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 343,
+   "y": 844.5,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 443,
+   "y": 844.5,
+   "w": 74.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Ask before edits",
+   "x": 525.5,
+   "y": 844.5,
+   "w": 127.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Send",
+   "x": 951,
+   "y": 843,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 102.5,
+   "w": 420,
+   "h": 797.5
+  },
+  {
+   "tag": "h2",
+   "label": "Commit",
+   "x": 1037,
+   "y": 114.5,
+   "w": 260.5,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 1307.5,
+   "y": 114.5,
+   "w": 116.5,
+   "h": 19.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#cm-msg",
+   "x": 1037,
+   "y": 311,
+   "w": 387,
+   "h": 122
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 1390,
+   "y": 470.5,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 1390,
+   "y": 522,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 1390,
+   "y": 590.5,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Commit, push and open PR",
+   "x": 1234,
+   "y": 856,
+   "w": 190,
+   "h": 33
+  }
+ ]
+}

@@ -1,0 +1,283 @@
+{
+ "frame": "Email.dc.html",
+ "title": "5 Workspace: replying to an email",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Scratchpad and projects",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "span",
+   "label": "Needs your approval",
+   "x": 277.5,
+   "y": 80.5,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "svg",
+   "label": "Sent",
+   "x": 274,
+   "y": 112,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "A thread is running",
+   "x": 278,
+   "y": 214.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 73,
+   "y": 312.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 73,
+   "y": 345.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 73,
+   "y": 378,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 72,
+   "y": 877.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "main",
+   "label": "Cover photo for the spring issue Scratchpad Repl",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "Cover photo for the spring issue Scratchpad Repl",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 56
+  },
+  {
+   "tag": "h1",
+   "label": "Cover photo for the spring issue",
+   "x": 324,
+   "y": 16.5,
+   "w": 260.5,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Reply⌘D",
+   "x": 1330.5,
+   "y": 12,
+   "w": 89.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "Thread",
+   "x": 304,
+   "y": 102.5,
+   "w": 716,
+   "h": 797.5
+  },
+  {
+   "tag": "article",
+   "label": "Priya Nair fetched from Gmail by the reader Hi G",
+   "x": 328,
+   "y": 180,
+   "w": 604.5,
+   "h": 118
+  },
+  {
+   "tag": "input",
+   "label": "#em-msg",
+   "x": 343,
+   "y": 810.5,
+   "w": 638,
+   "h": 22.5
+  },
+  {
+   "tag": "button",
+   "label": "writer",
+   "x": 343,
+   "y": 844.5,
+   "w": 69,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Send to writer",
+   "x": 951,
+   "y": 843,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "aside",
+   "label": "Reply",
+   "x": 1020,
+   "y": 102.5,
+   "w": 420,
+   "h": 797.5
+  },
+  {
+   "tag": "h2",
+   "label": "Reply",
+   "x": 1037,
+   "y": 118.5,
+   "w": 257.5,
+   "h": 19
+  },
+  {
+   "tag": "div",
+   "label": "Show",
+   "x": 1304.5,
+   "y": 114.5,
+   "w": 119.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Draft",
+   "x": 1306.5,
+   "y": 116.5,
+   "w": 47,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1355.5,
+   "y": 116.5,
+   "w": 66.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Keep",
+   "x": 1318,
+   "y": 524.5,
+   "w": 46,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Cut",
+   "x": 1372,
+   "y": 524.5,
+   "w": 38,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Save as draft",
+   "x": 1219,
+   "y": 857,
+   "w": 106.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Send reply",
+   "x": 1333.5,
+   "y": 857,
+   "w": 90.5,
+   "h": 33
+  }
+ ]
+}

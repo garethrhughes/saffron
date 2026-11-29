@@ -1,0 +1,243 @@
+{
+ "frame": "Workflows.dc.html",
+ "title": "2 Workflows: loops, conditions and a report",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 900
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron",
+   "x": 17,
+   "y": 12,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 48,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 98,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 140,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 182,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 224,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 816,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Workflows",
+   "x": 56,
+   "y": 0,
+   "w": 248,
+   "h": 900
+  },
+  {
+   "tag": "button",
+   "label": "New workflow",
+   "x": 64,
+   "y": 236,
+   "w": 231,
+   "h": 31
+  },
+  {
+   "tag": "main",
+   "label": "Feature build 4 steps, 1 loop, 1 condition, 1 re",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 900
+  },
+  {
+   "tag": "header",
+   "label": "Feature build 4 steps, 1 loop, 1 condition, 1 re",
+   "x": 304,
+   "y": 0,
+   "w": 1136,
+   "h": 66
+  },
+  {
+   "tag": "h1",
+   "label": "Feature build",
+   "x": 328,
+   "y": 21,
+   "w": 132,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Duplicate",
+   "x": 1151.5,
+   "y": 18,
+   "w": 84,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Run on a new thread",
+   "x": 1247.5,
+   "y": 18,
+   "w": 168.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Agent step",
+   "x": 356,
+   "y": 655,
+   "w": 83.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Loop",
+   "x": 445.5,
+   "y": 655,
+   "w": 50,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "If",
+   "x": 501,
+   "y": 655,
+   "w": 30,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Report",
+   "x": 537,
+   "y": 655,
+   "w": 60,
+   "h": 29.5
+  },
+  {
+   "tag": "pre",
+   "label": "name: Feature build steps: - agent: architect - ",
+   "x": 803,
+   "y": 125,
+   "w": 312,
+   "h": 332.5
+  },
+  {
+   "tag": "aside",
+   "label": "Condition settings",
+   "x": 1140,
+   "y": 66,
+   "w": 300,
+   "h": 834
+  },
+  {
+   "tag": "h2",
+   "label": "Security check needed?",
+   "x": 1161,
+   "y": 100.5,
+   "w": 259,
+   "h": 24.5
+  },
+  {
+   "tag": "input",
+   "label": "#wf-name",
+   "x": 1161,
+   "y": 164.5,
+   "w": 259,
+   "h": 35
+  },
+  {
+   "tag": "select",
+   "label": "#wf-f",
+   "x": 1161,
+   "y": 248.5,
+   "w": 259,
+   "h": 34
+  },
+  {
+   "tag": "select",
+   "label": "#wf-op",
+   "x": 1161,
+   "y": 290.5,
+   "w": 125.5,
+   "h": 35
+  },
+  {
+   "tag": "select",
+   "label": "#wf-v",
+   "x": 1294.5,
+   "y": 290.5,
+   "w": 125.5,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "Add another condition",
+   "x": 1161,
+   "y": 333.5,
+   "w": 143,
+   "h": 27.5
+  },
+  {
+   "tag": "select",
+   "label": "#wf-else",
+   "x": 1161,
+   "y": 400.5,
+   "w": 259,
+   "h": 35
+  },
+  {
+   "tag": "h3",
+   "label": "Where the fields come from",
+   "x": 1161,
+   "y": 466.5,
+   "w": 259,
+   "h": 16
+  }
+ ]
+}

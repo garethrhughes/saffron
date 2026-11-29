@@ -55,3 +55,4 @@ here. It checks the mechanics, not that an answer is true. -->
 
 | # | Title | Feature / proposal / PR | Decision | Date | Review by |
 |---|---|---|---|---|---|
+| [0001](0001-architecture-plan.md) | Architecture plan | Proposal [0001](../proposals/0001-architecture-plan.md) | proceed with conditions (on Gareth Hughes's behalf, pending their review) | 2026-11-30 | Slice 1 landing, D-4 answered, or 2027-11-30, whichever is first |
