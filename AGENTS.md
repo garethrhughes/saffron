@@ -4,12 +4,16 @@ This file is the project's instructions for every coding agent. Claude Code load
 through `CLAUDE.md`, which is only the import `@AGENTS.md`; edit this file, never
 `CLAUDE.md`.
 
-## Active Skillset: typescript
+## Active Skillset: dotnet
 
-Agents follow `.claude/RULES.md` plus the `typescript` overlay, `.claude/rules/typescript.md`.
-Its TypeScript conventions apply. Its NestJS, Next.js and TypeORM sections do not:
-Saffron has no server. Its tool choices (pino, Vitest, ESLint, Prettier) are defaults
-until the architect's plan picks them. This file wins where they differ.
+Agents follow `.claude/RULES.md` plus the `dotnet` overlay, `.claude/rules/dotnet.md`
+([ADR 0001](docs/decisions/0001-switch-skillset-to-dotnet.md)). Its C# conventions,
+typed options, lockfile, logging and testing principles apply. Saffron has no server,
+so its ASP.NET Core backend rules, EF Core production-migration rules, per-request
+middleware and `IHttpClientFactory` wiring, and AWS/Azure secrets managers do not apply
+as written; secrets go in the system keychain. Its tool choices (Serilog, xUnit,
+FluentAssertions, NSubstitute) are defaults until the architect's plan picks them.
+This file wins where they differ.
 
 ## Status
 
@@ -39,7 +43,11 @@ The `.dc.html` files are design source. Do not import them, run them, or copy th
 
 Do not revisit these without the owner saying so.
 
-- Electron desktop app.
+- .NET MAUI desktop app on .NET 10+: Windows and macOS (Mac Catalyst) on the
+  supported targets, Linux on the experimental GTK4 backend from `dotnet/maui-labs`
+  ([0002](docs/decisions/0002-maui-desktop-shell.md), risk R-001).
+- Skillset is `dotnet`: C# for app code
+  ([0001](docs/decisions/0001-switch-skillset-to-dotnet.md)).
 - Works with a Claude token first. Every model call goes through a provider
   interface so another provider (Amazon Bedrock) is a new adapter and no core change.
 - Agents, skills, workflows and connections live inside the app. Saffron does not
@@ -64,30 +72,36 @@ building on them.
 - A cap on threads running at once, with a Queued state.
 - A thread takes a copy of its workflow when it starts.
 - The thread states and event kinds on the reference frame.
-- Terminal: node-pty in the main process, xterm.js in the window.
+- Terminal: a pseudo-terminal driven from .NET. The view (xterm.js in a
+  BlazorWebView, or a native control) depends on the renderer choice below.
 - The workflow definition format shown on the Workflows frame.
 
 ## Open decisions for the architect
 
-- Renderer framework and state management.
+- Renderer: MAUI XAML or Blazor Hybrid (BlazorWebView), and state management. It has
+  to work on the GTK4 backend (Blazor there needs WebKitGTK 6).
 - Where app data lives on disk and in what store (threads, events, agents, skills,
   workflows, connections).
 - How an agent run is driven: which SDK or CLI sits behind the Anthropic provider,
   and what the provider interface has to expose for it.
 - Secrets: the Claude token and connection credentials belong in the system
   keychain, never in a file or a log. Pick the mechanism.
-- Process boundaries: what runs in the main process, what the window may call.
+- Process boundaries: what runs in the app process and what runs apart (agent runs,
+  the terminal, stdio MCP servers), and what UI code may call.
 - Packaging and updates for Linux, macOS and Windows.
 
 ## Rules that hold from the start
 
-- TypeScript throughout. No `any` without a comment saying why.
-- The window never touches the filesystem, git, child processes or the network
-  directly. It asks the main process over a typed IPC surface.
+- C# with nullable reference types on and warnings as errors. No `dynamic` without a
+  comment saying why. Any JavaScript in a web view follows the typescript overlay's
+  conventions.
+- UI code (pages, views, view models, components) never touches the filesystem, git,
+  child processes or the network directly. It calls application services through
+  typed interfaces.
 - A provider adapter is the only place a vendor SDK or model id may appear.
 - Never log a token, a credential, an email body or a terminal's contents.
 - In Claude Code, do not `cd`. Use absolute paths: `git -C <repo>`,
-  `npm --prefix <dir> run ...`.
+  `dotnet build <path>`, `dotnet test <path>`.
 - Build in slices that each end in something that runs. First slice: the app shell
   (rail, side panel, empty thread) and one single-agent thread streaming against a
   Claude token, with the event log underneath.
@@ -106,7 +120,7 @@ building on them.
 | Setting | Value |
 |---|---|
 | CI on pull requests | GitHub Actions; standard tests must pass (not set up yet) |
-| Commands run before a PR | The test suite, incl. `node --test scripts/__tests__/`; full list set with the package manifest |
+| Commands run before a PR | The test suite, incl. `node --test scripts/__tests__/`; full list set with the solution file |
 | Issue tracking | GitHub issues (no Jira) |
 | Privacy adoption point | Feature docs and proposals from 0001 |
 | Privacy and risk decisions | Gareth Hughes |
@@ -124,4 +138,4 @@ Squirrel Notes desktop builds are. Detail: `docs/engineering-posture.md`.
 
 - The shared agent skillset (architect, developer, reviewer, infosec, design) is in
   `.claude/` and `.opencode/skills/`, not yet committed.
-- No package manifest, no CI, no app tests (only the privacy guard).
+- No solution or project files, no CI, no app tests (only the privacy guard).
