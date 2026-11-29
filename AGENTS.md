@@ -41,7 +41,8 @@ named workflow such as Architect, Developer, Reviewer with a review loop.
 6. `docs/design/reference/`: a render of every frame in each theme, with element boxes.
 
 The `.dc.html` files are design source. Do not import them, run them, or copy their
-`{{theme}}` holes and bottom script into the app.
+`{{theme}}` holes and bottom script into the app. The renders in `docs/design/reference/` were
+made from them by the owner; use those, do not re-render.
 
 ## Settled decisions
 
@@ -109,8 +110,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
-- Chosen by the architect, not yet asked: reports under `.saffron/reports/`, the
-  shortcut scheme on Linux and Windows, Pause as `stopped`.
+- Chosen by the architect, not yet asked: the shortcut scheme on Linux and Windows.
 
 ## Rules that hold from the start
 

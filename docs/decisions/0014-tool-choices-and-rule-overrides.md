@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Decided by:** Gareth Hughes, 2026-11-30: "Approved" (proposal 0001); "Yes" to log retention of
 14 daily files and "Delete them" for the empty npm files (D-11). Keeping the privacy guard as a
-Node script was not asked: pending review.
+Node script: confirmed by Gareth Hughes, 2026-11-30 ("Confirming the above").
 **Amends / Supersedes:** settles the `AGENTS.md` line "tool choices ... are defaults until the
 architect's plan picks them". Overrides the rules listed below for this project.
 **Privacy:** screening all No · **Risks:** none raised

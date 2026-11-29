@@ -3,8 +3,8 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Decided by:** Gareth Hughes, 2026-11-30 (D-10): "Accept these targets", and "Approved"
-(proposal 0001). He did not name a reference machine; his Linux development machine is assumed:
-pending review, to confirm when S2 runs.
+(proposal 0001). He did not name a reference machine; his Linux development machine is the reference
+machine: confirmed by Gareth Hughes, 2026-11-30 ("Confirming the above").
 **Amends / Supersedes:** none.
 **Privacy:** screening all No · **Risks:** R-001
 **Proposal:** [0001 §6](../proposals/0001-architecture-plan.md#6-performance), D-10

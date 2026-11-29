@@ -3,7 +3,8 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Decided by:** Gareth Hughes, 2026-11-30: "Approved" (proposal 0001). Pause mapping to
-`stopped` with reason `paused` is the architect's choice: pending review (design gap DQ-4).
+`stopped` with reason `paused` is the architect's choice, confirmed by Gareth Hughes, 2026-11-30 ("Confirming the above") (design gap
+DQ-4).
 **Amends / Supersedes:** settles three proposed items in `AGENTS.md`: the cap with a Queued
 state, the thread's copy of its workflow, and the states and event kinds on the reference frame.
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** none raised

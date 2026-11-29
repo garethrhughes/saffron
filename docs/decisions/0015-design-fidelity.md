@@ -3,8 +3,9 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Decided by:** Gareth Hughes, 2026-11-30: "Approved" (proposal 0001). On references (D-8):
-"Yes" to "the design tool can export a PNG per frame and theme". How the committed references
-were actually made differs from that answer; see Consequences. Pending review on that point.
+"Yes" to "the design tool can export a PNG per frame and theme". The committed references
+were instead rendered from the frames in headless Chromium (see Consequences). That, and fixing
+the geometry tolerance after S9 instead of asserting 0.5 px: confirmed by Gareth Hughes, 2026-11-30 ("Confirming the above").
 **Amends / Supersedes:** gives the settled line "semantic colour roles per theme and never a raw
 hex in a component" its mechanism.
 **Privacy:** screening all No · **Risks:** R-007

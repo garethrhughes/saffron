@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Decided by:** Gareth Hughes, 2026-11-30: "Yes" to "definitions live in `.saffron/` files"
 (D-2), and "Approved" (proposal 0001). Reports under `.saffron/reports/` with a one-time offer
-to git-ignore them was not asked: pending review.
+to git-ignore them: confirmed by Gareth Hughes, 2026-11-30 ("Confirming the above").
 **Amends / Supersedes:** supersedes the settled `AGENTS.md` line "Agents, skills, workflows and
 connections live inside the app". Settles the "Where app data lives" open decision.
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-010, R-011
