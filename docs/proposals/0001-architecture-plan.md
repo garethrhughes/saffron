@@ -1,14 +1,14 @@
 # 0001 — Architecture plan
 
 **Date:** 2026-11-30
-**Status:** Draft
+**Status:** Accepted (Gareth Hughes, 2026-11-30: "Approved")
 **Author:** Architect Agent
 **Related ADRs:** builds on [0001](../decisions/0001-switch-skillset-to-dotnet.md) and
 [0002](../decisions/0002-maui-desktop-shell.md); the ADRs this plan would produce are listed in
 [ADRs to write](#adrs-to-write-once-approved). None is written yet.
 **Privacy:** PIA [docs/privacy/0001-architecture-plan.md](../privacy/0001-architecture-plan.md)
 **Owner's answers:** D-1 to D-3 and D-5 to D-11 answered on 2026-11-30 and recorded under
-[Decisions](#decisions). D-4 is open until spike S3. The plan itself is not approved.
+[Decisions](#decisions). D-4 is open until spike S3. The plan was approved on 2026-11-30.
 
 How to read the evidence marks in this document:
 
