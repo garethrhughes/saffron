@@ -53,3 +53,10 @@ something a reviewer can check instead of assert.
 ## Related Decisions
 
 - [0003](0003-native-maui-xaml-renderer.md), [0014](0014-tool-choices-and-rule-overrides.md)
+
+## Amendment, 2026-11-30: geometry tolerance on Linux
+
+Measured in `spikes/s1-s2-gtk4/RESULT.md`. The GTK4 backend truncates sizes to whole pixels, so a fractional height such as the
+57.85 px thread header is drawn one pixel short. Gareth Hughes, 2026-11-30: "Accept 1px". On
+Linux, element heights may differ from the reference by up to 1 px; every other edge keeps
+0.5 px, still to be confirmed by spike S9. The truncation is to be reported to `dotnet/maui-labs`.

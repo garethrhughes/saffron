@@ -52,3 +52,20 @@ is composed only when a stock one cannot match.
 
 - [0002](0002-maui-desktop-shell.md), [0004](0004-target-dotnet-11.md),
   [0015](0015-design-fidelity.md), [0017](0017-performance-budgets.md)
+
+## Amendment, 2026-11-30: spikes S1 and S2
+
+Measured in `spikes/s1-s2-gtk4/RESULT.md`. Decided by Gareth Hughes, 2026-11-30.
+
+- **S1 partial pass.** Stock GTK4 handlers put 4 of 22 reference boxes within 0.5 px; a
+  correction layer of about 200 lines reaches 18 of 22 with text ink within 0.5 px. The layer
+  (truncation, line height, span fonts and sizes, path scaling and arcs, the 700 weight, native
+  key controller and text selection) is part of slice 1, in `Saffron.Platform` and `TextStyles`.
+  "Accept".
+- **S2 failed on behaviour.** `CollectionView` on GTK4 never re-measures a growing row, reloads
+  every item on a change and resets the scroll, and does not recycle. Long lists (thread,
+  stages, All threads, diff lines) use a Saffron virtualising panel over `ScrollView`, on all
+  three platforms so there is one code path. "Sure". The panel still owes scroll anchoring,
+  keyboard navigation, selection and accessibility.
+- **Key caps and shortcuts.** Linux and Windows show and use `Ctrl`; macOS keeps `⌘`, which is
+  not in Geist Mono. "Accept". This settles the shortcut-scheme question (design gap DQ-6).

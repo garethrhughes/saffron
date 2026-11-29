@@ -46,3 +46,11 @@ be a guess recorded as a fact.
 ## Related Decisions
 
 - [0003](0003-native-maui-xaml-renderer.md), [0009](0009-packaging-and-updates.md)
+
+## Amendment, 2026-11-30: first measurements
+
+Measured in `spikes/s1-s2-gtk4/RESULT.md`. An empty GTK4 app measured 0.92 to 0.99 s cold start (target 1.0 s), 2.2 to 2.8% of a core
+idle (target 0%; the backend ticks continuously) and 265 to 313 MB (target 250 MB). The owner's
+display refreshes faster than 60 Hz, so 16.7 ms is a ceiling, not its frame interval. Gareth
+Hughes, 2026-11-30: "Sure" to keeping the start and frame targets and revisiting idle CPU and
+memory once the backend's idle tick is understood.

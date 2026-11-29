@@ -110,7 +110,8 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
-- Chosen by the architect, not yet asked: the shortcut scheme on Linux and Windows.
+- Window decorations on Linux: the frames have no title bar and no window buttons; a
+  spike is checking what the GTK4 backend allows.
 
 ## Rules that hold from the start
 
