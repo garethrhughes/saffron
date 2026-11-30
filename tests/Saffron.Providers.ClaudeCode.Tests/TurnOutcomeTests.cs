@@ -11,6 +11,9 @@ namespace Saffron.Providers.ClaudeCode.Tests;
 /// </summary>
 public sealed class TurnOutcomeTests : IDisposable
 {
+    /// <summary>Far above the milliseconds a passing case takes; bounds the case that would otherwise hang.</summary>
+    private const int InitBreakTimeoutMs = 15_000;
+
     private readonly AdapterFixture _fixture = new();
 
     public void Dispose() => _fixture.Dispose();
@@ -49,15 +52,24 @@ public sealed class TurnOutcomeTests : IDisposable
         { "session_id", """ "session_id":"11111111-2222-4333-8444-555555555555" """ },
     };
 
-    [Theory]
+    /// <summary>
+    /// The process ignores its closed input, so the only way it ends is the kill the init check makes. A check that
+    /// lets a broken init through would leave the stop sequence waiting on a clock that never moves: the timeout
+    /// makes that a failure instead of a hang (the review; corrections log).
+    /// </summary>
+    [Theory(Timeout = InitBreakTimeoutMs)]
     [MemberData(nameof(InitMismatches))]
     public async Task An_init_that_breaks_a_field_ends_the_turn_and_kills_the_process_before_any_text(string field, string replacement)
     {
         string init = WithField(Recorded.Init(), field, replacement.Trim());
         FakeChildProcess process = _fixture.Launcher.Enqueue([init, .. Recorded.Lines("completed")]);
         process.ExitsWhenInputCloses = false;
+        List<ProviderEvent> events = [];
 
-        List<ProviderEvent> events = await _fixture.RunAsync();
+        await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(_fixture.Request(), _fixture.Host, TestContext.Current.CancellationToken))
+        {
+            events.Add(providerEvent);
+        }
 
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_" + field)]);
         process.WasKilled.ShouldBeTrue();

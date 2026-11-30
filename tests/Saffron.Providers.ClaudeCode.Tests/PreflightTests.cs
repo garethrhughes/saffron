@@ -230,6 +230,9 @@ public sealed class PreflightTests : IDisposable
             Directory.CreateDirectory(path);
         }
 
+        // A recorded run that passes, so a check that is missed fails the assertion instead of waiting for ever.
+        EnqueueRecorded();
+
         (await PreflightAsync()).ShouldBe(new PreflightResult(false, "preflight_managed_settings"));
         _fixture.Launcher.Starts.ShouldBeEmpty();
     }

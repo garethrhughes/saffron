@@ -100,6 +100,9 @@ public sealed class SpawnContractTests : IDisposable
         RuntimePin pin = _fixture.Pin();
         _fixture.Files.Change(AdapterFixture.Executable, identity => identity with { Inode = identity.Inode + 1 });
 
+        // A recorded turn that ends by itself, so a check that is missed fails the assertion instead of hanging.
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.Request() with { Runtime = pin });
 
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_changed")]);
@@ -112,6 +115,7 @@ public sealed class SpawnContractTests : IDisposable
     public async Task The_binary_is_checked_again_after_everything_else_and_just_before_the_start()
     {
         _fixture.Host = new StubTurnHost(onRead: () => _fixture.Files.Change(AdapterFixture.Executable, identity => identity with { ModifiedUnixMs = identity.ModifiedUnixMs + 1 }));
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
 
         List<ProviderEvent> events = await _fixture.RunAsync();
 
