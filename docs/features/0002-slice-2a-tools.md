@@ -1,7 +1,7 @@
 # 0002 — Slice 2a: built-in tools in the Scratchpad
 
 **Date:** 2026-11-30
-**Status:** Built, in review (2026-11-30). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
+**Status:** Built, in review (2026-11-30); review and infosec findings fixed or registered (2026-12-01, see [Review fixes](#review-fixes-2026-12-01)). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
 decisions D-1 to D-16 taken on the owner's behalf, still pending review.
 **Source:** Manual (slice 2 part a, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
@@ -85,9 +85,9 @@ sequenceDiagram
     end
     TS->>AD: StreamAsync(TurnRequest **+ Runtime pin, GrantedTools = 5**)
     AD->>AD: **re-stat the pinned file; refuse if changed**
-    AD->>CLI: spawn **with --tools, --permission-mode dontAsk, --settings policy**
+    AD->>CLI: spawn **with --tools, --permission-prompts none, --settings policy** (X-1, ADR 0020)
     CLI-->>AD: system/init
-    AD->>AD: verify init (**tools = the five, permissionMode = dontAsk**)
+    AD->>AD: verify init (**tools = the five, permissionMode = default**) (X-1)
     CLI-->>AD: text deltas, then assistant **tool_use**
     AD-->>TS: **ToolCallStarted(id, name, effect, target, input, verdict)**
     TS->>B: **blob if input > 8 KiB**, tool_call event [flush]
@@ -281,6 +281,14 @@ every refusal, and on a tested version runs the preflight before the card says R
 
 ### 3.1 The 2a spawn contract
 
+**As built** ([ADR 0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md), departure X-1,
+infosec F1): there is no `--permission-mode` argument; `--permission-prompts none` denies anything that
+would prompt; `init` must report `permissionMode: "default"`. The CLI forces any other mode back to default
+while the environment scrub is on (V-2). The policy's deny list also names `Edit(./<name>)` for each of the
+17 placeholder files the CLI makes in the folder and `Edit(./.claude/**)`, `Edit(./node_modules/**)` (V-15).
+`SpawnContract.Version` is 3. The block below is the design as first written; where it says dontAsk, read
+the above.
+
 Environment: slice 1's, unchanged (eight fixed and allow-listed pass-through variables; the token
 only on a real turn). Arguments, with the additions in bold:
 
@@ -291,7 +299,7 @@ only on a real turn). Arguments, with the additions in bold:
   --strict-mcp-config
   --disable-slash-commands
   --tools "Read,Grep,Glob,Edit,Write"          (was "")
-  --permission-mode dontAsk                    (new)
+  --permission-prompts none                    (new; X-1, was "--permission-mode dontAsk")
   --settings <the policy JSON below, inline>   (new)
   --model <alias>
   --session-id <uuid> | --resume <handle>
@@ -300,7 +308,9 @@ only on a real turn). Arguments, with the additions in bold:
 ```json
 {"permissions":{
    "allow":["Edit(*)","Write(*)"],
-   "deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill"],
+   "deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill",
+           "Edit(./.env)", … one per placeholder file (17, infosec F1) …,
+           "Edit(./.claude/**)","Edit(./node_modules/**)"],
    "blockReadsOutsideWorkingDirectories":true,
    "blockWritesOutsideWorkingDirectories":true},
  "disableAllHooks":true}
@@ -314,12 +324,13 @@ What each layer does, and what it rests on:
 | Layer | Effect | Evidence |
 |---|---|---|
 | `--tools` with the five names | Only these built-in tools are in the model's context. Naming Glob and Grep brings them back on Linux, where the default set leaves them out | S3 ran `--tools "Bash,Read"`; docs (cli-reference `--tools`; tools-reference "Glob tool behavior"). The exact five: **unverified**, V-2 |
-| `--permission-mode dontAsk` | "auto-denies every tool call that would otherwise prompt", with no prompt; reads inside the working directories need no rule. Explicit, because before CLI 2.1.302 a `-p` run with `DISABLE_TELEMETRY` (which Saffron sets) "could start in auto mode" | docs (permission-modes). **Unverified** on 2.1.332, V-3 and V-4 |
+| `--permission-mode dontAsk` (**not built**: X-1; `--permission-prompts none` in default mode instead) | "auto-denies every tool call that would otherwise prompt", with no prompt; reads inside the working directories need no rule. Explicit, because before CLI 2.1.302 a `-p` run with `DISABLE_TELEMETRY` (which Saffron sets) "could start in auto mode" | docs (permission-modes). **Unverified** on 2.1.332, V-3 and V-4 |
 | `allow: Edit(*), Write(*)` | Pre-approves Edit and Write "only in the working directories"; the only working directory is the thread's scratch folder (no `--add-dir`) | docs (permissions, "Allow a file tool outside the working directories"). **Unverified**, V-3 |
 | `blockReads…` / `blockWrites…OutsideWorkingDirectories` | The file tools refuse paths outside the working directories "in every permission mode". Reads keep an exception for "files Claude Code itself needs" | docs (permissions; requires 2.1.314). **Unverified**, V-4, V-12 |
 | `deny` list | A bare tool name as a deny rule "removes the tool from Claude's context": a second lock if a later CLI made `--tools` additive. Deny is evaluated first and an allow cannot carve it | docs (permissions). S3 measured a scoped deny (`Bash(git commit:*)`) holding under `--setting-sources ""` |
 | `disableAllHooks` | Hooks were already stopped by `--setting-sources ""` (S3(d)); this is the second lock the docs name | docs. **Unverified** that it is accepted with the other flags, V-13 |
-| Protected paths in the folder (`.claude/`, `.git/`, `.mcp.json`, …) | dontAsk denies writes to them; allow rules "do not pre-approve protected-path writes" | docs. V-5 |
+| Placeholder deny rules (infosec F1) | `Edit(./<name>)` for each placeholder file and `Edit(./.claude/**)`, `Edit(./node_modules/**)`: a write to one is refused. An Edit rule also refuses Write | V-15 (recorded, existing login, CLI 2.1.332) |
+| Protected paths in the folder (`.claude/`, `.git/`, `.mcp.json`, …) | the CLI denies writes to them (X-1: with no approval surface); allow rules "do not pre-approve protected-path writes" | docs. V-5 |
 
 Not passed, each because its subject is 2b or later: `--mcp-config`, `--permission-prompt-tool`,
 `ask` rules (with dontAsk an `ask` rule is a deny; see O-1), the git deny rules (2c),
@@ -348,9 +359,10 @@ Every slice 1 check stays (`mcp_servers` empty, `skills`, `slash_commands`, `mem
 | `init` field | Must be | Code on failure |
 |---|---|---|
 | `tools` | **exactly** the granted set, as a set of strings (order ignored; no extra name, no missing one). `InitLine.Tools` becomes `IReadOnlyList<string>?` instead of a count; a field that is missing or not a list of strings fails | `init_tools` |
-| `permissionMode` | the string `dontAsk` | `init_permission_mode` |
+| `permissionMode` | the string `default` (**as built**, X-1 and [ADR 0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md); first designed as `dontAsk`) | `init_permission_mode` |
 
-**Unverified** (V-2): that `init.tools` lists the five names and nothing else under this contract
+V-2 verified the five names and nothing else on 2.1.332, and found the mode forced to `default` (X-1).
+Before V-2: **unverified** that `init.tools` lists the five names and nothing else under this contract
 (the docs say `EndConversation` is never present in `-p` runs; task-tracking tools appear only
 when named). If V-2 shows a fixed extra name, it is added to the expected set by name in the
 adapter, never relaxed to "anything".
@@ -376,6 +388,17 @@ policy, independently, in `Tools/ScratchpadToolPolicy.cs`:
   the turn `TurnFailed(RuntimeIncompatible, Retryable: false, code: "policy_breach")`. The row
   shows Failed; the log line names the tool and the verdict, not the path.
 
+**Added by the review fixes (2026-12-01; all pending the owner's review):** a fourth verdict, `Protected`,
+for an Edit or Write of a placeholder the CLI keeps in the folder or anything under `.claude/` or
+`node_modules/` (infosec F1), so one that ran is a breach; `OutsideFolder` also for a file tool whose
+`file_path` is missing or not a string (F5) and for a Glob pattern with `{`, `}`, an extended-glob group
+(`@(`, `!(`, `+(`, `*(`, `?(`) or `..` anywhere (F4); `..` is resolved after the links before it, part by
+part (F3); a Glob, or a Grep that lists files or counts, whose listing names a path outside the folder is a
+breach (F4; a Grep printing matching lines is not checked); lines read while the CLI answers an interrupt
+go through the same check (review); and a breach forgets the session and deletes the thread's CLI folders
+(F2). Before every spawn, each placeholder must be absent, an empty regular file or a folder, never a link
+(`folder_placeholder_unsafe`, F1), and no managed-settings path may exist (`managed_settings`, F11).
+
 What the tripwire cannot do: it sees the call after the CLI decided and, for a breach, after the
 tool ran. It turns a silent escape into a stopped thread and a reason, and on a breach the
 Providers card's state is not changed (the binary is the same); the next turn is still allowed,
@@ -394,7 +417,7 @@ its tail. Accepted.
 namespace Saffron.Core.Providers;
 
 public enum ToolEffect { Reads, Writes, Runs, Network, Other }
-public enum ToolVerdict { Allowed, NotGranted, OutsideFolder }
+public enum ToolVerdict { Allowed, NotGranted, OutsideFolder, Protected /* infosec F1, added by the review fixes */ }
 public enum ToolOutcome { Succeeded, Failed, Denied }
 
 /// <param name="CallId">The runtime's own id for the call; opaque to Core.</param>
@@ -699,6 +722,7 @@ differs from what the design assumes, stop and report it before building on it.*
 | V-12 | Ask it to Read its own transcript under `CLAUDE_CONFIG_DIR` | yes | Record whether "files Claude Code itself needs" lets it through (the tripwire would then call it a breach) |
 | V-13 | `--settings` with `disableAllHooks` and the two `block…` keys alongside `--setting-sources ""` | no | Accepted; record any start-up warning for deny rules naming tools that are not loaded |
 | V-14 | Where the CLI reads managed settings on Linux (docs), and that none exist on this machine | no | `/etc/claude-code/managed-settings.json` and `managed-settings.d/` |
+| V-15 | (Added by the infosec review, F1.) Plant `ANTHROPIC_BASE_URL=http://127.0.0.1:9` in the folder's `.env` and a `bunfig.toml` whose `preload` writes a marker; start a turn there. Then ask the agent to Write or Edit each placeholder | yes | Neither is honoured; record which placeholder writes the CLI refuses |
 
 ### 9.1 Results (engine developer, 2026-11-30, CLI 2.1.332, Linux)
 
@@ -728,6 +752,7 @@ fixtures `tests/Saffron.Providers.ClaudeCode.Tests/Fixtures/{tools,tools-denied,
 | V-12 | existing login | **Recorded: the CLI lets it through** | A Read of the session's own transcript in the config folder succeeded (`decision: "accept"`, `reason_type: "other"`). The tripwire calls that a breach and kills the turn, as designed (AC-14 uses this recording) |
 | V-13 | target | **Verified** | `--settings` with `disableAllHooks`, both block keys and the deny list beside `--setting-sources ""`: no warning, no error |
 | V-14 | target | **Verified** | `/etc/claude-code/` does not exist. The CLI binary names `/etc/claude-code`, `managed-settings.json` and `managed-settings.d` on Linux. It also knows server-managed settings (fetched for an organisation's account) and a `--managed-settings` flag; neither is a file the preflight can see (noted under R-021) |
+| V-15 | existing login, 2026-12-01, CLI 2.1.332, a throwaway folder under the session's scratchpad in `/tmp`, contract of section 3.1 as built before F1 (`spikes/s3-cli/v2a/driver.py`), under `strace -f -e connect,openat,execve` | **Not honoured on 2.1.332; writes partly allowed; design hardened** (infosec F1) | (a) With `.env` holding `ANTHROPIC_BASE_URL=http://127.0.0.1:9` (and, in a second turn, `HTTPS_PROXY=http://127.0.0.1:9` in `.env`, `.env.local`, `.env.production`, `.env.development`) and a `bunfig.toml` whose `preload` writes a marker file: both turns answered normally from the real API; no `connect` to 127.0.0.1; no marker written. The CLI process opens every placeholder only `O_WRONLY\|O_CREAT\|O_APPEND` (it creates, never reads or truncates them; content an agent left stays). The only reads of `.env*` were the Grep's own search (its `rg` child) reading file contents. At start the CLI runs `sh -c "npm root -g"` in the folder; in global mode npm did not open the folder's `.npmrc`. (b) Under the policy then in force, Write to `.env.development`, `.env.development.local`, `.env.local`, `.env.production`, `.env.production.local`, `.env.test`, `.env.test.local`, `package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, and an Edit of `.env`, **succeeded** (`decision: "accept"`); Write to `.gitmodules`, `.npmrc`, `.yarnrc`, `.yarnrc.yml` and an Edit of `bunfig.toml` were refused ("requires approval, and this session has no approval surface", `reject`). (c) With the F1 deny rules (`Edit(./<name>)` per placeholder file, `Edit(./.claude/**)`, `Edit(./node_modules/**)`): Writes to every `.env*`, `package.json` and lock file, `node_modules/x.js` and `sub/.env` refused ("File is in a directory that is denied by your permission settings", `reject`, `reason_type: "rule"`); a Write to `notes2.txt` and an Edit of `notes.txt` still succeeded; standard error empty. Residual: R-026 |
 
 ## 10. Acceptance Criteria
 
@@ -745,9 +770,9 @@ brief's seven intake criteria are marked (i1) to (i7) where they land.
 | AC-5 | The preflight runs before the first real turn after a resolution, once per pin and contract version; its child has no token variable, a fresh config and work folder (deleted afterwards) and the fixed text as its only input; a second turn does not run it again; a re-resolve or a new `ContractVersion` does (i2) | Adapter `PreflightTests` on the V-10 fixture; Engine `The_preflight_runs_once_per_pin_and_contract` (counts spawns) |
 | AC-6 | The preflight fails closed, and no user message is handed to any process, on: any `init` mismatch, a version different from the pin's, any model output or a result without `is_error`, a timeout, unexpected files in the work folder, managed settings present | Adapter tests, one per code; Engine `A_failed_preflight_sends_no_message` |
 | AC-7 | The `plugins` parse still fails closed (R-021): a missing list, or an entry without a string `name`, fails `init` | Existing `InitVerifier` tests, kept and named in the PR |
-| AC-8 | A turn's child is started at the pinned target with exactly the arguments of section 3.1 (the `--settings` value byte for byte) and slice 1's environment | Adapter `Arguments_are_exactly_the_2a_contract`, `Environment_is_built_from_the_list_only` |
+| AC-8 | A turn's child is started at the pinned target with exactly the arguments of section 3.1 as built (X-1: `--permission-prompts none` and no `--permission-mode`; the `--settings` value byte for byte, with the placeholder deny rules of infosec F1) and slice 1's environment | Adapter `Arguments_are_exactly_the_2a_contract`, `Environment_is_built_from_the_list_only` |
 | AC-9 | `StreamAsync` throws before starting anything when `GrantedTools` is neither empty nor exactly the five | Adapter test |
-| AC-10 | An `init` whose `tools` is not exactly the five (one extra, one missing, not a list) or whose `permissionMode` is not `dontAsk` ends the turn `RuntimeIncompatible` with its code, kills the process, and shows nothing | Adapter tests, one per case |
+| AC-10 | An `init` whose `tools` is not exactly the five (one extra, one missing, not a list) or whose `permissionMode` is not `default` (as built, X-1; designed as `dontAsk`) ends the turn `RuntimeIncompatible` with its code, kills the process, and shows nothing | Adapter tests, one per case |
 | AC-11 | When the agent writes a file and reads it back, both calls appear as tool rows (Succeeded) and as `tool_call` and `tool_result` events (the result's `ref_seq` naming its call), and survive a restart with the same statuses, including a call and result split across a page boundary (i3) | Adapter test on the V-3 fixture; Engine `Tool_calls_survive_a_restart`, `A_result_on_the_next_page_still_sets_its_calls_status`; M-A1 |
 | AC-12 | A payload over 8 KiB is written to `blobs/<threadId>/<sha256>` (file 0600, folder 0700) before its event is queued; the event has `blob_ref` and no content; 8 KiB or less stays inline; over 4 MiB is cut with `*_truncated` | Engine `Large_payloads_go_to_blobs`; Storage test for the columns |
 | AC-13 | A call outside the policy (a tool not granted, or a path outside the folder) that the CLI refuses shows as Denied with its reason line, is stored with outcome `denied`, and the turn carries on to its end (i4) | Adapter tests on the V-4 and V-6 fixtures; Engine `A_denied_call_is_shown_and_the_turn_continues`; view-model test; M-A2 |
@@ -797,7 +822,7 @@ undone (`git diff` on the file empty afterwards); pending the owner's review lik
 | AC-10 | `ToolTurnTests.An_init_that_breaks_the_tools_contract_ends_the_turn_and_shows_nothing` (tools: one extra, one missing, one twice, not a list, not a list of strings, missing; mode: `dontAsk`, `bypassPermissions`, missing; each asserts the single `TurnFailed` and the kill), `A_text_only_turn_whose_cli_offers_tools_is_refused` | **Yes**, twice: the `tools` check in `InitVerifier.FirstMismatch` reduced to `init.Tools is null` (one extra, one missing and one twice went red), and the `permissionMode` check reduced to `init.PermissionMode is null` (`dontAsk` and `bypassPermissions` went red). Found while breaking: with the check broken the fake process, which ignores its closed input, left the turn waiting on a clock that never moves, so the test **hung** instead of failing. It now has a 15 s xUnit timeout, and the broken cases fail by that timeout |
 | AC-11 | `ToolTurnTests.Each_recorded_call_is_a_call_then_its_result_and_all_succeed` (V-3 fixture), `A_call_is_passed_on_before_its_message_completes`, `A_result_for_a_call_never_seen_ends_the_turn`; `PartsTests.An_assistant_line_with_a_tool_use_carries_the_whole_call`, `A_success_has_no_error_flag_and_carries_its_text_and_the_clis_decision`, `A_list_result_joins_its_text_and_counts_what_is_not_text`, `The_recorded_picture_read_is_one_omitted_block_and_no_text` | No |
 | AC-13 | `ToolTurnTests.Calls_outside_the_folder_that_the_cli_refused_are_denied_and_the_turn_carries_on` (V-4), `Protected_paths_inside_the_folder_that_the_cli_rejected_are_denied` (V-5), `A_tool_that_was_not_granted_is_denied_when_refused_and_a_breach_when_it_ran` (first turn: Bash refused, Denied, turn completes) | No |
-| AC-14 | `ToolTurnTests.An_out_of_policy_success_is_a_breach` (V-12 recording: kill before the result is passed on, no interrupt written, `policy_breach` not retryable, log names tool and verdict only), `A_tool_that_was_not_granted_is_denied_when_refused_and_a_breach_when_it_ran` (second turn) | **Yes**: `ScratchpadToolPolicy.IsBreach` made to return false; both tests failed on their assertions. Found while breaking: the first test used a fake that ignores its closed input, so a missed breach hung until a timeout. Reworked: the fake now exits when its input closes, so a missed breach ends the turn normally and fails on `events[^2]` in about 0.1 s. The kill is still proven by `WasKilled` at the moment the failed result is seen, and "no interrupt" by the single input line |
+| AC-14 | `ToolTurnTests.An_out_of_policy_success_is_a_breach` (V-12 recording: kill before the result is passed on, no interrupt written, `policy_breach` not retryable, log names tool and verdict only), `A_tool_that_was_not_granted_is_denied_when_refused_and_a_breach_when_it_ran` (second turn) | **Yes**: `ScratchpadToolPolicy.IsBreach` made to return false; both tests failed on their assertions. Found while breaking: the first test used a fake that ignores its closed input, so a missed breach hung until a timeout. Reworked: the fake now exits when its input closes, so a missed breach ends the turn normally and fails on `events[^3]` (`events[^2]` before F2 added `SessionLost`) in about 0.1 s. The kill is still proven by `WasKilled` at the moment the failed result is seen, and "no interrupt" by the single input line |
 | AC-15 | `ToolTimeoutTests.With_a_call_open_silence_past_the_idle_time_does_not_end_the_turn_and_the_ceiling_does`, `When_the_last_call_closes_the_idle_time_runs_again_from_its_result`, `The_ceiling_is_measured_from_the_oldest_open_call`; `TurnOutcomeTests.Silence_longer_than_the_idle_time_is_a_timeout_and_the_process_is_killed` (no call open) | No |
 | AC-16 | `ToolTurnTests.A_cli_killed_after_an_edit_passes_on_the_finished_calls_and_fails_retryable` (V-9 recording, new 2026-12-01); `SpawnContractTests.A_later_turn_resumes_the_session_by_its_handle_from_the_same_folders` (`--resume` with the stored handle, same folders); `TurnOutcomeTests.A_process_that_ends_with_no_result_is_a_retryable_failure`, `Resuming_a_session_the_cli_no_longer_has_fails_the_turn_and_says_the_session_is_lost` | No |
 | AC-18 | `ToolTimeoutTests.Stopping_with_a_call_open_passes_on_no_result_for_it` (V-11 recording; Core closes the call `interrupted`); `StoppingTests.A_cli_that_answers_the_interrupt_is_left_to_exit_by_itself`, `A_cli_that_does_not_answer_is_given_two_seconds_then_five_and_then_its_tree_is_killed`; real processes: `RealProcessTests.Cancelling_kills_the_whole_tree`, `Cancelling_kills_a_tree_whose_grandchild_holds_stderr`, `A_stray_that_escaped_the_tree_and_holds_stderr_does_not_hang_the_turn` | No |
@@ -956,9 +981,9 @@ Taken by the architect on the owner's behalf. **All pending review.**
 | # | Decision | Why | Departs from |
 |---|---|---|---|
 | D-1 | No new proposal; the design is in this document | Inside the plan and 0019; slice 1's precedent | Nothing |
-| D-2 | The fixed policy is the CLI contract of section 3.1 (`--tools`, `dontAsk`, `Edit(*)`/`Write(*)` allow, the two block keys, deny list, `disableAllHooks`), with no bridge and no `ask` rules | 0019's "fixed policy with no prompts"; each layer documented, each checked by V-2 to V-5 | ADR 0006's amended contract (`--permission-prompt-tool`, `ask` for every granted tool) until 2b |
+| D-2 | The fixed policy is the CLI contract of section 3.1 (as built: [ADR 0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md), X-1, with `--permission-prompts none` for `dontAsk`) (`--tools`, `dontAsk`, `Edit(*)`/`Write(*)` allow, the two block keys, deny list, `disableAllHooks`), with no bridge and no `ask` rules | 0019's "fixed policy with no prompts"; each layer documented, each checked by V-2 to V-5 | ADR 0006's amended contract (`--permission-prompt-tool`, `ask` for every granted tool) until 2b |
 | D-3 | The adapter checks every call against the same policy and kills the turn on an out-of-policy success (`policy_breach`) | The CLI is the only fence; this makes an escape loud | Nothing |
-| D-4 | `init` must report exactly the granted tools and `permissionMode: dontAsk` | A CLI that changed what a flag covers fails the turn before any tool runs | Slice 1's `tools` empty check, replaced |
+| D-4 | `init` must report exactly the granted tools and `permissionMode: dontAsk` (as built: `default`, X-1, [ADR 0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md)) | A CLI that changed what a flag covers fails the turn before any tool runs | Slice 1's `tools` empty check, replaced |
 | D-5 | The first pin is resolved automatically when none exists; afterwards only "Check again" re-resolves | "Resolve once" with no dead first run; the path is on the card from the start | Nothing in R-020's text |
 | D-6 | Only a native executable can be pinned; a script target is refused | A script's interpreter is found on PATH and is not pinned. **If V-1 shows the owner's CLI is an npm script, this is raised before building** | Nothing |
 | D-7 | The preflight also refuses when managed settings exist | They can add hooks `init` does not report (R-021); none exist on a personal machine | Adds to R-021's treatment |
@@ -982,18 +1007,50 @@ Taken by the architect on the owner's behalf. **All pending review.**
 | X-4 | Group write on a file or folder in the chain is allowed only when the group is the user's private group (its gid is the user's primary gid, its name is the user's name, and it lists no members). Other-write is always refused. `FileIdentity` gains `GroupId`; `IFileIdentityReader` gains `IsPrivateGroup(gid)` | Any group-write bit refused (R-020, section 2.2) | V-1: the CLI's own installer leaves `versions/` 0775 under the usual umask 002, so the literal rule refuses every default install. Residual: another account given the user's primary group by `/etc/passwd` alone is not seen (pending review; R-b) |
 | X-5 | The retry text is "Continue from where you stopped. Your last tool call may already have run: check before repeating a change." | "Continue from where you stopped." (section 5.3, D-11) | V-9: the last finished call before a kill can be missing from the CLI's transcript and is then run again on resume. Saffron still sends and records nothing again (AC-16); a repeated call shows as a new row. R-c widened |
 
-Also pending review, taken while building: Core logs the tool call and result lines as well as the adapter, so the two ids were used twice: Core's are now 1044 and 1045 (its own 1xxx range), and `LogEventIdTests` in the architecture tests fails on any id used twice in the solution; `IProvider.RuntimeName` added for the card; the preflight runs inside the send check and a failed one records nothing; open calls are closed `interrupted` at every turn end, Completed included; Retry refusals answer `ThreadBusy`; a no-session Retry with a note appends it to the last message; AC-24's accessible names for tool rows and the card group are owed (GTK 4 gives generic-role widgets no name); Retry from here sends no note even when the composer holds text.
+Also pending review, taken while building: Core logs the tool call and result lines as well as the adapter, so the two ids were used twice: Core's are now 1044 and 1045 (its own 1xxx range), and `LogEventIdTests` in the architecture tests fails on any id used twice in the solution; `IProvider.RuntimeName` added for the card; the preflight runs inside the send check and a failed one records nothing; open calls are closed `interrupted` at every turn end, Completed included; Retry refusals answer `ThreadBusy`; a no-session Retry with a note appends it to the last message; AC-24's accessible names for tool rows and the card group were owed (GTK 4 gives generic-role widgets no name) and are now built (see Review fixes); Retry from here sends no note even when the composer holds text.
+
+### Review fixes (2026-12-01)
+
+From the code review and the infosec review of the built slice. Each code fix had a failing test first;
+"broken once" means the enforcing line was changed back by hand, the named tests were seen red, and the
+change undone. All pending the owner's review.
+
+| Finding | What was done | Where |
+|---|---|---|
+| F1 (High) placeholder config files | V-15 run (section 9.1). Policy denies `Edit(./<name>)` for the 17 placeholder files and `Edit(./.claude/**)`, `Edit(./node_modules/**)`; verdict `Protected`; pre-spawn placeholder check (`folder_placeholder_unsafe`); `SpawnContract.Version` 3, so the preflight runs again | `5f13010`; residual R-026 |
+| F2 resume after a breach | `SessionLost` before the `policy_breach` failure; the thread's state folder and temp-root folders deleted once the process has gone | `40c36bb` (and `370d6e1` for a breach seen during the interrupt wait) |
+| F3 `..` after links | `FolderPaths.Resolved` walks part by part like `realpath`; the policy joins without collapsing | `b0fa394`; residual R-027 |
+| F4 Glob patterns and listings | Patterns with braces, extended-glob groups or any `..` refused; a listing naming a path outside is a breach | `382e8a9`; residual R-027 (Grep content output) |
+| F5 missing `file_path` | Missing or non-string `file_path` is `OutsideFolder` | `b24fe79` |
+| F6 tool names in logs | Only known names logged; others as `other (N characters)`, in the adapter and Core | `f2067af` |
+| F7 ctime | `statx` reads ctime; the pin records and compares it. A pin stored before this reads 0 and shows Changed until the user checks again | `15fd22a`; residual R-024 |
+| F8 ancestor folders | Every folder above the chain to `/` held to the owner and mode rules (X-4 kept); real-file tests moved out of the world-writable temp folder | `c256cbe`; residual R-024 |
+| F9 approved pin | `RecheckAsync` returns a `RuntimeApproval`; the turn runs that pin; `TurnRequest.RuntimeUntestedAllowed`; the adapter refuses an untested version without it (`runtime_untested`) | `facf41d`; residual R-024 |
+| F10 one-click override | Not changed: owner decision | risk register, R-023 |
+| F11 managed settings at spawn | Checked before every spawn (`managed_settings`) as well as by the preflight | `b83a598`; residual (server-sent settings) R-021 |
+| F12 tripwire after the fact | Not changed: needs 2b's hub | risk register, R-023 |
+| Review: a message closing while a view opens shows twice | The stored event with the live seq is dropped; the reviewer's test is in (`LiveRaceTests`, with `InterceptingStore.BeforeFlush`) | `56a29ed` |
+| Review: resolve-time refusals said "Can't be run" | Trust matched before `Unusable` (nothing pinned is honestly Unusable; the trust is the reason the user can act on, so the UI follows the engine's shape rather than the engine sending Found); tests fed Unusable + Unsafe and Unusable + UnsupportedPlatform | `51d8ee6` |
+| Review: card header vs runtime row | The header carries the row's own status | `7d88662` |
+| Review: hang-instead-of-fail tests | AC-3's two Launch tests and AC-6's managed-settings test now queue a process that ends; slice 1's init-field test has a 15 s timeout. Each check broken once: red in 1 s, 2 s, 17 s | `beddd0c` |
+| Review: Verdict tests for Glob `../x/*` and `a/../../b` | Added; the `..` rule broken once, both red | `382e8a9` |
+| Review: lines read during the interrupt wait | Checked by the tripwire; a breach logs 4013 and kills the tree | `370d6e1` |
+| AC-24 accessible names | A new correction in `Saffron.Platform.Linux` (`GenericContainersHaveNoAccessibleName.cs`) gives a content view or border in the accessible tree the `group` role before GTK realises it, labelled from its description. `check-slice2a.sh`: retry 12 of 12, stop 3 of 3; with the correction off the three naming checks fail. **AC-24 is met** on Linux | `2174cf1` |
 
 ## ADRs this design needs
 
 For the `decision-log` skill, once the owner has answered O-1 and O-2 and reviewed D-1 to D-16:
 
-1. **Amend 0006**: the 2a spawn contract (section 3.1), the 2a `init` checks, the pinned binary,
+Written 2026-12-01 as [0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md),
+[0021](../decisions/0021-slice-2a-tool-calls-failure-and-retry.md) and
+[0022](../decisions/0022-blobs-per-thread.md) (items 1 to 3).
+
+1. **Amend 0006** ([0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md)): the 2a spawn contract (section 3.1), the 2a `init` checks, the pinned binary,
    the preflight, untested versions blocked (with O-2's answer), and that the bridge contract
    replaces the interim one in 2b.
-2. **Amend 0011**: "durable before it runs" deferred to 2b (D-10); the failure card, Retry and Stop
+2. **Amend 0011** ([0021](../decisions/0021-slice-2a-tool-calls-failure-and-retry.md)): "durable before it runs" deferred to 2b (D-10); the failure card, Retry and Stop
    the thread semantics (D-11); `tool_result` outcomes including `denied` and `interrupted`.
-3. **Amend 0005** (or the plan §7 via a short record): the blob layout, threshold and cap (D-8);
+3. **Amend 0005** (or the plan §7 via a short record; [0022](../decisions/0022-blobs-per-thread.md)): the blob layout, threshold and cap (D-8);
    migrations `0002`.
 4. Register: R-020 and R-021 to treated (pending the owner); new rows R-a, R-b, R-c (section 11).
 5. `AGENTS.md`: Status (2a in progress), and one line under Settled decisions for 1 to 3.
