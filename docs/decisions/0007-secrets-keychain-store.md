@@ -64,5 +64,13 @@ gnome-keyring-daemon owns the Secret Service; KWallet as the provider is unteste
   CLI version Saffron accepts. The Secret Service has no per-application access.
 - **Not closed.** The user's own `~/.claude/.credentials.json` stays readable by agent
   commands, and an approved command can write to the home folder and run later with full
-  access. Running the CLI inside bubblewrap closed the first in a wrapper test; whether to
-  adopt it is the owner's decision, after one token run. macOS and Windows are untested (S4).
+  access. Running the CLI inside bubblewrap closed the first in a wrapper test. macOS and Windows
+  are untested (S4).
+- **Scrub only; the bubblewrap wrapper is not adopted.** The owner's token run
+  (`spikes/s5-keychain/owner-r014.sh`, 2026-11-30) showed the two do not nest: inside the
+  wrapper the scrub cannot create its own namespace and every agent command fails. The wrapper
+  alone blocks the keychain and the login file but leaves the CLI's environment, and so the
+  token, in the command's namespace. The scrub protects everything Saffron stores; the login
+  file is no more exposed than when Claude Code runs on the same machine. Gareth Hughes,
+  2026-11-30: "Agree". A wrapper that permits the nested namespace is a possible later spike,
+  after slice 2.
