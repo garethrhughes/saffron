@@ -86,7 +86,38 @@ public sealed partial class ClaudeCodeProvider : IProvider
             throw new NotSupportedException("This adapter runs with no tools or with the five file tools in this slice.");
         }
 
-        return RunTurnAsync(request, host, cancellationToken);
+        StopOutcome stop = new();
+        return ReportingBreachAsync(RunTurnAsync(request, host, stop, cancellationToken), stop, cancellationToken);
+    }
+
+    /// <summary>
+    /// The turn, whose cancellation ends with <see cref="TurnBreachedException"/> instead when a call ran outside the
+    /// policy while the CLI answered the interrupt (the second review; infosec N3): Core then records the failure and
+    /// forgets the session, where a plain cancellation would leave the thread Stopped as if nothing had happened.
+    /// </summary>
+    private async IAsyncEnumerable<ProviderEvent> ReportingBreachAsync(IAsyncEnumerable<ProviderEvent> turn, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await using IAsyncEnumerator<ProviderEvent> events = turn.GetAsyncEnumerator(cancellationToken);
+        while (true)
+        {
+            bool more;
+            try
+            {
+                more = await events.MoveNextAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stop.Breached)
+            {
+                TurnFailedWith(_logger, RunErrorKind.RuntimeIncompatible, PolicyBreachReason, apiErrorStatus: 0, exitCode: -1);
+                throw new TurnBreachedException(PolicyBreachReason);
+            }
+
+            if (!more)
+            {
+                yield break;
+            }
+
+            yield return events.Current;
+        }
     }
 
     public Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken)
@@ -117,7 +148,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private string? FindExecutable() =>
         _options.FindExecutable(SpawnContract.ExecutableName, _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.PathVariable));
 
-    private async IAsyncEnumerable<ProviderEvent> RunTurnAsync(TurnRequest request, ITurnHost host, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<ProviderEvent> RunTurnAsync(TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         long spawnedAt = Stopwatch.GetTimestamp();
         string expectedSession = request.Session is ResumeSession resumed ? resumed.Handle : SpawnContract.SessionId((NewSession)request.Session);
@@ -397,6 +428,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory)).ConfigureAwait(false))
             {
                 breached = true;
+                stop.Breached = true;
             }
 
             await AfterStopAsync(process, errors).ConfigureAwait(false);
@@ -405,6 +437,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 ForgetBreachedSession(request);
             }
         }
+    }
+
+    /// <summary>Set by the turn when its stop found a breach; read once the turn's enumerator has ended.</summary>
+    private sealed class StopOutcome
+    {
+        public bool Breached { get; set; }
     }
 
     /// <summary>

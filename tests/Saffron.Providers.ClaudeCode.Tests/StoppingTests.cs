@@ -62,10 +62,11 @@ public sealed class StoppingTests : IDisposable
     /// <summary>
     /// The review: lines the CLI writes while it answers the interrupt are checked by the tripwire too. A call that
     /// ran outside the policy is logged as a breach, the tree is killed, and the thread's CLI folders are deleted
-    /// (infosec F2), so the next turn cannot resume that transcript.
+    /// (infosec F2), so the next turn cannot resume that transcript. The second review (and infosec N3): the stream
+    /// then ends with <see cref="TurnBreachedException"/>, not a plain cancellation, so Core records the failure.
     /// </summary>
     [Fact(Timeout = 30_000)]
-    public async Task A_breach_seen_while_the_cli_answers_the_interrupt_is_logged_and_its_session_folders_deleted()
+    public async Task A_breach_seen_while_the_cli_answers_the_interrupt_is_reported_and_its_session_folders_deleted()
     {
         string[] tools = Recorded.Lines("tools");
         string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{"command":"ls"}}]}}""";
@@ -76,7 +77,18 @@ public sealed class StoppingTests : IDisposable
 
         await _stop.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        // Caught by hand: Shouldly's ThrowAsync sees any cancelled task as a bare TaskCanceledException.
+        Exception? ended = null;
+        try
+        {
+            await turn.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            ended = cancelled;
+        }
+
+        ended.ShouldBeOfType<TurnBreachedException>().Code.ShouldBe("policy_breach");
         process.WasKilled.ShouldBeTrue();
         _fixture.Log.Lines.ShouldContain(line => line.Contains("4013 Warning Tool policy breach: Bash succeeded with verdict NotGranted", StringComparison.Ordinal));
         _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: policy_breach", StringComparison.Ordinal));
@@ -103,8 +115,12 @@ public sealed class StoppingTests : IDisposable
     private async Task<Task<List<ProviderEvent>>> StreamUntilAsync(Type until, TurnRequest? request = null)
     {
         TaskCompletionSource seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<List<ProviderEvent>> turn = Task.Run(async () =>
+
+        // Not Task.Run: its proxy turns any cancellation into a bare TaskCanceledException, and the type the stream
+        // ended with (OperationCanceledException or TurnBreachedException) is what the breach case checks.
+        async Task<List<ProviderEvent>> ConsumeAsync()
         {
+            await Task.Yield();
             List<ProviderEvent> events = [];
             await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(request ?? _fixture.Request(), _fixture.Host, _stop.Token))
             {
@@ -116,7 +132,9 @@ public sealed class StoppingTests : IDisposable
             }
 
             return events;
-        });
+        }
+
+        Task<List<ProviderEvent>> turn = ConsumeAsync();
         await seen.Task.WaitAsync(TimeSpan.FromSeconds(20));
         return turn;
     }

@@ -174,6 +174,9 @@ public sealed class FakeProvider : IProvider
     /// <summary>How long a cancelled turn takes to stop, on the real clock, as an adapter stopping its process does. <see cref="RunningTurns"/> counts the turn until then.</summary>
     public TimeSpan StopDelay { get; set; }
 
+    /// <summary>What a cancelled turn ends with in place of the cancellation, as the adapter does after a breach seen while it stopped.</summary>
+    public Exception? StopException { get; set; }
+
     /// <summary>Set to make deletion of the runtime's files fail with this, as a file still held by a dying process would.</summary>
     public Exception? DeletionFailure { get; set; }
 
@@ -292,7 +295,32 @@ public sealed class FakeProvider : IProvider
             throw new NotSupportedException("The fake provider accepts no tools or exactly the Scratchpad's.");
         }
 
-        return PlayAsync(request, host, cancellationToken);
+        return StopException is null ? PlayAsync(request, host, cancellationToken) : EndsStoppedWithAsync(PlayAsync(request, host, cancellationToken), StopException, cancellationToken);
+    }
+
+    /// <summary>The turn, whose cancellation ends with <paramref name="stopped"/> instead, as the adapter's after a breach while it stopped.</summary>
+    private static async IAsyncEnumerable<ProviderEvent> EndsStoppedWithAsync(IAsyncEnumerable<ProviderEvent> turn, Exception stopped, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await using IAsyncEnumerator<ProviderEvent> events = turn.GetAsyncEnumerator(cancellationToken);
+        while (true)
+        {
+            bool more;
+            try
+            {
+                more = await events.MoveNextAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw stopped;
+            }
+
+            if (!more)
+            {
+                yield break;
+            }
+
+            yield return events.Current;
+        }
     }
 
     public async Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken)

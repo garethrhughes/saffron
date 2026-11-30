@@ -96,6 +96,36 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         view.Failure.ShouldBeNull();
     }
 
+    /// <summary>
+    /// The second review (and infosec N3): a call that ran outside the policy while the provider was stopping is not a
+    /// plain stop. The provider ends with <see cref="TurnBreachedException"/>; the thread fails with policy_breach,
+    /// not retryable, the card says so, and the session is forgotten so nothing resumes its transcript.
+    /// </summary>
+    [Fact]
+    public async Task A_breach_seen_while_the_provider_stopped_fails_the_thread_and_forgets_its_session()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.StopDelay = StopTakes;
+        _fixture.Provider.StopException = new TurnBreachedException("policy_breach");
+        TurnGate inCall = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(ToolEventTests.Write("c1")).Wait(inCall).Emit(ToolEventTests.Done("c1")).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await inCall.Reached.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+
+        await _fixture.Engine.Threads.PauseAsync(thread, TestContext.Current.CancellationToken);
+
+        _fixture.Provider.RunningTurns.ShouldBe(0);
+        _fixture.Column("SELECT state FROM thread").ShouldBe(["failed"]);
+        _fixture.Column("SELECT provider_session FROM thread").ShouldBe(["<null>"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') || '/' || json_extract(payload_json, '$.code') || '/' || json_extract(payload_json, '$.retryable') FROM event WHERE kind = 'error'")
+            .ShouldBe(["runtime_incompatible/policy_breach/0"]);
+        await view.WaitForStateAsync(ThreadState.Failed);
+        view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.RuntimeIncompatible);
+        view.Failure!.CanRetry.ShouldBeFalse();
+    }
+
     /// <summary>A thread whose turn has just received text (so a checkpoint is owed) and is waiting for more.</summary>
     private async Task<ThreadId> StreamingThreadAsync()
     {

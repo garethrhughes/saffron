@@ -54,7 +54,8 @@ internal sealed partial class ThreadEngine(
 
     private sealed record Stopped : TurnEnd;
 
-    private sealed record Failed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code) : TurnEnd;
+    /// <param name="ForgetSession">The provider's session must not be resumed: its handle is cleared in the same transaction as the failure.</param>
+    private sealed record Failed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code, bool ForgetSession = false) : TurnEnd;
 
     /// <summary>Loads the threads, and ends as failed and retryable whatever was running when the app last died (section 3.3).</summary>
     public async Task LoadAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
@@ -663,6 +664,12 @@ internal sealed partial class ThreadEngine(
             TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
             (end, characters) = await ConsumeAsync(entry, turn, request, stepExecutionId).ConfigureAwait(false);
         }
+        catch (TurnBreachedException breach) when (turn.Token.IsCancellationRequested)
+        {
+            // The second review: a call ran outside the policy while the turn was stopping. Not a stop: a failure
+            // that cannot be retried, and a session nothing may resume (as the SessionLost the adapter sends otherwise).
+            end = new Failed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, breach.Code, ForgetSession: true);
+        }
         catch (OperationCanceledException) when (turn.Token.IsCancellationRequested)
         {
             end = new Stopped();
@@ -1100,6 +1107,11 @@ internal sealed partial class ThreadEngine(
                 LogTurnFailed(logger, failed.Kind, failed.Code);
                 entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls);
                 Post(entry, new FailureChanged(entry.Failure));
+                if (failed.ForgetSession && entry.Session is not null)
+                {
+                    entry.Session = null;
+                    ops.Add(new SetThreadSession(entry.Id, null, time.GetUtcNow()));
+                }
             }
 
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(outcome), stepExecutionId)));

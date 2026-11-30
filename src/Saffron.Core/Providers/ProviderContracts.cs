@@ -196,6 +196,35 @@ public sealed record ToolResult(string CallId, ToolOutcome Outcome, string Text,
 
 public sealed record SessionDataRef(string? SessionHandle, string WorkingDirectory, string ProviderStateDirectory, string ThreadKey);
 
+/// <summary>
+/// A cancelled turn that, while it stopped, saw a call run outside the policy (feature 0002, section 3.4; the second
+/// review of slice 2a). The stream ends with it in place of <see cref="OperationCanceledException"/>, which it
+/// extends, so a caller that knows only cancellation still stops. Core records the failure and forgets the session.
+/// </summary>
+public sealed class TurnBreachedException : OperationCanceledException
+{
+    public TurnBreachedException()
+        : this(string.Empty)
+    {
+    }
+
+    /// <param name="code">The failure's short machine code, as <see cref="TurnFailed.Code"/>.</param>
+    public TurnBreachedException(string code)
+        : base("A tool call ran outside the policy while the turn was stopping.")
+    {
+        Code = code;
+    }
+
+    public TurnBreachedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        Code = string.Empty;
+    }
+
+    /// <summary>The failure's short machine code, for the log and the error row. Never provider prose.</summary>
+    public string Code { get; }
+}
+
 public interface IProvider
 {
     ProviderId Id { get; }
@@ -229,7 +258,8 @@ public interface IProvider
 
     /// <summary>
     /// Runs one turn. A provider failure is a TurnFailed event, never an exception. Cancelling stops the turn:
-    /// every process the adapter started is dead before the enumerator completes with OperationCanceledException.
+    /// every process the adapter started is dead before the enumerator completes with OperationCanceledException,
+    /// or with <see cref="TurnBreachedException"/> when a call ran outside the policy while it stopped.
     /// </summary>
     IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken);
 
