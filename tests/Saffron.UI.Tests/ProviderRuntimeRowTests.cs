@@ -73,6 +73,22 @@ public sealed class ProviderRuntimeRowTests
         card.RuntimeSentence.ShouldBe(sentence);
     }
 
+    /// <summary>
+    /// The engine's real shape for a refusal at resolve time (ProviderSettingsService.RuntimeCardOf): nothing is
+    /// pinned, so the state is Unusable, and the trust says why. The row must say why, not "Can't be run".
+    /// </summary>
+    [Theory]
+    [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Saffron won't run this copy of Claude Code: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.")]
+    [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Saffron can't check Claude Code on this operating system yet, so it won't run it.")]
+    public void A_program_refused_when_it_was_resolved_says_why_as_the_engine_sends_it(RuntimeTrust trust, string status, string sentence)
+    {
+        ProviderCardViewModel card = Card(trust, state: RuntimeState.Unusable);
+
+        card.RuntimeStatusText.ShouldBe(status);
+        card.RuntimeSentence.ShouldBe(sentence);
+        card.ShowsRuntimeProblem.ShouldBeTrue();
+    }
+
     [Fact]
     public void A_missing_program_says_so_and_offers_check_again()
     {

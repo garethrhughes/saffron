@@ -111,25 +111,29 @@ public static class RunSentences
     public static string ToolRowName(string tool, string target, ToolCallStatus status) =>
         $"{tool} {target}, {(status == ToolCallStatus.Succeeded ? "succeeded" : ToolStatus(status))}";
 
-    /// <summary>The status at the right of the Providers card's program row (feature 0002, section 2.6).</summary>
+    /// <summary>
+    /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched
+    /// before <see cref="RuntimeState.Unusable"/>: a program refused when it was resolved has nothing pinned, so the
+    /// engine sends Unusable with the trust that says why (Unsafe, UnsupportedPlatform), and the why is what the
+    /// user can act on. Unusable with no reason left is the only "Can't be run".
+    /// </summary>
     public static string RuntimeStatus(RuntimeCard runtime) => runtime switch
     {
         { State: RuntimeState.Missing } => "Not found",
-        { State: RuntimeState.Unusable } => "Can't be run",
         { Trust: RuntimeTrust.Trusted } => "Ready",
         { Trust: RuntimeTrust.Changed } => "Changed",
         { Trust: RuntimeTrust.Unsafe } => "Not safe to run",
         { Trust: RuntimeTrust.Untested } => "Not a tested version",
         { Trust: RuntimeTrust.PreflightFailed } => "Check failed",
         { Trust: RuntimeTrust.UnsupportedPlatform } => "Not supported here",
+        { State: RuntimeState.Unusable } => "Can't be run",
         _ => "Not checked",
     };
 
-    /// <summary>The one sentence under a program row that is not ready, or empty when it is.</summary>
+    /// <summary>The one sentence under a program row that is not ready, or empty when it is. Matched in the order of <see cref="RuntimeStatus"/>.</summary>
     public static string ForRuntime(RuntimeCard runtime) => runtime switch
     {
         { State: RuntimeState.Missing } => $"{runtime.Name} isn't installed, or isn't on your PATH.",
-        { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it could not be run.",
         { Trust: RuntimeTrust.Trusted } => string.Empty,
         { Trust: RuntimeTrust.Changed } => $"{runtime.Name} has changed since Saffron checked it. Check it again before it runs.",
         { Trust: RuntimeTrust.Unsafe } => $"Saffron won't run this copy of {runtime.Name}: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.",
@@ -138,6 +142,7 @@ public static class RunSentences
             : $"Saffron hasn't been tested with this version of {runtime.Name}, so it won't run it unless you choose to.",
         { Trust: RuntimeTrust.PreflightFailed } => $"{runtime.Name} didn't pass Saffron's check, so Saffron won't run it.",
         { Trust: RuntimeTrust.UnsupportedPlatform } => $"Saffron can't check {runtime.Name} on this operating system yet, so it won't run it.",
+        { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it could not be run.",
         _ => $"Saffron hasn't checked {runtime.Name} yet. Check again to find it and test it.",
     };
 
