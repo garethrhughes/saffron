@@ -94,7 +94,19 @@ internal sealed partial class ThreadEngine
             catalog.RowChanged(entry, changed);
         }
 
-        await written.ConfigureAwait(false);
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or System.Threading.Channels.ChannelClosedException)
+        {
+            // Review fixes B (reviewer 5, F6): the request is already off the thread, so nothing else would ever answer it.
+            // An answer that is not durable is not given: the call is denied, and the failure goes back to the caller.
+            notifier.Withdraw(pending.NotificationId);
+            pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.NotRecorded));
+            throw;
+        }
+
         notifier.Withdraw(pending.NotificationId);
         long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
         bool noted = !string.IsNullOrWhiteSpace(note) && answer == ApprovalAnswer.Deny;

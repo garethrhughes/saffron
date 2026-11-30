@@ -43,6 +43,9 @@ public static class PermissionMessages
     public const string Stopped = "The thread was stopped.";
     public const string Expired = "The agent stopped waiting.";
 
+    /// <summary>The user answered but the decision could not be written (review fixes B): nothing runs on an unrecorded answer.</summary>
+    public const string NotRecorded = "Saffron could not record your answer, so nothing ran.";
+
     /// <summary>The user's deny, with their note when one was typed.</summary>
     public static string UserDenied(string? note) => string.IsNullOrWhiteSpace(note) ? Denied : Denied + " Their note: " + note;
 }

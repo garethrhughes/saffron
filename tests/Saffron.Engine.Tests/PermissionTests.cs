@@ -256,6 +256,25 @@ public sealed class PermissionTests : IAsyncDisposable
         Count("request").ShouldBe(0);
     }
 
+    /// <summary>Review fixes B (reviewer 5, infosec F6): an answer whose decision cannot be written still ends the wait, as a deny.</summary>
+    [Fact]
+    public async Task An_answer_whose_decision_cannot_be_written_denies_the_call_instead_of_leaving_it_waiting()
+    {
+        InterceptingStore? intercepting = null;
+        await using EngineFixture fixture = new() { WrapStore = inner => intercepting = new InterceptingStore(inner) };
+        await fixture.StartAsync();
+        FakeAsk ask = FakeAsk.Command("c1", Npm);
+        fixture.Provider.Enqueue(Asking(ask));
+        ThreadId thread = await fixture.StartThreadAsync("Install msw");
+        await using ThreadView view = fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        intercepting!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == "decision");
+
+        await Should.ThrowAsync<StoreWriteException>(() => fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token));
+
+        (await ask.Decided.WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBe(new PermissionDenied("Saffron could not record your answer, so nothing ran."));
+    }
+
     /// <summary>AC-8: the tool_call and its decision are committed before the answer is returned.</summary>
     [Fact]
     public async Task The_tool_call_and_decision_are_flushed_before_the_answer_returns()

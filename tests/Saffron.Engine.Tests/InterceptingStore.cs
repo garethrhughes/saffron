@@ -19,9 +19,18 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// <summary>When set, the next flushed command waits for it before it reaches the store; then it is cleared.</summary>
     public Task? BeforeFlushBlocking { get; set; }
 
+    /// <summary>When set, a command it picks fails as a write the database refused would; then it is cleared.</summary>
+    public Func<WriteCommand, bool>? FailWrite { get; set; }
+
     public ValueTask WriteAsync(WriteCommand command, CancellationToken cancellationToken)
     {
         BeforeWrite?.Invoke(command);
+        if (FailWrite is { } fail && fail(command))
+        {
+            FailWrite = null;
+            return ValueTask.FromException(new StoreWriteException("The test refused this write."));
+        }
+
         if (command.Flush && BeforeFlushBlocking is Task blocking)
         {
             BeforeFlushBlocking = null;
