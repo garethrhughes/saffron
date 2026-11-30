@@ -31,7 +31,7 @@ The bar and the rail share a colour, so they read as one L-shaped surface. The r
 |---|---|---|
 | 1 | Window controls, **macOS only** | See §3. |
 | 2 | Side-panel toggle | 28 by 28 button, radius 6px, no fill. Icon 15px, stroke 2, at 75% opacity of the bar ink. Shows and hides the side panel. |
-| 3 | App mark and name | Mark 19px in `--rail-indicator`. 8px gap. Name "Saffron", 13px, weight 600, letter-spacing −0.005em. |
+| 3 | App mark and name | Crocus mark, 19px, in its own colours (section 8), the same in every theme because the bar is always the dark rail colour. 8px gap. Name "Saffron", 13px, weight 600, letter-spacing −0.005em. |
 | 4 | Command field | A **button**, not an input: it opens the command bar. Height 28px, at most 440px wide, radius 8px, 1px border `rgba(255,255,255,0.16)`, fill `rgba(255,255,255,0.06)`, padding 0 10px, 8px gap. Search icon 14px at 75% opacity. Label "Search threads, agents and commands", 12px at 80% opacity, truncates with an ellipsis and never wraps. Shortcut at the right in Geist Mono 11px at 70% opacity: `⌘K` on macOS, `Ctrl K` on Linux and Windows. |
 | 5 | Status pill | Fully rounded, fill `rgba(255,255,255,0.1)`, padding 4px 10px, 12px text. A 7px amber diamond (`#fbbf24`) and the text "1 needs you". See §5. |
 | 6 | Window controls, **Linux and Windows** | See §3. |
@@ -91,6 +91,29 @@ No screen's header lost or gained a control. Pause, Diff, Terminal and the other
 - `reference/chrome/Main.<theme>.<platform>.png`: the main workspace screen with macOS and Windows controls.
 - `reference/chrome/titlebar.<theme>.<platform>.png`: the top 64px for all three platforms.
 - `reference/<Frame>.geometry.json`: element boxes, measured with the Linux controls.
+
+## 8. App mark (added later on 2026-11-30)
+
+The pane glyph is replaced by the saffron crocus: three purple petals with three gold threads. Files are in `icon/`.
+
+| File | Use |
+|---|---|
+| `icon/saffron-icon-dark.svg`, `-512.png`, `-1024.png` | App icon. Rounded tile `#0f172a`, corner radius 22% of the side, mark inset 18%. |
+| `icon/saffron-icon-light.svg`, `-512.png` | App icon on white, 1px `#cbd5e1` edge. Use where the platform wants a light tile. |
+| `icon/saffron-mark-small.svg` | The mark in the top bar and anywhere under about 32px. One step lighter so it holds on the dark bar. |
+| `icon/saffron-mark-mono.svg` | Single colour (`currentColor`), no threads. Tray icon and macOS template image. |
+
+Geometry, on a 64 by 64 grid. One petal path, `M32 8 C43 22 43 40 32 56 C21 40 21 22 32 8 Z`, drawn three times: rotated −30 and +30 degrees about (32, 56) for the side petals, then unrotated on top for the centre. Threads are three lines from (32, 46) to (32, 27), (26, 30) and (38, 30), stroke 3.5, round caps.
+
+| Part | App icon, dark | App icon, light | Small mark |
+|---|---|---|---|
+| Centre petal | `#8b5cf6` | `#7c3aed` | `#a78bfa` |
+| Side petals | `#6d28d9` | `#5b21b6` | `#8b5cf6` |
+| Threads | `#fbbf24` | `#c2410c` | `#fbbf24` |
+
+In the bar the mark keeps the old box: 19 by 19, 8px before the name, so the measured positions in section 4 still hold. Give it the accessible name "Saffron mark", or hide it from assistive tech if the name beside it is read.
+
+Not done: platform icon bundles (`.ico`, `.icns`, the Linux hicolor sizes). Generate them from `saffron-icon-dark.svg`. Below 24px the threads merge into one gold stroke; that is expected.
 
 ## Unchanged
 

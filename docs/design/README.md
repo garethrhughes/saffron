@@ -21,6 +21,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 - `*.dc.html`: one file per screen. Plain HTML with inline styles, so sizes, spacing and colours can be read straight from the markup. The `{{theme}}` hole and the small script at the bottom of each file belong to the design tool and are not app code. The HTML is a reference for layout and values, not markup to port.
 - `canvas.json`: the canvas index. It lists every frame, its title and page, and holds the build notes as `notes`.
 - `tokens.css`: the colour roles for the three themes drawn (Dark, Default Light, Flexoki Dark).
+- `icon/`: the app icon and mark (saffron crocus) as SVG and PNG. Values are in section 8 of the top bar delta.
 - `DELTA-*.md`: what changed since the previous export, written for whoever is building it. Read the newest first.
 - `reference/`: a 2x PNG of every frame in each theme, and a geometry file per frame with element boxes. See `reference/README.md`.
 

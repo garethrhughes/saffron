@@ -197,6 +197,14 @@
       "w": 1440,
       "x": 1520,
       "y": 4500
+    },
+    "Icon.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 660,
+      "title": "Saffron icon: three options",
+      "page": "icon"
     }
   },
   "createdOnFiles": {
@@ -256,7 +264,7 @@
     },
     "b-main-0": {
       "fill": "blue",
-      "text": "Build note: Top bar (Option A, borrowed from the Squirrel Notes title bar). One 44px bar in the rail colour across the whole window, on every screen and in every theme. Left to right: window controls on macOS, the side-panel toggle, the app mark and name, the command field (centred, 440px at most, opens the command bar), the \"needs you\" pill, then window controls on Linux and Windows. The app mark is no longer at the top of the rail, and the rail is 56px on every platform.",
+      "text": "Build note: Top bar (Option A, borrowed from the Squirrel Notes title bar). One 44px bar in the rail colour across the whole window, on every screen and in every theme. Left to right: window controls on macOS, the side-panel toggle, the app mark and name, the command field (centred, 440px at most, opens the command bar), the \"needs you\" pill, then window controls on Linux and Windows. The app mark is no longer at the top of the rail, and the rail is 56px on every platform. The app mark is the saffron crocus (icon option B): three purple petals with gold threads, 19px in the bar.",
       "w": 440,
       "x": 3040,
       "y": 2040
@@ -558,7 +566,8 @@
     "TopBarBPlatforms.dc.html",
     "TopBarB.dc.html",
     "TopBarCPlatforms.dc.html",
-    "TopBarC.dc.html"
+    "TopBarC.dc.html",
+    "Icon.dc.html"
   ],
   "pages": [
     {
@@ -572,6 +581,10 @@
     {
       "id": "topbar",
       "name": "Top bar options"
+    },
+    {
+      "id": "icon",
+      "name": "Icon options"
     }
   ],
   "title": "Saffron: agent workbench"
