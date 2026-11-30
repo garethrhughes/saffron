@@ -241,6 +241,13 @@ public interface IProvider
     /// <summary>The name of the program the adapter drives, as the Providers card shows it. Defaults to the provider's own name.</summary>
     string RuntimeName => DisplayName;
 
+    /// <summary>
+    /// The tool names the adapter knows, which it and Core log as they are; any other name is runtime data and is
+    /// logged as <c>other</c> with its length (infosec F6; one list for both since the second review). The names
+    /// are the adapter's, so this is where they come from.
+    /// </summary>
+    IReadOnlyCollection<string> KnownToolNames { get; }
+
     /// <summary>The version of the spawn contract (arguments, environment, init check). A stored preflight result with another value counts as not run.</summary>
     int RuntimeContractVersion { get; }
 

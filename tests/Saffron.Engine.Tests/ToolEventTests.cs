@@ -267,6 +267,27 @@ public sealed class ToolEventTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// The second review: Core logs against the provider's own list of the tool names it knows, the list the adapter
+    /// logs against, so a denied tool the adapter names (a Bash call that was refused) is named in Core's log too.
+    /// </summary>
+    [Fact]
+    public async Task A_tool_name_the_provider_knows_is_logged_by_name()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.KnownToolNames = [.. ScratchpadPolicy.Tools, "Bash"];
+        _fixture.Provider.Enqueue(new FakeTurn().Session()
+            .Emit(new ToolCallStarted("c1", "Bash", ToolEffect.Runs, "ls", "{}", ToolVerdict.NotGranted)).Emit(new ToolResult("c1", ToolOutcome.Denied, "no", 0))
+            .Emit(new TurnCompleted()));
+
+        await _fixture.RunThreadAsync("Go");
+        await _fixture.CloseAsync();
+
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("\"Tool\":\"Bash\",\"Effect\"");
+        log.ShouldContain("\"Tool\":\"Bash\",\"Outcome\"");
+    }
+
+    /// <summary>
     /// AC-19: the real log files, after calls whose content, names and messages carry canaries: none of them is
     /// in any log, while the calls themselves were logged.
     /// </summary>

@@ -118,6 +118,9 @@ public sealed class FakeProvider : IProvider
 
     public string RuntimeName => "Fake Runtime";
 
+    /// <summary>The tool names it knows; by default the Scratchpad's five.</summary>
+    public IReadOnlyCollection<string> KnownToolNames { get; set; } = ScratchpadPolicy.Tools;
+
     /// <summary>What the next "Check again" (or the first start) finds. Defaults to a tested pin.</summary>
     public RuntimeResolution Resolution { get; set; } = Resolved(Pin());
 

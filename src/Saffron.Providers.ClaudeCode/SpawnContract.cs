@@ -110,7 +110,7 @@ public static class SpawnContract
     /// <summary>The built-in tools the policy denies by name, which removes them from the model's context (section 3.1).</summary>
     public static IReadOnlyList<string> DeniedTools { get; } = ["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"];
 
-    /// <summary>The tool names the adapter knows and logs as they are; any other is logged as <c>other</c> (infosec F6).</summary>
+    /// <summary>The tool names the adapter knows; it and Core (through <c>IProvider.KnownToolNames</c>) log them as they are, any other as <c>other</c> (infosec F6).</summary>
     public static IReadOnlyList<string> KnownTools { get; } = [.. FileTools, .. DeniedTools];
 
     /// <summary>

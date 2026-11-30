@@ -64,6 +64,8 @@ public sealed class ScriptedProvider : IProvider
 
     public string RuntimeName => Runtime.Name;
 
+    public IReadOnlyCollection<string> KnownToolNames => ScratchpadPolicy.Tools;
+
     /// <summary>True to hold a real child process for the length of each turn, as the adapter holds the CLI.</summary>
     public bool SpawnsChild { get; init; }
 

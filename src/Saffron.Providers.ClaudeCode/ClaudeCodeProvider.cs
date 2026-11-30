@@ -71,6 +71,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
     public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
 
+    public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
+
     public int RuntimeContractVersion => SpawnContract.Version;
 
     public bool IsTestedVersion(string version) => TestedVersions.Contains(version);
@@ -312,7 +314,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             ToolVerdict verdict = ScratchpadToolPolicy.Verdict(use.Name, use.InputJson, request.WorkingDirectory, request.GrantedTools);
                             ToolEffect effect = ScratchpadToolPolicy.Effect(use.Name);
-                            string loggedName = ToolNames.ForLog(use.Name, SpawnContract.KnownTools);
+                            string loggedName = ToolNames.ForLog(use.Name, KnownToolNames);
                             open.Add(new OpenCall(use.Id, loggedName, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
                             yield return new ToolCallStarted(use.Id, use.Name, effect, ScratchpadToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
