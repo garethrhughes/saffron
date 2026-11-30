@@ -83,10 +83,7 @@ public sealed class ToolPolicyTests
     [InlineData("Edit", "chain/../secret")]
     public void A_dot_dot_after_a_link_is_taken_from_the_links_target(string tool, string path)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Links on real folders are checked on Unix only.");
 
         using RealFolders folders = new();
         folders.Link("link", folders.Deep);
@@ -139,10 +136,7 @@ public sealed class ToolPolicyTests
     [Fact]
     public void A_dot_dot_that_stays_inside_after_its_link_is_inside()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Links on real folders are checked on Unix only.");
 
         using RealFolders folders = new();
         Directory.CreateDirectory(Path.Combine(folders.Work, "real", "sub"));
