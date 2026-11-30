@@ -294,8 +294,8 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
     public void Folder(string path, uint mode = 0x1ED /* 0755 */, uint owner = User, uint group = User) =>
         Identities[path] = new FileIdentity(false, false, true, owner, group, mode, DeviceNumber, _nextInode++, 4096, 1_796_000_000_000);
 
-    public FileIdentity File(string path, uint mode = 0x1ED /* 0755 */, uint owner = User, uint group = User, long size = 251_658_240, long modified = 1_796_000_000_123) =>
-        Identities[path] = new FileIdentity(false, true, false, owner, group, mode, DeviceNumber, _nextInode++, size, modified);
+    public FileIdentity File(string path, uint mode = 0x1ED /* 0755 */, uint owner = User, uint group = User, long size = 251_658_240, long modified = 1_796_000_000_123, long changed = 1_796_000_000_456) =>
+        Identities[path] = new FileIdentity(false, true, false, owner, group, mode, DeviceNumber, _nextInode++, size, modified, changed);
 
     public void Link(string path, string target, uint owner = User)
     {

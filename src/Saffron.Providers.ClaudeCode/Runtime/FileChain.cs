@@ -78,9 +78,10 @@ internal static class FileChain
         return new ChainWalk(RefusedNotFile, null, null, MostHops);
     }
 
-    /// <summary>The same file: device, inode, size and modification time.</summary>
+    /// <summary>The same file: device, inode, size, and modification and status-change times (infosec F7).</summary>
     public static bool SameFile(FileIdentity left, FileIdentity right) =>
-        left.Device == right.Device && left.Inode == right.Inode && left.Size == right.Size && left.ModifiedUnixMs == right.ModifiedUnixMs;
+        left.Device == right.Device && left.Inode == right.Inode && left.Size == right.Size && left.ModifiedUnixMs == right.ModifiedUnixMs
+        && left.ChangedUnixMs == right.ChangedUnixMs;
 
     private static string? Refusal(FileIdentity identity, IFileIdentityReader reader)
     {

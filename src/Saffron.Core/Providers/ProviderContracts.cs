@@ -32,9 +32,14 @@ public interface ICredentialScheme
 /// <param name="ResolvedPath">The final target after every link; this is what is started.</param>
 /// <param name="ModifiedUnixMs">The target's modification time, Unix milliseconds.</param>
 /// <param name="ResolvedAt">When it was resolved, Unix milliseconds.</param>
+/// <param name="ChangedUnixMs">
+/// The target's status-change time (ctime), Unix milliseconds (infosec F7): a rewrite in place that resets the
+/// modification time still moves it, and no user call can set it. A pin stored before it existed reads 0, which
+/// no file has, so it shows Changed until the user checks again.
+/// </param>
 public sealed record RuntimePin(
     string FoundPath, string ResolvedPath, ulong Device, ulong Inode, long Size, long ModifiedUnixMs,
-    string Version, long ResolvedAt);
+    string Version, long ResolvedAt, long ChangedUnixMs = 0);
 
 public enum PreflightOutcome { NotRun, Passed, Failed }
 

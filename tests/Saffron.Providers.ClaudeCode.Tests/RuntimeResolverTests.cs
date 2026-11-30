@@ -26,7 +26,7 @@ public sealed class RuntimeResolverTests : IDisposable
         RuntimeResolution resolution = await ResolveAsync();
 
         resolution.ShouldBe(new RuntimeResolution(
-            new RuntimePin(AdapterFixture.Found, AdapterFixture.Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, "2.1.332", _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds()),
+            new RuntimePin(AdapterFixture.Found, AdapterFixture.Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, "2.1.332", _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds(), target.ChangedUnixMs),
             null, AdapterFixture.Found, AdapterFixture.Executable, "2.1.332"));
         ProcessStart version = _fixture.Launcher.Starts.ShouldHaveSingleItem();
         version.FileName.ShouldBe(AdapterFixture.Executable);
@@ -251,7 +251,7 @@ public sealed class RuntimeResolverTests : IDisposable
         _fixture.PathSearches.ShouldBe(0);
     }
 
-    public static TheoryData<string> IdentityFields => new() { "device", "inode", "size", "mtime" };
+    public static TheoryData<string> IdentityFields => new() { "device", "inode", "size", "mtime", "ctime" };
 
     [Theory]
     [MemberData(nameof(IdentityFields))]
@@ -263,6 +263,7 @@ public sealed class RuntimeResolverTests : IDisposable
             "device" => identity with { Device = identity.Device + 1 },
             "inode" => identity with { Inode = identity.Inode + 1 },
             "size" => identity with { Size = identity.Size + 1 },
+            "ctime" => identity with { ChangedUnixMs = identity.ChangedUnixMs + 1 },
             _ => identity with { ModifiedUnixMs = identity.ModifiedUnixMs + 1 },
         });
 
@@ -315,7 +316,7 @@ public sealed class RuntimeResolverTests : IDisposable
         _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI runtime resolve: " + code, StringComparison.Ordinal));
         if (_fixture.Files.Identities.TryGetValue(AdapterFixture.Executable, out FileIdentity? target) && target.IsRegularFile && code != "refused_script")
         {
-            _fixture.Provider.CheckRuntime(new RuntimePin(AdapterFixture.Found, AdapterFixture.Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, "2.1.332", 0)).ShouldBe(code);
+            _fixture.Provider.CheckRuntime(new RuntimePin(AdapterFixture.Found, AdapterFixture.Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, "2.1.332", 0, target.ChangedUnixMs)).ShouldBe(code);
         }
     }
 }

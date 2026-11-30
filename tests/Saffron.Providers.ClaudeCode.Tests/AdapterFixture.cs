@@ -82,7 +82,7 @@ public sealed class AdapterFixture : IDisposable
     public RuntimePin Pin(string version = "2.1.332")
     {
         Saffron.Core.Diagnostics.FileIdentity target = Files.Identities[Executable];
-        return new RuntimePin(Found, Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, version, ResolvedAt: 1_796_000_000_000);
+        return new RuntimePin(Found, Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, version, ResolvedAt: 1_796_000_000_000, target.ChangedUnixMs);
     }
 
     public TurnRequest Request(SessionRef? session = null, string message = "Hello", IReadOnlyList<string>? tools = null) => new()

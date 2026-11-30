@@ -84,6 +84,26 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
         Provider().CheckRuntime(pin).ShouldBe("runtime_changed");
     }
 
+    /// <summary>
+    /// Infosec F7: a rewrite in place that keeps the size and puts the modification time back is seen by the
+    /// status-change time, which the kernel moves on every write and no user call can set.
+    /// </summary>
+    [Fact]
+    public void Rewriting_the_target_in_place_with_its_size_and_modification_time_kept_is_a_change()
+    {
+        RuntimePin pin = Pin();
+        DateTime modified = File.GetLastWriteTimeUtc(_target);
+        Thread.Sleep(20);
+        byte[] bytes = File.ReadAllBytes(_target);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(_target, bytes);
+        File.SetLastWriteTimeUtc(_target, modified);
+        FileIdentity after = _reader.Read(_target).ShouldNotBeNull();
+        (after.Size, after.ModifiedUnixMs, after.Inode).ShouldBe((pin.Size, pin.ModifiedUnixMs, pin.Inode));
+
+        Provider().CheckRuntime(pin).ShouldBe("runtime_changed");
+    }
+
     [Fact]
     public void Re_pointing_the_link_to_a_new_version_and_leaving_the_old_one_is_a_change()
     {
@@ -121,7 +141,7 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
     private RuntimePin Pin()
     {
         FileIdentity identity = _reader.Read(_target).ShouldNotBeNull();
-        return new RuntimePin(_found, _target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "9.9.9", 0);
+        return new RuntimePin(_found, _target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "9.9.9", 0, identity.ChangedUnixMs);
     }
 
     private ClaudeCodeProvider Provider() => new(

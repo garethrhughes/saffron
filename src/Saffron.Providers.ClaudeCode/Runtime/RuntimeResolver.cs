@@ -71,7 +71,7 @@ public sealed partial class ClaudeCodeProvider
         }
 
         FileIdentity identity = second.Target;
-        RuntimePin pin = new(found, target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, version, _time.GetUtcNow().ToUnixTimeMilliseconds());
+        RuntimePin pin = new(found, target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, version, _time.GetUtcNow().ToUnixTimeMilliseconds(), identity.ChangedUnixMs);
         RuntimeChecked(_logger, "resolve", "ok", version, second.Hops, target != found);
         return new RuntimeResolution(pin, null, found, target, version);
     }
@@ -82,7 +82,8 @@ public sealed partial class ClaudeCodeProvider
     /// device, inode, size and modification time must be the pin's.
     ///
     /// What this does not cover: the check and the start are two steps, so a file swapped between them is
-    /// started; a rewrite in place that keeps the size and resets the time is not seen (risk R-b).
+    /// started (risk R-024). A rewrite in place that keeps the size and resets the modification time is seen by the
+    /// status-change time (infosec F7), which no user call can set; one by root that also resets the clock is not.
     /// </summary>
     public string? CheckRuntime(RuntimePin pin)
     {
@@ -107,7 +108,8 @@ public sealed partial class ClaudeCodeProvider
     }
 
     private static bool SameAsPin(FileIdentity identity, RuntimePin pin) =>
-        identity.Device == pin.Device && identity.Inode == pin.Inode && identity.Size == pin.Size && identity.ModifiedUnixMs == pin.ModifiedUnixMs;
+        identity.Device == pin.Device && identity.Inode == pin.Inode && identity.Size == pin.Size && identity.ModifiedUnixMs == pin.ModifiedUnixMs
+        && identity.ChangedUnixMs == pin.ChangedUnixMs;
 
     private ChainWalk Walk(string found) => FileChain.Walk(found, _files, _options.ReadLinkTarget);
 

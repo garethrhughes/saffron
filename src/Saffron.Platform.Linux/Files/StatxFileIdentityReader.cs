@@ -16,8 +16,8 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private const int AtSymlinkNoFollow = 0x100;
     private const uint StatxBasicStats = 0x7ff;
 
-    // What the reader needs back: type, mode, owner, group, inode, size and modification time.
-    private const uint Needed = 0x1 | 0x2 | 0x8 | 0x10 | 0x40 | 0x100 | 0x200;
+    // What the reader needs back: type, mode, owner, group, inode, size, and the modification and status-change times.
+    private const uint Needed = 0x1 | 0x2 | 0x8 | 0x10 | 0x40 | 0x80 | 0x100 | 0x200;
     private const uint TypeMask = 0xF000;
     private const uint LinkType = 0xA000;
     private const uint RegularType = 0x8000;
@@ -50,10 +50,11 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
         uint type = buffer.Mode & TypeMask;
         long modified = (buffer.ModifiedSeconds * 1000) + (buffer.ModifiedNanoseconds / 1_000_000);
+        long changed = (buffer.ChangedSeconds * 1000) + (buffer.ChangedNanoseconds / 1_000_000);
         return new FileIdentity(
             IsLink: type == LinkType, IsRegularFile: type == RegularType, IsDirectory: type == DirectoryType,
             buffer.OwnerId, buffer.GroupId, buffer.Mode & PermissionMask,
-            Device(buffer.DeviceMajor, buffer.DeviceMinor), buffer.Inode, (long)buffer.Size, modified);
+            Device(buffer.DeviceMajor, buffer.DeviceMinor), buffer.Inode, (long)buffer.Size, modified, changed);
     }
 
     /// <summary>
@@ -146,6 +147,8 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
         [FieldOffset(28)] public ushort ModeAndType;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(40)] public ulong Size;
+        [FieldOffset(96)] public long ChangedSeconds;
+        [FieldOffset(104)] public uint ChangedNanoseconds;
         [FieldOffset(112)] public long ModifiedSeconds;
         [FieldOffset(120)] public uint ModifiedNanoseconds;
         [FieldOffset(136)] public uint DeviceMajor;

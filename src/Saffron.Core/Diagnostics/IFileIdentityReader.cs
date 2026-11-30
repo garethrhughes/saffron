@@ -2,9 +2,10 @@ namespace Saffron.Core.Diagnostics;
 
 /// <summary>What the pinning checks read about a path (feature 0002, section 2.4). Times are Unix milliseconds.</summary>
 /// <param name="Mode">The permission bits, as in <c>st_mode &amp; 07777</c>.</param>
+/// <param name="ChangedUnixMs">The status-change time (ctime), which every write, chmod or rename moves and no user call can set (infosec F7).</param>
 public sealed record FileIdentity(
     bool IsLink, bool IsRegularFile, bool IsDirectory, uint OwnerId, uint GroupId, uint Mode,
-    ulong Device, ulong Inode, long Size, long ModifiedUnixMs);
+    ulong Device, ulong Inode, long Size, long ModifiedUnixMs, long ChangedUnixMs = 0);
 
 /// <summary>
 /// Reads a path's identity without following a link. The Linux implementation calls <c>statx</c>; on a platform

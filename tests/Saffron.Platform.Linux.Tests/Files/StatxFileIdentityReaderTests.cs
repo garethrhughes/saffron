@@ -124,8 +124,8 @@ public sealed class StatxFileIdentityReaderTests : IDisposable
 
     private static void ShouldMatchStat(FileIdentity identity, string path)
     {
-        // %d device number, %i inode, %s size, %u owner, %g group, %a mode in octal, %.3Y mtime with milliseconds.
-        string[] fields = Run("stat", "-c", "%d %i %s %u %g %a %.3Y", path).Split(' ');
+        // %d device number, %i inode, %s size, %u owner, %g group, %a mode in octal, %.3Y mtime and %.3Z ctime with milliseconds.
+        string[] fields = Run("stat", "-c", "%d %i %s %u %g %a %.3Y %.3Z", path).Split(' ');
         identity.Device.ShouldBe(ulong.Parse(fields[0], CultureInfo.InvariantCulture));
         identity.Inode.ShouldBe(ulong.Parse(fields[1], CultureInfo.InvariantCulture));
         identity.Size.ShouldBe(long.Parse(fields[2], CultureInfo.InvariantCulture));
@@ -133,6 +133,7 @@ public sealed class StatxFileIdentityReaderTests : IDisposable
         identity.GroupId.ShouldBe(uint.Parse(fields[4], CultureInfo.InvariantCulture));
         identity.Mode.ShouldBe(Convert.ToUInt32(fields[5], 8));
         identity.ModifiedUnixMs.ShouldBe((long)decimal.Truncate(decimal.Parse(fields[6], CultureInfo.InvariantCulture) * 1000));
+        identity.ChangedUnixMs.ShouldBe((long)decimal.Truncate(decimal.Parse(fields[7], CultureInfo.InvariantCulture) * 1000));
     }
 
     /// <summary>Runs a coreutils command with an argument list (no shell) and returns its trimmed output.</summary>
