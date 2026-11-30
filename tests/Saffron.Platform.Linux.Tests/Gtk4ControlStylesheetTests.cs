@@ -1,0 +1,190 @@
+using System.Text.RegularExpressions;
+using Saffron.Platform.Linux.Corrections;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Platform.Linux.Tests;
+
+/// <summary>
+/// The stylesheet rules for restyled stock Button, Entry and Editor (spike S6). Every value in the spec is
+/// distinct, so each one in the output can be traced to the member that supplied it.
+/// </summary>
+public sealed partial class Gtk4ControlStylesheetTests
+{
+    private static readonly Gtk4SelectionStyle Selection = new(BackgroundHex: "#61afef", BackgroundAlpha: 0.28, InkHex: "#f0f1f2");
+
+    private static readonly Gtk4StylesheetSpec Spec = new(
+        Buttons: [new Gtk4ButtonStyle("rail", 10, "#e6e9ef")],
+        FocusRingHex: "#61afee",
+        FocusRingAlpha: 0.35,
+        FocusRingWidth: 2,
+        HoverWashAlpha: 0.08,
+        PressedWashAlpha: 0.16,
+        DisabledOpacity: 0.5,
+        WindowCornerRadius: 11,
+        TextButtons:
+        [
+            new Gtk4TextButtonStyle("raised", PaddingVertical: 6, PaddingHorizontal: 12, CornerRadius: 8, BorderWidth: 1, BorderHex: "#3a3f4b", FillHex: "#3e4451", InkHex: "#e6e9ee", LabelLineHeight: 1.25),
+            new Gtk4TextButtonStyle("ghost", PaddingVertical: 5, PaddingHorizontal: 13, CornerRadius: 7, BorderWidth: 1.5, BorderHex: "#3a3f4c", FillHex: null, InkHex: "#e06c75", LabelLineHeight: 1.125),
+        ],
+        Fields:
+        [
+            new Gtk4FieldStyle("field", PaddingVertical: 9, PaddingHorizontal: 14, CornerRadius: 4, BorderWidth: 3, BorderHex: "#3a3f4d", FillHex: "#21252b", InkHex: "#e6e9ed", PlaceholderHex: "#9da5b4", CaretHex: "#528bff", Selection: Selection, FocusBorderHex: "#61afed"),
+        ],
+        TextAreas:
+        [
+            new Gtk4TextAreaStyle("composer", PaddingVertical: 15, PaddingHorizontal: 16, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.375),
+        ],
+        EditorScrollBar: new Gtk4ScrollBarStyle(ThumbHex: "#5c6370", Width: 17, CornerRadius: 18));
+
+    private static readonly Gtk4StylesheetSpec WithoutTheOptionalParts = Spec with { TextButtons = null, Fields = null, TextAreas = null, EditorScrollBar = null };
+
+    private static readonly string Css = Gtk4Stylesheet.Build(Spec);
+    private static readonly string[] Rules = Css.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    [Fact]
+    public void A_filled_text_button_rests_with_its_padding_border_radius_fill_and_ink()
+    {
+        Rules.ShouldContain("button.sf.raised { padding: 6px 12px; border: 1px solid #3a3f4b; border-radius: 8px; background-color: #3e4451; color: #e6e9ee; }");
+    }
+
+    [Fact]
+    public void A_text_button_without_a_fill_rests_transparent()
+    {
+        Rules.ShouldContain("button.sf.ghost { padding: 5px 13px; border: 1.5px solid #3a3f4c; border-radius: 7px; background-color: transparent; color: #e06c75; }");
+    }
+
+    [Theory]
+    [InlineData("raised", "1.25")]
+    [InlineData("ghost", "1.125")]
+    public void A_text_buttons_label_gets_the_line_height_from_the_spec_and_no_spacing_of_its_own(string cssClass, string lineHeight)
+    {
+        Rules.ShouldContain($"button.sf.{cssClass} > label {{ line-height: {lineHeight}; padding: 0; margin: 0; }}");
+    }
+
+    [Theory]
+    [InlineData("hover", "0.08")]
+    [InlineData("active", "0.16")]
+    public void A_filled_text_button_mixes_its_ink_into_its_fill_when_hovered_and_pressed(string state, string amount)
+    {
+        Rules.ShouldContain($"button.sf.raised:{state} {{ background-color: mix(#3e4451, #e6e9ee, {amount}); }}");
+    }
+
+    [Theory]
+    [InlineData("hover", "0.08")]
+    [InlineData("active", "0.16")]
+    public void A_transparent_text_button_is_washed_with_its_ink_when_hovered_and_pressed(string state, string amount)
+    {
+        Rules.ShouldContain($"button.sf.ghost:{state} {{ background-color: alpha(#e06c75, {amount}); }}");
+    }
+
+    [Fact]
+    public void A_text_button_shows_the_focus_ring_for_keyboard_focus_only()
+    {
+        Rules.ShouldContain("button.sf.raised:focus-visible { box-shadow: 0 0 0 2px alpha(#61afee, 0.35); }");
+    }
+
+    [Fact]
+    public void A_field_loses_the_themes_frame_and_takes_its_box_and_colours_from_the_spec()
+    {
+        Rules.ShouldContain("entry.sf.field { min-width: 0; min-height: 0; margin: 0; padding: 9px 14px; border: 3px solid #3a3f4d; border-radius: 4px; background-image: none; background-color: #21252b; color: #e6e9ed; caret-color: #528bff; box-shadow: none; outline: none; }");
+    }
+
+    [Fact]
+    public void A_fields_text_node_adds_no_height_or_spacing()
+    {
+        Rules.ShouldContain("entry.sf.field > text { min-height: 0; padding: 0; margin: 0; }");
+    }
+
+    [Fact]
+    public void A_fields_empty_icon_slot_takes_no_room()
+    {
+        Rules.ShouldContain("entry.sf.field > image { min-width: 0; min-height: 0; padding: 0; margin: 0; }");
+    }
+
+    [Fact]
+    public void A_fields_placeholder_is_drawn_in_its_own_colour_at_full_opacity()
+    {
+        Rules.ShouldContain("entry.sf.field > text > placeholder { color: #9da5b4; opacity: 1; }");
+    }
+
+    [Fact]
+    public void A_fields_selection_is_the_given_colour_at_the_given_alpha_with_its_own_ink()
+    {
+        Rules.ShouldContain("entry.sf.field > text > selection { background-color: alpha(#61afef, 0.28); color: #f0f1f2; }");
+    }
+
+    [Fact]
+    public void A_focused_field_takes_the_focus_border_colour_and_the_focus_ring()
+    {
+        Rules.ShouldContain("entry.sf.field:focus-within { border-color: #61afed; box-shadow: 0 0 0 2px alpha(#61afee, 0.35); }");
+    }
+
+    [Fact]
+    public void A_text_area_is_transparent_with_the_given_ink_and_caret()
+    {
+        Rules.ShouldContain("textview.sf.composer, textview.sf.composer > text { background: none; background-color: transparent; color: #e6e9ec; caret-color: #528bfe; }");
+    }
+
+    [Fact]
+    public void A_text_area_takes_its_padding_and_line_height_from_the_spec_and_draws_no_outline()
+    {
+        Rules.ShouldContain("textview.sf.composer { padding: 15px 16px; line-height: 1.375; outline: none; }");
+    }
+
+    [Fact]
+    public void A_text_areas_selection_is_the_given_colour_at_the_given_alpha_with_its_own_ink()
+    {
+        Rules.ShouldContain("textview.sf.composer > text > selection { background-color: alpha(#61afef, 0.28); color: #f0f1f2; }");
+    }
+
+    [Fact]
+    public void An_editors_scroll_bar_has_no_trough_background_or_border()
+    {
+        Rules.ShouldContain("scrolledwindow.sf-editor-scroller > scrollbar, scrolledwindow.sf-editor-scroller > scrollbar > range > trough { background: none; border: none; }");
+    }
+
+    [Fact]
+    public void An_editors_scroll_thumb_takes_its_colour_width_and_radius_from_the_spec()
+    {
+        Rules.ShouldContain("scrolledwindow.sf-editor-scroller > scrollbar > range > trough > slider { min-width: 17px; border: none; border-radius: 18px; background-color: #5c6370; }");
+    }
+
+    [Fact]
+    public void Every_colour_in_the_stylesheet_was_supplied_by_the_spec()
+    {
+        string[] supplied = ["#e6e9ef", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afed", "#e6e9ec", "#528bfe", "#5c6370"];
+
+        Hex().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Every_length_in_the_stylesheet_was_supplied_by_the_spec()
+    {
+        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px"];
+
+        Length().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("entry")]
+    [InlineData("textview")]
+    [InlineData("scrolledwindow")]
+    [InlineData("label")]
+    public void A_spec_without_the_optional_parts_writes_no_rule_for_them(string node)
+    {
+        Gtk4Stylesheet.Build(WithoutTheOptionalParts).ShouldNotContain(node);
+    }
+
+    [Fact]
+    public void The_optional_parts_leave_the_rules_that_were_there_before_as_they_were()
+    {
+        Css.ShouldStartWith(Gtk4Stylesheet.Build(WithoutTheOptionalParts));
+    }
+
+    [GeneratedRegex("#[0-9a-fA-F]{3,8}")]
+    private static partial Regex Hex();
+
+    [GeneratedRegex(@"\d+(\.\d+)?px")]
+    private static partial Regex Length();
+}
