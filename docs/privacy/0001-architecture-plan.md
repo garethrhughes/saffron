@@ -1,6 +1,6 @@
 # 0001 — Privacy impact assessment: Architecture plan
 
-**Feature:** [0001](../features/0001-slice-1-shell-and-streaming-thread.md) (slice 1), [0002](../features/0002-slice-2a-tools.md) (slice 2a) · **Proposal:** [0001](../proposals/0001-architecture-plan.md)
+**Feature:** [0001](../features/0001-slice-1-shell-and-streaming-thread.md) (slice 1), [0002](../features/0002-slice-2a-tools.md) (slice 2a), [0003](../features/0003-slice-2b-permissions.md) (slice 2b) · **Proposal:** [0001](../proposals/0001-architecture-plan.md)
 **Date:** 2026-11-30
 **Author:** Architect Agent
 **Screening answers that triggered it:** 1, 2, 3, 4, 5
