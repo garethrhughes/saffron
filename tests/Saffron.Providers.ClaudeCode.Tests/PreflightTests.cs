@@ -1,3 +1,4 @@
+using Saffron.Core.Bridge;
 using Saffron.Core.Providers;
 using Saffron.Providers.ClaudeCode.Processes;
 using Shouldly;
@@ -279,6 +280,18 @@ public sealed class PreflightTests : IDisposable
         (await PreflightAsync()).ShouldBe(new PreflightResult(true, null));
         _fixture.Hub.Runs.ShouldHaveSingleItem().IsRevoked.ShouldBeTrue();
         _fixture.Hub.Runs[0].ExpectedParent.ShouldBe(_fixture.Launcher.Processes[0].Id);
+    }
+
+    /// <summary>X2b-I2: a hub that cannot listen (here, a socket path too long, as the integrated run met) starts no CLI.</summary>
+    [Fact]
+    public async Task A_run_the_hub_refused_at_open_starts_nothing_and_fails_as_bridge_unavailable()
+    {
+        _fixture.Options = _fixture.Options with { BridgeHub = new UnavailableBridgeHub(HubRefusals.PathTooLong) };
+        EnqueueRecorded();
+
+        PreflightResult result = await PreflightAsync().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        (result, _fixture.Launcher.Starts.Count).ShouldBe((new PreflightResult(false, "bridge_unavailable"), 0));
     }
 
     [Fact]

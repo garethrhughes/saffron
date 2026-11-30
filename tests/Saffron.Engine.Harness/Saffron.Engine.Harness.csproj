@@ -21,4 +21,10 @@
     <ProjectReference Include="..\..\src\Saffron.Platform\Saffron.Platform.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
   </ItemGroup>
+
+  <!-- Feature 0003: the real AOT bridge beside the harness, as the Linux head puts it beside the app. -->
+  <Import Project="..\..\src\Saffron.Bridge\Saffron.Bridge.Publish.targets" />
+  <Target Name="SaffronCopyBridgeForHarness" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="SaffronPublishBridge" Condition="'$(SaffronBridgeCanPublish)' == 'true'">
+    <Copy SourceFiles="$(SaffronBridgeImage)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

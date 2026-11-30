@@ -136,6 +136,13 @@ public sealed partial class ClaudeCodeProvider
         }
 
         using BridgeRun run = bridge;
+
+        // X2b-I2, as a turn's: a hub that cannot listen hands out a run no bridge can claim, so nothing is started.
+        if (run.Claimed is { IsFaulted: true, Exception.InnerException: BridgeUnavailableException })
+        {
+            return BridgeUnavailable;
+        }
+
         IChildProcess process;
         try
         {

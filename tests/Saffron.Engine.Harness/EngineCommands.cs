@@ -8,11 +8,15 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Secrets;
 using Saffron.Platform;
+using Saffron.Platform.Linux.Bridge;
 using Saffron.Platform.Linux.Files;
+using Saffron.Platform.Linux.Notifications;
+using Saffron.Platform.Linux.Processes;
 using Saffron.Platform.Logging;
 using Saffron.Providers.ClaudeCode;
 using Saffron.Providers.ClaudeCode.Processes;
@@ -29,6 +33,9 @@ internal static class EngineCommands
 {
     private const string DummyToken = "no-token-run-placeholder";
 
+    /// <summary>The runtime folder the hub's socket goes under, as the Linux head reads it (feature 0003, section 2.4).</summary>
+    private const string RuntimeDirectoryVariable = "XDG_RUNTIME_DIR";
+
     public static async Task<int> RunAsync(string command, string[] arguments, Func<string, string?> environment)
     {
         string? dataParent = Option(arguments, "--data");
@@ -39,8 +46,9 @@ internal static class EngineCommands
         }
 
         bool noToken = arguments.Contains("--no-token");
+        bool existingLogin = arguments.Contains("--existing-login");
         string? token = environment(SpawnContract.TokenVariable);
-        if (command == "turn" && !noToken && string.IsNullOrEmpty(token))
+        if (command == "turn" && !noToken && !existingLogin && string.IsNullOrEmpty(token))
         {
             Console.Error.WriteLine($"{SpawnContract.TokenVariable} is not set in this terminal. Export it, or pass --no-token.");
             return 2;
@@ -50,22 +58,43 @@ internal static class EngineCommands
         MemorySecretStore secrets = new();
         if (command == "turn")
         {
-            secrets.Put(ClaudeCredentialScheme.Token.Key, noToken ? DummyToken : token!);
+            secrets.Put(ClaudeCredentialScheme.Token.Key, noToken || existingLogin ? DummyToken : token!);
         }
 
         string? record = Option(arguments, "--record");
-        RecordingLauncher launcher = new(new SystemProcessLauncher(), record, noToken, noToken ? DummyToken : token);
+        RecordingLauncher launcher = new(new SystemProcessLauncher(), record, noToken, existingLogin, noToken || existingLogin ? DummyToken : token);
         using ILoggerFactory loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Debug }, paths));
+
+        // Feature 0003: the bridge, hub, inspector and notifier as the Linux head composes them (Composition/BridgeServices.cs
+        // and EngineServices.cs), one hub for the adapter and the engine. The bridge's digest is taken from the file beside
+        // the harness here; the head compiles it in at build time.
+        StatxFileIdentityReader files = new();
+        ProcFsProcessInspector processes = new();
+        string bridgePath = Path.Combine(AppContext.BaseDirectory, "saffron-bridge");
+        BridgeOptions bridge = new(bridgePath, FileDigest.Sha256(bridgePath) ?? string.Empty);
+        await using BridgeHub hub = new(
+            HubEndpoint.Choose(environment(RuntimeDirectoryVariable), paths.DataDirectory, files), bridge,
+            new SoPeerCredReader(), processes, files, loggers.CreateLogger<BridgeHub>());
         ClaudeCodeProvider provider = new(
             new ClaudeCodeOptions
             {
                 PassThroughEnvironment = SpawnContract.CapturePassThrough(environment),
                 ProbeStateDirectory = Path.Combine(paths.ProviderDirectory("claude"), "probe"),
                 PreflightDirectory = Path.Combine(paths.ProviderRoot, "preflight"),
+                Bridge = bridge,
+                BridgeHub = hub,
+                Processes = processes,
+                DataDirectory = paths.DataDirectory,
             },
-            launcher, new StatxFileIdentityReader(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
+            launcher, files, TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
         SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
-        await using SaffronEngine engine = new(new EngineOptions(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths)), store, provider, secrets, TimeProvider.System, loggers);
+        EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths))
+        {
+            BridgeHub = hub,
+            Processes = processes,
+            Notifier = new GioNotifications(loggers.CreateLogger<GioNotifications>()),
+        };
+        await using SaffronEngine engine = new(options, store, provider, secrets, TimeProvider.System, loggers);
         EngineStart start = await engine.StartAsync(CancellationToken.None);
         Console.WriteLine($"engine: {start.Outcome}; data {paths.DataDirectory}");
         if (start.Outcome != EngineStartOutcome.Ready)
@@ -77,6 +106,7 @@ internal static class EngineCommands
         {
             "probe" => await ProbeAsync(engine),
             "threads" => await ThreadsAsync(engine),
+            "show" => await ShowAsync(engine, arguments),
             "delete" => await DeleteAsync(engine, paths, arguments),
             _ => await TurnAsync(engine, paths, arguments, launcher),
         };
@@ -100,6 +130,38 @@ internal static class EngineCommands
 
         Console.WriteLine($"{snapshot.Scratchpad.Count} threads");
         return 0;
+    }
+
+    /// <summary>A thread's state, its failure and approval cards, and its event log, as a reopened app would show them.</summary>
+    private static async Task<int> ShowAsync(SaffronEngine engine, string[] arguments)
+    {
+        if (Option(arguments, "--thread") is not string id)
+        {
+            Console.Error.WriteLine(Usage.Text);
+            return 2;
+        }
+
+        ThreadId thread = new(id);
+        ThreadSnapshot snapshot = await FirstAsync(engine.Threads.ObserveAsync(thread, 50, CancellationToken.None), batch => ((ThreadReset)batch.Deltas[0]).Snapshot);
+        Console.WriteLine($"state: {snapshot.Header.State}/{snapshot.Header.Reason}");
+        Console.WriteLine($"failure card: {snapshot.Failure?.Kind.ToString() ?? "none"} canRetry={snapshot.Failure?.CanRetry} finished={snapshot.Failure?.ToolCallsFinished}");
+        Console.WriteLine($"approval card: {(snapshot.Approval is null ? "none" : snapshot.Approval.Tool)}");
+        foreach (ToolCallItem call in snapshot.Items.OfType<ToolCallItem>())
+        {
+            Console.WriteLine($"tool row {call.Seq}: {call.Tool} {call.Status}");
+        }
+
+        await PrintEventLogAsync(engine, thread);
+        return 0;
+    }
+
+    private static async Task PrintEventLogAsync(SaffronEngine engine, ThreadId thread)
+    {
+        EventLogBatch log = await FirstAsync(engine.Threads.ObserveEventLogAsync(thread, 40, CancellationToken.None), batch => batch);
+        foreach (EventLogRow row in log.Rows)
+        {
+            Console.WriteLine($"  {row.Seq,3} {row.Kind,-14} {string.Join(' ', row.Fields.Select(field => field.Name + "=" + field.Value))}");
+        }
     }
 
     private static async Task<int> TurnAsync(SaffronEngine engine, AppPaths paths, string[] arguments, RecordingLauncher launcher)
@@ -146,6 +208,12 @@ internal static class EngineCommands
         long? firstText = null;
         int batches = 0;
         ThreadState state = ThreadState.Working;
+
+        // Feature 0003: each approval card is answered with the next of --answers (allow, always, deny, stop, quit); a
+        // deny carries --note. With none left the harness waits, as the user would.
+        Queue<string> answers = new((Option(arguments, "--answers") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries));
+        string? note = Option(arguments, "--note");
+        bool quit = false;
         await foreach (ThreadDeltaBatch batch in engine.Threads.ObserveAsync(thread, 50, interrupt.Token))
         {
             batches++;
@@ -184,30 +252,83 @@ internal static class EngineCommands
                     case FailureChanged failure:
                         Console.WriteLine($"failure card: {failure.Card?.Kind} canRetry={failure.Card?.CanRetry} finished={failure.Card?.ToolCallsFinished}");
                         break;
+                    case ApprovalChanged { Card: ApprovalCard card }:
+                        Console.WriteLine($"approval card {card.RequestSeq}: {card.Tool} {card.Kind} offer={card.Offer} label={card.OfferLabel} more={card.MoreWaiting}");
+                        Console.WriteLine($"  command: {card.Input}");
+                        Console.WriteLine($"  reason: {card.Reason}");
+                        Console.WriteLine($"  rule: {card.RuleSentence}");
+                        quit = await AnswerAsync(engine, thread, card, answers, note);
+                        break;
+                    case ApprovalChanged:
+                        Console.WriteLine("approval card: gone");
+                        break;
                     default:
                         break;
                 }
             }
 
-            if (state != ThreadState.Working)
+            if (quit || state is not (ThreadState.Working or ThreadState.NeedsYou))
             {
                 break;
             }
         }
 
-        Console.WriteLine();
-        Console.WriteLine($"state: {state}; {batches} batches; first text after {(firstText?.ToString(CultureInfo.InvariantCulture) ?? "-")} ms; turn took {watch.ElapsedMilliseconds} ms");
-        EventLogBatch log = await FirstAsync(engine.Threads.ObserveEventLogAsync(thread, 20, CancellationToken.None), batch => batch);
-        foreach (EventLogRow row in log.Rows)
+        if (quit)
         {
-            Console.WriteLine($"  {row.Seq,3} {row.Kind,-14} {string.Join(' ', row.Fields.Select(field => field.Name + "=" + field.Value))}");
+            // Quit with a request waiting (section 9): the engine stops as the app's quit stops it, then the harness ends.
+            await engine.StopAsync(CancellationToken.None);
+            Console.WriteLine("quit: engine stopped with the request waiting");
+            launcher.Report();
+            return 0;
         }
 
+        Console.WriteLine();
+        Console.WriteLine($"state: {state}; {batches} batches; first text after {(firstText?.ToString(CultureInfo.InvariantCulture) ?? "-")} ms; turn took {watch.ElapsedMilliseconds} ms");
+        await PrintEventLogAsync(engine, thread);
         launcher.Report();
         string configFolder = paths.ProviderStateDirectory("claude", thread.Value);
         Console.WriteLine($"config folder: {FolderSize(configFolder)} bytes in {FileCount(configFolder)} files");
         Console.WriteLine($"temp folders naming the thread: {TempFolders(thread.Value).Count}");
         return state is ThreadState.Done or ThreadState.Stopped ? 0 : 1;
+    }
+
+    /// <summary>Answers <paramref name="card"/> with the next scripted answer. True when the answer is to quit.</summary>
+    private static async Task<bool> AnswerAsync(SaffronEngine engine, ThreadId thread, ApprovalCard card, Queue<string> answers, string? note)
+    {
+        if (!answers.TryDequeue(out string? next))
+        {
+            Console.WriteLine("  (no scripted answer left: waiting)");
+            return false;
+        }
+
+        Console.WriteLine($"  answer: {next}");
+        // stopN and quitN wait N seconds first, so the process tree can be looked at while the request waits.
+        string verb = next.TrimEnd("0123456789".ToCharArray());
+        if (int.TryParse(next.AsSpan(verb.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds))
+        {
+            Console.WriteLine($"  (waiting {seconds} s first)");
+            await Task.Delay(TimeSpan.FromSeconds(seconds));
+        }
+
+        switch (verb)
+        {
+            case "quit":
+                return true;
+            case "stop":
+                await engine.Threads.PauseAsync(thread, CancellationToken.None);
+                Console.WriteLine("  paused");
+                return false;
+            default:
+                ApprovalAnswer answer = verb switch
+                {
+                    "allow" => ApprovalAnswer.AllowOnce,
+                    "always" => ApprovalAnswer.AlwaysAllow,
+                    _ => ApprovalAnswer.Deny,
+                };
+                AnswerResult result = await engine.Threads.AnswerAsync(thread, card.RequestSeq, answer, answer == ApprovalAnswer.Deny ? note : null, CancellationToken.None);
+                Console.WriteLine($"  answer result: {result}");
+                return false;
+        }
     }
 
     /// <summary>Manual check M4: delete the thread, then count what is left of it. Only counts are printed.</summary>
@@ -336,7 +457,12 @@ internal static class EngineCommands
     /// (argument list and the names of its variables, never a value) and what its init said. With a record file
     /// it also keeps every line the CLI wrote, with the token's value replaced should it ever appear.
     /// </summary>
-    private sealed class RecordingLauncher(IProcessLauncher inner, string? recordFile, bool stripToken, string? token) : IProcessLauncher
+    /// <param name="existingLogin">
+    /// For a turn (a start that carries the token variable): the token and the per-thread configuration folder are
+    /// removed, so the CLI signs in with its own existing login in its default folder, as the V2a and V2b checks did. No
+    /// credential is read or copied by the harness. The preflight (no token) is left as built.
+    /// </param>
+    private sealed class RecordingLauncher(IProcessLauncher inner, string? recordFile, bool stripToken, bool existingLogin, string? token) : IProcessLauncher
     {
         private readonly List<string> _report = [];
 
@@ -346,6 +472,14 @@ internal static class EngineCommands
             {
                 Dictionary<string, string> environment = new(start.Environment);
                 environment.Remove(SpawnContract.TokenVariable);
+                start = start with { Environment = environment };
+            }
+
+            if (existingLogin && start.Environment.ContainsKey(SpawnContract.TokenVariable))
+            {
+                Dictionary<string, string> environment = new(start.Environment);
+                environment.Remove(SpawnContract.TokenVariable);
+                environment.Remove(SpawnContract.ConfigDirectoryVariable);
                 start = start with { Environment = environment };
             }
 

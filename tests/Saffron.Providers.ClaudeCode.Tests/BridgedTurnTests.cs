@@ -44,6 +44,17 @@ public sealed class BridgedTurnTests : IDisposable
         events[^1].ShouldBe(new TurnCompleted());
     }
 
+    /// <summary>X2b-I4: the turn-end kill of a completed turn is logged as completed, not as a failure (found in the integrated run).</summary>
+    [Fact]
+    public async Task The_turn_end_kill_of_a_completed_turn_is_logged_as_completed()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
+
+        await _fixture.RunAsync(_fixture.ToolRequest());
+
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("Process group killed: completed", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_command_request_carries_the_command_its_description_and_the_folder_verdict()
     {

@@ -18,6 +18,7 @@ switch (args[0])
     case "turn":
     case "delete":
     case "threads":
+    case "show":
         return await EngineCommands.RunAsync(args[0], rest, environment);
     default:
         Console.Error.WriteLine(Usage.Text);
@@ -28,8 +29,10 @@ internal static class Usage
 {
     public const string Text = """
         saffron-harness probe   --data <folder>
-        saffron-harness turn    --data <folder> --message <text> [--thread <id>] [--record <file>] [--no-token]
+        saffron-harness turn    --data <folder> --message <text> [--thread <id>] [--record <file>] [--no-token | --existing-login]
+                                [--answers allow|always|deny|stop[N]|quit[N],...] [--note <text>]
         saffron-harness threads --data <folder>
+        saffron-harness show    --data <folder> --thread <id>
         saffron-harness delete  --data <folder> --thread <id> [--canary <text>]
         saffron-harness secrets <get|set|delete> <kind> <id> [--prompt]     (private bus only)
 

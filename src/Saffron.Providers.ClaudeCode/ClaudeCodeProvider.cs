@@ -472,6 +472,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         resultSeen = true;
                         yield return new UsageReported(result.Usage);
                         ProviderEvent end = ResultMapping.Map(result, cliError, limitResetsAt);
+                        if (end is TurnCompleted)
+                        {
+                            // X2b-I4: the turn-end kill (section 7.2) of a completed turn is not a failure's.
+                            killReason = "completed";
+                        }
+
                         if (end is TurnFailed failed)
                         {
                             TurnFailedWith(_logger, failed.Kind, failed.Code, result.ApiErrorStatus ?? 0, exitCode: -1);

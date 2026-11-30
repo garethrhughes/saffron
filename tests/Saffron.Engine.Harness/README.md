@@ -56,6 +56,27 @@ The CLI is started under the spawn contract with no token at all. It writes its 
 and the thread ends Failed with `credential_rejected`. No model call is made. This is enough to check the
 environment allow-list, the `init` fields and what the CLI tries to reach before it has a token.
 
+## Slice 2b: the agent asks before a command (feature 0003, section 12.2)
+
+The harness composes the bridge, the hub, the `/proc` inspector and the notifier as the Linux head does; the build puts
+`saffron-bridge` beside `saffron-harness`. A turn's approval cards are answered from the command line:
+
+```sh
+$H turn --data $D --existing-login --answers allow --message "Run 'date > today.txt' with the Bash tool, once."
+$H turn --data $D --existing-login --answers deny --note "not now" --message "Run 'echo hi' with the Bash tool."
+$H turn --data $D --existing-login --answers stop8 --message "Run 'ls -la' with the Bash tool."   # Pause after 8 s
+$H turn --data $D --existing-login --answers quit5 --message "Run 'ls -la' with the Bash tool."   # quit after 5 s
+$H show --data $D --thread <id>             # state, failure and approval cards, event log, as a reopened app
+```
+
+`--answers` takes one answer per card, in order: `allow`, `always`, `deny` (with `--note`), `stop[N]` or `quit[N]` (wait
+N seconds first, to look at the process tree while the request waits). With none left the harness waits, as a user would.
+
+`--existing-login` signs the CLI in with its own login in `~/.claude`, as the V2a and V2b checks did: for a turn, the
+launcher removes the token variable and `CLAUDE_CONFIG_DIR` from the CLI's environment. Nothing is read from or copied out
+of the login. The CLI then writes its session under `~/.claude/projects/`; delete those folders afterwards. The preflight
+is run as built (no token, a fresh folder).
+
 ## The keychain
 
 `secrets` drives the real `LibsecretSecretStore`. It runs only on a private bus, from
