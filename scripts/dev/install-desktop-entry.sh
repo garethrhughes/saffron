@@ -3,7 +3,10 @@
 # icon through its desktop entry (KDE Plasma and GNOME on Wayland do) shows Saffron's icon for a build run
 # from bin/. A packaged install carries its own entry and does not need this.
 #
-#   scripts/dev/install-desktop-entry.sh [Debug|Release]
+#   scripts/dev/install-desktop-entry.sh [Release|Debug]
+#
+# Release is the default: it is the build with no fixtures in it, so the entry can only ever start the real
+# app. Debug is there for working on the head itself.
 #
 # Writes, under ${XDG_DATA_HOME:-$HOME/.local/share} and nowhere else:
 #   applications/dev.saffron.app.desktop                  pointing at the built head in this checkout
@@ -20,7 +23,7 @@ APPLICATION_ID="dev.saffron.app"
 MARKER="X-Saffron-Dev-Build=true"
 HERE="$(dirname "$(readlink -f "$0")")"
 REPO="$(readlink -f "$HERE/../..")"
-CONFIGURATION="${1:-Debug}"
+CONFIGURATION="${1:-Release}"
 case "$CONFIGURATION" in Debug|Release) ;; *) fail "usage: install-desktop-entry.sh [Debug|Release]" ;; esac
 
 if [ -n "${XDG_DATA_HOME:-}" ]; then

@@ -11,6 +11,7 @@ using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Design.Generated;
+using Saffron.UI.Shell;
 
 namespace Saffron.App.Linux;
 
@@ -32,6 +33,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // Read by the fidelity hooks, which a release build does not have.
     private readonly IServiceProvider _services = services;
     private bool _attached;
+    private Gtk.Window? _window;
     private SaffronPalette _palette = Themes.Default;
 
     /// <summary>
@@ -53,6 +55,12 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
 
         _attached = true;
         _palette = palette;
+        _window = window;
+        Gtk4SingleInstance.ServePresent(window);
+        if (options.FidelityFixture is { } fixture && page.BindingContext is ShellViewModel shell)
+        {
+            shell.FixtureName = fixture;
+        }
         Gtk4Stylesheet.Load(Gtk4Stylesheet.Build(StylesheetFor(palette)), error => StylesheetRejected(logger, error));
         chrome.Attach(window);
         keyboard.Attach(window);
@@ -65,6 +73,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
 
         AfterAttach(page, window);
     }
+
+    /// <summary>Brings the app's window forward: what a second launch asks for.</summary>
+    public void Present() => _window?.Present();
 
     /// <summary>Colours come from the generated palette and sizes from Metrics: nothing is written by hand.</summary>
     public static Gtk4StylesheetSpec StylesheetFor(SaffronPalette palette) => new(

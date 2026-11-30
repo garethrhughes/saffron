@@ -105,6 +105,9 @@ public sealed class VirtualList : ScrollView
     /// <summary>The scroll extent the panel asks for.</summary>
     public double Extent => _layout.Total + TopInset;
 
+    /// <summary>True once the row at <paramref name="index"/> has a measured height that is still good.</summary>
+    public bool HasMeasuredHeight(int index) => index >= 0 && index < _layout.Count && !_layout.IsDirty(index);
+
     /// <summary>Moves the view as <paramref name="key"/> asks. Returns false when the list is not shown.</summary>
     public bool HandleKey(ListKey key)
     {
@@ -238,6 +241,11 @@ public sealed class VirtualList : ScrollView
                 }
             }
 
+            // Rows are let go only once the range has settled. A new row comes in at the estimate and is then
+            // measured, which moves the range one way and back: letting a row go in between would bring it
+            // back as a new view, and a row that is already measured would be measured again.
+            ReleaseOutside(source, _range);
+
             if (!_layout.StickToBottom && Math.Abs(_layout.OffsetOf(anchor) - offset) > ScrollTolerance)
             {
                 // Estimates above the view were replaced by measured heights: hold the view on its row.
@@ -260,11 +268,9 @@ public sealed class VirtualList : ScrollView
     private bool Realise(IVirtualListSource source, RowRange range)
     {
         bool changed = false;
-        _keep.Clear();
         for (int index = range.First; index <= range.Last; index++)
         {
             object row = source.RowAt(index);
-            _keep.Add(row);
             bool isNew = !_realised.TryGetValue(row, out View? view);
             if (isNew)
             {
@@ -285,12 +291,21 @@ public sealed class VirtualList : ScrollView
             changed |= height != before;
         }
 
+        return changed;
+    }
+
+    private void ReleaseOutside(IVirtualListSource source, RowRange range)
+    {
+        _keep.Clear();
+        for (int index = range.First; index <= range.Last && index < source.Count; index++)
+        {
+            _keep.Add(source.RowAt(index));
+        }
+
         foreach (object row in _realised.Keys.Where(row => !_keep.Contains(row)).ToArray())
         {
             Release(row);
         }
-
-        return changed;
     }
 
     private View Rent(object row)

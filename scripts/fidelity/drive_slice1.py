@@ -615,7 +615,30 @@ def scenario_real_first():
     check("Close ends the app", close_app())
 
 
+def frames():
+    """How many top-level windows the app has."""
+    target = app()
+    return target.get_child_count() if target is not None else 0
+
+
+def scenario_twice():
+    """After a second launch and an activation from outside (both made by check-engine.sh before this runs)."""
+    time.sleep(2.0)
+    with open(f"{OUT}/second.exit") as handle:
+        code = handle.read().strip()
+    with open(f"{OUT}/second.log") as handle:
+        said = handle.read().strip()
+    record["secondLaunch"] = {"exit": code, "said": said[-200:]}
+    check("the second launch exits 0", code == "0", record["secondLaunch"])
+    check("the second launch says the app is already running", "already running" in said, record["secondLaunch"])
+    check("one window after the second launch and an activation from outside", frames() == 1, frames())
+    check("the window still works", find("Task") is not None and has_label(BLOCKED))
+    shot("twice-one-window")
+    check("Close ends the app", close_app())
+
+
 SCENARIOS = {
+    "twice": scenario_twice,
     "main": scenario_main, "minimise": scenario_minimise,
     "engine-a": scenario_engine_a, "engine-b": scenario_engine_b, "engine-c": scenario_engine_c, "engine-d": scenario_engine_d,
     "engine-runtime": scenario_engine_runtime, "real-first": scenario_real_first,

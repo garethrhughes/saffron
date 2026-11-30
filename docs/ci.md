@@ -77,6 +77,11 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
   provider and an in-memory secret store (first run, token, start, stream, pause, follow-up, relaunch, SIGTERM,
   SIGKILL, delete), then the real composition on a throwaway keyring. Same tools as above, plus
   `gnome-keyring-daemon` and `busctl`. Local only.
+- A fixture (`--fidelity-fixture <name>`, Debug builds only) never opens the real data folder: its data and
+  logs go to `saffron-fixtures/saffron` beside it, it runs under the application id `dev.saffron.app.fixture`,
+  and the top bar says "FIXTURE <name>: not your real data". A Release build refuses the switch.
+- One Saffron per session: a second launch brings the first one's window forward and exits 0
+  (`check-engine.sh`, part `twice`).
 - A box in `tests/fidelity/known-design-defects.tsv` is reported by `check-geometry.sh` as a known design
   defect and does not fail the job; every other miss does.
 - The window-frame transparency check, which needs KWin.

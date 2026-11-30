@@ -47,6 +47,18 @@ public sealed class ShellViewModelTests
     }
 
     [Fact]
+    public void A_window_showing_a_fixture_says_so_and_the_real_app_does_not()
+    {
+        ShellViewModel shell = Create();
+
+        shell.IsFixture.ShouldBeFalse();
+        shell.FixtureName = "engine";
+
+        shell.IsFixture.ShouldBeTrue();
+        shell.FixtureBanner.ShouldBe("FIXTURE engine: not your real data");
+    }
+
+    [Fact]
     public void The_toggle_hides_and_shows_the_side_panel()
     {
         ShellViewModel shell = Create();

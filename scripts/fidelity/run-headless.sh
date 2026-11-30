@@ -10,6 +10,11 @@
 #   WM                a window manager to start on the Xvfb display first (for example kwin_x11)
 #   ROOT_COLOUR       a colour for the X root window, to see what is transparent (needs xsetroot)
 #   GDK_SCALE         2 for a 2x capture (with SCREEN_W=2880 SCREEN_H=1800)
+#   SAFFRON_DATA_HOME a data folder to use in place of <out-dir>/data, to launch again on the same data
+#   PRIVATE_HOME      1 for a HOME, config, cache and runtime folder of the run's own under <out-dir>
+#   KEYRING           1 (with PRIVATE_HOME=1) for a throwaway, unlocked, empty gnome-keyring on the private bus
+#   NO_HOOKS          1 for a build without the fidelity hooks (Release): no dump is waited for
+#   AFTER_READY       a command run once the window is up, before the capture (the input and AT-SPI driver)
 #
 # Writes into <out-dir>: geometry.json, ready, screen.png, app.log, session.log, and data/ (the app's own
 # data folder for this run, so the real one is never touched).
@@ -98,6 +103,14 @@ fi
 APP_PID=$!
 
 STATUS=0
+if [ "${NO_HOOKS:-}" = "1" ]; then
+  # A build without the fidelity hooks (Release) writes no dump and no ready file: give it time to draw.
+  for _ in $(seq 1 50); do
+    if ! kill -0 "$APP_PID" 2> /dev/null; then break; fi
+    sleep 0.1
+  done
+  if kill -0 "$APP_PID" 2> /dev/null; then : > "$OUT/ready"; fi
+fi
 for _ in $(seq 1 300); do
   if [ -e "$OUT/ready" ]; then break; fi
   if ! kill -0 "$APP_PID" 2> /dev/null; then break; fi

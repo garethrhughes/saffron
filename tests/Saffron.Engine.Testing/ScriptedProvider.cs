@@ -32,7 +32,8 @@ public sealed class ScriptedProvider : IProvider
     /// <summary>Seconds the turn's child process would sleep if nothing stopped it; also how a check finds it.</summary>
     public const string ChildSleepSeconds = "86399";
 
-    private const int LongReplyRepeats = 12;
+    // About fifty seconds of stream: long enough for a script that reads the window over AT-SPI to pause it.
+    private const int LongReplyRepeats = 40;
     private static readonly TimeSpan TokenInterval = TimeSpan.FromMilliseconds(10);
     private static readonly TimeSpan LimitResetsIn = TimeSpan.FromHours(1);
 
