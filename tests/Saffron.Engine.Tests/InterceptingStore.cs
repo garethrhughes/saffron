@@ -5,6 +5,8 @@ namespace Saffron.Engine.Tests;
 /// <summary>Stands between the engine and the store so a test can act at the moment the engine hands over a write.</summary>
 public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 {
+    private Func<Task>? _beforeFlush;
+
     /// <summary>Called on the engine's thread, before the command reaches the store.</summary>
     public Action<WriteCommand>? BeforeWrite { get; set; }
 
@@ -22,7 +24,22 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 
     public Task<StoreOpenOutcome> OpenAsync(CancellationToken cancellationToken) => inner.OpenAsync(cancellationToken);
 
-    public Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+    /// <summary>Called once, on the next flush after it is set, before the flush reaches the store; then cleared.</summary>
+    public Func<Task>? BeforeFlush
+    {
+        get => _beforeFlush;
+        set => _beforeFlush = value;
+    }
+
+    public async Task FlushAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _beforeFlush, null) is Func<Task> before)
+        {
+            await before().ConfigureAwait(false);
+        }
+
+        await inner.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<IReadOnlyList<ThreadRecord>> ReadThreadsAsync(CancellationToken cancellationToken) => inner.ReadThreadsAsync(cancellationToken);
 

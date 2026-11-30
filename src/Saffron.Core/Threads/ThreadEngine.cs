@@ -1176,6 +1176,15 @@ internal sealed partial class ThreadEngine(
                 IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, watermark + 1, newestItems + 1, EventKinds.Items, cancellationToken).ConfigureAwait(false);
                 bool hasOlder = stored.Count > newestItems;
                 List<StoredEvent> page = [.. stored.Skip(hasOlder ? 1 : 0)];
+
+                // The live message may have closed between the snapshot and this read: its stored event then has the
+                // live seq. The snapshot taken under the gate is what the subscription's deltas follow, so it is kept
+                // and the stored copy dropped; otherwise the message is shown twice.
+                if (live is not null)
+                {
+                    page.RemoveAll(storedEvent => storedEvent.Seq == live.Seq);
+                }
+
                 List<ThreadItem> items = await ItemsAsync(entry.Id, page, watermark, cancellationToken).ConfigureAwait(false);
                 if (live is not null)
                 {
