@@ -87,6 +87,62 @@ public sealed class ToolPolicyTests
         ScratchpadToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.Allowed);
     }
 
+    /// <summary>
+    /// Infosec F4 and the review: a Glob pattern with brace or extended-glob syntax, or any <c>..</c>, can name
+    /// paths outside the folder in ways a segment check does not see, so it is refused.
+    /// </summary>
+    [Theory]
+    [InlineData("../x/*")]
+    [InlineData("a/../../b")]
+    [InlineData("x..y/*")]
+    [InlineData("{a,../b}/*")]
+    [InlineData("{a,b}.txt")]
+    [InlineData("x}")]
+    [InlineData("@(a|b).txt")]
+    [InlineData("!(a).txt")]
+    [InlineData("+(a).txt")]
+    [InlineData("*(a).txt")]
+    [InlineData("?(a).txt")]
+    public void A_glob_pattern_that_could_leave_the_folder_is_outside(string pattern) =>
+        Verdict("Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldBe(ToolVerdict.OutsideFolder);
+
+    [Theory]
+    [InlineData("*.txt")]
+    [InlineData("**/*.md")]
+    [InlineData("src/?.cs")]
+    [InlineData("[ab].txt")]
+    public void An_ordinary_glob_pattern_is_allowed(string pattern) =>
+        Verdict("Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldBe(ToolVerdict.Allowed);
+
+    /// <summary>Infosec F4: a Glob or Grep listing that names a path outside the folder shows the search left it.</summary>
+    [Theory]
+    [InlineData("/etc/passwd")]
+    [InlineData("a.txt\n/etc/hostname")]
+    [InlineData("Found 2 files\na.txt\n../outside.txt")]
+    [InlineData("~/notes.txt")]
+    [InlineData("/etc/passwd:3")]
+    public void A_listing_that_names_a_path_outside_the_folder_is_seen(string listing) =>
+        ScratchpadToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("a.txt")]
+    [InlineData("Found 1 file\nnotes/a.txt")]
+    [InlineData(Folder + "/a.txt\n" + Folder + "/b/c.txt")]
+    [InlineData("a.txt:3\n\nFound 3 total occurrences across 1 file.")]
+    [InlineData("No files found")]
+    public void A_listing_inside_the_folder_is_not(string listing) =>
+        ScratchpadToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeFalse();
+
+    [Theory]
+    [InlineData("Glob", """{"pattern":"*.txt"}""", true)]
+    [InlineData("Grep", """{"pattern":"x"}""", true)]
+    [InlineData("Grep", """{"pattern":"x","output_mode":"files_with_matches"}""", true)]
+    [InlineData("Grep", """{"pattern":"x","output_mode":"count"}""", true)]
+    [InlineData("Grep", """{"pattern":"x","output_mode":"content"}""", false)]
+    [InlineData("Read", """{"file_path":"a.txt"}""", false)]
+    public void Only_a_result_that_is_a_list_of_paths_is_checked_as_one(string tool, string inputJson, bool checkedAsPaths) =>
+        ScratchpadToolPolicy.ListsPaths(tool, inputJson).ShouldBe(checkedAsPaths);
+
     [Fact]
     public void A_protected_write_that_succeeded_is_a_breach_and_one_that_was_refused_is_denied()
     {

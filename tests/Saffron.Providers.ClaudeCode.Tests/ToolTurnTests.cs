@@ -181,6 +181,20 @@ public sealed class ToolTurnTests : IDisposable
         Directory.Exists(_fixture.StateDirectory).ShouldBeTrue();
     }
 
+    /// <summary>Infosec F4: a Glob whose listing names a file outside the folder searched outside it, whatever its pattern said.</summary>
+    [Fact]
+    public async Task A_glob_that_lists_a_file_outside_the_folder_is_a_breach()
+    {
+        string[] lines = [.. Recorded.Lines("tools").Select(line => line.Replace("\"content\":\"a.txt\"", "\"content\":\"a.txt\\n/etc/passwd\"", StringComparison.Ordinal))];
+        _fixture.Launcher.Enqueue(lines);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+        events.OfType<ToolCallStarted>().Last().Name.ShouldBe("Glob");
+        _fixture.Launcher.Processes.ShouldHaveSingleItem().WasKilled.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task A_tool_that_was_not_granted_is_denied_when_refused_and_a_breach_when_it_ran()
     {

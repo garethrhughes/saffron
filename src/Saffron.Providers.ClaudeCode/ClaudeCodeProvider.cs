@@ -267,7 +267,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             ToolVerdict verdict = ScratchpadToolPolicy.Verdict(use.Name, use.InputJson, request.WorkingDirectory, request.GrantedTools);
                             ToolEffect effect = ScratchpadToolPolicy.Effect(use.Name);
-                            open.Add(new OpenCall(use.Id, use.Name, verdict, _time.GetTimestamp()));
+                            open.Add(new OpenCall(use.Id, use.Name, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
                             ToolCallSeen(_logger, use.Name, effect, verdict, use.InputJson.Length);
                             yield return new ToolCallStarted(use.Id, use.Name, effect, ScratchpadToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
                         }
@@ -287,13 +287,15 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             OpenCall call = open[index];
                             open.RemoveAt(index);
                             long openMilliseconds = (long)_time.GetElapsedTime(call.OpenedAt).TotalMilliseconds;
-                            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError))
+                            // Infosec F4: a listing that names a path outside the folder shows the search left it.
+                            bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, request.WorkingDirectory);
+                            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside)
                             {
                                 // The call ran outside the policy (section 3.4). Killed at once, not asked to stop.
                                 process.KillTree();
                                 killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
-                                PolicyBreach(_logger, call.Name, call.Verdict);
+                                PolicyBreach(_logger, call.Name, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
                                 ToolResultSeen(_logger, call.Name, ToolOutcome.Failed, 0, 0, openMilliseconds);
 
                                 // Its output is not passed on: it is what the policy should have kept out.
@@ -619,5 +621,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private static partial void StandardErrorHeldOpen(ILogger logger);
 
     /// <summary>A tool call the CLI started and has not answered. <paramref name="OpenedAt"/> is a timestamp on the adapter's clock.</summary>
-    private sealed record OpenCall(string Id, string Name, ToolVerdict Verdict, long OpenedAt);
+    /// <param name="ListsPaths">Its result is a list of paths, checked against the folder (infosec F4).</param>
+    private sealed record OpenCall(string Id, string Name, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
 }

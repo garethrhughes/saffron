@@ -18,6 +18,9 @@ public static class ScratchpadToolPolicy
 
     private const string Home = "~";
 
+    /// <summary>The openings of extended-glob groups (infosec F4).</summary>
+    private static readonly string[] ExtendedGlobs = ["@(", "!(", "+(", "*(", "?("];
+
     /// <summary>The verdict at <c>tool_use</c>: not granted, a path outside the working directory, or allowed.</summary>
     public static ToolVerdict Verdict(string name, string inputJson, string workingDirectory, IReadOnlyCollection<string> granted)
     {
@@ -60,6 +63,58 @@ public static class ScratchpadToolPolicy
         }
 
         return verdict != ToolVerdict.Allowed || decision is "reject" or "deny" ? ToolOutcome.Denied : ToolOutcome.Failed;
+    }
+
+    /// <summary>
+    /// Whether a call's result is a list of paths, one a line (infosec F4): a Glob, and a Grep that lists files or
+    /// counts (its default). A Grep that prints matching lines is not: a line's text cannot be told from a path.
+    /// </summary>
+    public static bool ListsPaths(string name, string inputJson)
+    {
+        if (name == "Glob")
+        {
+            return true;
+        }
+
+        if (name != "Grep")
+        {
+            return false;
+        }
+
+        using JsonDocument input = Parse(inputJson);
+        return Text(input.RootElement, "output_mode") is null or "files_with_matches" or "count";
+    }
+
+    /// <summary>
+    /// A listing that names a path outside the working directory (infosec F4): the search went outside, whatever
+    /// its input said. Each line is taken as a path (a count's <c>:N</c> taken off), relative to the folder; a line
+    /// that is not a path (<c>Found 2 files</c>) reads as a name inside it.
+    /// </summary>
+    public static bool ListsPathOutside(string text, string workingDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        foreach (string line in text.Split('\n'))
+        {
+            string entry = line.TrimEnd('\r');
+            if (entry.Length == 0)
+            {
+                continue;
+            }
+
+            if (IsOutside(entry, workingDirectory) && (CountSuffix(entry) is not int colon || IsOutside(entry[..colon], workingDirectory)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Where a Grep count's <c>:N</c> starts, or null.</summary>
+    private static int? CountSuffix(string entry)
+    {
+        int colon = entry.LastIndexOf(':');
+        return colon > 0 && colon < entry.Length - 1 && entry.AsSpan(colon + 1).IndexOfAnyExceptInRange('0', '9') < 0 ? colon : null;
     }
 
     /// <summary>A call the policy refused whose result is not an error: it ran outside the policy.</summary>
@@ -120,9 +175,13 @@ public static class ScratchpadToolPolicy
         return FolderPlaceholders.IsProtected(Path.GetRelativePath(folder, full).Replace(Path.DirectorySeparatorChar, '/'));
     }
 
-    /// <summary>A Glob pattern that is absolute, starts at the home folder, or climbs out with a <c>..</c> segment.</summary>
+    /// <summary>
+    /// A Glob pattern that is absolute, starts at the home folder, has <c>..</c> anywhere in it, or uses brace or
+    /// extended-glob syntax (infosec F4), whose expansions a segment check cannot follow.
+    /// </summary>
     private static bool PatternLeaves(string pattern) =>
-        Path.IsPathRooted(pattern) || pattern.StartsWith(Home, StringComparison.Ordinal) || pattern.Split('/', '\\').Contains("..", StringComparer.Ordinal);
+        Path.IsPathRooted(pattern) || pattern.StartsWith(Home, StringComparison.Ordinal) || pattern.Contains("..", StringComparison.Ordinal)
+        || pattern.AsSpan().IndexOfAny('{', '}') >= 0 || ExtendedGlobs.Any(start => pattern.Contains(start, StringComparison.Ordinal));
 
     private static string Shown(string path, string workingDirectory)
     {
