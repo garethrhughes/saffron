@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Reads slice 2b's approval card over AT-SPI and answers it from the keyboard (feature 0003, section 6.3).
+
+Run through run-headless.sh on an approval fixture, never directly:
+
+  GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
+    AFTER_READY='python3 scripts/fidelity/drive_slice2b.py "$OUT" allow' \
+    scripts/fidelity/run-headless.sh <out-dir> --fidelity-fixture waiting-approval
+
+Scenarios (the fixture each needs is in check-slice2b.sh):
+  allow       the tree's roles and names, nothing on the card focused at the start, the Tab order Allow once,
+              Always allow, Deny, then the composer; Enter on Allow once: the card goes and the row runs
+  always      Space on Always allow: the card goes and the row runs
+  deny-note   text typed in the composer and Enter: a Deny with the note; the row is denied with its tail
+  enter-empty Enter in an empty composer answers nothing: the card stays (D-19)
+  queue       two-waiting: "1 more waiting"; Space on Deny moves the card to the second request
+  exact       waiting-approval-exact: Always allow says "this exact command"
+  no-offer    waiting-approval-no-offer: no Always allow is drawn
+Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
+
+GTK 4 names a container only when it has a role that can be named: Saffron.Platform.Linux makes a content view or
+border in the accessible tree a group (Corrections/GenericContainersHaveNoAccessibleName.cs), so the tool rows, the
+card and its command box are checked as named groups.
+"""
+import json
+import os
+import sys
+import time
+
+if os.environ.get("SAFFRON_FIDELITY_INNER") != "1":
+    sys.exit("drive_slice2b: run this through scripts/fidelity/run-headless.sh; it sends synthetic input")
+
+import gi  # noqa: E402
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi  # noqa: E402
+
+import xinput  # noqa: E402
+
+OUT = sys.argv[1]
+SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "allow"
+BUTTONS = ("push button", "button")
+GROUPS = ("grouping", "group", "panel")
+CARD = "The agent wants to run a command"
+ALLOW = "Allow once"
+ALWAYS = "Always allow npm install in this thread"
+EXACT = "Always allow this exact command in this thread"
+DENY = "Deny"
+COMPOSER = "Message this thread"
+INSTALL = "npm install --save-dev msw"
+WAITING_ROW = f"Bash {INSTALL}, waiting for you"
+checks = []
+record = {"scenario": SCENARIO, "checks": checks}
+
+
+def check(name, ok, detail=""):
+    checks.append({"check": name, "ok": bool(ok), "detail": str(detail)})
+    print(("ok   " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
+
+
+def app():
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        child = desktop.get_child_at_index(index)
+        if child is not None and "affron" in (child.get_name() or ""):
+            return child
+    return None
+
+
+def walk(node=None):
+    node = node or app()
+    if node is None:
+        return
+    try:
+        yield node
+        for index in range(node.get_child_count()):
+            child = node.get_child_at_index(index)
+            if child is not None:
+                yield from walk(child)
+    except Exception:  # noqa: BLE001  a node can go away while the tree is read
+        return
+
+
+def entries():
+    found = []
+    for node in walk():
+        try:
+            states = node.get_state_set()
+            found.append({
+                "role": node.get_role_name(), "name": node.get_name() or "",
+                "focused": states.contains(Atspi.StateType.FOCUSED), "showing": states.contains(Atspi.StateType.SHOWING),
+                "sensitive": states.contains(Atspi.StateType.SENSITIVE),
+            })
+        except Exception:  # noqa: BLE001
+            continue
+    return [entry for entry in found if entry["showing"]]
+
+
+def named(name, roles=None):
+    return next((entry for entry in entries() if entry["name"] == name and (roles is None or entry["role"] in roles)), None)
+
+
+def labels():
+    return [entry["name"] for entry in entries() if entry["role"] == "label"]
+
+
+def focused_name():
+    return next((entry["name"] for entry in entries() if entry["focused"] and entry["role"] not in ("frame", "window")), None)
+
+
+def tab_to(name, limit=80):
+    for presses in range(limit):
+        if focused_name() == name:
+            return presses
+        xinput.key("Tab")
+        time.sleep(0.08)
+    return -1
+
+
+def wait_for(condition, seconds=6.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def card_gone():
+    return named(CARD, GROUPS) is None and named(ALLOW, BUTTONS) is None
+
+
+def tree_checks(always=ALWAYS):
+    tree = entries()
+    record["tree"] = [entry for entry in tree if entry["name"]]
+    check("the waiting row is a group with its name", named(WAITING_ROW, GROUPS) is not None, WAITING_ROW)
+    check("the card is a group named by its title", named(CARD, GROUPS) is not None)
+    check("the card's title is read", CARD in labels())
+    check("the command box is named by the command", named(f"Command: {INSTALL}", GROUPS) is not None)
+    for button in (ALLOW, always, DENY):
+        entry = named(button, BUTTONS)
+        check(f"{button} is a button with that name", entry is not None and entry["sensitive"], entry)
+    check("the card says the agent is paused", "The agent is paused" in labels())
+    check("the composer is there and asks for another way", named(COMPOSER) is not None and "Or tell the agent to do it another way" in labels())
+
+
+def scenario_allow():
+    time.sleep(1.0)
+    tree_checks()
+    check("nothing on the card has focus by itself", focused_name() not in (ALLOW, ALWAYS, DENY), focused_name())
+    presses = tab_to(ALLOW)
+    check("Tab reaches Allow once", presses >= 0, presses)
+    order = []
+    for _ in range(3):
+        xinput.key("Tab")
+        time.sleep(0.15)
+        order.append(focused_name())
+    check("Tab goes on to Always allow, Deny, then the composer", order == [ALWAYS, DENY, COMPOSER], order)
+    tab_to(ALLOW)
+    xinput.key("Return")
+    check("Enter on Allow once answers: the card goes", wait_for(card_gone))
+    check("the row runs", wait_for(lambda: named(f"Bash {INSTALL}, running", GROUPS) is not None))
+
+
+def scenario_always():
+    time.sleep(1.0)
+    check("Tab reaches Always allow", tab_to(ALWAYS) >= 0)
+    xinput.key(" ")
+    check("Space on Always allow answers: the card goes", wait_for(card_gone))
+    check("the row runs", wait_for(lambda: named(f"Bash {INSTALL}, running", GROUPS) is not None))
+
+
+def scenario_deny_note():
+    time.sleep(1.0)
+    check("Tab reaches the composer", tab_to(COMPOSER) >= 0)
+    xinput.text("use a fake timer")
+    xinput.key("Return")
+    check("Enter with text denies: the card goes", wait_for(card_gone))
+    check("the row is denied", wait_for(lambda: named(f"Bash {INSTALL}, denied", GROUPS) is not None))
+    check("the row's tail carries the note", wait_for(lambda: "Denied: use a fake timer" in labels()))
+
+
+def scenario_enter_empty():
+    time.sleep(1.0)
+    check("Tab reaches the composer", tab_to(COMPOSER) >= 0)
+    xinput.key("Return")
+    time.sleep(1.5)
+    check("Enter in an empty composer answers nothing: the card stays", named(CARD, GROUPS) is not None and named(WAITING_ROW, GROUPS) is not None)
+
+
+def scenario_queue():
+    time.sleep(1.0)
+    check("the count of requests behind is read", "1 more waiting" in labels(), labels())
+    check("the card shows the oldest", named("Command: echo a", GROUPS) is not None)
+    check("Tab reaches Deny", tab_to(DENY) >= 0)
+    xinput.key(" ")
+    check("Space on Deny moves the card to the next request", wait_for(lambda: named("Command: echo b", GROUPS) is not None))
+    check("nothing more waits behind it", wait_for(lambda: "1 more waiting" not in labels()))
+    check("the first row is denied by you", wait_for(lambda: "Denied by you" in labels()))
+
+
+def scenario_exact():
+    time.sleep(1.0)
+    entry = named(EXACT, BUTTONS)
+    check("Always allow says this exact command", entry is not None and entry["sensitive"], entry)
+
+
+def scenario_no_offer():
+    time.sleep(1.0)
+    check("Allow once and Deny are drawn", named(ALLOW, BUTTONS) is not None and named(DENY, BUTTONS) is not None)
+    check("no Always allow is drawn", not any(entry["name"].startswith("Always allow") for entry in entries()))
+
+
+SCENARIOS = {
+    "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
+    "queue": scenario_queue, "exact": scenario_exact, "no-offer": scenario_no_offer,
+}
+
+Atspi.init()
+try:
+    SCENARIOS[SCENARIO]()
+finally:
+    with open(f"{OUT}/drive.json", "w") as handle:
+        json.dump(record, handle, indent=1)
+failed = [entry for entry in checks if not entry["ok"]]
+print(f"{len(checks) - len(failed)} of {len(checks)} checks passed")
+sys.exit(1 if failed else 0)

@@ -865,6 +865,24 @@ tool: notification daemons keep a history and show it on the lock screen. Clicki
 window forward and opens the thread. It is sent whatever window has focus (AC-1) and withdrawn when
 answered.
 
+### 6.6 As built (stream C, UI; pending review by Gareth Hughes)
+
+- `ApprovalCardRow` (`src/Saffron.UI/Threads/ApprovalCardRow.cs`) projects `ApprovalCard` as the transcript's last
+  row; `ThreadViewModel` adds, moves and removes it on `ThreadReset` and `ApprovalChanged`, keeps it after any item
+  that arrives, and routes Send to a Deny while it is pending. It takes one answer (X2b-C5).
+- The view is `ApprovalCardView` (`TranscriptRowTemplate.Approval.cs`), sizes from `Metrics.ApprovalCard`, the
+  command in the new `Text.CommandBox` style. The buttons' row is a new `WrapRow` layout (flex-wrap, gap 8, centred
+  lines, the filler last at least 120 wide). Allow once and Retry from here share one builder; Always allow and Deny
+  are a new `ButtonVariant.Raised` (stylesheet class `raised`, the placeholder states of DQ-7).
+- `ToolCallRow`: `waiting for you` in `warn`; a Command row's tail is its last two non-empty lines, one per line
+  (`TailLines`); a File row keeps 2a's one joined line. The composer's placeholder while a request waits is "Or tell
+  the agent to do it another way", with no sentence above it and no Providers button.
+- The side panel's diamond and the top bar's "1 needs you" needed no change (`WorkspaceViewModel`, `ShellViewModel`).
+- Evidence: `scripts/fidelity/check-geometry.sh` now includes WsApproval (`tests/fidelity/WsApproval.slice2b.json`,
+  X2b-C1); `scripts/fidelity/check-slice2b.sh` drives the card over AT-SPI and from the keyboard
+  (`drive_slice2b.py`: allow, always, deny-note, enter-empty, queue, exact, no-offer) and captures the four approval
+  fixtures in three themes at 2x for the review by eye.
+
 ## 7. The process tree (D-12, AC-9)
 
 ### 7.1 Starting
@@ -1214,6 +1232,28 @@ vendor-words guard gains `--mcp-config`, `--permission-prompt-tool`, `mcp__`, `"
 keys (adapter only); `ReferenceGraphTests` gains `Saffron.Bridge` → `Saffron.Bridge.Protocol` only, and
 `Saffron.UI` still references Contracts only.
 
+**As built, stream C (UI)**, pending review: the view-model tests named above are in
+`tests/Saffron.UI.Tests/ApprovalCardTests.cs` (AC-1's `The_card_shows_tool_input_reason_and_rule`, AC-4's
+`Send_while_waiting_denies_with_the_text`, `Deny_carries_the_composers_text_as_the_note_and_clears_it`,
+`Deny_with_an_empty_composer_sends_no_note`, `Allow_once_and_always_allow_answer_the_shown_request_and_leave_the_composer_as_it_is`,
+`Every_button_is_disabled_once_one_answer_is_sent`, `A_second_press_after_an_answer_sends_nothing_more`,
+`The_screen_reader_is_told_once_when_the_card_appears`, and the fixture end to end); the views in
+`ApprovalCardViewTests.cs`; the tails and the waiting row in `ToolRowTests.cs`; the button row in `WrapRowTests.cs`.
+On Linux, AC-1's card, diamond and keyboard: `check-slice2b.sh` (32 checks over seven scenarios) and
+`check-geometry.sh` (WsApproval, three themes). Enforcing lines broken once and seen red, then restored:
+
+| Line broken | Test that failed |
+|---|---|
+| Allow once's `CanExecute` made always true | `Every_button_is_disabled_once_one_answer_is_sent` |
+| `TryTakeAnswer` takes a second answer | `A_second_press_after_an_answer_sends_nothing_more` |
+| The Deny's note dropped | `Deny_carries_the_composers_text_as_the_note_and_clears_it` |
+| Allow once and Always allow given the composer's text as a note | `Allow_once_and_always_allow_answer_…` (both cases) |
+| Send while waiting sent as a message | `Send_while_waiting_denies_with_the_text` |
+| The composer refuses to submit while a request waits | `Send_while_waiting_denies_with_the_text` |
+| No announcement; an announcement for every card | `The_screen_reader_is_told_once_when_the_card_appears` (each) |
+| A command tail of three lines kept | `A_command_tail_of_more_lines_keeps_only_the_last_two` |
+| A running or waiting command draws a tail | `A_command_that_has_not_run_yet_draws_no_tail` (both cases) |
+
 **Manual checks** (owner's machine and token):
 
 | # | Check |
@@ -1448,6 +1488,11 @@ copied into the Saffron collection's designer-questions note.
 - **DQ-44** A command that failed for lack of network (no special state; the row's tail shows the error).
 - Still open and touched: **DQ-7** (button states; the three card buttons are `ContentButton`
   placeholders), **DQ-31**.
+- **DQ-45** (from the UI build) How the card's buttons wrap in a narrow thread (as built: CSS flex-wrap with an 8 px
+  gap both ways; "The agent is paused" moves to a line of its own, right-aligned, once less than 120 px is left
+  beside Deny).
+- **DQ-46** (from the UI build) The card between an answer and its going (as built: all three buttons disabled, the
+  placeholder half opacity of DQ-7, until the engine moves the card to the next request or removes it).
 
 ## Decisions
 
@@ -1504,6 +1549,16 @@ section 11.1 and written into the sections they touch.
 | Y-5 | No change | — | V2b-7: the capability reaches every command's environment (spent at claim, and the socket's folder is a tmpfs inside the sandbox); V2b-4: the per-call ceiling is the entry's `timeout`, not lifted by progress, so section 5.4's `expired` path is what AC-5 rests on |
 | Y-6 | The prerequisite reads "clang (or gcc) and zlib headers"; clang stays the default (section 2.6) | clang only | V2b-13: the ILCompiler falls back to gcc on its own when clang is missing |
 | Y-7 | `denyRead`/`allowRead` kept. The wider writable set and the unsandboxed `~/.bashrc` snapshot are recorded (section 3.3; R-014, R-017, R-031) | "Writes only to the working folder and a per-user temp folder" (sections 2.2, 3.3, 15) | V2b-10, read from the `bwrap` options: `/tmp`, `/var`, `/opt`, `/run`, `/mnt`, `/root` and `/home` (with `~` hidden by a tmpfs) are bound writable; on a session's first Bash call the CLI runs `bash -c -l` outside the sandbox to snapshot `~/.bashrc`. To be measured once Y-1 is fixed |
+
+### Departures from the UI build (stream C; all pending review by Gareth Hughes)
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2b-C1 | The geometry check compares x, width and height of Allow once, Always allow and Deny and of the card's diamond; no y. The side panel's diamond is left to Main's check | "the boxes" (section 6.2) | The frame's workflow strip, step headers and first step sit above the card; a Scratchpad thread has none, so every y differs by design. The fixture's side panel has two rows that need you, so that id is not one box |
+| X2b-C2 | The command wraps at spaces, and between characters only where a word is wider than the box: `LineBreakMode.CharacterWrap`, which `LabelIgnoresLineBreakMode` now maps to Pango's `WORD_CHAR` | The frame's CSS, where a word wider than the box overflows | "Wrapped, selectable, never truncated" (section 6.2): a long path or escaped string would otherwise be cut off at the card's edge |
+| X2b-C3 | The announcement goes through `Saffron.UI.Infrastructure.ScreenReader.Announce`, MAUI's `SemanticScreenReader` by default; the Linux head sets `gtk_accessible_announce` on the window (`Corrections/ScreenReaderAnnouncementsAreNotWired.cs`) | `SemanticScreenReader.Announce` (section 6.3) | Its Linux implementation is in a package the head does not reference, so it would throw. Not heard with a screen reader yet: owed with M-B1 |
+| X2b-C4 | Announced when a card appears where none was, which includes opening a thread with a request waiting; a card that moves to the next request is not announced again | "Once when the card appears" | The sharper reading; the queue's next card is one more of the same, and the count says so |
+| X2b-C5 | The card takes one answer: after a button or Send, every button is disabled until the engine moves or removes the card, even when the answer came back `NotPending`. A Deny's note is cleared from the composer only once the engine took it and the composer still holds that text | Unstated; "clears the composer" | Two presses never answer twice (AC-2's "once"); text typed while the answer was on its way is not lost |
 
 ## ADRs this design needs
 

@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **The agent asks before it runs a command.** A card in the thread shows the command and why: Allow once, Always allow in this thread, or Deny, with any text in the composer sent as the note. The side panel marks the thread, and a command's row shows its last two lines of output.
 - **Stricter search patterns.** A file search whose pattern holds a backslash, or is longer than 4,096 characters, now stops the run, because Saffron cannot tell where such a pattern reaches.
 - **Clearer stops around file tools.** A search for several file types (`*.{ts,tsx}`) no longer stops the run. A thread whose folder holds a file Saffron won't run next to says so, and settings an administrator put on Claude Code now show on the Providers card.
 - **Tighter checks around file tools.** Saffron now refuses to start a turn when the Claude Code program, a folder above it, or a config file it keeps in the thread's folder has changed, and stops a run that wrote or read outside its folder. Screen readers name each tool row.

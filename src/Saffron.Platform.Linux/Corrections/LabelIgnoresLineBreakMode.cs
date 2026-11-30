@@ -22,8 +22,12 @@ public static class LabelIgnoresLineBreakMode
 
             (bool wrap, Pango.EllipsizeMode ellipsize) = Translate(mauiLabel.LineBreakMode);
             native.SetWrap(wrap);
+            native.SetWrapMode(WrapModeOf(mauiLabel.LineBreakMode));
             native.SetEllipsize(ellipsize);
         });
+
+    /// <summary>GTK's label wraps at word boundaries and lets a longer word overflow; character wrap breaks such a word.</summary>
+    public static Pango.WrapMode WrapModeOf(LineBreakMode mode) => mode == LineBreakMode.CharacterWrap ? Pango.WrapMode.WordChar : Pango.WrapMode.Word;
 
     public static (bool Wrap, Pango.EllipsizeMode Ellipsize) Translate(LineBreakMode mode) => mode switch
     {

@@ -90,6 +90,9 @@ public static class TextStyles
     public const string ToolRow = "Text.ToolRow";
     public const string FailureTitle = "Text.FailureTitle";
 
+    /// <summary>The approval card's command (WsApproval line 96): Geist Mono 12.5 at the inherited line height, wrapped.</summary>
+    public const string CommandBox = "Text.CommandBox";
+
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
     public const string Field = "Control.Field";
@@ -138,6 +141,7 @@ public static class TextStyles
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
+        new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>

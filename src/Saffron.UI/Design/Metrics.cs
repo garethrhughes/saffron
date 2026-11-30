@@ -321,6 +321,45 @@ public static class Metrics
         public static readonly Thickness PrimaryPadding = new(PrimaryPaddingHorizontal, PrimaryPaddingVertical);
     }
 
+    /// <summary>
+    /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
+    /// 14, gap 10; the command in a term-bg box; Allow once as Retry from here, Always allow and Deny raised; the filler.
+    /// </summary>
+    public static class ApprovalCard
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public const double Padding = 14;
+        public const double Gap = 10;
+        public const double TitleGap = 10;
+
+        /// <summary>The frame's diamond is a 7px square with a 2px margin each side: an 11px slot for the mark's 10px box.</summary>
+        public const double MarkSideMargin = 2;
+        public const double MarkSlot = Marks.Diamond + (2 * MarkSideMargin);
+
+        public const double CommandRadius = 8;
+        public const double CommandPaddingVertical = 8;
+        public const double CommandPaddingHorizontal = 12;
+
+        public const double ButtonGap = 8;
+
+        /// <summary>Always allow and Deny: 1px border, radius 8, padding 6 by 12, on the raised surface.</summary>
+        public const double RaisedBorder = 1;
+        public const double RaisedRadius = 8;
+        public const double RaisedPaddingVertical = 6;
+        public const double RaisedPaddingHorizontal = 12;
+
+        /// <summary>Always allow's words, in Geist Mono at 12px.</summary>
+        public const double OfferWordsSize = 12;
+
+        /// <summary>"The agent is paused": flex 1, at least 120 wide, right-aligned.</summary>
+        public const double PausedMinWidth = 120;
+
+        public static readonly Thickness MarkMargin = new((MarkSlot - SidePanel.DiamondBox) / 2, 0);
+        public static readonly Thickness CommandPadding = new(CommandPaddingHorizontal, CommandPaddingVertical);
+        public static readonly Thickness RaisedPadding = new(RaisedPaddingHorizontal, RaisedPaddingVertical);
+    }
+
     /// <summary>PLACEHOLDER (DQ-33): the compact "Retried" row: a caption and the note, 8 apart.</summary>
     public static class RetriedRow
     {
