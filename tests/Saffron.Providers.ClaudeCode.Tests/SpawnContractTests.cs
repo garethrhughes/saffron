@@ -25,10 +25,19 @@ public sealed class SpawnContractTests : IDisposable
     public const string Policy =
         """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
+    /// <summary>The 2b policy (feature 0003, section 3.3) for the fixture's paths, byte for byte.</summary>
+    public const string Policy2b =
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/data/scratch/0193a6f0c0de7000a000000000000001"]}},"disableAllHooks":true}""";
+
+    /// <summary>The inline <c>--mcp-config</c> (section 3.2), byte for byte.</summary>
+    public const string McpConfig =
+        """{"mcpServers":{"saffron-bridge":{"type":"stdio","command":"/opt/saffron-fixture/app/saffron-bridge","args":["serve","--progress-seconds","60"],"timeout":2147483647}}}""";
+
+    /// <summary>Feature 0003, section 3.2: the bridge, the prompt tool, the six tools and the 2b policy; no --permission-prompts.</summary>
     [Fact]
-    public async Task Arguments_are_exactly_the_2a_contract()
+    public async Task Arguments_are_exactly_the_2b_contract()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
         await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -40,29 +49,50 @@ public sealed class SpawnContractTests : IDisposable
             "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
             "--setting-sources", "",
             "--strict-mcp-config",
+            "--mcp-config", McpConfig,
             "--disable-slash-commands",
-            "--tools", "Read,Grep,Glob,Edit,Write",
-            "--permission-prompts", "none",
-            "--settings", Policy,
+            "--tools", "Read,Grep,Glob,Edit,Write,Bash",
+            "--permission-prompt-tool", "mcp__saffron-bridge__approve",
+            "--settings", Policy2b,
             "--model", "sonnet",
             "--session-id", Recorded.Session,
         ]);
         start.Arguments.ShouldNotContain("--permission-mode");
-        System.Text.Encoding.UTF8.GetBytes(SpawnContract.PolicySettings).ShouldBe(System.Text.Encoding.UTF8.GetBytes(Policy));
+        start.Arguments.ShouldNotContain("--permission-prompts");
+        start.OwnSession.ShouldBeTrue();
+        start.KillOnParentExit.ShouldBeTrue();
+        start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
+        start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(4);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(4);
+        SpawnContract.Version.ShouldBe(5);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(5);
+    }
+
+    /// <summary>Departure X2b-B1: a text-only turn keeps slice 2a's contract exactly, with no bridge.</summary>
+    [Fact]
+    public async Task A_text_only_turn_keeps_the_2a_contract_with_no_bridge()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        await _fixture.RunAsync();
+
+        ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+        System.Text.Encoding.UTF8.GetBytes(SpawnContract.PolicySettings).ShouldBe(System.Text.Encoding.UTF8.GetBytes(Policy));
+        start.Arguments.ShouldNotContain("--mcp-config");
+        start.Arguments.ShouldNotContain("--permission-prompt-tool");
+        start.Environment.ShouldNotContainKey("SAFFRON_BRIDGE_CAPABILITY");
+        _fixture.Hub.Runs.ShouldBeEmpty();
     }
 
     [Fact]
     public async Task The_tools_are_passed_in_one_order_whatever_order_they_were_granted_in()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
-        await _fixture.RunAsync(_fixture.Request(tools: ["Write", "Edit", "Glob", "Grep", "Read"]));
+        await _fixture.RunAsync(_fixture.Request(tools: ["Bash", "Write", "Edit", "Glob", "Grep", "Read"]));
 
         List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
-        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep,Glob,Edit,Write");
+        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep,Glob,Edit,Write,Bash");
     }
 
     /// <summary>A text-only turn keeps the same contract with an empty tool list (decision: one contract, not slice 1's).</summary>
@@ -82,7 +112,7 @@ public sealed class SpawnContractTests : IDisposable
     [Fact]
     public async Task A_later_turn_resumes_the_session_by_its_handle_from_the_same_folders()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("resumed-after-kill"));
+        _fixture.EnqueueBridged(Recorded.Lines("resumed-after-kill"));
 
         await _fixture.RunAsync(_fixture.ToolRequest(new ResumeSession(Recorded.Session)));
 
@@ -90,7 +120,7 @@ public sealed class SpawnContractTests : IDisposable
         start.FileName.ShouldBe(AdapterFixture.Executable);
         start.Arguments.TakeLast(2).ShouldBe(["--resume", Recorded.Session]);
         start.Arguments.ShouldNotContain("--session-id");
-        start.Arguments.Count.ShouldBe(21);
+        start.Arguments.Count.ShouldBe(23);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
         start.Environment["CLAUDE_CONFIG_DIR"].ShouldBe(_fixture.StateDirectory);
     }
@@ -199,7 +229,7 @@ public sealed class SpawnContractTests : IDisposable
             _fixture.Files.Folder(Recorded.WorkingDirectory + "/" + folder);
         }
 
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -380,11 +410,12 @@ public sealed class SpawnContractTests : IDisposable
     [Theory]
     [InlineData("Bash")]
     [InlineData("Read,Grep,Glob,Edit")]
-    [InlineData("Read,Grep,Glob,Edit,Write,Bash")]
-    [InlineData("Read,Read,Glob,Edit,Write")]
+    [InlineData("Read,Grep,Glob,Edit,Write")]
+    [InlineData("Read,Grep,Glob,Edit,Write,Bash,WebFetch")]
+    [InlineData("Read,Read,Glob,Edit,Write,Bash")]
     [InlineData("read,grep,glob,edit,write")]
     [InlineData("Read,Grep,Glob,Edit,NotebookEdit")]
-    public void A_turn_that_grants_anything_but_no_tools_or_the_five_is_refused_before_anything_is_started(string tools)
+    public void A_turn_that_grants_anything_but_no_tools_or_the_six_is_refused_before_anything_is_started(string tools)
     {
         Should.Throw<NotSupportedException>(() => _fixture.Provider.StreamAsync(_fixture.Request(tools: tools.Split(',')), _fixture.Host, TestContext.Current.CancellationToken));
 

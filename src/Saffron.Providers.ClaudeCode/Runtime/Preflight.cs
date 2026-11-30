@@ -1,9 +1,12 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Timing;
+using Saffron.Providers.ClaudeCode.Bridge;
 using Saffron.Providers.ClaudeCode.Processes;
 using Saffron.Providers.ClaudeCode.Tools;
 
@@ -13,7 +16,9 @@ namespace Saffron.Providers.ClaudeCode;
 /// The preflight (feature 0002, section 2.5 with departure X-3; risk R-021): the turn contract exactly, with no
 /// token variable, fresh folders and a fixed text, against the pinned program. It passes only when every init
 /// check holds and the CLI could not authenticate. Without a token no tool is called: it does not test the tool
-/// policy, which rests on the per-turn init check, the tripwire and the manual checks per tested version.
+/// policy, which rests on the per-turn init check, the tripwire and the manual checks per tested version. Slice 2b
+/// (feature 0003, section 3.6): the contract has the bridge, a hub run is opened for it, and the run must be claimed by a
+/// verified bridge (<c>preflight_bridge</c>); with no token no tool is called, so the permission path is not exercised.
 /// </summary>
 public sealed partial class ClaudeCodeProvider
 {
@@ -29,6 +34,7 @@ public sealed partial class ClaudeCodeProvider
     private const string PreflightAuthenticated = "preflight_authenticated";
     private const string PreflightWroteFiles = "preflight_wrote_files";
     private const string PreflightManagedSettings = "preflight_managed_settings";
+    private const string PreflightBridge = "preflight_bridge";
 
     public async Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken)
     {
@@ -54,6 +60,17 @@ public sealed partial class ClaudeCodeProvider
             return new PreflightResult(false, PreflightManagedSettings);
         }
 
+        // The bridge, as a turn's (section 3.5, step 2).
+        if (BridgeRefusal() is string bridgeRefusal)
+        {
+            return new PreflightResult(false, bridgeRefusal);
+        }
+
+        if (_options.BridgeHub is not IBridgeHub hub)
+        {
+            return new PreflightResult(false, BridgeUnavailable);
+        }
+
         // Step 2.
         string root = _options.PreflightDirectory;
         string config = Path.Combine(root, "config");
@@ -72,7 +89,7 @@ public sealed partial class ClaudeCodeProvider
 
         try
         {
-            string? code = await RunPreflightProcessAsync(pin, config, work, cancellationToken).ConfigureAwait(false);
+            string? code = await RunPreflightProcessAsync(pin, hub, config, work, cancellationToken).ConfigureAwait(false);
 
             // Step 8, once the process has gone.
             if (code is null && !HoldsOnlyPlaceholders(work))
@@ -104,19 +121,38 @@ public sealed partial class ClaudeCodeProvider
     private bool ManagedSettingsPresent() => _options.ManagedSettingsPaths.Any(path => File.Exists(path) || Directory.Exists(path));
 
     /// <summary>Steps 3 to 7: null when the CLI said what an unauthenticated CLI under the contract says, and nothing else.</summary>
-    private async Task<string?> RunPreflightProcessAsync(RuntimePin pin, string config, string work, CancellationToken cancellationToken)
+    private async Task<string?> RunPreflightProcessAsync(RuntimePin pin, IBridgeHub hub, string config, string work, CancellationToken cancellationToken)
     {
         long spawnedAt = Stopwatch.GetTimestamp();
         NewSession session = new(Guid.NewGuid());
+        BridgeRun bridge;
+        try
+        {
+            bridge = hub.Open(new RunId("preflight-" + session.Id.ToString("N")), new RefusingHandler());
+        }
+        catch (Exception failure) when (failure is InvalidOperationException or NotSupportedException)
+        {
+            return BridgeUnavailable;
+        }
+
+        using BridgeRun run = bridge;
         IChildProcess process;
         try
         {
-            process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment));
+            BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(work));
+            process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch));
         }
         catch (Win32Exception)
         {
             return RuntimeMissing;
         }
+        catch (PlatformNotSupportedException)
+        {
+            return ProcessIsolationUnsupported;
+        }
+
+        run.ExpectParent(process.Id);
+        ProcessTree? tree = _options.Processes!.Read(process.Id) is ProcessFacts facts ? new ProcessTree(_options.Processes, process.Id, facts.UserId) : null;
 
         Task<int> errors = DrainErrorsAsync(process);
         Task<string?>? read = null;
@@ -150,11 +186,16 @@ public sealed partial class ClaudeCodeProvider
                 switch (StreamLineParser.Parse(line))
                 {
                     case InitLine init:
-                        string? mismatch = InitVerifier.FirstMismatch(init, work, SpawnContract.SessionId(session), SpawnContract.FileTools);
+                        string? mismatch = InitVerifier.FirstMismatch(init, work, SpawnContract.SessionId(session), SpawnContract.Tools);
                         LogInit(init, mismatch);
                         if (mismatch is not null)
                         {
                             return InitVerifier.CodePrefix + mismatch;
+                        }
+
+                        if (!await ClaimedWithinAsync(run, deadline, cancellationToken).ConfigureAwait(false))
+                        {
+                            return PreflightBridge;
                         }
 
                         if (!string.Equals(init.Version, pin.Version, StringComparison.Ordinal))
@@ -184,9 +225,23 @@ public sealed partial class ClaudeCodeProvider
         }
         finally
         {
-            await StopAsync(process, read, resultSeen, interrupt: false, "preflight", spawnedAt).ConfigureAwait(false);
+            tree?.Remember();
+            await StopAsync(process, read, resultSeen, interrupt: false, "preflight", spawnedAt, tree: tree).ConfigureAwait(false);
+            if (tree is not null)
+            {
+                int survivors = tree.Sweep();
+                GroupKilled(_logger, "preflight", survivors);
+            }
+
             await AfterStopAsync(process, errors).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>The preflight's hub run: no token, so no call should come; any that does is denied.</summary>
+    private sealed class RefusingHandler : IBridgeHandler
+    {
+        public ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(BridgeReply.Answer(PermissionTool.DenyText("Nothing runs during the preflight.")));
     }
 
     /// <summary>Step 8: the work folder holds nothing but the CLI's empty placeholders (V-10); no link, nothing with content.</summary>

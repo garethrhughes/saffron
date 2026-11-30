@@ -26,7 +26,7 @@ public sealed class RuntimeResolverTests : IDisposable
         RuntimeResolution resolution = await ResolveAsync();
 
         resolution.ShouldBe(new RuntimeResolution(
-            new RuntimePin(AdapterFixture.Found, AdapterFixture.Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, "2.1.332", _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds(), target.ChangedUnixMs),
+            new RuntimePin(AdapterFixture.Found, AdapterFixture.Executable, target.Device, target.Inode, target.Size, target.ModifiedUnixMs, "2.1.332", _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds(), target.ChangedUnixMs, AdapterFixture.CliSha256),
             null, AdapterFixture.Found, AdapterFixture.Executable, "2.1.332"));
         ProcessStart version = _fixture.Launcher.Starts.ShouldHaveSingleItem();
         version.FileName.ShouldBe(AdapterFixture.Executable);

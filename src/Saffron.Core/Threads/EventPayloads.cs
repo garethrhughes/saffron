@@ -19,6 +19,12 @@ public static class EventKinds
     /// <summary>Completes a <see cref="ToolCall"/>, named by its <c>ref_seq</c>. Not an item: it sets its call's status.</summary>
     public const string ToolResult = "tool_result";
 
+    /// <summary>The user was asked about a call (feature 0003, section 5.2). Names its <c>tool_call</c> by <c>ref_seq</c>.</summary>
+    public const string Request = "request";
+
+    /// <summary>A call was decided, by a rule or the user (section 5.2). Names its <c>tool_call</c> by <c>ref_seq</c>.</summary>
+    public const string Decision = "decision";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -67,6 +73,22 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 /// <param name="ExitCode">Null from an adapter that reports no exit codes.</param>
 public sealed record ToolResultPayload(string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null);
 
+/// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
+/// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>
+/// <param name="Rule">The catching rule, <c>ask:every_command</c>.</param>
+/// <param name="Offer">What Always allow would store: <c>prefix</c>, <c>exact</c> or <c>none</c>.</param>
+/// <param name="OfferWords">The prefix's words, or null. Confidential, like the command: never logged.</param>
+public sealed record RequestPayload(string CallId, string Tool, string Reason, string Rule, string Offer, IReadOnlyList<string>? OfferWords);
+
+/// <summary>A <c>decision</c> (section 5.2): every answer the hub returns; its event's <c>ref_seq</c> is the call's seq.</summary>
+/// <param name="RequestSeq">The <c>request</c> it answers, when the user was asked.</param>
+/// <param name="Outcome"><c>allow</c> or <c>deny</c>.</param>
+/// <param name="By"><c>fixed</c>, <c>thread_rule</c>, <c>user</c>, <c>stopped</c>, <c>expired</c> or <c>app_closed</c>.</param>
+/// <param name="Rule">A fixed rule's code or a thread rule's id, or null.</param>
+/// <param name="Scope">For the user's allow: <c>once</c> or <c>always</c>; else null.</param>
+/// <param name="Note">The user's deny note, or null: the user's own words (confidential).</param>
+public sealed record DecisionPayload(string CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note);
+
 public sealed record StepStartedPayload(string Agent, string Model, string RunId);
 
 public sealed record StepFinishedPayload(string Outcome);
@@ -99,6 +121,8 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(ErrorPayload))]
 [JsonSerializable(typeof(ToolCallPayload))]
 [JsonSerializable(typeof(ToolResultPayload))]
+[JsonSerializable(typeof(RequestPayload))]
+[JsonSerializable(typeof(DecisionPayload))]
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]

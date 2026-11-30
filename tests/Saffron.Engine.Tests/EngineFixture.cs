@@ -41,6 +41,14 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public InMemorySecretStore Secrets { get; } = new();
 
+    /// <summary>The hub in memory (feature 0003, section 8.3). Kept across restarts, as the app's one hub is not.</summary>
+    public FakeBridgeHub Hub { get; } = new();
+
+    /// <summary>The processes the engine sees; kept across restarts, as the machine's are.</summary>
+    public FakeProcessInspector Processes { get; set; } = new();
+
+    public RecordingNotifier Notifier { get; } = new();
+
     public SaffronEngine Engine { get; private set; } = null!;
 
     public SqliteThreadStore Store { get; private set; } = null!;
@@ -60,6 +68,9 @@ public sealed class EngineFixture : IAsyncDisposable
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
             HomeDirectory = FakeProvider.HomeDirectory,
+            BridgeHub = Hub,
+            Processes = Processes,
+            Notifier = Notifier,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

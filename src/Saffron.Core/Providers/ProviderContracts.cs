@@ -282,6 +282,12 @@ public interface IProvider
     /// <summary>Re-reads the identity of every file and folder in the pin's chain and compares the target with the pin. Starts no process. Null when it may be started; otherwise a refusal code (<c>runtime_changed</c>, <c>refused_owner</c>, …).</summary>
     string? CheckRuntime(RuntimePin pin);
 
+    /// <summary>
+    /// <see cref="CheckRuntime"/> and the content hash of the pinned file (feature 0003, D-14; R-024): at every app start.
+    /// Reads the whole file. An adapter with no hash to compare does what <see cref="CheckRuntime"/> does.
+    /// </summary>
+    string? VerifyRuntime(RuntimePin pin) => CheckRuntime(pin);
+
     /// <summary>R-021: the turn contract with no token, fresh folders and a fixed text; passes only when the program could not authenticate and every init check held (section 2.5).</summary>
     Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken);
 

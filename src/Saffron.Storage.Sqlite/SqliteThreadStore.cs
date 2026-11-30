@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Saffron.Core.Permissions;
 using Saffron.Core.Storage;
 using Saffron.Core.Timing;
 using Saffron.Storage.Sqlite.Migrations;
@@ -16,6 +17,8 @@ namespace Saffron.Storage.Sqlite;
 public sealed partial class SqliteThreadStore : IThreadStore
 {
     private const int SqliteError = 1;
+    private const string MatchPrefix = "prefix";
+    private const string MatchExact = "exact";
     private const string EventColumns = "thread_id, seq, step_execution_id, kind, ts, payload_json, blob_ref, ref_seq";
 
     private readonly SqliteStoreOptions _options;
@@ -189,6 +192,44 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
     public Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken) =>
         Read(connection => Scalar(connection, "SELECT text FROM draft WHERE scope = $key", scope), cancellationToken);
+
+    public Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken) => Read<IReadOnlyList<PermissionRuleRecord>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT id, tool, match_kind, words_json, exact_text, created_at, decision_seq FROM permission_rule WHERE thread_id = $thread ORDER BY decision_seq, id";
+            command.Parameters.AddWithValue("$thread", threadId);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<PermissionRuleRecord> rules = [];
+            while (reader.Read())
+            {
+                CommandRule rule = reader.GetString(2) == MatchPrefix
+                    ? CommandRule.Prefix(reader.GetString(0), reader.GetString(1), ReadWords(reader.GetString(3)))
+                    : CommandRule.Exact(reader.GetString(0), reader.GetString(1), reader.GetString(4));
+                rules.Add(new PermissionRuleRecord(threadId, rule, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)), reader.GetInt64(6)));
+            }
+
+            return rules;
+        },
+        cancellationToken);
+
+    public Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken) => Read<IReadOnlyList<LiveProcessRecord>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT run_id, thread_id, pid, session_id, start_ticks, boot_id, recorded_at FROM live_process ORDER BY recorded_at, run_id";
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<LiveProcessRecord> processes = [];
+            while (reader.Read())
+            {
+                processes.Add(new LiveProcessRecord(
+                    reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), unchecked((ulong)reader.GetInt64(4)), reader.GetString(5),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))));
+            }
+
+            return processes;
+        },
+        cancellationToken);
 
     public async ValueTask DisposeAsync()
     {
@@ -573,6 +614,24 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     transaction, "INSERT INTO draft (scope, text, updated_at) VALUES ($a, $b, $c) ON CONFLICT (scope) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at",
                     draft.Scope, draft.Text, draft.At.ToUnixTimeMilliseconds());
                 break;
+            case AddPermissionRule { Rule: var added }:
+                CommandRule rule = added.Rule;
+                Execute(
+                    transaction,
+                    "INSERT INTO permission_rule (id, thread_id, tool, match_kind, words_json, exact_text, created_at, decision_seq) VALUES ($a, $b, $c, $d, $e, $f, $g, $h)",
+                    rule.Id, added.ThreadId, rule.Tool, rule.Kind == CommandMatchKind.Prefix ? MatchPrefix : MatchExact,
+                    rule.Kind == CommandMatchKind.Prefix ? JsonList(rule.Words ?? []) : null, rule.Kind == CommandMatchKind.Exact ? rule.ExactText : null,
+                    added.CreatedAt.ToUnixTimeMilliseconds(), added.DecisionSeq);
+                break;
+            case NoteLiveProcess { Process: var mark }:
+                Execute(
+                    transaction,
+                    "INSERT INTO live_process (run_id, thread_id, pid, session_id, start_ticks, boot_id, recorded_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (run_id) DO UPDATE SET pid = excluded.pid, session_id = excluded.session_id, start_ticks = excluded.start_ticks, boot_id = excluded.boot_id, recorded_at = excluded.recorded_at",
+                    mark.RunId, mark.ThreadId, mark.Pid, mark.SessionId, unchecked((long)mark.StartTicks), mark.BootId, mark.RecordedAt.ToUnixTimeMilliseconds());
+                break;
+            case ForgetLiveProcess forget:
+                Execute(transaction, "DELETE FROM live_process WHERE run_id = $a", forget.RunId);
+                break;
             default:
                 // A kind of write this store does not know is a fault in the build, not in the data: it is
                 // reported the same way as a write the database refused.
@@ -645,6 +704,13 @@ public sealed partial class SqliteThreadStore : IThreadStore
         }
 
         return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>A prefix rule's words, stored as a JSON list of strings.</summary>
+    private static List<string> ReadWords(string json)
+    {
+        using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(json);
+        return [.. document.RootElement.EnumerateArray().Select(word => word.GetString() ?? string.Empty)];
     }
 
     private static string? NullableString(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);

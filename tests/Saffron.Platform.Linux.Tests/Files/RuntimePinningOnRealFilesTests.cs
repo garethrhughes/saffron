@@ -183,7 +183,7 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
     private RuntimePin Pin()
     {
         FileIdentity identity = _reader.Read(_target).ShouldNotBeNull();
-        return new RuntimePin(_found, _target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "9.9.9", 0, identity.ChangedUnixMs);
+        return new RuntimePin(_found, _target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "9.9.9", 0, identity.ChangedUnixMs, Saffron.Providers.ClaudeCode.FileDigest.Sha256(_target));
     }
 
     private ClaudeCodeProvider Provider() => new(

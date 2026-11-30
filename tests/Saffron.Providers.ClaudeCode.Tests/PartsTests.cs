@@ -30,7 +30,7 @@ public sealed class PartsTests : IDisposable
         init.Cwd.ShouldBe(Recorded.WorkingDirectory);
         init.SessionId.ShouldBe(Recorded.Session);
         init.Version.ShouldBe("2.1.332");
-        (init.McpServers, init.Skills, init.SlashCommands).ShouldBe((0, 0, 0));
+        (init.McpServers!.Count, init.Skills, init.SlashCommands).ShouldBe((0, 0, 0));
         init.Tools.ShouldBe([]);
         init.PermissionMode.ShouldBe("default");
         init.HasMemoryPaths.ShouldBeFalse();
@@ -41,13 +41,61 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
-    public void The_2a_init_lists_the_five_tools_in_its_own_order_and_passes_for_the_five()
+    public void The_2a_init_has_no_bridge_and_five_tools_so_it_fails_a_turn_with_tools()
     {
         InitLine init = StreamLineParser.Parse(Recorded.Lines("tools")[0]).ShouldBeOfType<InitLine>();
 
         init.Tools.ShouldBe(["Edit", "Glob", "Grep", "Read", "Write"]);
-        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.FileTools).ShouldBeNull();
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("mcp_servers");
         InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, []).ShouldBe("tools");
+    }
+
+    /// <summary>V2b-1, recorded: the 2b init lists the six tools in its own order, the bridge connected and the sandbox on.</summary>
+    [Fact]
+    public void The_2b_init_lists_the_bridge_and_the_six_tools_and_passes_for_the_six()
+    {
+        InitLine init = StreamLineParser.Parse(Recorded.Lines("bash-ask-every-call")[0]).ShouldBeOfType<InitLine>();
+
+        init.McpServers.ShouldBe([new McpServer("saffron-bridge", "connected")]);
+        init.Tools.ShouldBe(["Bash", "Edit", "Glob", "Grep", "Read", "Write"]);
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBeNull();
+    }
+
+    /// <summary>V2b-6 (b), recorded: a bridge that could not start reads failed, and the turn fails before the model runs.</summary>
+    [Fact]
+    public void A_bridge_that_failed_to_start_fails_the_init_check()
+    {
+        InitLine init = StreamLineParser.Parse(Recorded.Lines("bash-bridge-failed")[0]).ShouldBeOfType<InitLine>();
+
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("mcp_servers");
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[{\"name\":\"saffron-bridge\",\"status\":\"connected\"},{\"name\":\"other\",\"status\":\"connected\"}]")]
+    [InlineData("[{\"name\":\"other\",\"status\":\"connected\"}]")]
+    [InlineData("[{\"name\":\"saffron-bridge\",\"status\":\"pending\"}]")]
+    [InlineData("[{\"name\":\"saffron-bridge\"}]")]
+    [InlineData("\"saffron-bridge\"")]
+    public void Anything_but_the_one_bridge_connected_fails_a_turn_with_tools(string servers)
+    {
+        string line = Recorded.Lines("bash-ask-every-call")[0];
+        System.Text.Json.Nodes.JsonObject init = System.Text.Json.Nodes.JsonNode.Parse(line)!.AsObject();
+        init["mcp_servers"] = System.Text.Json.Nodes.JsonNode.Parse(servers);
+
+        InitLine parsed = StreamLineParser.Parse(init.ToJsonString()).ShouldBeOfType<InitLine>();
+
+        InitVerifier.FirstMismatch(parsed, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("mcp_servers");
+    }
+
+    [Fact]
+    public void A_turn_with_tools_needs_the_sandbox_on()
+    {
+        string line = Recorded.Lines("bash-ask-every-call")[0].Replace("\"sandbox_enabled\":true", "\"sandbox_enabled\":false", StringComparison.Ordinal);
+
+        InitLine init = StreamLineParser.Parse(line).ShouldBeOfType<InitLine>();
+
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("sandbox");
     }
 
     [Fact]

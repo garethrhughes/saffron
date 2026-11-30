@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
 using Saffron.Contracts.Common;
+using Saffron.Core.Bridge;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 
@@ -63,6 +66,45 @@ public sealed record ClaudeCodeOptions
     /// seen. This is not a grace period: the wait ends the moment the process is gone.
     /// </summary>
     public TimeSpan KillWait { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Where the head put <c>saffron-bridge</c> and the digest the build recorded (feature 0003, section 2.2). None: a turn
+    /// with tools and the preflight are refused (<c>bridge_unavailable</c>), as on a platform without the bridge.
+    /// </summary>
+    public BridgeOptions? Bridge { get; init; }
+
+    /// <summary>The hub the preflight opens its own run on (section 3.6); a turn opens its run through its host.</summary>
+    public IBridgeHub? BridgeHub { get; init; }
+
+    /// <summary>Facts about the CLI process: its start time, its running image, its tree (sections 3.5 and 7). None: a turn with tools is refused.</summary>
+    public IProcessInspector? Processes { get; init; }
+
+    /// <summary>Saffron's data folder, hidden from commands by the sandbox (section 3.3, O-6). None: a turn with tools is refused.</summary>
+    public string? DataDirectory { get; init; }
+
+    /// <summary>The SHA-256 of a file as lower-case hex, or null when it cannot be read (R-024). Replaced in tests.</summary>
+    public Func<string, string?> HashFile { get; init; } = FileDigest.Sha256;
+}
+
+/// <summary>Content hashes for the pins (feature 0003, D-14; R-024).</summary>
+public static class FileDigest
+{
+    /// <summary>The file's SHA-256 as lower-case hex, or null when it cannot be read.</summary>
+    public static string? Sha256(string path)
+    {
+        try
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return Of(stream);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The SHA-256 of what is left in <paramref name="stream"/>, as lower-case hex.</summary>
+    public static string Of(Stream stream) => Convert.ToHexStringLower(SHA256.HashData(stream));
 }
 
 /// <summary>Reads the start of a file, to tell a native executable from a script (feature 0002, section 2.2, step 3).</summary>

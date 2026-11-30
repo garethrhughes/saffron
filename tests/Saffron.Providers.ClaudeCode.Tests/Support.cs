@@ -36,6 +36,10 @@ public static class Recorded
 public sealed class FakeProcessLauncher : IProcessLauncher
 {
     private readonly Queue<Func<ProcessStart, FakeChildProcess>> _next = new();
+    private int _nextPid = 40_000;
+
+    /// <summary>Called with each process the moment it is started, with its pid set, before it is handed back.</summary>
+    public Action<FakeChildProcess, ProcessStart>? Started { get; set; }
 
     public List<ProcessStart> Starts { get; } = [];
 
@@ -58,6 +62,9 @@ public sealed class FakeProcessLauncher : IProcessLauncher
         _next.Enqueue(_ => process);
         return process;
     }
+
+    /// <summary>The next process is this one, whose output the test writes as it goes.</summary>
+    public void EnqueueProcess(FakeChildProcess process) => _next.Enqueue(_ => process);
 
     /// <summary>The next process writes what <paramref name="output"/> makes of what it was started with (its session id, its folders).</summary>
     public void EnqueueFor(Func<ProcessStart, IEnumerable<string>> output, Action<FakeChildProcess>? configure = null)
@@ -85,7 +92,9 @@ public sealed class FakeProcessLauncher : IProcessLauncher
         }
 
         FakeChildProcess process = _next.Count > 0 ? _next.Dequeue()(start) : new FakeChildProcess();
+        process.Id = Interlocked.Increment(ref _nextPid);
         Processes.Add(process);
+        Started?.Invoke(process, start);
         return process;
     }
 }
@@ -137,6 +146,9 @@ public sealed class FakeChildProcess : IChildProcess
     public bool WasKilled => _killed.Task.IsCompleted;
 
     public bool HasExited => _exit.Task.IsCompleted;
+
+    /// <summary>Its pid, given by the launcher when it is started.</summary>
+    public int Id { get; set; }
 
     public void Emit(string line) => _output.Writer.TryWrite(line);
 
@@ -233,7 +245,10 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
     }
 
     /// <summary>The hub runs are opened on (feature 0003, section 8.3).</summary>
-    public FakeBridgeHub Hub { get; } = new();
+    public FakeBridgeHub Hub { get; init; } = new();
+
+    /// <summary>When set, answers each request in place of <see cref="Decision"/>: a test can hold a request for as long as it likes.</summary>
+    public Func<PermissionRequest, CancellationToken, Task<PermissionDecision>>? Decide { get; set; }
 
     /// <summary>What every permission request is answered with. Denied unless a test says otherwise.</summary>
     public PermissionDecision Decision { get; set; } = new PermissionDenied("This tool is not available in this thread.");
@@ -246,8 +261,12 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
 
     public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken)
     {
-        Requests.Add(request);
-        return ValueTask.FromResult(Decision);
+        lock (Requests)
+        {
+            Requests.Add(request);
+        }
+
+        return Decide is null ? ValueTask.FromResult(Decision) : new ValueTask<PermissionDecision>(Decide(request, cancellationToken));
     }
 
     public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => Hub.Open(run, handler);

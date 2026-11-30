@@ -6,10 +6,12 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Core.Timing;
+using Saffron.Providers.ClaudeCode.Bridge;
 using Saffron.Providers.ClaudeCode.Processes;
 using Saffron.Providers.ClaudeCode.Tools;
 
@@ -21,6 +23,8 @@ namespace Saffron.Providers.ClaudeCode;
 /// alias appears. A failure is a <see cref="TurnFailed"/> event; cancelling stops the process tree before the
 /// stream ends. Slice 2a (feature 0002): a turn starts only the pinned program, after re-checking it, with the
 /// five file tools and the fixed policy; every tool call is checked again by <see cref="ScratchpadToolPolicy"/>.
+/// Slice 2b (feature 0003): a turn with tools gets the bridge, every call is asked about through it before it runs, the
+/// running image is hashed before the message, and the CLI's whole tree is killed at the turn's end.
 /// </summary>
 public sealed partial class ClaudeCodeProvider : IProvider
 {
@@ -36,6 +40,24 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string FolderPlaceholderUnsafe = "folder_placeholder_unsafe";
     private const string PolicyBreachReason = "policy_breach";
     private const string ManagedSettings = "managed_settings";
+    private const string BridgeUnavailable = "bridge_unavailable";
+    private const string BridgeChanged = "bridge_changed";
+    private const string BridgeUnverified = "bridge_unverified";
+    private const string BridgeLost = "bridge_lost";
+    private const string SandboxUnavailable = "sandbox_unavailable";
+    private const string UnexpectedControl = "stream_unexpected_control";
+    private const string ProcessIsolationUnsupported = "process_isolation_unsupported";
+    private const string ProcessUnreadable = "process_unreadable";
+    private const string Undecided = "Undecided";
+
+    /// <summary>
+    /// Y-1: what a Bash result starts with when the sandbox's helper could not start the command (AppArmor's user-namespace
+    /// restriction on the owner's machine): the command never ran, and no command will.
+    /// </summary>
+    private const string SandboxHelperFailure = "Exit code 1\napply-seccomp:";
+
+    /// <summary>The control requests the CLI is known to send; any other subtype is logged as <c>other</c>.</summary>
+    private static readonly HashSet<string> KnownControlSubtypes = new(StringComparer.Ordinal) { "can_use_tool", "interrupt", "initialize", "set_permission_mode", "mcp_message", "hook_callback" };
 
     private readonly ClaudeCodeOptions _options;
     private readonly IProcessLauncher _launcher;
@@ -83,9 +105,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
         ArgumentNullException.ThrowIfNull(host);
         if (!SpawnContract.IsSupportedToolSet(request.GrantedTools))
         {
-            // Slice 2a: no tools, or exactly the five file tools (feature 0002, section 3.2; AC-9). Refused before
+            // No tools, or exactly the six Scratchpad tools (feature 0003, section 3.7; feature 0002 AC-9). Refused before
             // anything is started.
-            throw new NotSupportedException("This adapter runs with no tools or with the five file tools in this slice.");
+            throw new NotSupportedException("This adapter runs with no tools or with the six Scratchpad tools in this slice.");
         }
 
         StopOutcome stop = new();
@@ -185,7 +207,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
             yield break;
         }
 
-        (IChildProcess? process, TurnFailed? refused) = Launch(request, pin, found);
+        bool bridged = request.GrantedTools.Count > 0;
+        TurnClock clock = new(_time);
+        PermissionTool? tool = bridged ? new PermissionTool(host, request, clock, _logger, cancellationToken) : null;
+        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool);
         if (process is null)
         {
             TurnFailedWith(_logger, refused!.Kind, refused.Code, apiErrorStatus: 0, exitCode: -1);
@@ -194,6 +219,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
 
         ProcessStarted(_logger);
+        ProcessTree? tree = null;
         Task<int> errors = DrainErrorsAsync(process);
         Task<string?>? read = null;
         bool resultSeen = false;
@@ -210,6 +236,22 @@ public sealed partial class ClaudeCodeProvider : IProvider
         {
             // The connect time runs from the spawn, not from when the message was written.
             long deadline = Deadline.In(_time, request.Timeouts.Connect);
+            if (bridged)
+            {
+                // Section 3.5, steps 5 to 7: the tree is recorded, the bridge's parent named, and the running image
+                // checked against the pin, all before the message is written.
+                (tree, TurnFailed? isolated) = await IsolateAsync(request, pin, host, process, bridge!, cancellationToken).ConfigureAwait(false);
+                if (isolated is not null)
+                {
+                    killReason = isolated.Code;
+                    Kill(process, tree);
+                    TreeKilled(_logger, killReason);
+                    TurnFailedWith(_logger, isolated.Kind, isolated.Code, apiErrorStatus: 0, exitCode: -1);
+                    yield return isolated;
+                    yield break;
+                }
+            }
+
             await process.WriteLineAsync(SpawnContract.UserLine(request.UserMessage), cancellationToken).ConfigureAwait(false);
 
             bool verified = false;
@@ -226,7 +268,24 @@ public sealed partial class ClaudeCodeProvider : IProvider
             while (failure is null)
             {
                 read ??= process.ReadLineAsync(CancellationToken.None).AsTask();
-                (bool arrived, string? line) = await WithinAsync(read, deadline, cancellationToken).ConfigureAwait(false);
+
+                // Section 5.4: while a request waits there is no deadline; an allowed call's ceiling runs from its allow.
+                long due = verified && bridged ? clock.Deadline(open.Select(call => (call.Id, call.OpenedAt)), deadline, request.Timeouts.ToolCeiling) : deadline;
+                Task? wake = bridged ? Task.WhenAny(clock.Changed, bridge!.Lost) : null;
+                (bool arrived, bool woken, string? line) = await LineWithinAsync(read, due, wake, cancellationToken).ConfigureAwait(false);
+                if (woken)
+                {
+                    if (bridge!.Lost.IsCompleted)
+                    {
+                        // Y-4: the claimed bridge's connection ended; the CLI would start another, which the hub refuses.
+                        killReason = BridgeLost;
+                        failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, BridgeLost);
+                        break;
+                    }
+
+                    continue;
+                }
+
                 if (!arrived)
                 {
                     killReason = "timeout";
@@ -260,6 +319,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, InitVerifier.CodePrefix + mismatch);
                         }
+                        else if (bridged && !verified && !await ClaimedWithinAsync(bridge!, deadline, cancellationToken).ConfigureAwait(false))
+                        {
+                            // Section 3.4: no verified bridge claimed the run, so whatever answers the prompt tool is not Saffron's.
+                            killReason = BridgeUnverified;
+                            failure = new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, BridgeUnverified);
+                        }
                         else if (!verified)
                         {
                             verified = true;
@@ -270,6 +335,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         break;
                     case UnparseableLine:
                         failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "stream_unparseable");
+                        break;
+                    case ControlRequestLine control:
+                        // Section 3.2: the CLI asked the host instead of the prompt tool. Nothing here answers it.
+                        string subtype = control.Subtype is string known && KnownControlSubtypes.Contains(known) ? known : "other";
+                        UnexpectedControlRequest(_logger, subtype);
+                        failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, UnexpectedControl);
                         break;
                     case ResultLine { IsError: true, ApiErrorStatus: null } when !verified && request.Session is ResumeSession:
                         // A result with no init, on a resume: the CLI has no transcript for the session it was
@@ -315,7 +386,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             ToolVerdict verdict = ScratchpadToolPolicy.Verdict(use.Name, use.InputJson, request.WorkingDirectory, request.GrantedTools);
                             ToolEffect effect = ScratchpadToolPolicy.Effect(use.Name);
                             string loggedName = ToolNames.ForLog(use.Name, KnownToolNames);
-                            open.Add(new OpenCall(use.Id, loggedName, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
+                            open.Add(new OpenCall(use.Id, use.Name, loggedName, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
                             yield return new ToolCallStarted(use.Id, use.Name, effect, ScratchpadToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
                         }
@@ -335,16 +406,22 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             OpenCall call = open[index];
                             open.RemoveAt(index);
                             long openMilliseconds = (long)_time.GetElapsedTime(call.OpenedAt).TotalMilliseconds;
+                            bool hubAllowed = tool?.TakeAnswer(call.Id) == true;
+                            clock.Finished(call.Id);
+
                             // Infosec F4: a listing that names a path outside the folder shows the search left it.
                             bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, request.WorkingDirectory);
-                            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside)
+
+                            // Feature 0003, section 4.5: a success the hub never allowed ran without asking.
+                            bool unasked = bridged && !block.IsError && !hubAllowed;
+                            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
                             {
                                 // The call ran outside the policy (section 3.4). Killed at once, not asked to stop.
-                                process.KillTree();
+                                Kill(process, tree);
                                 breached = true;
                                 killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
-                                PolicyBreach(_logger, call.LoggedName, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
+                                PolicyBreach(_logger, call.LoggedName, listedOutside ? nameof(ToolVerdict.OutsideFolder) : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
                                 ToolResultSeen(_logger, call.LoggedName, ToolOutcome.Failed, 0, 0, openMilliseconds);
 
                                 // Its output is not passed on: it is what the policy should have kept out.
@@ -357,9 +434,17 @@ public sealed partial class ClaudeCodeProvider : IProvider
                                 break;
                             }
 
-                            ToolOutcome outcome = ScratchpadToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
+                            // An error for a call the hub never allowed: the CLI refused it itself, or the hub denied it.
+                            ToolOutcome outcome = bridged && block.IsError && !hubAllowed ? ToolOutcome.Denied : ScratchpadToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
                             ToolResultSeen(_logger, call.LoggedName, outcome, block.Text.Length, block.OmittedBlocks, openMilliseconds);
                             yield return new ToolResult(call.Id, outcome, block.Text, block.OmittedBlocks);
+                            if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && block.Text.StartsWith(SandboxHelperFailure, StringComparison.Ordinal))
+                            {
+                                // Y-1: the sandbox cannot start a command on this machine. The agent is not left to retry.
+                                killReason = SandboxUnavailable;
+                                failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, SandboxUnavailable);
+                                break;
+                            }
                         }
 
                         break;
@@ -427,12 +512,16 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 killReason = "stopped";
             }
 
-            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory)).ConfigureAwait(false))
+            // Section 7.2: what the CLI started is noted before it is reaped, so a re-parented one is found after.
+            tree?.Remember();
+            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory, tool), tree).ConfigureAwait(false))
             {
                 breached = true;
                 stop.Breached = true;
             }
 
+            await EndTreeAsync(request, host, tree, killReason).ConfigureAwait(false);
+            bridge?.Dispose();
             await AfterStopAsync(process, errors).ConfigureAwait(false);
             if (breached)
             {
@@ -487,33 +576,175 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Starts the pinned target, never a name found on PATH (R-020), re-checked immediately before the start
     /// (section 2.3). A changed or refused program ends the turn RuntimeNotTrusted with no process started.
     /// </summary>
-    private (IChildProcess? Process, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential)
+    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool)
     {
+        static (IChildProcess?, BridgeRun?, TurnFailed?) Refuse(RunErrorKind kind, string code) => (null, null, new TurnFailed(kind, Retryable: false, RetryAfter: null, code));
+
         PrivateFiles.CreateDirectory(request.ProviderStateDirectory);
         if (CheckRuntime(pin) is string refusal)
         {
-            return (null, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, refusal));
+            return Refuse(RunErrorKind.RuntimeNotTrusted, refusal);
         }
 
         // Infosec F11: managed settings can add hooks init does not report, and can appear after the preflight.
         if (ManagedSettingsPresent())
         {
-            return (null, new TurnFailed(RunErrorKind.RuntimeManaged, Retryable: false, RetryAfter: null, ManagedSettings));
+            return Refuse(RunErrorKind.RuntimeManaged, ManagedSettings);
         }
 
         // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
         if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
         {
-            return (null, new TurnFailed(RunErrorKind.FolderUnsafe, Retryable: false, RetryAfter: null, FolderPlaceholderUnsafe));
+            return Refuse(RunErrorKind.FolderUnsafe, FolderPlaceholderUnsafe);
+        }
+
+        BridgeRun? run = null;
+        BridgeLaunch? launch = null;
+        if (tool is not null)
+        {
+            // Section 3.5, steps 2 and 3: the bridge file is the one the build recorded, then the run is opened.
+            if (BridgeRefusal() is string bridgeRefusal)
+            {
+                return Refuse(RunErrorKind.RuntimeNotTrusted, bridgeRefusal);
+            }
+
+            try
+            {
+                run = host.OpenBridge(request.RunId, tool);
+            }
+            catch (Exception failure) when (failure is InvalidOperationException or NotSupportedException)
+            {
+                return Refuse(RunErrorKind.RuntimeNotTrusted, BridgeUnavailable);
+            }
+
+            launch = new BridgeLaunch(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(request.WorkingDirectory));
         }
 
         try
         {
-            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal())), null);
+            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch)), run, null);
         }
         catch (Win32Exception)
         {
-            return (null, new TurnFailed(RunErrorKind.RuntimeMissing, Retryable: false, RetryAfter: null, RuntimeMissing));
+            run?.Dispose();
+            return Refuse(RunErrorKind.RuntimeMissing, RuntimeMissing);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            run?.Dispose();
+            return Refuse(RunErrorKind.RuntimeIncompatible, ProcessIsolationUnsupported);
+        }
+    }
+
+    /// <summary>
+    /// Null when the bridge can be used: it is configured, processes can be inspected, the data folder is known, and the
+    /// file at the bridge's path is the one the build recorded (section 2.2, pin 1). Otherwise the refusal code.
+    /// </summary>
+    private string? BridgeRefusal()
+    {
+        if (_options.Bridge is not BridgeOptions bridge || _options.Processes is not { IsSupported: true } || _options.DataDirectory is null)
+        {
+            return BridgeUnavailable;
+        }
+
+        long started = Stopwatch.GetTimestamp();
+        bool same = string.Equals(_options.HashFile(bridge.ExecutablePath), bridge.Sha256, StringComparison.OrdinalIgnoreCase);
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        BridgeFileChecked(_logger, same ? "ok" : BridgeChanged, milliseconds);
+        return same ? null : BridgeChanged;
+    }
+
+    /// <summary>The policy's paths (section 3.3): the data folder, the user's own CLI folder, and the thread's folder.</summary>
+    private PolicyPaths PathsFor(string workingDirectory)
+    {
+        string home = _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.HomeVariable) is { Length: > 0 } set ? set : "~";
+        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : Path.Combine(home, ".claude"), workingDirectory);
+    }
+
+    /// <summary>
+    /// Section 3.5, steps 5 to 7: the tree is recorded with Core (flushed) before anything is sent; the hub is told the
+    /// bridge's parent; and the image the kernel is running is hashed against the pin (R-024), so a binary swapped between
+    /// the check and the start is caught before it is given the message.
+    /// </summary>
+    private async Task<(ProcessTree? Tree, TurnFailed? Refused)> IsolateAsync(TurnRequest request, RuntimePin pin, ITurnHost host, IChildProcess process, BridgeRun bridge, CancellationToken cancellationToken)
+    {
+        IProcessInspector processes = _options.Processes!;
+        if (processes.Read(process.Id) is not ProcessFacts facts)
+        {
+            return (null, new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, ProcessUnreadable));
+        }
+
+        ProcessTree tree = new(processes, process.Id, facts.UserId);
+        await host.NoteProcessAsync(new ProcessMark(request.RunId, process.Id, process.Id, facts.StartTicks, processes.BootId ?? string.Empty), cancellationToken).ConfigureAwait(false);
+        bridge.ExpectParent(process.Id);
+        return RunningImageMatches(pin, process.Id) ? (tree, null) : (tree, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, RuntimeChanged));
+    }
+
+    /// <summary>The SHA-256 of the running image equals the pin's (R-024). An image that cannot be read does not.</summary>
+    private bool RunningImageMatches(RuntimePin pin, int pid)
+    {
+        long started = Stopwatch.GetTimestamp();
+        string? digest = null;
+        long bytes = 0;
+        try
+        {
+            using Stream? image = _options.Processes!.OpenImage(pid);
+            if (image is not null)
+            {
+                digest = FileDigest.Of(image);
+                bytes = image.CanSeek ? image.Length : 0;
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            digest = null;
+        }
+
+        bool same = digest is not null && pin.Sha256 is not null && string.Equals(digest, pin.Sha256, StringComparison.OrdinalIgnoreCase);
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        RunningImageHashed(_logger, same ? "ok" : RuntimeChanged, milliseconds, bytes / (1024 * 1024));
+        return same;
+    }
+
+    /// <summary>Whether a verified bridge claimed the run by <paramref name="deadline"/> (section 3.4).</summary>
+    private async Task<bool> ClaimedWithinAsync(BridgeRun bridge, long deadline, CancellationToken cancellationToken)
+    {
+        if (bridge.Claimed.IsCompletedSuccessfully)
+        {
+            return true;
+        }
+
+        (bool claimed, _) = await WithinAsync(bridge.Claimed.ContinueWith(static claim => claim.IsCompletedSuccessfully, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default), deadline, cancellationToken).ConfigureAwait(false);
+        return claimed && bridge.Claimed.IsCompletedSuccessfully;
+    }
+
+    /// <summary>Kills the CLI and, for a turn with tools, its group and every session a descendant leads (section 7.2).</summary>
+    private static void Kill(IChildProcess process, ProcessTree? tree)
+    {
+        tree?.Kill();
+        process.KillTree();
+    }
+
+    /// <summary>
+    /// Every turn's end, completed included (section 7.2): once the CLI has exited its group is killed too, and whatever
+    /// is left of its tree; then Core forgets the record.
+    /// </summary>
+    private async Task EndTreeAsync(TurnRequest request, ITurnHost host, ProcessTree? tree, string reason)
+    {
+        if (tree is null)
+        {
+            return;
+        }
+
+        int survivors = tree.Sweep();
+        GroupKilled(_logger, reason, survivors);
+        try
+        {
+            await host.ForgetProcessAsync(request.RunId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or InvalidOperationException or Core.Storage.StoreWriteException)
+        {
+            // The record stays; the next start's sweep finds an empty session and removes it.
         }
     }
 
@@ -521,7 +752,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         string plugins = init.Plugins is null ? "unreadable" : string.Join(',', init.Plugins);
         InitChecked(
-            _logger, mismatch ?? "ok", init.Version ?? string.Empty, init.McpServers ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
+            _logger, mismatch ?? "ok", init.Version ?? string.Empty, init.McpServers?.Count ?? -1, init.Tools?.Count ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
             plugins, init.SandboxEnabled ?? false, init.PermissionMode ?? "missing");
     }
 
@@ -532,7 +763,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Whatever is still alive at the end is killed with its tree.
     /// </summary>
     /// <returns>True when a line read while the CLI answered the interrupt showed a call that ran outside the policy.</returns>
-    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null)
+    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null, ProcessTree? tree = null)
     {
         // Each wait's end is fixed before the act it follows, so the wait is measured from the act.
         bool graceful = resultSeen;
@@ -549,7 +780,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     // A call ran outside the policy: killed at once, not left to exit.
                     graceful = false;
                     killReason = PolicyBreachReason;
-                    process.KillTree();
+                    Kill(process, tree);
                     TreeKilled(_logger, killReason);
                 }
             }
@@ -571,7 +802,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         if (!exited)
         {
             long killEnds = Deadline.In(_time, _options.KillWait);
-            process.KillTree();
+            Kill(process, tree);
             TreeKilled(_logger, killReason);
             (exited, exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), killEnds, CancellationToken.None).ConfigureAwait(false);
         }
@@ -626,9 +857,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
             }
 
             bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, calls.WorkingDirectory);
-            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside)
+
+            // Feature 0003, section 4.5: a success the hub never allowed ran without asking, here as anywhere.
+            bool unasked = calls.Tool is PermissionTool tool && !block.IsError && tool.TakeAnswer(call.Id) != true;
+            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
             {
-                PolicyBreach(_logger, call.LoggedName, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
+                PolicyBreach(_logger, call.LoggedName, listedOutside ? nameof(ToolVerdict.OutsideFolder) : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
                 return true;
             }
         }
@@ -662,6 +896,28 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// The next line if it arrives before the deadline (none at <see cref="TurnClock.Never"/>), or woken early when
+    /// <paramref name="wake"/> completes first, so the caller can compute its deadline again. Throws when cancelled.
+    /// </summary>
+    private async Task<(bool Arrived, bool Woken, string? Line)> LineWithinAsync(Task<string?> read, long deadline, Task? wake, CancellationToken cancellationToken)
+    {
+        if (!read.IsCompleted)
+        {
+            using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task timer = deadline == TurnClock.Never ? Task.Delay(Timeout.Infinite, waiting.Token) : Deadline.WaitAsync(_time, deadline, waiting.Token);
+            Task first = wake is null ? await Task.WhenAny(read, timer).ConfigureAwait(false) : await Task.WhenAny(read, timer, wake).ConfigureAwait(false);
+            await waiting.CancelAsync().ConfigureAwait(false);
+            if (first != read)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return first == wake ? (false, true, null) : (false, false, null);
+            }
+        }
+
+        return (true, false, await read.ConfigureAwait(false));
     }
 
     /// <summary>The task's result if it completes before the deadline on the adapter's clock. Throws when cancelled.</summary>
@@ -725,7 +981,20 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private static partial void ToolResultSeen(ILogger logger, string tool, ToolOutcome outcome, int outputCharacters, int omittedBlocks, long openMilliseconds);
 
     [LoggerMessage(EventId = 4013, Level = LogLevel.Warning, Message = "Tool policy breach: {Tool} succeeded with verdict {Verdict}; the turn is stopped")]
-    private static partial void PolicyBreach(ILogger logger, string tool, ToolVerdict verdict);
+    private static partial void PolicyBreach(ILogger logger, string tool, string verdict);
+
+    // Feature 0003, section 10. Never a path, a digest, a capability or a pid but the CLI's (and not that either).
+    [LoggerMessage(EventId = 4018, Level = LogLevel.Information, Message = "Bridge file check: {Outcome}, {Milliseconds} ms")]
+    private static partial void BridgeFileChecked(ILogger logger, string outcome, long milliseconds);
+
+    [LoggerMessage(EventId = 4019, Level = LogLevel.Information, Message = "Running image hashed: {Outcome}, {Milliseconds} ms, {Megabytes} MB")]
+    private static partial void RunningImageHashed(ILogger logger, string outcome, long milliseconds, long megabytes);
+
+    [LoggerMessage(EventId = 4021, Level = LogLevel.Information, Message = "Process group killed: {Reason}, {Survivors} survivors killed by pid")]
+    private static partial void GroupKilled(ILogger logger, string reason, int survivors);
+
+    [LoggerMessage(EventId = 4022, Level = LogLevel.Warning, Message = "Unexpected control request from the CLI: {Subtype}; the turn is stopped")]
+    private static partial void UnexpectedControlRequest(ILogger logger, string subtype);
 
     [LoggerMessage(EventId = 4016, Level = LogLevel.Warning, Message = "Tool ceiling reached with {OpenCalls} calls open")]
     private static partial void ToolCeilingReached(ILogger logger, int openCalls);
@@ -736,8 +1005,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>A tool call the CLI started and has not answered. <paramref name="OpenedAt"/> is a timestamp on the adapter's clock.</summary>
     /// <param name="ListsPaths">Its result is a list of paths, checked against the folder (infosec F4).</param>
     /// <summary>The calls still open when a turn is being stopped, and the folder they were checked against.</summary>
-    private sealed record OpenCalls(List<OpenCall> Open, string WorkingDirectory);
+    /// <param name="Tool">The turn's permission tool, whose answers the tripwire checks; null for a text-only turn.</param>
+    private sealed record OpenCalls(List<OpenCall> Open, string WorkingDirectory, PermissionTool? Tool = null);
 
+    /// <param name="Name">The tool's name as the runtime gave it; compared, never logged.</param>
     /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>
-    private sealed record OpenCall(string Id, string LoggedName, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
+    private sealed record OpenCall(string Id, string Name, string LoggedName, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
 }

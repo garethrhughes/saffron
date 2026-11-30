@@ -13,10 +13,20 @@ public abstract record StreamLine;
 /// is not a list known to be without some plugin. <paramref name="Tools"/> is null unless the field is a list of
 /// strings (feature 0002, section 3.3).
 /// </summary>
+/// <param name="McpServers">Each server by name and status; null unless every entry is an object with string <c>name</c> and <c>status</c> (feature 0003, section 3.4).</param>
 public sealed record InitLine(
     string? Cwd, string? SessionId, string? Version,
-    int? McpServers, IReadOnlyList<string>? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
+    IReadOnlyList<McpServer>? McpServers, IReadOnlyList<string>? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
     IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null) : StreamLine;
+
+/// <summary>One entry of <c>init.mcp_servers</c>.</summary>
+public sealed record McpServer(string Name, string Status);
+
+/// <summary>
+/// The CLI asks the host something on its own standard output (feature 0003, section 3.2). The adapter answers none:
+/// a CLI that chose the host over the prompt tool fails the turn. <paramref name="Subtype"/> is logged only when known.
+/// </summary>
+public sealed record ControlRequestLine(string? Subtype) : StreamLine;
 
 /// <summary>A message from the model has begun.</summary>
 public sealed record MessageStartLine : StreamLine;
@@ -92,6 +102,7 @@ public static class StreamLineParser
                 "user" => User(root),
                 "rate_limit_event" => RateLimit(root),
                 "result" => Result(root),
+                "control_request" => new ControlRequestLine(root.TryGetProperty("request", out JsonElement request) && request.ValueKind == JsonValueKind.Object ? Text(request, "subtype") : null),
                 _ => new OtherLine(),
             };
         }
@@ -140,8 +151,30 @@ public static class StreamLineParser
 
         return new InitLine(
             Text(root, "cwd"), Text(root, "session_id"), Text(root, "claude_code_version"),
-            Count(root, "mcp_servers"), Strings(root, "tools"), Count(root, "skills"), Count(root, "slash_commands"),
+            Servers(root), Strings(root, "tools"), Count(root, "skills"), Count(root, "slash_commands"),
             HasContent(root, "memory_paths"), plugins, Flag(root, "sandbox_enabled"), Flag(root, "analytics_disabled"), Text(root, "permissionMode"));
+    }
+
+    /// <summary><c>mcp_servers</c> as name and status; null when it is missing, not a list, or holds an entry of another shape.</summary>
+    private static List<McpServer>? Servers(JsonElement root)
+    {
+        if (!root.TryGetProperty("mcp_servers", out JsonElement listed) || listed.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        List<McpServer> servers = [];
+        foreach (JsonElement server in listed.EnumerateArray())
+        {
+            if (server.ValueKind != JsonValueKind.Object || Text(server, "name") is not string name || Text(server, "status") is not string status)
+            {
+                return null;
+            }
+
+            servers.Add(new McpServer(name, status));
+        }
+
+        return servers;
     }
 
     private static bool? Flag(JsonElement element, string name) =>

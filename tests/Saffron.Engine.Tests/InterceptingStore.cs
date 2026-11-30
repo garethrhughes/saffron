@@ -16,10 +16,25 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
         set => inner.WriteFailed = value;
     }
 
+    /// <summary>When set, the next flushed command waits for it before it reaches the store; then it is cleared.</summary>
+    public Task? BeforeFlushBlocking { get; set; }
+
     public ValueTask WriteAsync(WriteCommand command, CancellationToken cancellationToken)
     {
         BeforeWrite?.Invoke(command);
+        if (command.Flush && BeforeFlushBlocking is Task blocking)
+        {
+            BeforeFlushBlocking = null;
+            return HeldAsync(blocking, command, cancellationToken);
+        }
+
         return inner.WriteAsync(command, cancellationToken);
+    }
+
+    private async ValueTask HeldAsync(Task blocking, WriteCommand command, CancellationToken cancellationToken)
+    {
+        await blocking.ConfigureAwait(false);
+        await inner.WriteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<StoreOpenOutcome> OpenAsync(CancellationToken cancellationToken) => inner.OpenAsync(cancellationToken);
@@ -58,6 +73,10 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     public Task<IReadOnlyDictionary<string, string>> ReadSettingsAsync(string keyPrefix, CancellationToken cancellationToken) => inner.ReadSettingsAsync(keyPrefix, cancellationToken);
 
     public Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken) => inner.ReadDraftAsync(scope, cancellationToken);
+
+    public Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken) => inner.ReadRulesAsync(threadId, cancellationToken);
+
+    public Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken) => inner.ReadLiveProcessesAsync(cancellationToken);
 
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }

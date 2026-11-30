@@ -137,8 +137,8 @@ internal sealed partial class ProviderSettingsService(
         }
         else
         {
-            // Every later start: the pinned file is looked at again, and PATH is not searched.
-            string? code = runtime.Pin is null ? null : provider.CheckRuntime(runtime.Pin);
+            // Every later start: the pinned file is looked at again, its content hash taken again (R-024), and PATH is not searched.
+            string? code = runtime.Pin is null ? null : provider.VerifyRuntime(runtime.Pin);
             lock (_gate)
             {
                 _runtime = runtime;

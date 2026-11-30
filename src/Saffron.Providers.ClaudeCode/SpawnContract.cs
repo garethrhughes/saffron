@@ -6,9 +6,18 @@ using Saffron.Providers.ClaudeCode.Tools;
 
 namespace Saffron.Providers.ClaudeCode;
 
+/// <summary>The absolute paths the 2b policy names (feature 0003, section 3.3, O-6). Built per spawn.</summary>
+/// <param name="DataDirectory">Saffron's data folder: hidden from commands.</param>
+/// <param name="ClaudeHome">The user's own CLI folder (<c>~/.claude</c>): hidden from commands (R-014's login file).</param>
+/// <param name="WorkingDirectory">The thread's folder: readable again inside the hidden data folder.</param>
+public sealed record PolicyPaths(string DataDirectory, string ClaudeHome, string WorkingDirectory);
+
+/// <summary>What a turn with tools needs to reach the hub (feature 0003, sections 2.4 and 3.1). The capability is secret: never logged or written.</summary>
+public sealed record BridgeLaunch(string ExecutablePath, string Endpoint, string Capability, PolicyPaths Paths);
+
 /// <summary>
 /// What the child process is started with, and nothing else (ADR 0006 as amended; feature brief 0001, sections
-/// 4.1 and 4.2; feature 0002, section 3.1 with departure X-1). The environment is built from nothing: the
+/// 4.1 and 4.2; feature 0002, section 3.1; feature 0003, section 3). The environment is built from nothing: the
 /// variables the adapter sets, and the variables on <see cref="PassThroughNames"/> that the head captured at
 /// start-up. A variable is added to that list by name when the CLI is shown to need it; the adapter never falls
 /// back to inheriting. The program started is always the pinned target, never a name looked up on PATH.
@@ -19,21 +28,41 @@ public static class SpawnContract
     /// Raised by any change to the arguments, the environment or the init check. A preflight that passed under
     /// another value counts as not run (feature 0002, section 2.1). 2: slice 2a's file tools and policy. 3: the
     /// placeholder deny rules (infosec F1, V-15). 4: the version-manager files' deny rules (infosec C2 of the
-    /// second round).
+    /// second round). 5: slice 2b's bridge, prompt tool, Bash, ask rules and sandbox keys (feature 0003, section 3).
     /// </summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
     public const string TokenVariable = "CLAUDE_CODE_OAUTH_TOKEN";
     public const string PathVariable = "PATH";
     public const string TempDirectoryVariable = "TMPDIR";
+    public const string HomeVariable = "HOME";
+
+    /// <summary>The hub's socket path, for the bridge (section 3.1). Not secret.</summary>
+    public const string BridgeEndpointVariable = "SAFFRON_BRIDGE_ENDPOINT";
+
+    /// <summary>The run's capability, for the bridge (section 3.1). Secret until the bridge claims the run.</summary>
+    public const string BridgeCapabilityVariable = "SAFFRON_BRIDGE_CAPABILITY";
+
+    /// <summary>The one MCP server the CLI is given (section 3.2).</summary>
+    public const string BridgeServerName = "saffron-bridge";
+
+    /// <summary>The bridge's one tool, as the CLI names it: the permission prompt tool (section 3.2).</summary>
+    public const string PromptTool = "mcp__saffron-bridge__approve";
+
+    /// <summary>How often the bridge tells the CLI a call is still waiting (section 5.4).</summary>
+    public const int ProgressSeconds = 60;
+
+    /// <summary>The largest per-call timeout the server entry takes (V2b-4): the CLI's ceiling for a waiting request.</summary>
+    public const int ServerTimeoutMilliseconds = int.MaxValue;
 
     /// <summary>Set to the same value on every spawn.</summary>
     public static IReadOnlyDictionary<string, string> FixedEnvironment { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        // A command the agent runs cannot read the CLI's environment or reach the session bus (S3 part e, S5).
-        // Kept in 2a although it forces the permission mode to default (V-2, departure X-1): risk R-014.
+        // A command the agent runs cannot read the CLI's environment or reach the session bus (S3 part e, S5); on
+        // Linux it also makes every command run sandboxed (feature 0003, section 3.1). It forces the permission mode
+        // to default (V-2, departure X-1), the mode in which prompts reach the prompt tool: risk R-014.
         ["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1",
 
         // No memory carried between runs (S3 part d).
@@ -55,7 +84,7 @@ public static class SpawnContract
     /// <summary>Passed through by name when the app's own environment has them, and nothing else.</summary>
     public static IReadOnlyList<string> PassThroughNames { get; } =
     [
-        PathVariable, "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", TempDirectoryVariable,
+        PathVariable, HomeVariable, "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", TempDirectoryVariable,
         "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
         "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
         "https_proxy", "http_proxy", "all_proxy", "no_proxy",
@@ -77,8 +106,8 @@ public static class SpawnContract
         return captured;
     }
 
-    /// <summary>The whole environment of a turn's process.</summary>
-    public static Dictionary<string, string> Environment(IReadOnlyDictionary<string, string> passThrough, string configDirectory, string? token)
+    /// <summary>The whole environment of a turn's process; with <paramref name="bridge"/>, the hub's endpoint and the run's capability too.</summary>
+    public static Dictionary<string, string> Environment(IReadOnlyDictionary<string, string> passThrough, string configDirectory, string? token, BridgeLaunch? bridge = null)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         Dictionary<string, string> environment = new(StringComparer.Ordinal);
@@ -101,47 +130,58 @@ public static class SpawnContract
             environment[TokenVariable] = token;
         }
 
+        if (bridge is not null)
+        {
+            environment[BridgeEndpointVariable] = bridge.Endpoint;
+            environment[BridgeCapabilityVariable] = bridge.Capability;
+        }
+
         return environment;
     }
 
-    /// <summary>The five built-in tools a Scratchpad thread may use in slice 2a (O-1 b: no Bash), in the order they are passed.</summary>
-    public static IReadOnlyList<string> FileTools { get; } = ["Read", "Grep", "Glob", "Edit", "Write"];
+    /// <summary>The six built-in tools a Scratchpad thread may use from slice 2b (feature 0003, section 3.7), in the order they are passed.</summary>
+    public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"];
 
-    /// <summary>The built-in tools the policy denies by name, which removes them from the model's context (section 3.1).</summary>
-    public static IReadOnlyList<string> DeniedTools { get; } = ["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"];
+    /// <summary>The built-in tools the 2b policy denies by name, which removes them from the model's context (section 3.3).</summary>
+    public static IReadOnlyList<string> DeniedTools { get; } = ["WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"];
+
+    /// <summary>The tools a text-only turn's policy denies: slice 2a's list, Bash included (departure X2b-B1).</summary>
+    public static IReadOnlyList<string> TextOnlyDeniedTools { get; } = ["Bash", .. DeniedTools];
 
     /// <summary>The tool names the adapter knows; it and Core (through <c>IProvider.KnownToolNames</c>) log them as they are, any other as <c>other</c> (infosec F6).</summary>
-    public static IReadOnlyList<string> KnownTools { get; } = [.. FileTools, .. DeniedTools];
+    public static IReadOnlyList<string> KnownTools { get; } = [.. Tools, .. DeniedTools];
 
     /// <summary>
-    /// The fixed policy passed inline with <c>--settings</c> (feature 0002, section 3.1): Edit and Write
-    /// pre-approved inside the working directory, every other tool denied by name, every write to a placeholder
-    /// the CLI keeps in the working directory denied (infosec F1; V-15 saw <c>Edit(./name)</c> refuse Write too),
-    /// reads and writes outside the working directories blocked, hooks off. Written once with Utf8JsonWriter; compared byte for byte by the
-    /// arguments test.
+    /// The policy of a text-only turn, passed inline with <c>--settings</c>: slice 2a's, unchanged (feature 0002,
+    /// section 3.1; departure X2b-B1). No tool is offered, so nothing in it is ever reached; it is kept so that the
+    /// text-only contract is 2a's exactly. Written once with Utf8JsonWriter; compared byte for byte by the arguments test.
     /// </summary>
-    public static string PolicySettings { get; } = WritePolicySettings();
+    public static string PolicySettings { get; } = WriteTextOnlyPolicy();
 
-    /// <summary>The granted set is the empty set (a text-only turn) or exactly <see cref="FileTools"/>, in any order.</summary>
+    /// <summary>The granted set is the empty set (a text-only turn) or exactly <see cref="Tools"/>, in any order.</summary>
     public static bool IsSupportedToolSet(IReadOnlyCollection<string> tools)
     {
         ArgumentNullException.ThrowIfNull(tools);
-        return tools.Count == 0 || (tools.Count == FileTools.Count && tools.Distinct(StringComparer.Ordinal).Count() == FileTools.Count && tools.All(FileTools.Contains));
+        return tools.Count == 0 || (tools.Count == Tools.Count && tools.Distinct(StringComparer.Ordinal).Count() == Tools.Count && tools.All(Tools.Contains));
     }
 
     /// <summary>
-    /// The argument list of a turn: S3's run <c>a-session</c>, the 2a tools and policy, and the session flag.
-    /// Departure X-1: no <c>--permission-mode</c> (the CLI forces any other mode back to <c>default</c> while the
-    /// environment scrub is on, V-2); <c>--permission-prompts none</c> denies whatever would have prompted.
-    /// A text-only turn has the same contract with an empty tool list.
+    /// The argument list of a turn (section 3.2). With tools: the bridge as the only MCP server, its tool as the permission
+    /// prompt tool, the six tools and the 2b policy. Without (departure X2b-B1): slice 2a's text-only contract, with
+    /// <c>--permission-prompts none</c> and no bridge. Departure X-1: never <c>--permission-mode</c>.
     /// </summary>
-    public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools)
+    public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tools);
         if (!IsSupportedToolSet(tools))
         {
-            throw new NotSupportedException("This adapter runs with no tools or with the five file tools in this slice.");
+            throw new NotSupportedException("This adapter runs with no tools or with the six Scratchpad tools in this slice.");
+        }
+
+        if (tools.Count > 0 && bridge is null)
+        {
+            throw new ArgumentException("A turn with tools needs the bridge.", nameof(bridge));
         }
 
         List<string> arguments =
@@ -150,12 +190,24 @@ public static class SpawnContract
             "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
             "--setting-sources", string.Empty,
             "--strict-mcp-config",
-            "--disable-slash-commands",
-            "--tools", tools.Count == 0 ? string.Empty : string.Join(',', FileTools),
-            "--permission-prompts", "none",
-            "--settings", PolicySettings,
-            "--model", modelAlias,
         ];
+        if (tools.Count == 0)
+        {
+            arguments.AddRange(["--disable-slash-commands", "--tools", string.Empty, "--permission-prompts", "none", "--settings", PolicySettings]);
+        }
+        else
+        {
+            arguments.AddRange(
+            [
+                "--mcp-config", McpConfig(bridge!.ExecutablePath),
+                "--disable-slash-commands",
+                "--tools", string.Join(',', Tools),
+                "--permission-prompt-tool", PromptTool,
+                "--settings", Policy(bridge.Paths),
+            ]);
+        }
+
+        arguments.AddRange(["--model", modelAlias]);
         switch (session)
         {
             case NewSession fresh:
@@ -180,20 +232,107 @@ public static class SpawnContract
         return session.Id.ToString("D");
     }
 
-    /// <summary>A turn: the pinned target, the turn's tools, the thread's folders and the token.</summary>
-    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token)
+    /// <summary>
+    /// A turn: the pinned target, the turn's tools, the thread's folders and the token; with tools, the bridge. Started
+    /// as a session leader that the operating system ends with the app (section 7.1).
+    /// </summary>
+    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge = null)
     {
         ArgumentNullException.ThrowIfNull(pin);
         ArgumentNullException.ThrowIfNull(request);
+        bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
-            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools), Environment(passThrough, request.ProviderStateDirectory, token), request.WorkingDirectory);
+            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge), Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null),
+            request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
     }
 
-    /// <summary>The preflight (feature 0002, section 2.5): the turn contract with the five tools, fresh folders, and no token variable at all.</summary>
-    public static ProcessStart Preflight(RuntimePin pin, NewSession session, string modelAlias, string configDirectory, string workDirectory, IReadOnlyDictionary<string, string> passThrough)
+    /// <summary>The preflight (feature 0002, section 2.5; feature 0003, section 3.6): the turn contract with the six tools and the bridge, fresh folders, and no token variable at all.</summary>
+    public static ProcessStart Preflight(RuntimePin pin, NewSession session, string modelAlias, string configDirectory, string workDirectory, IReadOnlyDictionary<string, string> passThrough, BridgeLaunch bridge)
     {
         ArgumentNullException.ThrowIfNull(pin);
-        return new ProcessStart(pin.ResolvedPath, Arguments(modelAlias, session, FileTools), Environment(passThrough, configDirectory, token: null), workDirectory);
+        return new ProcessStart(
+            pin.ResolvedPath, Arguments(modelAlias, session, Tools, bridge), Environment(passThrough, configDirectory, token: null, bridge), workDirectory, OwnSession: true, KillOnParentExit: true);
+    }
+
+    /// <summary>The inline <c>--mcp-config</c> (section 3.2): the bridge, by its absolute path, with the progress interval and the largest timeout.</summary>
+    public static string McpConfig(string bridgeExecutable)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(bridgeExecutable);
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("mcpServers");
+            writer.WriteStartObject(BridgeServerName);
+            writer.WriteString("type", "stdio");
+            writer.WriteString("command", bridgeExecutable);
+            writer.WriteStartArray("args");
+            writer.WriteStringValue("serve");
+            writer.WriteStringValue("--progress-seconds");
+            writer.WriteStringValue(ProgressSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            writer.WriteEndArray();
+            writer.WriteNumber("timeout", ServerTimeoutMilliseconds);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>
+    /// The 2b policy (section 3.3): every granted tool asks (so every call reaches the prompt tool first, O-1 b), the
+    /// other tools and the bridge's own tool denied, 2a's placeholder rules, reads and writes outside the working folder
+    /// blocked, the sandbox on and required, with no unsandboxed commands, no auto-allow, the data folder and
+    /// <c>~/.claude</c> hidden from reads and the thread's folder readable again (O-6), hooks off.
+    /// </summary>
+    public static string Policy(PolicyPaths paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("permissions");
+            writer.WriteStartArray("ask");
+            foreach (string tool in Tools)
+            {
+                writer.WriteStringValue(tool);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("deny");
+            foreach (string tool in DeniedTools)
+            {
+                writer.WriteStringValue(tool);
+            }
+
+            writer.WriteStringValue(PromptTool);
+            WritePlaceholderRules(writer);
+            writer.WriteEndArray();
+            writer.WriteBoolean("blockReadsOutsideWorkingDirectories", true);
+            writer.WriteBoolean("blockWritesOutsideWorkingDirectories", true);
+            writer.WriteEndObject();
+            writer.WriteStartObject("sandbox");
+            writer.WriteBoolean("enabled", true);
+            writer.WriteBoolean("failIfUnavailable", true);
+            writer.WriteBoolean("allowUnsandboxedCommands", false);
+            writer.WriteBoolean("autoAllowBashIfSandboxed", false);
+            writer.WriteStartObject("filesystem");
+            writer.WriteStartArray("denyRead");
+            writer.WriteStringValue(paths.DataDirectory);
+            writer.WriteStringValue(paths.ClaudeHome);
+            writer.WriteEndArray();
+            writer.WriteStartArray("allowRead");
+            writer.WriteStringValue(paths.WorkingDirectory);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteBoolean("disableAllHooks", true);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     /// <summary>The one line written to standard input: the user's message.</summary>
@@ -237,7 +376,21 @@ public static class SpawnContract
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    private static string WritePolicySettings()
+    /// <summary>Every write to a placeholder the CLI keeps in the working folder denied (infosec F1, C2; V-15).</summary>
+    private static void WritePlaceholderRules(Utf8JsonWriter writer)
+    {
+        foreach (string file in FolderPlaceholders.Files.Concat(FolderPlaceholders.AbsentFiles))
+        {
+            writer.WriteStringValue("Edit(./" + file + ")");
+        }
+
+        foreach (string folder in FolderPlaceholders.KeptFolders)
+        {
+            writer.WriteStringValue("Edit(./" + folder + "/**)");
+        }
+    }
+
+    private static string WriteTextOnlyPolicy()
     {
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
@@ -249,21 +402,12 @@ public static class SpawnContract
             writer.WriteStringValue("Write(*)");
             writer.WriteEndArray();
             writer.WriteStartArray("deny");
-            foreach (string tool in DeniedTools)
+            foreach (string tool in TextOnlyDeniedTools)
             {
                 writer.WriteStringValue(tool);
             }
 
-            foreach (string file in FolderPlaceholders.Files.Concat(FolderPlaceholders.AbsentFiles))
-            {
-                writer.WriteStringValue("Edit(./" + file + ")");
-            }
-
-            foreach (string folder in FolderPlaceholders.KeptFolders)
-            {
-                writer.WriteStringValue("Edit(./" + folder + "/**)");
-            }
-
+            WritePlaceholderRules(writer);
             writer.WriteEndArray();
             writer.WriteBoolean("blockReadsOutsideWorkingDirectories", true);
             writer.WriteBoolean("blockWritesOutsideWorkingDirectories", true);

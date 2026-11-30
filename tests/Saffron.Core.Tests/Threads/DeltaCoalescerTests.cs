@@ -53,6 +53,18 @@ public sealed class DeltaCoalescerTests
     }
 
     [Fact]
+    public void Only_the_newest_approval_card_of_a_batch_is_kept()
+    {
+        DeltaCoalescer coalescer = new(_time);
+        ApprovalCard first = new(5, 4, "Bash", ToolKind.Command, "ls", null, "Every command asks first in this thread.", ApprovalOfferKind.Prefix, "ls", 1);
+        coalescer.Post(new ApprovalChanged(first));
+        coalescer.Post(new ApprovalChanged(null));
+
+        coalescer.TryTake(out ThreadDeltaBatch? batch, out _).ShouldBeTrue();
+        batch!.Deltas.ShouldBe([new ApprovalChanged(null)]);
+    }
+
+    [Fact]
     public void Nothing_is_taken_before_the_rate_allows_and_the_coalescer_says_when_it_will()
     {
         DeltaCoalescer coalescer = new(_time);

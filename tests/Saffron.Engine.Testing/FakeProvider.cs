@@ -68,9 +68,70 @@ public sealed class FakeTurn
         return this;
     }
 
+    /// <summary>Asks the host about calls before they run, as the adapter does through the bridge (feature 0003); several at once wait together.</summary>
+    public FakeTurn Ask(params FakeAsk[] asks)
+    {
+        _steps.Add(asks);
+        return this;
+    }
+
+    /// <summary>Does something with the host at this point of the turn (records its process, forgets it).</summary>
+    public FakeTurn Host(Func<ITurnHost, CancellationToken, Task> act)
+    {
+        _steps.Add(act);
+        return this;
+    }
+
     internal sealed class SessionMarker
     {
         public static SessionMarker Instance { get; } = new();
+    }
+}
+
+/// <summary>
+/// One permission request a scripted turn makes of the host (feature 0003, section 8.3). <see cref="GiveUp"/> is the
+/// runtime that stops waiting (<c>notifications/cancelled</c>).
+/// </summary>
+public sealed class FakeAsk(PermissionRequest request) : IDisposable
+{
+    private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<PermissionDecision> _decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationTokenSource _runtime = new();
+
+    public PermissionRequest Request => request;
+
+    /// <summary>Completes when the request has been handed to the host.</summary>
+    public Task Asked => _asked.Task;
+
+    /// <summary>The host's answer; cancelled when the runtime gave up or the turn was cancelled while it waited.</summary>
+    public Task<PermissionDecision> Decided => _decided.Task;
+
+    /// <summary>A command request: Bash, Runs, the command as its target and in its input.</summary>
+    public static FakeAsk Command(string callId, string command, string? reason = null, PermissionFlags flags = PermissionFlags.None) =>
+        new(new PermissionRequest(
+            callId, "Bash", ToolEffect.Runs, command, "{\"command\":\"" + System.Text.Json.JsonEncodedText.Encode(command) + "\"}", ToolVerdict.Allowed, command, reason, flags));
+
+    public void GiveUp() => _runtime.Cancel();
+
+    public void Dispose() => _runtime.Dispose();
+
+    internal async Task RunAsync(ITurnHost host, CancellationToken turn)
+    {
+        _asked.TrySetResult();
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(turn, _runtime.Token);
+        try
+        {
+            _decided.TrySetResult(await host.RequestPermissionAsync(request, linked.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (!turn.IsCancellationRequested)
+        {
+            _decided.TrySetCanceled(turn);
+        }
+        catch (OperationCanceledException)
+        {
+            _decided.TrySetCanceled(turn);
+            throw;
+        }
     }
 }
 
@@ -400,6 +461,12 @@ public sealed class FakeProvider : IProvider
                 {
                     case TurnGate gate:
                         await gate.EnterAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case FakeAsk[] asks:
+                        await Task.WhenAll(asks.Select(ask => ask.RunAsync(host, cancellationToken))).ConfigureAwait(false);
+                        break;
+                    case Func<ITurnHost, CancellationToken, Task> act:
+                        await act(host, cancellationToken).ConfigureAwait(false);
                         break;
                     case FakeTurn.SessionMarker:
                         yield return new SessionStarted(request.Session is ResumeSession resumed ? resumed.Handle : ((NewSession)request.Session).Id.ToString(), request.Runtime?.Version ?? string.Empty);

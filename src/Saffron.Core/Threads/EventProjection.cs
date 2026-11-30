@@ -155,6 +155,25 @@ public static class EventProjection
                     fields.Add(Number("output_chars", result.OutputChars));
                     fields.Add(Flag("in_blob", stored.BlobRef is not null));
                     break;
+                case EventKinds.Request:
+                    // Never the command, the offer's words or the reason (feature 0003, section 5.2).
+                    RequestPayload request = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.RequestPayload)!;
+                    fields.Add(new EventLogField("tool", request.Tool));
+                    fields.Add(new EventLogField("rule", request.Rule));
+                    fields.Add(new EventLogField("offer", request.Offer));
+                    break;
+                case EventKinds.Decision:
+                    // Never the note or a rule's words.
+                    DecisionPayload decision = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.DecisionPayload)!;
+                    fields.Add(new EventLogField("outcome", decision.Outcome));
+                    fields.Add(new EventLogField("by", decision.By));
+                    if (decision.Scope is string scope)
+                    {
+                        fields.Add(new EventLogField("scope", scope));
+                    }
+
+                    fields.Add(Number("note_chars", decision.NoteChars));
+                    break;
                 case EventKinds.StepStarted:
                     StepStartedPayload started = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepStartedPayload)!;
                     fields.Add(new EventLogField("agent", started.Agent));

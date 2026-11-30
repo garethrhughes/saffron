@@ -1209,6 +1209,43 @@ enforcing line named below is broken once and seen red (corrections-log pattern 
 | AC-10 | **Sharpened:** hashed at resolve (stored in the pin), at every app start, and of the running image after every spawn before the message; a pin without a hash shows Changed | Adapter `A_running_image_that_differs_from_the_pin_is_killed_before_the_message` (fake inspector), `A_pin_without_a_hash_is_changed`; `RuntimeResolverTests.Resolving_records_the_content_hash`; Platform real file: `Rewriting_the_target_keeping_size_mtime_and_ctime_is_still_caught` (by the hash; needs the clock or `debugfs` and is skipped with a reason where it cannot set them) |
 | End state | In the Scratchpad, the agent asks before a command and the user answers | M-B1 to M-B4 |
 
+**As built by stream B (adapter and engine), 2026-12-01, pending review.** Tests by AC, stream B's part only
+(stream A: hub, bridge, platform; stream C: UI). "Engine" is `tests/Saffron.Engine.Tests/PermissionTests.cs`;
+"adapter" is `tests/Saffron.Providers.ClaudeCode.Tests/BridgedTurnTests.cs` unless named.
+
+| AC | Stream B's tests |
+|---|---|
+| AC-1 | Engine `A_command_with_no_rule_pauses_the_thread_and_raises_the_card` (state, reason, card fields, row `WaitingForYou` in a late snapshot too, `request` event, notifier) |
+| AC-2 | Engine `Allow_once_runs_it_and_the_same_command_asks_again`; adapter `An_allow_is_returned_as_behavior_allow_without_updated_input` |
+| AC-3 | Engine `Always_allow_stores_a_thread_rule_and_another_thread_still_asks`; `tests/Saffron.Core.Tests/Permissions/CommandRulesTests.cs` (every rule-2 operator appended, control and bidirectional characters, assignments, wrappers, paths, exact) and `PermissionEngineTests.cs` |
+| AC-4 | Engine `Deny_tells_the_agent_with_the_note_and_the_turn_continues`, `A_deny_with_no_note_says_only_that_the_user_denied_it`; adapter `A_deny_is_behavior_deny_with_the_message` (fixture `bash-denied.jsonl`) |
+| AC-5 | Adapter `A_pending_request_suspends_idle_and_the_tool_ceiling_and_the_ceiling_runs_from_the_allow` (a day on the fake clock), `The_clock_has_no_deadline_while_a_request_waits_and_the_ceiling_from_the_allow_after`; engine `A_request_the_runtime_gave_up_on_is_expired`, `Quit_with_a_request_waiting_leaves_the_thread_failed_with_retry`, `Recovery_closes_an_unanswered_request_as_app_closed`, `Stopping_while_a_request_waits_answers_it_stopped` |
+| AC-6 | Engine `Reads_and_edits_inside_the_folder_are_allowed_by_the_fixed_rule_without_a_card`, `An_edit_outside_the_folder_is_denied_by_the_fixed_rule`, `A_command_asking_for_no_sandbox_is_denied_without_a_card`; adapter `A_success_the_hub_never_allowed_is_a_breach`, `A_success_the_hub_denied_is_a_breach`, `A_command_the_sandbox_cannot_start_ends_the_turn_as_sandbox_unavailable` (Y-1, fixture `bash-allowed-sandbox-unavailable.jsonl`); the 2a tool tests now run every call through the hub (`AdapterFixture.EnqueueBridged`) |
+| AC-7 | Stream A. Stream B's side: adapter `An_init_with_no_verified_claim_fails_the_turn_as_bridge_unverified`, `A_lost_bridge_fails_the_turn_as_bridge_lost`; `PartsTests` init checks (`mcp_servers`, `sandbox`) |
+| AC-8 | Engine `The_tool_call_and_decision_are_flushed_before_the_answer_returns`, `A_request_before_the_stream_line_writes_one_tool_call`, `A_stream_line_before_the_request_writes_one_tool_call` |
+| AC-9 | Adapter `Stopping_kills_the_group_and_every_session_a_descendant_leads`, `The_tree_is_recorded_before_the_message_and_killed_and_forgotten_at_the_end`; engine `The_process_mark_is_recorded_and_forgotten`, `The_sweep_kills_a_recorded_session_from_this_boot_and_drops_one_from_another`, `Deleting_a_thread_kills_its_recorded_tree_and_forgets_it`. Real-process tests are stream A's |
+| AC-10 | Adapter `A_running_image_that_differs_from_the_pin_is_killed_before_the_message`; `ContentHashTests` (`Resolving_records_the_content_hash`, `A_pin_without_a_hash_is_changed`, `At_start_a_rewritten_target_with_the_same_identity_is_changed`) |
+| Logs | Engine `No_command_note_or_rule_word_reaches_a_log`; `PermissionEventProjectionTests` (event log panel: names and counts only) |
+
+Each enforcing line was broken once and seen to fail, then restored: the plain-command rule in `CommandRules`
+(34 tests red), the wrapper list (17), the control-character rule (7), the unsandboxed refusal (1), the
+outside-folder fixed deny (1), the flush before an answer (1), the hub-allow tripwire, the image hash, the bridge
+digest and the claim check (recorded in the stream B report).
+
+**Departures by stream B (X2b-B1 to X2b-B9), pending review by Gareth Hughes.**
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2b-B1 | A text-only turn (no tools granted) keeps slice 2a's contract exactly: no bridge, no `--permission-prompt-tool`, `--permission-prompts none`, no own session | One 2b contract for every turn | Nothing can be called in a text-only turn, so nothing needs asking; Core never asks for one in 2b; keeps slice 1's real-process tests as they are |
+| X2b-B2 | A request waiting when the turn stops is answered deny at once; its `decision` (`stopped`, or `app_closed` on quit) is written in the turn's end transaction | The decision flushed before the deny is returned | Section 9 wants quit's decision in the same transaction as the error; a deny lets nothing run |
+| X2b-B3 | The user's Always-allow `decision` names the new rule's id in `rule`; `request` also carries `tool` (the event log panel shows it) | `rule` null for a user decision; no `tool` in `request` | Traceable rule origin; section 5.2's panel lists `tool` for a request |
+| X2b-B4 | `CommandRules.NoPrefix` adds `coproc`, `stdbuf`, `chrt`, `taskset`, `flock`, `script`, `busybox`, `run0`, `unbuffer`, `faketime`; rule 1 also counts C1 controls, U+200B to U+200F, U+061C and U+FEFF | The design's lists | Each runs its arguments or hides text; adding only narrows |
+| X2b-B5 | The permission tool keeps the hub's answers per call id in order; the tripwire's "never allowed" rule also applies to lines read while the CLI answers an interrupt | A set of allowed ids | The recordings reuse ids; a set let one call's answer cover the next |
+| X2b-B6 | Codes: `bridge_unavailable`, `bridge_changed`, `bridge_unverified` are RuntimeNotTrusted; `bridge_lost`, `sandbox_unavailable`, `stream_unexpected_control`, `process_isolation_unsupported`, `process_unreadable` RuntimeIncompatible; none retryable. A faulted `Claimed` reads as `bridge_unverified` | Kinds not given | Each is a broken contract, not a transient fault |
+| X2b-B7 | `IProvider.VerifyRuntime(pin)` (default: `CheckRuntime`) takes the content hash at app start; the per-spawn `CheckRuntime` refuses a pin with no hash but does not hash the file (the running image is hashed instead); resolve refuses an unreadable target `refused_unreadable` | Hashing the 402 MB file before every spawn too | V2b-12: about 200 ms per hash |
+| X2b-B8 | Core's start-up sweep (`ThreadEngine.SweepProcessesAsync`) uses `IProcessInspector` directly, before recovery; the head gives Core the hub, inspector and notifier through `EngineOptions`, which default to fail-closed stand-ins | Stream A's `ProcessSweep.Run` | Built in parallel; the lead may swap the body for A's helper |
+| X2b-B9 | The adapter gets the bridge, the hub (for the preflight), the inspector, the data folder and the file hasher through `ClaudeCodeOptions`; with any missing, a turn with tools and the preflight refuse `bridge_unavailable` | Constructor parameters | Heads keep compiling until the lead wires stream A's types |
+
 Also kept from 2a and extended: AC-19's canary test (`No_tool_content_reaches_a_log`) gains a canary
 in a command, a deny note, a rule's words and the capability (read from the fake hub); AC-25's
 vendor-words guard gains `--mcp-config`, `--permission-prompt-tool`, `mcp__`, `"behavior"` and the sandbox

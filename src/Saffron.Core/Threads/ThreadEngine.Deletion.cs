@@ -199,11 +199,14 @@ internal sealed partial class ThreadEngine
         // transaction the record that its folders are still to be removed.
         DateTimeOffset now = time.GetUtcNow();
         string pendingKey = PendingDeletionPrefix + entry.Id;
-        List<WriteOp> ops =
+        // 0 (feature 0003, section 5.3). A recorded process tree of the thread is killed and forgotten, so no command is
+        // still writing into a folder that is about to go.
+        List<WriteOp> ops = await KillThreadTreesAsync(entry.Id).ConfigureAwait(false);
+        ops.AddRange(
         [
             new DeleteThread(entry.Id),
             new SetSetting(pendingKey, JsonSerializer.Serialize(new PendingDeletion(entry.ProviderId, entry.Session, now.ToUnixTimeMilliseconds()), EventJson.Default.PendingDeletion), now),
-        ];
+        ]);
         if (catalog.IsSelected(entry))
         {
             ops.Add(new SetSetting(SelectionSettings.Key, ValueJson: null, now));
