@@ -17,6 +17,14 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | 7. Span markup: alias as family, points for pixels, bold only | `Corrections/SpanMarkupUsesAliasAndPoints.cs` | `BuildPangoMarkup` is right |
 | 11. A 200 ms transition on every widget | `Corrections/Gtk4Stylesheet.cs` (`* { transition: none }`) | the backend stops adding it |
 | 18, 19. No key events; `Completed` never fires | `Input/Gtk4KeyboardService.cs` | stays: it is the Linux `IKeyboardService` |
+| 18. `Editor` raises no key events (Enter cannot be told from Shift+Enter) | `Corrections/EditorRaisesNoKeyEvents.cs` (a key controller on the text view; the head decides) | MAUI has a key API the backend maps |
+| 18. `Editor` ignores its arranged height (`valign` start) | `Corrections/EditorIgnoresArrangedHeight.cs` | the handler stops aligning the widget |
+| 19, 24. `Entry.Completed` never fires | `Corrections/EntryCompletedNeverFires.cs` (`activate`) | the handler connects `activate` |
+| 24. An `Entry`'s empty icon slot adds 6 px of height | `Corrections/EntryIconSlotAddsHeight.cs` (a rule `Gtk4Stylesheet` writes per field class) | a field is its design height without it |
+| 25. Tab types a tab in an `Editor` and traps focus | `Corrections/EditorTrapsTab.cs` | the backend sets `accepts-tab`, or an editor needs tabs |
+| 25, 27. A `ScrollView` does not size to an `Editor`; a paste is measured late; the view stays scrolled after growing | `Corrections/EditorDoesNotGrowWithItsText.cs` (the head applies the height) | a `ScrollView` around an `Editor` grows with it |
+| 26. `Entry` and `Editor` have no accessible name | `Corrections/EntryAndEditorHaveNoAccessibleName.cs` | the backend names a control from its description |
+| S6. Stock `Button`, `Entry`, `Editor` have no stylesheet class for their variant | `Corrections/StockControlsHaveNoCssClass.cs`; the looks are in `Corrections/Gtk4Stylesheet.cs` | stays while stock controls are restyled by stylesheet |
 | 20. No hook before the window is shown | `Windowing/Gtk4WindowFrame.cs` (a `WindowHandler` mapper addition) | a pre-show event exists |
 | 21. A press outside a widget's box reaches its controller | `Windowing/Gtk4WindowDragRegion.cs` (bounds check) | fixed upstream |
 | S6. Stock `Button` cannot hold content; no accessible name for icon-only buttons | `Corrections/ContentButtonHandler.cs` | stays: MAUI's `Button` has no content |
@@ -34,9 +42,25 @@ ADR 0015), 6 (a tracked wrapping label wraps at its own width: single-line style
 10 (`BoxView` fractional height), 12 (the idle frame tick), 13 to 17 (`CollectionView` and scroll extent:
 slice 1 uses a Saffron virtual panel, ADR 0003).
 
-Owed by slice 1 (spike S6, not built here because nothing uses them yet): `Entry` `activate` to
-`Completed` and its icon slot's minimum size; `Editor` `SetAcceptsTab(false)`, `valign` fill, the composed
-placeholder and the auto-size that re-measures over the next frames; text-only stock `Button` classes.
+Not corrected from gap 24: `Entry.CursorPosition` and `SelectionLength` are not reported back (nothing
+reads them). The `Editor` placeholder is composed in `Saffron.UI` (an overlay label), not here.
+
+## What the head supplies
+
+`UseSaffronGtk4Corrections(fontsByAlias)` registers the corrections that ask the UI nothing. The overload
+that also takes a `Gtk4ControlAdapters` registers the rest:
+
+| Member | Used by | What it is |
+|---|---|---|
+| `CssClassOf`, `CssClassProperty` | `StockControlsHaveNoCssClass` | The variant class of a stock `Button`, `Entry` or `Editor` (null: not restyled), and the name of the UI property that carries it |
+| `EditorKey` | `EditorRaisesNoKeyEvents` | Offered the editor and each chord pressed in it, before the editor sees the key; true swallows it |
+| `EditorNaturalHeight` | `EditorDoesNotGrowWithItsText` | Handed the editor and the height all its text needs; applies it and returns true when everything then fits |
+
+The stylesheet's looks for those classes come in `Gtk4StylesheetSpec`: `TextButtons`, `Fields`, `TextAreas`
+and `EditorScrollBar`. The base classes are `Gtk4Stylesheet.ButtonClass`, `EntryClass` and `TextViewClass`;
+the scrolled window around an editor is given `EditorScrollerClass`. The decisions of these corrections are
+unit-tested (`tests/Saffron.Platform.Linux.Tests`); what they do to a live widget is checked in the headless
+session, as S6 was.
 
 ## Window frame
 
