@@ -1,0 +1,141 @@
+using System.Runtime.InteropServices;
+
+namespace Saffron.Platform.Linux.Notifications;
+
+/// <summary>
+/// <c>GNotification</c> through the process's default <c>GApplication</c>, by source-generated P/Invoke into GLib's own
+/// libraries (feature 0003, section 6.5, D-20). The notification is built and sent on GLib's main context, the thread
+/// the GTK head runs it on: <c>g_main_context_invoke</c> runs it there, at once when called from that thread.
+/// </summary>
+public sealed unsafe partial class LibGio : IGioNotificationApi
+{
+    public const string Gio = "libgio-2.0.so.0";
+    public const string GLib = "libglib-2.0.so.0";
+    public const string GObject = "libgobject-2.0.so.0";
+
+    /// <summary>Every native function this class calls, with its library, so a test can check they are all there.</summary>
+    public static readonly IReadOnlyList<(string Library, string Function)> Functions =
+    [
+        (Gio, "g_application_get_default"),
+        (Gio, "g_application_get_application_id"),
+        (Gio, "g_notification_new"),
+        (Gio, "g_notification_set_body"),
+        (Gio, "g_notification_set_default_action_and_target_value"),
+        (Gio, "g_application_send_notification"),
+        (Gio, "g_application_withdraw_notification"),
+        (GLib, "g_variant_new_string"),
+        (GLib, "g_main_context_invoke"),
+        (GObject, "g_object_unref"),
+    ];
+
+    public bool TryGetApplicationId(out string? applicationId)
+    {
+        nint application = g_application_get_default();
+        if (application == 0)
+        {
+            applicationId = null;
+            return false;
+        }
+
+        applicationId = Marshal.PtrToStringUTF8(g_application_get_application_id(application));
+        return true;
+    }
+
+    public void Send(GioNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        OnMainContext(() =>
+        {
+            nint application = g_application_get_default();
+            if (application == 0)
+            {
+                return;
+            }
+
+            nint built = g_notification_new(notification.Title);
+            try
+            {
+                g_notification_set_body(built, notification.Body);
+
+                // The variant is floating: the notification takes it.
+                g_notification_set_default_action_and_target_value(built, notification.Action, g_variant_new_string(notification.Target));
+                g_application_send_notification(application, notification.Id, built);
+            }
+            finally
+            {
+                g_object_unref(built);
+            }
+        });
+    }
+
+    public void Withdraw(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        OnMainContext(() =>
+        {
+            nint application = g_application_get_default();
+            if (application != 0)
+            {
+                g_application_withdraw_notification(application, id);
+            }
+        });
+    }
+
+    private static void OnMainContext(Action work)
+    {
+        GCHandle handle = GCHandle.Alloc(work);
+        g_main_context_invoke(0, &Run, GCHandle.ToIntPtr(handle));
+    }
+
+    /// <summary>A <c>GSourceFunc</c>: runs the work once and returns <c>G_SOURCE_REMOVE</c>.</summary>
+    [UnmanagedCallersOnly]
+    private static int Run(nint data)
+    {
+        GCHandle handle = GCHandle.FromIntPtr(data);
+        try
+        {
+            ((Action)handle.Target!).Invoke();
+        }
+#pragma warning disable CA1031 // Nothing may unwind into GLib's main loop; a notification that fails is not shown.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        return 0;
+    }
+
+    [LibraryImport(Gio)]
+    private static partial nint g_application_get_default();
+
+    [LibraryImport(Gio)]
+    private static partial nint g_application_get_application_id(nint application);
+
+    [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint g_notification_new(string title);
+
+    [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial void g_notification_set_body(nint notification, string body);
+
+    [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial void g_notification_set_default_action_and_target_value(nint notification, string action, nint target);
+
+    [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial void g_application_send_notification(nint application, string id, nint notification);
+
+    [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial void g_application_withdraw_notification(nint application, string id);
+
+    [LibraryImport(GLib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint g_variant_new_string(string value);
+
+    [LibraryImport(GLib)]
+    private static partial void g_main_context_invoke(nint context, delegate* unmanaged<nint, int> function, nint data);
+
+    [LibraryImport(GObject)]
+    private static partial void g_object_unref(nint instance);
+}
