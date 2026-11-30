@@ -182,7 +182,7 @@ public sealed class SpawnContractTests : IDisposable
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
-        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "folder_placeholder_unsafe")]);
+        events.ShouldBe([new TurnFailed(RunErrorKind.FolderUnsafe, Retryable: false, RetryAfter: null, "folder_placeholder_unsafe")]);
         _fixture.Launcher.Starts.ShouldBeEmpty();
     }
 
@@ -254,7 +254,7 @@ public sealed class SpawnContractTests : IDisposable
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
-        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "managed_settings")]);
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeManaged, Retryable: false, RetryAfter: null, "managed_settings")]);
         _fixture.Launcher.Starts.ShouldBeEmpty();
     }
 

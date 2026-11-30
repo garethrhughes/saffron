@@ -17,6 +17,12 @@ public enum RunErrorKind
 
     /// <summary>The program the provider drives is not pinned, has changed, is unsafe, untested, or failed its preflight (feature 0002, section 2).</summary>
     RuntimeNotTrusted,
+
+    /// <summary>The thread's folder holds a file the program must not be started next to (feature 0002, infosec F1 and C2). Retry and the Providers page cannot fix it.</summary>
+    FolderUnsafe,
+
+    /// <summary>The program has settings on this computer that Saffron cannot check, such as an administrator's (feature 0002, infosec F11).</summary>
+    RuntimeManaged,
 }
 
 /// <summary>Why the composer cannot send right now.</summary>

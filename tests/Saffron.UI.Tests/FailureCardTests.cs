@@ -87,6 +87,7 @@ public sealed class FailureCardTests : IDisposable
     [InlineData(RunErrorKind.RuntimeIncompatible)]
     [InlineData(RunErrorKind.RuntimeNotTrusted)]
     [InlineData(RunErrorKind.ModelUnavailable)]
+    [InlineData(RunErrorKind.RuntimeManaged)]
     public void A_card_that_cannot_be_retried_offers_open_providers_in_retrys_place(RunErrorKind kind)
     {
         FailureCardRow card = CardRow(Shown(Card(kind, canRetry: false)));
@@ -95,6 +96,22 @@ public sealed class FailureCardTests : IDisposable
         card.OffersProviders.ShouldBeTrue();
         card.ButtonLabels.ShouldBe(["Open Providers", "Stop the thread"]);
         card.Body.ShouldNotContain("Retry");
+    }
+
+    /// <summary>
+    /// The second review (pending the owner's review): a thread whose folder holds a file Saffron won't run next to
+    /// cannot be fixed on the Providers page or by Retry; the card offers Stop the thread only, and its sentence says
+    /// to delete the thread or start a new one.
+    /// </summary>
+    [Fact]
+    public void A_card_for_an_unsafe_folder_offers_only_stop()
+    {
+        FailureCardRow card = CardRow(Shown(Card(RunErrorKind.FolderUnsafe, canRetry: false, finished: 0)));
+
+        card.OffersRetry.ShouldBeFalse();
+        card.OffersProviders.ShouldBeFalse();
+        card.ButtonLabels.ShouldBe(["Stop the thread"]);
+        card.Body.ShouldStartWith("This thread's folder holds a file Saffron won't run");
     }
 
     [Fact]

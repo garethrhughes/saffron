@@ -59,6 +59,9 @@ public sealed class RunSentencesTests
         { RunErrorKind.ProcessExited, "The run stopped unexpectedly. Send a message to continue.", false },
         { RunErrorKind.TimedOut, "The run stopped responding.", false },
         { RunErrorKind.UsageLimit, "You've reached your plan's usage limit. Send a message later to continue.", false },
+        { RunErrorKind.RuntimeNotTrusted, "Saffron won't run Claude Code until it has been checked. See Providers in Settings.", true },
+        { RunErrorKind.FolderUnsafe, "This thread's folder holds a file Saffron won't run Claude Code next to. Delete this thread, or start a new one.", false },
+        { RunErrorKind.RuntimeManaged, "Claude Code has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.", true },
     };
 
     [Theory]

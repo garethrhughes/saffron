@@ -155,11 +155,13 @@ public sealed partial class FailureCardRow : TranscriptRow
     /// <summary>Retry from here is drawn for a kind that can be retried.</summary>
     public bool OffersRetry => Card.CanRetry;
 
-    /// <summary>A kind that cannot be retried offers Open Providers in Retry's place.</summary>
-    public bool OffersProviders => !Card.CanRetry;
+    /// <summary>A kind that cannot be retried offers Open Providers in Retry's place, unless the Providers page cannot fix it.</summary>
+    public bool OffersProviders => !Card.CanRetry && RunSentences.CardLeadsToProviders(Card.Kind);
 
     /// <summary>The buttons the card draws, in order. Switch provider is never one of them: there is one adapter.</summary>
-    public IReadOnlyList<string> ButtonLabels => [OffersRetry ? RunSentences.RetryFromHere : RunSentences.OpenProviders, RunSentences.StopTheThread];
+    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.RetryFromHere, RunSentences.StopTheThread]
+        : OffersProviders ? [RunSentences.OpenProviders, RunSentences.StopTheThread]
+        : [RunSentences.StopTheThread];
 
     public IAsyncRelayCommand RetryCommand { get; }
 

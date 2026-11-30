@@ -43,7 +43,8 @@ internal sealed partial class ThreadEngine(
     private const int UserMessagePage = 50;
 
     /// <summary>Kinds the failure card never offers Retry for (section 5.2): it offers Open Providers.</summary>
-    private static readonly HashSet<RunErrorKind> NotRetryable = [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable];
+    private static readonly HashSet<RunErrorKind> NotRetryable =
+        [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable, RunErrorKind.FolderUnsafe, RunErrorKind.RuntimeManaged];
 
     /// <summary>A checkpoint of streaming text at most this long after text arrived; with the store's batch window it is the 250 ms of ADR 0011.</summary>
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromMilliseconds(200);
@@ -1143,6 +1144,10 @@ internal sealed partial class ThreadEngine(
                     // The adapter found the pinned file changed or gone at spawn: the card says so. An init
                     // mismatch or a policy breach (RuntimeIncompatible) leaves the card alone (section 3.4).
                     await settings.OnRuntimeRefusedAsync(refused.Code).ConfigureAwait(false);
+                    break;
+                case Failed { Kind: RunErrorKind.RuntimeManaged } managed:
+                    // The second review: settings the adapter cannot check fail the card's check until "Check again".
+                    settings.OnRuntimeSettingsRefused(managed.Code);
                     break;
                 default:
                     break;

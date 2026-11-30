@@ -496,13 +496,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
         // Infosec F11: managed settings can add hooks init does not report, and can appear after the preflight.
         if (ManagedSettingsPresent())
         {
-            return (null, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, ManagedSettings));
+            return (null, new TurnFailed(RunErrorKind.RuntimeManaged, Retryable: false, RetryAfter: null, ManagedSettings));
         }
 
         // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
         if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
         {
-            return (null, new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, FolderPlaceholderUnsafe));
+            return (null, new TurnFailed(RunErrorKind.FolderUnsafe, Retryable: false, RetryAfter: null, FolderPlaceholderUnsafe));
         }
 
         try

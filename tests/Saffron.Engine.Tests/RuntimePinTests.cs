@@ -114,6 +114,28 @@ public sealed class RuntimePinTests : IAsyncDisposable
         Provider.Requests.Count.ShouldBe(1);
     }
 
+    /// <summary>
+    /// The second review (pending the owner's review): settings the adapter found at spawn that it cannot check
+    /// (infosec F11) leave the card saying the check failed, with that code, instead of Ready, and block the next
+    /// send until "Check again" runs the preflight again.
+    /// </summary>
+    [Fact]
+    public async Task Settings_refused_at_spawn_fail_the_cards_check_until_it_is_checked_again()
+    {
+        await _fixture.StartAsync();
+        Provider.Enqueue(FakeTurn.Fails(RunErrorKind.RuntimeManaged, retryable: false, code: "managed_settings"));
+
+        ThreadId thread = await _fixture.RunThreadAsync(state: ThreadState.Failed);
+
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        (card.Trust, card.ProblemCode).ShouldBe((RuntimeTrust.PreflightFailed, "managed_settings"));
+        (await _fixture.Engine.Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.RuntimeNotTrusted);
+
+        await _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
+
+        (await CardAsync()).Runtime!.Trust.ShouldBe(RuntimeTrust.Trusted);
+    }
+
     /// <summary>AC-4 and O-2 b: an untested version is blocked with only its version run started; "Use this version anyway" preflights it and unblocks that pin only.</summary>
     [Fact]
     public async Task An_untested_version_is_blocked()

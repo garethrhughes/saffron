@@ -58,12 +58,23 @@ public static class RunSentences
         RunErrorKind.Interrupted => "The run was interrupted. Send a message to continue.",
         RunErrorKind.StorageFailed => "Saffron couldn't save this thread. Send a message to try again.",
         RunErrorKind.RuntimeNotTrusted => $"Saffron won't run {words.Runtime} until it has been checked. See Providers in Settings.",
+
+        // PLACEHOLDER (the second review, pending the owner's review): neither has a frame.
+        RunErrorKind.FolderUnsafe => $"This thread's folder holds a file Saffron won't run {words.Runtime} next to. Delete this thread, or start a new one.",
+        RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",
         _ => "The run stopped.",
     };
 
     /// <summary>True when the error row offers a button to the Providers page.</summary>
     public static bool ErrorLeadsToProviders(RunErrorKind kind) => kind is RunErrorKind.CredentialMissing
-        or RunErrorKind.CredentialRejected or RunErrorKind.SecretStoreUnavailable or RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted;
+        or RunErrorKind.CredentialRejected or RunErrorKind.SecretStoreUnavailable or RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted
+        or RunErrorKind.RuntimeManaged;
+
+    /// <summary>
+    /// True when a failure card that cannot be retried offers Open Providers. A thread whose folder is unsafe cannot
+    /// be fixed there: its card offers Stop the thread only (the second review, pending the owner's review).
+    /// </summary>
+    public static bool CardLeadsToProviders(RunErrorKind kind) => kind != RunErrorKind.FolderUnsafe;
 
     /// <summary>The failure card's title (WsFailed; a single-agent thread has no step, DQ-32).</summary>
     public const string FailureTitle = "The run stopped part-way through";

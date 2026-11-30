@@ -56,6 +56,9 @@ internal sealed partial class ProviderSettingsService(
     /// <summary>What CheckRuntime last said about the pin: null when it may be started.</summary>
     private string? _checkCode;
 
+    /// <summary>What the adapter refused at spawn that the pin check does not see (managed settings); cleared by a resolution.</summary>
+    private string? _spawnRefusal;
+
     private Task<PreflightResult>? _preflight;
     private RuntimePin? _preflightPin;
 
@@ -223,6 +226,27 @@ internal sealed partial class ProviderSettingsService(
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// A turn was refused at spawn because the program has settings on this computer the adapter cannot check (the
+    /// second review; infosec F11). The pin itself is unchanged, so the card says the check failed, with the adapter's
+    /// code, and no send is approved until "Check again" resolves the program and runs the preflight again.
+    /// </summary>
+    public void OnRuntimeSettingsRefused(string code)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            changed = !string.Equals(_spawnRefusal, code, StringComparison.Ordinal);
+            _spawnRefusal = code;
+        }
+
+        if (changed)
+        {
+            LogRuntime();
+            Publish();
+        }
+    }
+
     /// <summary>The provider refused the stored credential: the card says so until another is saved.</summary>
     public ValueTask MarkRejectedAsync(CancellationToken cancellationToken) => SetRejectedAsync(true, cancellationToken);
 
@@ -343,6 +367,7 @@ internal sealed partial class ProviderSettingsService(
             _runtime = setting;
             _resolution = resolution;
             _checkCode = null;
+            _spawnRefusal = null;
         }
 
         await SaveRuntimeAsync(setting, cancellationToken).ConfigureAwait(false);
@@ -653,6 +678,11 @@ internal sealed partial class ProviderSettingsService(
                 _ => RuntimeTrust.Changed,
             };
             return new RuntimeView(trust, check, PreflightDue: false, Missing: false);
+        }
+
+        if (_spawnRefusal is string refusal)
+        {
+            return new RuntimeView(RuntimeTrust.PreflightFailed, refusal, PreflightDue: false, Missing: false);
         }
 
         if (!provider.IsTestedVersion(_runtime.Pin.Version) && !_runtime.UntestedAllowed)
