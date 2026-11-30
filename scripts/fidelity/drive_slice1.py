@@ -622,24 +622,18 @@ def frames():
 
 
 def scenario_twice():
-    """A second launch, and an activation from outside, must leave one window and one engine."""
-    time.sleep(1.0)
-    check("one window to begin with", frames() == 1, frames())
-    binary = os.environ["SAFFRON_APP"]
-    started = time.time()
-    second = subprocess.run([binary, "--fidelity-fixture", "engine", "--theme", "dark"], capture_output=True, text=True, timeout=30)
-    record["secondLaunch"] = {"exit": second.returncode, "seconds": round(time.time() - started, 2), "stderr": second.stderr.strip()[-200:]}
-    check("the second launch exits 0", second.returncode == 0, record["secondLaunch"])
-    check("the second launch says the app is already running", "already running" in second.stderr, record["secondLaunch"])
+    """After a second launch and an activation from outside (both made by check-engine.sh before this runs)."""
     time.sleep(2.0)
-    check("still one window after the second launch", frames() == 1, frames())
-    shot("twice-after-second-launch")
-    outside = subprocess.run(["gapplication", "launch", "dev.saffron.app.fixture"], capture_output=True, text=True, timeout=30)
-    record["outsideActivation"] = {"exit": outside.returncode, "stderr": outside.stderr.strip()[-200:]}
-    time.sleep(3.0)
-    check("still one window after an activation from outside", frames() == 1, frames())
+    with open(f"{OUT}/second.exit") as handle:
+        code = handle.read().strip()
+    with open(f"{OUT}/second.log") as handle:
+        said = handle.read().strip()
+    record["secondLaunch"] = {"exit": code, "said": said[-200:]}
+    check("the second launch exits 0", code == "0", record["secondLaunch"])
+    check("the second launch says the app is already running", "already running" in said, record["secondLaunch"])
+    check("one window after the second launch and an activation from outside", frames() == 1, frames())
     check("the window still works", find("Task") is not None and has_label(BLOCKED))
-    shot("twice-after-outside-activation")
+    shot("twice-one-window")
     check("Close ends the app", close_app())
 
 

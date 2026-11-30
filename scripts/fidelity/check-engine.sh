@@ -60,7 +60,7 @@ launch() { # name, scenario, fixture or "", extra environment...
   local arguments=(--theme dark)
   [ -n "$fixture" ] && arguments+=(--fidelity-fixture "$fixture")
   if env GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 "$@" \
-      AFTER_READY="python3 '$HERE/drive_slice1.py' \"\$OUT\" $scenario" \
+      AFTER_READY="${BEFORE_DRIVER:-}python3 '$HERE/drive_slice1.py' \"\$OUT\" $scenario" \
       "$HERE/run-headless.sh" "$OUT/$name" "${arguments[@]}" > "$OUT/$name.log" 2>&1; then
     echo "$name: $(tail -n 1 "$OUT/$name.log")"
   else
@@ -113,7 +113,11 @@ fi
 
 if has twice; then
   command -v gapplication > /dev/null || fail "gapplication is not installed"
+  # Inside the session, before the driver looks: the same head launched a second time on the same data,
+  # then an activation sent to the running one from outside, as a desktop could send it.
+  BEFORE_DRIVER="'$SAFFRON_APP' --fidelity-fixture engine --theme dark > \"\$OUT/second.log\" 2>&1; echo \$? > \"\$OUT/second.exit\"; sleep 2; gapplication launch dev.saffron.app.fixture; sleep 3; "
   launch twice twice engine
+  BEFORE_DRIVER=""
   TWICE="$OUT/twice/data/saffron-fixtures/saffron"
   expect "twice: one app start in the log" 1 "$(logged "$TWICE" 'Saffron {Version} started on {Platform} with theme {Theme}')"
   expect "twice: one window created" 1 "$(logged "$TWICE" 'Main window created after {ElapsedMilliseconds} ms')"
@@ -134,10 +138,11 @@ if has release; then
   if [ ! -x "$RELEASE/Saffron" ]; then
     bad "release: $RELEASE/Saffron is not built (dotnet build Saffron.slnx -c Release)"
   else
-    "$RELEASE/Saffron" --fidelity-fixture engine > "$OUT/release-fixture.log" 2>&1
-    expect "release: --fidelity-fixture engine is refused" 2 "$?"
-    "$RELEASE/Saffron" --fidelity-fixture Main > "$OUT/release-fixture-main.log" 2>&1
-    expect "release: --fidelity-fixture Main is refused" 2 "$?"
+    # With no display at all: if the switch were ever accepted, there is still nowhere for a window to open.
+    refused() { env -u DISPLAY -u WAYLAND_DISPLAY DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}" "$RELEASE/Saffron" --fidelity-fixture "$1" > "$OUT/release-fixture-$1.log" 2>&1; echo $?; }
+    expect "release: --fidelity-fixture engine is refused" 2 "$(refused engine)"
+    expect "release: --fidelity-fixture Main is refused" 2 "$(refused Main)"
+    expect "release: and it says why" 1 "$(grep -c 'There is no fixture called engine in this build' "$OUT/release-fixture-engine.log")"
     expect "release: the assembly has no scripted provider" 0 "$(grep -c -a 'ScriptedProvider' "$RELEASE/Saffron.dll")"
     expect "release: the assembly has no in-memory secret store" 0 "$(grep -c -a 'InMemorySecretStore' "$RELEASE/Saffron.dll")"
     expect "release: the assembly has no fake services" 0 "$(grep -c -a 'FakeThreadService' "$RELEASE/Saffron.dll")"
