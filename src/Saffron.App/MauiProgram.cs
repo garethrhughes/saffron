@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Hosting;
+using Saffron.App.Composition;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
 using Saffron.Core.Diagnostics;
@@ -50,6 +51,10 @@ public static class MauiProgram
         builder.Services.AddSingleton<IKeyboardService>(new PassiveKeyboardService(keyCaps));
         builder.Services.AddSingleton<ShellViewModel>();
         builder.Services.AddSingleton<ShellPage>();
+
+        // The engine is the composition here too (slice 1). Until this head's own pass (slice 9) its secret
+        // store is the stub that fails closed, so the app starts and says it cannot keep a token.
+        builder.Services.AddSaffronEngine(paths);
 
         return builder.Build();
     }

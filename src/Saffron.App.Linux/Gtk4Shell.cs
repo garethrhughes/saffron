@@ -29,6 +29,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private const bool HasFidelityHooks = false;
 #endif
 
+    // Read by the fidelity hooks, which a release build does not have.
+    private readonly IServiceProvider _services = services;
     private bool _attached;
     private SaffronPalette _palette = Themes.Default;
 

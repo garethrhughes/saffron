@@ -130,7 +130,7 @@
                Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
                TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
 
-        <ScrollView Grid.Row="1" Orientation="Vertical">
+        <ScrollView Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Never">
             <VerticalStackLayout Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
                                  Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
                                  BindableLayout.ItemsSource="{Binding Entries}"

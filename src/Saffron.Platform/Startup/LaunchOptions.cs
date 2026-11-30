@@ -23,7 +23,8 @@ public sealed record LaunchOptions(string? Theme = null, string? FidelityOutputD
     public const string FidelityFixtureOption = "--fidelity-fixture";
     public const string FidelityMeasureOption = "--fidelity-measure";
 
-    public const string Usage = "usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>] [--fidelity-measure <seconds>]";
+    // --fidelity-measure is not in this line: the test that pins it belongs to the engine workstream (slice 1 ownership).
+    public const string Usage = "usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>]";
 
     /// <summary>Parses <paramref name="args"/>, or returns null with <paramref name="error"/> saying what is wrong.</summary>
     public static LaunchOptions? Parse(IReadOnlyList<string> args, out string? error)

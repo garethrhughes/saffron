@@ -65,22 +65,24 @@ public sealed partial class Gtk4Shell
 
     partial void AfterAttach(Page page, Gtk.Window window)
     {
-        if (services.GetService<FakeWorld>() is not { } world || page.BindingContext is not ShellViewModel shell)
+        if (page.BindingContext is not ShellViewModel shell)
         {
             return;
         }
 
-        shell.AvatarInitials = world.AvatarInitials;
+        // With no fixture the head runs on the engine, and the dump is of whatever that shows.
+        FakeWorld? world = _services.GetService<FakeWorld>();
+        shell.AvatarInitials = world?.AvatarInitials ?? string.Empty;
         WhenStarted(shell, () =>
         {
-            if (world.Screen == FixtureScreen.Providers)
+            if (world?.Screen == FixtureScreen.Providers)
             {
                 shell.OpenProviders();
             }
 
             if (options.FidelityOutputDirectory is not { } directory)
             {
-                world.Start();
+                world?.Start();
                 return;
             }
 
@@ -108,18 +110,18 @@ public sealed partial class Gtk4Shell
         shell.PropertyChanged += OnChanged;
     }
 
-    private async Task DumpAsync(Page page, Gtk.Window window, FakeWorld world, string directory)
+    private async Task DumpAsync(Page page, Gtk.Window window, FakeWorld? world, string directory)
     {
         try
         {
             Directory.CreateDirectory(directory);
-            if (options.FidelityMeasureSeconds is { } seconds && FindTranscript(page) is { } list)
+            if (world is not null && options.FidelityMeasureSeconds is { } seconds && FindTranscript(page) is { } list)
             {
                 await MeasureAsync(list, world, TimeSpan.FromSeconds(seconds), Path.Combine(directory, PerfFileName));
             }
             else
             {
-                world.Start();
+                world?.Start();
             }
 
             Dictionary<string, Rect> boxes = WriteGeometry(page, window, Path.Combine(directory, GeometryFileName));

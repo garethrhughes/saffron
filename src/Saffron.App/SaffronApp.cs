@@ -4,9 +4,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.UI.Design;
+using Saffron.UI.Infrastructure;
+using Saffron.UI.Settings;
 using Saffron.UI.Shell;
+using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
 
 namespace Saffron.App;
 
@@ -34,16 +43,54 @@ public sealed class SaffronApp : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        Window window = new(_services.GetRequiredService<ShellPage>())
+        ShellPage page = _services.GetRequiredService<ShellPage>();
+        Window window = new(page)
         {
             Title = WindowTitle,
             Width = Metrics.Window.DesignWidth,
             Height = Metrics.Window.DesignHeight,
+            MinimumWidth = Metrics.MinimumWindow.Width,
+            MinimumHeight = Metrics.MinimumWindow.Height,
         };
 
-        window.Destroying += (_, _) => AppLog.Stopping(_logger);
+        AppSession? session = StartEngine(page);
+        window.Destroying += (_, _) =>
+        {
+            AppLog.Stopping(_logger);
+
+            // NOT BUILT OR RUN YET (slice 9): the engine is asked to stop and the window does not wait for it.
+            _ = session?.StopAsync(CancellationToken.None);
+        };
         long elapsedMilliseconds = (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
         AppLog.WindowCreated(_logger, elapsedMilliseconds);
         return window;
+    }
+
+    /// <summary>
+    /// Starts the engine off the UI thread; its services are resolved only once it has answered Ready.
+    /// NOT BUILT OR RUN YET, like the rest of this head: the Linux head's AppLifetime is the tested form.
+    /// </summary>
+    private AppSession? StartEngine(ShellPage page)
+    {
+        if (_services.GetService<IEngineHost>() is not { } host || page.BindingContext is not ShellViewModel shell)
+        {
+            return null;
+        }
+
+        MauiUiDispatcher ui = new(page.Dispatcher);
+        AppSession session = new(host, ui, shell, () =>
+        {
+            ProviderDirectory providers = new(_services.GetRequiredService<IProviderSettings>(), ui);
+            ThreadServices threads = new(
+                _services.GetRequiredService<IThreadService>(),
+                ui,
+                _services.GetRequiredService<IKeyboardService>(),
+                providers,
+                TimeProvider.System,
+                shell.OpenProviders);
+            return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads), new SettingsViewModel(providers));
+        });
+        _ = session.StartAsync(CancellationToken.None);
+        return session;
     }
 }
