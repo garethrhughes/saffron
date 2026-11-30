@@ -46,9 +46,19 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>
     /// PLACEHOLDER: the frames' placeholders name files, skills and steps, none of which exist in slice 1. The
-    /// new-thread form keeps the frame's first sentence; the reply form uses the frame's label.
+    /// new-thread form keeps the frame's first sentence; the reply form uses the frame's label. While a request waits
+    /// for the user, WsApproval's (feature 0003, section 6.2).
     /// </summary>
-    public string Placeholder => IsNewThreadForm ? "Ask for anything." : IsRetryNote ? RunSentences.RetryNotePlaceholder : "Message this thread";
+    public string Placeholder => IsNewThreadForm ? "Ask for anything."
+        : IsAwaitingApproval ? RunSentences.ApprovalNotePlaceholder
+        : IsRetryNote ? RunSentences.RetryNotePlaceholder
+        : "Message this thread";
+
+    /// <summary>
+    /// True while a call waits for the user: the engine refuses a message, and submitting the text is a Deny with it
+    /// as the note (feature 0003, section 6.2). The owner decides what submitting does.
+    /// </summary>
+    public bool IsAwaitingApproval => Block == SendBlock.AwaitingApproval;
 
     /// <summary>
     /// True while a failure card offers Retry: the text is a note for when the run resumes, and submitting it
@@ -88,6 +98,8 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(BlockSentence))]
     [NotifyPropertyChangedFor(nameof(HasBlockSentence))]
     [NotifyPropertyChangedFor(nameof(OffersProviders))]
+    [NotifyPropertyChangedFor(nameof(IsAwaitingApproval))]
+    [NotifyPropertyChangedFor(nameof(Placeholder))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial SendBlock Block { get; set; }
 
@@ -98,7 +110,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool IsPlaceholderVisible => Text.Length == 0;
 
-    public bool CanSubmit => Block == SendBlock.None && !IsSubmitting && !IsHeld && !string.IsNullOrWhiteSpace(Text);
+    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval) && !IsSubmitting && !IsHeld && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>The one line above a blocked composer, or empty.</summary>
     public string BlockSentence => RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
