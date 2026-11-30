@@ -34,6 +34,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     private const string ErrorTagPrefix = "[claude-code:";
     private const string FolderPlaceholderUnsafe = "folder_placeholder_unsafe";
+    private const string PolicyBreachReason = "policy_breach";
 
     private readonly ClaudeCodeOptions _options;
     private readonly IProcessLauncher _launcher;
@@ -290,14 +291,18 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             {
                                 // The call ran outside the policy (section 3.4). Killed at once, not asked to stop.
                                 process.KillTree();
-                                killReason = "policy_breach";
+                                killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
                                 PolicyBreach(_logger, call.Name, call.Verdict);
                                 ToolResultSeen(_logger, call.Name, ToolOutcome.Failed, 0, 0, openMilliseconds);
 
                                 // Its output is not passed on: it is what the policy should have kept out.
                                 yield return new ToolResult(call.Id, ToolOutcome.Failed, string.Empty, 0);
-                                failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach");
+
+                                // Infosec F2: the CLI's transcript now holds it too. Core forgets the handle, so nothing
+                                // resumes that transcript; the folders are deleted once the process has gone (finally).
+                                yield return new SessionLost();
+                                failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, PolicyBreachReason);
                                 break;
                             }
 
@@ -371,6 +376,29 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
             await StopAsync(process, read, resultSeen, interrupt: cancellationToken.IsCancellationRequested && !resultSeen, killReason, spawnedAt).ConfigureAwait(false);
             await AfterStopAsync(process, errors).ConfigureAwait(false);
+            if (killReason == PolicyBreachReason)
+            {
+                ForgetBreachedSession(request);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Infosec F2: after a breach, the thread's CLI folders (the state folder with the transcript, and its folder
+    /// under the temp root) are deleted, so no later message or Retry can resume a transcript holding what the policy
+    /// should have kept out. A folder that cannot be deleted is logged by count; the handle is already forgotten.
+    /// </summary>
+    private void ForgetBreachedSession(TurnRequest request)
+    {
+        string state = Path.TrimEndingDirectorySeparator(request.ProviderStateDirectory);
+        try
+        {
+            int removed = SessionFiles.Delete(new SessionDataRef(null, request.WorkingDirectory, state, Path.GetFileName(state)), _tempRoots);
+            SessionDataDeleted(_logger, removed);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            SessionDataDeleted(_logger, -1);
         }
     }
 

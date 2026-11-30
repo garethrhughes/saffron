@@ -134,7 +134,7 @@ public sealed class ToolTurnTests : IDisposable
 
         ToolCallStarted breach = events.OfType<ToolCallStarted>().Last();
         (breach.Name, breach.Verdict).ShouldBe(("Read", ToolVerdict.OutsideFolder));
-        events[^2].ShouldBe(new ToolResult(breach.CallId, ToolOutcome.Failed, string.Empty, 0));
+        events[^3].ShouldBe(new ToolResult(breach.CallId, ToolOutcome.Failed, string.Empty, 0));
         events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
         killedBeforeTheResultWasSeen.ShouldBeTrue();
         process.Input.ShouldHaveSingleItem();
@@ -144,6 +144,41 @@ public sealed class ToolTurnTests : IDisposable
         log.ShouldContain("CLI process tree killed: policy_breach");
         log.ShouldNotContain("/fixture/path");
         log.ShouldNotContain("transcript");
+    }
+
+    /// <summary>
+    /// Infosec F2: after a breach the CLI's transcript holds what the policy should have kept out, so nothing may
+    /// resume it. Core is told the session is lost (it forgets the handle, so the next message or Retry starts a new
+    /// session) and the thread's CLI folders, the state folder and its folder under the temp root, are deleted once
+    /// the process has gone.
+    /// </summary>
+    [Fact]
+    public async Task A_breach_forgets_the_session_and_deletes_the_clis_folders_for_the_thread()
+    {
+        string transcript = Path.Combine(_fixture.StateDirectory, "projects", "x", Recorded.Session + ".jsonl");
+        string task = Path.Combine(_fixture.TempRoot, "claude-1000", "-data-scratch-" + AdapterFixture.ThreadKey, "tasks");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, "breached content");
+        Directory.CreateDirectory(task);
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+        events[^2].ShouldBeOfType<SessionLost>();
+        Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
+        Directory.Exists(task).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_turn_that_ends_without_a_breach_keeps_the_session_and_its_folders()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools-denied"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.OfType<SessionLost>().ShouldBeEmpty();
+        Directory.Exists(_fixture.StateDirectory).ShouldBeTrue();
     }
 
     [Fact]
