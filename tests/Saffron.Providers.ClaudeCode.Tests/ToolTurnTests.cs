@@ -13,6 +13,9 @@ public sealed class ToolTurnTests : IDisposable
 {
     private const string Folder = Recorded.WorkingDirectory;
 
+    /// <summary>Far above the milliseconds a passing case takes; bounds the case that would otherwise hang.</summary>
+    private const int InitBreakTimeoutMs = 15_000;
+
     private readonly AdapterFixture _fixture = new();
 
     public void Dispose() => _fixture.Dispose();
@@ -106,12 +109,14 @@ public sealed class ToolTurnTests : IDisposable
     /// <summary>
     /// V-12, recorded: the CLI let a Read of its own transcript outside the folder through. The tripwire calls it
     /// a breach: the process is killed at once, with no interrupt, and the turn fails and is not retryable.
+    /// The fake exits when its input closes, so a breach that is missed ends the turn normally and fails the
+    /// assertions instead of leaving the stop sequence waiting on a clock that never moves; the kill is proven by
+    /// <see cref="FakeChildProcess.WasKilled"/> at the moment the failed result is passed on.
     /// </summary>
     [Fact]
     public async Task An_out_of_policy_success_is_a_breach()
     {
         FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
-        process.ExitsWhenInputCloses = false;
         List<ProviderEvent> events = [];
         bool killedBeforeTheResultWasSeen = false;
 
@@ -157,6 +162,23 @@ public sealed class ToolTurnTests : IDisposable
         second[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
     }
 
+    /// <summary>
+    /// V-9, recorded (AC-16): the CLI killed right after an Edit's result. Both finished calls are passed on with
+    /// their results, and the turn fails as retryable, so the thread is left Failed with Retry.
+    /// </summary>
+    [Fact]
+    public async Task A_cli_killed_after_an_edit_passes_on_the_finished_calls_and_fails_retryable()
+    {
+        FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("killed-after-edit"));
+        process.Exit(137);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.OfType<ToolCallStarted>().Select(call => (call.Name, call.Target, call.Verdict)).ShouldBe([("Read", "notes.txt", ToolVerdict.Allowed), ("Edit", "notes.txt", ToolVerdict.Allowed)]);
+        events.OfType<ToolResult>().Select(result => result.Outcome).ShouldBe([ToolOutcome.Succeeded, ToolOutcome.Succeeded]);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.ProcessExited, Retryable: true, RetryAfter: null, "process_exited"));
+    }
+
     [Fact]
     public async Task A_result_for_a_call_never_seen_ends_the_turn()
     {
@@ -183,7 +205,12 @@ public sealed class ToolTurnTests : IDisposable
         { "permission_mode", "missing", "\"permissionMode_renamed\":\"default\"" },
     };
 
-    [Theory]
+    /// <summary>
+    /// The process ignores its closed input, so the only way it ends is the kill the init check makes. A check that
+    /// lets a broken init through leaves the stop sequence waiting on a clock that never moves; the timeout makes
+    /// that a failure instead of a hang.
+    /// </summary>
+    [Theory(Timeout = InitBreakTimeoutMs)]
     [MemberData(nameof(InitBreaks))]
     public async Task An_init_that_breaks_the_tools_contract_ends_the_turn_and_shows_nothing(string field, string how, string replacement)
     {
@@ -192,8 +219,12 @@ public sealed class ToolTurnTests : IDisposable
         string init = WithField(lines[0], field == "tools" ? "tools" : "permissionMode", replacement);
         FakeChildProcess process = _fixture.Launcher.Enqueue([init, .. lines[1..]]);
         process.ExitsWhenInputCloses = false;
+        List<ProviderEvent> events = [];
 
-        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+        await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(_fixture.ToolRequest(), _fixture.Host, TestContext.Current.CancellationToken))
+        {
+            events.Add(providerEvent);
+        }
 
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_" + field)]);
         process.WasKilled.ShouldBeTrue();
