@@ -1,0 +1,108 @@
+using Saffron.Core.Providers;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Providers.ClaudeCode.Tests;
+
+/// <summary>Pause, delete and quit all cancel the turn; this is what the adapter then does (feature brief 0001, section 4.5; AC-12).</summary>
+public sealed class StoppingTests : IDisposable
+{
+    private readonly AdapterFixture _fixture = new();
+    private readonly CancellationTokenSource _stop = new();
+
+    public void Dispose()
+    {
+        _fixture.Dispose();
+        _stop.Dispose();
+    }
+
+    [Fact]
+    public async Task A_cli_that_answers_the_interrupt_is_left_to_exit_by_itself()
+    {
+        FakeChildProcess process = _fixture.Launcher.Enqueue([Recorded.Init(), .. Recorded.Lines("completed")[..5]]);
+        process.AnswerToInterrupt = Recorded.Lines("interrupted");
+        Task<List<ProviderEvent>> turn = await StreamUntilAsync(typeof(TextDelta));
+
+        await _stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        process.Input.Count.ShouldBe(2);
+        process.Input[1].ShouldBe("""{"type":"control_request","request_id":"saffron-stop","request":{"subtype":"interrupt"}}""");
+        process.InputClosed.IsCompleted.ShouldBeTrue();
+        process.HasExited.ShouldBeTrue();
+        process.WasKilled.ShouldBeFalse();
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("tree killed", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process exited with code 0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_cli_that_does_not_answer_is_given_two_seconds_then_five_and_then_its_tree_is_killed()
+    {
+        FakeChildProcess process = _fixture.Launcher.Enqueue([Recorded.Init(), .. Recorded.Lines("completed")[..5]]);
+        process.ExitsWhenInputCloses = false;
+        Task<List<ProviderEvent>> turn = await StreamUntilAsync(typeof(TextDelta));
+
+        await _stop.CancelAsync();
+        await process.Interrupted.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        _fixture.Time.Advance(TimeSpan.FromMilliseconds(1999));
+        process.InputClosed.IsCompleted.ShouldBeFalse();
+        _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await process.InputClosed.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        _fixture.Time.Advance(TimeSpan.FromMilliseconds(4999));
+        process.WasKilled.ShouldBeFalse();
+        turn.IsCompleted.ShouldBeFalse();
+        _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: stopped", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process exited with code 137", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Cancelling_before_the_turn_has_started_starts_nothing()
+    {
+        await _stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(_fixture.Request(), new CancelledHost(), _stop.Token))
+            {
+                _ = providerEvent;
+            }
+        });
+
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    /// <summary>Consumes the turn, on the stop token, and returns once an event of <paramref name="until"/> has been seen and the next has been asked for.</summary>
+    private async Task<Task<List<ProviderEvent>>> StreamUntilAsync(Type until)
+    {
+        TaskCompletionSource seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<List<ProviderEvent>> turn = Task.Run(async () =>
+        {
+            List<ProviderEvent> events = [];
+            await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(_fixture.Request(), _fixture.Host, _stop.Token))
+            {
+                events.Add(providerEvent);
+                if (providerEvent.GetType() == until)
+                {
+                    seen.TrySetResult();
+                }
+            }
+
+            return events;
+        });
+        await seen.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        return turn;
+    }
+
+    private sealed class CancelledHost : ITurnHost
+    {
+        public ValueTask<Saffron.Core.Secrets.SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult<Saffron.Core.Secrets.SecretReadResult>(new Saffron.Core.Secrets.SecretNotFound());
+        }
+    }
+}

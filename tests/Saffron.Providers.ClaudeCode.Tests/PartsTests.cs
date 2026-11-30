@@ -1,0 +1,232 @@
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Providers;
+using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+using Saffron.Providers.ClaudeCode.Processes;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Providers.ClaudeCode.Tests;
+
+/// <summary>The adapter's smaller parts: the line parser, the version probe, the credential's shape, and deleting a thread's files.</summary>
+public sealed class PartsTests : IDisposable
+{
+    private readonly AdapterFixture _fixture = new();
+
+    public void Dispose() => _fixture.Dispose();
+
+    [Fact]
+    public void A_line_is_read_by_key_whatever_the_order_and_whatever_else_it_holds()
+    {
+        StreamLineParser.Parse("""{"new_key":[1,{"a":2}],"is_error":false,"usage":{"output_tokens":5,"input_tokens":3,"extra":true},"duration_ms":10,"type":"result","api_error_status":null}""")
+            .ShouldBe(new ResultLine(IsError: false, ApiErrorStatus: null, Text: null, new TurnUsage(3, 5, 0, 0, TimeSpan.FromMilliseconds(10), TimeSpan.Zero)));
+    }
+
+    [Fact]
+    public void The_recorded_init_is_read_field_by_field()
+    {
+        InitLine init = StreamLineParser.Parse(Recorded.Init()).ShouldBeOfType<InitLine>();
+
+        init.Cwd.ShouldBe(Recorded.WorkingDirectory);
+        init.SessionId.ShouldBe(Recorded.Session);
+        init.Version.ShouldBe("2.1.332");
+        (init.McpServers, init.Tools, init.Skills, init.SlashCommands).ShouldBe((0, 0, 0, 0));
+        init.HasMemoryPaths.ShouldBeFalse();
+        init.Plugins.ShouldBe(["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]);
+        init.AnalyticsDisabled.ShouldBe(true);
+        init.SandboxEnabled.ShouldBe(true);
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory + "/", Recorded.Session.ToUpperInvariant()).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"type":"system","subtype":"status","status":"requesting"}""")]
+    [InlineData("""{"type":"control_response","response":{"subtype":"success"}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":[]}}""")]
+    [InlineData("""{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":""}}}""")]
+    [InlineData("""{"no_type":true}""")]
+    public void A_line_the_adapter_has_no_use_for_is_other(string line)
+    {
+        StreamLineParser.Parse(line).ShouldBeOfType<OtherLine>();
+    }
+
+    [Fact]
+    public void No_committed_fixture_names_a_machine_an_account_or_a_real_session()
+    {
+        foreach (string file in Recorded.AllFiles)
+        {
+            string text = File.ReadAllText(file);
+            text.ShouldNotContain("/home/", Case.Sensitive, file);
+            text.ShouldNotContain("/run/user/", Case.Sensitive, file);
+            text.ShouldNotContain("utilization", Case.Sensitive, file);
+            System.Text.RegularExpressions.Regex.Matches(text, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                .Select(match => match.Value).Distinct().ShouldBeSubsetOf(["00000000-0000-4000-8000-000000000000"], file);
+        }
+
+        Recorded.AllFiles.Count.ShouldBe(8);
+    }
+
+    [Theory]
+    [InlineData("2.1.332 (Claude Code)", "2.1.332", true)]
+    [InlineData("2.2.0 (Claude Code)", "2.2.0", false)]
+    [InlineData("10.0.1", "10.0.1", false)]
+    public async Task The_probe_reports_the_version_and_whether_it_is_a_tested_one(string printed, string version, bool tested)
+    {
+        _fixture.Launcher.Enqueue(printed);
+
+        RuntimeProbe probe = await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken);
+
+        probe.ShouldBe(new RuntimeProbe("Claude Code", RuntimeState.Found, version, tested));
+        ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+        start.Arguments.ShouldBe(["--version"]);
+        start.Environment.ShouldNotContainKey("CLAUDE_CODE_OAUTH_TOKEN");
+        start.Environment["CLAUDE_CONFIG_DIR"].ShouldBe(_fixture.Options.ProbeStateDirectory);
+        start.Environment.Keys.ShouldNotContain(name => name.StartsWith("ANTHROPIC", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_probe_reports_a_missing_cli_without_starting_anything()
+    {
+        _fixture.ExecutableIsOnPath = false;
+
+        (await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken)).ShouldBe(new RuntimeProbe("Claude Code", RuntimeState.Missing, null, false));
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_probe_reports_a_cli_that_cannot_be_started_as_missing()
+    {
+        _fixture.Launcher.ProgramIsMissing = true;
+
+        (await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken)).State.ShouldBe(RuntimeState.Missing);
+    }
+
+    [Fact]
+    public async Task The_probe_reports_a_cli_that_prints_no_version_as_unusable()
+    {
+        _fixture.Launcher.Enqueue("Segmentation fault");
+
+        (await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken)).ShouldBe(new RuntimeProbe("Claude Code", RuntimeState.Unusable, null, false));
+    }
+
+    [Fact]
+    public async Task The_probe_gives_up_on_a_cli_that_does_not_answer_and_kills_it()
+    {
+        FakeChildProcess process = _fixture.Launcher.Enqueue();
+        process.ExitsWhenInputCloses = false;
+        Task<RuntimeProbe> probing = _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken);
+        await process.InputClosed.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        _fixture.Time.Advance(_fixture.Options.ProbeTimeout);
+
+        (await probing.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).State.ShouldBe(RuntimeState.Unusable);
+        process.WasKilled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_provider_names_itself_its_models_and_what_it_cannot_stream()
+    {
+        ClaudeCodeProvider provider = _fixture.Provider;
+
+        provider.Id.ShouldBe(new ProviderId("claude"));
+        provider.DisplayName.ShouldBe("Anthropic");
+        (await provider.ModelsAsync(TestContext.Current.CancellationToken)).ShouldBe([new ModelInfo("sonnet", true), new ModelInfo("opus", false), new ModelInfo("haiku", false)]);
+        provider.Capabilities.ShouldBe(new ProviderCapabilities(ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false));
+        provider.Credentials.Kinds.ShouldHaveSingleItem().ShouldBe(new CredentialKind("claude-token", "Claude token", "Paste the token from `claude setup-token`", new SecretKey("claude-token", "default")));
+    }
+
+    [Theory]
+    [InlineData("", CredentialShape.Empty)]
+    [InlineData("short", CredentialShape.Malformed)]
+    [InlineData("a-token-with a-space-in-the-middle", CredentialShape.Malformed)]
+    [InlineData("a-token-with-a-line-end-in-it\nabcdefgh", CredentialShape.Malformed)]
+    [InlineData("a-token-with-an-é-in-it-abcdefgh", CredentialShape.Malformed)]
+    [InlineData("a-plausible-token_0123456789-ABCDEF", CredentialShape.Ok)]
+    public void A_token_is_checked_for_shape_only(string typed, CredentialShape shape)
+    {
+        new ClaudeCredentialScheme().Check(ClaudeCredentialScheme.Token, new SecretText(typed)).ShouldBe(shape);
+    }
+
+    [Fact]
+    public async Task Deleting_a_threads_data_removes_its_state_folder_and_its_folders_under_the_temp_root_and_nothing_else()
+    {
+        string otherThread = "0193a6f0c0de7000a000000000000002";
+        string otherState = Path.Combine(Path.GetDirectoryName(_fixture.StateDirectory)!, otherThread);
+        string[] doomed =
+        [
+            Path.Combine(_fixture.StateDirectory, "projects", "-data-scratch-" + AdapterFixture.ThreadKey, "session.jsonl"),
+            Path.Combine(_fixture.StateDirectory, ".claude.json"),
+            Path.Combine(_fixture.TempRoot, "claude-1000", "-data-scratch-" + AdapterFixture.ThreadKey, "tasks", "t1.output"),
+            Path.Combine(_fixture.TempRoot, "claude-1001", "-data-scratch-" + AdapterFixture.ThreadKey, "x"),
+        ];
+        string[] kept =
+        [
+            Path.Combine(otherState, "projects", "session.jsonl"),
+            Path.Combine(_fixture.TempRoot, "claude-1000", "-data-scratch-" + otherThread, "tasks", "t1.output"),
+            Path.Combine(_fixture.TempRoot, "not-the-cli", "-data-scratch-" + AdapterFixture.ThreadKey, "x"),
+            Path.Combine(_fixture.TempRoot, AdapterFixture.ThreadKey, "x"),
+        ];
+        foreach (string file in doomed.Concat(kept))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "x");
+        }
+
+        await _fixture.Provider.DeleteSessionDataAsync(new SessionDataRef(Recorded.Session, Recorded.WorkingDirectory, _fixture.StateDirectory, AdapterFixture.ThreadKey), TestContext.Current.CancellationToken);
+
+        doomed.Where(File.Exists).ShouldBeEmpty();
+        Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
+        kept.Where(file => !File.Exists(file)).ShouldBeEmpty();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI session data deleted: 3 folders", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Deleting_data_that_was_never_written_is_not_an_error()
+    {
+        await _fixture.Provider.DeleteSessionDataAsync(new SessionDataRef(null, Recorded.WorkingDirectory, _fixture.StateDirectory, AdapterFixture.ThreadKey), TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("claude")]
+    [InlineData("0193A6F0C0DE7000A000000000000001")]
+    [InlineData("../../../../../../../../../../etc")]
+    public async Task A_key_that_is_not_a_thread_key_deletes_nothing(string key)
+    {
+        Directory.CreateDirectory(_fixture.StateDirectory);
+
+        await Should.ThrowAsync<ArgumentException>(() => _fixture.Provider.DeleteSessionDataAsync(new SessionDataRef(null, Recorded.WorkingDirectory, _fixture.StateDirectory, key), TestContext.Current.CancellationToken));
+
+        Directory.Exists(_fixture.StateDirectory).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_state_folder_that_is_not_the_threads_own_is_not_deleted()
+    {
+        string parent = Path.GetDirectoryName(_fixture.StateDirectory)!;
+        Directory.CreateDirectory(_fixture.StateDirectory);
+
+        await Should.ThrowAsync<ArgumentException>(() => _fixture.Provider.DeleteSessionDataAsync(new SessionDataRef(null, Recorded.WorkingDirectory, parent, AdapterFixture.ThreadKey), TestContext.Current.CancellationToken));
+
+        Directory.Exists(_fixture.StateDirectory).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_program_is_found_in_the_first_folder_of_the_path_that_has_it_as_an_executable()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string first = Directory.CreateDirectory(Path.Combine(_fixture.Root, "first")).FullName;
+        string second = Directory.CreateDirectory(Path.Combine(_fixture.Root, "second")).FullName;
+        File.WriteAllText(Path.Combine(first, "claude"), "not executable");
+        File.SetUnixFileMode(Path.Combine(first, "claude"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.WriteAllText(Path.Combine(second, "claude"), "#!/bin/sh\n");
+        File.SetUnixFileMode(Path.Combine(second, "claude"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        ExecutableOnPath.Find("claude", $"relative/bin:{first}:{second}").ShouldBe(Path.Combine(second, "claude"));
+        ExecutableOnPath.Find("claude", first).ShouldBeNull();
+        ExecutableOnPath.Find("claude", null).ShouldBeNull();
+    }
+}
