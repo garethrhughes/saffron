@@ -46,6 +46,9 @@ public sealed class DeltaCoalescer(TimeProvider time)
             case FailureChanged:
                 _pending.RemoveAll(pending => pending is FailureChanged);
                 break;
+            case ApprovalChanged:
+                _pending.RemoveAll(pending => pending is ApprovalChanged);
+                break;
             case ItemReplaced replaced:
                 if (FoldIntoPending(replaced))
                 {

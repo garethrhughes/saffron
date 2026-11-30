@@ -35,7 +35,35 @@ internal sealed class LiveMessage(long seq, long openedAt)
     }
 }
 
-internal enum StopReason { None, Pause, Delete, StorageFailed }
+/// <summary>Why a turn was stopped. Quit: the app is closing (feature 0003, section 9).</summary>
+internal enum StopReason { None, Pause, Delete, StorageFailed, Quit }
+
+/// <summary>
+/// A call that waits for the user (feature 0003, section 6.1): the request event, the call's row, what the card
+/// shows, what Always allow would store, and the answer the bridge handler waits for.
+/// </summary>
+internal sealed class PendingApproval(long requestSeq, long callSeq, string callId, ApprovalCard card, Permissions.CommandOffer offer, string? command, long askedAt, string notificationId)
+{
+    public long RequestSeq { get; } = requestSeq;
+
+    public long CallSeq { get; } = callSeq;
+
+    public string CallId { get; } = callId;
+
+    /// <summary>The card as it shows when this request is the oldest; MoreWaiting is set when it is posted.</summary>
+    public ApprovalCard Card { get; } = card;
+
+    public Permissions.CommandOffer Offer { get; } = offer;
+
+    public string? Command { get; } = command;
+
+    /// <summary>The clock's timestamp when the user was asked.</summary>
+    public long AskedAt { get; } = askedAt;
+
+    public string NotificationId { get; } = notificationId;
+
+    public TaskCompletionSource<PermissionDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
 internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt);
@@ -55,6 +83,9 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     public Task Completion => _done.Task;
 
     public void MarkDone() => _done.TrySetResult();
+
+    /// <summary>Requests that were waiting when the turn was stopped; their decisions are written with the turn's end. Touched under the thread's lock.</summary>
+    public List<PendingApproval> StoppedRequests { get; } = [];
 
     public StopReason Reason => (StopReason)Volatile.Read(ref _reason);
 
@@ -130,6 +161,15 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>Calls that finished (succeeded, failed or denied) in the current or last step; the failure card counts them.</summary>
     public int FinishedCalls { get; set; }
+
+    /// <summary>Calls waiting for the user, oldest first (feature 0003, section 6.1). The card shows the first.</summary>
+    public List<PendingApproval> Pending { get; } = [];
+
+    /// <summary>The thread's Always-allow rules, loaded when its first turn starts and only appended to (section 5.3); null before.</summary>
+    public List<Permissions.CommandRule>? Rules { get; set; }
+
+    /// <summary>The tail a denied call's row shows, by call id, set when the hub denied it (section 6.4).</summary>
+    public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The failure card while the thread is Failed; null otherwise (section 5.2).</summary>
     public FailureCard? Failure { get; set; }

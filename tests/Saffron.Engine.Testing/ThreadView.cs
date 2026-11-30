@@ -39,6 +39,9 @@ public sealed class ThreadView : IAsyncDisposable
 
     public bool HasOlder { get; private set; }
 
+    /// <summary>The approval card while a call waits for the user (feature 0003, section 6.2).</summary>
+    public ApprovalCard? Approval { get; private set; }
+
     public bool Removed { get; private set; }
 
     public bool Completed { get; private set; }
@@ -177,6 +180,7 @@ public sealed class ThreadView : IAsyncDisposable
                 Header = reset.Snapshot.Header;
                 Composer = reset.Snapshot.Composer;
                 Failure = reset.Snapshot.Failure;
+                Approval = reset.Snapshot.Approval;
                 HasOlder = reset.Snapshot.HasOlder;
                 _items.Clear();
                 _items.AddRange(reset.Snapshot.Items);
@@ -238,6 +242,9 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case FailureChanged failure:
                 Failure = failure.Card;
+                break;
+            case ApprovalChanged approval:
+                Approval = approval.Card;
                 break;
             case ThreadRemoved:
                 Removed = true;

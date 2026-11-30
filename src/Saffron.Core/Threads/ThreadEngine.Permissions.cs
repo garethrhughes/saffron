@@ -1,30 +1,439 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 
 namespace Saffron.Core.Threads;
 
 /// <summary>
-/// Slice 2b's members of the thread service and the turn host (feature 0003, sections 4 to 7), frozen at step 0 and
-/// built by stream B. Until then nothing asks: the spawn contract is still 2a's, which offers no prompt tool, so no
-/// adapter calls these. Each fails closed if one did.
+/// Slice 2b (feature 0003, sections 4 to 7 and 9): every call the runtime asks about is decided here, before it runs,
+/// from the fixed rules, then the thread's rules, then the user. The call's <c>tool_call</c> and its <c>decision</c>
+/// are committed before the answer is returned (section 5.1; R-025). While the user is asked the thread is
+/// <c>needs_you</c> with the approval card, and no timer runs.
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    private const string NotBuilt = "Slice 2b's permission path is not built yet (feature 0003, stream B).";
+    private const string Allow = "allow";
+    private const string Deny = "deny";
+    private const string ScopeOnce = "once";
+    private const string ScopeAlways = "always";
+    private const string NotificationPrefix = "saffron-approval-";
 
-    /// <summary>Nothing waits for the user until stream B builds the approval path, so there is never a request to answer.</summary>
-    public Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken) =>
-        Task.FromResult(AnswerResult.NotPending);
+    /// <summary>The <c>request</c>'s reason, as the state's: the thread needs the user's approval.</summary>
+    private const string ApprovalReason = "approval";
 
-    /// <summary>Denies every call until the permission engine is built: nothing runs on a decision that was not made.</summary>
-    public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken) =>
-        ValueTask.FromResult<PermissionDecision>(new PermissionDenied("This tool is not available in this thread."));
+    /// <summary>
+    /// Answers the waiting request <paramref name="requestSeq"/> (section 6.2). The decision, any rule and the change back
+    /// to working are committed before the agent is given the answer.
+    /// </summary>
+    public async Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return AnswerResult.NotPending;
+        }
 
-    public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => throw new NotSupportedException(NotBuilt);
+        PendingApproval? pending;
+        PermissionDecision decision;
+        ThreadRow? row = null;
+        ValueTask written;
+        CommandRule? added = null;
+        string scope;
+        using (entry.Enter())
+        {
+            pending = entry.Pending.Find(waiting => waiting.RequestSeq == requestSeq);
+            if (pending is null || entry.Deleted)
+            {
+                return AnswerResult.NotPending;
+            }
 
-    public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => throw new NotSupportedException(NotBuilt);
+            entry.Pending.Remove(pending);
+            bool allowed = answer != ApprovalAnswer.Deny;
+            string? kept = allowed || string.IsNullOrWhiteSpace(note) ? null : note;
+            if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind != ApprovalOfferKind.None)
+            {
+                string id = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+                added = pending.Offer.Kind == ApprovalOfferKind.Prefix
+                    ? CommandRule.Prefix(id, pending.Card.Tool, pending.Offer.Words!)
+                    : CommandRule.Exact(id, pending.Card.Tool, pending.Command ?? string.Empty);
+            }
 
-    public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken) => throw new NotSupportedException(NotBuilt);
+            scope = !allowed ? string.Empty : added is not null ? ScopeAlways : ScopeOnce;
+            List<WriteOp> ops = [];
+            StoredEvent decided = NewEvent(
+                entry, EventKinds.Decision,
+                Decision(pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id, allowed ? scope : null, kept),
+                stepExecutionId: null, refSeq: pending.CallSeq);
+            ops.Add(new AppendEvent(decided));
+            if (added is not null)
+            {
+                ops.Add(new AddPermissionRule(new PermissionRuleRecord(entry.Id, added, time.GetUtcNow(), decided.Seq)));
+                (entry.Rules ??= []).Add(added);
+            }
+
+            decision = allowed ? new PermissionAllowed() : new PermissionDenied(PermissionMessages.UserDenied(kept));
+            if (!allowed)
+            {
+                entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + kept.Split('\n', 2)[0].TrimEnd('\r');
+            }
+
+            PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId]);
+            row = BackToWorkingIfNoneWait(entry, ops);
+            PostCard(entry);
+            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+        }
+
+        if (row is ThreadRow changed)
+        {
+            catalog.RowChanged(entry, changed);
+        }
+
+        await written.ConfigureAwait(false);
+        notifier.Withdraw(pending.NotificationId);
+        long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
+        bool noted = !string.IsNullOrWhiteSpace(note) && answer == ApprovalAnswer.Deny;
+        PermissionAnswered(logger, decision is PermissionAllowed ? Allow : Deny, PermissionBy.User, scope, waited, noted);
+        if (added is not null)
+        {
+            RuleAdded(logger, added.Kind == CommandMatchKind.Prefix ? "prefix" : "exact", added.Words?.Count ?? 0);
+        }
+
+        pending.Answer.TrySetResult(decision);
+        return AnswerResult.Accepted;
+    }
+
+    /// <summary>Section 5.1: the call's row is found or made, the call decided by rule or the user asked, and the answer returned once durable.</summary>
+    private async ValueTask<PermissionDecision> DecideAsync(ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
+        bool known;
+        lock (entry.Gate)
+        {
+            known = entry.OpenCalls.ContainsKey(request.CallId);
+        }
+
+        // A large input goes to a blob before the event that names it is queued (feature 0002, section 4.3).
+        BlobWrite? blob = known ? null : WriteBlob(entry, request.InputJson);
+        PendingApproval? pending = null;
+        PermissionEvaluation evaluation;
+        ThreadRow? row = null;
+        ValueTask written;
+        using (entry.Enter())
+        {
+            if (entry.Turn != turn || turn.Token.IsCancellationRequested || entry.Deleted)
+            {
+                // The turn is over or ending: nothing is decided for it, and nothing runs.
+                return new PermissionDenied(PermissionMessages.Stopped);
+            }
+
+            List<WriteOp> ops = [];
+            OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
+            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? []);
+            if (evaluation.Outcome == PermissionOutcome.Ask)
+            {
+                StoredEvent asked = NewEvent(
+                    entry, EventKinds.Request,
+                    JsonSerializer.Serialize(
+                        new RequestPayload(request.CallId, request.Tool, ApprovalReason, evaluation.Rule, Snake(evaluation.Offer!.Kind.ToString()), evaluation.Offer.Words),
+                        EventJson.Default.RequestPayload),
+                    stepExecutionId, refSeq: call.Seq);
+                ops.Add(new AppendEvent(asked));
+                ApprovalCard card = new(
+                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.EveryCommandSentence,
+                    evaluation.Offer.Kind, evaluation.Offer.Kind == ApprovalOfferKind.Prefix ? string.Join(' ', evaluation.Offer.Words!) : null, MoreWaiting: 0);
+                pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
+                entry.Pending.Add(pending);
+                if (entry.State != ThreadState.NeedsYou)
+                {
+                    ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.NeedsYou, ThreadStateReason.Approval), stepExecutionId: null)));
+                    ops.Add(new UpdateThreadState(entry.Id, ThreadState.NeedsYou, ThreadStateReason.Approval, time.GetUtcNow()));
+                    entry.State = ThreadState.NeedsYou;
+                    entry.Reason = ThreadStateReason.Approval;
+                    Post(entry, new HeaderChanged(Header(entry)));
+                    Post(entry, new ComposerChanged(Composer(entry)));
+                    row = entry.Row;
+                }
+
+                PostWaitingRow(entry, call.Seq, ToolCallStatus.WaitingForYou, tail: null);
+                PostCard(entry);
+            }
+            else
+            {
+                bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(request.CallId, null, allowed ? Allow : Deny, evaluation.By!, evaluation.Rule, null, null), stepExecutionId, refSeq: call.Seq)));
+                if (!allowed)
+                {
+                    entry.DeniedTails[request.CallId] = evaluation.Message!;
+                }
+            }
+
+            written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+        }
+
+        if (row is ThreadRow changed)
+        {
+            catalog.RowChanged(entry, changed);
+        }
+
+        await written.ConfigureAwait(false);
+        if (pending is null)
+        {
+            bool allowed = evaluation.Outcome == PermissionOutcome.Allow;
+            PermissionDecidedByRule(logger, loggedTool, request.Effect, evaluation.By == PermissionBy.ThreadRule ? PermissionBy.ThreadRule : evaluation.Rule, allowed ? Allow : Deny);
+            return allowed ? new PermissionAllowed() : new PermissionDenied(evaluation.Message!);
+        }
+
+        PermissionRequested(logger, loggedTool, evaluation.Rule, pending.Offer.Kind);
+        notifier.NeedsYou(new ThreadId(entry.Id), pending.NotificationId);
+        return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>No timeout (AC-5): only the user, the runtime giving up, or the turn stopping ends the wait.</summary>
+    private async Task<PermissionDecision> WaitForAnswerAsync(ThreadEntry entry, ActiveTurn turn, PendingApproval pending, string stepExecutionId, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
+        try
+        {
+            return await pending.Answer.Task.WaitAsync(either.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (either.IsCancellationRequested)
+        {
+        }
+
+        bool stopping = turn.Token.IsCancellationRequested;
+        ThreadRow? row = null;
+        ValueTask written = ValueTask.CompletedTask;
+        using (entry.Enter())
+        {
+            if (!entry.Pending.Remove(pending))
+            {
+                // Answered as it was cancelled: the answer stands, and is committed before it is given.
+                return await pending.Answer.Task.ConfigureAwait(false);
+            }
+
+            if (stopping)
+            {
+                // Section 7.2: answered deny at once, so the runtime is not left waiting while it is asked to stop. The
+                // decision is written with the turn's end, in its transaction (section 9).
+                turn.StoppedRequests.Add(pending);
+                PostCard(entry);
+            }
+            else
+            {
+                // Section 5.4: the runtime gave up waiting. Recorded and shown; the turn carries on.
+                List<WriteOp> ops = [new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(pending.CallId, pending.RequestSeq, Deny, PermissionBy.Expired, null, null, null), stepExecutionId, refSeq: pending.CallSeq))];
+                entry.DeniedTails[pending.CallId] = PermissionMessages.Expired;
+                PostWaitingRow(entry, pending.CallSeq, ToolCallStatus.Denied, PermissionMessages.Expired);
+                row = BackToWorkingIfNoneWait(entry, ops);
+                PostCard(entry);
+                written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
+            }
+        }
+
+        if (row is ThreadRow changed)
+        {
+            catalog.RowChanged(entry, changed);
+        }
+
+        await written.ConfigureAwait(false);
+        notifier.Withdraw(pending.NotificationId);
+        long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
+        if (stopping)
+        {
+            PermissionAnswered(logger, Deny, turn.Reason == StopReason.Quit ? PermissionBy.AppClosed : PermissionBy.Stopped, string.Empty, waited, false);
+            return new PermissionDenied(PermissionMessages.Stopped);
+        }
+
+        RequestExpired(logger, waited);
+        throw new OperationCanceledException(cancellationToken);
+    }
+
+    /// <summary>
+    /// The turn's end (section 9): every request that was waiting when it stopped, or still waits, is decided
+    /// <c>stopped</c> (or <c>app_closed</c> when the app is quitting), in the end's own transaction. Called under the thread's lock.
+    /// </summary>
+    /// <returns>Whether any request was waiting when the app quit: the thread then ends Failed with Retry.</returns>
+    private bool CloseWaitingRequests(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, List<WriteOp> ops)
+    {
+        List<PendingApproval> closing = [.. turn.StoppedRequests, .. entry.Pending];
+        turn.StoppedRequests.Clear();
+        if (entry.Pending.Count > 0)
+        {
+            entry.Pending.Clear();
+            PostCard(entry);
+        }
+
+        string by = turn.Reason == StopReason.Quit ? PermissionBy.AppClosed : PermissionBy.Stopped;
+        foreach (PendingApproval pending in closing.OrderBy(waiting => waiting.RequestSeq))
+        {
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(pending.CallId, pending.RequestSeq, Deny, by, null, null, null), stepExecutionId, refSeq: pending.CallSeq)));
+            pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.Stopped));
+            notifier.Withdraw(pending.NotificationId);
+        }
+
+        return closing.Count > 0 && turn.Reason == StopReason.Quit;
+    }
+
+    /// <summary>A <c>tool_call</c> made from the request, when the stream's line has not arrived (section 5.1, step 1). Called under the thread's lock.</summary>
+    private OpenToolCall OpenCallFromRequest(ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops)
+    {
+        string effect = Snake(request.Effect.ToString());
+        ToolKind kind = EventProjection.KindOf(effect);
+        ToolCallPayload payload = new(request.CallId, request.Tool, effect, request.Target, Snake(request.Verdict.ToString()), request.InputJson.Length, blob is null ? request.InputJson : null, blob?.Truncated ?? false);
+        StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
+        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp());
+        entry.OpenCalls[request.CallId] = call;
+        Post(entry, new ItemsAppended([new ToolCallItem(stored.Seq, request.Tool, kind, request.Target, ToolCallStatus.Running, Tail: null)]));
+        ops.Add(new AppendEvent(stored));
+        string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
+        ToolCalled(logger, loggedTool, request.Effect, request.Verdict, request.InputJson.Length, blob is not null);
+        return call;
+    }
+
+    /// <summary>When no request waits any more, the thread goes back to working. Called under the thread's lock; returns the row when it changed.</summary>
+    private ThreadRow? BackToWorkingIfNoneWait(ThreadEntry entry, List<WriteOp> ops)
+    {
+        if (entry.Pending.Count > 0 || entry.State != ThreadState.NeedsYou)
+        {
+            return null;
+        }
+
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(ThreadState.NeedsYou, ThreadState.Working), stepExecutionId: null)));
+        ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+        entry.State = ThreadState.Working;
+        entry.Reason = ThreadStateReason.None;
+        Post(entry, new HeaderChanged(Header(entry)));
+        Post(entry, new ComposerChanged(Composer(entry)));
+        return entry.Row;
+    }
+
+    /// <summary>The card of the oldest waiting request, or none. Called under the thread's lock.</summary>
+    private static ApprovalCard? CardOf(ThreadEntry entry) => entry.Pending.Count == 0 ? null : entry.Pending[0].Card with { MoreWaiting = entry.Pending.Count - 1 };
+
+    private static void PostCard(ThreadEntry entry) => Post(entry, new ApprovalChanged(CardOf(entry)));
+
+    /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail)
+    {
+        if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
+        {
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail)));
+        }
+    }
+
+    private static string Decision(string callId, long? requestSeq, string outcome, string by, string? rule, string? scope, string? note) =>
+        JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note), EventJson.Default.DecisionPayload);
+
+    /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
+    private BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => hub.Open(run, handler);
+
+    private ValueTask NoteProcessAsync(ThreadEntry entry, ProcessMark mark)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+        LiveProcessRecord record = new(mark.Run.Value, entry.Id, mark.Pid, mark.SessionId, mark.StartTicks, mark.BootId, time.GetUtcNow());
+        return store.WriteAsync(new WriteCommand([new NoteLiveProcess(record)], Flush: true, entry.Id), CancellationToken.None);
+    }
+
+    private ValueTask ForgetProcessAsync(ThreadEntry entry, RunId run) =>
+        store.WriteAsync(new WriteCommand([new ForgetLiveProcess(run.Value)], Flush: true, entry.Id), CancellationToken.None);
+
+    /// <summary>
+    /// At start, before recovery (section 7.4): each recorded tree from this boot is killed by session, then every row
+    /// goes; a row from another boot goes unread. Rows and kills are counted in the log (1059).
+    /// </summary>
+    public async Task SweepProcessesAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<LiveProcessRecord> rows = await store.ReadLiveProcessesAsync(cancellationToken).ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        int killed = rows.Sum(KillRecordedTree);
+        await store.WriteAsync(new WriteCommand([.. rows.Select(row => new ForgetLiveProcess(row.RunId))], Flush: true), cancellationToken).ConfigureAwait(false);
+        ProcessesSwept(logger, rows.Count, killed);
+    }
+
+    /// <summary>
+    /// Kills what is left of a recorded tree: every process of this user in its session that started no earlier than its
+    /// leader (a later process that reused the session id is spared). Only for a row from this boot. Returns the count.
+    /// </summary>
+    private int KillRecordedTree(LiveProcessRecord row)
+    {
+        if (!processes.IsSupported || processes.BootId is not string boot || !string.Equals(boot, row.BootId, StringComparison.Ordinal)
+            || processes.Read(Environment.ProcessId) is not ProcessFacts self)
+        {
+            return 0;
+        }
+
+        int killed = 0;
+        foreach (int pid in processes.InSession(row.SessionId, self.UserId))
+        {
+            if (pid != Environment.ProcessId && processes.Read(pid) is ProcessFacts facts && facts.StartTicks >= row.StartTicks)
+            {
+                processes.Kill(pid);
+                killed++;
+            }
+        }
+
+        return killed;
+    }
+
+    /// <summary>Deletion, row 0 (section 5.3): a recorded tree of the thread is killed and forgotten before its folders go.</summary>
+    private async Task<List<WriteOp>> KillThreadTreesAsync(string threadId)
+    {
+        IReadOnlyList<LiveProcessRecord> rows = await store.ReadLiveProcessesAsync(CancellationToken.None).ConfigureAwait(false);
+        List<WriteOp> ops = [];
+        foreach (LiveProcessRecord row in rows.Where(row => row.ThreadId == threadId))
+        {
+            KillRecordedTree(row);
+            ops.Add(new ForgetLiveProcess(row.RunId));
+        }
+
+        return ops;
+    }
+
+    /// <summary>
+    /// What Core does for one running turn (feature 0003, section 8.2), bound to its thread: the turn's adapter asks
+    /// through it, so every request lands on the thread it belongs to.
+    /// </summary>
+    private sealed class TurnHost(ThreadEngine engine, ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId) : ITurnHost
+    {
+        public ValueTask<Secrets.SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken) => engine.ReadCredentialAsync(kind, cancellationToken);
+
+        public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken) =>
+            engine.DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken);
+
+        public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => engine.OpenBridge(run, handler);
+
+        public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => engine.NoteProcessAsync(entry, mark);
+
+        public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken) => engine.ForgetProcessAsync(entry, run);
+    }
+
+    // Section 10: names, codes, kinds, counts and times only. Never a command, a note, an input, a rule's words or text.
+    [LoggerMessage(EventId = 1046, Level = LogLevel.Information, Message = "Permission decided by rule: {Tool}, effect {Effect}, rule {Rule}, {Outcome}")]
+    private static partial void PermissionDecidedByRule(ILogger logger, string tool, ToolEffect effect, string rule, string outcome);
+
+    [LoggerMessage(EventId = 1047, Level = LogLevel.Information, Message = "Permission requested of the user: {Tool}, rule {Rule}, offer {Offer}")]
+    private static partial void PermissionRequested(ILogger logger, string tool, string rule, ApprovalOfferKind offer);
+
+    [LoggerMessage(EventId = 1048, Level = LogLevel.Information, Message = "Permission answered: {Outcome} by {By}, scope {Scope}, waited {Milliseconds} ms, note {NotePresent}")]
+    private static partial void PermissionAnswered(ILogger logger, string outcome, string by, string scope, long milliseconds, bool notePresent);
+
+    [LoggerMessage(EventId = 1049, Level = LogLevel.Information, Message = "Thread rule added: {MatchKind}, {WordCount} words")]
+    private static partial void RuleAdded(ILogger logger, string matchKind, int wordCount);
+
+    [LoggerMessage(EventId = 1054, Level = LogLevel.Warning, Message = "Permission request expired by the runtime after {Milliseconds} ms")]
+    private static partial void RequestExpired(ILogger logger, long milliseconds);
+
+    [LoggerMessage(EventId = 1059, Level = LogLevel.Information, Message = "Start-up process sweep: {Rows} recorded trees, {Killed} processes killed")]
+    private static partial void ProcessesSwept(ILogger logger, int rows, int killed);
 }

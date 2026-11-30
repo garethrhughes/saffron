@@ -1,0 +1,37 @@
+using System.Text.Json;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Threads;
+
+/// <summary>Requests and decisions in the event log panel: names and counts, never a command, a word or a note (feature 0003, section 5.2).</summary>
+public sealed class PermissionEventProjectionTests
+{
+    private const string Canary = "canary-in-a-permission-77c1";
+    private static readonly DateTimeOffset At = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void A_request_shows_its_tool_rule_and_offer_only()
+    {
+        string payload = JsonSerializer.Serialize(new RequestPayload("c1", "Bash", "approval", "ask:every_command", "prefix", [Canary, "install"]), EventJson.Default.RequestPayload);
+
+        EventLogRow row = EventProjection.ToRow(new StoredEvent("t1", 7, "step", EventKinds.Request, At, payload, RefSeq: 6));
+
+        row.Fields.Select(field => field.Name + "=" + field.Value).ShouldBe(["tool=Bash", "rule=ask:every_command", "offer=prefix"]);
+        EventProjection.ToItem(new StoredEvent("t1", 7, "step", EventKinds.Request, At, payload, RefSeq: 6)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_decision_shows_its_outcome_by_scope_and_note_length_only()
+    {
+        string payload = JsonSerializer.Serialize(new DecisionPayload("c1", 7, "deny", "user", null, null, Canary.Length, Canary), EventJson.Default.DecisionPayload);
+
+        EventLogRow row = EventProjection.ToRow(new StoredEvent("t1", 8, "step", EventKinds.Decision, At, payload, RefSeq: 6));
+
+        row.Fields.Select(field => field.Name + "=" + field.Value).ShouldBe(["outcome=deny", "by=user", "note_chars=" + Canary.Length]);
+        row.Fields.ShouldNotContain(field => field.Value.Contains(Canary, StringComparison.Ordinal));
+    }
+}

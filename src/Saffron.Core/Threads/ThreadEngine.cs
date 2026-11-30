@@ -4,8 +4,10 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
+using Saffron.Core.Notifications;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
@@ -22,7 +24,8 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine(
     IAppPaths paths, IThreadStore store, BlobStore blobs, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
-    ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, ILogger<ThreadEngine> logger) : IThreadService, ITurnHost
+    ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, IBridgeHub hub, IProcessInspector processes, IUserNotifier notifier,
+    ILogger<ThreadEngine> logger) : IThreadService
 {
     public const string ScratchpadLabel = "Scratchpad";
 
@@ -80,7 +83,7 @@ internal sealed partial class ThreadEngine(
                 LastEventSeq = last,
             };
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
-            if (cutOff.Count > 0 || record.State == ThreadState.Working)
+            if (cutOff.Count > 0 || record.State is ThreadState.Working or ThreadState.NeedsYou)
             {
                 await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
                 recovered++;
@@ -230,7 +233,7 @@ internal sealed partial class ThreadEngine(
                 {
                     if (entry.Turn is ActiveTurn turn)
                     {
-                        turn.Stop(StopReason.Pause);
+                        turn.Stop(StopReason.Quit);
                         stopping.Add(turn.Completion);
                     }
                 }
@@ -292,9 +295,17 @@ internal sealed partial class ThreadEngine(
     ];
 
     private static ThreadHeader Header(ThreadEntry entry) => new(
-        new ThreadId(entry.Id), entry.Title, new ThreadLocation(ThreadLocationKind.Scratchpad, ScratchpadLabel), entry.State, entry.Reason, CanPause: entry.State == ThreadState.Working);
+        new ThreadId(entry.Id), entry.Title, new ThreadLocation(ThreadLocationKind.Scratchpad, ScratchpadLabel), entry.State, entry.Reason,
+        CanPause: entry.State is ThreadState.Working or ThreadState.NeedsYou);
 
-    private ComposerState Composer(ThreadEntry entry) => new(entry.State == ThreadState.Working ? SendBlock.ThreadBusy : settings.Block, Chips(entry.ModelAlias));
+    private ComposerState Composer(ThreadEntry entry) => new(
+        entry.State switch
+        {
+            ThreadState.NeedsYou => SendBlock.AwaitingApproval,
+            ThreadState.Working => SendBlock.ThreadBusy,
+            _ => settings.Block,
+        },
+        Chips(entry.ModelAlias));
 
     private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished) =>
         new(kind, retryable && !NotRetryable.Contains(kind), retryAfter, finished);
@@ -386,6 +397,12 @@ internal sealed partial class ThreadEngine(
             stepExecutionId = message.StepExecutionId;
             string payload = JsonSerializer.Serialize(new MessagePayload(MessageRoles.Agent, message.Text, Interrupted: true), EventJson.Default.MessagePayload);
             ops.Add(new CloseInFlight(new StoredEvent(entry.Id, message.Seq, message.StepExecutionId, EventKinds.Message, time.GetUtcNow(), payload)));
+        }
+
+        // A request the user was never given an answer for is decided app_closed (feature 0003, section 9).
+        foreach ((StoredEvent request, string callId) in await UnansweredRequestsAsync(entry.Id, cancellationToken).ConfigureAwait(false))
+        {
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(callId, request.Seq, Deny, Permissions.PermissionBy.AppClosed, null, null, null), request.StepExecutionId, refSeq: request.RefSeq)));
         }
 
         // A call that was open when the app died is closed as interrupted, in the same transaction (section 4.2).
@@ -571,6 +588,11 @@ internal sealed partial class ThreadEngine(
                 return SendBlock.None;
             }
 
+            if (entry.State == ThreadState.NeedsYou)
+            {
+                return SendBlock.AwaitingApproval;
+            }
+
             if (entry.State == ThreadState.Working || entry.Turn is not null)
             {
                 return SendBlock.ThreadBusy;
@@ -649,6 +671,15 @@ internal sealed partial class ThreadEngine(
         try
         {
             turn.Token.ThrowIfCancellationRequested();
+            if (entry.Rules is null)
+            {
+                IReadOnlyList<PermissionRuleRecord> stored = await store.ReadRulesAsync(entry.Id, turn.Token).ConfigureAwait(false);
+                lock (entry.Gate)
+                {
+                    entry.Rules ??= [.. stored.Select(rule => rule.Rule)];
+                }
+            }
+
             TurnRequest request = new()
             {
                 RunId = runId,
@@ -663,7 +694,8 @@ internal sealed partial class ThreadEngine(
                 RuntimeUntestedAllowed = turn.Approval?.UntestedAllowed ?? false,
             };
             TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
-            (end, characters) = await ConsumeAsync(entry, turn, request, stepExecutionId).ConfigureAwait(false);
+            TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
+            (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
         }
         catch (TurnBreachedException breach) when (turn.Token.IsCancellationRequested)
         {
@@ -694,7 +726,7 @@ internal sealed partial class ThreadEngine(
 
         try
         {
-            await FinishAsync(entry, stepExecutionId, end, characters).ConfigureAwait(false);
+            await FinishAsync(entry, turn, stepExecutionId, end, characters).ConfigureAwait(false);
         }
         finally
         {
@@ -703,10 +735,10 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, string stepExecutionId)
+    private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, ITurnHost host, string stepExecutionId)
     {
         int characters = 0;
-        IAsyncEnumerator<ProviderEvent> events = provider.StreamAsync(request, this, turn.Token).GetAsyncEnumerator(turn.Token);
+        IAsyncEnumerator<ProviderEvent> events = provider.StreamAsync(request, host, turn.Token).GetAsyncEnumerator(turn.Token);
         Task<bool>? next = null;
         try
         {
@@ -963,6 +995,15 @@ internal sealed partial class ThreadEngine(
     /// </summary>
     private async Task OpenToolCallAsync(ThreadEntry entry, string stepExecutionId, ToolCallStarted call)
     {
+        lock (entry.Gate)
+        {
+            if (entry.OpenCalls.ContainsKey(call.CallId))
+            {
+                // Its permission request came first and wrote the row (feature 0003, section 5.1, step 4).
+                return;
+            }
+        }
+
         BlobWrite? blob = WriteBlob(entry, call.InputJson);
         string effect = Snake(call.Effect.ToString());
         ToolKind kind = EventProjection.KindOf(effect);
@@ -970,6 +1011,11 @@ internal sealed partial class ThreadEngine(
         ValueTask written;
         using (entry.Enter())
         {
+            if (entry.OpenCalls.ContainsKey(call.CallId))
+            {
+                return;
+            }
+
             StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
             entry.OpenCalls[call.CallId] = new OpenToolCall(call.CallId, stored.Seq, call.Name, kind, call.Target, time.GetTimestamp());
             Post(entry, new ItemsAppended([new ToolCallItem(stored.Seq, call.Name, kind, call.Target, ToolCallStatus.Running, Tail: null)]));
@@ -998,7 +1044,15 @@ internal sealed partial class ThreadEngine(
 
         BlobWrite? blob = WriteBlob(entry, result.Text);
         string outcome = Outcome(result.Outcome);
-        string? tail = result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
+        string? denied;
+        lock (entry.Gate)
+        {
+            entry.DeniedTails.Remove(result.CallId, out denied);
+        }
+
+        // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
+        string? tail = result.Outcome == ToolOutcome.Denied && denied is not null ? denied
+            : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied || open.Kind == ToolKind.Command ? TailOf(result.Text) : null;
         ToolResultPayload payload = new(result.CallId, outcome, result.Text.Length, blob is null ? result.Text : null, blob?.Truncated ?? false, result.OmittedBlocks, tail, result.ExitCode);
         ValueTask written;
         using (entry.Enter())
@@ -1065,6 +1119,22 @@ internal sealed partial class ThreadEngine(
 
     private sealed record StepTools(IReadOnlyList<StoredEvent> Open, int Finished);
 
+    /// <summary>The last step's <c>request</c> events that no <c>decision</c> answers, with their call ids. Read at start only.</summary>
+    private async Task<List<(StoredEvent Request, string CallId)>> UnansweredRequestsAsync(string threadId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoredEvent> steps = await store.ReadEventsAsync(threadId, long.MaxValue, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
+        long from = steps.Count == 0 ? 0 : steps[0].Seq;
+        IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(threadId, long.MaxValue, MaxCallsInAStep, [EventKinds.Request, EventKinds.Decision], cancellationToken).ConfigureAwait(false);
+        HashSet<long> answered = [.. asked.Where(stored => stored.Kind == EventKinds.Decision).Select(stored => ReadPayload(stored.PayloadJson, EventJson.Default.DecisionPayload)?.RequestSeq ?? 0)];
+        List<(StoredEvent, string)> open = [];
+        foreach (StoredEvent request in asked.Where(stored => stored.Kind == EventKinds.Request && stored.Seq > from && !answered.Contains(stored.Seq)))
+        {
+            open.Add((request, ReadPayload(request.PayloadJson, EventJson.Default.RequestPayload)?.CallId ?? string.Empty));
+        }
+
+        return open;
+    }
+
     private async Task AppendUsageAsync(ThreadEntry entry, string stepExecutionId, TurnUsage usage)
     {
         ValueTask written;
@@ -1080,13 +1150,20 @@ internal sealed partial class ThreadEngine(
         await written.ConfigureAwait(false);
     }
 
-    private async Task FinishAsync(ThreadEntry entry, string stepExecutionId, TurnEnd end, int characters)
+    private async Task FinishAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters)
     {
         List<WriteOp> ops = [];
         ThreadRow row;
         ValueTask written;
         using (entry.Enter())
         {
+            if (CloseWaitingRequests(entry, turn, stepExecutionId, ops) && end is Stopped)
+            {
+                // Section 9: the app quit while the agent waited for the user. Not a pause: Failed, with Retry.
+                end = new Failed(RunErrorKind.Interrupted, Retryable: true, RetryAfter: null, "app_exited");
+            }
+
+            entry.DeniedTails.Clear();
             if (entry.Live is not null)
             {
                 ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));
@@ -1173,6 +1250,8 @@ internal sealed partial class ThreadEngine(
         ThreadHeader header;
         ComposerState composer;
         FailureCard? failure;
+        ApprovalCard? approval;
+        HashSet<long> waiting;
         AgentMessageItem? live;
         long watermark;
         bool removed;
@@ -1182,6 +1261,8 @@ internal sealed partial class ThreadEngine(
             header = Header(entry);
             composer = Composer(entry);
             failure = entry.Failure;
+            approval = CardOf(entry);
+            waiting = [.. entry.Pending.Select(pending => pending.CallSeq)];
             live = entry.Live?.Snapshot();
 
             // Every seq given out so far: a tool call can follow the streaming message's reserved seq (section 4.5).
@@ -1214,7 +1295,15 @@ internal sealed partial class ThreadEngine(
                     items.Insert(at < 0 ? items.Count : at, live);
                 }
 
-                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure))]);
+                for (int index = 0; index < items.Count; index++)
+                {
+                    if (items[index] is ToolCallItem call && waiting.Contains(call.Seq))
+                    {
+                        items[index] = call with { Status = ToolCallStatus.WaitingForYou };
+                    }
+                }
+
+                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval))]);
                 subscription.MarkSent();
             }
             else
