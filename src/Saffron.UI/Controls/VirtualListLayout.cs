@@ -167,6 +167,22 @@ public sealed class VirtualListLayout(double estimate, double overscan)
     public void UserScrolledTo(double offset, double viewport) =>
         StickToBottom = offset >= BottomOffset(viewport) - BottomTolerance;
 
+    /// <summary>
+    /// The view moved, by the user or by the platform. Reaching the bottom sets the flag; only a move up
+    /// clears it, because a programmatic scroll the platform clamped short also arrives as a move.
+    /// </summary>
+    public void Moved(double from, double to, double viewport)
+    {
+        if (to >= BottomOffset(viewport) - BottomTolerance)
+        {
+            StickToBottom = true;
+        }
+        else if (to < from)
+        {
+            StickToBottom = false;
+        }
+    }
+
     public double OffsetAfter(ListKey key, double offset, double viewport) => key switch
     {
         ListKey.PageUp => Math.Max(0, offset - viewport),

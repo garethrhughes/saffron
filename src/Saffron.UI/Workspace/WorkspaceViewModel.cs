@@ -128,6 +128,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial StatusMarkKind FooterMark { get; private set; }
 
+    /// <summary>The footer mark's accessible name.</summary>
+    public string FooterMarkLabel => FooterMark == StatusMarkKind.Connected ? "Connected" : NotConnectedText;
+
+    partial void OnFooterMarkChanged(StatusMarkKind value) => OnPropertyChanged(nameof(FooterMarkLabel));
+
     public void Activate() => _subscription ??= Subscription.Start(_workspace.ObserveAsync, _services.Ui, Apply);
 
     public void Apply(WorkspaceDeltaBatch batch)

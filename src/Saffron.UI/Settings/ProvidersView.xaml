@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Settings: providers (docs/design/Providers.dc.html). The page header and one card per provider the engine
+     sends: the frame's header, credential and Models rows, then what slice 1 adds with no frame (PLACEHOLDERS,
+     design questions DQ-12 to DQ-14): token entry, the keychain states, the program's row and the data line.
+     Not built (DQ-27): the Amazon Bedrock card and "What a provider has to supply". -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             xmlns:contracts="clr-namespace:Saffron.Contracts.Providers;assembly=Saffron.Contracts"
+             x:Class="Saffron.UI.Settings.ProvidersView"
+             x:DataType="s:SettingsViewModel">
+    <ContentView.Resources>
+        <Style x:Key="RowRule" TargetType="BoxView">
+            <Setter Property="HeightRequest" Value="{x:Static d:Metrics+Providers.CardBorder}" />
+            <Setter Property="Color" Value="{DynamicResource Color.BorderLight}" />
+        </Style>
+
+        <DataTemplate x:Key="ModelChip" x:DataType="contracts:ModelChip">
+            <Border StrokeThickness="{x:Static d:Metrics+Providers.ModelChipBorder}"
+                    Stroke="{DynamicResource Color.BorderColor}"
+                    Padding="{x:Static d:Metrics+Providers.ModelChipPadding}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                </Border.StrokeShape>
+                <Label Text="{Binding Alias}" Style="{StaticResource Text.Mono12}"
+                       TextColor="{DynamicResource Color.TitleInk}" />
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="Card" x:DataType="s:ProviderCardViewModel">
+            <Border StrokeThickness="{x:Static d:Metrics+Providers.CardBorder}"
+                    Stroke="{DynamicResource Color.BorderColor}"
+                    SemanticProperties.Description="{Binding Name}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Providers.CardRadius}" />
+                </Border.StrokeShape>
+                <VerticalStackLayout Spacing="0">
+
+                    <!-- Name, Default badge, status. -->
+                    <Grid Padding="{x:Static d:Metrics+Providers.CardHeaderPadding}"
+                          ColumnDefinitions="Auto,Auto,*,Auto"
+                          ColumnSpacing="{x:Static d:Metrics+Providers.CardHeaderGap}">
+                        <Label Grid.Column="0" d:DesignId.Id="{Binding Name, StringFormat='h2:{0}'}"
+                               Text="{Binding Name}" Style="{StaticResource Text.CardTitle}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        <Border Grid.Column="1" StrokeThickness="0" VerticalOptions="Center"
+                                Padding="{x:Static d:Metrics+Providers.BadgePadding}"
+                                BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                                IsVisible="{Binding IsDefault}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                            </Border.StrokeShape>
+                            <Label Text="DEFAULT" Style="{StaticResource Text.Badge}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                        </Border>
+                        <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
+                                               VerticalOptions="Center">
+                            <c:StatusMark Kind="{Binding StatusMark}" VerticalOptions="Center"
+                                          GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
+                            <Label Text="{Binding StatusText}" Style="{StaticResource Text.Caption}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsStatusOk}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsStatusDanger}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </HorizontalStackLayout>
+                    </Grid>
+
+                    <!-- The credential. -->
+                    <BoxView Style="{StaticResource RowRule}" />
+                    <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
+                          BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+                        <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.CredentialTextGap}"
+                                             VerticalOptions="Center">
+                            <Label Text="{Binding CredentialLabel}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                            <Label Text="{Binding CredentialDetail}" Style="{StaticResource Text.CaptionWrap}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" />
+                        </VerticalStackLayout>
+
+                        <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.RowGap}"
+                                               VerticalOptions="Center">
+                            <Button d:DesignId.Id="button:Replace token" Text="Replace token"
+                                    Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding ReplaceCommand}" IsVisible="{Binding ShowsStoredButtons}"
+                                    VerticalOptions="Center" />
+                            <Button d:DesignId.Id="button:Disconnect" Text="Disconnect"
+                                    Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
+                                    Command="{Binding DisconnectCommand}" IsVisible="{Binding ShowsStoredButtons}"
+                                    VerticalOptions="Center" />
+
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.EntryErrorGap}"
+                                                 IsVisible="{Binding ShowsEntry}" VerticalOptions="Center">
+                                <Entry d:DesignId.Id="input:token" IsPassword="True"
+                                       Text="{Binding TokenText, Mode=TwoWay}" Placeholder="{Binding EntryHint}"
+                                       ReturnCommand="{Binding SaveCommand}"
+                                       WidthRequest="{x:Static d:Metrics+Providers.FieldWidth}"
+                                       HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}"
+                                       Style="{StaticResource Control.Field}"
+                                       TextColor="{DynamicResource Color.TitleInk}"
+                                       c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                       SemanticProperties.Description="{Binding CredentialLabel}" />
+                                <Label Text="{Binding EntryError}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.Danger}" HorizontalOptions="Start"
+                                       IsVisible="{Binding HasEntryError}" />
+                            </VerticalStackLayout>
+                            <Button Text="Save token" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding SaveCommand}" IsVisible="{Binding ShowsEntry}"
+                                    VerticalOptions="Start" />
+                            <Button Text="Cancel" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                                    Command="{Binding CancelReplaceCommand}" IsVisible="{Binding ShowsCancel}"
+                                    VerticalOptions="Start" />
+
+                            <Button Text="{Binding StoreButtonText}" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding RetryStoreCommand}" IsVisible="{Binding ShowsStoreButton}"
+                                    VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Grid>
+
+                    <!-- Models. -->
+                    <BoxView Style="{StaticResource RowRule}" />
+                    <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                        <Label Grid.Column="0" Text="Models" Style="{StaticResource Text.BodyMedium}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.ModelChipGap}"
+                                               BindableLayout.ItemsSource="{Binding Models}"
+                                               BindableLayout.ItemTemplate="{StaticResource ModelChip}" />
+                    </Grid>
+
+                    <!-- PLACEHOLDER (DQ-14): the program the provider needs on this machine. -->
+                    <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasRuntime}" />
+                    <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                          ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
+                          IsVisible="{Binding HasRuntime}">
+                        <Label Grid.Column="0" Text="{Binding RuntimeName}" Style="{StaticResource Text.BodyMedium}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                               IsVisible="{Binding HasRuntimeVersion}" />
+                        <Label Grid.Column="2" Text="{Binding RuntimeNote}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                               IsVisible="{Binding HasRuntimeNote}" />
+                    </Grid>
+
+                    <!-- What running a thread sends, and to whom (PIA 0001, condition 3). -->
+                    <BoxView Style="{StaticResource RowRule}" />
+                    <Label Text="{Binding DataLine}" Style="{StaticResource Text.CaptionWrap}"
+                           Margin="{x:Static d:Metrics+Providers.RowPadding}"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </VerticalStackLayout>
+            </Border>
+        </DataTemplate>
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,*" RowSpacing="0">
+        <Grid Grid.Row="0" d:DesignId.Id="header:providers" RowDefinitions="Auto,Auto" RowSpacing="0">
+            <VerticalStackLayout Grid.Row="0" Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+                                 Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+                <Label x:Name="Title" d:DesignId.Id="h1:Providers" Text="{Binding ProvidersTitle}"
+                       Style="{StaticResource Text.PageTitle}" TextColor="{DynamicResource Color.TitleInk}"
+                       HorizontalOptions="Start" />
+                <Label Text="{Binding ProvidersSubtitle}" Style="{StaticResource Text.Body}"
+                       TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+            </VerticalStackLayout>
+            <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+        </Grid>
+
+        <ScrollView Grid.Row="1" Orientation="Vertical">
+            <VerticalStackLayout x:Name="Cards" Padding="{x:Static d:Metrics+Providers.ContentPadding}"
+                                 Spacing="{x:Static d:Metrics+Providers.ContentGap}"
+                                 HorizontalOptions="Start"
+                                 BindableLayout.ItemsSource="{Binding Cards}"
+                                 BindableLayout.ItemTemplate="{StaticResource Card}" />
+        </ScrollView>
+    </Grid>
+</ContentView>

@@ -23,6 +23,15 @@ public enum ButtonVariant
 
     /// <summary>The rail's "new thread" tile.</summary>
     RailAction,
+
+    /// <summary>A thread row in the side panel, or a section row in Settings.</summary>
+    SidePanelRow,
+
+    /// <summary>A composer chip: a label and, when it has a menu, a chevron.</summary>
+    Chip,
+
+    /// <summary>Send, and Start thread: the 30px primary tile.</summary>
+    Primary,
 }
 
 /// <summary>

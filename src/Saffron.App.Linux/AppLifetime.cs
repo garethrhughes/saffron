@@ -1,0 +1,114 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Dispatching;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Diagnostics;
+using Saffron.UI.Infrastructure;
+using Saffron.UI.Settings;
+using Saffron.UI.Shell;
+using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
+
+namespace Saffron.App.Linux;
+
+/// <summary>
+/// Starts the engine when the window is created and stops it when the app ends. The services behind
+/// Saffron.Contracts are resolved only after the engine has answered Ready: before that, and after any
+/// other answer, a call to one would throw.
+/// </summary>
+public sealed partial class AppLifetime(IServiceProvider services, ShellViewModel shell, IAppPaths paths, ILogger<AppLifetime> logger)
+{
+    private const string LogFolder = "logs";
+
+    /// <summary>How long a quit waits for the engine to pause its threads and flush (the brief's 8 s for a pause, and a margin).</summary>
+    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(10);
+
+    private AppSession? _session;
+
+    /// <summary>Call once, on the UI thread, with the window's dispatcher. The engine starts off that thread.</summary>
+    public void Start(IDispatcher dispatcher)
+    {
+        if (_session is not null)
+        {
+            return;
+        }
+
+        MauiUiDispatcher ui = new(dispatcher);
+        if (services.GetService<IEngineHost>() is not { } host)
+        {
+            // A head built without an engine (before the engine workstream lands) can only say so.
+            NoEngine(logger);
+            shell.ShowStartupError(new EngineStart(EngineStartOutcome.StorageUnavailable, Path.Combine(paths.DataDirectory, LogFolder)));
+            return;
+        }
+
+        _session = new AppSession(host, ui, shell, () => Compose(ui));
+        _ = StartAsync(_session);
+    }
+
+    /// <summary>Blocks until the engine has stopped, or the patience runs out. Called by <see cref="Program"/> as the process ends.</summary>
+    public void Stop()
+    {
+        if (_session is not { } session)
+        {
+            return;
+        }
+
+        _session = null;
+        try
+        {
+            if (!session.StopAsync(CancellationToken.None).Wait(StopPatience))
+            {
+                StopTimedOut(logger);
+            }
+        }
+        catch (AggregateException exception)
+        {
+            StopFailed(logger, exception.InnerException?.GetType().Name ?? exception.GetType().Name);
+        }
+    }
+
+    private async Task StartAsync(AppSession session)
+    {
+        try
+        {
+            await session.StartAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            StartFailed(logger, exception.GetType().Name);
+        }
+    }
+
+    private SessionViewModels Compose(IUiDispatcher ui)
+    {
+        ProviderDirectory providers = new(services.GetRequiredService<IProviderSettings>(), ui);
+        ThreadServices threads = new(
+            services.GetRequiredService<IThreadService>(),
+            ui,
+            services.GetRequiredService<IKeyboardService>(),
+            providers,
+            TimeProvider.System,
+            shell.OpenProviders);
+        return new SessionViewModels(
+            providers,
+            new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads),
+            new SettingsViewModel(providers));
+    }
+
+    [LoggerMessage(EventId = 2100, Level = LogLevel.Error, Message = "No engine is registered in this build; showing the start-up error")]
+    private static partial void NoEngine(ILogger logger);
+
+    [LoggerMessage(EventId = 2101, Level = LogLevel.Error, Message = "The engine failed to start: {Reason}")]
+    private static partial void StartFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 2102, Level = LogLevel.Warning, Message = "The engine did not stop in time")]
+    private static partial void StopTimedOut(ILogger logger);
+
+    [LoggerMessage(EventId = 2103, Level = LogLevel.Error, Message = "The engine failed while stopping: {Reason}")]
+    private static partial void StopFailed(ILogger logger, string reason);
+}

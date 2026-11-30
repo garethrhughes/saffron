@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Settings side panel (docs/design/Providers.dc.html, aside "Settings sections"): six rows. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.SettingsPanelView"
+             x:DataType="s:SettingsViewModel">
+    <ContentView.Resources>
+        <DataTemplate x:Key="Section" x:DataType="s:SettingsSection">
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Name}"
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+SidePanel.RowRadius}" />
+                    </Border.StrokeShape>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Label Text="{Binding Name}" Style="{StaticResource Text.Body}"
+                           TextColor="{DynamicResource Color.TextPrimary}" HorizontalOptions="Start">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="Style" Value="{StaticResource Text.BodyMedium}" />
+                                <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,*" RowSpacing="0">
+        <Label Grid.Row="0" Text="{Binding PanelTitle}" Style="{StaticResource Text.PanelTitle}"
+               Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
+               TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+        <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
+                             Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                             BindableLayout.ItemsSource="{Binding Sections}"
+                             BindableLayout.ItemTemplate="{StaticResource Section}" />
+    </Grid>
+</ContentView>

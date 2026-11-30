@@ -1,0 +1,433 @@
+using System.Windows.Input;
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Layouts;
+
+namespace Saffron.UI.Controls;
+
+/// <summary>How a <see cref="VirtualList"/> draws a row: one pooled view per kind of row, bound by its <c>BindingContext</c>.</summary>
+public interface IVirtualRowTemplate
+{
+    /// <summary>Rows with the same key can share a view.</summary>
+    object KeyOf(object row);
+
+    View Create(object key);
+}
+
+/// <summary>
+/// The Saffron virtual panel (ADR 0003; feature brief 0001, section 6.3): a list that appends and streams,
+/// which the backend's <c>CollectionView</c> cannot be. Cross-platform MAUI only. One tall canvas in a
+/// scroll view; row views are pooled and placed for the rows in and near the viewport; a row is measured
+/// when it is first shown and when its content changed, and never otherwise; the arithmetic is
+/// <see cref="VirtualListLayout"/>. Gaps recorded, not built: selection across rows, and accessibility of
+/// rows that are not realised.
+/// </summary>
+public sealed class VirtualList : ScrollView
+{
+    private const double ScrollTolerance = 0.5;
+    private const int SettlePasses = 3;
+
+    public static readonly BindableProperty SourceProperty = BindableProperty.Create(
+        nameof(Source), typeof(IVirtualListSource), typeof(VirtualList), null,
+        propertyChanged: (list, old, now) => ((VirtualList)list).OnSourceChanged((IVirtualListSource?)old, (IVirtualListSource?)now));
+
+    public static readonly BindableProperty NearTopCommandProperty = BindableProperty.Create(
+        nameof(NearTopCommand), typeof(ICommand), typeof(VirtualList));
+
+    private readonly Canvas _canvas;
+    private readonly Dictionary<object, View> _realised = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Stack<View>> _pool = [];
+    private readonly HashSet<object> _keep = new(ReferenceEqualityComparer.Instance);
+    private VirtualListLayout _layout;
+    private RowRange _range = RowRange.Empty;
+    private double _measuredWidth = -1;
+    private double _lastScrollY;
+    private bool _refreshing;
+    private bool _scrollPosted;
+    private RowAnchor? _restore;
+
+    public VirtualList()
+    {
+        _layout = new VirtualListLayout(RowEstimate, Overscan);
+        _canvas = new Canvas(this);
+        Orientation = ScrollOrientation.Vertical;
+        Content = _canvas;
+        Scrolled += OnScrolled;
+        SizeChanged += (_, _) => Refresh();
+        _canvas.SizeChanged += (_, _) => ApplyScroll();
+    }
+
+    /// <summary>The list that answers Page Up, Page Down, Home and End: the last one shown that asked to.</summary>
+    public static VirtualList? KeyTarget { get; private set; }
+
+    /// <summary>How many times a row view was measured, for the test that a closed block is not measured again.</summary>
+    public int MeasureCount { get; private set; }
+
+    /// <summary>Raised with the row's index each time a row view is measured.</summary>
+    public event Action<int>? RowMeasured;
+
+    public IVirtualListSource? Source
+    {
+        get => (IVirtualListSource?)GetValue(SourceProperty);
+        set => SetValue(SourceProperty, value);
+    }
+
+    /// <summary>Run when the view is within a viewport of the top: the owner pages older rows in.</summary>
+    public ICommand? NearTopCommand
+    {
+        get => (ICommand?)GetValue(NearTopCommandProperty);
+        set => SetValue(NearTopCommandProperty, value);
+    }
+
+    public IVirtualRowTemplate? RowTemplate { get; set; }
+
+    /// <summary>The height assumed for a row not yet measured.</summary>
+    public double RowEstimate { get; set; } = Design.Metrics.Transcript.RowEstimate;
+
+    public double Overscan { get; set; } = Design.Metrics.Transcript.Overscan;
+
+    /// <summary>Set for rows of one height: none is ever measured.</summary>
+    public double FixedRowHeight { get; set; } = -1;
+
+    /// <summary>Empty space above the first row.</summary>
+    public double TopInset { get; set; }
+
+    /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
+    public bool TakesPagingKeys { get; set; }
+
+    public bool StickToBottom => _layout.StickToBottom;
+
+    public int RealisedCount => _realised.Count;
+
+    public int PooledViews => _pool.Values.Sum(stack => stack.Count) + _realised.Count;
+
+    /// <summary>The scroll extent the panel asks for.</summary>
+    public double Extent => _layout.Total + TopInset;
+
+    /// <summary>Moves the view as <paramref name="key"/> asks. Returns false when the list is not shown.</summary>
+    public bool HandleKey(ListKey key)
+    {
+        if (!IsVisible || Height <= 0)
+        {
+            return false;
+        }
+
+        double target = _layout.OffsetAfter(key, ScrollY, Height);
+        _layout.UserScrolledTo(target, Height - TopInset);
+        _restore = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, target - TopInset));
+        PostScroll();
+        return true;
+    }
+
+    protected override void OnPropertyChanged(string? propertyName = null)
+    {
+        base.OnPropertyChanged(propertyName);
+        if (propertyName == nameof(IsVisible) || propertyName == nameof(Window))
+        {
+            if (TakesPagingKeys && IsVisible && Window is not null)
+            {
+                KeyTarget = this;
+            }
+            else if (ReferenceEquals(KeyTarget, this))
+            {
+                KeyTarget = null;
+            }
+        }
+    }
+
+    private void OnSourceChanged(IVirtualListSource? old, IVirtualListSource? now)
+    {
+        if (old is not null)
+        {
+            old.WasReset -= OnReset;
+            old.Inserted -= OnInserted;
+            old.Removed -= OnRemoved;
+            old.Invalidated -= OnInvalidated;
+        }
+
+        if (now is not null)
+        {
+            now.WasReset += OnReset;
+            now.Inserted += OnInserted;
+            now.Removed += OnRemoved;
+            now.Invalidated += OnInvalidated;
+        }
+
+        OnReset();
+    }
+
+    private void OnReset()
+    {
+        _layout = new VirtualListLayout(RowEstimate, Overscan) { FixedRowHeight = FixedRowHeight > 0 ? FixedRowHeight : null };
+        _layout.Reset(Source?.Count ?? 0);
+        ReleaseAll();
+        _restore = null;
+        Refresh();
+    }
+
+    private void OnInserted(int index, int count)
+    {
+        // A page prepended above the view must not move what the view shows.
+        RowAnchor? anchor = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, ScrollY - TopInset)).After(index, count);
+        _layout.Insert(index, count);
+        _restore = anchor ?? _restore;
+        Refresh();
+    }
+
+    private void OnRemoved(int index, int count)
+    {
+        _layout.Remove(index, count);
+        Refresh();
+    }
+
+    private void OnInvalidated(int index)
+    {
+        _layout.Invalidate(index);
+        Refresh();
+    }
+
+    private void OnScrolled(object? sender, ScrolledEventArgs args)
+    {
+        // A move down that stops short of the bottom is a programmatic scroll the platform clamped (spike S2),
+        // not the user leaving the bottom; only a move up clears the flag.
+        _layout.Moved(_lastScrollY, args.ScrollY, Height - TopInset);
+        _lastScrollY = args.ScrollY;
+
+        // Whether this was the restore landing or the user moving on, the anchor has done its work.
+        _restore = null;
+        Refresh();
+        if (!_layout.StickToBottom && VirtualListLayout.IsNearTop(args.ScrollY, Height) && NearTopCommand?.CanExecute(null) == true)
+        {
+            NearTopCommand.Execute(null);
+        }
+    }
+
+    /// <summary>Realises the rows in range, measures the ones that need it, and asks for one layout pass.</summary>
+    private void Refresh()
+    {
+        if (_refreshing || Source is not { } source || RowTemplate is null || Width <= 0 || Height <= 0)
+        {
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            if (_measuredWidth != Width)
+            {
+                // Wrapping depends on the width: every height is stale.
+                _measuredWidth = Width;
+                for (int index = 0; index < _layout.Count; index++)
+                {
+                    _layout.Invalidate(index);
+                }
+            }
+
+            double offset = Math.Max(0, ScrollY - TopInset);
+            RowAnchor anchor = _restore ?? _layout.AnchorAt(offset);
+            for (int pass = 0; pass < SettlePasses; pass++)
+            {
+                double at = _layout.StickToBottom ? _layout.BottomOffset(Height - TopInset) : _layout.OffsetOf(anchor);
+                RowRange range = _layout.Range(at, Height);
+                bool measured = Realise(source, range);
+                _range = range;
+                if (!measured)
+                {
+                    break;
+                }
+            }
+
+            if (!_layout.StickToBottom && Math.Abs(_layout.OffsetOf(anchor) - offset) > ScrollTolerance)
+            {
+                // Estimates above the view were replaced by measured heights: hold the view on its row.
+                _restore = anchor;
+            }
+
+            ((IView)_canvas).InvalidateMeasure();
+            if (_layout.StickToBottom || _restore is not null)
+            {
+                PostScroll();
+            }
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    /// <summary>Returns true when a row's height changed, so the range may have.</summary>
+    private bool Realise(IVirtualListSource source, RowRange range)
+    {
+        bool changed = false;
+        _keep.Clear();
+        for (int index = range.First; index <= range.Last; index++)
+        {
+            object row = source.RowAt(index);
+            _keep.Add(row);
+            bool isNew = !_realised.TryGetValue(row, out View? view);
+            if (isNew)
+            {
+                view = Rent(row);
+                _realised.Add(row, view);
+            }
+
+            if (FixedRowHeight > 0 || (!isNew && !_layout.IsDirty(index)))
+            {
+                continue;
+            }
+
+            double before = _layout.HeightOf(index);
+            double height = Math.Ceiling(((IView)view!).Measure(Width, double.PositiveInfinity).Height);
+            MeasureCount++;
+            RowMeasured?.Invoke(index);
+            _layout.SetHeight(index, height);
+            changed |= height != before;
+        }
+
+        foreach (object row in _realised.Keys.Where(row => !_keep.Contains(row)).ToArray())
+        {
+            Release(row);
+        }
+
+        return changed;
+    }
+
+    private View Rent(object row)
+    {
+        object key = RowTemplate!.KeyOf(row);
+        View view;
+        if (_pool.TryGetValue(key, out Stack<View>? free) && free.Count > 0)
+        {
+            view = free.Pop();
+        }
+        else
+        {
+            view = RowTemplate.Create(key);
+            _canvas.Add(view);
+        }
+
+        view.BindingContext = row;
+        view.IsVisible = true;
+        return view;
+    }
+
+    private void Release(object row)
+    {
+        View view = _realised[row];
+        _realised.Remove(row);
+        object key = RowTemplate!.KeyOf(row);
+        view.IsVisible = false;
+        view.BindingContext = null;
+        if (!_pool.TryGetValue(key, out Stack<View>? free))
+        {
+            free = new Stack<View>();
+            _pool.Add(key, free);
+        }
+
+        free.Push(view);
+    }
+
+    private void ReleaseAll()
+    {
+        foreach (object row in _realised.Keys.ToArray())
+        {
+            Release(row);
+        }
+
+        _range = RowRange.Empty;
+    }
+
+    /// <summary>
+    /// The scroll is applied after the layout pass that follows a batch, never per token: once from the
+    /// dispatcher and again when the canvas has its new size (a scroll asked for before the platform has the
+    /// new extent lands one update short, spike S2).
+    /// </summary>
+    private void PostScroll()
+    {
+        if (_scrollPosted)
+        {
+            return;
+        }
+
+        _scrollPosted = true;
+        Dispatcher.Dispatch(() =>
+        {
+            _scrollPosted = false;
+            ApplyScroll();
+        });
+    }
+
+    private void ApplyScroll()
+    {
+        if (Height <= 0)
+        {
+            return;
+        }
+
+        double? target = _layout.StickToBottom ? Math.Max(0, Extent - Height)
+            : _restore is { } anchor ? Math.Min(_layout.OffsetOf(anchor) + TopInset, Math.Max(0, Extent - Height))
+            : null;
+        if (target is not { } y)
+        {
+            return;
+        }
+
+        if (!_layout.StickToBottom && _canvas.Height >= Extent - ScrollTolerance)
+        {
+            _restore = null;
+        }
+
+        if (Math.Abs(ScrollY - y) > ScrollTolerance)
+        {
+            _lastScrollY = Math.Min(_lastScrollY, y);
+            _ = ScrollToAsync(0, y, false);
+        }
+    }
+
+    /// <summary>The tall canvas: its height is the scroll extent, and it places only the realised rows.</summary>
+    private sealed class Canvas : Layout
+    {
+        private readonly VirtualList _list;
+
+        // The backend's layout panel takes its scroll extent from its arranged children, not from its own
+        // size (backend gap 17), so a 1px child is kept at the very bottom.
+        private readonly BoxView _sentinel = new() { WidthRequest = 1, HeightRequest = 1, InputTransparent = true };
+
+        public Canvas(VirtualList list)
+        {
+            _list = list;
+            Add(_sentinel);
+        }
+
+        protected override ILayoutManager CreateLayoutManager() => new Manager(this);
+
+        private sealed class Manager(Canvas canvas) : ILayoutManager
+        {
+            public Size Measure(double widthConstraint, double heightConstraint)
+            {
+                ((IView)canvas._sentinel).Measure(1, 1);
+                return new Size(double.IsInfinity(widthConstraint) ? canvas._list.Width : widthConstraint, canvas._list.Extent);
+            }
+
+            public Size ArrangeChildren(Rect bounds)
+            {
+                VirtualList list = canvas._list;
+                if (list.Source is { } source)
+                {
+                    RowRange range = list._range;
+                    for (int index = range.First; index <= range.Last && index < source.Count; index++)
+                    {
+                        if (list._realised.TryGetValue(source.RowAt(index), out View? view))
+                        {
+                            ((IView)view).Arrange(new Rect(0, list.TopInset + list._layout.TopOf(index), bounds.Width, list._layout.HeightOf(index)));
+                        }
+                    }
+                }
+
+                ((IView)canvas._sentinel).Arrange(new Rect(0, Math.Max(0, list.Extent - 1), 1, 1));
+                return new Size(bounds.Width, list.Extent);
+            }
+        }
+    }
+}

@@ -22,6 +22,13 @@ public static class IconPaths
     public const string RunHistory = "M12 21a9 9 0 1 0-9-9|M3 5v7h7|M12 8v4l3 2";
     public const string Settings = "M4 7h10|M18 7h2|M4 17h2|M10 17h10|M16 5v4|M8 15v4";
 
+    /// <summary>docs/design/WsNew.dc.html: the side panel's rows, the chips' chevron, the send arrow, the empty thread's mark.</summary>
+    public const string ScratchpadThread = "M5 3h11l3 3v15H5z|M9 11h6|M9 16h4";
+    public const string Project = "M3 6h7l2 3h9v10H3z";
+    public const string Chevron = "m6 9 6 6 6-6";
+    public const string Send = "M12 19V5|m6 11 6-6 6 6";
+    public const string EmptyThread = "M3 4h18v16H3z|M12 4v16|M12 12h9";
+
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";

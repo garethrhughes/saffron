@@ -200,6 +200,31 @@ public sealed class VirtualListLayoutTests
     }
 
     [Fact]
+    public void A_move_down_that_stops_short_of_the_bottom_does_not_clear_the_flag()
+    {
+        VirtualListLayout layout = Create(100);
+
+        layout.Moved(from: 5400, to: 5478, Viewport);
+
+        layout.StickToBottom.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_move_up_clears_the_flag_and_arriving_at_the_bottom_sets_it()
+    {
+        VirtualListLayout layout = Create(100);
+
+        layout.Moved(from: 5500, to: 5300, Viewport);
+        layout.StickToBottom.ShouldBeFalse();
+
+        layout.Moved(from: 5300, to: 5400, Viewport);
+        layout.StickToBottom.ShouldBeFalse();
+
+        layout.Moved(from: 5400, to: 5500, Viewport);
+        layout.StickToBottom.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Within_a_pixel_of_the_bottom_counts_as_the_bottom()
     {
         VirtualListLayout layout = Create(100);
