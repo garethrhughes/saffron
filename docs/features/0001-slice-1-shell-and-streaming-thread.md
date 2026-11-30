@@ -1447,3 +1447,20 @@ second person. The same gate carries PIA 0001's condition 3.
   the version in step 0) and `NSubstitute` (ADR 0014). No other package.
 - **For the developers.** `docs/design/README.md` first, then the frame. The `.dc.html` files are
   read, never run. Do not `cd`.
+
+## Owner's answers, 2026-11-30
+
+Gareth Hughes, answering the four owner questions above by number, then "Lets proceed to build
+slice 1".
+
+- **O-1** Is launching on Windows and macOS in CI still an exit condition? "No, just linux is
+  fine". Slice 1's exit is on Linux only; the Windows and Mac Catalyst head stays unbuilt.
+- **O-2** May slice 1 run on his machine before the CLI's telemetry plugin (R-015) is
+  understood? "Yes". The investigation is a slice 1 task.
+- **O-3** Are follow-up messages (session resume) and Pause inside slice 1? "Yes".
+- **O-4** Paste the token once in the app and remove the old keychain item? "Sure".
+
+The architect's own choices (A-1 to A-18) were put to him in summary with the departures from
+the plan named; he did not answer them one by one. They are built as written and stay open to
+review.
+
