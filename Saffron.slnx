@@ -18,6 +18,7 @@
     <Project Path="tests/Saffron.Testing/Saffron.Testing.csproj" />
     <Project Path="tests/Saffron.Contracts.Fakes/Saffron.Contracts.Fakes.csproj" />
     <Project Path="tests/Saffron.Engine.Testing/Saffron.Engine.Testing.csproj" />
+    <Project Path="tests/Saffron.Engine.Harness/Saffron.Engine.Harness.csproj" />
     <Project Path="tests/Saffron.Architecture.Tests/Saffron.Architecture.Tests.csproj" />
     <Project Path="tests/Saffron.Core.Tests/Saffron.Core.Tests.csproj" />
     <Project Path="tests/Saffron.Storage.Sqlite.Tests/Saffron.Storage.Sqlite.Tests.csproj" />
