@@ -27,6 +27,7 @@ public interface ICredentialScheme
     CredentialShape Check(CredentialKind kind, SecretText value);
 }
 
+/// <summary>Slice 1's answer about the runtime. No longer part of <see cref="IProvider"/> (D-14); kept only until the adapter's own leftover use of it is removed.</summary>
 public sealed record RuntimeProbe(string Name, RuntimeState State, string? Version, bool IsTestedVersion);
 
 /// <summary>The program a provider drives, fixed when the user last resolved it (R-020; feature 0002, section 2.1). Not a secret; internal class.</summary>
@@ -190,9 +191,8 @@ public interface IProvider
 
     Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Whether the program the adapter drives is installed, and its version.</summary>
-    /// <remarks>Replaced by the three members below (D-14); removed once ProviderSettingsService no longer calls it.</remarks>
-    Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken);
+    /// <summary>The name of the program the adapter drives, as the Providers card shows it. Defaults to the provider's own name.</summary>
+    string RuntimeName => DisplayName;
 
     /// <summary>The version of the spawn contract (arguments, environment, init check). A stored preflight result with another value counts as not run.</summary>
     int RuntimeContractVersion { get; }

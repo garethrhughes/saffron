@@ -50,6 +50,8 @@ public sealed class AppPathsTests
         paths.ScratchDirectory(Thread).ShouldBe(Path.Combine(data, "scratch", Thread));
         paths.ProviderDirectory("some-provider").ShouldBe(Path.Combine(data, "provider", "some-provider"));
         paths.ProviderStateDirectory("some-provider", Thread).ShouldBe(Path.Combine(data, "provider", "some-provider", "threads", Thread));
+        paths.BlobRoot.ShouldBe(Path.Combine(data, "blobs"));
+        paths.BlobDirectory(Thread).ShouldBe(Path.Combine(data, "blobs", Thread));
     }
 
     [Theory]
@@ -67,5 +69,6 @@ public sealed class AppPathsTests
         Should.Throw<ArgumentException>(() => paths.ProviderDirectory(id));
         Should.Throw<ArgumentException>(() => paths.ProviderStateDirectory("some-provider", id));
         Should.Throw<ArgumentException>(() => paths.ProviderStateDirectory(id, "0193a6f0c0de7000a000000000000001"));
+        Should.Throw<ArgumentException>(() => paths.BlobDirectory(id));
     }
 }

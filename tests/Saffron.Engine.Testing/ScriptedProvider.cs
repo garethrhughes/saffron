@@ -16,7 +16,8 @@ namespace Saffron.Engine.Testing;
 /// keeps a child process for the length of a turn, which it kills when the turn is cancelled.
 /// Words: "reject" (the token is refused), "limit" (usage limit with a reset time), "broken" (a provider
 /// error part-way), "differ" (the final text is not what streamed), "short" (one quick line); anything else
-/// is a long formatted reply.
+/// is a long formatted reply. "tools" (feature 0002): a Write and a Read that succeed and an Edit outside the
+/// folder that is denied, then a short reply.
 /// </summary>
 public sealed class ScriptedProvider : IProvider
 {
@@ -26,6 +27,7 @@ public sealed class ScriptedProvider : IProvider
     public const string BrokenWord = "broken";
     public const string DifferWord = "differ";
     public const string ShortWord = "short";
+    public const string ToolsWord = "tools";
     public const string FinalTextThatDiffers = "Final text that differs.";
     public const string ShortReply = "Done.";
 
@@ -57,7 +59,10 @@ public sealed class ScriptedProvider : IProvider
 
     public ICredentialScheme Credentials => _scheme;
 
+    /// <summary>What the runtime looks like: found, missing or unusable. A resolution, the preflight and the card follow from it.</summary>
     public RuntimeProbe Runtime { get; init; } = new("Claude Code", RuntimeState.Found, "2.1.332", IsTestedVersion: true);
+
+    public string RuntimeName => Runtime.Name;
 
     /// <summary>True to hold a real child process for the length of each turn, as the adapter holds the CLI.</summary>
     public bool SpawnsChild { get; init; }
@@ -65,25 +70,34 @@ public sealed class ScriptedProvider : IProvider
     public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("opus", false), new ModelInfo("sonnet", true), new ModelInfo("haiku", false)]);
 
-    public Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken) => Task.FromResult(Runtime);
-
     public int RuntimeContractVersion => 2;
 
-    public bool IsTestedVersion(string version) => true;
+    public bool IsTestedVersion(string version) => Runtime.IsTestedVersion && string.Equals(version, Runtime.Version, StringComparison.Ordinal);
 
-    public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    /// <summary>A made-up install under a made-up home folder: nothing of this machine.</summary>
+    public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken)
+    {
+        const string Found = "/home/someone/.local/bin/claude";
+        string target = "/home/someone/.local/share/claude/versions/" + (Runtime.Version ?? "unknown");
+        return Task.FromResult(Runtime.State switch
+        {
+            RuntimeState.Missing => new RuntimeResolution(Pin: null, "runtime_missing", FoundPath: null, ResolvedPath: null, Version: null),
+            RuntimeState.Unusable => new RuntimeResolution(Pin: null, "refused_no_version", Found, target, Runtime.Version),
+            _ => new RuntimeResolution(new RuntimePin(Found, target, 2049, 4242, 1_000_000, 1_760_000_000_000, Runtime.Version ?? string.Empty, 1_760_000_000_000), RefusedCode: null, Found, target, Runtime.Version),
+        });
+    }
 
-    public string? CheckRuntime(RuntimePin pin) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    public string? CheckRuntime(RuntimePin pin) => null;
 
-    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => Task.FromResult(new PreflightResult(Passed: true, Code: null));
 
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        if (request.GrantedTools.Count > 0)
+        if (request.GrantedTools.Count > 0 && !request.GrantedTools.ToHashSet(StringComparer.Ordinal).SetEquals(ScratchpadPolicy.Tools))
         {
-            throw new NotSupportedException("The scripted provider has no tools.");
+            throw new NotSupportedException("The scripted provider accepts no tools or exactly the Scratchpad's.");
         }
 
         return PlayAsync(request, host, cancellationToken);
@@ -141,8 +155,20 @@ public sealed class ScriptedProvider : IProvider
                 yield break;
             }
 
+            if (message.Contains(ToolsWord, StringComparison.Ordinal))
+            {
+                yield return new ToolCallStarted("call-1", "Write", ToolEffect.Writes, "notes/todo.md", """{"file_path":"notes/todo.md","content":"- one"}""", ToolVerdict.Allowed);
+                await Task.Delay(TokenInterval, cancellationToken).ConfigureAwait(false);
+                yield return new ToolResult("call-1", ToolOutcome.Succeeded, "File created", OmittedBlocks: 0);
+                yield return new ToolCallStarted("call-2", "Read", ToolEffect.Reads, "notes/todo.md", """{"file_path":"notes/todo.md"}""", ToolVerdict.Allowed);
+                await Task.Delay(TokenInterval, cancellationToken).ConfigureAwait(false);
+                yield return new ToolResult("call-2", ToolOutcome.Succeeded, "- one", OmittedBlocks: 0);
+                yield return new ToolCallStarted("call-3", "Edit", ToolEffect.Writes, "/etc/hosts", """{"file_path":"/etc/hosts","old_string":"a","new_string":"b"}""", ToolVerdict.OutsideFolder);
+                yield return new ToolResult("call-3", ToolOutcome.Denied, "Path /etc/hosts is outside the working directory", OmittedBlocks: 0);
+            }
+
             yield return new MessageStarted();
-            if (message.Contains(ShortWord, StringComparison.Ordinal))
+            if (message.Contains(ShortWord, StringComparison.Ordinal) || message.Contains(ToolsWord, StringComparison.Ordinal))
             {
                 yield return new TextDelta(ShortReply);
                 yield return new MessageCompleted(ShortReply);

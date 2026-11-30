@@ -23,13 +23,16 @@ public static class EventProjection
                 case EventKinds.Message:
                     MessagePayload message = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.MessagePayload)!;
                     return message.Role == MessageRoles.User
-                        ? new UserMessageItem(stored.Seq, message.Text)
+                        ? new UserMessageItem(stored.Seq, message.Text, IsRetry: message.Origin == MessageOrigins.Retry)
                         : new AgentMessageItem(stored.Seq, BlockParser.ParseMessage(message.Text), IsStreaming: false, WasInterrupted: message.Interrupted == true);
                 case EventKinds.Error:
                     ErrorPayload error = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ErrorPayload)!;
                     return new RunErrorItem(
                         stored.Seq, RunErrorNames.Parse(error.Kind), error.Retryable,
                         error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null);
+                case EventKinds.ToolCall:
+                    ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
+                    return new ToolCallItem(stored.Seq, call.Tool, KindOf(call.Effect), call.Target, ToolCallStatus.Running, Tail: null);
                 default:
                     return null;
             }
@@ -39,6 +42,74 @@ public static class EventProjection
             return null;
         }
     }
+
+    /// <summary>
+    /// The rows for a page of item events, each tool call with the status its result gives it.
+    /// <paramref name="results"/> are the <c>tool_result</c> events whose <c>ref_seq</c> falls in the page,
+    /// read separately so that a result past the page's end still counts (section 4.5).
+    /// </summary>
+    public static List<ThreadItem> ToItems(IEnumerable<StoredEvent> page, IReadOnlyList<StoredEvent> results)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(results);
+        Dictionary<long, StoredEvent> byCall = [];
+        foreach (StoredEvent result in results)
+        {
+            if (result.RefSeq is long call)
+            {
+                byCall[call] = result;
+            }
+        }
+
+        List<ThreadItem> items = [];
+        foreach (StoredEvent stored in page)
+        {
+            ThreadItem? item = ToItem(stored);
+            if (item is ToolCallItem call && byCall.TryGetValue(call.Seq, out StoredEvent? result))
+            {
+                item = WithResult(call, result);
+            }
+
+            if (item is not null)
+            {
+                items.Add(item);
+            }
+        }
+
+        return items;
+    }
+
+    /// <summary>The call as its result leaves it. A result that cannot be read leaves the call as it was.</summary>
+    public static ToolCallItem WithResult(ToolCallItem call, StoredEvent result)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(result);
+        try
+        {
+            ToolResultPayload payload = JsonSerializer.Deserialize(result.PayloadJson, EventJson.Default.ToolResultPayload)!;
+            return call with { Status = StatusOf(payload.Outcome), Tail = payload.Tail };
+        }
+        catch (JsonException)
+        {
+            return call;
+        }
+    }
+
+    /// <summary>D-15: the row's colour comes from what the tool does, never from its name.</summary>
+    public static ToolKind KindOf(string effect) => effect switch
+    {
+        "reads" or "writes" => ToolKind.File,
+        "runs" => ToolKind.Command,
+        _ => ToolKind.Other,
+    };
+
+    public static ToolCallStatus StatusOf(string outcome) => outcome switch
+    {
+        ToolOutcomes.Succeeded => ToolCallStatus.Succeeded,
+        ToolOutcomes.Denied => ToolCallStatus.Denied,
+        ToolOutcomes.Interrupted => ToolCallStatus.Interrupted,
+        _ => ToolCallStatus.Failed,
+    };
 
     public static EventLogRow ToRow(StoredEvent stored)
     {
@@ -62,6 +133,27 @@ public static class EventProjection
                         fields.Add(new EventLogField("interrupted", "true"));
                     }
 
+                    if (message.Origin is string origin)
+                    {
+                        fields.Add(new EventLogField("origin", origin));
+                    }
+
+                    break;
+                case EventKinds.ToolCall:
+                    // Never the target, the input or a path (section 4.5).
+                    ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
+                    fields.Add(new EventLogField("tool", call.Tool));
+                    fields.Add(new EventLogField("effect", call.Effect));
+                    fields.Add(new EventLogField("verdict", call.Verdict));
+                    fields.Add(Number("input_chars", call.InputChars));
+                    fields.Add(Flag("in_blob", stored.BlobRef is not null));
+                    break;
+                case EventKinds.ToolResult:
+                    ToolResultPayload result = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolResultPayload)!;
+                    fields.Add(Number("call_seq", stored.RefSeq ?? 0));
+                    fields.Add(new EventLogField("outcome", result.Outcome));
+                    fields.Add(Number("output_chars", result.OutputChars));
+                    fields.Add(Flag("in_blob", stored.BlobRef is not null));
                     break;
                 case EventKinds.StepStarted:
                     StepStartedPayload started = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepStartedPayload)!;
@@ -110,4 +202,6 @@ public static class EventProjection
     }
 
     private static EventLogField Number(string name, long value) => new(name, value.ToString(CultureInfo.InvariantCulture));
+
+    private static EventLogField Flag(string name, bool value) => new(name, value ? "true" : "false");
 }

@@ -14,25 +14,50 @@ using Saffron.Core.Threads;
 namespace Saffron.Core.Providers;
 
 /// <summary>
-/// What is known about the one provider: whether its runtime is installed, whether a credential is in the
-/// keychain, and whether the provider last refused it. The Providers screen, the side panel's footer and
-/// every composer's block are read from here (feature brief 0001, sections 4.4 and 5.3). The credential
-/// itself is never held: only whether one is stored.
+/// What is known about the one provider: whether its pinned runtime may be started, whether a credential is in
+/// the keychain, and whether the provider last refused it. The Providers screen, the side panel's footer and
+/// every composer's block are read from here (feature brief 0001, sections 4.4 and 5.3). The credential itself
+/// is never held: only whether one is stored.
+///
+/// The runtime (feature 0002, section 2): resolved from PATH once, automatically, at the first start with no
+/// <c>provider.&lt;id&gt;.runtime</c> setting (D-5), and afterwards only on "Check again". Every start re-reads the
+/// pinned file's identity (CheckRuntime, which starts nothing). A preflight runs right after a resolution whose
+/// version is tested, and before the first turn whenever the stored result is not a pass for the adapter's
+/// current contract version; one at a time, a second caller awaiting the first's result. Only Trusted lets a
+/// turn start.
 /// </summary>
 internal sealed partial class ProviderSettingsService(
-    IProvider provider, ISecretStore secrets, IThreadStore store, EngineLifecycle lifecycle, TimeProvider time, ILogger<ProviderSettingsService> logger) : IProviderSettings
+    IProvider provider, ISecretStore secrets, IThreadStore store, EngineLifecycle lifecycle, TimeProvider time, string? homeDirectory, ILogger<ProviderSettingsService> logger) : IProviderSettings
 {
+    public const string RuntimeMissingCode = "runtime_missing";
+    public const string RuntimeChangedCode = "runtime_changed";
+    public const string UntestedCode = "untested_version";
+    public const string UnsupportedPlatformCode = "refused_unsupported_platform";
+    public const string PreflightThrewCode = "preflight_exception";
+
     private const string AuthRejected = "rejected";
     private const string AuthOk = "ok";
+    private const string RefusedPrefix = "refused_";
+    private const string ChangedDuringCheckCode = "refused_changed_during_check";
 
     private readonly Lock _gate = new();
     private readonly Broadcaster<IReadOnlyList<ProviderCard>> _cards = new();
     private readonly CredentialKind _credential = provider.Credentials.Kinds[0];
     private IReadOnlyList<ModelInfo> _models = [];
-    private RuntimeProbe? _runtime;
     private bool _stored;
     private SecretStoreProblem _storeProblem;
     private bool _rejected;
+
+    private RuntimeSetting? _runtime;
+
+    /// <summary>The last resolution made in this run, for the paths and version of one that was refused (the setting keeps no path then).</summary>
+    private RuntimeResolution? _resolution;
+
+    /// <summary>What CheckRuntime last said about the pin: null when it may be started.</summary>
+    private string? _checkCode;
+
+    private Task<PreflightResult>? _preflight;
+    private RuntimePin? _preflightPin;
 
     /// <summary>Raised after anything a composer, the footer or a card shows has changed.</summary>
     public event Action? Changed;
@@ -52,6 +77,18 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    /// <summary>The pinned program a turn is given (TurnRequest.Runtime), or null when nothing is pinned.</summary>
+    public RuntimePin? Pin
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _runtime?.Pin;
+            }
+        }
+    }
+
     /// <summary>Why a message cannot be sent now, as far as the provider goes. A busy thread is the thread's own reason.</summary>
     public SendBlock Block
     {
@@ -66,6 +103,7 @@ internal sealed partial class ProviderSettingsService(
                     ProviderConnection.NotConnected => SendBlock.CredentialMissing,
                     ProviderConnection.CredentialRejected => SendBlock.CredentialRejected,
                     ProviderConnection.RuntimeMissing => SendBlock.RuntimeMissing,
+                    ProviderConnection.RuntimeNotTrusted => SendBlock.RuntimeNotTrusted,
                     _ => SendBlock.None,
                 };
             }
@@ -83,24 +121,90 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    private string AuthKey => "provider." + provider.Id.Value + ".auth";
+
+    private string RuntimeKey => "provider." + provider.Id.Value + ".runtime";
+
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<ModelInfo> models = await provider.ModelsAsync(cancellationToken).ConfigureAwait(false);
         string? auth = await store.ReadSettingAsync(AuthKey, cancellationToken).ConfigureAwait(false);
+        RuntimeSetting? runtime = ReadRuntime(await store.ReadSettingAsync(RuntimeKey, cancellationToken).ConfigureAwait(false));
         lock (_gate)
         {
             _models = models;
             _rejected = auth is not null && JsonSerializer.Deserialize(auth, EventJson.Default.AuthSetting)?.Status == AuthRejected;
         }
 
-        await RefreshCoreAsync(SecretPrompt.Never, probeRuntime: true, cancellationToken).ConfigureAwait(false);
+        if (runtime is null)
+        {
+            // D-5: nothing pinned yet (the first start of a 2a build): the one automatic PATH search.
+            await ResolveCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // Every later start: the pinned file is looked at again, and PATH is not searched.
+            string? code = runtime.Pin is null ? null : provider.CheckRuntime(runtime.Pin);
+            lock (_gate)
+            {
+                _runtime = runtime;
+                _checkCode = code;
+            }
+
+            LogRuntime();
+        }
+
+        await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Looks in the keychain again, without a prompt, and returns the block that follows from it.</summary>
+    /// <summary>
+    /// Before a turn: looks in the keychain again, without a prompt, and when nothing else blocks and the
+    /// preflight is due for the pin and contract, runs it and waits for it. Starts nothing otherwise.
+    /// </summary>
     public async Task<SendBlock> RecheckAsync(CancellationToken cancellationToken)
     {
-        await RefreshCoreAsync(SecretPrompt.Never, probeRuntime: false, cancellationToken).ConfigureAwait(false);
+        await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
+        RuntimePin? due;
+        lock (_gate)
+        {
+            due = Connection() == ProviderConnection.Connected && Evaluate() is { PreflightDue: true } ? _runtime!.Pin : null;
+        }
+
+        if (due is not null)
+        {
+            await PreflightOnceAsync(due).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return Block;
+    }
+
+    /// <summary>
+    /// A turn ended because the runtime could not be trusted or was not there (for example the adapter found the
+    /// pinned file changed at spawn): the pin is checked again, so the card says Changed.
+    /// </summary>
+    public Task OnRuntimeRefusedAsync(string code)
+    {
+        RuntimePin? pin = Pin;
+        if (pin is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        string? check = provider.CheckRuntime(pin) ?? (code is RuntimeChangedCode or RuntimeMissingCode ? RuntimeChangedCode : null);
+        bool changed;
+        lock (_gate)
+        {
+            changed = !string.Equals(_checkCode, check, StringComparison.Ordinal);
+            _checkCode = check;
+        }
+
+        if (changed)
+        {
+            LogRuntime();
+            Publish();
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>The provider refused the stored credential: the card says so until another is saved.</summary>
@@ -142,29 +246,205 @@ internal sealed partial class ProviderSettingsService(
                     await SetRejectedAsync(false, cancellationToken).ConfigureAwait(false);
                 }
 
-                await RefreshCoreAsync(SecretPrompt.Never, probeRuntime: false, cancellationToken).ConfigureAwait(false);
+                await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
                 return problem;
             },
             cancellationToken);
     }
 
+    /// <summary>"Try again" and "Unlock": the keychain only. The runtime is "Check again" (feature 0002, section 2.2).</summary>
     public Task RefreshAsync(ProviderId provider, bool mayPrompt, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         EnsureKnown(provider);
-        return Task.Run(() => RefreshCoreAsync(mayPrompt ? SecretPrompt.Allowed : SecretPrompt.Never, probeRuntime: true, cancellationToken), cancellationToken);
+        return Task.Run(() => RefreshCoreAsync(mayPrompt ? SecretPrompt.Allowed : SecretPrompt.Never, cancellationToken), cancellationToken);
     }
 
-    public Task ResolveRuntimeAsync(ProviderId provider, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    public Task ResolveRuntimeAsync(ProviderId provider, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        EnsureKnown(provider);
+        return Task.Run(() => ResolveCoreAsync(cancellationToken), cancellationToken);
+    }
 
-    public Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    /// <summary>O-2 b: only in the Untested state; the allowance is for this pin and is cleared by any resolution. The preflight runs at once.</summary>
+    public Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        EnsureKnown(provider);
+        return Task.Run(
+            async () =>
+            {
+                RuntimeSetting allowed;
+                lock (_gate)
+                {
+                    if (Evaluate().Trust != RuntimeTrust.Untested)
+                    {
+                        return;
+                    }
 
-    /// <summary>Looks for the runtime again, after a turn found it missing.</summary>
-    public Task ReprobeAsync(CancellationToken cancellationToken) => RefreshCoreAsync(SecretPrompt.Never, probeRuntime: true, cancellationToken);
+                    allowed = _runtime! with { UntestedAllowed = true, Preflight = PreflightOutcome.NotRun, PreflightCode = null, PreflightAt = null };
+                    _runtime = allowed;
+                }
+
+                await SaveRuntimeAsync(allowed, cancellationToken).ConfigureAwait(false);
+                LogRuntime();
+                Publish();
+                await PreflightOnceAsync(allowed.Pin!).WaitAsync(cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+    }
 
     public void Complete() => _cards.CompleteAll();
 
-    private string AuthKey => "provider." + provider.Id.Value + ".auth";
+    private static RuntimeSetting? ReadRuntime(string? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(json, EventJson.Default.RuntimeSetting);
+        }
+        catch (JsonException)
+        {
+            // A setting this build cannot read is treated as none: the runtime is resolved again.
+            return null;
+        }
+    }
+
+    /// <summary>The one PATH search. The pin, the preflight result and the refusal are replaced together, so no result outlives its binary.</summary>
+    private async Task ResolveCoreAsync(CancellationToken cancellationToken)
+    {
+        RuntimeResolution resolution = await provider.ResolveRuntimeAsync(cancellationToken).ConfigureAwait(false);
+        RuntimeSetting setting = new(
+            resolution.Pin, resolution.Pin is null ? resolution.RefusedCode ?? RuntimeMissingCode : null, PreflightOutcome.NotRun, PreflightCode: null,
+            provider.RuntimeContractVersion, PreflightAt: null, UntestedAllowed: false);
+        lock (_gate)
+        {
+            _runtime = setting;
+            _resolution = resolution;
+            _checkCode = null;
+        }
+
+        await SaveRuntimeAsync(setting, cancellationToken).ConfigureAwait(false);
+        LogRuntime();
+        Publish();
+        if (setting.Pin is RuntimePin pin && provider.IsTestedVersion(pin.Version))
+        {
+            await PreflightOnceAsync(pin).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>One preflight at a time: a caller for the pin already being checked shares that run; another pin waits its turn.</summary>
+    private Task<PreflightResult> PreflightOnceAsync(RuntimePin pin)
+    {
+        lock (_gate)
+        {
+            if (_preflight is Task<PreflightResult> running && pin.Equals(_preflightPin))
+            {
+                return running;
+            }
+
+            Task previous = _preflight ?? Task.CompletedTask;
+            TaskCompletionSource<PreflightResult> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _preflight = done.Task;
+            _preflightPin = pin;
+            _ = RunPreflightAsync(previous, pin, done);
+            return done.Task;
+        }
+    }
+
+    private async Task RunPreflightAsync(Task previous, RuntimePin pin, TaskCompletionSource<PreflightResult> done)
+    {
+        try
+        {
+            await WaitQuietlyAsync(previous).ConfigureAwait(false);
+            done.TrySetResult(await PreflightCoreAsync(pin).ConfigureAwait(false));
+        }
+#pragma warning disable CA1031 // Whatever ends the run, every caller waiting on it must hear of it.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            done.TrySetException(failure);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_preflight == done.Task)
+                {
+                    _preflight = null;
+                    _preflightPin = null;
+                }
+            }
+        }
+    }
+
+    private static async Task WaitQuietlyAsync(Task previous)
+    {
+        try
+        {
+            await previous.ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The run before this one has told its own callers how it ended; this one only waits for it to be over.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
+
+    /// <summary>Runs the adapter's preflight on its own clock (not one caller's token) and records the result against the pin, if it is still the pin.</summary>
+    private async Task<PreflightResult> PreflightCoreAsync(RuntimePin pin)
+    {
+        long started = time.GetTimestamp();
+        PreflightResult result;
+        try
+        {
+            result = await provider.PreflightAsync(pin, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // An adapter that throws has not shown the contract holds: that is a failed preflight, not a crash.
+        catch (Exception failure) when (failure is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            result = new PreflightResult(Passed: false, PreflightThrewCode);
+        }
+
+        long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
+        PreflightRan(logger, result.Passed, result.Code ?? string.Empty, milliseconds);
+        RuntimeSetting? recorded = null;
+        lock (_gate)
+        {
+            if (_runtime is { Pin: not null } current && current.Pin.Equals(pin))
+            {
+                recorded = current with
+                {
+                    Preflight = result.Passed ? PreflightOutcome.Passed : PreflightOutcome.Failed,
+                    PreflightCode = result.Passed ? null : result.Code,
+                    ContractVersion = provider.RuntimeContractVersion,
+                    PreflightAt = time.GetUtcNow().ToUnixTimeMilliseconds(),
+                };
+                _runtime = recorded;
+            }
+        }
+
+        if (recorded is not null)
+        {
+            await SaveRuntimeAsync(recorded, CancellationToken.None).ConfigureAwait(false);
+            LogRuntime();
+            Publish();
+        }
+
+        return result;
+    }
+
+    private async Task SaveRuntimeAsync(RuntimeSetting setting, CancellationToken cancellationToken)
+    {
+        string value = JsonSerializer.Serialize(setting, EventJson.Default.RuntimeSetting);
+        await store.WriteAsync(new WriteCommand([new SetSetting(RuntimeKey, value, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+    }
 
     private async IAsyncEnumerable<IReadOnlyList<ProviderCard>> ObserveCoreAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -210,31 +490,23 @@ internal sealed partial class ProviderSettingsService(
             await SetRejectedAsync(false, cancellationToken).ConfigureAwait(false);
         }
 
-        await RefreshCoreAsync(SecretPrompt.Never, probeRuntime: false, cancellationToken).ConfigureAwait(false);
+        await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
         return problem == SecretStoreProblem.None
             ? new CredentialSaveResult(CredentialSaveOutcome.Saved)
             : new CredentialSaveResult(CredentialSaveOutcome.StoreUnavailable, problem);
     }
 
-    private async Task RefreshCoreAsync(SecretPrompt prompt, bool probeRuntime, CancellationToken cancellationToken)
+    private async Task RefreshCoreAsync(SecretPrompt prompt, CancellationToken cancellationToken)
     {
-        RuntimeProbe? runtime = probeRuntime ? await provider.ProbeRuntimeAsync(cancellationToken).ConfigureAwait(false) : null;
-
         // Only whether it is there is asked: the value is not read into this process for a card or a block.
         SecretPresence presence = await secrets.ExistsAsync(_credential.Key, prompt, cancellationToken).ConfigureAwait(false);
         bool changed;
         lock (_gate)
         {
             ProviderCard before = Card();
-            _runtime = runtime ?? _runtime;
             _stored = presence is SecretPresent;
             _storeProblem = presence is SecretPresenceUnknown unknown ? unknown.Problem : SecretStoreProblem.None;
             changed = !Same(before, Card());
-        }
-
-        if (probeRuntime && runtime is not null)
-        {
-            RuntimeProbed(logger, runtime.State, runtime.Version ?? string.Empty, runtime.IsTestedVersion);
         }
 
         if (changed)
@@ -278,17 +550,113 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    /// <summary>Counts and codes only: never a path (AGENTS.md; feature 0002, section 7).</summary>
+    private void LogRuntime()
+    {
+        RuntimeView view;
+        string version;
+        lock (_gate)
+        {
+            view = Evaluate();
+            version = _runtime?.Pin?.Version ?? _resolution?.Version ?? string.Empty;
+        }
+
+        RuntimeEvaluated(logger, view.Trust, view.Code ?? string.Empty, version, view.PreflightDue);
+    }
+
     private IReadOnlyList<ProviderCard> Cards() => [Card()];
 
     private ProviderCard Card() => new(
         provider.Id, provider.DisplayName, IsDefault: true, Connection(), _storeProblem,
         new CredentialCard(_credential.Id, _credential.Label, _credential.EntryHint, _stored),
-        _runtime is null ? null : new RuntimeCard(_runtime.Name, _runtime.State, _runtime.Version, _runtime.IsTestedVersion),
+        RuntimeCardOf(),
         [.. _models.Select(model => new ModelChip(model.Alias, model.IsDefault))]);
+
+    /// <summary>The card's runtime lines (feature 0002, section 2.6). Paths with the home folder as <c>~</c>; the card is the only place they are shown.</summary>
+    private RuntimeCard? RuntimeCardOf()
+    {
+        if (_runtime is null)
+        {
+            return null;
+        }
+
+        RuntimePin? pin = _runtime.Pin;
+        string? found = pin?.FoundPath ?? _resolution?.FoundPath;
+        string? resolved = pin?.ResolvedPath ?? _resolution?.ResolvedPath;
+        string? version = pin?.Version ?? _resolution?.Version;
+        RuntimeView view = Evaluate();
+        RuntimeState state = pin is not null ? RuntimeState.Found : view.Missing ? RuntimeState.Missing : RuntimeState.Unusable;
+        return new RuntimeCard(
+            provider.RuntimeName, state, version, version is not null && provider.IsTestedVersion(version),
+            Home(found), string.Equals(found, resolved, StringComparison.Ordinal) ? null : Home(resolved),
+            view.Trust, view.Code, CanAllowUntested: view.Trust == RuntimeTrust.Untested);
+    }
+
+    private string? Home(string? path)
+    {
+        if (path is null || string.IsNullOrEmpty(homeDirectory))
+        {
+            return path;
+        }
+
+        string home = Path.TrimEndingDirectorySeparator(homeDirectory);
+        if (string.Equals(path, home, StringComparison.Ordinal))
+        {
+            return "~";
+        }
+
+        return path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
+    }
+
+    /// <summary>The state machine of feature 0002, section 2.1, read from the setting and the last check. Called under the lock.</summary>
+    private RuntimeView Evaluate()
+    {
+        if (_runtime is null)
+        {
+            return new RuntimeView(RuntimeTrust.NotChecked, Code: null, PreflightDue: false, Missing: true);
+        }
+
+        if (_runtime.Pin is null)
+        {
+            string code = _runtime.RefusedCode ?? RuntimeMissingCode;
+            return code switch
+            {
+                RuntimeMissingCode => new RuntimeView(RuntimeTrust.NotChecked, code, PreflightDue: false, Missing: true),
+                UnsupportedPlatformCode => new RuntimeView(RuntimeTrust.UnsupportedPlatform, code, PreflightDue: false, Missing: false),
+                _ => new RuntimeView(RuntimeTrust.Unsafe, code, PreflightDue: false, Missing: false),
+            };
+        }
+
+        if (_checkCode is string check)
+        {
+            RuntimeTrust trust = check switch
+            {
+                UnsupportedPlatformCode => RuntimeTrust.UnsupportedPlatform,
+                ChangedDuringCheckCode => RuntimeTrust.Changed,
+                _ when check.StartsWith(RefusedPrefix, StringComparison.Ordinal) => RuntimeTrust.Unsafe,
+                _ => RuntimeTrust.Changed,
+            };
+            return new RuntimeView(trust, check, PreflightDue: false, Missing: false);
+        }
+
+        if (!provider.IsTestedVersion(_runtime.Pin.Version) && !_runtime.UntestedAllowed)
+        {
+            return new RuntimeView(RuntimeTrust.Untested, UntestedCode, PreflightDue: false, Missing: false);
+        }
+
+        // A result recorded under another contract version counts as not run (section 2.1).
+        PreflightOutcome preflight = _runtime.ContractVersion == provider.RuntimeContractVersion ? _runtime.Preflight : PreflightOutcome.NotRun;
+        return preflight switch
+        {
+            PreflightOutcome.Passed => new RuntimeView(RuntimeTrust.Trusted, Code: null, PreflightDue: false, Missing: false),
+            PreflightOutcome.Failed => new RuntimeView(RuntimeTrust.PreflightFailed, _runtime.PreflightCode, PreflightDue: false, Missing: false),
+            _ => new RuntimeView(RuntimeTrust.NotChecked, Code: null, PreflightDue: true, Missing: false),
+        };
+    }
 
     /// <summary>
     /// The keychain first (nothing can be known about a credential without it), then the credential, then the
-    /// runtime. A runtime that is there and cannot be used reads as missing; the runtime card has the detail.
+    /// runtime. A runtime whose preflight is merely due reads as connected: the next turn runs it first.
     /// </summary>
     private ProviderConnection Connection()
     {
@@ -312,12 +680,26 @@ internal sealed partial class ProviderSettingsService(
             return ProviderConnection.CredentialRejected;
         }
 
-        return _runtime is { State: RuntimeState.Found } ? ProviderConnection.Connected : ProviderConnection.RuntimeMissing;
+        RuntimeView view = Evaluate();
+        if (view.Missing)
+        {
+            return ProviderConnection.RuntimeMissing;
+        }
+
+        return view.Trust == RuntimeTrust.Trusted || view.PreflightDue ? ProviderConnection.Connected : ProviderConnection.RuntimeNotTrusted;
     }
 
     private static bool Same(ProviderCard left, ProviderCard right) =>
         left.Connection == right.Connection && left.StoreProblem == right.StoreProblem && left.Credential == right.Credential && left.Runtime == right.Runtime;
 
-    [LoggerMessage(EventId = 1020, Level = LogLevel.Information, Message = "Provider runtime probed: {State}, version {Version}, tested {IsTestedVersion}")]
-    private static partial void RuntimeProbed(ILogger logger, RuntimeState state, string version, bool isTestedVersion);
+    /// <param name="Code">The refusal, check or preflight code behind a state other than Trusted.</param>
+    /// <param name="PreflightDue">Nothing is wrong but no preflight has passed for this pin and contract: the next turn runs one.</param>
+    /// <param name="Missing">Nothing was found on PATH (or nothing is known yet).</param>
+    private readonly record struct RuntimeView(RuntimeTrust Trust, string? Code, bool PreflightDue, bool Missing);
+
+    [LoggerMessage(EventId = 1020, Level = LogLevel.Information, Message = "Provider runtime: {Trust}, code {Code}, version {Version}, preflight due {PreflightDue}")]
+    private static partial void RuntimeEvaluated(ILogger logger, RuntimeTrust trust, string code, string version, bool preflightDue);
+
+    [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "Runtime preflight: passed {Passed}, code {Code}, {Milliseconds} ms")]
+    private static partial void PreflightRan(ILogger logger, bool passed, string code, long milliseconds);
 }

@@ -1,0 +1,275 @@
+using System.Text.Json;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>The pinned runtime and its preflight, as Core keeps them (feature 0002, sections 2.1 to 2.6; AC-1, AC-3 to AC-6).</summary>
+public sealed class RuntimePinTests : IAsyncDisposable
+{
+    private static readonly ProviderId Fake = new("fake");
+
+    private readonly EngineFixture _fixture = new();
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private FakeProvider Provider => _fixture.Provider;
+
+    /// <summary>AC-1: the PATH search happens at the first start and on "Check again" only; a second binary found later is never started.</summary>
+    [Fact]
+    public async Task The_binary_is_found_once_and_not_again_until_the_user_asks()
+    {
+        RuntimePin first = FakeProvider.Pin();
+        await _fixture.StartAsync();
+
+        Provider.ResolveCalls.ShouldBe(1);
+        RuntimeSetting stored = StoredSetting();
+        stored.Pin.ShouldBe(first);
+        stored.RefusedCode.ShouldBeNull();
+        stored.Preflight.ShouldBe(PreflightOutcome.Passed);
+        stored.ContractVersion.ShouldBe(Provider.RuntimeContractVersion);
+
+        // Another "claude" appears earlier on PATH: nothing searches for it.
+        RuntimePin earlierOnPath = FakeProvider.Pin(inode: 9999, foundPath: "/home/someone/bin/fake", targetPath: "/home/someone/bin/fake");
+        Provider.Resolution = FakeProvider.Resolved(earlierOnPath);
+        await _fixture.RestartAsync();
+        await _fixture.RunThreadAsync();
+        await _fixture.RunThreadAsync("Another");
+
+        Provider.ResolveCalls.ShouldBe(1);
+        Provider.CheckCalls.ShouldBe(1);
+        Provider.Requests.ShouldAllBe(request => request.Runtime == first);
+        (await CardAsync()).Runtime!.FoundPath.ShouldBe("~/.local/bin/fake");
+
+        await _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
+        await _fixture.RunThreadAsync("After checking again");
+
+        Provider.ResolveCalls.ShouldBe(2);
+        Provider.Requests[^1].Runtime.ShouldBe(earlierOnPath);
+        StoredSetting().Pin.ShouldBe(earlierOnPath);
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        card.FoundPath.ShouldBe("~/bin/fake");
+        card.ResolvedPath.ShouldBeNull();
+    }
+
+    /// <summary>AC-3, at start: a pinned file that changed blocks every turn, and Check again re-resolves.</summary>
+    [Fact]
+    public async Task A_changed_binary_blocks_until_checked_again()
+    {
+        await _fixture.StartAsync();
+        Provider.CheckResult = "runtime_changed";
+        await _fixture.RestartAsync();
+
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        card.Trust.ShouldBe(RuntimeTrust.Changed);
+        card.ProblemCode.ShouldBe("runtime_changed");
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.RuntimeNotTrusted);
+        (await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", Token)).ShouldBe(new ThreadRefused(SendBlock.RuntimeNotTrusted));
+        (await TurnTests.FirstAsync(_fixture.Engine.Workspace.ObserveNewThreadAsync(new ScratchpadSource(), Token))).Composer.Block.ShouldBe(SendBlock.RuntimeNotTrusted);
+        Provider.Requests.ShouldBeEmpty();
+
+        // The user updates the program and presses Check again: the new file is pinned and preflighted.
+        Provider.CheckResult = null;
+        RuntimePin updated = FakeProvider.Pin(inode: 5151);
+        Provider.Resolution = FakeProvider.Resolved(updated);
+        await _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
+
+        (await CardAsync()).Runtime!.Trust.ShouldBe(RuntimeTrust.Trusted);
+        Provider.Preflights[^1].ShouldBe(updated);
+        await _fixture.RunThreadAsync();
+        Provider.Requests.ShouldHaveSingleItem().Runtime.ShouldBe(updated);
+    }
+
+    /// <summary>AC-3, at spawn: the adapter refuses a changed file; Core checks again and the card says Changed.</summary>
+    [Fact]
+    public async Task A_binary_changed_at_spawn_ends_the_turn_and_the_card_shows_changed()
+    {
+        await _fixture.StartAsync();
+        Provider.Enqueue(FakeTurn.Fails(RunErrorKind.RuntimeNotTrusted, retryable: false, code: "runtime_changed"));
+        Provider.CheckResult = "runtime_changed";
+
+        ThreadId thread = await _fixture.RunThreadAsync(state: ThreadState.Failed);
+
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        card.Trust.ShouldBe(RuntimeTrust.Changed);
+        (await _fixture.Engine.Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.RuntimeNotTrusted);
+        Provider.Requests.Count.ShouldBe(1);
+    }
+
+    /// <summary>AC-4 and O-2 b: an untested version is blocked with only its version run started; "Use this version anyway" preflights it and unblocks that pin only.</summary>
+    [Fact]
+    public async Task An_untested_version_is_blocked()
+    {
+        RuntimePin untested = FakeProvider.Pin(version: "9.9.9");
+        Provider.Resolution = FakeProvider.Resolved(untested);
+        await _fixture.StartAsync();
+
+        ProviderCard card = await CardAsync();
+        card.Runtime!.Trust.ShouldBe(RuntimeTrust.Untested);
+        card.Runtime.IsTestedVersion.ShouldBeFalse();
+        card.Runtime.CanAllowUntested.ShouldBeTrue();
+        card.Connection.ShouldBe(ProviderConnection.RuntimeNotTrusted);
+        (await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", Token)).ShouldBe(new ThreadRefused(SendBlock.RuntimeNotTrusted));
+        Provider.Spawns.ShouldBe(1);
+        Provider.Preflights.ShouldBeEmpty();
+
+        await _fixture.Engine.Providers.AllowUntestedRuntimeAsync(Fake, Token);
+
+        Provider.Preflights.ShouldBe([untested]);
+        card = await CardAsync();
+        card.Runtime!.Trust.ShouldBe(RuntimeTrust.Trusted);
+        card.Runtime.CanAllowUntested.ShouldBeFalse();
+        StoredSetting().UntestedAllowed.ShouldBeTrue();
+        await _fixture.RunThreadAsync();
+        Provider.Requests.ShouldHaveSingleItem().Runtime.ShouldBe(untested);
+
+        // Any resolution clears the allowance, even one that finds the same file.
+        await _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
+        (await CardAsync()).Runtime!.Trust.ShouldBe(RuntimeTrust.Untested);
+        StoredSetting().UntestedAllowed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task An_untested_version_whose_preflight_fails_stays_blocked()
+    {
+        Provider.Resolution = FakeProvider.Resolved(FakeProvider.Pin(version: "9.9.9"));
+        Provider.PreflightResult = new PreflightResult(Passed: false, "init_tools");
+        await _fixture.StartAsync();
+
+        await _fixture.Engine.Providers.AllowUntestedRuntimeAsync(Fake, Token);
+
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        card.Trust.ShouldBe(RuntimeTrust.PreflightFailed);
+        card.ProblemCode.ShouldBe("init_tools");
+        (await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", Token)).ShouldBe(new ThreadRefused(SendBlock.RuntimeNotTrusted));
+        Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Allowing_is_refused_for_a_tested_version()
+    {
+        await _fixture.StartAsync();
+
+        await _fixture.Engine.Providers.AllowUntestedRuntimeAsync(Fake, Token);
+
+        Provider.Preflights.Count.ShouldBe(1);
+        StoredSetting().UntestedAllowed.ShouldBeFalse();
+    }
+
+    /// <summary>AC-5: one preflight per pin and contract version; a second turn does not run it; a new contract or a re-resolve does.</summary>
+    [Fact]
+    public async Task The_preflight_runs_once_per_pin_and_contract()
+    {
+        await _fixture.StartAsync();
+        Provider.Spawns.ShouldBe(2); // the version run and the preflight, right after the first resolution
+
+        await _fixture.RunThreadAsync();
+        await _fixture.RunThreadAsync("Second");
+        Provider.Spawns.ShouldBe(4);
+        Provider.Preflights.Count.ShouldBe(1);
+
+        await _fixture.RestartAsync();
+        await _fixture.RunThreadAsync("After a restart");
+        Provider.Preflights.Count.ShouldBe(1);
+
+        // A new Saffron build with another spawn contract: the stored result no longer counts.
+        Provider.RuntimeContractVersion = 3;
+        await _fixture.RestartAsync();
+        Provider.Preflights.Count.ShouldBe(1);
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.Connected);
+        await _fixture.RunThreadAsync("Under the new contract");
+        await _fixture.RunThreadAsync("And again");
+        Provider.Preflights.Count.ShouldBe(2);
+        StoredSetting().ContractVersion.ShouldBe(3);
+
+        await _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
+        Provider.Preflights.Count.ShouldBe(3);
+        Provider.ResolveCalls.ShouldBe(2);
+        Provider.Spawns.ShouldBe(2 + 3 + 3 + 2);
+    }
+
+    [Fact]
+    public async Task Two_turns_that_find_the_preflight_due_share_one_run()
+    {
+        await _fixture.StartAsync();
+        Provider.RuntimeContractVersion = 3;
+        await _fixture.RestartAsync();
+        TurnGate preflight = new();
+        Provider.PreflightGate = preflight;
+
+        Task<StartThreadResult> first = _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "One", Token);
+        await preflight.Reached.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        Task<StartThreadResult> second = _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Two", Token);
+        await Task.Delay(TimeSpan.FromMilliseconds(100), Token);
+        second.IsCompleted.ShouldBeFalse();
+        preflight.Release();
+
+        (await first).ShouldBeOfType<ThreadStarted>();
+        (await second).ShouldBeOfType<ThreadStarted>();
+        Provider.Preflights.Count.ShouldBe(2); // one at the first start, one shared by the two turns
+    }
+
+    /// <summary>AC-6: a preflight that fails hands no user message to any process.</summary>
+    [Fact]
+    public async Task A_failed_preflight_sends_no_message()
+    {
+        Provider.PreflightResult = new PreflightResult(Passed: false, "preflight_authenticated");
+        await _fixture.StartAsync();
+
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        card.Trust.ShouldBe(RuntimeTrust.PreflightFailed);
+        card.ProblemCode.ShouldBe("preflight_authenticated");
+        (await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "A secret plan", Token)).ShouldBe(new ThreadRefused(SendBlock.RuntimeNotTrusted));
+        Provider.Requests.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_preflight_due_at_a_turn_that_fails_refuses_the_turn_and_records_nothing()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await _fixture.RunThreadAsync();
+        Provider.RuntimeContractVersion = 3;
+        Provider.PreflightResult = new PreflightResult(Passed: false, "init_permission_mode");
+        await _fixture.RestartAsync();
+        string before = _fixture.Column("SELECT count(*) FROM event").Single();
+
+        SendBlock block = await _fixture.Engine.Threads.SendAsync(thread, "A secret plan", Token);
+
+        block.ShouldBe(SendBlock.RuntimeNotTrusted);
+        Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT count(*) FROM event").ShouldBe([before]);
+        (await CardAsync()).Runtime!.ProblemCode.ShouldBe("init_permission_mode");
+    }
+
+    /// <summary>Section 2.2: the keychain's "Try again" and "Unlock" no longer touch the runtime, and a turn's recheck starts nothing unless a preflight is due.</summary>
+    [Fact]
+    public async Task Try_again_and_unlock_start_nothing()
+    {
+        await _fixture.StartAsync();
+        int spawns = Provider.Spawns;
+        int checks = Provider.CheckCalls;
+
+        await _fixture.Engine.Providers.RefreshAsync(Fake, mayPrompt: false, Token);
+        await _fixture.Engine.Providers.RefreshAsync(Fake, mayPrompt: true, Token);
+        await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", Token);
+        await Provider.RequestedAsync(1);
+
+        Provider.Spawns.ShouldBe(spawns + 1);
+        Provider.CheckCalls.ShouldBe(checks);
+    }
+
+    private RuntimeSetting StoredSetting() =>
+        JsonSerializer.Deserialize(_fixture.Column("SELECT value_json FROM setting WHERE key = 'provider.fake.runtime'").Single(), EventJson.Default.RuntimeSetting)!;
+
+    private async Task<ProviderCard> CardAsync() =>
+        (await TurnTests.FirstAsync(_fixture.Engine.Providers.ObserveAsync(CancellationToken.None))).ShouldHaveSingleItem();
+}

@@ -190,6 +190,10 @@ internal sealed record FixedPaths(string DataDirectory) : IAppPaths
     public string ProviderDirectory(string providerId) => Path.Combine(ProviderRoot, providerId);
 
     public string ProviderStateDirectory(string providerId, string threadId) => Path.Combine(ProviderDirectory(providerId), "threads", threadId);
+
+    public string BlobRoot => Path.Combine(DataDirectory, "blobs");
+
+    public string BlobDirectory(string threadId) => Path.Combine(BlobRoot, threadId);
 }
 
 internal static partial class TestLog

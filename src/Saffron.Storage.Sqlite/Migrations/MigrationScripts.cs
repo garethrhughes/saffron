@@ -25,6 +25,7 @@ public static class MigrationScripts
     public static IReadOnlyDictionary<int, string> ShippedSha256 { get; } = new Dictionary<int, string>
     {
         [1] = "d4ce915140c771e69d160bae0c2554bd13ef02ec50cb3148565ca118c393f463",
+        [2] = "6308ea0d90cc314077212ed53a1b4d211e80aacb0c209e8eac7bb20583a7ab36",
     };
 
     public static IReadOnlyList<MigrationScript> Embedded { get; } = Load();

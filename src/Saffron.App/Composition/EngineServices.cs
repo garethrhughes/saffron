@@ -43,7 +43,11 @@ public static class EngineServices
                 new ClaudeCodeOptions { PassThroughEnvironment = passThrough, ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe") },
                 new SystemProcessLauncher(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
-            EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths));
+            EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths))
+            {
+                // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
+                HomeDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
+            };
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
         services.AddSingleton<IEngineHost>(provider => provider.GetRequiredService<SaffronEngine>());

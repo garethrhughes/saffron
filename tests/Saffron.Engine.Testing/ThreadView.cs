@@ -34,6 +34,9 @@ public sealed class ThreadView : IAsyncDisposable
 
     public ComposerState? Composer { get; private set; }
 
+    /// <summary>The failure card as the view would draw it: from the snapshot, then each FailureChanged.</summary>
+    public FailureCard? Failure { get; private set; }
+
     public bool HasOlder { get; private set; }
 
     public bool Removed { get; private set; }
@@ -95,6 +98,18 @@ public sealed class ThreadView : IAsyncDisposable
         if (_settle is not null)
         {
             await _settle().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The tool rows as shown now, in order.</summary>
+    public IReadOnlyList<ToolCallItem> ToolCalls
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _items.OfType<ToolCallItem>()];
+            }
         }
     }
 
@@ -161,6 +176,7 @@ public sealed class ThreadView : IAsyncDisposable
             case ThreadReset reset:
                 Header = reset.Snapshot.Header;
                 Composer = reset.Snapshot.Composer;
+                Failure = reset.Snapshot.Failure;
                 HasOlder = reset.Snapshot.HasOlder;
                 _items.Clear();
                 _items.AddRange(reset.Snapshot.Items);
@@ -219,6 +235,9 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case MessageClosed done:
                 Change(done.Seq, message => message with { IsStreaming = false, WasInterrupted = done.WasInterrupted });
+                break;
+            case FailureChanged failure:
+                Failure = failure.Card;
                 break;
             case ThreadRemoved:
                 Removed = true;

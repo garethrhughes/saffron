@@ -17,6 +17,9 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 {
     /// <summary>Takes the lock that keeps a second engine off the same data folder; null when it is held. Replaced only by tests, which need to let go of it the way a killed process does.</summary>
     public Func<IAppPaths, IDisposable?> AcquireLock { get; init; } = static paths => DataFolderLock.TryAcquire(paths.DataDirectory);
+
+    /// <summary>The user's home folder, shown as <c>~</c> in the paths on the Providers card (feature 0002, section 2.6). Given by the head: Core reads no environment. Null shows paths whole.</summary>
+    public string? HomeDirectory { get; init; }
 }
 
 /// <summary>
@@ -50,8 +53,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _logger = loggers.CreateLogger<SaffronEngine>();
         ISecretStore logged = new LoggingSecretStore(secrets, loggers.CreateLogger<LoggingSecretStore>());
         ThreadCatalog catalog = new();
-        _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, loggers.CreateLogger<ProviderSettingsService>());
-        _threads = new ThreadEngine(options.Paths, store, provider, logged, _settings, catalog, _lifecycle, time, loggers.CreateLogger<ThreadEngine>());
+        _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, loggers.CreateLogger<ProviderSettingsService>());
+        BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
+        _threads = new ThreadEngine(options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, loggers.CreateLogger<ThreadEngine>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _lifecycle, time);
     }
 

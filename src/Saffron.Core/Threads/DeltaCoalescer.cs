@@ -7,7 +7,8 @@ namespace Saffron.Core.Threads;
 /// Gathers one subscription's changes into batches, at most 30 a second (proposal 0001, section 6; feature
 /// brief 0001, AC-23). Text for the same tail block is joined, so a batch holds at most one
 /// <see cref="TailTextAppended"/> for a message; text for a block that closes in the same batch is left out,
-/// because the closed block replaces it. Not thread-safe: its owner serialises calls.
+/// because the closed block replaces it. A row replaced twice in a batch is sent once (feature 0002, section
+/// 4.5, AC-22). Not thread-safe: its owner serialises calls.
 /// </summary>
 public sealed class DeltaCoalescer(TimeProvider time)
 {
@@ -42,6 +43,16 @@ public sealed class DeltaCoalescer(TimeProvider time)
             case ComposerChanged:
                 _pending.RemoveAll(pending => pending is ComposerChanged);
                 break;
+            case FailureChanged:
+                _pending.RemoveAll(pending => pending is FailureChanged);
+                break;
+            case ItemReplaced replaced:
+                if (FoldIntoPending(replaced))
+                {
+                    return;
+                }
+
+                break;
             default:
                 break;
         }
@@ -70,4 +81,34 @@ public sealed class DeltaCoalescer(TimeProvider time)
         MarkSent();
         return true;
     }
+
+    /// <summary>
+    /// A replacement drops an earlier pending replacement of the same row, and when the row was appended in this
+    /// batch it changes the appended row instead of following it. Not when a streaming message's block changes
+    /// for that row are pending after the append: they must still apply before the replacement. True when the
+    /// replacement was folded into an append and is not to be added.
+    /// </summary>
+    private bool FoldIntoPending(ItemReplaced replaced)
+    {
+        long seq = replaced.Item.Seq;
+        _pending.RemoveAll(pending => pending is ItemReplaced earlier && earlier.Item.Seq == seq);
+        int appended = _pending.FindIndex(pending => pending is ItemsAppended append && append.Items.Any(item => item.Seq == seq));
+        if (appended < 0 || _pending.Skip(appended + 1).Any(pending => Touches(pending, seq)))
+        {
+            return false;
+        }
+
+        ItemsAppended append = (ItemsAppended)_pending[appended];
+        _pending[appended] = new ItemsAppended([.. append.Items.Select(item => item.Seq == seq ? replaced.Item : item)]);
+        return true;
+    }
+
+    private static bool Touches(ThreadDelta delta, long seq) => delta switch
+    {
+        BlockOpened opened => opened.Seq == seq,
+        TailTextAppended text => text.Seq == seq,
+        BlockClosed closed => closed.Seq == seq,
+        MessageClosed message => message.Seq == seq,
+        _ => false,
+    };
 }
