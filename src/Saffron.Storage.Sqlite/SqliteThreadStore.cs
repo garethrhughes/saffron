@@ -16,6 +16,7 @@ namespace Saffron.Storage.Sqlite;
 public sealed partial class SqliteThreadStore : IThreadStore
 {
     private const int SqliteError = 1;
+    private const string EventColumns = "thread_id, seq, step_execution_id, kind, ts, payload_json, blob_ref, ref_seq";
 
     private readonly SqliteStoreOptions _options;
     private readonly TimeProvider _time;
@@ -104,23 +105,33 @@ public sealed partial class SqliteThreadStore : IThreadStore
             {
                 using SqliteCommand command = connection.CreateCommand();
                 // One fixed statement: the kinds, when there are any, are one bound value, a JSON list.
-                command.CommandText = "SELECT thread_id, seq, step_execution_id, kind, ts, payload_json FROM event WHERE thread_id = $thread AND seq < $before AND ($kinds IS NULL OR kind IN (SELECT value FROM json_each($kinds))) ORDER BY seq DESC LIMIT $count";
+                command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND seq < $before AND ($kinds IS NULL OR kind IN (SELECT value FROM json_each($kinds))) ORDER BY seq DESC LIMIT $count";
                 command.Parameters.AddWithValue("$kinds", kinds.Count == 0 ? DBNull.Value : JsonList(kinds));
                 command.Parameters.AddWithValue("$thread", threadId);
                 command.Parameters.AddWithValue("$before", beforeSeq);
                 command.Parameters.AddWithValue("$count", count);
                 using SqliteDataReader reader = command.ExecuteReader();
-                List<StoredEvent> events = [];
-                while (reader.Read())
-                {
-                    events.Add(new StoredEvent(reader.GetString(0), reader.GetInt64(1), NullableString(reader, 2), reader.GetString(3), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.GetString(5)));
-                }
-
+                List<StoredEvent> events = ReadEvents(reader);
                 events.Reverse();
                 return events;
             },
             cancellationToken);
     }
+
+    public Task<IReadOnlyList<StoredEvent>> ReadByRefAsync(string threadId, long fromRefSeq, long toRefSeq, string kind, CancellationToken cancellationToken) => Read<IReadOnlyList<StoredEvent>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            // One fixed statement, served by the partial index event_by_ref (0002_tool_events.sql).
+            command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND ref_seq IS NOT NULL AND ref_seq BETWEEN $from AND $to AND kind = $kind ORDER BY seq";
+            command.Parameters.AddWithValue("$thread", threadId);
+            command.Parameters.AddWithValue("$from", fromRefSeq);
+            command.Parameters.AddWithValue("$to", toRefSeq);
+            command.Parameters.AddWithValue("$kind", kind);
+            using SqliteDataReader reader = command.ExecuteReader();
+            return ReadEvents(reader);
+        },
+        cancellationToken);
 
     public Task<IReadOnlyList<InFlightMessage>> ReadInFlightAsync(CancellationToken cancellationToken) => Read<IReadOnlyList<InFlightMessage>>(
         connection =>
@@ -570,8 +581,22 @@ public sealed partial class SqliteThreadStore : IThreadStore
     }
 
     private void InsertEvent(SqliteTransaction transaction, StoredEvent stored) => Execute(
-        transaction, "INSERT INTO event (thread_id, seq, step_execution_id, kind, ts, payload_json) VALUES ($a, $b, $c, $d, $e, $f)",
-        stored.ThreadId, stored.Seq, stored.StepExecutionId, stored.Kind, stored.At.ToUnixTimeMilliseconds(), stored.PayloadJson);
+        transaction, "INSERT INTO event (thread_id, seq, step_execution_id, kind, ts, payload_json, blob_ref, ref_seq) VALUES ($a, $b, $c, $d, $e, $f, $g, $h)",
+        stored.ThreadId, stored.Seq, stored.StepExecutionId, stored.Kind, stored.At.ToUnixTimeMilliseconds(), stored.PayloadJson, stored.BlobRef, stored.RefSeq);
+
+    /// <summary>Rows selected with <see cref="EventColumns"/>, in the order read.</summary>
+    private static List<StoredEvent> ReadEvents(SqliteDataReader reader)
+    {
+        List<StoredEvent> events = [];
+        while (reader.Read())
+        {
+            events.Add(new StoredEvent(
+                reader.GetString(0), reader.GetInt64(1), NullableString(reader, 2), reader.GetString(3), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.GetString(5),
+                NullableString(reader, 6), reader.IsDBNull(7) ? null : reader.GetInt64(7)));
+        }
+
+        return events;
+    }
 
     /// <summary>Runs one statement. Parameters are named $a, $b, ... in the order given; every value is bound, none is in the text.</summary>
     private void Execute(SqliteTransaction transaction, string sql, params object?[] values)

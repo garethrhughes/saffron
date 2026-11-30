@@ -16,6 +16,7 @@ public sealed class AppPaths : IAppPaths
     private const string ScratchFolderName = "scratch";
     private const string ProviderFolderName = "provider";
     private const string ThreadsFolderName = "threads";
+    private const string BlobsFolderName = "blobs";
 
     private AppPaths(string dataDirectory) => DataDirectory = dataDirectory;
 
@@ -26,6 +27,8 @@ public sealed class AppPaths : IAppPaths
     public string ScratchRoot => Path.Combine(DataDirectory, ScratchFolderName);
 
     public string ProviderRoot => Path.Combine(DataDirectory, ProviderFolderName);
+
+    public string BlobRoot => Path.Combine(DataDirectory, BlobsFolderName);
 
     /// <summary>
     /// Resolves the folder for this machine. .NET maps <see cref="Environment.SpecialFolder.LocalApplicationData"/>
@@ -52,6 +55,8 @@ public sealed class AppPaths : IAppPaths
 
     public string ProviderStateDirectory(string providerId, string threadId) =>
         Path.Combine(ProviderDirectory(providerId), ThreadsFolderName, FolderNameFrom(threadId));
+
+    public string BlobDirectory(string threadId) => Path.Combine(BlobRoot, FolderNameFrom(threadId));
 
     /// <summary>
     /// An id used as one folder name. Ids are made by Saffron (a thread id is 32 hex characters), so anything

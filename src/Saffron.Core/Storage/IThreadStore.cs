@@ -8,7 +8,9 @@ public sealed record ThreadRecord(
     string ProviderId, string ModelAlias, string? ProviderSession, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 /// <summary>A row of <c>event</c>. <paramref name="PayloadJson"/> is one of the payload records in <c>Saffron.Core.Threads</c>.</summary>
-public sealed record StoredEvent(string ThreadId, long Seq, string? StepExecutionId, string Kind, DateTimeOffset At, string PayloadJson);
+/// <param name="BlobRef">The SHA-256 of the blob that holds the payload's large field, or null (feature 0002, section 4.3).</param>
+/// <param name="RefSeq">The event this one completes (a <c>tool_result</c> names its <c>tool_call</c>), or null.</param>
+public sealed record StoredEvent(string ThreadId, long Seq, string? StepExecutionId, string Kind, DateTimeOffset At, string PayloadJson, string? BlobRef = null, long? RefSeq = null);
 
 /// <summary>A row of <c>message_in_flight</c>: the text of a message that was still streaming at its last checkpoint.</summary>
 public sealed record InFlightMessage(string ThreadId, long Seq, string StepExecutionId, string RunId, DateTimeOffset StartedAt, DateTimeOffset CheckpointedAt, string Text);
@@ -104,6 +106,12 @@ public interface IThreadStore : IAsyncDisposable
     /// <paramref name="kinds"/> empty means every kind.
     /// </summary>
     Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Every event of <paramref name="kind"/> whose <c>ref_seq</c> is between <paramref name="fromRefSeq"/> and
+    /// <paramref name="toRefSeq"/>, both included, in seq order: the results of the calls on a page (feature 0002, section 4.5).
+    /// </summary>
+    Task<IReadOnlyList<StoredEvent>> ReadByRefAsync(string threadId, long fromRefSeq, long toRefSeq, string kind, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<InFlightMessage>> ReadInFlightAsync(CancellationToken cancellationToken);
 

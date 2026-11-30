@@ -29,6 +29,9 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     public Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken) =>
         inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken);
 
+    public Task<IReadOnlyList<StoredEvent>> ReadByRefAsync(string threadId, long fromRefSeq, long toRefSeq, string kind, CancellationToken cancellationToken) =>
+        inner.ReadByRefAsync(threadId, fromRefSeq, toRefSeq, kind, cancellationToken);
+
     public Task<IReadOnlyList<InFlightMessage>> ReadInFlightAsync(CancellationToken cancellationToken) => inner.ReadInFlightAsync(cancellationToken);
 
     public Task<IReadOnlyDictionary<string, long>> ReadHighestSeqAsync(CancellationToken cancellationToken) => inner.ReadHighestSeqAsync(cancellationToken);

@@ -26,4 +26,10 @@ public interface IAppPaths
 
     /// <summary>The folder a provider's runtime keeps its files in for one thread, so deleting the thread is deleting this folder.</summary>
     string ProviderStateDirectory(string providerId, string threadId);
+
+    /// <summary>The folder that holds one blob folder per thread (feature 0002, section 4.3, D-8).</summary>
+    string BlobRoot { get; }
+
+    /// <summary>A thread's blobs, each named by the SHA-256 of its content, so deleting the thread's blobs is deleting this folder.</summary>
+    string BlobDirectory(string threadId);
 }

@@ -10,8 +10,8 @@ namespace Saffron.Storage.Sqlite.Tests;
 /// <summary>Feature brief 0001, section 3.4 and AC-21.</summary>
 public sealed class MigrationTests : IAsyncDisposable
 {
-    private static readonly MigrationScript AddsATable = new(2, "0002_adds_a_table", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT;");
-    private static readonly MigrationScript Fails = new(2, "0002_fails", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT; INSERT INTO no_such_table VALUES (1);");
+    private static readonly MigrationScript AddsATable = new(3, "0003_adds_a_table", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT;");
+    private static readonly MigrationScript Fails = new(3, "0003_fails", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT; INSERT INTO no_such_table VALUES (1);");
 
     private readonly StoreFixture _fixture = new();
 
@@ -45,13 +45,13 @@ public sealed class MigrationTests : IAsyncDisposable
     [Fact]
     public async Task A_database_that_is_behind_is_copied_and_then_upgraded()
     {
-        await CreateVersionOneWithAThreadAsync();
+        await CreateCurrentWithAThreadAsync();
 
         StoreOpenOutcome outcome = await _fixture.Create([.. MigrationScripts.Embedded, AddsATable]).OpenAsync(TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(StoreOpenOutcome.Ready);
         Tables().ShouldContain("added");
-        _fixture.Count("schema_version").ShouldBe(2);
+        _fixture.Count("schema_version").ShouldBe(3);
         _fixture.Count("thread").ShouldBe(1);
         Tables(_fixture.Options().PreMigrationCopy).ShouldNotContain("added");
     }
@@ -59,7 +59,7 @@ public sealed class MigrationTests : IAsyncDisposable
     [Fact]
     public async Task The_copy_is_deleted_at_the_first_start_after_the_one_that_migrated()
     {
-        await CreateVersionOneWithAThreadAsync();
+        await CreateCurrentWithAThreadAsync();
         IReadOnlyList<MigrationScript> scripts = [.. MigrationScripts.Embedded, AddsATable];
         await using (SqliteThreadStore migrating = new(_fixture.Options(scripts), _fixture.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteThreadStore>.Instance))
         {
@@ -75,20 +75,20 @@ public sealed class MigrationTests : IAsyncDisposable
     [Fact]
     public async Task A_failing_script_puts_the_copy_back_and_says_so()
     {
-        await CreateVersionOneWithAThreadAsync();
+        await CreateCurrentWithAThreadAsync();
 
         StoreOpenOutcome outcome = await _fixture.Create([.. MigrationScripts.Embedded, Fails]).OpenAsync(TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(StoreOpenOutcome.MigrationFailedAndRestored);
         Tables().ShouldNotContain("added");
-        _fixture.Count("schema_version").ShouldBe(1);
+        _fixture.Count("schema_version").ShouldBe(2);
         _fixture.Count("thread").ShouldBe(1);
     }
 
     [Fact]
     public async Task A_store_that_did_not_open_accepts_no_write()
     {
-        await CreateVersionOneWithAThreadAsync();
+        await CreateCurrentWithAThreadAsync();
         SqliteThreadStore store = _fixture.Create([.. MigrationScripts.Embedded, Fails]);
         await store.OpenAsync(TestContext.Current.CancellationToken);
 
@@ -142,7 +142,88 @@ public sealed class MigrationTests : IAsyncDisposable
         }
     }
 
-    private async Task CreateVersionOneWithAThreadAsync()
+    /// <summary>AC-21: the first real upgrade, a slice 1 database with a thread and its events in it.</summary>
+    [Fact]
+    public async Task Tool_events_upgrade_a_slice_1_database_with_threads_in_it_and_take_the_copy_first()
+    {
+        await CreateSliceOneWithAThreadAsync();
+
+        StoreOpenOutcome outcome = await _fixture.Create().OpenAsync(TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(StoreOpenOutcome.Ready);
+        Columns("event").ShouldContain("blob_ref");
+        Columns("event").ShouldContain("ref_seq");
+        Indexes().ShouldContain("event_by_ref");
+        _fixture.Count("schema_version", "version = 2 AND script_sha256 = '" + MigrationScripts.ShippedSha256[2] + "'").ShouldBe(1);
+        _fixture.Count("thread").ShouldBe(1);
+        _fixture.Count("event", "seq = 1 AND payload_json = '{\"role\":\"user\",\"text\":\"kept\"}' AND blob_ref IS NULL AND ref_seq IS NULL").ShouldBe(1);
+        File.Exists(_fixture.Options().PreMigrationCopy).ShouldBeTrue();
+        Columns("event", _fixture.Options().PreMigrationCopy).ShouldNotContain("blob_ref");
+    }
+
+    /// <summary>AC-21: a failure in the same upgrade puts the slice 1 database back as it was.</summary>
+    [Fact]
+    public async Task A_failure_in_the_upgrade_from_slice_1_puts_the_slice_1_database_back()
+    {
+        await CreateSliceOneWithAThreadAsync();
+
+        StoreOpenOutcome outcome = await _fixture.Create([.. MigrationScripts.Embedded, Fails]).OpenAsync(TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(StoreOpenOutcome.MigrationFailedAndRestored);
+        Columns("event").ShouldNotContain("blob_ref");
+        _fixture.Count("schema_version").ShouldBe(1);
+        _fixture.Count("event").ShouldBe(1);
+    }
+
+    [Fact]
+    public void The_tool_events_script_is_the_second_and_its_hash_is_in_the_shipped_list()
+    {
+        MigrationScripts.Embedded[1].Name.ShouldBe("0002_tool_events");
+        MigrationScripts.ShippedSha256[2].ShouldBe(MigrationScripts.Embedded[1].Sha256);
+    }
+
+    private async Task CreateSliceOneWithAThreadAsync()
+    {
+        await using SqliteThreadStore store = new(_fixture.Options([MigrationScripts.Embedded[0]]), _fixture.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteThreadStore>.Instance);
+        await store.OpenAsync(TestContext.Current.CancellationToken);
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), TestContext.Current.CancellationToken);
+        Execute("INSERT INTO event (thread_id, seq, step_execution_id, kind, ts, payload_json) VALUES ('t1', 1, NULL, 'message', 0, '{\"role\":\"user\",\"text\":\"kept\"}')");
+    }
+
+    private void Execute(string sql)
+    {
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = _fixture.DatabaseFile, Pooling = false }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+
+        // A test helper: the statement is a literal in this file.
+        command.CommandText = sql; // nosemgrep: csharp-sqli
+        command.ExecuteNonQuery();
+    }
+
+    private string[] Columns(string table, string? file = null) => Names("SELECT name FROM pragma_table_info('" + table + "') ORDER BY name", file);
+
+    private string[] Indexes() => Names("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name", file: null);
+
+    private string[] Names(string sql, string? file)
+    {
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = file ?? _fixture.DatabaseFile, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+
+        // A test helper: the statement is a literal in this file.
+        command.CommandText = sql; // nosemgrep: csharp-sqli
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<string> names = [];
+        while (reader.Read())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return [.. names];
+    }
+
+    private async Task CreateCurrentWithAThreadAsync()
     {
         await using SqliteThreadStore store = new(_fixture.Options(), _fixture.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteThreadStore>.Instance);
         await store.OpenAsync(TestContext.Current.CancellationToken);
