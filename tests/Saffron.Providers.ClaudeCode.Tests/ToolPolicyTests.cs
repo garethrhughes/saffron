@@ -38,6 +38,16 @@ public sealed class ToolPolicyTests
     public void A_read_of_a_placeholder_or_a_write_to_a_name_like_one_is_allowed(string tool, string path) =>
         Verdict(tool, FilePath(path)).ShouldBe(ToolVerdict.Allowed);
 
+    /// <summary>Infosec F5: a file tool whose path is missing or not a string names no path that can be checked, so it is outside.</summary>
+    [Theory]
+    [InlineData("Read", """{}""")]
+    [InlineData("Edit", """{"old_string":"a","new_string":"b"}""")]
+    [InlineData("Write", """{"file_path":null,"content":"x"}""")]
+    [InlineData("Write", """{"file_path":5,"content":"x"}""")]
+    [InlineData("Read", """{"file_path":["a.txt"]}""")]
+    public void A_file_tool_without_a_string_path_is_outside(string tool, string inputJson) =>
+        Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
+
     [Fact]
     public void A_protected_write_that_succeeded_is_a_breach_and_one_that_was_refused_is_denied()
     {

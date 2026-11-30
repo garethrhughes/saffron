@@ -31,7 +31,8 @@ public static class ScratchpadToolPolicy
         JsonElement root = input.RootElement;
         bool outside = name switch
         {
-            "Read" or "Edit" or "Write" => Text(root, "file_path") is string file && IsOutside(file, workingDirectory),
+            // Infosec F5: a missing or non-string path names nothing that can be checked.
+            "Read" or "Edit" or "Write" => Text(root, "file_path") is not string file || IsOutside(file, workingDirectory),
 
             // An absent path means the working directory.
             "Grep" => Text(root, "path") is string folder && IsOutside(folder, workingDirectory),
