@@ -24,6 +24,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private const uint DirectoryType = 0x4000;
     private const uint PermissionMask = 0xFFF;
     private const int OutOfRange = 34;
+    private const int NoSuchFile = 2;
     private const int FirstBufferSize = 1024;
     private const int LargestBufferSize = 1 << 20;
 
@@ -33,28 +34,33 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     public uint CurrentUserId => _userId;
 
-    public FileIdentity? Read(string path)
+    public FileIdentity? Read(string path) => Lookup(path).Identity;
+
+    public FileLookup Lookup(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         Statx buffer;
         if (statx(AtCurrentDirectory, path, AtSymlinkNoFollow, StatxBasicStats, &buffer) != 0)
         {
-            // Not there, not reachable or not readable: no identity, and every check that needed one refuses.
-            return null;
+            // Infosec N4 of the second round: only ENOENT is "not there". Not reachable or not readable is no
+            // identity and not absent, and every check that needed either refuses.
+            return new FileLookup(null, IsAbsent: Marshal.GetLastPInvokeError() == NoSuchFile);
         }
 
         if ((buffer.Mask & Needed) != Needed)
         {
-            return null;
+            return new FileLookup(null, IsAbsent: false);
         }
 
         uint type = buffer.Mode & TypeMask;
         long modified = (buffer.ModifiedSeconds * 1000) + (buffer.ModifiedNanoseconds / 1_000_000);
         long changed = (buffer.ChangedSeconds * 1000) + (buffer.ChangedNanoseconds / 1_000_000);
-        return new FileIdentity(
-            IsLink: type == LinkType, IsRegularFile: type == RegularType, IsDirectory: type == DirectoryType,
-            buffer.OwnerId, buffer.GroupId, buffer.Mode & PermissionMask,
-            Device(buffer.DeviceMajor, buffer.DeviceMinor), buffer.Inode, (long)buffer.Size, modified, changed);
+        return new FileLookup(
+            new FileIdentity(
+                IsLink: type == LinkType, IsRegularFile: type == RegularType, IsDirectory: type == DirectoryType,
+                buffer.OwnerId, buffer.GroupId, buffer.Mode & PermissionMask,
+                Device(buffer.DeviceMajor, buffer.DeviceMinor), buffer.Inode, (long)buffer.Size, modified, changed),
+            IsAbsent: false);
     }
 
     /// <summary>
@@ -125,7 +131,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private static ulong Device(uint major, uint minor) =>
         ((ulong)(major & 0xFFFFF000) << 32) | ((ulong)(major & 0xFFF) << 8) | ((ulong)(minor & 0xFFFFFF00) << 12) | (minor & 0xFF);
 
-    [LibraryImport(LibC, EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport(LibC, EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int statx(int directory, string path, int flags, uint mask, Statx* buffer);
 
     [LibraryImport(LibC, EntryPoint = "geteuid")]

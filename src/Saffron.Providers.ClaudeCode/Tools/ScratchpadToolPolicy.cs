@@ -238,11 +238,15 @@ public static class ScratchpadToolPolicy
     /// </summary>
     private static string Unresolved(string path, string workingDirectory) => Path.Combine(workingDirectory, path);
 
+    /// <summary>A write to a placeholder; one whose path cannot be resolved is taken as one (fail closed).</summary>
     private static bool IsPlaceholder(string path, string workingDirectory)
     {
-        string folder = Path.TrimEndingDirectorySeparator(FolderPaths.Resolved(workingDirectory));
-        string full = FolderPaths.Resolved(Unresolved(path, workingDirectory));
-        return FolderPlaceholders.IsProtected(Path.GetRelativePath(folder, full).Replace(Path.DirectorySeparatorChar, '/'));
+        if (FolderPaths.Resolved(workingDirectory) is not string folder || FolderPaths.Resolved(Unresolved(path, workingDirectory)) is not string full)
+        {
+            return true;
+        }
+
+        return FolderPlaceholders.IsProtected(Path.GetRelativePath(Path.TrimEndingDirectorySeparator(folder), full).Replace(Path.DirectorySeparatorChar, '/'));
     }
 
     /// <summary>

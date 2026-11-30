@@ -42,7 +42,12 @@ internal static class FileChain
                 return new ChainWalk(RefusedNotFile, null, null, hops);
             }
 
-            string folder = FolderPaths.Resolved(parent);
+            if (FolderPaths.Resolved(parent) is not string folder)
+            {
+                // A folder on the way whose links cannot be read, or too many links: as for one that cannot be read.
+                return new ChainWalk(Missing, null, null, hops);
+            }
+
             current = Path.Combine(folder, Path.GetFileName(current));
             FileIdentity? holder = reader.Read(folder);
             FileIdentity? file = reader.Read(current);

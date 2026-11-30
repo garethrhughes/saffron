@@ -33,14 +33,16 @@ internal static class FolderPlaceholders
     /// <summary>
     /// True when every placeholder in <paramref name="workingDirectory"/> is absent or as the CLI makes it: a file
     /// that is regular, empty and not a link; a folder that is a folder and not a link. Read without following links.
-    /// What it does not cover: the contents of the two folders (writes under them are denied by rule and are a breach).
+    /// Absent means "not there" (ENOENT) only: a placeholder that cannot be read refuses (infosec N4 of the second
+    /// round). What it does not cover: the contents of the two folders (writes under them are denied by rule and are
+    /// a breach).
     /// </summary>
     public static bool AreAsTheCliMakesThem(string workingDirectory, IFileIdentityReader files)
     {
         ArgumentNullException.ThrowIfNull(files);
         foreach (string name in Files)
         {
-            if (files.Read(Path.Combine(workingDirectory, name)) is FileIdentity file && (file.IsLink || !file.IsRegularFile || file.Size != 0))
+            if (files.Lookup(Path.Combine(workingDirectory, name)) is not { IsAbsent: true } and not { Identity: { IsLink: false, IsRegularFile: true, Size: 0 } })
             {
                 return false;
             }
@@ -48,7 +50,7 @@ internal static class FolderPlaceholders
 
         foreach (string name in Folders)
         {
-            if (files.Read(Path.Combine(workingDirectory, name)) is FileIdentity folder && (folder.IsLink || !folder.IsDirectory))
+            if (files.Lookup(Path.Combine(workingDirectory, name)) is not { IsAbsent: true } and not { Identity: { IsLink: false, IsDirectory: true } })
             {
                 return false;
             }

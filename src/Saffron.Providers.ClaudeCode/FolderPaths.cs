@@ -6,13 +6,17 @@ internal static class FolderPaths
     /// <summary>As many links as the kernel itself follows in one path (Linux: 40).</summary>
     private const int MostLinks = 40;
 
+    /// <summary>What <see cref="FileSystemInfo.Attributes"/> gives for a path that is not there.</summary>
+    private const int NotThere = -1;
+
     /// <summary>
     /// The path the kernel would reach, as <c>realpath</c> walks it (infosec F3): part by part from the root, each
     /// link followed when it is met, and each <c>..</c> taken from where the walk is after the links before it, not
     /// from the text. A part that does not exist is kept as written. A relative path is taken against the process's
-    /// working directory; callers pass full paths.
+    /// working directory; callers pass full paths. Null when the path cannot be resolved (infosec N4 of the second
+    /// round): a part that may be a link could not be read, or there are more links than the kernel follows.
     /// </summary>
-    public static string Resolved(string path)
+    public static string? Resolved(string path)
     {
         string start = Path.IsPathRooted(path) ? path : Path.Combine(Directory.GetCurrentDirectory(), path);
         string root = Path.GetPathRoot(start) ?? string.Empty;
@@ -33,14 +37,23 @@ internal static class FolderPaths
             }
 
             string next = Path.Combine(resolved, part);
-            string? target = links < MostLinks ? LinkTarget(next) : null;
-            if (target is null)
+            LinkRead read = LinkTarget(next);
+            if (read.Unreadable)
+            {
+                return null;
+            }
+
+            if (read.Target is not string target)
             {
                 resolved = next;
                 continue;
             }
 
-            links++;
+            if (++links > MostLinks)
+            {
+                return null;
+            }
+
             if (Path.IsPathRooted(target))
             {
                 resolved = Path.GetPathRoot(target) ?? root;
@@ -55,11 +68,19 @@ internal static class FolderPaths
         return resolved;
     }
 
-    /// <summary><paramref name="path"/> is <paramref name="folder"/> or inside it, both resolved, compared ordinally with the folder plus a separator.</summary>
+    /// <summary>
+    /// <paramref name="path"/> is <paramref name="folder"/> or inside it, both resolved, compared ordinally with the
+    /// folder plus a separator. False when either cannot be resolved.
+    /// </summary>
     public static bool IsInside(string path, string folder)
     {
-        string resolvedFolder = Path.TrimEndingDirectorySeparator(Resolved(folder));
-        string resolvedPath = Path.TrimEndingDirectorySeparator(Resolved(path));
+        if (Resolved(folder) is not string resolvedFolder || Resolved(path) is not string resolvedPath)
+        {
+            return false;
+        }
+
+        resolvedFolder = Path.TrimEndingDirectorySeparator(resolvedFolder);
+        resolvedPath = Path.TrimEndingDirectorySeparator(resolvedPath);
         return string.Equals(resolvedPath, resolvedFolder, StringComparison.Ordinal)
             || resolvedPath.StartsWith(resolvedFolder + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
@@ -67,20 +88,23 @@ internal static class FolderPaths
     private static string[] Parts(string path) =>
         path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>A link's target as written in it, or null when the path is not a link, is not there, or cannot be read.</summary>
-    private static string? LinkTarget(string path)
+    /// <summary>
+    /// A link's target as written in it; no target when the path is not a link or is not there; unreadable when the
+    /// kernel would not say (a folder on the way that cannot be searched, a name too long, any other error).
+    /// </summary>
+    private static LinkRead LinkTarget(string path)
     {
         try
         {
-            return new FileInfo(path).LinkTarget;
+            // LinkTarget answers null for every error. Attributes throws for one that is not "not there" (-1).
+            FileInfo info = new(path);
+            return (int)info.Attributes == NotThere ? new LinkRead(null, Unreadable: false) : new LinkRead(info.LinkTarget, Unreadable: false);
         }
-        catch (IOException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
+            return new LinkRead(null, Unreadable: true);
         }
     }
+
+    private readonly record struct LinkRead(string? Target, bool Unreadable);
 }

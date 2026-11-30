@@ -90,6 +90,46 @@ public sealed class ToolPolicyTests
         ScratchpadToolPolicy.Verdict(tool, FilePath(path), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
+    /// <summary>
+    /// Infosec N4 of the second round, on real folders: a path whose links cannot all be read, or that has more
+    /// links than the kernel follows, cannot be resolved, so it is outside. Before, the unread link and the links past
+    /// the cap were taken as plain names inside the folder.
+    /// </summary>
+    [Fact]
+    public void A_path_with_more_links_than_the_kernel_follows_is_outside()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Links on real folders are checked on Unix only.");
+        using RealFolders folders = new();
+        for (int index = 0; index < 41; index++)
+        {
+            folders.Link("l" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), "l" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        File.WriteAllText(Path.Combine(folders.Work, "l41"), "x");
+
+        ScratchpadToolPolicy.Verdict("Read", FilePath("l0"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_path_through_a_folder_that_cannot_be_read_is_outside()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Folder modes are checked on Unix only.");
+        Assert.SkipWhen(Environment.UserName == "root", "Root reads every folder whatever its mode.");
+        using RealFolders folders = new();
+        string locked = Path.Combine(folders.Work, "locked");
+        Directory.CreateDirectory(locked);
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            ScratchpadToolPolicy.Verdict("Read", FilePath("locked/x"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     [Fact]
     public void A_dot_dot_that_stays_inside_after_its_link_is_inside()
     {

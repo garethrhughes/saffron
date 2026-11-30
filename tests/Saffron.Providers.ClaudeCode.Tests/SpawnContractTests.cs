@@ -134,6 +134,8 @@ public sealed class SpawnContractTests : IDisposable
         { ".claude", "a file" },
         { "node_modules/.bin", "a link" },
         { ".claude/agents", "a link" },
+        { ".gitmodules", "unreadable" },
+        { "node_modules", "unreadable" },
     };
 
     /// <summary>
@@ -163,6 +165,10 @@ public sealed class SpawnContractTests : IDisposable
                 break;
             case "a file":
                 _fixture.Files.File(path, mode: 0x1A4, size: 0);
+                break;
+            case "unreadable":
+                // Infosec N4 of the second round: only "not there" (ENOENT) passes; any other error refuses.
+                _fixture.Files.Unreadable.Add(path);
                 break;
         }
 

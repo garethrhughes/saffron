@@ -102,6 +102,26 @@ public sealed class StatxFileIdentityReaderTests : IDisposable
         _reader.IsPrivateGroup(gid).ShouldBe(expected);
     }
 
+    /// <summary>Infosec N4 of the second round: "not there" (ENOENT) is told from every other reason statx gives no identity.</summary>
+    [Fact]
+    public void A_path_that_is_not_there_is_absent_and_one_that_cannot_be_reached_is_not()
+    {
+        Assert.SkipWhen(Run("id", "-u") == "0", "Root searches every folder whatever its mode.");
+        string locked = Path.Combine(_root, "locked");
+        Directory.CreateDirectory(locked);
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            _reader.Lookup(Path.Combine(_root, "nothing")).ShouldBe(new FileLookup(null, IsAbsent: true));
+            _reader.Lookup(Path.Combine(locked, "x")).ShouldBe(new FileLookup(null, IsAbsent: false));
+            _reader.Lookup(_root).Identity.ShouldNotBeNull();
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     [Fact]
     public void A_group_that_is_not_the_users_primary_group_is_never_private()
     {

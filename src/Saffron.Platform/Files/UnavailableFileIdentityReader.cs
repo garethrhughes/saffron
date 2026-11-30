@@ -14,5 +14,8 @@ public sealed class UnavailableFileIdentityReader : IFileIdentityReader
 
     public FileIdentity? Read(string path) => null;
 
+    /// <summary>Nothing can be read here, so nothing is known to be absent either: every check that asks refuses.</summary>
+    public FileLookup Lookup(string path) => new(null, IsAbsent: false);
+
     public bool IsPrivateGroup(uint groupId) => false;
 }

@@ -281,10 +281,15 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
 
     public int ReadCount { get; private set; }
 
-    public FileIdentity? Read(string path)
+    /// <summary>Paths whose identity cannot be read for a reason other than not being there (as statx failing with EACCES).</summary>
+    public HashSet<string> Unreadable { get; } = new(StringComparer.Ordinal);
+
+    public FileIdentity? Read(string path) => Lookup(path).Identity;
+
+    public FileLookup Lookup(string path)
     {
         ReadCount++;
-        return Identities.GetValueOrDefault(path);
+        return Identities.TryGetValue(path, out FileIdentity? identity) ? new FileLookup(identity, IsAbsent: false) : new FileLookup(null, IsAbsent: !Unreadable.Contains(path));
     }
 
     public bool IsPrivateGroup(uint groupId) => PrivateGroups.Contains(groupId);

@@ -99,6 +99,7 @@ public static class InitVerifier
     {
         string left = Path.TrimEndingDirectorySeparator(Path.GetFullPath(reported));
         string right = Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected));
-        return string.Equals(left, right, StringComparison.Ordinal) || string.Equals(FolderPaths.Resolved(left), FolderPaths.Resolved(right), StringComparison.Ordinal);
+        return string.Equals(left, right, StringComparison.Ordinal)
+            || (FolderPaths.Resolved(left) is string resolvedLeft && string.Equals(resolvedLeft, FolderPaths.Resolved(right), StringComparison.Ordinal));
     }
 }
