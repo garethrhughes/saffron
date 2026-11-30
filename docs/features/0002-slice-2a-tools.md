@@ -798,12 +798,12 @@ review is required (any Yes).
 | R-014 | With O-1 (b) still unexercised: no shell tool exists. With O-1 (a) the shell tool exists and every call is denied by the CLI's mode | Section 3; M-A2 |
 | R-020 | Treated as specified: pin, refusals, Changed, Check again | Section 2. Residual: the check-then-exec gap and an in-place rewrite that keeps size and mtime (R-b) |
 | R-021 | Treated: untested versions blocked, preflight per pin and contract, plugins fail closed | Section 2.5. Residual: the preflight cannot exercise the tool policy without a token |
-| new R-a | Until 2b, the CLI's own permission handling (dontAsk, the allow rules, the two block keys) is the only fence for file tools, and a change in it shows only after the fact (the tripwire) | Init check of tools and mode; tripwire; M-A5 per version. Owner: if a breach is ever seen, that CLI version is removed from `TestedVersions` |
-| new R-b | The pinned binary can be swapped between the check and the start, or rewritten in place with its size and mtime kept, by anything that can write its folder (the user's own processes) | 2a gives agents no such write. 2b must add a content hash at resolve and at start before Bash is enabled |
-| new R-c | ADR 0011's "a tool call is durable before it runs" is not held in 2a; a crash between a tool running and its `tool_call` commit leaves a file change with no row | Retry relies on the CLI's transcript (S3(f)); 2b's hub restores the rule |
+| R-023 (R-a) | Until 2b, the CLI's own permission handling (dontAsk, the allow rules, the two block keys) is the only fence for file tools, and a change in it shows only after the fact (the tripwire) | Init check of tools and mode; tripwire; M-A5 per version. Owner: if a breach is ever seen, that CLI version is removed from `TestedVersions` |
+| R-024 (R-b) | The pinned binary can be swapped between the check and the start, or rewritten in place with its size and mtime kept, by anything that can write its folder (the user's own processes) | 2a gives agents no such write. 2b must add a content hash at resolve and at start before Bash is enabled |
+| R-025 (R-c) | ADR 0011's "a tool call is durable before it runs" is not held in 2a; a crash between a tool running and its `tool_call` commit leaves a file change with no row | Retry relies on the CLI's transcript (S3(f)); 2b's hub restores the rule |
 | R-010 | More confidential data at rest: tool payloads and blobs, the files the agent wrote | Folder and file modes; deletion (AC-20) |
 
-The three new rows need ids and the owner's status; this design does not write the register.
+The three new rows are in the register as R-023 to R-025, Open, owner Gareth Hughes, his review pending (added at build, with the V-2, X-4 and V-9 findings folded in).
 
 ## 12. Alternatives considered
 
