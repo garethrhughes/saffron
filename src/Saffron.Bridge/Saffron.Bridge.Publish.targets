@@ -1,0 +1,29 @@
+<Project>
+  <!-- Publishes saffron-bridge with Native AOT for the importing project (feature 0003, section 2.2, D-2): the Linux
+       head, which copies it beside the app and compiles its digest in, and the bridge's tests, which run the real
+       image. Every importer calls Publish with the same properties, so one build publishes it once.
+
+       Sets, for the importer's targets that run after SaffronPublishBridge:
+         SaffronBridgeImage   the published executable
+         SaffronBridgeSha256  its SHA-256, lower-case hex
+
+       Linux only: the Windows and Mac Catalyst head does not build the bridge until slice 9 (its hub refuses). A
+       design-time build (an editor, dotnet format) does not publish. -->
+  <PropertyGroup>
+    <SaffronBridgeProject>$(MSBuildThisFileDirectory)Saffron.Bridge.csproj</SaffronBridgeProject>
+    <SaffronBridgeRuntimeIdentifier Condition="'$(SaffronBridgeRuntimeIdentifier)' == ''">$(RuntimeIdentifier)</SaffronBridgeRuntimeIdentifier>
+    <SaffronBridgeRuntimeIdentifier Condition="'$(SaffronBridgeRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</SaffronBridgeRuntimeIdentifier>
+    <SaffronBridgeImage>$(MSBuildThisFileDirectory)bin/$(Configuration)/net11.0/$(SaffronBridgeRuntimeIdentifier)/publish/saffron-bridge</SaffronBridgeImage>
+    <SaffronBridgeCanPublish Condition="$([MSBuild]::IsOSPlatform('Linux')) and '$(DesignTimeBuild)' != 'true'">true</SaffronBridgeCanPublish>
+  </PropertyGroup>
+
+  <Target Name="SaffronPublishBridge" Condition="'$(SaffronBridgeCanPublish)' == 'true'">
+    <MSBuild Projects="$(SaffronBridgeProject)" Targets="Publish" Properties="Configuration=$(Configuration);RuntimeIdentifier=$(SaffronBridgeRuntimeIdentifier)" />
+    <GetFileHash Files="$(SaffronBridgeImage)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SaffronBridgeHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <SaffronBridgeSha256>$(_SaffronBridgeHash.ToLowerInvariant())</SaffronBridgeSha256>
+    </PropertyGroup>
+  </Target>
+</Project>

@@ -27,4 +27,10 @@
     <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
     <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
   </ItemGroup>
+
+  <!-- The real AOT bridge, for the tests that run it (section 12: progress, the watchdog, a real claim). -->
+  <Import Project="..\..\src\Saffron.Bridge\Saffron.Bridge.Publish.targets" />
+  <Target Name="SaffronCopyBridgeForTests" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="SaffronPublishBridge" Condition="'$(SaffronBridgeCanPublish)' == 'true'">
+    <Copy SourceFiles="$(SaffronBridgeImage)" DestinationFolder="$(OutDir)bridge" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

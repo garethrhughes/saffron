@@ -41,6 +41,7 @@ public static class EngineServices
 
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
         services.AddSingleton<IFileIdentityReader, StatxFileIdentityReader>();
+        services.AddSaffronBridge(paths);
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();

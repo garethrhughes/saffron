@@ -68,4 +68,29 @@
     <Compile Include="..\..\tests\Saffron.Engine.Testing\ScriptedProvider.cs" Link="Fidelity\Engine\ScriptedProvider.cs" />
     <Compile Include="..\..\tests\Saffron.Engine.Testing\InMemorySecretStore.cs" Link="Fidelity\Engine\InMemorySecretStore.cs" />
   </ItemGroup>
+  <!-- saffron-bridge (feature 0003, section 2.2, D-2): published with Native AOT before this head compiles, copied
+       next to the app's own executable, and its SHA-256 compiled in as BridgeImage.Sha256 from the published file.
+       The head passes both to Core as BridgeOptions; nothing ever looks the bridge up on PATH. A design-time build
+       does not publish: it gets an empty digest, which matches no image, so such a build fails closed. -->
+  <Import Project="..\Saffron.Bridge\Saffron.Bridge.Publish.targets" />
+
+  <Target Name="SaffronBridgeImageConstant" BeforeTargets="CoreCompile" DependsOnTargets="SaffronPublishBridge">
+    <PropertyGroup>
+      <_SaffronBridgeImageSource>$(IntermediateOutputPath)BridgeImage.g.cs</_SaffronBridgeImageSource>
+    </PropertyGroup>
+    <WriteLinesToFile
+      Condition="'$(SaffronBridgeSha256)' != '' or !Exists('$(_SaffronBridgeImageSource)')"
+      File="$(_SaffronBridgeImageSource)"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true"
+      Lines="// &lt;auto-generated/&gt; by Saffron.Bridge.Publish.targets from the published saffron-bridge.;namespace Saffron.App.Linux.Composition%3B;internal static class BridgeImage;{;    public const string FileName = &quot;saffron-bridge&quot;%3B;    public const string Sha256 = &quot;$(SaffronBridgeSha256)&quot;%3B;}" />
+    <ItemGroup>
+      <Compile Include="$(_SaffronBridgeImageSource)" />
+      <FileWrites Include="$(_SaffronBridgeImageSource)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="SaffronCopyBridge" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(SaffronBridgeSha256)' != ''">
+    <Copy SourceFiles="$(SaffronBridgeImage)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
