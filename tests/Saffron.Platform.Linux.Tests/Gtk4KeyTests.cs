@@ -23,6 +23,18 @@ public sealed class Gtk4KeyTests
     }
 
     [Theory]
+    [InlineData(0xff0du, false, false, KeyModifiers.None)]
+    [InlineData(0xff0du, false, true, KeyModifiers.Shift)]
+    [InlineData(0xff0du, true, false, KeyModifiers.Primary)]
+    [InlineData(0xff8du, false, false, KeyModifiers.None)]
+    [InlineData(0xff8du, false, true, KeyModifiers.Shift)]
+    [InlineData(0xff8du, true, false, KeyModifiers.Primary)]
+    public void Enter_and_keypad_enter_keep_their_modifier_so_a_composer_can_tell_send_from_new_line(uint keyValue, bool control, bool shift, KeyModifiers modifiers)
+    {
+        Gtk4KeyMap.ToChord(keyValue, control, shift, alt: false).ShouldBe(new KeyChord(modifiers, KeyNames.Enter));
+    }
+
+    [Theory]
     [InlineData(0xffe3u)] // Control_L on its own
     [InlineData(0xff51u)] // Left
     public void A_key_saffron_has_no_name_for_is_no_chord(uint keyValue)
