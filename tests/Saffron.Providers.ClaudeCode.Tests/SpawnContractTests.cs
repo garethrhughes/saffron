@@ -19,10 +19,11 @@ public sealed class SpawnContractTests : IDisposable
     /// <summary>The policy as section 3.1 writes it, byte for byte.</summary>
     /// <summary>
     /// The policy as section 3.1 writes it, byte for byte, with infosec F1's deny rules: every placeholder the CLI
-    /// makes in the working folder (V-10), and everything under its two placeholder folders (V-15).
+    /// makes in the working folder (V-10), the version-manager files a shim reads from it (infosec C2 of the second
+    /// round), and everything under its two placeholder folders (V-15).
     /// </summary>
     public const string Policy =
-        """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
+        """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     [Fact]
     public async Task Arguments_are_exactly_the_2a_contract()
@@ -49,8 +50,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Arguments.ShouldNotContain("--permission-mode");
         System.Text.Encoding.UTF8.GetBytes(SpawnContract.PolicySettings).ShouldBe(System.Text.Encoding.UTF8.GetBytes(Policy));
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(3);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(3);
+        SpawnContract.Version.ShouldBe(4);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(4);
     }
 
     [Fact]
@@ -135,6 +136,10 @@ public sealed class SpawnContractTests : IDisposable
         { "node_modules/.bin", "a link" },
         { ".claude/agents", "a link" },
         { ".gitmodules", "unreadable" },
+        { ".tool-versions", "a file" },
+        { "mise.toml", "a file with content" },
+        { ".nvmrc", "a link" },
+        { ".python-version", "a folder" },
         { "node_modules", "unreadable" },
     };
 

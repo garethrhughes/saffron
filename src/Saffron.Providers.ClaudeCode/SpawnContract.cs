@@ -18,9 +18,10 @@ public static class SpawnContract
     /// <summary>
     /// Raised by any change to the arguments, the environment or the init check. A preflight that passed under
     /// another value counts as not run (feature 0002, section 2.1). 2: slice 2a's file tools and policy. 3: the
-    /// placeholder deny rules (infosec F1, V-15).
+    /// placeholder deny rules (infosec F1, V-15). 4: the version-manager files' deny rules (infosec C2 of the
+    /// second round).
     /// </summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -253,7 +254,7 @@ public static class SpawnContract
                 writer.WriteStringValue(tool);
             }
 
-            foreach (string file in FolderPlaceholders.Files)
+            foreach (string file in FolderPlaceholders.Files.Concat(FolderPlaceholders.AbsentFiles))
             {
                 writer.WriteStringValue("Edit(./" + file + ")");
             }

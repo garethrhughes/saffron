@@ -25,14 +25,26 @@ internal static class FolderPlaceholders
         ".gitmodules", ".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
     ];
 
-    /// <summary>A path relative to the working directory, with <c>/</c> between parts, that names a placeholder file, a kept folder, or anything under one.</summary>
+    /// <summary>
+    /// Files the CLI does not make, which a version manager's shim reads from its working directory to choose the
+    /// program it runs (asdf, mise, nvm, pyenv, rbenv; infosec C2 of the second round). If the CLI or a program it
+    /// starts is reached through a shim on PATH, one of these written by an agent would choose what the next turn
+    /// runs. Writes to them are denied by rule like the placeholders', and before every spawn they must be absent.
+    /// </summary>
+    public static IReadOnlyList<string> AbsentFiles { get; } =
+    [
+        ".tool-versions", ".mise.toml", "mise.toml", ".mise.local.toml", "mise.local.toml", ".node-version", ".nvmrc", ".python-version", ".ruby-version",
+    ];
+
+    /// <summary>A path relative to the working directory, with <c>/</c> between parts, that names a placeholder file, a file that must be absent, a kept folder, or anything under one.</summary>
     public static bool IsProtected(string relative) =>
-        Files.Contains(relative, StringComparer.Ordinal)
+        Files.Contains(relative, StringComparer.Ordinal) || AbsentFiles.Contains(relative, StringComparer.Ordinal)
         || KeptFolders.Any(folder => string.Equals(relative, folder, StringComparison.Ordinal) || relative.StartsWith(folder + "/", StringComparison.Ordinal));
 
     /// <summary>
     /// True when every placeholder in <paramref name="workingDirectory"/> is absent or as the CLI makes it: a file
-    /// that is regular, empty and not a link; a folder that is a folder and not a link. Read without following links.
+    /// that is regular, empty and not a link; a folder that is a folder and not a link; and every one of
+    /// <see cref="AbsentFiles"/> is absent. Read without following links.
     /// Absent means "not there" (ENOENT) only: a placeholder that cannot be read refuses (infosec N4 of the second
     /// round). What it does not cover: the contents of the two folders (writes under them are denied by rule and are
     /// a breach).
@@ -43,6 +55,14 @@ internal static class FolderPlaceholders
         foreach (string name in Files)
         {
             if (files.Lookup(Path.Combine(workingDirectory, name)) is not { IsAbsent: true } and not { Identity: { IsLink: false, IsRegularFile: true, Size: 0 } })
+            {
+                return false;
+            }
+        }
+
+        foreach (string name in AbsentFiles)
+        {
+            if (files.Lookup(Path.Combine(workingDirectory, name)) is not { IsAbsent: true })
             {
                 return false;
             }

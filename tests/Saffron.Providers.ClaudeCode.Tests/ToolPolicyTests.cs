@@ -26,6 +26,12 @@ public sealed class ToolPolicyTests
     [InlineData("Write", "node_modules/.bin/claude")]
     [InlineData("Write", ".claude/settings.json")]
     [InlineData("Write", "sub/../.env.local")]
+    [InlineData("Write", ".tool-versions")]
+    [InlineData("Edit", Folder + "/.mise.toml")]
+    [InlineData("Write", "mise.local.toml")]
+    [InlineData("Write", "./.node-version")]
+    [InlineData("Write", ".nvmrc")]
+    [InlineData("Write", ".ruby-version")]
     public void A_write_to_a_placeholder_is_protected(string tool, string path) =>
         Verdict(tool, FilePath(path)).ShouldBe(ToolVerdict.Protected);
 
