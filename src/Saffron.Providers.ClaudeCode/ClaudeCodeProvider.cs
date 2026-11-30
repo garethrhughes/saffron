@@ -689,7 +689,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             return (null, new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, ProcessUnreadable));
         }
 
-        ProcessTree tree = new(processes, process.Id, facts.UserId);
+        ProcessTree tree = new(processes, process.Id, facts.UserId, facts.StartTicks);
         await host.NoteProcessAsync(new ProcessMark(request.RunId, process.Id, process.Id, facts.StartTicks, processes.BootId ?? string.Empty), cancellationToken).ConfigureAwait(false);
         bridge.ExpectParent(process.Id);
         return RunningImageMatches(pin, process.Id) ? (tree, null) : (tree, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, RuntimeChanged));

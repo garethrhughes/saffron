@@ -10,8 +10,11 @@ namespace Saffron.Providers.ClaudeCode.Processes;
 /// exit, whatever is left of what was seen, or of the CLI's session, is killed by pid and counted.
 ///
 /// What it does not cover (R-029): a command that left the session and was never a descendant the walk saw.
+/// Review fixes D (reviewer 7, infosec F5): after the exit the CLI's pid may name another process; a group or session it
+/// leads then is not the CLI's and is spared, as <see cref="ProcessSweep"/> spares a reused session.
 /// </summary>
-public sealed class ProcessTree(IProcessInspector inspector, int pid, uint userId)
+/// <param name="startTicks">The CLI's start ticks (field 22 of /proc/pid/stat), which with its pid name it for ever.</param>
+public sealed class ProcessTree(IProcessInspector inspector, int pid, uint userId, ulong startTicks)
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<int, ulong> _seen = [];
@@ -57,7 +60,12 @@ public sealed class ProcessTree(IProcessInspector inspector, int pid, uint userI
     /// </summary>
     public int Sweep()
     {
-        inspector.KillGroup(pid);
+        bool reused = PidWasReused();
+        if (!reused)
+        {
+            inspector.KillGroup(pid);
+        }
+
         int survivors = 0;
         List<KeyValuePair<int, ulong>> seen;
         lock (_gate)
@@ -74,12 +82,24 @@ public sealed class ProcessTree(IProcessInspector inspector, int pid, uint userI
             }
         }
 
+        if (reused)
+        {
+            return survivors;
+        }
+
         foreach (int left in inspector.InSession(pid, userId))
         {
-            inspector.Kill(left);
-            survivors++;
+            if (inspector.Read(left) is ProcessFacts facts && facts.SessionId == pid && facts.StartTicks >= startTicks)
+            {
+                inspector.Kill(left);
+                survivors++;
+            }
         }
 
         return survivors;
     }
+
+    /// <summary>The CLI's pid names a newer process that leads a group or session: those ids are no longer the CLI's.</summary>
+    private bool PidWasReused() =>
+        inspector.Read(pid) is ProcessFacts now && now.StartTicks != startTicks && (now.SessionId == pid || now.GroupId == pid);
 }

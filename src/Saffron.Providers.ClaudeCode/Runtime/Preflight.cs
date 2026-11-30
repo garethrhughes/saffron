@@ -159,7 +159,7 @@ public sealed partial class ClaudeCodeProvider
         }
 
         run.ExpectParent(process.Id);
-        ProcessTree? tree = _options.Processes!.Read(process.Id) is ProcessFacts facts ? new ProcessTree(_options.Processes, process.Id, facts.UserId) : null;
+        ProcessTree? tree = _options.Processes!.Read(process.Id) is ProcessFacts facts ? new ProcessTree(_options.Processes, process.Id, facts.UserId, facts.StartTicks) : null;
 
         Task<int> errors = DrainErrorsAsync(process);
         Task<string?>? read = null;
