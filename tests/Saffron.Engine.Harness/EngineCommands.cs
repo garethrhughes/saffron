@@ -409,6 +409,8 @@ internal static class EngineCommands
         {
             public bool HasExited => child.HasExited;
 
+            public int Id => child.Id;
+
             public ValueTask WriteLineAsync(string line, CancellationToken cancellationToken) => child.WriteLineAsync(line, cancellationToken);
 
             public void CloseInput() => child.CloseInput();

@@ -13,7 +13,9 @@ namespace Saffron.Providers.ClaudeCode;
 /// fixed, content-free message once per pinned binary before any user message reaches it.
 ///
 /// Slice 2a (section 3.3 with departure X-1): <c>tools</c> must be exactly the granted set, and
-/// <c>permissionMode</c> must be <c>default</c>.
+/// <c>permissionMode</c> must be <c>default</c>. Slice 2b (feature 0003, section 3.4): with tools, <c>mcp_servers</c> is
+/// exactly the bridge, connected, and <c>sandbox_enabled</c> is true; the hub must also have a verified claim, which
+/// the adapter checks beside this.
 /// </summary>
 public static class InitVerifier
 {
@@ -32,7 +34,9 @@ public static class InitVerifier
     {
         ArgumentNullException.ThrowIfNull(init);
         ArgumentNullException.ThrowIfNull(grantedTools);
-        if (init.McpServers != 0)
+        // Feature 0003, section 3.4: with tools, exactly the bridge, connected; with none, no server at all.
+        bool bridged = grantedTools.Count > 0;
+        if (init.McpServers is null || (bridged ? !IsOnlyTheBridge(init.McpServers) : init.McpServers.Count != 0))
         {
             return "mcp_servers";
         }
@@ -48,6 +52,12 @@ public static class InitVerifier
         if (!string.Equals(init.PermissionMode, PermissionMode, StringComparison.Ordinal))
         {
             return "permission_mode";
+        }
+
+        // The scrub turns the sandbox on for every command on Linux; a CLI that reports it off runs commands unsandboxed.
+        if (bridged && init.SandboxEnabled != true)
+        {
+            return "sandbox";
         }
 
         if (init.Skills != 0)
@@ -93,6 +103,10 @@ public static class InitVerifier
 
         return null;
     }
+
+    /// <summary>Exactly one server, the bridge, and it is connected (V2b-6 b: a bridge that failed to start reads <c>failed</c>).</summary>
+    private static bool IsOnlyTheBridge(IReadOnlyList<McpServer> servers) =>
+        servers.Count == 1 && servers[0] is { Name: SpawnContract.BridgeServerName, Status: "connected" };
 
     /// <summary>The same folder, allowing for a trailing separator and for a link on the way to it.</summary>
     private static bool SameDirectory(string reported, string expected)

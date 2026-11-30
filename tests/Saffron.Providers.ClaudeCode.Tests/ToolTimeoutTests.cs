@@ -35,7 +35,7 @@ public sealed class ToolTimeoutTests : IDisposable
     [Fact]
     public async Task With_a_call_open_silence_past_the_idle_time_does_not_end_the_turn_and_the_ceiling_does()
     {
-        FakeChildProcess process = _fixture.Launcher.Enqueue(UpToTheFirstCall);
+        FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall);
         process.ExitsWhenInputCloses = false;
         await using IAsyncEnumerator<ProviderEvent> events = Start();
         await UntilAsync(events, typeof(MessageCompleted));
@@ -59,7 +59,7 @@ public sealed class ToolTimeoutTests : IDisposable
     [Fact]
     public async Task When_the_last_call_closes_the_idle_time_runs_again_from_its_result()
     {
-        FakeChildProcess process = _fixture.Launcher.Enqueue(UpToTheFirstCall);
+        FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall);
         process.ExitsWhenInputCloses = false;
         await using IAsyncEnumerator<ProviderEvent> events = Start();
         await UntilAsync(events, typeof(MessageCompleted));
@@ -85,7 +85,7 @@ public sealed class ToolTimeoutTests : IDisposable
         string[] lines = UpToTheFirstCall;
         string secondCall = Recorded.Lines("tools").Where(line => line.StartsWith("{\"type\":\"assistant\"", StringComparison.Ordinal) && line.Contains("\"tool_use\"", StringComparison.Ordinal)).ElementAt(1)
             .Replace("toolu_fixture", "toolu_second", StringComparison.Ordinal);
-        FakeChildProcess process = _fixture.Launcher.Enqueue(lines);
+        FakeChildProcess process = _fixture.EnqueueBridged(lines);
         process.ExitsWhenInputCloses = false;
         await using IAsyncEnumerator<ProviderEvent> events = Start();
         await UntilAsync(events, typeof(MessageCompleted));
@@ -115,7 +115,7 @@ public sealed class ToolTimeoutTests : IDisposable
     {
         string[] recorded = Recorded.Lines("tool-interrupted");
         int answer = Array.FindIndex(recorded, line => line.StartsWith("{\"type\":\"rate_limit_event\"", StringComparison.Ordinal));
-        FakeChildProcess process = _fixture.Launcher.Enqueue(recorded[..answer]);
+        FakeChildProcess process = _fixture.EnqueueBridged(recorded[..answer]);
         process.AnswerToInterrupt = recorded[answer..];
         List<ProviderEvent> seen = [];
         Task turn = Task.Run(async () =>

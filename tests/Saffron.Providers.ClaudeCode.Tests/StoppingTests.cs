@@ -69,9 +69,9 @@ public sealed class StoppingTests : IDisposable
     public async Task A_breach_seen_while_the_cli_answers_the_interrupt_is_reported_and_its_session_folders_deleted()
     {
         string[] tools = Recorded.Lines("tools");
-        string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{"command":"ls"}}]}}""";
+        string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"WebFetch","input":{"url":"https://example.com"}}]}}""";
         string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","content":"somehost"}]}}""";
-        FakeChildProcess process = _fixture.Launcher.Enqueue(tools[0], bash);
+        FakeChildProcess process = _fixture.EnqueueBridged([tools[0], bash]);
         process.AnswerToInterrupt = [ran, .. Recorded.Lines("interrupted")];
         Task<List<ProviderEvent>> turn = await StreamUntilAsync(typeof(ToolCallStarted), _fixture.ToolRequest());
 
@@ -90,7 +90,7 @@ public sealed class StoppingTests : IDisposable
 
         ended.ShouldBeOfType<TurnBreachedException>().Code.ShouldBe("policy_breach");
         process.WasKilled.ShouldBeTrue();
-        _fixture.Log.Lines.ShouldContain(line => line.Contains("4013 Warning Tool policy breach: Bash succeeded with verdict NotGranted", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("4013 Warning Tool policy breach: WebFetch succeeded with verdict NotGranted", StringComparison.Ordinal));
         _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: policy_breach", StringComparison.Ordinal));
         Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
     }

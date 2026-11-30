@@ -1,0 +1,386 @@
+using System.Text.Json;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Bridge;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Saffron.Providers.ClaudeCode.Bridge;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Providers.ClaudeCode.Tests;
+
+/// <summary>
+/// A turn with tools under the 2b contract (feature 0003, sections 3 to 5 and 7), on the V2b recordings: the bridge, the
+/// permission tool's answers, the tripwire as backstop, the image hash, the timers and the process tree.
+/// </summary>
+public sealed class BridgedTurnTests : IDisposable
+{
+    private readonly AdapterFixture _fixture = new();
+
+    public void Dispose() => _fixture.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>The recording up to and including the first line that calls a tool.</summary>
+    private static string[] UpToTheFirstCall(string name)
+    {
+        string[] lines = Recorded.Lines(name);
+        return lines[..(Array.FindIndex(lines, line => AdapterFixture.Calls(line).Any()) + 1)];
+    }
+
+    [Fact]
+    public async Task An_allow_is_returned_as_behavior_allow_without_updated_input()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        _fixture.PumpFailures.ShouldBeEmpty();
+        _fixture.Replies.Count.ShouldBe(6);
+        _fixture.Replies.ShouldAllBe(reply => reply.Text == "{\"behavior\":\"allow\"}");
+        _fixture.Host.Requests.Select(request => request.Tool).ShouldBe(["Write", "Read", "Grep", "Glob", "Edit", "Read"]);
+        events.OfType<ToolResult>().ShouldAllBe(result => result.Outcome == ToolOutcome.Succeeded);
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
+    [Fact]
+    public async Task A_command_request_carries_the_command_its_description_and_the_folder_verdict()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("bash-denied"));
+        _fixture.Host.Decision = new PermissionDenied("The user denied this. Their note: not this one");
+
+        await _fixture.RunAsync(_fixture.ToolRequest());
+
+        PermissionRequest asked = _fixture.Host.Requests.ShouldHaveSingleItem();
+        (asked.CallId, asked.Tool, asked.Effect, asked.Verdict, asked.Flags).ShouldBe(("toolu_fixture", "Bash", ToolEffect.Runs, ToolVerdict.Allowed, PermissionFlags.None));
+        asked.Command.ShouldBe("touch v1.txt && echo created");
+        asked.Reason.ShouldBe("Create v1.txt file and echo confirmation");
+    }
+
+    /// <summary>V2b-3, recorded: the deny's message is the agent's, and the CLI's error result for the call is Denied.</summary>
+    [Fact]
+    public async Task A_deny_is_behavior_deny_with_the_message()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("bash-denied"));
+        _fixture.Host.Decision = new PermissionDenied("The user denied this. Their note: not this one");
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        using JsonDocument reply = JsonDocument.Parse(_fixture.Replies.ShouldHaveSingleItem().Text!);
+        reply.RootElement.GetProperty("behavior").GetString().ShouldBe("deny");
+        reply.RootElement.GetProperty("message").GetString().ShouldBe("The user denied this. Their note: not this one");
+        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Denied);
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
+    /// <summary>V2b-10 (f), recorded: the model asked for no sandbox; the request says so, for Core's fixed rule.</summary>
+    [Fact]
+    public async Task A_request_for_no_sandbox_is_flagged()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("bash-unsandboxed-requested"));
+        _fixture.Host.Decision = new PermissionDenied("Commands cannot run outside the sandbox in this thread.");
+
+        await _fixture.RunAsync(_fixture.ToolRequest());
+
+        _fixture.Host.Requests.ShouldHaveSingleItem().Flags.ShouldBe(PermissionFlags.UnsandboxedRequested);
+    }
+
+    [Theory]
+    [InlineData("""{"dangerouslyDisableSandbox":true}""", PermissionFlags.UnsandboxedRequested)]
+    [InlineData("""{"dangerouslyDisableSandbox":"yes"}""", PermissionFlags.UnsandboxedRequested)]
+    [InlineData("""{"dangerouslyDisableSandbox":null}""", PermissionFlags.UnsandboxedRequested)]
+    [InlineData("""{"dangerouslyDisableSandbox":false}""", PermissionFlags.None)]
+    [InlineData("""{"run_in_background":true}""", PermissionFlags.Background)]
+    [InlineData("""{"run_in_background":1,"dangerouslyDisableSandbox":{}}""", PermissionFlags.Background | PermissionFlags.UnsandboxedRequested)]
+    [InlineData("""{}""", PermissionFlags.None)]
+    public void A_flag_is_set_by_any_value_but_false(string extra, PermissionFlags flags)
+    {
+        string input = extra.Insert(1, "\"command\":\"ls\"" + (extra == "{}" ? string.Empty : ","));
+        using JsonDocument arguments = JsonDocument.Parse($$"""{"tool_name":"Bash","input":{{input}},"tool_use_id":"t1"}""");
+
+        PermissionTool.Parse(arguments.RootElement, Recorded.WorkingDirectory, SpawnContract.Tools)!.Flags.ShouldBe(flags);
+    }
+
+    [Theory]
+    [InlineData("""[]""")]
+    [InlineData("""{"input":{},"tool_use_id":"t1"}""")]
+    [InlineData("""{"tool_name":"Bash","input":"ls","tool_use_id":"t1"}""")]
+    [InlineData("""{"tool_name":"Bash","input":{}}""")]
+    [InlineData("""{"tool_name":"","input":{},"tool_use_id":"t1"}""")]
+    [InlineData("""{"tool_name":"Bash","input":{},"tool_use_id":7}""")]
+    public async Task Arguments_that_cannot_be_read_are_denied_without_asking(string arguments)
+    {
+        PermissionTool tool = new(_fixture.Host, _fixture.ToolRequest(), new TurnClock(_fixture.Time), _fixture.Log, Token);
+        using JsonDocument parsed = JsonDocument.Parse(arguments);
+
+        BridgeReply reply = await tool.HandleAsync(parsed.RootElement, Token);
+
+        reply.Text.ShouldBe(PermissionTool.DenyText(PermissionTool.UnreadableMessage));
+        _fixture.Host.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_path_outside_the_folder_is_the_requests_verdict()
+    {
+        using JsonDocument arguments = JsonDocument.Parse("""{"tool_name":"Edit","input":{"file_path":"/etc/hosts","old_string":"a","new_string":"b"},"tool_use_id":"t1"}""");
+
+        PermissionRequest request = PermissionTool.Parse(arguments.RootElement, Recorded.WorkingDirectory, SpawnContract.Tools)!;
+
+        (request.Effect, request.Verdict, request.Command).ShouldBe((ToolEffect.Writes, ToolVerdict.OutsideFolder, (string?)null));
+    }
+
+    /// <summary>Section 4.5: a CLI that ran a call without asking is caught by the tripwire.</summary>
+    [Fact]
+    public async Task A_success_the_hub_never_allowed_is_a_breach()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("tools"), ask: false);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("Tool policy breach: Write succeeded with verdict Undecided", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_success_the_hub_denied_is_a_breach()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
+        _fixture.Host.Decision = new PermissionDenied("The user denied this.");
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+    }
+
+    /// <summary>Y-1, recorded: the sandbox could not start the command; the turn ends rather than let the agent retry.</summary>
+    [Fact]
+    public async Task A_command_the_sandbox_cannot_start_ends_the_turn_as_sandbox_unavailable()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("bash-allowed-sandbox-unavailable"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Failed);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "sandbox_unavailable"));
+        events.OfType<UsageReported>().ShouldBeEmpty();
+        process.Input.ShouldHaveSingleItem();
+    }
+
+    /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>
+    [Fact]
+    public async Task A_lost_bridge_fails_the_turn_as_bridge_lost()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall("bash-ask-every-call"));
+        process.ExitsWhenInputCloses = false;
+        TaskCompletionSource<PermissionDecision> never = new();
+        _fixture.Host.Decide = (_, _) => never.Task;
+        Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
+        await WaitForAsync(() => _fixture.Host.Requests.Count == 1);
+
+        _fixture.Hub.Runs[^1].LoseBridge();
+
+        List<ProviderEvent> events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "bridge_lost"));
+        process.WasKilled.ShouldBeTrue();
+    }
+
+    /// <summary>Section 3.4: init with the bridge connected but no verified claim of the run: whatever answers is not Saffron's.</summary>
+    [Fact]
+    public async Task An_init_with_no_verified_claim_fails_the_turn_as_bridge_unverified()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("bash-ask-every-call"), claim: false, ask: false);
+        Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
+        await process.FirstInput.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await Task.Delay(100, Token);
+
+        _fixture.Time.Advance(TurnTimeouts.Default.Connect);
+
+        List<ProviderEvent> events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "bridge_unverified")]);
+        _fixture.Host.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_bridge_file_that_is_not_the_one_the_build_recorded_starts_nothing()
+    {
+        _fixture.Hashes[AdapterFixture.BridgeExecutable] = new string('0', 64);
+        _fixture.EnqueueBridged(Recorded.Lines("bash-ask-every-call"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "bridge_changed")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+        _fixture.Hub.Runs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task With_no_bridge_configured_a_turn_with_tools_starts_nothing()
+    {
+        _fixture.Options = _fixture.Options with { Bridge = null };
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "bridge_unavailable")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    /// <summary>R-024, AC-10: the image the kernel runs is hashed after the spawn; a different one is killed before it is given the message.</summary>
+    [Fact]
+    public async Task A_running_image_that_differs_from_the_pin_is_killed_before_the_message()
+    {
+        _fixture.RunningImage = [.. AdapterFixture.ElfStart, .. "swapped in"u8];
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("bash-ask-every-call"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_changed")]);
+        process.WasKilled.ShouldBeTrue();
+        process.Input.ShouldBeEmpty();
+        _fixture.Host.Marks.ShouldHaveSingleItem();
+        _fixture.Host.Forgotten.ShouldBe([new RunId("run-1")]);
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("4019 Information Running image hashed: runtime_changed", StringComparison.Ordinal));
+    }
+
+    /// <summary>Section 3.5 and 7.4: the tree is recorded before the message, the hub told the parent, and at the end the group is killed and the record forgotten.</summary>
+    [Fact]
+    public async Task The_tree_is_recorded_before_the_message_and_killed_and_forgotten_at_the_end()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("bash-denied"));
+        _fixture.Host.Decision = new PermissionDenied("no");
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        ProcessMark mark = _fixture.Host.Marks.ShouldHaveSingleItem();
+        mark.ShouldBe(new ProcessMark(new RunId("run-1"), process.Id, process.Id, 7_700, "boot-0001"));
+        _fixture.Hub.Runs.ShouldHaveSingleItem().ExpectedParent.ShouldBe(process.Id);
+        _fixture.Hub.Runs[0].IsRevoked.ShouldBeTrue();
+        _fixture.Processes.Kills.ShouldContain("group:" + process.Id);
+        _fixture.Host.Forgotten.ShouldBe([new RunId("run-1")]);
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
+    /// <summary>Y-3: a command leads its own session; stopping kills the CLI's group, that session and the command itself.</summary>
+    [Fact]
+    public async Task Stopping_kills_the_group_and_every_session_a_descendant_leads()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall("bash-ask-every-call"));
+        process.ExitsWhenInputCloses = false;
+        _fixture.Host.Decide = async (_, cancellation) =>
+        {
+            await Task.Delay(Timeout.Infinite, cancellation);
+            return new PermissionAllowed();
+        };
+        using CancellationTokenSource stop = new();
+        Task turn = Task.Run(
+            async () =>
+            {
+                await foreach (ProviderEvent _ in _fixture.Provider.StreamAsync(_fixture.ToolRequest(), _fixture.Host, stop.Token))
+                {
+                }
+            },
+            Token);
+        await WaitForAsync(() => _fixture.Host.Requests.Count == 1);
+        int cli = process.Id;
+        _fixture.Processes.Add(new ProcessFacts(cli + 1, cli, cli + 1, cli + 1, AdapterFixture.User, 7_800));
+        _fixture.Processes.Add(new ProcessFacts(cli + 2, cli + 1, cli + 1, cli + 1, AdapterFixture.User, 7_801));
+
+        await stop.CancelAsync();
+        for (int tick = 0; tick < 200 && !turn.IsCompleted; tick++)
+        {
+            // The interrupt, exit and kill waits run on the fixture's clock.
+            _fixture.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(20, Token);
+        }
+
+        await Should.ThrowAsync<OperationCanceledException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20), Token));
+
+        _fixture.Processes.Kills.ShouldContain("group:" + cli);
+        _fixture.Processes.Kills.ShouldContain("group:" + (cli + 1));
+        _fixture.Processes.IsAlive(cli + 2).ShouldBeFalse();
+        _fixture.Processes.IsAlive(cli).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_control_request_from_the_cli_ends_the_turn()
+    {
+        string[] lines = Recorded.Lines("bash-ask-every-call");
+        string control = """{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash"}}""";
+        _fixture.EnqueueBridged([lines[0], control, .. lines[1..]]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "stream_unexpected_control"));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("Unexpected control request from the CLI: can_use_tool", StringComparison.Ordinal));
+    }
+
+    /// <summary>AC-5: while a request waits there is no idle or tool timer at all, for a day; the ceiling then runs from the allow.</summary>
+    [Fact]
+    public async Task A_pending_request_suspends_idle_and_the_tool_ceiling_and_the_ceiling_runs_from_the_allow()
+    {
+        FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall("bash-ask-every-call"));
+        process.ExitsWhenInputCloses = false;
+        TaskCompletionSource<PermissionDecision> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Host.Decide = (_, _) => answer.Task;
+        Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
+        await WaitForAsync(() => _fixture.Host.Requests.Count == 1);
+
+        for (int hour = 0; hour < 24; hour++)
+        {
+            _fixture.Time.Advance(TimeSpan.FromHours(1));
+            await Task.Delay(5, Token);
+        }
+
+        turn.IsCompleted.ShouldBeFalse();
+        answer.SetResult(new PermissionAllowed());
+        await WaitForAsync(() => _fixture.Replies.Count == 1);
+        _fixture.Time.Advance(TurnTimeouts.Default.ToolCeiling - TimeSpan.FromMilliseconds(1));
+        await Task.Delay(100, Token);
+        turn.IsCompleted.ShouldBeFalse();
+        _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        List<ProviderEvent> events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.TimedOut, Retryable: true, RetryAfter: null, "tool_timeout"));
+    }
+
+    [Fact]
+    public async Task A_text_only_turn_records_no_tree_and_opens_no_run()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        await _fixture.RunAsync();
+
+        _fixture.Host.Marks.ShouldBeEmpty();
+        _fixture.Hub.Runs.ShouldBeEmpty();
+        _fixture.Launcher.Starts.ShouldHaveSingleItem().OwnSession.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_clock_has_no_deadline_while_a_request_waits_and_the_ceiling_from_the_allow_after()
+    {
+        TurnClock clock = new(_fixture.Time);
+        long openedAt = _fixture.Time.GetTimestamp();
+        clock.RequestStarted();
+        clock.Deadline([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30)).ShouldBe(TurnClock.Never);
+        _fixture.Time.Advance(TimeSpan.FromHours(3));
+        Task changed = clock.Changed;
+
+        clock.RequestEnded("c1", allowed: true);
+
+        changed.IsCompleted.ShouldBeTrue();
+        clock.Deadline([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30))
+            .ShouldBe(_fixture.Time.GetTimestamp() + Core.Timing.Deadline.Ticks(_fixture.Time, TimeSpan.FromMinutes(30)));
+        clock.Deadline([], idleDeadline: 5, TimeSpan.FromMinutes(30)).ShouldBe(5);
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!condition())
+        {
+            await Task.Delay(10, limit.Token);
+        }
+    }
+}

@@ -10,7 +10,7 @@ public sealed class ToolPolicyTests
 {
     private const string Folder = Recorded.WorkingDirectory;
 
-    private static ToolVerdict Verdict(string tool, string inputJson) => ScratchpadToolPolicy.Verdict(tool, inputJson, Folder, SpawnContract.FileTools);
+    private static ToolVerdict Verdict(string tool, string inputJson) => ScratchpadToolPolicy.Verdict(tool, inputJson, Folder, SpawnContract.Tools);
 
     private static string FilePath(string path) => $$"""{"file_path":"{{path}}","content":"x"}""";
 
@@ -90,7 +90,7 @@ public sealed class ToolPolicyTests
         folders.Link("inner/link", folders.Deep);
         folders.Link("chain", "link");
 
-        ScratchpadToolPolicy.Verdict(tool, FilePath(path), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
+        ScratchpadToolPolicy.Verdict(tool, FilePath(path), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
     /// <summary>
@@ -110,7 +110,7 @@ public sealed class ToolPolicyTests
 
         File.WriteAllText(Path.Combine(folders.Work, "l41"), "x");
 
-        ScratchpadToolPolicy.Verdict("Read", FilePath("l0"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
+        ScratchpadToolPolicy.Verdict("Read", FilePath("l0"), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class ToolPolicyTests
         File.SetUnixFileMode(locked, UnixFileMode.None);
         try
         {
-            ScratchpadToolPolicy.Verdict("Read", FilePath("locked/x"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
+            ScratchpadToolPolicy.Verdict("Read", FilePath("locked/x"), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
         }
         finally
         {
@@ -142,7 +142,7 @@ public sealed class ToolPolicyTests
         Directory.CreateDirectory(Path.Combine(folders.Work, "real", "sub"));
         folders.Link("link", Path.Combine(folders.Work, "real", "sub"));
 
-        ScratchpadToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.Allowed);
+        ScratchpadToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.Allowed);
     }
 
     /// <summary>

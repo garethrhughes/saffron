@@ -6,6 +6,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **The agent asks before a command.** A Scratchpad agent can run shell commands; each one waits for Allow once, Always allow (this thread only) or Deny with a note. Reads and edits in the folder need no answer. Quitting while it waits leaves the thread Failed with Retry.
+- **Stronger checks on the Claude Code program.** Saffron records its content hash when it pins the program, checks it at every start and against the running program before each turn, and ends every process the turn started when the turn ends.
+
 - **Stricter search patterns.** A file search whose pattern holds a backslash, or is longer than 4,096 characters, now stops the run, because Saffron cannot tell where such a pattern reaches.
 - **Clearer stops around file tools.** A search for several file types (`*.{ts,tsx}`) no longer stops the run. A thread whose folder holds a file Saffron won't run next to says so, and settings an administrator put on Claude Code now show on the Providers card.
 - **Tighter checks around file tools.** Saffron now refuses to start a turn when the Claude Code program, a folder above it, or a config file it keeps in the thread's folder has changed, and stops a run that wrote or read outside its folder. Screen readers name each tool row.

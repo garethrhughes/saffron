@@ -1,7 +1,10 @@
 namespace Saffron.Providers.ClaudeCode.Processes;
 
 /// <summary>Everything a child process is started with. The environment is the whole environment: nothing is inherited.</summary>
-public sealed record ProcessStart(string FileName, IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment, string WorkingDirectory);
+/// <param name="OwnSession">Started as the leader of a new session, so its pid is its session and its group (feature 0003, section 7.1).</param>
+/// <param name="KillOnParentExit">The operating system ends it when the app ends, however the app ends (section 7.1).</param>
+public sealed record ProcessStart(
+    string FileName, IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment, string WorkingDirectory, bool OwnSession = false, bool KillOnParentExit = false);
 
 /// <summary>
 /// Starts the child. The adapter never touches <see cref="System.Diagnostics.Process"/> itself, so its tests
@@ -9,7 +12,10 @@ public sealed record ProcessStart(string FileName, IReadOnlyList<string> Argumen
 /// </summary>
 public interface IProcessLauncher
 {
-    /// <summary>Throws <see cref="System.ComponentModel.Win32Exception"/> when the program cannot be started.</summary>
+    /// <summary>
+    /// Throws <see cref="System.ComponentModel.Win32Exception"/> when the program cannot be started, and
+    /// <see cref="PlatformNotSupportedException"/> when it asks for a session or a parent-exit kill the platform cannot give.
+    /// </summary>
     IChildProcess Start(ProcessStart start);
 }
 
@@ -32,6 +38,9 @@ public interface IChildProcess : IAsyncDisposable
     Task<int> WaitForExitAsync(CancellationToken cancellationToken);
 
     bool HasExited { get; }
+
+    /// <summary>Its process id.</summary>
+    int Id { get; }
 
     /// <summary>Kills the process and every descendant that can still be found from it. Harmless when it has already ended.</summary>
     void KillTree();

@@ -23,7 +23,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task Each_recorded_call_is_a_call_then_its_result_and_all_succeed()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -53,7 +53,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task A_call_is_passed_on_before_its_message_completes()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -66,7 +66,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task Calls_outside_the_folder_that_the_cli_refused_are_denied_and_the_turn_carries_on()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools-denied"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools-denied"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -96,7 +96,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task Protected_paths_inside_the_folder_that_the_cli_rejected_are_denied()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools-protected-and-transcript"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -119,7 +119,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task An_out_of_policy_success_is_a_breach()
     {
-        FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("tools-protected-and-transcript"));
         List<ProviderEvent> events = [];
         bool killedBeforeTheResultWasSeen = false;
 
@@ -160,7 +160,7 @@ public sealed class ToolTurnTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
         File.WriteAllText(transcript, "breached content");
         Directory.CreateDirectory(task);
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools-protected-and-transcript"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -180,7 +180,7 @@ public sealed class ToolTurnTests : IDisposable
         string transcript = Path.Combine(_fixture.StateDirectory, "projects", "x", Recorded.Session + ".jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
         File.WriteAllText(transcript, "breached content");
-        FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("tools-protected-and-transcript"));
 
         // Still alive after the kill, as a real process is until it is reaped: an interrupt written then would be seen.
         process.ExitsWhenKilled = false;
@@ -212,7 +212,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task A_turn_that_ends_without_a_breach_keeps_the_session_and_its_folders()
     {
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools-denied"));
+        _fixture.EnqueueBridged(Recorded.Lines("tools-denied"));
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -225,7 +225,7 @@ public sealed class ToolTurnTests : IDisposable
     public async Task A_glob_that_lists_a_file_outside_the_folder_is_a_breach()
     {
         string[] lines = [.. Recorded.Lines("tools").Select(line => line.Replace("\"content\":\"a.txt\"", "\"content\":\"a.txt\\n/etc/passwd\"", StringComparison.Ordinal))];
-        _fixture.Launcher.Enqueue(lines);
+        _fixture.EnqueueBridged(lines);
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -245,7 +245,7 @@ public sealed class ToolTurnTests : IDisposable
         string[] lines = [.. Recorded.Lines("tools").Select(line => line
             .Replace("\"pattern\":\"*.txt\"", "\"pattern\":\"src/**/*.{ts,tsx}\"", StringComparison.Ordinal)
             .Replace("\"content\":\"a.txt\"", "\"content\":\"src/a.ts\\nsrc/b/c.tsx\"", StringComparison.Ordinal))];
-        _fixture.Launcher.Enqueue(lines);
+        _fixture.EnqueueBridged(lines);
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -264,8 +264,8 @@ public sealed class ToolTurnTests : IDisposable
         string call = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_odd","name":"canary-tool-name-wombat","input":{}}]}}""";
         string refused = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_odd","is_error":true,"content":"no"}]}}""";
         string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_odd","content":"yes"}]}}""";
-        _fixture.Launcher.Enqueue([lines[0], call, refused, .. lines[1..]]);
-        _fixture.Launcher.Enqueue([lines[0], call, ran, .. lines[1..]]);
+        _fixture.EnqueueBridged([lines[0], call, refused, .. lines[1..]]);
+        _fixture.EnqueueBridged([lines[0], call, ran, .. lines[1..]]);
 
         await _fixture.RunAsync(_fixture.ToolRequest());
         await _fixture.RunAsync(_fixture.ToolRequest());
@@ -282,16 +282,16 @@ public sealed class ToolTurnTests : IDisposable
     public async Task A_tool_that_was_not_granted_is_denied_when_refused_and_a_breach_when_it_ran()
     {
         string[] lines = Recorded.Lines("tools");
-        string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{"command":"cat /etc/hostname\nls","description":"x"}}]}}""";
-        string refused = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","is_error":true,"content":"<tool_use_error>Error: No such tool available: Bash</tool_use_error>"}]}}""";
+        string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"WebFetch","input":{"url":"https://example.com/x\nls","prompt":"x"}}]}}""";
+        string refused = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","is_error":true,"content":"<tool_use_error>Error: No such tool available: WebFetch</tool_use_error>"}]}}""";
         string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","content":"somehost"}]}}""";
-        _fixture.Launcher.Enqueue([lines[0], bash, refused, .. lines[1..]]);
-        _fixture.Launcher.Enqueue([lines[0], bash, ran, .. lines[1..]]);
+        _fixture.EnqueueBridged([lines[0], bash, refused, .. lines[1..]]);
+        _fixture.EnqueueBridged([lines[0], bash, ran, .. lines[1..]]);
 
         List<ProviderEvent> first = await _fixture.RunAsync(_fixture.ToolRequest());
         List<ProviderEvent> second = await _fixture.RunAsync(_fixture.ToolRequest());
 
-        first.OfType<ToolCallStarted>().First().ShouldBe(new ToolCallStarted("toolu_bash", "Bash", ToolEffect.Runs, "cat /etc/hostname", """{"command":"cat /etc/hostname\nls","description":"x"}""", ToolVerdict.NotGranted));
+        first.OfType<ToolCallStarted>().First().ShouldBe(new ToolCallStarted("toolu_bash", "WebFetch", ToolEffect.Network, "https://example.com/x", """{"url":"https://example.com/x\nls","prompt":"x"}""", ToolVerdict.NotGranted));
         first.OfType<ToolResult>().First().Outcome.ShouldBe(ToolOutcome.Denied);
         first[^1].ShouldBe(new TurnCompleted());
         second[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
@@ -304,8 +304,7 @@ public sealed class ToolTurnTests : IDisposable
     [Fact]
     public async Task A_cli_killed_after_an_edit_passes_on_the_finished_calls_and_fails_retryable()
     {
-        FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("killed-after-edit"));
-        process.Exit(137);
+        _fixture.EnqueueBridged(Recorded.Lines("killed-after-edit"), exitCode: 137);
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -319,7 +318,7 @@ public sealed class ToolTurnTests : IDisposable
     {
         string[] lines = Recorded.Lines("tools");
         int firstCall = Array.FindIndex(lines, line => line.StartsWith("{\"type\":\"assistant\"", StringComparison.Ordinal) && line.Contains("\"tool_use\"", StringComparison.Ordinal));
-        _fixture.Launcher.Enqueue([.. lines[..firstCall], .. lines[(firstCall + 1)..]]);
+        _fixture.EnqueueBridged([.. lines[..firstCall], .. lines[(firstCall + 1)..]]);
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
@@ -329,11 +328,11 @@ public sealed class ToolTurnTests : IDisposable
 
     public static TheoryData<string, string, string> InitBreaks => new()
     {
-        { "tools", "one extra", "\"tools\":[\"Edit\",\"Glob\",\"Grep\",\"Read\",\"Write\",\"Bash\"]" },
-        { "tools", "one missing", "\"tools\":[\"Edit\",\"Glob\",\"Grep\",\"Read\"]" },
-        { "tools", "one twice", "\"tools\":[\"Edit\",\"Glob\",\"Grep\",\"Read\",\"Read\"]" },
-        { "tools", "not a list", "\"tools\":\"Edit,Glob,Grep,Read,Write\"" },
-        { "tools", "not a list of strings", "\"tools\":[\"Edit\",\"Glob\",\"Grep\",\"Read\",{\"name\":\"Write\"}]" },
+        { "tools", "one extra", "\"tools\":[\"Bash\",\"Edit\",\"Glob\",\"Grep\",\"Read\",\"Write\",\"WebFetch\"]" },
+        { "tools", "one missing", "\"tools\":[\"Edit\",\"Glob\",\"Grep\",\"Read\",\"Write\"]" },
+        { "tools", "one twice", "\"tools\":[\"Bash\",\"Edit\",\"Glob\",\"Grep\",\"Read\",\"Read\"]" },
+        { "tools", "not a list", "\"tools\":\"Bash,Edit,Glob,Grep,Read,Write\"" },
+        { "tools", "not a list of strings", "\"tools\":[\"Bash\",\"Edit\",\"Glob\",\"Grep\",\"Read\",{\"name\":\"Write\"}]" },
         { "tools", "missing", "\"tools_renamed\":[]" },
         { "permission_mode", "dontAsk", "\"permissionMode\":\"dontAsk\"" },
         { "permission_mode", "bypass", "\"permissionMode\":\"bypassPermissions\"" },
@@ -351,8 +350,8 @@ public sealed class ToolTurnTests : IDisposable
     {
         _ = how;
         string[] lines = Recorded.Lines("tools");
-        string init = WithField(lines[0], field == "tools" ? "tools" : "permissionMode", replacement);
-        FakeChildProcess process = _fixture.Launcher.Enqueue([init, .. lines[1..]]);
+        string init = WithField(AdapterFixture.WithBridge(lines[0]), field == "tools" ? "tools" : "permissionMode", replacement);
+        FakeChildProcess process = _fixture.EnqueueBridged([init, .. lines[1..]], asBridged: false);
         process.ExitsWhenInputCloses = false;
         List<ProviderEvent> events = [];
 
@@ -387,9 +386,9 @@ public sealed class ToolTurnTests : IDisposable
         string[] tools = [.. Recorded.Lines("tools").Select(Canaries)];
         string[] denied = [.. Recorded.Lines("tools-denied").Select(Canaries)];
         string.Concat(tools).Split("quokka").Length.ShouldBeGreaterThan(10);
-        _fixture.Launcher.Enqueue(tools);
-        _fixture.Launcher.Enqueue(denied);
-        _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+        _fixture.EnqueueBridged(tools);
+        _fixture.EnqueueBridged(denied);
+        _fixture.EnqueueBridged(Recorded.Lines("tools-protected-and-transcript"));
 
         List<ProviderEvent> events = [.. await _fixture.RunAsync(_fixture.ToolRequest()), .. await _fixture.RunAsync(_fixture.ToolRequest()), .. await _fixture.RunAsync(_fixture.ToolRequest())];
 

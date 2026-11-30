@@ -21,6 +21,9 @@ public sealed partial class ClaudeCodeProvider
     public const string RefusedChangedDuringCheck = "refused_changed_during_check";
     public const string RefusedUnsupportedPlatform = "refused_unsupported_platform";
 
+    /// <summary>The target could not be read whole to take its content hash (feature 0003, D-14).</summary>
+    public const string RefusedUnreadable = "refused_unreadable";
+
     /// <summary>The first four bytes of an ELF file: the only native executable this adapter pins on Linux (D-6).</summary>
     private static readonly byte[] ElfMagic = [0x7F, (byte)'E', (byte)'L', (byte)'F'];
 
@@ -70,8 +73,15 @@ public sealed partial class ClaudeCodeProvider
             return Refused(RefusedChangedDuringCheck, version);
         }
 
+        // R-024 (feature 0003, D-14): the content hash, taken now, checked at every start and against the running image.
+        if (_options.HashFile(target) is not string digest)
+        {
+            return Refused(RefusedUnreadable, version);
+        }
+
         FileIdentity identity = second.Target;
-        RuntimePin pin = new(found, target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, version, _time.GetUtcNow().ToUnixTimeMilliseconds(), identity.ChangedUnixMs);
+        RuntimePin pin = new(
+            found, target, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, version, _time.GetUtcNow().ToUnixTimeMilliseconds(), identity.ChangedUnixMs, digest);
         RuntimeChecked(_logger, "resolve", "ok", version, second.Hops, target != found);
         return new RuntimeResolution(pin, null, found, target, version);
     }
@@ -101,9 +111,29 @@ public sealed partial class ClaudeCodeProvider
             FileChain.Missing => RuntimeChanged,
             string refusal => refusal,
             null when walk.TargetPath != pin.ResolvedPath || walk.Target is null || !SameAsPin(walk.Target, pin) => RuntimeChanged,
+
+            // A pin stored before its content hash existed shows Changed until the user checks again (D-14).
+            null when pin.Sha256 is null => RuntimeChanged,
             null => null,
         };
         RuntimeChecked(_logger, "check", code ?? "ok", pin.Version, walk.Hops, walk.TargetPath is not null && walk.TargetPath != pin.FoundPath);
+        return code;
+    }
+
+    /// <summary>
+    /// <see cref="CheckRuntime"/>, then the whole file read again and its content hash compared with the pin (R-024): at
+    /// every app start. About 200 ms for the 402 MB CLI on a warm cache (V2b-12), so not before every spawn, where the
+    /// running image is hashed instead.
+    /// </summary>
+    public string? VerifyRuntime(RuntimePin pin)
+    {
+        if (CheckRuntime(pin) is string refused)
+        {
+            return refused;
+        }
+
+        string? code = string.Equals(_options.HashFile(pin.ResolvedPath), pin.Sha256, StringComparison.OrdinalIgnoreCase) ? null : RuntimeChanged;
+        RuntimeChecked(_logger, "verify", code ?? "ok", pin.Version, 0, false);
         return code;
     }
 
