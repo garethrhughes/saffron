@@ -171,6 +171,13 @@ internal sealed partial class ProviderSettingsService(
         {
             SendBlock block = BlockNow();
             RuntimePin? pin = block == SendBlock.None && Evaluate().Trust == RuntimeTrust.Trusted ? _runtime?.Pin : null;
+            if (block == SendBlock.None && pin is null)
+            {
+                // The second review: nothing blocks, yet no pin may be approved (the pin changed while its preflight
+                // ran, or another is still due). The send is refused here, not handed to the adapter with no pin.
+                block = SendBlock.RuntimeNotTrusted;
+            }
+
             return new RuntimeApproval(block, pin, pin is not null && !provider.IsTestedVersion(pin.Version) && _runtime!.UntestedAllowed);
         }
     }

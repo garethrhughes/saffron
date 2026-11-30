@@ -228,6 +228,40 @@ public sealed class RuntimePinTests : IAsyncDisposable
         Provider.Preflights.Count.ShouldBe(2); // one at the first start, one shared by the two turns
     }
 
+    /// <summary>
+    /// The second review: a send check that finds nothing blocking but no pin it may approve (here "Check again"
+    /// replaced the pin while the turn's preflight ran, and the new pin's preflight has not run) refuses the send as
+    /// not trusted. Before, it approved the send with no pin, and the adapter failed the turn instead.
+    /// </summary>
+    [Fact]
+    public async Task A_send_with_nothing_blocking_but_no_approved_pin_is_refused_as_not_trusted()
+    {
+        await _fixture.StartAsync();
+        Provider.RuntimeContractVersion = 3;
+        await _fixture.RestartAsync();
+        TurnGate firstPreflight = new();
+        TurnGate secondPreflight = new();
+        Provider.PreflightGate = firstPreflight;
+        Task<StartThreadResult> started = _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "One", Token);
+        await firstPreflight.Reached.WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+        RuntimePin replaced = FakeProvider.Pin(inode: 9999);
+        Provider.PreflightGate = secondPreflight;
+        Provider.Resolution = FakeProvider.Resolved(replaced);
+        Task resolving = _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
+        while (StoredSetting().Pin != replaced)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), Token);
+        }
+
+        firstPreflight.Release();
+
+        (await started.WaitAsync(TimeSpan.FromSeconds(20), Token)).ShouldBe(new ThreadRefused(SendBlock.RuntimeNotTrusted));
+        Provider.Requests.ShouldBeEmpty();
+        secondPreflight.Release();
+        await resolving.WaitAsync(TimeSpan.FromSeconds(20), Token);
+    }
+
     /// <summary>AC-6: a preflight that fails hands no user message to any process.</summary>
     [Fact]
     public async Task A_failed_preflight_sends_no_message()
