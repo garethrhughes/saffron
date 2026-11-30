@@ -306,12 +306,12 @@ public sealed class ProviderCardViewModelTests
         rejected.StatusText.ShouldBe("Token rejected");
         rejected.IsStatusDanger.ShouldBeTrue();
         missing.StatusText.ShouldBe("Claude Code not found");
-        missing.RuntimeNote.ShouldBe("Not found on your PATH");
+        missing.RuntimeStatusText.ShouldBe("Not found");
         missing.HasRuntimeVersion.ShouldBeFalse();
 
-        missing.Update(world.Providers.Cards[0] with { Runtime = new RuntimeCard("Claude Code", RuntimeState.Found, "9.9.9", IsTestedVersion: false) });
+        missing.Update(world.Providers.Cards[0] with { Runtime = new RuntimeCard("Claude Code", RuntimeState.Found, "9.9.9", IsTestedVersion: false, Trust: RuntimeTrust.Untested) });
         missing.RuntimeVersion.ShouldBe("9.9.9");
-        missing.RuntimeNote.ShouldBe("not a version Saffron was tested with");
+        missing.RuntimeStatusText.ShouldBe("Not a tested version");
     }
 }
 

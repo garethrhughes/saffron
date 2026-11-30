@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Fidelity layers 1 and 2 (ADR 0015) for what slice 1 builds: launches the Linux head under Xvfb on the
-# in-memory fakes for each of the WsNew, Main and Providers frames in each of the three themes, then compares
-#   - its element boxes with docs/design/reference/<Frame>.geometry.json (tests/fidelity/<Frame>.slice1.json
-#     lists the elements; tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
+# Fidelity layers 1 and 2 (ADR 0015) for what slices 1 and 2a build: launches the Linux head under Xvfb on the
+# in-memory fakes for each of the WsNew, Main, Providers and WsFailed frames in each of the three themes, then
+# compares
+#   - its element boxes with docs/design/reference/<Frame>.geometry.json (tests/fidelity/<Frame>.slice1.json,
+#     or for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture, lists the elements;
+#     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
 # Prints one line per run and the table row of every miss; exits non-zero on any miss, except a box listed in
 # tests/fidelity/known-design-defects.tsv, which is reported by name as a known design defect.
@@ -35,17 +37,23 @@ grep -v -E '^(#|$)' "$REPO/tests/fidelity/known-design-defects.tsv" | cut -f 1,2
 WIDTH=$((1440 * SCALE))
 HEIGHT=$((900 * SCALE))
 STATUS=0
-for FRAME in ${FRAMES:-WsNew Main Providers}; do
+# The fixture each frame is drawn from, and the file that lists what is compared.
+fixture_of() { case "$1" in WsFailed) echo "failed-after-tools" ;; *) echo "$1" ;; esac; return 0; }
+expectations_of() { case "$1" in WsFailed) echo "$REPO/tests/fidelity/WsFailed.slice2a.json" ;; *) echo "$REPO/tests/fidelity/$1.slice1.json" ;; esac; return 0; }
+
+for FRAME in ${FRAMES:-WsNew Main Providers WsFailed}; do
+  FIXTURE="$(fixture_of "$FRAME")"
+  EXPECTATIONS="$(expectations_of "$FRAME")"
   for THEME in ${THEMES:-dark light flexoki-dark}; do
     RUN="$OUT/$FRAME.$THEME"
     if ! SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron" SCREEN_W="$WIDTH" SCREEN_H="$HEIGHT" GDK_SCALE="$SCALE" \
-        "$HERE/run-headless.sh" "$RUN" --fidelity-fixture "$FRAME" --theme "$THEME"; then
+        "$HERE/run-headless.sh" "$RUN" --fidelity-fixture "$FIXTURE" --theme "$THEME"; then
       echo "$FRAME $THEME: the app did not produce a dump (see $RUN/app.log)"
       STATUS=1
       continue
     fi
 
-    "$DOTNET" "$COMPARE" "$REPO/docs/design/reference/$FRAME.geometry.json" "$RUN/geometry.json" "$REPO/tests/fidelity/$FRAME.slice1.json" > "$RUN/geometry.md"
+    "$DOTNET" "$COMPARE" "$REPO/docs/design/reference/$FRAME.geometry.json" "$RUN/geometry.json" "$EXPECTATIONS" > "$RUN/geometry.md"
     COMPARED=$?
     echo "$FRAME $THEME geometry: $(tail -n 1 "$RUN/geometry.md")"
     if [ "$COMPARED" -gt 1 ]; then

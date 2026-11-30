@@ -1,5 +1,6 @@
 using System.Globalization;
 using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 
 namespace Saffron.UI.Threads;
@@ -63,6 +64,82 @@ public static class RunSentences
     /// <summary>True when the error row offers a button to the Providers page.</summary>
     public static bool ErrorLeadsToProviders(RunErrorKind kind) => kind is RunErrorKind.CredentialMissing
         or RunErrorKind.CredentialRejected or RunErrorKind.SecretStoreUnavailable or RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted;
+
+    /// <summary>The failure card's title (WsFailed; a single-agent thread has no step, DQ-32).</summary>
+    public const string FailureTitle = "The run stopped part-way through";
+
+    public const string RetryFromHere = "Retry from here";
+    public const string StopTheThread = "Stop the thread";
+    public const string OpenProviders = "Open Providers";
+
+    /// <summary>The composer's placeholder while the failure card offers Retry (WsFailed).</summary>
+    public const string RetryNotePlaceholder = "Add a note for when it resumes";
+
+    /// <summary>PLACEHOLDER (DQ-33): what the compact row of a Retry's message says before the text.</summary>
+    public const string RetriedLabel = "Retried";
+
+    /// <summary>
+    /// The failure card's paragraph: the kind's own sentence, then how many tool calls finished (feature 0002,
+    /// section 6.2). A card that cannot be retried does not mention Retry: it offers Open Providers instead.
+    /// </summary>
+    public static string ForFailureCard(FailureCard card, ProviderWords words, TimeZoneInfo zone)
+    {
+        string kind = ForError(card.Kind, card.RetryAfter, words, zone);
+        string finished = card.ToolCallsFinished switch
+        {
+            <= 0 => "Nothing had finished.",
+            1 => "1 tool call finished before it stopped and is saved.",
+            _ => string.Create(CultureInfo.InvariantCulture, $"{card.ToolCallsFinished} tool calls finished before it stopped and are saved."),
+        };
+        string retry = !card.CanRetry ? string.Empty
+            : card.ToolCallsFinished <= 0 ? " Retry starts the turn again."
+            : " Retry continues from there.";
+        return $"{kind} {finished}{retry}";
+    }
+
+    /// <summary>The status word at the right of a tool row; nothing for a success (DQ-34).</summary>
+    public static string ToolStatus(ToolCallStatus status) => status switch
+    {
+        ToolCallStatus.Running => "running",
+        ToolCallStatus.Failed => "failed",
+        ToolCallStatus.Denied => "denied",
+        ToolCallStatus.Interrupted => "interrupted",
+        _ => string.Empty,
+    };
+
+    /// <summary>A tool row's accessible name, "{tool} {target}, {status}". A success, which draws no word, is named "succeeded".</summary>
+    public static string ToolRowName(string tool, string target, ToolCallStatus status) =>
+        $"{tool} {target}, {(status == ToolCallStatus.Succeeded ? "succeeded" : ToolStatus(status))}";
+
+    /// <summary>The status at the right of the Providers card's program row (feature 0002, section 2.6).</summary>
+    public static string RuntimeStatus(RuntimeCard runtime) => runtime switch
+    {
+        { State: RuntimeState.Missing } => "Not found",
+        { State: RuntimeState.Unusable } => "Can't be run",
+        { Trust: RuntimeTrust.Trusted } => "Ready",
+        { Trust: RuntimeTrust.Changed } => "Changed",
+        { Trust: RuntimeTrust.Unsafe } => "Not safe to run",
+        { Trust: RuntimeTrust.Untested } => "Not a tested version",
+        { Trust: RuntimeTrust.PreflightFailed } => "Check failed",
+        { Trust: RuntimeTrust.UnsupportedPlatform } => "Not supported here",
+        _ => "Not checked",
+    };
+
+    /// <summary>The one sentence under a program row that is not ready, or empty when it is.</summary>
+    public static string ForRuntime(RuntimeCard runtime) => runtime switch
+    {
+        { State: RuntimeState.Missing } => $"{runtime.Name} isn't installed, or isn't on your PATH.",
+        { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it could not be run.",
+        { Trust: RuntimeTrust.Trusted } => string.Empty,
+        { Trust: RuntimeTrust.Changed } => $"{runtime.Name} has changed since Saffron checked it. Check it again before it runs.",
+        { Trust: RuntimeTrust.Unsafe } => $"Saffron won't run this copy of {runtime.Name}: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.",
+        { Trust: RuntimeTrust.Untested } => runtime.Version is { } version
+            ? $"Saffron hasn't been tested with {runtime.Name} {version}, so it won't run it unless you choose to."
+            : $"Saffron hasn't been tested with this version of {runtime.Name}, so it won't run it unless you choose to.",
+        { Trust: RuntimeTrust.PreflightFailed } => $"{runtime.Name} didn't pass Saffron's check, so Saffron won't run it.",
+        { Trust: RuntimeTrust.UnsupportedPlatform } => $"Saffron can't check {runtime.Name} on this operating system yet, so it won't run it.",
+        _ => $"Saffron hasn't checked {runtime.Name} yet. Check again to find it and test it.",
+    };
 
     /// <summary>The line under the new-thread composer.</summary>
     public static string RunsLine(int otherWorkingThreads) => otherWorkingThreads switch

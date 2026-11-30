@@ -119,19 +119,29 @@ public sealed class FakeProviderSettings : IProviderSettings
         return Task.CompletedTask;
     }
 
+    private readonly List<ProviderId> _resolves = [];
+    private readonly List<ProviderId> _untestedAllowances = [];
+
     /// <summary>Every "Check again" asked for, in order.</summary>
-    public List<ProviderId> Resolves { get; } = [];
+    public IReadOnlyList<ProviderId> Resolves => Snapshot(_resolves);
 
     /// <summary>Every "Use this version anyway" asked for, in order.</summary>
-    public List<ProviderId> UntestedAllowances { get; } = [];
+    public IReadOnlyList<ProviderId> UntestedAllowances => Snapshot(_untestedAllowances);
+
+    /// <summary>Called on every "Check again", after it is recorded: a fixture changes the cards here.</summary>
+    public Action<ProviderId>? OnResolve { get; set; }
+
+    /// <summary>Called on every "Use this version anyway", after it is recorded.</summary>
+    public Action<ProviderId>? OnAllowUntested { get; set; }
 
     public Task ResolveRuntimeAsync(ProviderId provider, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
-            Resolves.Add(provider);
+            _resolves.Add(provider);
         }
 
+        OnResolve?.Invoke(provider);
         return Task.CompletedTask;
     }
 
@@ -139,9 +149,10 @@ public sealed class FakeProviderSettings : IProviderSettings
     {
         lock (_gate)
         {
-            UntestedAllowances.Add(provider);
+            _untestedAllowances.Add(provider);
         }
 
+        OnAllowUntested?.Invoke(provider);
         return Task.CompletedTask;
     }
 

@@ -1,0 +1,19 @@
+{
+  "frame": "WsFailed.dc.html",
+  "note": "Feature 0002, section 6.3: sizes only, of Retry from here, Stop the thread and the card's Stopped mark (the fourth svg:Stopped in the frame). Left out by name: the workflow strip, the step headers, the terminal drawer, the Changes panel, Switch provider, and every position that depends on them. The tool box has no design id: it is reviewed by eye against reference/Main.*.png and reference/WsFailed.*.png (M8).",
+  "elements": [
+    {
+      "id": "button:Retry from here",
+      "compare": ["w", "h"]
+    },
+    {
+      "id": "button:Stop the thread",
+      "compare": ["w", "h"]
+    },
+    {
+      "id": "svg:card-stopped",
+      "reference": "svg:Stopped#4",
+      "compare": ["w", "h"]
+    }
+  ]
+}

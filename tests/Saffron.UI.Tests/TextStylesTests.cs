@@ -88,6 +88,15 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow]);
+    }
+
+    [Fact]
+    public void A_tool_row_line_is_twenty_pixels_on_gtk_so_its_rows_can_be_fixed_height()
+    {
+        ResolvedTextStyle row = TextStyles.Resolve(Spec(TextStyles.ToolRow), TextRendering.Gtk4Pango);
+
+        row.FontSize.ShouldBe(12.5);
+        row.HeightRequest.ShouldBe(Metrics.ToolBox.LineHeight);
     }
 }

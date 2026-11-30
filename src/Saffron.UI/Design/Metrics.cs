@@ -280,6 +280,53 @@ public static class Metrics
         public static readonly Thickness ListPadding = new(0, PaddingTop, 0, 0);
     }
 
+    /// <summary>
+    /// The tool box (Main lines 163 to 169, WsFailed lines 88 to 90): consecutive tool calls share one box, 1px
+    /// border, radius 10, term-bg, padding 10 by 14, rows 3 apart, Geist Mono 12.5 at line height 1.6. Each
+    /// call is its own fixed-height row of the virtual list (feature 0002, section 6.2).
+    /// </summary>
+    public static class ToolBox
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public const double PaddingVertical = 10;
+        public const double PaddingHorizontal = 14;
+        public const double Gap = 3;
+
+        /// <summary>12.5px at line height 1.6.</summary>
+        public const double LineHeight = 20;
+        public const double NameColumn = 40;
+        public const double ColumnGap = 12;
+
+        /// <summary>From the box's outer edge to its text: the border and the padding.</summary>
+        public const double Inset = Border + PaddingVertical;
+        public const double SideInset = Border + PaddingHorizontal;
+    }
+
+    /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>
+    public static class FailureCard
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public const double Padding = 14;
+        public const double Gap = 10;
+        public const double TitleGap = 10;
+        public const double ButtonGap = 8;
+
+        /// <summary>Retry from here: no border, radius 8, padding 7 by 12, 13px semibold on the primary fill.</summary>
+        public const double PrimaryRadius = 8;
+        public const double PrimaryPaddingVertical = 7;
+        public const double PrimaryPaddingHorizontal = 12;
+
+        public static readonly Thickness PrimaryPadding = new(PrimaryPaddingHorizontal, PrimaryPaddingVertical);
+    }
+
+    /// <summary>PLACEHOLDER (DQ-33): the compact "Retried" row: a caption and the note, 8 apart.</summary>
+    public static class RetriedRow
+    {
+        public const double Gap = 8;
+    }
+
     /// <summary>PLACEHOLDER (DQ-16): the event log panel. 232 is the smaller drawer height the frames use; a row is the states frame's list row.</summary>
     public static class EventLog
     {
@@ -328,6 +375,14 @@ public static class Metrics
         public const double FieldRadius = 8;
         public const double FieldBorder = 1;
         public const double EntryErrorGap = 4;
+
+        /// <summary>PLACEHOLDER (DQ-29): the program's row: its lines 2 apart, as the credential row's.</summary>
+        public const double RuntimeLineGap = 2;
+
+        /// <summary>PLACEHOLDER (DQ-29): the not-ready sentence sits this far below the paths and above its buttons.</summary>
+        public const double RuntimeProblemGap = 6;
+
+        public static readonly Thickness RuntimeProblemMargin = new(0, RuntimeProblemGap - RuntimeLineGap);
 
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
         public static readonly Thickness CardHeaderPadding = new(RowPaddingHorizontal, CardHeaderPaddingVertical);

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Providers;
 using Saffron.UI.Controls;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Settings;
 
@@ -114,17 +115,48 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
 
     public bool HasRuntimeVersion => RuntimeVersion.Length > 0;
 
-    /// <summary>PLACEHOLDER (DQ-14): what the program's row says beside or in place of the version.</summary>
-    public string RuntimeNote => Card.Runtime switch
+    /// <summary>
+    /// PLACEHOLDER (DQ-29): beside Ready, a version that was not tested and that the user chose to use anyway
+    /// (O-2 b) says so. Every other state says it in the status and the sentence under the row.
+    /// </summary>
+    public string RuntimeNote => Card.Runtime is { State: RuntimeState.Found, Trust: RuntimeTrust.Trusted, IsTestedVersion: false }
+        ? "not a version Saffron was tested with"
+        : string.Empty;
+
+    public bool HasRuntimeNote => RuntimeNote.Length > 0;
+
+    /// <summary>The status at the right of the program row (feature 0002, section 2.6): Ready, or why not.</summary>
+    public string RuntimeStatusText => Card.Runtime is { } runtime ? RunSentences.RuntimeStatus(runtime) : string.Empty;
+
+    /// <summary>Only a trusted program that was found lets a turn start.</summary>
+    public bool IsRuntimeReady => Card.Runtime is { State: RuntimeState.Found, Trust: RuntimeTrust.Trusted };
+
+    /// <summary>Line 2: where it was found and, when that is a link, "→" and the file started. Already shortened to <c>~</c> by the engine.</summary>
+    public string RuntimePaths => Card.Runtime switch
     {
-        null => string.Empty,
-        { State: RuntimeState.Missing } => "Not found on your PATH",
-        { State: RuntimeState.Unusable } => "Found, but it could not be run",
-        { IsTestedVersion: false } => "not a version Saffron was tested with",
+        { FoundPath: { Length: > 0 } found, ResolvedPath: { Length: > 0 } resolved } when resolved != found => $"{found} → {resolved}",
+        { FoundPath: { Length: > 0 } found } => found,
         _ => string.Empty,
     };
 
-    public bool HasRuntimeNote => RuntimeNote.Length > 0;
+    public bool HasRuntimePaths => RuntimePaths.Length > 0;
+
+    /// <summary>Line 3's sentence, for a program that is not ready.</summary>
+    public string RuntimeSentence => Card.Runtime is { } runtime && !IsRuntimeReady ? RunSentences.ForRuntime(runtime) : string.Empty;
+
+    /// <summary>Line 3 (the sentence and Check again) is drawn only when the program is not ready.</summary>
+    public bool ShowsRuntimeProblem => HasRuntime && !IsRuntimeReady;
+
+    /// <summary>"Use this version anyway" (O-2 b): only for an untested version the engine says may be allowed.</summary>
+    public bool ShowsAllowUntested => Card.Runtime is { Trust: RuntimeTrust.Untested, CanAllowUntested: true };
+
+    /// <summary>"Check again": the user's action that re-resolves the program (R-020). The new state arrives as a card.</summary>
+    [RelayCommand]
+    public Task CheckRuntimeAgainAsync() => Task.Run(() => settings.ResolveRuntimeAsync(Id, CancellationToken.None));
+
+    /// <summary>"Use this version anyway": allows the pinned untested version once its preflight passes. The new state arrives as a card.</summary>
+    [RelayCommand]
+    public Task AllowUntestedRuntimeAsync() => Task.Run(() => settings.AllowUntestedRuntimeAsync(Id, CancellationToken.None));
 
     /// <summary>What running a thread sends, and to whom (PIA 0001, condition 3).</summary>
     public string DataLine => $"Running a thread sends its messages, tool results and the files the agent reads to {Name}.";

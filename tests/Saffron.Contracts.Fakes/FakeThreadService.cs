@@ -45,11 +45,11 @@ public sealed class FakeThreadService : IThreadService
 
     public IReadOnlyList<ThreadId> Deletes => Snapshot(_deletes);
 
-    public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null)
+    public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null, FailureCard? failure = null)
     {
         lock (_gate)
         {
-            _threads[header.Id] = new Record(_gate, header, [.. items], composer, [.. events ?? []]);
+            _threads[header.Id] = new Record(_gate, header, [.. items], composer, [.. events ?? []]) { Failure = failure };
         }
     }
 
@@ -202,32 +202,66 @@ public sealed class FakeThreadService : IThreadService
         return Task.CompletedTask;
     }
 
+    /// <summary>The text a Retry with no note sends (feature 0002, departure X-5). The engine owns the real one.</summary>
+    public const string RetryText = "Continue from where you stopped. Your last tool call may already have run: check before repeating a change.";
+
+    private readonly List<(ThreadId Thread, string? Note)> _retries = [];
+    private readonly List<ThreadId> _stops = [];
+
     /// <summary>Every Retry asked for, with its note, in order.</summary>
-    public List<(ThreadId Thread, string? Note)> Retries { get; } = [];
+    public IReadOnlyList<(ThreadId Thread, string? Note)> Retries => Snapshot(_retries);
 
     /// <summary>Every Stop the thread asked for, in order.</summary>
-    public List<ThreadId> Stops { get; } = [];
+    public IReadOnlyList<ThreadId> Stops => Snapshot(_stops);
 
-    /// <summary>What RetryAsync answers.</summary>
+    /// <summary>What RetryAsync answers. With None, a Failed thread whose card can be retried resumes, as the engine would.</summary>
     public SendBlock RetryResult { get; set; } = SendBlock.None;
 
     public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken)
     {
+        ThreadHeader header;
+        ComposerState composer;
+        long seq;
         lock (_gate)
         {
-            Retries.Add((thread, note));
+            _retries.Add((thread, note));
+            if (RetryResult != SendBlock.None)
+            {
+                return Task.FromResult(RetryResult);
+            }
+
+            if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Failed || record.Failure is not { CanRetry: true })
+            {
+                return Task.FromResult(SendBlock.None);
+            }
+
+            header = record.Header with { State = ThreadState.Working, Reason = ThreadStateReason.None, CanPause = true };
+            composer = record.Composer with { Block = SendBlock.ThreadBusy };
+            seq = record.NextSeq();
         }
 
-        return Task.FromResult(RetryResult);
+        Publish(thread, new ItemsAppended([new UserMessageItem(seq, note ?? RetryText, IsRetry: true)]), new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
+        TurnStarted?.Invoke(thread);
+        return Task.FromResult(SendBlock.None);
     }
 
     public Task StopAsync(ThreadId thread, CancellationToken cancellationToken)
     {
+        ThreadHeader header;
+        ComposerState composer;
         lock (_gate)
         {
-            Stops.Add(thread);
+            _stops.Add(thread);
+            if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Failed)
+            {
+                return Task.CompletedTask;
+            }
+
+            header = record.Header with { State = ThreadState.Stopped, Reason = ThreadStateReason.None, CanPause = false };
+            composer = record.Composer with { Block = SendBlock.None };
         }
 
+        Publish(thread, new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
         return Task.CompletedTask;
     }
 
@@ -339,6 +373,8 @@ public sealed class FakeThreadService : IThreadService
 
         public List<EventLogRow> Events { get; } = events;
 
+        public FailureCard? Failure { get; set; }
+
         public Feed<ThreadDeltaBatch> Deltas { get; } = new(gate);
 
         public Feed<EventLogBatch> EventFeed { get; } = new(gate);
@@ -348,7 +384,7 @@ public sealed class FakeThreadService : IThreadService
         public ThreadSnapshot Snapshot(int newestItems)
         {
             ThreadItem[] newest = [.. Items.TakeLast(newestItems)];
-            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer);
+            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure);
         }
 
         public void Apply(ThreadDelta delta)
@@ -360,6 +396,10 @@ public sealed class FakeThreadService : IThreadService
                     Composer = reset.Snapshot.Composer;
                     Items.Clear();
                     Items.AddRange(reset.Snapshot.Items);
+                    Failure = reset.Snapshot.Failure;
+                    break;
+                case FailureChanged changed:
+                    Failure = changed.Card;
                     break;
                 case HeaderChanged changed:
                     Header = changed.Header;

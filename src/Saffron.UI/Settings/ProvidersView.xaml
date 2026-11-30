@@ -152,23 +152,58 @@
                                                BindableLayout.ItemTemplate="{StaticResource ModelChip}" />
                     </Grid>
 
-                    <!-- PLACEHOLDER (DQ-14): the program the provider needs on this machine. -->
+                    <!-- PLACEHOLDER (DQ-14, DQ-29; feature 0002, section 2.6): the program the provider needs on
+                         this machine. Line 1: its name, version and status; line 2: where it was found and the file
+                         started; line 3, only when it is not ready: why, Check again and, for an untested version,
+                         Use this version anyway. The sentence has a line of its own: a wrapping label beside an
+                         auto-sized column is measured at the row's full width on this backend. -->
                     <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasRuntime}" />
-                    <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
-                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
-                          IsVisible="{Binding HasRuntime}">
-                        <Label Grid.Column="0" Text="{Binding RuntimeName}" Style="{StaticResource Text.BodyMedium}"
-                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                        <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.RowGap}"
-                                               VerticalOptions="Center">
-                            <Label Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
+                    <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                                         Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}"
+                                         IsVisible="{Binding HasRuntime}">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                            <Label Grid.Column="0" Text="{Binding RuntimeName}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
                                    TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
                                    IsVisible="{Binding HasRuntimeVersion}" />
-                            <Label Text="{Binding RuntimeNote}" Style="{StaticResource Text.Caption}"
-                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                                   IsVisible="{Binding HasRuntimeNote}" />
+                            <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
+                                                   VerticalOptions="Center">
+                                <Label Text="{Binding RuntimeNote}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                       IsVisible="{Binding HasRuntimeNote}" />
+                                <c:StatusMark Kind="Stopped" VerticalOptions="Center"
+                                              GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}"
+                                              SemanticProperties.Description="Not ready"
+                                              IsVisible="{Binding ShowsRuntimeProblem}" />
+                                <Label Text="{Binding RuntimeStatusText}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.Ok}" VerticalOptions="Center">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding ShowsRuntimeProblem}" Value="True">
+                                            <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </HorizontalStackLayout>
+                        </Grid>
+                        <Label Text="{Binding RuntimePaths}" Style="{StaticResource Text.Mono12}"
+                               TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="HeadTruncation"
+                               IsVisible="{Binding HasRuntimePaths}" />
+                        <Label Text="{Binding RuntimeSentence}" Style="{StaticResource Text.BodyWrap}"
+                               TextColor="{DynamicResource Color.TitleInk}"
+                               Margin="{x:Static d:Metrics+Providers.RuntimeProblemMargin}"
+                               IsVisible="{Binding ShowsRuntimeProblem}" />
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
+                                               IsVisible="{Binding ShowsRuntimeProblem}">
+                            <Button Text="Check again" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding CheckRuntimeAgainCommand}" VerticalOptions="Center" />
+                            <Button Text="Use this version anyway" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding AllowUntestedRuntimeCommand}" VerticalOptions="Center"
+                                    IsVisible="{Binding ShowsAllowUntested}" />
                         </HorizontalStackLayout>
-                    </Grid>
+                    </VerticalStackLayout>
 
                     <!-- What running a thread sends, and to whom (PIA 0001, condition 3). -->
                     <BoxView Style="{StaticResource RowRule}" />

@@ -1,0 +1,155 @@
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Providers;
+using Saffron.UI.Settings;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>The Providers card's program row (feature 0002, section 2.6, DQ-29). AC-2, AC-3 and AC-4's view-model parts.</summary>
+public sealed class ProviderRuntimeRowTests
+{
+    private const string Found = "~/.local/bin/claude";
+    private const string Target = "~/.local/share/claude/versions/2.1.332";
+
+    private static ProviderCardViewModel Card(RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found, string? found = Found) =>
+        Card(out _, trust, resolved, canAllow, tested, state, found);
+
+    private static ProviderCardViewModel Card(out FakeWorld world, RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found, string? found = Found)
+    {
+        world = Fixtures.Create(Fixtures.Providers)!;
+        ProviderCard card = world.Providers.Cards[0] with
+        {
+            Runtime = new RuntimeCard("Claude Code", state, state == RuntimeState.Found ? "2.1.332" : null, tested, found, resolved, trust, ProblemCode: null, CanAllowUntested: canAllow),
+        };
+        return new ProviderCardViewModel(world.Providers, card);
+    }
+
+    [Fact]
+    public void A_trusted_program_is_ready_with_its_name_version_and_paths()
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.Trusted);
+
+        card.RuntimeName.ShouldBe("Claude Code");
+        card.RuntimeVersion.ShouldBe("2.1.332");
+        card.RuntimeStatusText.ShouldBe("Ready");
+        card.IsRuntimeReady.ShouldBeTrue();
+        card.RuntimePaths.ShouldBe("~/.local/bin/claude → ~/.local/share/claude/versions/2.1.332");
+        card.ShowsRuntimeProblem.ShouldBeFalse();
+        card.ShowsAllowUntested.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void When_the_found_path_is_the_file_started_only_it_is_shown()
+    {
+        Card(RuntimeTrust.Trusted, resolved: null).RuntimePaths.ShouldBe(Found);
+        Card(RuntimeTrust.Trusted, resolved: Found).RuntimePaths.ShouldBe(Found);
+    }
+
+    [Fact]
+    public void With_no_path_found_the_path_line_is_empty()
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.NotChecked, resolved: null, found: null);
+
+        card.RuntimePaths.ShouldBe(string.Empty);
+        card.HasRuntimePaths.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(RuntimeTrust.NotChecked, "Not checked", "Saffron hasn't checked Claude Code yet. Check again to find it and test it.")]
+    [InlineData(RuntimeTrust.Changed, "Changed", "Claude Code has changed since Saffron checked it. Check it again before it runs.")]
+    [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Saffron won't run this copy of Claude Code: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.")]
+    [InlineData(RuntimeTrust.Untested, "Not a tested version", "Saffron hasn't been tested with Claude Code 2.1.332, so it won't run it unless you choose to.")]
+    [InlineData(RuntimeTrust.PreflightFailed, "Check failed", "Claude Code didn't pass Saffron's check, so Saffron won't run it.")]
+    [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Saffron can't check Claude Code on this operating system yet, so it won't run it.")]
+    public void Every_state_but_trusted_shows_a_cross_its_status_and_one_sentence(RuntimeTrust trust, string status, string sentence)
+    {
+        ProviderCardViewModel card = Card(trust);
+
+        card.IsRuntimeReady.ShouldBeFalse();
+        card.RuntimeStatusText.ShouldBe(status);
+        card.ShowsRuntimeProblem.ShouldBeTrue();
+        card.RuntimeSentence.ShouldBe(sentence);
+    }
+
+    [Fact]
+    public void A_missing_program_says_so_and_offers_check_again()
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.NotChecked, resolved: null, state: RuntimeState.Missing, found: null);
+
+        card.RuntimeStatusText.ShouldBe("Not found");
+        card.RuntimeSentence.ShouldBe("Claude Code isn't installed, or isn't on your PATH.");
+        card.ShowsRuntimeProblem.ShouldBeTrue();
+        card.HasRuntimeVersion.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Use_this_version_anyway_is_offered_only_for_an_untested_version_the_engine_allows()
+    {
+        Card(RuntimeTrust.Untested, canAllow: true).ShowsAllowUntested.ShouldBeTrue();
+        Card(RuntimeTrust.Untested, canAllow: false).ShowsAllowUntested.ShouldBeFalse();
+        Card(RuntimeTrust.Changed, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
+        Card(RuntimeTrust.Trusted, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_untested_version_the_user_allowed_is_ready_and_says_it_was_not_tested()
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.Trusted, tested: false);
+
+        card.RuntimeStatusText.ShouldBe("Ready");
+        card.RuntimeNote.ShouldBe("not a version Saffron was tested with");
+    }
+
+    [Fact]
+    public async Task Check_again_asks_the_engine_to_resolve_the_program_afresh()
+    {
+        ProviderCardViewModel card = Card(out FakeWorld world, RuntimeTrust.Changed);
+
+        await card.CheckRuntimeAgainCommand.ExecuteAsync(null);
+
+        world.Providers.Resolves.ShouldBe([Fixtures.Provider]);
+        world.Providers.UntestedAllowances.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Use_this_version_anyway_asks_the_engine_to_allow_that_pin()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.RuntimeUntested)!;
+        ProviderCardViewModel card = new(world.Providers, world.Providers.Cards[0]);
+
+        card.ShowsAllowUntested.ShouldBeTrue();
+        await card.AllowUntestedRuntimeCommand.ExecuteAsync(null);
+
+        world.Providers.UntestedAllowances.ShouldBe([Fixtures.Provider]);
+        world.Providers.Resolves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_changed_fixture_blocks_with_changed_and_check_again_makes_it_ready()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.RuntimeChanged)!;
+        ProviderCardViewModel card = new(world.Providers, world.Providers.Cards[0]);
+
+        card.RuntimeStatusText.ShouldBe("Changed");
+        card.StatusText.ShouldBe("Claude Code not checked");
+        world.Workspace.DefaultComposer.Block.ShouldBe(Saffron.Contracts.Threads.SendBlock.RuntimeNotTrusted);
+
+        await card.CheckRuntimeAgainCommand.ExecuteAsync(null);
+        card.Update(world.Providers.Cards[0]);
+
+        card.RuntimeStatusText.ShouldBe("Ready");
+        world.Workspace.DefaultComposer.Block.ShouldBe(Saffron.Contracts.Threads.SendBlock.None);
+    }
+
+    [Fact]
+    public void The_composer_line_for_an_untrusted_program_names_it_and_offers_providers()
+    {
+        ProviderWords words = new("Anthropic", "Claude token", "Claude Code", "2.1.332");
+
+        RunSentences.ForBlock(Saffron.Contracts.Threads.SendBlock.RuntimeNotTrusted, words)
+            .ShouldBe("Saffron won't run Claude Code until it has been checked. See Providers in Settings.");
+        RunSentences.BlockLeadsToProviders(Saffron.Contracts.Threads.SendBlock.RuntimeNotTrusted).ShouldBeTrue();
+    }
+}

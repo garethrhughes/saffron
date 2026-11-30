@@ -87,6 +87,8 @@ public static class TextStyles
     public const string BodyWrap = "Text.BodyWrap";
     public const string CaptionWrap = "Text.CaptionWrap";
     public const string ChipLabel = "Text.ChipLabel";
+    public const string ToolRow = "Text.ToolRow";
+    public const string FailureTitle = "Text.FailureTitle";
 
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
@@ -134,6 +136,8 @@ public static class TextStyles
         new(BodyWrap, Fonts.Geist400, 13, InheritedLineHeight, SingleLine: false),
         new(CaptionWrap, Fonts.Geist400, 12, InheritedLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
+        new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
+        new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>

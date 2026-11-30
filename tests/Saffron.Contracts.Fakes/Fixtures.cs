@@ -29,6 +29,11 @@ public static class Fixtures
     public const string MigrationFailed = "migration-failed";
     public const string DatabaseNewer = "database-newer";
     public const string StorageUnavailable = "storage-unavailable";
+    public const string Tools = "tools";
+    public const string ToolsDenied = "tools-denied";
+    public const string FailedAfterTools = "failed-after-tools";
+    public const string RuntimeChanged = "runtime-changed";
+    public const string RuntimeUntested = "runtime-untested";
 
     public const int LongThreadItems = 5000;
 
@@ -38,6 +43,9 @@ public static class Fixtures
     private const string CredentialLabel = "Claude token";
     private const string RuntimeName = "Claude Code";
     private const string RuntimeVersion = "2.1.332";
+    private const string NewerRuntimeVersion = "2.1.340";
+    private const string RuntimeFoundPath = "~/.local/bin/claude";
+    private const string RuntimeVersionsFolder = "~/.local/share/claude/versions/";
     private const int LongThreadSeed = 20261130;
     private const int LongReplyParagraphs = 400;
     private const int ScriptedReplyRepeats = 12;
@@ -56,6 +64,7 @@ public static class Fixtures
     [
         WsNew, Main, Providers, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
+        Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -78,6 +87,11 @@ public static class Fixtures
             MigrationFailed => new FakeWorld(time, new EngineStart(EngineStartOutcome.MigrationFailedAndRestored, FakeEngineHost.FixtureLogDirectory)),
             DatabaseNewer => new FakeWorld(time, new EngineStart(EngineStartOutcome.DatabaseNewerThanApp, FakeEngineHost.FixtureLogDirectory)),
             StorageUnavailable => new FakeWorld(time, new EngineStart(EngineStartOutcome.StorageUnavailable, FakeEngineHost.FixtureLogDirectory)),
+            Tools => WithTools(time),
+            ToolsDenied => WithDeniedTools(time),
+            FailedAfterTools => FailedPartWay(time),
+            RuntimeChanged => UntrustedRuntime(time, RuntimeTrust.Changed),
+            RuntimeUntested => UntrustedRuntime(time, RuntimeTrust.Untested),
             _ => null,
         };
         if (world is not null && parts.Length == 2)
@@ -162,22 +176,125 @@ public static class Fixtures
         });
         world.Threads.StartedComposer = new ComposerState(SendBlock.None, ReplyChips);
 
-        world.Threads.AddThread(
-            new ThreadHeader(MainThread, "Model calls behind a Provider", new ThreadLocation(ThreadLocationKind.Project, ProjectSaffron), ThreadState.Working, ThreadStateReason.None, CanPause: true),
-            [
-                new UserMessageItem(1, "Put every model call behind one Provider interface, so Bedrock can be added later without touching core."),
-                new AgentMessageItem(4,
-                [
-                    new TextBlock(TextBlockKind.ListItem, [new TextSpan("src/core/session.ts", SpanStyle.Code), new TextSpan(" imports Anthropic model ids. Core should ask the provider.")], Marker: "1."),
-                    new TextBlock(TextBlockKind.ListItem, [new TextSpan("No contract test covers cancelling a stream part-way.")], Marker: "2."),
-                    ExampleReply[1].Closed,
-                ], IsStreaming: false, WasInterrupted: false),
-            ],
-            new ComposerState(SendBlock.None, ReplyChips),
-            ExampleEvents);
+        world.Threads.AddThread(MainHeader(ThreadState.Working), MainItems, new ComposerState(SendBlock.None, ReplyChips), ExampleEvents);
         AddQuietThread(world, OutlineThread, "Outline for the agents talk");
         AddQuietThread(world, EmbeddingThread, "Compare embedding models");
         AddQuietThread(world, WorkflowFileThread, "Document the workflow file");
+        return world;
+    }
+
+    private static ThreadHeader MainHeader(ThreadState state) =>
+        new(MainThread, "Model calls behind a Provider", new ThreadLocation(ThreadLocationKind.Project, ProjectSaffron), state, ThreadStateReason.None, CanPause: state == ThreadState.Working);
+
+    /// <summary>The Main frame's user message and the developer's reply.</summary>
+    private static IReadOnlyList<ThreadItem> MainItems { get; } =
+    [
+        new UserMessageItem(1, "Put every model call behind one Provider interface, so Bedrock can be added later without touching core."),
+        new AgentMessageItem(4,
+        [
+            new TextBlock(TextBlockKind.ListItem, [new TextSpan("src/core/session.ts", SpanStyle.Code), new TextSpan(" imports Anthropic model ids. Core should ask the provider.")], Marker: "1."),
+            new TextBlock(TextBlockKind.ListItem, [new TextSpan("No contract test covers cancelling a stream part-way.")], Marker: "2."),
+            ExampleReply[1].Closed,
+        ], IsStreaming: false, WasInterrupted: false),
+    ];
+
+    private static ToolCallItem ToolCall(long seq, string tool, ToolKind kind, string target, ToolCallStatus status = ToolCallStatus.Succeeded, string? tail = null) =>
+        new(seq, tool, kind, target, status, tail);
+
+    // docs/design/Main.dc.html lines 163 to 169: the five rows, the last a command still running. A fixture
+    // only: Bash is never offered in slice 2a (O-1 b); the row is here because the frame draws it.
+    private static FakeWorld WithTools(TimeProvider? time)
+    {
+        FakeWorld world = ActiveThread(time);
+        world.Threads.AddThread(
+            MainHeader(ThreadState.Working),
+            [
+                .. MainItems,
+                ToolCall(5, "Read", ToolKind.File, "src/core/session.ts"),
+                ToolCall(6, "Edit", ToolKind.File, "src/providers/provider.ts"),
+                ToolCall(7, "Edit", ToolKind.File, "src/core/session.ts"),
+                ToolCall(8, "Write", ToolKind.File, "test/providers/contract.cancel.test.ts"),
+                ToolCall(9, "Bash", ToolKind.Command, "npm test -- providers", ToolCallStatus.Running),
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        return world;
+    }
+
+    // No frame: calls outside the thread's folder are refused and shown, and the turn carries on (AC-13).
+    private static FakeWorld WithDeniedTools(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Tidy my notes";
+        const string outside = "That path is outside the thread's folder, so the settings Saffron runs with refused it.";
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [
+                new UserMessageItem(1, "Tidy the notes in this folder, and fix the hostname in /etc while you're at it."),
+                new AgentMessageItem(2, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("I'll start with the notes here.")])], IsStreaming: false, WasInterrupted: false),
+                ToolCall(3, "Read", ToolKind.File, "notes/todo.md"),
+                ToolCall(4, "Edit", ToolKind.File, "notes/todo.md"),
+                ToolCall(5, "Read", ToolKind.File, "/etc/hostname", ToolCallStatus.Denied, outside),
+                ToolCall(6, "Edit", ToolKind.File, "../hostname", ToolCallStatus.Denied, outside),
+                ToolCall(7, "Grep", ToolKind.File, "hostname", ToolCallStatus.Failed, "The search could not be run."),
+                new AgentMessageItem(8, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("The notes are tidy. I can only reach files in this thread's folder, so I left the hostname alone.")])], IsStreaming: false, WasInterrupted: false),
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    // docs/design/WsFailed.dc.html lines 88 to 100: the two rows and the card, after the error's own row. The
+    // frame's workflow strip, step header, terminal, Changes panel and Switch provider are not built.
+    private static FakeWorld FailedPartWay(TimeProvider? time)
+    {
+        FakeWorld world = ActiveThread(time);
+        world.Threads.AddThread(
+            MainHeader(ThreadState.Failed),
+            [
+                .. MainItems,
+                ToolCall(5, "Edit", ToolKind.File, "src/core/session.ts"),
+                ToolCall(6, "Bash", ToolKind.Command, "npm test -- providers", ToolCallStatus.Failed, "exit 1"),
+                new RunErrorItem(7, RunErrorKind.TimedOut, Retryable: true, RetryAfter: null),
+            ],
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents,
+            new FailureCard(RunErrorKind.TimedOut, CanRetry: true, RetryAfter: null, ToolCallsFinished: 2));
+        world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.Failed, ThreadStateReason.None), ProjectSaffron, 0));
+        return world;
+    }
+
+    /// <summary>
+    /// The pinned program is not trusted (feature 0002, section 2.6): the composer is blocked and the Providers
+    /// card says why. Check again, or for an untested version Use this version anyway, makes it ready.
+    /// </summary>
+    private static FakeWorld UntrustedRuntime(TimeProvider? time, RuntimeTrust trust)
+    {
+        FakeWorld world = NotConnected(time, ProviderConnection.RuntimeNotTrusted, SecretStoreProblem.None, SendBlock.RuntimeNotTrusted, isStored: true);
+        world.Screen = FixtureScreen.Providers;
+        bool untested = trust == RuntimeTrust.Untested;
+        RuntimeCard runtime = new(
+            RuntimeName, RuntimeState.Found, NewerRuntimeVersion, IsTestedVersion: !untested,
+            RuntimeFoundPath, RuntimeVersionsFolder + NewerRuntimeVersion, trust,
+            ProblemCode: untested ? "runtime_untested" : "runtime_changed", CanAllowUntested: untested);
+        world.Providers.Publish(Card(ProviderConnection.RuntimeNotTrusted, SecretStoreProblem.None, isStored: true, runtime));
+
+        void Trust(ProviderId provider)
+        {
+            world.Providers.Change(provider, card => card with
+            {
+                Connection = ProviderConnection.Connected,
+                Runtime = card.Runtime! with { Trust = RuntimeTrust.Trusted, ProblemCode = null, CanAllowUntested = false },
+            });
+            Connect(world);
+        }
+
+        // Check again finds the same untested version again; for a changed one it re-pins and passes.
+        world.Providers.OnResolve = untested ? null : Trust;
+        world.Providers.OnAllowUntested = untested ? Trust : null;
         return world;
     }
 
@@ -318,7 +435,9 @@ public static class Fixtures
 
     private static IReadOnlyList<ComposerChip> ReplyChips { get; } = [Chip("agent", "developer"), Chip("model", "sonnet", isLiteral: true), Chip("permissions", "Ask before edits")];
 
-    private static RuntimeCard Runtime(RuntimeState state) => new(RuntimeName, state, state == RuntimeState.Found ? RuntimeVersion : null, IsTestedVersion: true);
+    private static RuntimeCard Runtime(RuntimeState state) => state == RuntimeState.Found
+        ? new(RuntimeName, state, RuntimeVersion, IsTestedVersion: true, RuntimeFoundPath, RuntimeVersionsFolder + RuntimeVersion, RuntimeTrust.Trusted)
+        : new(RuntimeName, state, null, IsTestedVersion: true);
 
     private static ProviderCard Card(ProviderConnection connection, SecretStoreProblem problem, bool isStored, RuntimeCard runtime) => new(
         Provider, ProviderName, IsDefault: true, connection, problem,

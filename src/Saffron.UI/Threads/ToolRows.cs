@@ -1,0 +1,169 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Design;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>Where a tool row sits in the box it shares with its neighbours (feature 0002, section 6.2).</summary>
+public enum GroupPosition
+{
+    /// <summary>A call with no call beside it: the whole box.</summary>
+    Only,
+
+    /// <summary>The box's top edge.</summary>
+    First,
+
+    /// <summary>Neither edge.</summary>
+    Middle,
+
+    /// <summary>The box's bottom edge.</summary>
+    Last,
+}
+
+/// <summary>
+/// One tool call: a fixed-height row of the box its consecutive calls share (feature 0002, section 6.2). Its
+/// height is known without measuring: 20 a line, plus the box's border and padding at the top of the first
+/// row and the bottom of the last, and the 3 between rows on every other. The thread view model sets
+/// <see cref="Position"/> from the row's neighbours.
+/// </summary>
+public sealed partial class ToolCallRow : TranscriptRow
+{
+    public ToolCallRow(ToolCallItem item, GroupPosition position)
+        : base(item.Seq)
+    {
+        Tool = item.Tool;
+        Kind = item.Kind;
+        Target = item.Target;
+        Status = item.Status;
+        Tail = item.Tail;
+        Position = position;
+    }
+
+    public string Tool { get; }
+
+    public ToolKind Kind { get; }
+
+    public string Target { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(HasTail), nameof(TailText), nameof(Lines), nameof(Height), nameof(AccessibleName))]
+    public partial ToolCallStatus Status { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailText), nameof(Lines), nameof(Height))]
+    public partial string? Tail { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Top), nameof(Bottom), nameof(Height))]
+    public partial GroupPosition Position { get; set; }
+
+    /// <summary>The word at the right: nothing for a success (the frames draw an empty span).</summary>
+    public string StatusText => RunSentences.ToolStatus(Status);
+
+    /// <summary>The status word's colour role, or null when there is no word (DQ-34).</summary>
+    public string? StatusColourRole => Status switch
+    {
+        ToolCallStatus.Failed or ToolCallStatus.Denied => "Color.Danger",
+        ToolCallStatus.Running or ToolCallStatus.Interrupted => "Color.TextSecondary",
+        _ => null,
+    };
+
+    /// <summary>The frames draw reads and writes in ok and commands in warn; the kind decides, never the name (D-15).</summary>
+    public string NameColourRole => Kind switch
+    {
+        ToolKind.File => "Color.Ok",
+        ToolKind.Command => "Color.Warn",
+        _ => "Color.TextSecondary",
+    };
+
+    /// <summary>Only a failed or denied call says why, on one more line (D-13).</summary>
+    public bool HasTail => Status is ToolCallStatus.Failed or ToolCallStatus.Denied && !string.IsNullOrWhiteSpace(Tail);
+
+    /// <summary>The tail's lines joined into the one line the row has for it.</summary>
+    public string TailText => HasTail ? string.Join(' ', Tail!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) : string.Empty;
+
+    public int Lines => HasTail ? 2 : 1;
+
+    /// <summary>The space above the first line: the box's top edge, on its first row.</summary>
+    public double Top => Position is GroupPosition.Only or GroupPosition.First ? Metrics.ToolBox.Inset : 0;
+
+    /// <summary>The space under the last line: the box's bottom edge and the transcript's gap, or the gap to the next row.</summary>
+    public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.Transcript.RowGap : Metrics.ToolBox.Gap;
+
+    /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
+    public double Height => Top + (Lines * Metrics.ToolBox.LineHeight) + Bottom;
+
+    /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2).</summary>
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status);
+
+    /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
+    public bool Update(ToolCallItem item)
+    {
+        double before = Height;
+        Status = item.Status;
+        Tail = item.Tail;
+        return Height != before;
+    }
+}
+
+/// <summary>
+/// PLACEHOLDER (DQ-33): the message a Retry sent, drawn as one compact line and not a bubble: "Retried" and
+/// the text that was sent. The contract does not say whether that text is the user's note or the engine's
+/// fixed text, so the row shows whichever it is.
+/// </summary>
+public sealed class RetriedRow(long seq, string note) : TranscriptRow(seq)
+{
+    public string Label { get; } = RunSentences.RetriedLabel;
+
+    public string Note { get; } = note;
+}
+
+/// <summary>
+/// The failure card (WsFailed; feature 0002, section 5.2): the last row of the transcript while the thread is
+/// Failed. Not an item: it has no sequence number of its own and always sorts last.
+/// </summary>
+public sealed partial class FailureCardRow : TranscriptRow
+{
+    public FailureCardRow(FailureCard card, string body, Func<Task> retry, Func<Task> stop, IRelayCommand openProviders)
+        : base(long.MaxValue)
+    {
+        Card = card;
+        Body = body;
+        RetryCommand = new AsyncRelayCommand(retry, () => IsRetryEnabled);
+        StopCommand = new AsyncRelayCommand(stop);
+        OpenProvidersCommand = openProviders;
+        IsRetryEnabled = card.CanRetry;
+    }
+
+    public FailureCard Card { get; }
+
+    public string Title { get; } = RunSentences.FailureTitle;
+
+    /// <summary>The card is a group named by its title (section 6.2).</summary>
+    public string AccessibleName => Title;
+
+    /// <summary>The kind's sentence and how many calls finished; written again if the provider's names arrive later.</summary>
+    [ObservableProperty]
+    public partial string Body { get; set; }
+
+    /// <summary>False until a usage limit resets: Retry is drawn and cannot be pressed.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RetryCommand))]
+    public partial bool IsRetryEnabled { get; set; }
+
+    /// <summary>Retry from here is drawn for a kind that can be retried.</summary>
+    public bool OffersRetry => Card.CanRetry;
+
+    /// <summary>A kind that cannot be retried offers Open Providers in Retry's place.</summary>
+    public bool OffersProviders => !Card.CanRetry;
+
+    /// <summary>The buttons the card draws, in order. Switch provider is never one of them: there is one adapter.</summary>
+    public IReadOnlyList<string> ButtonLabels => [OffersRetry ? RunSentences.RetryFromHere : RunSentences.OpenProviders, RunSentences.StopTheThread];
+
+    public IAsyncRelayCommand RetryCommand { get; }
+
+    public IAsyncRelayCommand StopCommand { get; }
+
+    public IRelayCommand OpenProvidersCommand { get; }
+}
