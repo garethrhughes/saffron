@@ -1,6 +1,6 @@
 namespace Saffron.Contracts.Hosting;
 
-public enum EngineStartOutcome { Ready, MigrationFailedAndRestored, DatabaseNewerThanApp, StorageUnavailable }
+public enum EngineStartOutcome { Ready, MigrationFailedAndRestored, DatabaseNewerThanApp, StorageUnavailable, AlreadyRunning }
 
 /// <param name="LogDirectory">Shown on the start-up error page so the user can find the log.</param>
 public sealed record EngineStart(EngineStartOutcome Outcome, string LogDirectory);

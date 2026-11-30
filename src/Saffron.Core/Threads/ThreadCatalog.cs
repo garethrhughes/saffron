@@ -67,6 +67,22 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tells the provider to stop without giving a reason: the turn is already ending for a reason of its own
+    /// (a write failed), and the provider's stream must be brought to its end before it is let go of.
+    /// </summary>
+    public void Abort()
+    {
+        try
+        {
+            stop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already over.
+        }
+    }
+
     public void Dispose() => stop.Dispose();
 }
 
@@ -86,6 +102,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public ThreadStateReason Reason { get; set; }
 
     public string ModelAlias { get; set; } = string.Empty;
+
+    /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
+    public string ProviderId { get; init; } = string.Empty;
 
     /// <summary>The provider's session handle, once a session has started.</summary>
     public string? Session { get; set; }

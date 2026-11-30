@@ -58,6 +58,7 @@ internal sealed partial class ThreadEngine(
                 State = record.State,
                 Reason = record.Reason,
                 ModelAlias = record.ModelAlias,
+                ProviderId = record.ProviderId,
                 Session = record.ProviderSession,
                 NextSeq = last + 1,
                 LastEventSeq = last,
@@ -182,21 +183,34 @@ internal sealed partial class ThreadEngine(
     /// <summary>A clean quit: every working thread is paused, so nothing is left running and nothing reads as a crash (decision A-11).</summary>
     public async Task PauseAllAsync()
     {
-        List<Task> stopping = [];
-        foreach (ThreadEntry entry in catalog.All())
+        // Again until nothing is running: a turn that was being started while the first ones were stopping is
+        // stopped too. The engine is already marked stopped, so no new call gets in.
+        while (true)
         {
-            using (entry.Enter())
+            List<Task> stopping = [];
+            foreach (ThreadEntry entry in catalog.All())
             {
-                if (entry.Turn is ActiveTurn turn)
+                using (entry.Enter())
                 {
-                    turn.Stop(StopReason.Pause);
-                    stopping.Add(turn.Completion);
+                    if (entry.Turn is ActiveTurn turn)
+                    {
+                        turn.Stop(StopReason.Pause);
+                        stopping.Add(turn.Completion);
+                    }
                 }
             }
-        }
 
-        await Task.WhenAll(stopping).ConfigureAwait(false);
+            if (stopping.Count == 0)
+            {
+                return;
+            }
+
+            await Task.WhenAll(stopping).ConfigureAwait(false);
+        }
     }
+
+    /// <summary>Hands a write to the store. Called under the thread's lock, so writes reach the store in the order their sequence numbers were given, and an observer that takes the lock afterwards and then flushes is behind every one of them. The caller awaits the result after it has let go of the lock.</summary>
+    private ValueTask Queue(WriteCommand command) => store.WriteAsync(command, CancellationToken.None);
 
     /// <summary>The store could not write something a run depends on: that run stops as failed (section 3.3).</summary>
     public void OnStoreWriteFailed(StoreWriteFailure failure)
@@ -314,7 +328,7 @@ internal sealed partial class ThreadEngine(
 
         DateTimeOffset now = time.GetUtcNow();
         string id = Guid.CreateVersion7(now).ToString("N");
-        ThreadEntry entry = new(id, TitleOf(text), now) { State = ThreadState.Working, ModelAlias = settings.DefaultModelAlias };
+        ThreadEntry entry = new(id, TitleOf(text), now) { State = ThreadState.Working, ModelAlias = settings.DefaultModelAlias, ProviderId = provider.Id.Value };
         ActiveTurn turn = new(new CancellationTokenSource());
         entry.Turn = turn;
         List<WriteOp> ops =
@@ -328,7 +342,9 @@ internal sealed partial class ThreadEngine(
         PrivateFiles.CreateDirectory(paths.ScratchDirectory(id));
         try
         {
-            await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
+            // Not cancellable: once the write is handed over it may commit, and a caller that gave up at that
+            // moment would otherwise be told nothing was made while a row for it exists.
+            await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {
@@ -339,6 +355,12 @@ internal sealed partial class ThreadEngine(
         }
 
         catalog.AddAndSelect(entry);
+        if (!lifecycle.IsReady)
+        {
+            // The app began to quit while the thread was being made: its turn is paused like any other.
+            turn.Stop(StopReason.Pause);
+        }
+
         _ = Task.Run(() => RunTurnAsync(entry, turn, text, stepExecutionId, runId), CancellationToken.None);
         return new ThreadStarted(new ThreadId(id));
     }
@@ -351,6 +373,7 @@ internal sealed partial class ThreadEngine(
         string stepExecutionId;
         RunId runId;
         ThreadRow row;
+        ValueTask written;
         using (entry.Enter())
         {
             if (entry.Deleted)
@@ -380,6 +403,11 @@ internal sealed partial class ThreadEngine(
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
+            written = Queue(new WriteCommand(ops, Flush: true));
+            if (!lifecycle.IsReady)
+            {
+                turn.Stop(StopReason.Pause);
+            }
         }
 
         catalog.RowChanged(entry, row);
@@ -388,7 +416,7 @@ internal sealed partial class ThreadEngine(
             {
                 try
                 {
-                    await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
+                    await written.ConfigureAwait(false);
                 }
                 catch (StoreWriteException)
                 {
@@ -434,7 +462,7 @@ internal sealed partial class ThreadEngine(
                 UserMessage = text,
                 ModelAlias = entry.ModelAlias,
                 WorkingDirectory = paths.ScratchDirectory(entry.Id),
-                ProviderStateDirectory = paths.ProviderStateDirectory(provider.Id.Value, entry.Id),
+                ProviderStateDirectory = paths.ProviderStateDirectory(entry.ProviderId, entry.Id),
                 Credential = settings.Credential,
             };
             TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
@@ -476,36 +504,42 @@ internal sealed partial class ThreadEngine(
     {
         int characters = 0;
         IAsyncEnumerator<ProviderEvent> events = provider.StreamAsync(request, this, turn.Token).GetAsyncEnumerator(turn.Token);
-        await using (events.ConfigureAwait(false))
+        Task<bool>? next = null;
+        try
         {
-            Task<bool>? next = null;
             while (true)
             {
                 next ??= events.MoveNextAsync().AsTask();
-                if (entry.Live is { Dirty: true } unsaved)
+                if (entry.Live is { Dirty: true } unsaved && !turn.Token.IsCancellationRequested)
                 {
                     using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(turn.Token);
                     Task due = Deadline.WaitAsync(time, unsaved.CheckpointedAt + Deadline.Ticks(time, CheckpointInterval), waiting.Token);
                     Task first = await Task.WhenAny(next, due).ConfigureAwait(false);
                     await waiting.CancelAsync().ConfigureAwait(false);
-                    if (first != next)
+                    if (first != next && !turn.Token.IsCancellationRequested)
                     {
-                        turn.Token.ThrowIfCancellationRequested();
                         await CheckpointAsync(entry, unsaved).ConfigureAwait(false);
                         continue;
                     }
                 }
 
-                if (!await next.ConfigureAwait(false))
+                // When the turn is stopped this is where it waits: the provider ends its own stream, with
+                // OperationCanceledException, once every process it started is dead. The turn is not over,
+                // and nothing is told that it is, before that.
+                bool more = await next.ConfigureAwait(false);
+                next = null;
+                if (!more)
                 {
                     return (new Failed(RunErrorKind.ProcessExited, Retryable: true, RetryAfter: null, "stream_ended"), characters);
                 }
 
-                next = null;
                 switch (events.Current)
                 {
                     case SessionStarted started:
                         await NoteSessionAsync(entry, started.SessionHandle).ConfigureAwait(false);
+                        break;
+                    case SessionLost:
+                        await NoteSessionAsync(entry, handle: null).ConfigureAwait(false);
                         break;
                     case MessageStarted:
                         await OpenMessageAsync(entry, request.RunId, stepExecutionId).ConfigureAwait(false);
@@ -544,10 +578,37 @@ internal sealed partial class ThreadEngine(
                 }
             }
         }
+        finally
+        {
+            // An async stream must not be let go of while it is still being asked for its next event. If the
+            // turn is leaving for a reason of its own (a write failed) with the provider still at work, the
+            // provider is told to stop, and waited for like any other stop.
+            if (next is not null)
+            {
+                if (!next.IsCompleted)
+                {
+                    turn.Abort();
+                }
+
+                try
+                {
+                    await next.ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Whatever the provider's stream ends with here, the turn is already ending for the reason that is being reported.
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                }
+            }
+
+            await events.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
-    private async Task NoteSessionAsync(ThreadEntry entry, string handle)
+    /// <summary>Keeps the session's handle with the thread, or forgets it (null) when the provider no longer has that session.</summary>
+    private async Task NoteSessionAsync(ThreadEntry entry, string? handle)
     {
+        ValueTask written;
         using (entry.Enter())
         {
             if (string.Equals(entry.Session, handle, StringComparison.Ordinal))
@@ -556,9 +617,10 @@ internal sealed partial class ThreadEngine(
             }
 
             entry.Session = handle;
+            written = Queue(new WriteCommand([new SetThreadSession(entry.Id, handle, time.GetUtcNow())], Flush: true, entry.Id));
         }
 
-        await store.WriteAsync(new WriteCommand([new SetThreadSession(entry.Id, handle, time.GetUtcNow())], Flush: true, entry.Id), CancellationToken.None).ConfigureAwait(false);
+        await written.ConfigureAwait(false);
     }
 
     private async Task OpenMessageAsync(ThreadEntry entry, RunId runId, string stepExecutionId)
@@ -569,18 +631,17 @@ internal sealed partial class ThreadEngine(
             await CloseMessageAsync(entry, stepExecutionId, finalText: null, interrupted: false).ConfigureAwait(false);
         }
 
-        long seq;
+        ValueTask written;
         using (entry.Enter())
         {
-            seq = entry.NextSeq++;
+            long seq = entry.NextSeq++;
             entry.Live = new LiveMessage(seq, time.GetTimestamp());
             Post(entry, new ItemsAppended([new AgentMessageItem(seq, [], IsStreaming: true, WasInterrupted: false)]));
+            DateTimeOffset now = time.GetUtcNow();
+            written = Queue(new WriteCommand([new OpenInFlight(new InFlightMessage(entry.Id, seq, stepExecutionId, runId.Value, now, now, string.Empty))], Flush: false, entry.Id));
         }
 
-        DateTimeOffset now = time.GetUtcNow();
-        await store.WriteAsync(
-            new WriteCommand([new OpenInFlight(new InFlightMessage(entry.Id, seq, stepExecutionId, runId.Value, now, now, string.Empty))], Flush: false, entry.Id),
-            CancellationToken.None).ConfigureAwait(false);
+        await written.ConfigureAwait(false);
     }
 
     private async Task AppendTextAsync(ThreadEntry entry, string text)
@@ -604,26 +665,26 @@ internal sealed partial class ThreadEngine(
     /// <summary>The whole text so far, to the in-flight row (section 3.3). Text deltas are never rows.</summary>
     private async Task CheckpointAsync(ThreadEntry entry, LiveMessage live)
     {
-        string text;
+        ValueTask written;
         using (entry.Enter())
         {
-            text = live.Text.ToString();
             live.Dirty = false;
             live.CheckpointedAt = time.GetTimestamp();
+            written = Queue(new WriteCommand([new CheckpointInFlight(entry.Id, live.Seq, live.Text.ToString(), time.GetUtcNow())], Flush: false, entry.Id));
         }
 
-        await store.WriteAsync(new WriteCommand([new CheckpointInFlight(entry.Id, live.Seq, text, time.GetUtcNow())], Flush: false, entry.Id), CancellationToken.None).ConfigureAwait(false);
+        await written.ConfigureAwait(false);
     }
 
     private async Task CloseMessageAsync(ThreadEntry entry, string stepExecutionId, string? finalText, bool interrupted)
     {
-        WriteOp close;
+        ValueTask written;
         using (entry.Enter())
         {
-            close = CloseLive(entry, stepExecutionId, finalText, interrupted);
+            written = Queue(new WriteCommand([CloseLive(entry, stepExecutionId, finalText, interrupted)], Flush: true, entry.Id));
         }
 
-        await store.WriteAsync(new WriteCommand([close], Flush: true, entry.Id), CancellationToken.None).ConfigureAwait(false);
+        await written.ConfigureAwait(false);
     }
 
     /// <summary>Ends the streaming message in memory and returns the write that makes it an event. Called under the thread's lock.</summary>
@@ -675,22 +736,24 @@ internal sealed partial class ThreadEngine(
 
     private async Task AppendUsageAsync(ThreadEntry entry, string stepExecutionId, TurnUsage usage)
     {
-        StoredEvent stored;
+        ValueTask written;
         using (entry.Enter())
         {
             UsagePayload payload = new(
                 usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens,
                 (long)usage.Duration.TotalMilliseconds, (long)usage.ProviderDuration.TotalMilliseconds);
-            stored = NewEvent(entry, EventKinds.Usage, JsonSerializer.Serialize(payload, EventJson.Default.UsagePayload), stepExecutionId);
+            StoredEvent stored = NewEvent(entry, EventKinds.Usage, JsonSerializer.Serialize(payload, EventJson.Default.UsagePayload), stepExecutionId);
+            written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
-        await store.WriteAsync(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id), CancellationToken.None).ConfigureAwait(false);
+        await written.ConfigureAwait(false);
     }
 
     private async Task FinishAsync(ThreadEntry entry, string stepExecutionId, TurnEnd end, int characters)
     {
         List<WriteOp> ops = [];
         ThreadRow row;
+        ValueTask written;
         using (entry.Enter())
         {
             if (entry.Live is not null)
@@ -723,12 +786,13 @@ internal sealed partial class ThreadEngine(
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
             TurnEnded(logger, outcome, characters);
+            written = Queue(new WriteCommand(ops, Flush: true));
         }
 
         catalog.RowChanged(entry, row);
         try
         {
-            await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
+            await written.ConfigureAwait(false);
             switch (end)
             {
                 case Completed:
@@ -749,65 +813,6 @@ internal sealed partial class ThreadEngine(
             // The end of the turn could not be written. The thread shows as it is in memory; at the next start
             // the store still says working, and recovery ends it as failed and retryable.
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
-        }
-    }
-
-    /// <summary>Everything a thread owned, in the order of feature brief 0001, section 3.5.</summary>
-    private async Task DeleteCoreAsync(ThreadEntry entry)
-    {
-        ActiveTurn? turn;
-        using (entry.Enter())
-        {
-            if (entry.Deleted)
-            {
-                return;
-            }
-
-            entry.Deleted = true;
-            turn = entry.Turn;
-        }
-
-        // 1. The running turn: the adapter has killed the process tree before the stream ends.
-        if (turn is not null)
-        {
-            turn.Stop(StopReason.Delete);
-            await turn.Completion.ConfigureAwait(false);
-        }
-
-        try
-        {
-            // 2 and 3. The rows (the foreign keys cascade), and the selection if it names the thread.
-            DateTimeOffset now = time.GetUtcNow();
-            List<WriteOp> ops = [new DeleteThread(entry.Id)];
-            if (catalog.IsSelected(entry))
-            {
-                ops.Add(new SetSetting(SelectionSettings.Key, ValueJson: null, now));
-            }
-
-            await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
-
-            // 4. The working directory.
-            string scratch = paths.ScratchDirectory(entry.Id);
-            PrivateFiles.DeleteDirectory(scratch);
-
-            // 5 and 6. What the provider's runtime wrote, in its state folder and outside it.
-            string state = paths.ProviderStateDirectory(provider.Id.Value, entry.Id);
-            await provider.DeleteSessionDataAsync(new SessionDataRef(entry.Session, scratch, state, entry.Id), CancellationToken.None).ConfigureAwait(false);
-            ThreadDeleted(logger, entry.Id);
-        }
-        finally
-        {
-            catalog.Remove(entry);
-            using (entry.Enter())
-            {
-                foreach (ThreadSubscription subscriber in entry.Subscribers)
-                {
-                    subscriber.Post(new ThreadRemoved());
-                    subscriber.Complete();
-                }
-            }
-
-            entry.LogRows.CompleteAll();
         }
     }
 
@@ -942,4 +947,10 @@ internal sealed partial class ThreadEngine(
 
     [LoggerMessage(EventId = 1038, Level = LogLevel.Information, Message = "Thread {DeletedThreadId} deleted with everything it owned")]
     private static partial void ThreadDeleted(ILogger logger, string deletedThreadId);
+
+    [LoggerMessage(EventId = 1039, Level = LogLevel.Error, Message = "Thread {DeletedThreadId} is deleted, but its {What} could not be removed ({ExceptionType}). It is recorded and will be removed at the next start")]
+    private static partial void FilesNotRemoved(ILogger logger, string deletedThreadId, string what, string exceptionType);
+
+    [LoggerMessage(EventId = 1040, Level = LogLevel.Information, Message = "Start-up sweep: {Unfinished} unfinished deletions completed, {Orphans} folders with no thread removed, {Failures} could not be removed")]
+    private static partial void Swept(ILogger logger, int unfinished, int orphans, int failures);
 }

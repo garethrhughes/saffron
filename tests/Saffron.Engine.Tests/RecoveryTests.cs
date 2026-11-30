@@ -92,8 +92,10 @@ public sealed class RecoveryTests : IAsyncDisposable
         _fixture.Column("SELECT state FROM thread").ShouldBe(["failed"]);
         _fixture.Column("SELECT kind FROM event WHERE seq > 3 ORDER BY seq").ShouldBe(["step_finished", "error", "state_changed"]);
         (await _fixture.Engine.Threads.SendAsync(thread, "continue", TestContext.Current.CancellationToken)).ShouldBe(SendBlock.None);
-        await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Header is not null && _fixture.Provider.Requests.Count == 2);
+
+        // Waited for on the provider itself: this fixture's clock stands still, so nothing that is paced by the
+        // clock (a subscription's later batches) can be what the test waits on.
+        await _fixture.Provider.RequestedAsync(2).WaitAsync(Limit, TestContext.Current.CancellationToken);
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<ResumeSession>();
     }
 
@@ -196,6 +198,8 @@ public sealed class RecoveryTests : IAsyncDisposable
         public Task<IReadOnlyDictionary<string, long>> ReadHighestSeqAsync(CancellationToken cancellationToken) => inner.ReadHighestSeqAsync(cancellationToken);
 
         public Task<string?> ReadSettingAsync(string key, CancellationToken cancellationToken) => inner.ReadSettingAsync(key, cancellationToken);
+
+        public Task<IReadOnlyDictionary<string, string>> ReadSettingsAsync(string keyPrefix, CancellationToken cancellationToken) => inner.ReadSettingsAsync(keyPrefix, cancellationToken);
 
         public Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken) => inner.ReadDraftAsync(scope, cancellationToken);
 

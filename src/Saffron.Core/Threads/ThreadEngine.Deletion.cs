@@ -1,0 +1,284 @@
+using System.Text.Json;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Workspace;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// Deleting a thread, and finishing at start-up what a deletion could not finish (feature brief 0001, section
+/// 3.5). The rows go first, in one transaction that also records that the thread's folders are still to go.
+/// From then on the thread does not exist: it is gone from the list, because nothing of it can be shown. Its
+/// folders are removed next; if one cannot be (its process slow to die and holding a file) or the app is
+/// killed first, the record stays, the failure is in the log, and the next start removes them. The record is
+/// what makes that certain: a folder with no row could be found by looking, but the files a runtime keeps
+/// outside the data folder could not.
+///
+/// The rows go first, not last, because the other order fails worse: a thread whose transcript is gone but
+/// whose row is still there would be shown, and sent to, with no session behind it.
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    public const string PendingDeletionPrefix = "deletion.pending.";
+
+    private const int ThreadIdLength = 32;
+    private const string ThreadsFolderProbe = "00000000000000000000000000000000";
+
+    /// <summary>
+    /// At start, before any thread can be used: finish the deletions that were cut short, then remove any folder
+    /// under the scratch and provider roots that belongs to no thread (a kill while a thread was being made).
+    /// A live thread's folders are never touched. Counts only are logged.
+    /// </summary>
+    public async Task SweepAsync(CancellationToken cancellationToken)
+    {
+        HashSet<string> live = [.. catalog.All().Select(entry => entry.Id)];
+        int unfinished = 0;
+        int orphans = 0;
+        int failures = 0;
+
+        IReadOnlyDictionary<string, string> pending = await store.ReadSettingsAsync(PendingDeletionPrefix, cancellationToken).ConfigureAwait(false);
+        foreach ((string key, string value) in pending)
+        {
+            string threadId = key[PendingDeletionPrefix.Length..];
+            if (live.Contains(threadId) || !IsThreadId(threadId))
+            {
+                continue;
+            }
+
+            PendingDeletion? record = ReadPending(value);
+            if (await RemoveFilesAsync(threadId, record?.ProviderId ?? provider.Id.Value, record?.Session).ConfigureAwait(false))
+            {
+                await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                unfinished++;
+            }
+            else
+            {
+                failures++;
+            }
+        }
+
+        foreach (string folder in Folders(paths.ScratchRoot))
+        {
+            if (!live.Contains(Path.GetFileName(folder)))
+            {
+                Count(TryDelete(folder), ref orphans, ref failures);
+            }
+        }
+
+        foreach (string providerFolder in Folders(paths.ProviderRoot))
+        {
+            string providerId = Path.GetFileName(providerFolder);
+            string? threads = ThreadsFolder(providerId);
+            if (threads is null)
+            {
+                continue;
+            }
+
+            foreach (string folder in Folders(threads))
+            {
+                string threadId = Path.GetFileName(folder);
+                if (live.Contains(threadId))
+                {
+                    continue;
+                }
+
+                // Through the provider when it is this one's and the name is a thread's, so that what its
+                // runtime kept outside the data folder goes too; otherwise the folder itself.
+                bool removed = IsThreadId(threadId) && providerId == provider.Id.Value
+                    ? await RemoveProviderFilesAsync(threadId, providerId, session: null).ConfigureAwait(false)
+                    : TryDelete(folder);
+                Count(removed, ref orphans, ref failures);
+            }
+        }
+
+        if (unfinished + orphans + failures > 0)
+        {
+            Swept(logger, unfinished, orphans, failures);
+        }
+    }
+
+    private static void Count(bool removed, ref int done, ref int failed)
+    {
+        if (removed)
+        {
+            done++;
+        }
+        else
+        {
+            failed++;
+        }
+    }
+
+    private static bool IsThreadId(string name) => name.Length == ThreadIdLength && name.All(char.IsAsciiHexDigitLower);
+
+    private static PendingDeletion? ReadPending(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(json, EventJson.Default.PendingDeletion);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string[] Folders(string parent)
+    {
+        try
+        {
+            return Directory.Exists(parent) ? Directory.GetDirectories(parent) : [];
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static bool TryDelete(string folder)
+    {
+        try
+        {
+            PrivateFiles.DeleteDirectory(folder);
+            return true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The folder that holds one provider's per-thread folders, or null when the name is not one a provider id can be.</summary>
+    private string? ThreadsFolder(string providerId)
+    {
+        try
+        {
+            return Path.GetDirectoryName(paths.ProviderStateDirectory(providerId, ThreadsFolderProbe));
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Everything a thread owned, in the order of feature brief 0001, section 3.5.</summary>
+    private async Task DeleteCoreAsync(ThreadEntry entry)
+    {
+        ActiveTurn? turn;
+        using (entry.Enter())
+        {
+            if (entry.Deleted)
+            {
+                return;
+            }
+
+            entry.Deleted = true;
+            turn = entry.Turn;
+        }
+
+        // 1. The running turn. Its completion is the provider's own: every process it started is dead by then,
+        // so nothing is still writing the files that are about to be removed.
+        if (turn is not null)
+        {
+            turn.Stop(StopReason.Delete);
+            await turn.Completion.ConfigureAwait(false);
+        }
+
+        // 2 and 3. The rows (the foreign keys cascade), the selection if it names the thread, and in the same
+        // transaction the record that its folders are still to be removed.
+        DateTimeOffset now = time.GetUtcNow();
+        string pendingKey = PendingDeletionPrefix + entry.Id;
+        List<WriteOp> ops =
+        [
+            new DeleteThread(entry.Id),
+            new SetSetting(pendingKey, JsonSerializer.Serialize(new PendingDeletion(entry.ProviderId, entry.Session, now.ToUnixTimeMilliseconds()), EventJson.Default.PendingDeletion), now),
+        ];
+        if (catalog.IsSelected(entry))
+        {
+            ops.Add(new SetSetting(SelectionSettings.Key, ValueJson: null, now));
+        }
+
+        try
+        {
+            await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nothing was deleted: the thread is still there, whole, and can be deleted again.
+            using (entry.Enter())
+            {
+                entry.Deleted = false;
+            }
+
+            throw;
+        }
+
+        // The rows are gone, so the thread is: the list and every observer are told now, whatever becomes of
+        // the folders.
+        catalog.Remove(entry);
+        using (entry.Enter())
+        {
+            foreach (ThreadSubscription subscriber in entry.Subscribers)
+            {
+                subscriber.Post(new ThreadRemoved());
+                subscriber.Complete();
+            }
+        }
+
+        entry.LogRows.CompleteAll();
+
+        // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
+        if (await RemoveFilesAsync(entry.Id, entry.ProviderId, entry.Session).ConfigureAwait(false))
+        {
+            await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            ThreadDeleted(logger, entry.Id);
+        }
+    }
+
+    /// <summary>Removes a thread's folders. Each is tried whatever became of the other; a failure is logged with the thread's id and the kind of exception, never its message. True when nothing is left.</summary>
+    private async Task<bool> RemoveFilesAsync(string threadId, string providerId, string? session)
+    {
+        bool scratchGone;
+        try
+        {
+            PrivateFiles.DeleteDirectory(paths.ScratchDirectory(threadId));
+            scratchGone = true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            FilesNotRemoved(logger, threadId, "working folder", failure.GetType().Name);
+            scratchGone = false;
+        }
+
+        return await RemoveProviderFilesAsync(threadId, providerId, session).ConfigureAwait(false) && scratchGone;
+    }
+
+    private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session)
+    {
+        try
+        {
+            // The folder is under the id of the provider the thread was made with, whichever provider is
+            // current. Only that provider knows what else its runtime wrote; another's folder is removed as it is.
+            string state = paths.ProviderStateDirectory(providerId, threadId);
+            if (providerId == provider.Id.Value)
+            {
+                await provider.DeleteSessionDataAsync(new SessionDataRef(session, paths.ScratchDirectory(threadId), state, threadId), CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                PrivateFiles.DeleteDirectory(state);
+            }
+
+            return true;
+        }
+#pragma warning disable CA1031 // Whatever an adapter throws while removing its files, the outcome is the same: they are still to be removed, and that is recorded.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            FilesNotRemoved(logger, threadId, "provider files", failure.GetType().Name);
+            return false;
+        }
+    }
+}

@@ -90,6 +90,12 @@ public abstract record ProviderEvent;
 /// <summary>The session exists and passed the adapter's start-up checks. Nothing before this is shown to the user.</summary>
 public sealed record SessionStarted(string SessionHandle, string RuntimeVersion) : ProviderEvent;
 
+/// <summary>
+/// The session the turn was asked to resume is not there any more (its files are gone). The turn then fails;
+/// Core forgets the handle, so the next message starts a new session instead of failing the same way for ever.
+/// </summary>
+public sealed record SessionLost : ProviderEvent;
+
 public sealed record MessageStarted : ProviderEvent;
 
 public sealed record TextDelta(string Text) : ProviderEvent;

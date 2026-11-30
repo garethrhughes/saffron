@@ -106,6 +106,109 @@ public sealed class DeletionTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// The runtime's files could not be removed (its process slow to die and holding one). The thread's rows are
+    /// gone, so it is gone from the list; what is left on disk is recorded in the same transaction as the row
+    /// delete, said in the log, and removed at the next start.
+    /// </summary>
+    [Fact]
+    public async Task Files_that_could_not_be_removed_are_recorded_said_in_the_log_and_removed_at_the_next_start()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await _fixture.RunThreadAsync("A question with the " + Canary);
+        string state = _fixture.Paths.ProviderStateDirectory("fake", thread.Value);
+        _fixture.Provider.DeletionFailure = new IOException("a file is held: " + Canary);
+
+        await _fixture.Engine.Threads.DeleteAsync(thread, TestContext.Current.CancellationToken);
+
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Scratchpad.ShouldBeEmpty();
+        Directory.Exists(_fixture.Paths.ScratchDirectory(thread.Value)).ShouldBeFalse();
+        Directory.Exists(state).ShouldBeTrue();
+        _fixture.Column("SELECT key FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["deletion.pending." + thread.Value]);
+
+        _fixture.Provider.DeletionFailure = null;
+        await _fixture.RestartAsync();
+
+        Directory.Exists(state).ShouldBeFalse();
+        Directory.EnumerateDirectories(_fixture.Provider.TempRoot!).ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
+        await _fixture.CloseAsync();
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("could not be removed");
+        log.ShouldContain(thread.Value);
+        log.ShouldContain("IOException");
+        log.ShouldNotContain(Canary);
+        EngineFixture.FilesContaining(_fixture.Root, Canary).ShouldBeEmpty();
+    }
+
+    /// <summary>Saffron is killed after the rows are deleted and before the runtime's files are: the next start finishes the job.</summary>
+    [Fact]
+    public async Task A_delete_cut_short_by_a_kill_is_finished_at_the_next_start()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await _fixture.RunThreadAsync("A question with the " + Canary);
+        string state = _fixture.Paths.ProviderStateDirectory("fake", thread.Value);
+        TurnGate midDelete = new();
+        _fixture.Provider.DeletionGate = midDelete;
+        Task deleting = _fixture.Engine.Threads.DeleteAsync(thread, TestContext.Current.CancellationToken);
+        await midDelete.Reached;
+
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        Directory.Exists(state).ShouldBeTrue();
+        deleting.IsCompleted.ShouldBeFalse();
+        _fixture.Provider.DeletionGate = null;
+        await _fixture.StartAfterAKillAsync();
+
+        Directory.Exists(state).ShouldBeFalse();
+        Directory.EnumerateDirectories(_fixture.Provider.TempRoot!).ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Scratchpad.ShouldBeEmpty();
+    }
+
+    /// <summary>At start, a folder with no thread row is removed (a kill while a thread was being made, or files put back by a restore), and a live thread's folders are not touched.</summary>
+    [Fact]
+    public async Task The_start_up_sweep_removes_folders_with_no_thread_and_leaves_a_live_threads_alone()
+    {
+        const string Orphan = "0193a6f0c0de7000a0000000000000aa";
+        const string OtherOrphan = "0193a6f0c0de7000a0000000000000bb";
+        await _fixture.StartAsync();
+        ThreadId live = await _fixture.RunThreadAsync("A thread that stays");
+        string[] kept =
+        [
+            Path.Combine(_fixture.Paths.ProviderStateDirectory("fake", live.Value), FakeProvider.TranscriptFileName),
+            Path.Combine(_fixture.Provider.TempRoot!, "-" + live.Value + "-tasks", "task.output"),
+            Path.Combine(_fixture.Paths.ProviderDirectory("fake"), "probe", "settings.json"),
+        ];
+        string[] orphaned =
+        [
+            Path.Combine(_fixture.Paths.ScratchDirectory(Orphan), "left.txt"),
+            Path.Combine(_fixture.Paths.ProviderStateDirectory("fake", Orphan), FakeProvider.TranscriptFileName),
+            Path.Combine(_fixture.Provider.TempRoot!, "-" + Orphan + "-tasks", "task.output"),
+            Path.Combine(_fixture.Paths.ProviderStateDirectory("fake", OtherOrphan), FakeProvider.TranscriptFileName),
+            Path.Combine(_fixture.Paths.ScratchRoot, "not-a-thread", "x"),
+        ];
+        foreach (string file in kept.Concat(orphaned))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, Canary);
+        }
+
+        await _fixture.RestartAsync();
+
+        orphaned.Where(File.Exists).ShouldBeEmpty();
+        Directory.Exists(_fixture.Paths.ScratchDirectory(Orphan)).ShouldBeFalse();
+        Directory.Exists(Path.Combine(_fixture.Paths.ScratchRoot, "not-a-thread")).ShouldBeFalse();
+        kept.Where(file => !File.Exists(file)).ShouldBeEmpty();
+        Directory.Exists(_fixture.Paths.ScratchDirectory(live.Value)).ShouldBeTrue();
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Scratchpad.Select(row => row.Id).ShouldBe([live]);
+        await _fixture.CloseAsync();
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("Start-up sweep");
+        log.ShouldNotContain(Orphan);
+        log.ShouldNotContain(_fixture.Root);
+    }
+
+    /// <summary>
     /// The guard on the guard (RULES.md, testing): with the provider's deletion switched off, rows 5 and 6 of
     /// section 3.5 are skipped, and the checks the test above makes for them must fail.
     /// </summary>

@@ -86,6 +86,8 @@ public sealed class FakeProvider : IProvider
     private readonly Lock _gate = new();
     private readonly Queue<FakeTurn> _turns = new();
     private readonly List<TurnRequest> _requests = [];
+    private readonly List<(int Count, TaskCompletionSource Reached)> _requestWaiters = [];
+    private readonly List<int> _runningAtDeletion = [];
     private readonly List<SessionDataRef> _deleted = [];
     private readonly FakeCredentialScheme _scheme = new();
     private int _running;
@@ -107,6 +109,15 @@ public sealed class FakeProvider : IProvider
 
     /// <summary>Set to make deletion of the runtime's files do nothing, to prove a test notices.</summary>
     public bool SkipsDeletion { get; set; }
+
+    /// <summary>How long a cancelled turn takes to stop, on the real clock, as an adapter stopping its process does. <see cref="RunningTurns"/> counts the turn until then.</summary>
+    public TimeSpan StopDelay { get; set; }
+
+    /// <summary>Set to make deletion of the runtime's files fail with this, as a file still held by a dying process would.</summary>
+    public Exception? DeletionFailure { get; set; }
+
+    /// <summary>Set to make deletion of the runtime's files stop before it removes anything, until the gate is released.</summary>
+    public TurnGate? DeletionGate { get; set; }
 
     public IReadOnlyList<TurnRequest> Requests
     {
@@ -130,8 +141,36 @@ public sealed class FakeProvider : IProvider
         }
     }
 
+    /// <summary>For each call to delete a thread's files, how many turns had not finished stopping when it was made. A thread's files must not go while its process may still be writing them.</summary>
+    public IReadOnlyList<int> TurnsRunningAtDeletion
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _runningAtDeletion];
+            }
+        }
+    }
+
     /// <summary>Turns whose stream is open now. Zero once a cancelled turn's enumerator has ended.</summary>
     public int RunningTurns => Volatile.Read(ref _running);
+
+    /// <summary>Completes when the provider has been asked for its <paramref name="count"/>th turn. A test waits on this, not on a clock.</summary>
+    public Task RequestedAsync(int count)
+    {
+        lock (_gate)
+        {
+            if (_requests.Count >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _requestWaiters.Add((count, reached));
+            return reached.Task;
+        }
+    }
 
     public void Enqueue(FakeTurn turn)
     {
@@ -158,17 +197,28 @@ public sealed class FakeProvider : IProvider
         return PlayAsync(request, host, cancellationToken);
     }
 
-    public Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken)
+    public async Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(data);
         lock (_gate)
         {
             _deleted.Add(data);
+            _runningAtDeletion.Add(RunningTurns);
+        }
+
+        if (DeletionGate is TurnGate gate)
+        {
+            await gate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (DeletionFailure is Exception failure)
+        {
+            throw failure;
         }
 
         if (SkipsDeletion)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         if (Directory.Exists(data.ProviderStateDirectory))
@@ -183,8 +233,6 @@ public sealed class FakeProvider : IProvider
                 Directory.Delete(folder, recursive: true);
             }
         }
-
-        return Task.CompletedTask;
     }
 
     private async IAsyncEnumerable<ProviderEvent> PlayAsync(TurnRequest request, ITurnHost host, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -194,6 +242,14 @@ public sealed class FakeProvider : IProvider
         {
             _requests.Add(request);
             _turns.TryDequeue(out turn);
+            for (int index = _requestWaiters.Count - 1; index >= 0; index--)
+            {
+                if (_requests.Count >= _requestWaiters[index].Count)
+                {
+                    _requestWaiters[index].Reached.TrySetResult();
+                    _requestWaiters.RemoveAt(index);
+                }
+            }
         }
 
         Interlocked.Increment(ref _running);
@@ -228,6 +284,13 @@ public sealed class FakeProvider : IProvider
         }
         finally
         {
+            // A real adapter does not end the moment it is cancelled: it asks its process to stop and waits
+            // for it. A fake that ended at once hid a turn being reported as over while that was still going on.
+            if (cancellationToken.IsCancellationRequested && StopDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(StopDelay, CancellationToken.None).ConfigureAwait(false);
+            }
+
             Interlocked.Decrement(ref _running);
         }
     }

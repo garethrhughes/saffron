@@ -13,7 +13,11 @@ using Saffron.Core.Workspace;
 namespace Saffron.Core.Hosting;
 
 /// <param name="LogDirectory">Handed back on start, so a start-up error page can say where the log is.</param>
-public sealed record EngineOptions(IAppPaths Paths, string LogDirectory);
+public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
+{
+    /// <summary>Takes the lock that keeps a second engine off the same data folder; null when it is held. Replaced only by tests, which need to let go of it the way a killed process does.</summary>
+    public Func<IAppPaths, IDisposable?> AcquireLock { get; init; } = static paths => DataFolderLock.TryAcquire(paths.DataDirectory);
+}
 
 /// <summary>
 /// The engine behind the four Saffron.Contracts services (feature brief 0001, section 2.1), built from a store,
@@ -29,6 +33,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly ThreadEngine _threads;
     private readonly WorkspaceService _workspace;
     private readonly ILogger<SaffronEngine> _logger;
+    private IDisposable? _lock;
     private int _started;
     private int _stopped;
 
@@ -77,8 +82,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
         if (_lifecycle.IsReady)
         {
-            await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            // Stopped first, so no call starts a turn after the running ones have been paused.
             _lifecycle.MarkStopped();
+            await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             _threads.CompleteObservers();
             _workspace.Complete();
             _settings.Complete();
@@ -86,6 +92,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         }
 
         await _store.DisposeAsync().ConfigureAwait(false);
+        _lock?.Dispose();
         Stopped(_logger);
     }
 
@@ -105,23 +112,34 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             return EngineStartOutcome.StorageUnavailable;
         }
 
-        StoreOpenOutcome opened = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        switch (opened)
+        // Before the database is opened at all: a second engine on the same folder must not migrate it,
+        // recover its threads or sweep its folders.
+        _lock = _options.AcquireLock(_options.Paths);
+        if (_lock is null)
         {
-            case StoreOpenOutcome.MigrationFailedAndRestored:
-                return EngineStartOutcome.MigrationFailedAndRestored;
-            case StoreOpenOutcome.DatabaseNewerThanApp:
-                return EngineStartOutcome.DatabaseNewerThanApp;
-            case StoreOpenOutcome.Unavailable:
-                return EngineStartOutcome.StorageUnavailable;
-            default:
-                break;
+            return EngineStartOutcome.AlreadyRunning;
+        }
+
+        StoreOpenOutcome opened = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        EngineStartOutcome? refused = opened switch
+        {
+            StoreOpenOutcome.MigrationFailedAndRestored => EngineStartOutcome.MigrationFailedAndRestored,
+            StoreOpenOutcome.DatabaseNewerThanApp => EngineStartOutcome.DatabaseNewerThanApp,
+            StoreOpenOutcome.Unavailable => EngineStartOutcome.StorageUnavailable,
+            _ => null,
+        };
+        if (refused is EngineStartOutcome outcome)
+        {
+            _lock.Dispose();
+            _lock = null;
+            return outcome;
         }
 
         _store.WriteFailed = _threads.OnStoreWriteFailed;
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
         WorkspaceSelection selection = await _workspace.ReadSelectionAsync(cancellationToken).ConfigureAwait(false);
         await _threads.LoadAsync(selection, cancellationToken).ConfigureAwait(false);
+        await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
         return EngineStartOutcome.Ready;
     }
