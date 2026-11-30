@@ -202,6 +202,19 @@ public sealed class BridgedTurnTests : IDisposable
         _fixture.Host.Requests.ShouldBeEmpty();
     }
 
+    /// <summary>X2b-A3 with X2b-I2: a hub that cannot listen hands out a run already refused; nothing is started for it.</summary>
+    [Fact]
+    public async Task A_run_the_hub_refused_at_open_starts_nothing_and_fails_as_bridge_unavailable()
+    {
+        _fixture.Host.OpenOn = new UnavailableBridgeHub(HubRefusals.InUse);
+        _fixture.EnqueueBridged(Recorded.Lines("bash-ask-every-call"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "bridge_unavailable")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_bridge_file_that_is_not_the_one_the_build_recorded_starts_nothing()
     {

@@ -269,7 +269,10 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
         return Decide is null ? ValueTask.FromResult(Decision) : new ValueTask<PermissionDecision>(Decide(request, cancellationToken));
     }
 
-    public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => Hub.Open(run, handler);
+    /// <summary>When set, opens runs in place of <see cref="Hub"/>: a test can hand back a run no bridge can claim.</summary>
+    public IBridgeHub? OpenOn { get; set; }
+
+    public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => (OpenOn ?? Hub).Open(run, handler);
 
     public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken)
     {

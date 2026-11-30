@@ -362,28 +362,19 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Kills what is left of a recorded tree: every process of this user in its session that started no earlier than its
-    /// leader (a later process that reused the session id is spared). Only for a row from this boot. Returns the count.
+    /// Kills what is left of a recorded tree through the sweep's rule (<see cref="ProcessSweep"/>, X2b-A7): every process of
+    /// this user in its session that started no earlier than its leader, unless the session id now names a newer leader
+    /// (the pid was reused). Only for a row from this boot. Returns the count.
     /// </summary>
     private int KillRecordedTree(LiveProcessRecord row)
     {
-        if (!processes.IsSupported || processes.BootId is not string boot || !string.Equals(boot, row.BootId, StringComparison.Ordinal)
-            || processes.Read(Environment.ProcessId) is not ProcessFacts self)
+        if (!processes.IsSupported || processes.Read(Environment.ProcessId) is not ProcessFacts self)
         {
             return 0;
         }
 
-        int killed = 0;
-        foreach (int pid in processes.InSession(row.SessionId, self.UserId))
-        {
-            if (pid != Environment.ProcessId && processes.Read(pid) is ProcessFacts facts && facts.StartTicks >= row.StartTicks)
-            {
-                processes.Kill(pid);
-                killed++;
-            }
-        }
-
-        return killed;
+        ProcessMark mark = new(new RunId(row.RunId), row.Pid, row.SessionId, row.StartTicks, row.BootId);
+        return ProcessSweep.Run([mark], processes, self.UserId).Killed;
     }
 
     /// <summary>Deletion, row 0 (section 5.3): a recorded tree of the thread is killed and forgotten before its folders go.</summary>

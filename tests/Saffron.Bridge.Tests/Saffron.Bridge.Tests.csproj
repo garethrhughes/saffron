@@ -24,8 +24,15 @@
     <ProjectReference Include="..\..\src\Saffron.Bridge\Saffron.Bridge.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+    <!-- X2b-I3: the adapter's permission tool behind the real bridge and hub. -->
+    <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
     <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
     <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The CLI's recorded MCP messages (V2b-1), from the adapter's fixtures. -->
+    <None Include="..\Saffron.Providers.ClaudeCode.Tests\Fixtures\bash-mcp-exchange.jsonl" Link="Fixtures\bash-mcp-exchange.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The real AOT bridge, for the tests that run it (section 12: progress, the watchdog, a real claim). -->

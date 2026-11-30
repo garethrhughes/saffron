@@ -408,6 +408,12 @@
           "Saffron.Core": "[0.0.0, )"
         }
       },
+      "saffron.providers.claudecode": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.0.0, )"
+        }
+      },
       "saffron.testing": {
         "type": "Project"
       },

@@ -617,6 +617,15 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 return Refuse(RunErrorKind.RuntimeNotTrusted, BridgeUnavailable);
             }
 
+            // X2b-I2: a hub that cannot listen (X2b-A3) hands out a run no bridge can claim. Nothing is started for it: the
+            // CLI's bridge would find no hub and kill the CLI, and the turn would read as a retryable exit. The hub logged
+            // its own code (1058).
+            if (run.Claimed is { IsFaulted: true, Exception.InnerException: BridgeUnavailableException })
+            {
+                run.Dispose();
+                return Refuse(RunErrorKind.RuntimeNotTrusted, BridgeUnavailable);
+            }
+
             launch = new BridgeLaunch(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(request.WorkingDirectory));
         }
 

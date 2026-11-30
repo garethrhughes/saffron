@@ -4,8 +4,10 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
+using Saffron.Core.Notifications;
 using Saffron.Core.Secrets;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Secrets;
@@ -45,12 +47,21 @@ public static class EngineServices
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
+
+            // One hub, one inspector: the adapter opens its preflight run and checks the CLI's image through the same ones
+            // Core opens each turn's run and sweeps with (feature 0003, sections 2.4, 3.5 and 7.4).
+            IBridgeHub hub = provider.GetRequiredService<IBridgeHub>();
+            IProcessInspector processes = provider.GetRequiredService<IProcessInspector>();
             ClaudeCodeProvider adapter = new(
                 new ClaudeCodeOptions
                 {
                     PassThroughEnvironment = passThrough,
                     ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe"),
                     PreflightDirectory = Path.Combine(paths.ProviderRoot, "preflight"),
+                    Bridge = provider.GetRequiredService<BridgeOptions>(),
+                    BridgeHub = hub,
+                    Processes = processes,
+                    DataDirectory = paths.DataDirectory,
                 },
                 new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
@@ -58,6 +69,9 @@ public static class EngineServices
             {
                 // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
                 HomeDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
+                BridgeHub = hub,
+                Processes = processes,
+                Notifier = provider.GetRequiredService<IUserNotifier>(),
             };
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
