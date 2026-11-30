@@ -1,0 +1,291 @@
+using System.Text;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Text;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>A message that is still streaming: its reserved sequence number, its text so far and its blocks.</summary>
+internal sealed class LiveMessage(long seq, long openedAt)
+{
+    public long Seq { get; } = seq;
+
+    public StringBuilder Text { get; } = new();
+
+    public BlockSplitter Splitter { get; } = new();
+
+    public List<TextBlock> ClosedBlocks { get; } = [];
+
+    /// <summary>The clock's timestamp at the last checkpoint (or at opening).</summary>
+    public long CheckpointedAt { get; set; } = openedAt;
+
+    /// <summary>Text has arrived since the last checkpoint.</summary>
+    public bool Dirty { get; set; }
+
+    public AgentMessageItem Snapshot()
+    {
+        List<TextBlock> blocks = [.. ClosedBlocks];
+        if (Splitter.HasOpenBlock)
+        {
+            blocks.Add(BlockParser.Tail(Splitter.OpenKind, Splitter.OpenText));
+        }
+
+        return new AgentMessageItem(Seq, blocks, IsStreaming: true, WasInterrupted: false);
+    }
+}
+
+internal enum StopReason { None, Pause, Delete, StorageFailed }
+
+/// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>
+internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
+{
+    private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _reason;
+
+    public CancellationToken Token { get; } = stop.Token;
+
+    /// <summary>Completes when the turn has ended and everything it wrote is committed.</summary>
+    public Task Completion => _done.Task;
+
+    public void MarkDone() => _done.TrySetResult();
+
+    public StopReason Reason => (StopReason)Volatile.Read(ref _reason);
+
+    /// <summary>Stops the turn. The first reason given is the one that counts.</summary>
+    public void Stop(StopReason reason)
+    {
+        if (Interlocked.CompareExchange(ref _reason, (int)reason, (int)StopReason.None) == (int)StopReason.None)
+        {
+            try
+            {
+                stop.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The turn ended by itself between the caller finding it and stopping it.
+            }
+        }
+    }
+
+    public void Dispose() => stop.Dispose();
+}
+
+/// <summary>One thread while the app runs. Its fields change only under <see cref="Gate"/>.</summary>
+internal sealed class ThreadEntry(string id, string title, DateTimeOffset createdAt)
+{
+    public Lock Gate { get; } = new();
+
+    public string Id { get; } = id;
+
+    public string Title { get; } = title;
+
+    public DateTimeOffset CreatedAt { get; } = createdAt;
+
+    public ThreadState State { get; set; }
+
+    public ThreadStateReason Reason { get; set; }
+
+    public string ModelAlias { get; set; } = string.Empty;
+
+    /// <summary>The provider's session handle, once a session has started.</summary>
+    public string? Session { get; set; }
+
+    public long NextSeq { get; set; } = 1;
+
+    /// <summary>The highest sequence number that is an event (written or queued).</summary>
+    public long LastEventSeq { get; set; }
+
+    public ActiveTurn? Turn { get; set; }
+
+    public LiveMessage? Live { get; set; }
+
+    public bool Deleted { get; set; }
+
+    public List<ThreadSubscription> Subscribers { get; } = [];
+
+    /// <summary>Changes made under the lock that the observers have not been given yet.</summary>
+    public List<ThreadDelta> Outbox { get; } = [];
+
+    public Broadcaster<EventLogRow> LogRows { get; } = new();
+
+    public ThreadRow Row => new(new ThreadId(Id), Title, State, Reason);
+
+    /// <summary>
+    /// Takes the lock for one change to the thread. When it is released, every delta queued meanwhile goes to
+    /// each observer as one unit, so no batch can show half of a change (a new message without the state that
+    /// came with it).
+    /// </summary>
+    public Transaction Enter()
+    {
+        Gate.Enter();
+        return new Transaction(this);
+    }
+
+    internal readonly struct Transaction(ThreadEntry entry) : IDisposable
+    {
+        public void Dispose()
+        {
+            try
+            {
+                if (entry.Outbox.Count > 0)
+                {
+                    foreach (ThreadSubscription subscriber in entry.Subscribers)
+                    {
+                        subscriber.Post(entry.Outbox);
+                    }
+
+                    entry.Outbox.Clear();
+                }
+            }
+            finally
+            {
+                entry.Gate.Exit();
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The threads and the selection, as the side panel shows them. Scratchpad rows are newest first. Everything
+/// here changes under <see cref="Gate"/>, and each change is published as a workspace delta.
+/// </summary>
+internal sealed class ThreadCatalog
+{
+    private readonly List<ThreadEntry> _ordered = [];
+    private readonly Dictionary<string, ThreadEntry> _byId = new(StringComparer.Ordinal);
+
+    public Lock Gate { get; } = new();
+
+    public Broadcaster<WorkspaceDeltaBatch> Deltas { get; } = new();
+
+    /// <summary>Ticks when the number of working threads may have changed.</summary>
+    public Broadcaster<bool> WorkingChanged { get; } = new();
+
+    public WorkspaceSelection Selection { get; private set; } = new NewThreadSelected(new ScratchpadSource());
+
+    public ThreadEntry? Find(ThreadId id)
+    {
+        lock (Gate)
+        {
+            return id.Value is not null && _byId.TryGetValue(id.Value, out ThreadEntry? entry) ? entry : null;
+        }
+    }
+
+    public IReadOnlyList<ThreadEntry> All()
+    {
+        lock (Gate)
+        {
+            return [.. _ordered];
+        }
+    }
+
+    public IReadOnlyList<ThreadRow> Rows()
+    {
+        lock (Gate)
+        {
+            return [.. _ordered.Select(entry => entry.Row)];
+        }
+    }
+
+    public int WorkingCount()
+    {
+        lock (Gate)
+        {
+            return _ordered.Count(entry => entry.State == ThreadState.Working);
+        }
+    }
+
+    /// <summary>At start, before anyone observes: no delta is published.</summary>
+    public void Load(IEnumerable<ThreadEntry> newestFirst, WorkspaceSelection selection)
+    {
+        lock (Gate)
+        {
+            foreach (ThreadEntry entry in newestFirst)
+            {
+                _ordered.Add(entry);
+                _byId[entry.Id] = entry;
+            }
+
+            Selection = selection is ThreadSelected selected && !_byId.ContainsKey(selected.Id.Value) ? new NewThreadSelected(new ScratchpadSource()) : selection;
+        }
+    }
+
+    /// <summary>A new thread goes to the top and becomes the selection.</summary>
+    public void AddAndSelect(ThreadEntry entry)
+    {
+        lock (Gate)
+        {
+            _ordered.Insert(0, entry);
+            _byId[entry.Id] = entry;
+            Selection = new ThreadSelected(new ThreadId(entry.Id));
+            Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(entry.Row, ProjectId: null, Index: 0), new SelectionChanged(Selection)]));
+        }
+
+        WorkingChanged.Publish(true);
+    }
+
+    public void RowChanged(ThreadEntry entry, ThreadRow row)
+    {
+        lock (Gate)
+        {
+            int index = _ordered.IndexOf(entry);
+            if (index >= 0)
+            {
+                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(row, ProjectId: null, index)]));
+            }
+        }
+
+        WorkingChanged.Publish(true);
+    }
+
+    /// <summary>Removes the thread. If it was the selection, the selection becomes a new Scratchpad thread; returns whether it was.</summary>
+    public bool Remove(ThreadEntry entry)
+    {
+        bool wasSelected;
+        lock (Gate)
+        {
+            if (!_byId.Remove(entry.Id))
+            {
+                return false;
+            }
+
+            _ordered.Remove(entry);
+            List<WorkspaceDelta> deltas = [new ThreadRowRemoved(new ThreadId(entry.Id))];
+            wasSelected = Selection is ThreadSelected selected && selected.Id.Value == entry.Id;
+            if (wasSelected)
+            {
+                Selection = new NewThreadSelected(new ScratchpadSource());
+                deltas.Add(new SelectionChanged(Selection));
+            }
+
+            Deltas.Publish(new WorkspaceDeltaBatch(deltas));
+        }
+
+        WorkingChanged.Publish(true);
+        return wasSelected;
+    }
+
+    public bool IsSelected(ThreadEntry entry)
+    {
+        lock (Gate)
+        {
+            return Selection is ThreadSelected selected && selected.Id.Value == entry.Id;
+        }
+    }
+
+    /// <summary>Returns false, changing nothing, for a thread that does not exist.</summary>
+    public bool Select(WorkspaceSelection selection)
+    {
+        lock (Gate)
+        {
+            if (selection is ThreadSelected selected && (selected.Id.Value is null || !_byId.ContainsKey(selected.Id.Value)))
+            {
+                return false;
+            }
+
+            Selection = selection;
+            Deltas.Publish(new WorkspaceDeltaBatch([new SelectionChanged(selection)]));
+            return true;
+        }
+    }
+}

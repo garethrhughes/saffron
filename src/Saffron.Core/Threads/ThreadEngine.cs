@@ -1,0 +1,945 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Hosting;
+using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+using Saffron.Core.Storage;
+using Saffron.Core.Text;
+using Saffron.Core.Timing;
+using Saffron.Core.Workspace;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// The thread service (feature brief 0001, sections 1 to 3): creates a thread with its first message, runs
+/// one turn at a time against the provider, writes the events, checkpoints streaming text, and tells each
+/// observer what changed. A thread's state changes only on its own turn task or under its lock.
+/// </summary>
+internal sealed partial class ThreadEngine(
+    IAppPaths paths, IThreadStore store, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
+    ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, ILogger<ThreadEngine> logger) : IThreadService, ITurnHost
+{
+    public const string ScratchpadLabel = "Scratchpad";
+
+    private const string AgentName = "assistant";
+    private const string AgentChipId = "agent";
+    private const string ModelChipId = "model";
+    private const int TitleLength = 60;
+
+    /// <summary>A checkpoint of streaming text at most this long after text arrived; with the store's batch window it is the 250 ms of ADR 0011.</summary>
+    private static readonly TimeSpan CheckpointInterval = TimeSpan.FromMilliseconds(200);
+
+    private abstract record TurnEnd;
+
+    private sealed record Completed : TurnEnd;
+
+    private sealed record Stopped : TurnEnd;
+
+    private sealed record Failed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code) : TurnEnd;
+
+    /// <summary>Loads the threads, and ends as failed and retryable whatever was running when the app last died (section 3.3).</summary>
+    public async Task LoadAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ThreadRecord> records = await store.ReadThreadsAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<InFlightMessage> inFlight = await store.ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<string, long> highest = await store.ReadHighestSeqAsync(cancellationToken).ConfigureAwait(false);
+        List<ThreadEntry> entries = [];
+        int recovered = 0;
+        foreach (ThreadRecord record in records)
+        {
+            long last = highest.GetValueOrDefault(record.Id);
+            ThreadEntry entry = new(record.Id, record.Title, record.CreatedAt)
+            {
+                State = record.State,
+                Reason = record.Reason,
+                ModelAlias = record.ModelAlias,
+                Session = record.ProviderSession,
+                NextSeq = last + 1,
+                LastEventSeq = last,
+            };
+            List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
+            if (cutOff.Count > 0 || record.State == ThreadState.Working)
+            {
+                await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
+                recovered++;
+            }
+
+            entries.Add(entry);
+        }
+
+        entries.Reverse();
+        catalog.Load(entries, selection);
+        settings.Changed += OnSettingsChanged;
+        if (recovered > 0)
+        {
+            Recovered(logger, recovered);
+        }
+    }
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        if (source is not ScratchpadSource)
+        {
+            throw new NotSupportedException("Only a Scratchpad thread can be started in this slice.");
+        }
+
+        return Task.Run(() => StartCoreAsync(source, text, cancellationToken), cancellationToken);
+    }
+
+    public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ThreadEntry? entry = catalog.Find(thread);
+        return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => SendCoreAsync(entry, text, cancellationToken), cancellationToken);
+    }
+
+    public async Task PauseAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ThreadEntry? entry = catalog.Find(thread);
+        if (entry is null)
+        {
+            return;
+        }
+
+        ActiveTurn? turn;
+        using (entry.Enter())
+        {
+            turn = entry.Turn;
+        }
+
+        if (turn is not null)
+        {
+            turn.Stop(StopReason.Pause);
+            await turn.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ThreadEntry? entry = catalog.Find(thread);
+        return entry is null ? Task.CompletedTask : Task.Run(() => DeleteCoreAsync(entry), cancellationToken);
+    }
+
+    public IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentOutOfRangeException.ThrowIfNegative(newestItems);
+        return ObserveCoreAsync(catalog.Find(thread), newestItems, cancellationToken);
+    }
+
+    public async Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return new ThreadPage([], HasOlder: false);
+        }
+
+        IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, beforeSeq, count + 1, EventKinds.Items, cancellationToken).ConfigureAwait(false);
+        bool hasOlder = stored.Count > count;
+        return new ThreadPage(Items(stored.Skip(hasOlder ? 1 : 0)), hasOlder);
+    }
+
+    public IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentOutOfRangeException.ThrowIfNegative(newestRows);
+        return ObserveEventLogCoreAsync(catalog.Find(thread), newestRows, cancellationToken);
+    }
+
+    public async Task<EventLogPage> ReadOlderEventsAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return new EventLogPage([], HasOlder: false);
+        }
+
+        IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, beforeSeq, count + 1, [], cancellationToken).ConfigureAwait(false);
+        bool hasOlder = stored.Count > count;
+        return new EventLogPage([.. stored.Skip(hasOlder ? 1 : 0).Select(EventProjection.ToRow)], hasOlder);
+    }
+
+    public ValueTask<SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        return new ValueTask<SecretReadResult>(secrets.GetAsync(kind.Key, SecretPrompt.Never, cancellationToken));
+    }
+
+    /// <summary>A clean quit: every working thread is paused, so nothing is left running and nothing reads as a crash (decision A-11).</summary>
+    public async Task PauseAllAsync()
+    {
+        List<Task> stopping = [];
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            using (entry.Enter())
+            {
+                if (entry.Turn is ActiveTurn turn)
+                {
+                    turn.Stop(StopReason.Pause);
+                    stopping.Add(turn.Completion);
+                }
+            }
+        }
+
+        await Task.WhenAll(stopping).ConfigureAwait(false);
+    }
+
+    /// <summary>The store could not write something a run depends on: that run stops as failed (section 3.3).</summary>
+    public void OnStoreWriteFailed(StoreWriteFailure failure)
+    {
+        StoreWriteFailed(logger, failure.ResultCode);
+        if (failure.ThreadId is not null && catalog.Find(new ThreadId(failure.ThreadId)) is ThreadEntry entry)
+        {
+            using (entry.Enter())
+            {
+                entry.Turn?.Stop(StopReason.StorageFailed);
+            }
+        }
+    }
+
+    public void CompleteObservers()
+    {
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            using (entry.Enter())
+            {
+                foreach (ThreadSubscription subscriber in entry.Subscribers)
+                {
+                    subscriber.Complete();
+                }
+            }
+
+            entry.LogRows.CompleteAll();
+        }
+    }
+
+    public ComposerState NewThreadComposer() => new(settings.Block, Chips(settings.DefaultModelAlias));
+
+    private static string TitleOf(string text)
+    {
+        string firstLine = text.AsSpan().Trim().ToString().Split('\n', 2)[0].Trim();
+        return firstLine.Length <= TitleLength ? firstLine : firstLine[..TitleLength];
+    }
+
+    private static List<ComposerChip> Chips(string modelAlias) =>
+    [
+        new ComposerChip(AgentChipId, AgentName, IsLiteral: false, HasMenu: false),
+        new ComposerChip(ModelChipId, modelAlias, IsLiteral: true, HasMenu: false),
+    ];
+
+    private static ThreadHeader Header(ThreadEntry entry) => new(
+        new ThreadId(entry.Id), entry.Title, new ThreadLocation(ThreadLocationKind.Scratchpad, ScratchpadLabel), entry.State, entry.Reason, CanPause: entry.State == ThreadState.Working);
+
+    private ComposerState Composer(ThreadEntry entry) => new(entry.State == ThreadState.Working ? SendBlock.ThreadBusy : settings.Block, Chips(entry.ModelAlias));
+
+    /// <summary>Queues a change for the thread's observers. Everything queued inside one <see cref="ThreadEntry.Enter"/> reaches them together.</summary>
+    private static void Post(ThreadEntry entry, ThreadDelta delta) => entry.Outbox.Add(delta);
+
+    private static List<ThreadItem> Items(IEnumerable<StoredEvent> stored) => [.. stored.Select(EventProjection.ToItem).OfType<ThreadItem>()];
+
+    private void OnSettingsChanged()
+    {
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            using (entry.Enter())
+            {
+                Post(entry, new ComposerChanged(Composer(entry)));
+            }
+        }
+    }
+
+    /// <summary>An event with the thread's next sequence number. Called under the thread's lock.</summary>
+    private StoredEvent NewEvent(ThreadEntry entry, string kind, string payloadJson, string? stepExecutionId)
+    {
+        StoredEvent stored = new(entry.Id, entry.NextSeq++, stepExecutionId, kind, time.GetUtcNow(), payloadJson);
+        Note(entry, stored);
+        return stored;
+    }
+
+    private static void Note(ThreadEntry entry, StoredEvent stored)
+    {
+        entry.LastEventSeq = Math.Max(entry.LastEventSeq, stored.Seq);
+        entry.LogRows.Publish(EventProjection.ToRow(stored));
+    }
+
+    private static string StateChanged(ThreadState from, ThreadState to, ThreadStateReason reason = ThreadStateReason.None) =>
+        JsonSerializer.Serialize(new StateChangedPayload(ThreadStateNames.Of(from), ThreadStateNames.Of(to), ThreadStateNames.Of(reason)), EventJson.Default.StateChangedPayload);
+
+    private static string Error(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, string code) =>
+        JsonSerializer.Serialize(new ErrorPayload(RunErrorNames.Of(kind), retryable, retryAfter?.ToUnixTimeMilliseconds(), code), EventJson.Default.ErrorPayload);
+
+    private static string StepFinished(string outcome) => JsonSerializer.Serialize(new StepFinishedPayload(outcome), EventJson.Default.StepFinishedPayload);
+
+    private async Task RecoverAsync(ThreadEntry entry, List<InFlightMessage> cutOff, CancellationToken cancellationToken)
+    {
+        List<WriteOp> ops = [];
+        string? stepExecutionId = null;
+        foreach (InFlightMessage message in cutOff)
+        {
+            stepExecutionId = message.StepExecutionId;
+            string payload = JsonSerializer.Serialize(new MessagePayload(MessageRoles.Agent, message.Text, Interrupted: true), EventJson.Default.MessagePayload);
+            ops.Add(new CloseInFlight(new StoredEvent(entry.Id, message.Seq, message.StepExecutionId, EventKinds.Message, time.GetUtcNow(), payload)));
+        }
+
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(StepOutcomes.Interrupted), stepExecutionId)));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Error, Error(RunErrorKind.Interrupted, retryable: true, retryAfter: null, "app_exited"), stepExecutionId)));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.Failed), stepExecutionId: null)));
+        ops.Add(new UpdateThreadState(entry.Id, ThreadState.Failed, ThreadStateReason.None, time.GetUtcNow()));
+        entry.State = ThreadState.Failed;
+        entry.Reason = ThreadStateReason.None;
+        await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<StartThreadResult> StartCoreAsync(ThreadSource source, string text, CancellationToken cancellationToken)
+    {
+        SendBlock block = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
+        if (block != SendBlock.None)
+        {
+            return new ThreadRefused(block);
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        string id = Guid.CreateVersion7(now).ToString("N");
+        ThreadEntry entry = new(id, TitleOf(text), now) { State = ThreadState.Working, ModelAlias = settings.DefaultModelAlias };
+        ActiveTurn turn = new(new CancellationTokenSource());
+        entry.Turn = turn;
+        List<WriteOp> ops =
+        [
+            new InsertThread(new ThreadRecord(id, ProjectId: null, entry.Title, ThreadState.Working, ThreadStateReason.None, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
+        ];
+        (string stepExecutionId, RunId runId) = BeginTurn(entry, text, ThreadState.Draft, ops);
+        ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
+        ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
+
+        PrivateFiles.CreateDirectory(paths.ScratchDirectory(id));
+        try
+        {
+            await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nothing was created: the folder made for it goes too, and the caller keeps the draft.
+            PrivateFiles.DeleteDirectory(paths.ScratchDirectory(id));
+            turn.Dispose();
+            throw;
+        }
+
+        catalog.AddAndSelect(entry);
+        _ = Task.Run(() => RunTurnAsync(entry, turn, text, stepExecutionId, runId), CancellationToken.None);
+        return new ThreadStarted(new ThreadId(id));
+    }
+
+    private async Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken)
+    {
+        SendBlock block = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
+        ActiveTurn turn;
+        List<WriteOp> ops = [];
+        string stepExecutionId;
+        RunId runId;
+        ThreadRow row;
+        using (entry.Enter())
+        {
+            if (entry.Deleted)
+            {
+                return SendBlock.None;
+            }
+
+            if (entry.State == ThreadState.Working || entry.Turn is not null)
+            {
+                return SendBlock.ThreadBusy;
+            }
+
+            if (block != SendBlock.None)
+            {
+                return block;
+            }
+
+            turn = new ActiveTurn(new CancellationTokenSource());
+            entry.Turn = turn;
+            ThreadState from = entry.State;
+            entry.State = ThreadState.Working;
+            entry.Reason = ThreadStateReason.None;
+            long userSeq = entry.NextSeq;
+            (stepExecutionId, runId) = BeginTurn(entry, text, from, ops);
+            ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+            Post(entry, new ItemsAppended([new UserMessageItem(userSeq, text)]));
+            Post(entry, new HeaderChanged(Header(entry)));
+            Post(entry, new ComposerChanged(Composer(entry)));
+            row = entry.Row;
+        }
+
+        catalog.RowChanged(entry, row);
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (StoreWriteException)
+                {
+                    turn.Stop(StopReason.StorageFailed);
+                }
+
+                await RunTurnAsync(entry, turn, text, stepExecutionId, runId).ConfigureAwait(false);
+            },
+            CancellationToken.None);
+        return SendBlock.None;
+    }
+
+    /// <summary>The user's message, the change to working and the step start, in that order (AC-3). Called under the thread's lock, or before the thread is shared.</summary>
+    private (string StepExecutionId, RunId RunId) BeginTurn(ThreadEntry entry, string text, ThreadState from, List<WriteOp> ops)
+    {
+        string stepExecutionId = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text), EventJson.Default.MessagePayload), stepExecutionId: null)));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
+        ops.Add(new AppendEvent(NewEvent(
+            entry, EventKinds.StepStarted,
+            JsonSerializer.Serialize(new StepStartedPayload(AgentName, entry.ModelAlias, runId.Value), EventJson.Default.StepStartedPayload), stepExecutionId)));
+        return (stepExecutionId, runId);
+    }
+
+    private async Task RunTurnAsync(ThreadEntry entry, ActiveTurn turn, string text, string stepExecutionId, RunId runId)
+    {
+        using IDisposable? scope = logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["threadId"] = entry.Id,
+            ["runId"] = runId.Value,
+            ["stepExecutionId"] = stepExecutionId,
+        });
+        TurnEnd end;
+        int characters = 0;
+        try
+        {
+            turn.Token.ThrowIfCancellationRequested();
+            TurnRequest request = new()
+            {
+                RunId = runId,
+                Session = entry.Session is string handle ? new ResumeSession(handle) : new NewSession(Guid.NewGuid()),
+                UserMessage = text,
+                ModelAlias = entry.ModelAlias,
+                WorkingDirectory = paths.ScratchDirectory(entry.Id),
+                ProviderStateDirectory = paths.ProviderStateDirectory(provider.Id.Value, entry.Id),
+                Credential = settings.Credential,
+            };
+            TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
+            (end, characters) = await ConsumeAsync(entry, turn, request, stepExecutionId).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (turn.Token.IsCancellationRequested)
+        {
+            end = new Stopped();
+        }
+        catch (StoreWriteException)
+        {
+            end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, "store_write_failed");
+        }
+#pragma warning disable CA1031 // The provider's contract is that a failure is an event, never an exception. One that breaks it must still end the turn as failed, not leave the thread working for ever.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            AdapterThrew(logger, failure.GetType().Name);
+            end = new Failed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "adapter_exception");
+        }
+
+        if (turn.Reason == StopReason.StorageFailed)
+        {
+            end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, "store_write_failed");
+        }
+
+        try
+        {
+            await FinishAsync(entry, stepExecutionId, end, characters).ConfigureAwait(false);
+        }
+        finally
+        {
+            turn.MarkDone();
+            turn.Dispose();
+        }
+    }
+
+    private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, string stepExecutionId)
+    {
+        int characters = 0;
+        IAsyncEnumerator<ProviderEvent> events = provider.StreamAsync(request, this, turn.Token).GetAsyncEnumerator(turn.Token);
+        await using (events.ConfigureAwait(false))
+        {
+            Task<bool>? next = null;
+            while (true)
+            {
+                next ??= events.MoveNextAsync().AsTask();
+                if (entry.Live is { Dirty: true } unsaved)
+                {
+                    using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(turn.Token);
+                    Task due = Deadline.WaitAsync(time, unsaved.CheckpointedAt + Deadline.Ticks(time, CheckpointInterval), waiting.Token);
+                    Task first = await Task.WhenAny(next, due).ConfigureAwait(false);
+                    await waiting.CancelAsync().ConfigureAwait(false);
+                    if (first != next)
+                    {
+                        turn.Token.ThrowIfCancellationRequested();
+                        await CheckpointAsync(entry, unsaved).ConfigureAwait(false);
+                        continue;
+                    }
+                }
+
+                if (!await next.ConfigureAwait(false))
+                {
+                    return (new Failed(RunErrorKind.ProcessExited, Retryable: true, RetryAfter: null, "stream_ended"), characters);
+                }
+
+                next = null;
+                switch (events.Current)
+                {
+                    case SessionStarted started:
+                        await NoteSessionAsync(entry, started.SessionHandle).ConfigureAwait(false);
+                        break;
+                    case MessageStarted:
+                        await OpenMessageAsync(entry, request.RunId, stepExecutionId).ConfigureAwait(false);
+                        break;
+                    case TextDelta delta:
+                        if (entry.Live is null)
+                        {
+                            await OpenMessageAsync(entry, request.RunId, stepExecutionId).ConfigureAwait(false);
+                        }
+
+                        await AppendTextAsync(entry, delta.Text).ConfigureAwait(false);
+                        break;
+                    case MessageCompleted completed:
+                        if (entry.Live is null)
+                        {
+                            await OpenMessageAsync(entry, request.RunId, stepExecutionId).ConfigureAwait(false);
+                        }
+
+                        characters += completed.Text.Length;
+                        await CloseMessageAsync(entry, stepExecutionId, completed.Text, interrupted: false).ConfigureAwait(false);
+                        break;
+                    case LimitStatus limit:
+                        LimitStateChanged(logger, limit.State);
+                        break;
+                    case UsageReported reported:
+                        await AppendUsageAsync(entry, stepExecutionId, reported.Usage).ConfigureAwait(false);
+                        break;
+                    case TurnCompleted:
+                        return (new Completed(), characters);
+                    case TurnFailed failed:
+                        return (new Failed(failed.Kind, failed.Retryable, failed.RetryAfter, failed.Code), characters);
+                    default:
+                        // A newer adapter may send a kind this build does not know (section 2.2): it is named and skipped.
+                        UnknownProviderEvent(logger, events.Current.GetType().Name);
+                        break;
+                }
+            }
+        }
+    }
+
+    private async Task NoteSessionAsync(ThreadEntry entry, string handle)
+    {
+        using (entry.Enter())
+        {
+            if (string.Equals(entry.Session, handle, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            entry.Session = handle;
+        }
+
+        await store.WriteAsync(new WriteCommand([new SetThreadSession(entry.Id, handle, time.GetUtcNow())], Flush: true, entry.Id), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task OpenMessageAsync(ThreadEntry entry, RunId runId, string stepExecutionId)
+    {
+        if (entry.Live is not null)
+        {
+            // The provider started another message without ending the last: the last is whole as far as it got.
+            await CloseMessageAsync(entry, stepExecutionId, finalText: null, interrupted: false).ConfigureAwait(false);
+        }
+
+        long seq;
+        using (entry.Enter())
+        {
+            seq = entry.NextSeq++;
+            entry.Live = new LiveMessage(seq, time.GetTimestamp());
+            Post(entry, new ItemsAppended([new AgentMessageItem(seq, [], IsStreaming: true, WasInterrupted: false)]));
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        await store.WriteAsync(
+            new WriteCommand([new OpenInFlight(new InFlightMessage(entry.Id, seq, stepExecutionId, runId.Value, now, now, string.Empty))], Flush: false, entry.Id),
+            CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task AppendTextAsync(ThreadEntry entry, string text)
+    {
+        LiveMessage live = entry.Live!;
+        using (entry.Enter())
+        {
+            live.Text.Append(text);
+            List<SplitEvent> split = [];
+            live.Splitter.Append(text, split);
+            PostSplit(entry, live, split);
+            live.Dirty = true;
+        }
+
+        if (Deadline.HasPassed(time, live.CheckpointedAt + Deadline.Ticks(time, CheckpointInterval)))
+        {
+            await CheckpointAsync(entry, live).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The whole text so far, to the in-flight row (section 3.3). Text deltas are never rows.</summary>
+    private async Task CheckpointAsync(ThreadEntry entry, LiveMessage live)
+    {
+        string text;
+        using (entry.Enter())
+        {
+            text = live.Text.ToString();
+            live.Dirty = false;
+            live.CheckpointedAt = time.GetTimestamp();
+        }
+
+        await store.WriteAsync(new WriteCommand([new CheckpointInFlight(entry.Id, live.Seq, text, time.GetUtcNow())], Flush: false, entry.Id), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task CloseMessageAsync(ThreadEntry entry, string stepExecutionId, string? finalText, bool interrupted)
+    {
+        WriteOp close;
+        using (entry.Enter())
+        {
+            close = CloseLive(entry, stepExecutionId, finalText, interrupted);
+        }
+
+        await store.WriteAsync(new WriteCommand([close], Flush: true, entry.Id), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Ends the streaming message in memory and returns the write that makes it an event. Called under the thread's lock.</summary>
+    private CloseInFlight CloseLive(ThreadEntry entry, string stepExecutionId, string? finalText, bool interrupted)
+    {
+        LiveMessage live = entry.Live!;
+        string streamed = live.Text.ToString();
+        string text = finalText ?? streamed;
+        if (!string.Equals(text, streamed, StringComparison.Ordinal))
+        {
+            // The whole text the provider gave is the durable one (section 2.2): what streamed is replaced by it.
+            Post(entry, new ItemReplaced(new AgentMessageItem(live.Seq, BlockParser.ParseMessage(text), IsStreaming: false, interrupted)));
+        }
+        else
+        {
+            List<SplitEvent> split = [];
+            live.Splitter.Complete(split);
+            PostSplit(entry, live, split);
+            Post(entry, new MessageClosed(live.Seq, interrupted));
+        }
+
+        entry.Live = null;
+        string payload = JsonSerializer.Serialize(new MessagePayload(MessageRoles.Agent, text, interrupted ? true : null), EventJson.Default.MessagePayload);
+        StoredEvent stored = new(entry.Id, live.Seq, stepExecutionId, EventKinds.Message, time.GetUtcNow(), payload);
+        Note(entry, stored);
+        return new CloseInFlight(stored);
+    }
+
+    private static void PostSplit(ThreadEntry entry, LiveMessage live, List<SplitEvent> split)
+    {
+        foreach (SplitEvent change in split)
+        {
+            switch (change.Kind)
+            {
+                case SplitEventKind.Opened:
+                    Post(entry, new BlockOpened(live.Seq, change.BlockIndex, change.BlockKind));
+                    break;
+                case SplitEventKind.Text:
+                    Post(entry, new TailTextAppended(live.Seq, change.BlockIndex, change.Text));
+                    break;
+                default:
+                    TextBlock block = BlockParser.Parse(change.BlockKind, change.Text);
+                    live.ClosedBlocks.Add(block);
+                    Post(entry, new BlockClosed(live.Seq, change.BlockIndex, block));
+                    break;
+            }
+        }
+    }
+
+    private async Task AppendUsageAsync(ThreadEntry entry, string stepExecutionId, TurnUsage usage)
+    {
+        StoredEvent stored;
+        using (entry.Enter())
+        {
+            UsagePayload payload = new(
+                usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens,
+                (long)usage.Duration.TotalMilliseconds, (long)usage.ProviderDuration.TotalMilliseconds);
+            stored = NewEvent(entry, EventKinds.Usage, JsonSerializer.Serialize(payload, EventJson.Default.UsagePayload), stepExecutionId);
+        }
+
+        await store.WriteAsync(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task FinishAsync(ThreadEntry entry, string stepExecutionId, TurnEnd end, int characters)
+    {
+        List<WriteOp> ops = [];
+        ThreadRow row;
+        using (entry.Enter())
+        {
+            if (entry.Live is not null)
+            {
+                ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));
+            }
+
+            ThreadState from = entry.State;
+            (string outcome, ThreadState to, ThreadStateReason reason) = end switch
+            {
+                Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
+                Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),
+                _ => (StepOutcomes.Interrupted, ThreadState.Stopped, ThreadStateReason.Paused),
+            };
+            if (end is Failed failed)
+            {
+                StoredEvent error = NewEvent(entry, EventKinds.Error, Error(failed.Kind, failed.Retryable, failed.RetryAfter, failed.Code), stepExecutionId);
+                ops.Add(new AppendEvent(error));
+                Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, failed.Kind, failed.Retryable, failed.RetryAfter)]));
+                LogTurnFailed(logger, failed.Kind, failed.Code);
+            }
+
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(outcome), stepExecutionId)));
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
+            ops.Add(new UpdateThreadState(entry.Id, to, reason, time.GetUtcNow()));
+            entry.State = to;
+            entry.Reason = reason;
+            entry.Turn = null;
+            Post(entry, new HeaderChanged(Header(entry)));
+            Post(entry, new ComposerChanged(Composer(entry)));
+            row = entry.Row;
+            TurnEnded(logger, outcome, characters);
+        }
+
+        catalog.RowChanged(entry, row);
+        try
+        {
+            await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
+            switch (end)
+            {
+                case Completed:
+                    await settings.MarkAcceptedAsync(CancellationToken.None).ConfigureAwait(false);
+                    break;
+                case Failed { Kind: RunErrorKind.CredentialRejected }:
+                    await settings.MarkRejectedAsync(CancellationToken.None).ConfigureAwait(false);
+                    break;
+                case Failed { Kind: RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible }:
+                    await settings.ReprobeAsync(CancellationToken.None).ConfigureAwait(false);
+                    break;
+                default:
+                    break;
+            }
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            // The end of the turn could not be written. The thread shows as it is in memory; at the next start
+            // the store still says working, and recovery ends it as failed and retryable.
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+        }
+    }
+
+    /// <summary>Everything a thread owned, in the order of feature brief 0001, section 3.5.</summary>
+    private async Task DeleteCoreAsync(ThreadEntry entry)
+    {
+        ActiveTurn? turn;
+        using (entry.Enter())
+        {
+            if (entry.Deleted)
+            {
+                return;
+            }
+
+            entry.Deleted = true;
+            turn = entry.Turn;
+        }
+
+        // 1. The running turn: the adapter has killed the process tree before the stream ends.
+        if (turn is not null)
+        {
+            turn.Stop(StopReason.Delete);
+            await turn.Completion.ConfigureAwait(false);
+        }
+
+        try
+        {
+            // 2 and 3. The rows (the foreign keys cascade), and the selection if it names the thread.
+            DateTimeOffset now = time.GetUtcNow();
+            List<WriteOp> ops = [new DeleteThread(entry.Id)];
+            if (catalog.IsSelected(entry))
+            {
+                ops.Add(new SetSetting(SelectionSettings.Key, ValueJson: null, now));
+            }
+
+            await store.WriteAsync(new WriteCommand(ops, Flush: true), CancellationToken.None).ConfigureAwait(false);
+
+            // 4. The working directory.
+            string scratch = paths.ScratchDirectory(entry.Id);
+            PrivateFiles.DeleteDirectory(scratch);
+
+            // 5 and 6. What the provider's runtime wrote, in its state folder and outside it.
+            string state = paths.ProviderStateDirectory(provider.Id.Value, entry.Id);
+            await provider.DeleteSessionDataAsync(new SessionDataRef(entry.Session, scratch, state, entry.Id), CancellationToken.None).ConfigureAwait(false);
+            ThreadDeleted(logger, entry.Id);
+        }
+        finally
+        {
+            catalog.Remove(entry);
+            using (entry.Enter())
+            {
+                foreach (ThreadSubscription subscriber in entry.Subscribers)
+                {
+                    subscriber.Post(new ThreadRemoved());
+                    subscriber.Complete();
+                }
+            }
+
+            entry.LogRows.CompleteAll();
+        }
+    }
+
+    private async IAsyncEnumerable<ThreadDeltaBatch> ObserveCoreAsync(ThreadEntry? entry, int newestItems, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (entry is null)
+        {
+            yield return new ThreadDeltaBatch([new ThreadRemoved()]);
+            yield break;
+        }
+
+        ThreadSubscription subscription = new(time);
+        ThreadHeader header;
+        ComposerState composer;
+        AgentMessageItem? live;
+        long watermark;
+        bool removed;
+        lock (entry.Gate)
+        {
+            removed = entry.Deleted;
+            header = Header(entry);
+            composer = Composer(entry);
+            live = entry.Live?.Snapshot();
+            watermark = (entry.Live?.Seq ?? entry.NextSeq) - 1;
+            entry.Subscribers.Add(subscription);
+        }
+
+        try
+        {
+            if (!removed)
+            {
+                // What was queued before the snapshot was taken is committed before it is read.
+                await store.FlushAsync(cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, watermark + 1, newestItems + 1, EventKinds.Items, cancellationToken).ConfigureAwait(false);
+                bool hasOlder = stored.Count > newestItems;
+                List<ThreadItem> items = Items(stored.Skip(hasOlder ? 1 : 0));
+                if (live is not null)
+                {
+                    items.Add(live);
+                }
+
+                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer))]);
+                subscription.MarkSent();
+            }
+            else
+            {
+                subscription.Post(new ThreadRemoved());
+                subscription.Complete();
+            }
+
+            while (await subscription.NextAsync(cancellationToken).ConfigureAwait(false) is ThreadDeltaBatch batch)
+            {
+                yield return batch;
+            }
+        }
+        finally
+        {
+            lock (entry.Gate)
+            {
+                entry.Subscribers.Remove(subscription);
+            }
+        }
+    }
+
+    private async IAsyncEnumerable<EventLogBatch> ObserveEventLogCoreAsync(ThreadEntry? entry, int newestRows, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (entry is null)
+        {
+            yield return new EventLogBatch(IsReset: true, [], HasOlder: false);
+            yield break;
+        }
+
+        long watermark;
+        Channel<EventLogRow> channel;
+        lock (entry.Gate)
+        {
+            watermark = entry.LastEventSeq;
+            channel = entry.LogRows.Add();
+            if (entry.Deleted)
+            {
+                channel.Writer.TryComplete();
+            }
+        }
+
+        try
+        {
+            await store.FlushAsync(cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, watermark + 1, newestRows + 1, [], cancellationToken).ConfigureAwait(false);
+            bool hasOlder = stored.Count > newestRows;
+            yield return new EventLogBatch(IsReset: true, [.. stored.Skip(hasOlder ? 1 : 0).Select(EventProjection.ToRow)], hasOlder);
+
+            while (await channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                List<EventLogRow> rows = [];
+                while (channel.Reader.TryRead(out EventLogRow? row))
+                {
+                    rows.Add(row);
+                }
+
+                yield return new EventLogBatch(IsReset: false, rows, hasOlder);
+            }
+        }
+        finally
+        {
+            entry.LogRows.Remove(channel);
+        }
+    }
+
+    [LoggerMessage(EventId = 1030, Level = LogLevel.Information, Message = "Turn started: resumed session {Resumed}, model {ModelAlias}")]
+    private static partial void TurnStarted(ILogger logger, bool resumed, string modelAlias);
+
+    [LoggerMessage(EventId = 1031, Level = LogLevel.Information, Message = "Turn ended: {Outcome}, {Characters} characters of text")]
+    private static partial void TurnEnded(ILogger logger, string outcome, int characters);
+
+    [LoggerMessage(EventId = 1032, Level = LogLevel.Warning, Message = "Turn failed: {Kind}, code {Code}")]
+    private static partial void LogTurnFailed(ILogger logger, RunErrorKind kind, string code);
+
+    [LoggerMessage(EventId = 1033, Level = LogLevel.Warning, Message = "The provider sent an event this build does not know: {EventType}")]
+    private static partial void UnknownProviderEvent(ILogger logger, string eventType);
+
+    [LoggerMessage(EventId = 1034, Level = LogLevel.Information, Message = "Limit state: {State}")]
+    private static partial void LimitStateChanged(ILogger logger, LimitState state);
+
+    [LoggerMessage(EventId = 1035, Level = LogLevel.Warning, Message = "{Count} threads were running when the app last stopped; each is now failed and can be continued")]
+    private static partial void Recovered(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 1036, Level = LogLevel.Error, Message = "A write the engine depends on failed, store result {ResultCode}")]
+    private static partial void StoreWriteFailed(ILogger logger, int resultCode);
+
+    [LoggerMessage(EventId = 1037, Level = LogLevel.Error, Message = "The provider adapter threw {ExceptionType}; the turn ends as failed")]
+    private static partial void AdapterThrew(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 1038, Level = LogLevel.Information, Message = "Thread {DeletedThreadId} deleted with everything it owned")]
+    private static partial void ThreadDeleted(ILogger logger, string deletedThreadId);
+}

@@ -36,4 +36,36 @@ public sealed class AppPathsTests
     {
         Path.IsPathFullyQualified(AppPaths.ForThisMachine().DataDirectory).ShouldBeTrue();
     }
+
+    [Fact]
+    public void Everything_the_engine_keeps_is_under_the_data_folder_where_the_brief_puts_it()
+    {
+        const string Thread = "0193a6f0c0de7000a000000000000001";
+        AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
+        string data = Path.Combine(Root, "share", "saffron");
+
+        paths.DatabaseFile.ShouldBe(Path.Combine(data, "saffron.db"));
+        paths.ScratchRoot.ShouldBe(Path.Combine(data, "scratch"));
+        paths.ProviderRoot.ShouldBe(Path.Combine(data, "provider"));
+        paths.ScratchDirectory(Thread).ShouldBe(Path.Combine(data, "scratch", Thread));
+        paths.ProviderDirectory("some-provider").ShouldBe(Path.Combine(data, "provider", "some-provider"));
+        paths.ProviderStateDirectory("some-provider", Thread).ShouldBe(Path.Combine(data, "provider", "some-provider", "threads", Thread));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("..")]
+    [InlineData("../elsewhere")]
+    [InlineData("a/b")]
+    [InlineData("Upper")]
+    [InlineData("with space")]
+    public void An_id_that_could_step_outside_its_folder_is_refused(string id)
+    {
+        AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
+
+        Should.Throw<ArgumentException>(() => paths.ScratchDirectory(id));
+        Should.Throw<ArgumentException>(() => paths.ProviderDirectory(id));
+        Should.Throw<ArgumentException>(() => paths.ProviderStateDirectory("some-provider", id));
+        Should.Throw<ArgumentException>(() => paths.ProviderStateDirectory(id, "0193a6f0c0de7000a000000000000001"));
+    }
 }

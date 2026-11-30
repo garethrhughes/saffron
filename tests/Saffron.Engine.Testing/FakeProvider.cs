@@ -1,0 +1,256 @@
+using System.Runtime.CompilerServices;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+
+namespace Saffron.Engine.Testing;
+
+/// <summary>A point in a scripted turn where the provider stops until the test lets it go on.</summary>
+public sealed class TurnGate
+{
+    private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes when the engine has taken every event before the gate and asked for the next.</summary>
+    public Task Reached => _reached.Task;
+
+    public void Release() => _released.TrySetResult();
+
+    internal Task EnterAsync(CancellationToken cancellationToken)
+    {
+        _reached.TrySetResult();
+        return _released.Task.WaitAsync(cancellationToken);
+    }
+}
+
+/// <summary>One turn's script: provider events in order, with gates between them where a test needs to look.</summary>
+public sealed class FakeTurn
+{
+    private readonly List<object> _steps = [];
+
+    public IReadOnlyList<object> Steps => _steps;
+
+    /// <summary>A whole reply: a session, the text as deltas, usage, and a completed turn.</summary>
+    public static FakeTurn Reply(params string[] deltas)
+    {
+        FakeTurn turn = new FakeTurn().Session().Emit(new MessageStarted());
+        foreach (string delta in deltas)
+        {
+            turn.Emit(new TextDelta(delta));
+        }
+
+        return turn.Emit(new MessageCompleted(string.Concat(deltas)))
+            .Emit(new UsageReported(new TurnUsage(2, 81, 649, 3029, TimeSpan.FromMilliseconds(1528), TimeSpan.FromMilliseconds(1214))))
+            .Emit(new TurnCompleted());
+    }
+
+    public static FakeTurn Fails(RunErrorKind kind, bool retryable = true, DateTimeOffset? retryAfter = null, string code = "fake_failure") =>
+        new FakeTurn().Session().Emit(new TurnFailed(kind, retryable, retryAfter, code));
+
+    /// <summary>The session the request asked for: the new id, or the handle it resumed.</summary>
+    public FakeTurn Session()
+    {
+        _steps.Add(SessionMarker.Instance);
+        return this;
+    }
+
+    public FakeTurn Emit(ProviderEvent providerEvent)
+    {
+        _steps.Add(providerEvent);
+        return this;
+    }
+
+    public FakeTurn Wait(TurnGate gate)
+    {
+        _steps.Add(gate);
+        return this;
+    }
+
+    internal sealed class SessionMarker
+    {
+        public static SessionMarker Instance { get; } = new();
+    }
+}
+
+/// <summary>
+/// The provider the engine's tests run against (ADR 0014): it plays a script of provider events and records
+/// what it was asked. Like a real adapter it reads the credential through the host at the start of a turn,
+/// writes a file where its runtime would, and removes those files when told to delete a thread's data.
+/// </summary>
+public sealed class FakeProvider : IProvider
+{
+    public const string TranscriptFileName = "transcript.jsonl";
+
+    private readonly Lock _gate = new();
+    private readonly Queue<FakeTurn> _turns = new();
+    private readonly List<TurnRequest> _requests = [];
+    private readonly List<SessionDataRef> _deleted = [];
+    private readonly FakeCredentialScheme _scheme = new();
+    private int _running;
+
+    public ProviderId Id { get; } = new("fake");
+
+    public string DisplayName => "Fake Provider";
+
+    public ProviderCapabilities Capabilities { get; } = new(ExecutesTools: false, StructuredOutput: false, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false);
+
+    public ICredentialScheme Credentials => _scheme;
+
+    public CredentialKind CredentialKind => _scheme.Kinds[0];
+
+    public RuntimeProbe Runtime { get; set; } = new("Fake Runtime", RuntimeState.Found, "1.0.0", IsTestedVersion: true);
+
+    /// <summary>A folder standing in for the runtime's temp root, where a real one writes outside its state folder.</summary>
+    public string? TempRoot { get; set; }
+
+    /// <summary>Set to make deletion of the runtime's files do nothing, to prove a test notices.</summary>
+    public bool SkipsDeletion { get; set; }
+
+    public IReadOnlyList<TurnRequest> Requests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _requests];
+            }
+        }
+    }
+
+    public IReadOnlyList<SessionDataRef> Deleted
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _deleted];
+            }
+        }
+    }
+
+    /// <summary>Turns whose stream is open now. Zero once a cancelled turn's enumerator has ended.</summary>
+    public int RunningTurns => Volatile.Read(ref _running);
+
+    public void Enqueue(FakeTurn turn)
+    {
+        lock (_gate)
+        {
+            _turns.Enqueue(turn);
+        }
+    }
+
+    public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)]);
+
+    public Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken) => Task.FromResult(Runtime);
+
+    public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(host);
+        if (request.GrantedTools.Count > 0)
+        {
+            throw new NotSupportedException("The fake provider has no tools.");
+        }
+
+        return PlayAsync(request, host, cancellationToken);
+    }
+
+    public Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        lock (_gate)
+        {
+            _deleted.Add(data);
+        }
+
+        if (SkipsDeletion)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (Directory.Exists(data.ProviderStateDirectory))
+        {
+            Directory.Delete(data.ProviderStateDirectory, recursive: true);
+        }
+
+        if (TempRoot is not null && Directory.Exists(TempRoot))
+        {
+            foreach (string folder in Directory.EnumerateDirectories(TempRoot).Where(folder => Path.GetFileName(folder).Contains(data.ThreadKey, StringComparison.Ordinal)))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async IAsyncEnumerable<ProviderEvent> PlayAsync(TurnRequest request, ITurnHost host, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        FakeTurn? turn;
+        lock (_gate)
+        {
+            _requests.Add(request);
+            _turns.TryDequeue(out turn);
+        }
+
+        Interlocked.Increment(ref _running);
+        try
+        {
+            SecretReadResult credential = await host.ReadCredentialAsync(request.Credential, cancellationToken).ConfigureAwait(false);
+            if (credential is not SecretFound found)
+            {
+                yield return credential is SecretNotFound
+                    ? new TurnFailed(RunErrorKind.CredentialMissing, Retryable: false, RetryAfter: null, "credential_missing")
+                    : new TurnFailed(RunErrorKind.SecretStoreUnavailable, Retryable: false, RetryAfter: null, "secret_store_unavailable");
+                yield break;
+            }
+
+            WriteRuntimeFiles(request, found.Value);
+            foreach (object step in (turn ?? FakeTurn.Reply("ok")).Steps)
+            {
+                switch (step)
+                {
+                    case TurnGate gate:
+                        await gate.EnterAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case FakeTurn.SessionMarker:
+                        yield return new SessionStarted(request.Session is ResumeSession resumed ? resumed.Handle : ((NewSession)request.Session).Id.ToString(), Runtime.Version ?? string.Empty);
+                        break;
+                    default:
+                        cancellationToken.ThrowIfCancellationRequested();
+                        yield return (ProviderEvent)step;
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _running);
+        }
+    }
+
+    /// <summary>What a runtime leaves behind: a transcript holding the user's text in its state folder, and a folder under the temp root.</summary>
+    private void WriteRuntimeFiles(TurnRequest request, SecretText credential)
+    {
+        _ = credential;
+        Directory.CreateDirectory(request.ProviderStateDirectory);
+        File.AppendAllText(Path.Combine(request.ProviderStateDirectory, TranscriptFileName), request.UserMessage + "\n");
+        if (TempRoot is not null)
+        {
+            string folder = Path.Combine(TempRoot, "-" + Path.GetFileName(request.WorkingDirectory) + "-tasks");
+            Directory.CreateDirectory(folder);
+            File.AppendAllText(Path.Combine(folder, "task.output"), request.UserMessage + "\n");
+        }
+    }
+
+    private sealed class FakeCredentialScheme : ICredentialScheme
+    {
+        public IReadOnlyList<CredentialKind> Kinds { get; } = [new CredentialKind("fake-token", "Fake token", "Paste the fake token", new SecretKey("fake-token", "default"))];
+
+        public CredentialShape Check(CredentialKind kind, SecretText value) =>
+            value.IsEmpty ? CredentialShape.Empty : value.Reveal().Contains(' ', StringComparison.Ordinal) ? CredentialShape.Malformed : CredentialShape.Ok;
+    }
+}

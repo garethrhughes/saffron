@@ -104,7 +104,21 @@ public sealed class SaffronFileLoggingTests : IDisposable
     }
 }
 
-internal sealed record FixedPaths(string DataDirectory) : IAppPaths;
+/// <summary>Only the data folder matters to the log files; the rest of the layout is the real one's.</summary>
+internal sealed record FixedPaths(string DataDirectory) : IAppPaths
+{
+    public string DatabaseFile => Path.Combine(DataDirectory, "saffron.db");
+
+    public string ScratchRoot => Path.Combine(DataDirectory, "scratch");
+
+    public string ProviderRoot => Path.Combine(DataDirectory, "provider");
+
+    public string ScratchDirectory(string threadId) => Path.Combine(ScratchRoot, threadId);
+
+    public string ProviderDirectory(string providerId) => Path.Combine(ProviderRoot, providerId);
+
+    public string ProviderStateDirectory(string providerId, string threadId) => Path.Combine(ProviderDirectory(providerId), "threads", threadId);
+}
 
 internal static partial class TestLog
 {
