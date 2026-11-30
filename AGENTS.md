@@ -18,12 +18,12 @@ do not edit them.
 ## Status
 
 The architecture plan is approved
-([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slice 0 is built:
-the solution skeleton, the token generator, fonts, `Metrics` and `TextStyles`, the GTK4
-correction layer, logging, and a Linux window that draws the top bar and the rail. There is
-no thread, composer, store or provider yet: that is slice 1 (build order in the plan's
-section 16). The Windows and Mac Catalyst head exists but has never been built
-([docs/ci.md](docs/ci.md)).
+([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slices 0 and 1
+are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
+Slice 2 is built in four parts ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a,
+built-in file tools in the Scratchpad ([feature 0002](docs/features/0002-slice-2a-tools.md)),
+is built on branch `slice-2a-tools`, in review, not merged. The Windows and Mac Catalyst head
+exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
 
@@ -64,6 +64,9 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   call goes through an agent-turn provider interface, so another provider (Amazon
   Bedrock) is a new adapter and no core change. The first adapter drives the installed
   Claude Code CLI ([0006](docs/decisions/0006-provider-interface-claude-code-cli-first.md)).
+- Slice 2a, amending 0006: Bash is not offered until 2b; an untested CLI version is blocked,
+  with "Use this version anyway" per pinned binary once the preflight passes
+  ([0020](docs/decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md), points 2 and 6).
 - Agents, skills, workflows, schedules and connections (without secrets) are Saffron's
   own files under `.saffron/` in a project and `~/.saffron/` for every project. Threads
   and events are a SQLite database in the OS app-data folder. Saffron does not read or
@@ -108,6 +111,11 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 ## Open
 
 - Offering the subscription-token path in a public build: deferred by the owner (R-006).
+- Slice 2a, pending the owner's review: the interim spawn contract, binary pin and preflight
+  (rest of [0020](docs/decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md), amends
+  0006); tool calls recorded on arrival, the Failed card and Retry
+  ([0021](docs/decisions/0021-slice-2a-tool-calls-failure-and-retry.md), amends 0011);
+  blobs per thread ([0022](docs/decisions/0022-blobs-per-thread.md), amends 0005).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.

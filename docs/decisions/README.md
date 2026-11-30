@@ -21,3 +21,6 @@
 | [0017](0017-performance-budgets.md) | Performance budgets are targets, fixed after spike S2 | Accepted | 2026-11-30 |
 | [0018](0018-slice-0-departures-from-the-plan.md) | Slice 0: where the skeleton departs from the plan | Proposed, pending review | 2026-11-30 |
 | [0019](0019-slice-2-in-four-parts.md) | Slice 2 is built in four parts | Accepted | 2026-11-30 |
+| [0020](0020-slice-2a-spawn-contract-pin-and-preflight.md) | Slice 2a: the CLI spawn contract, the pinned binary and the preflight | Partly accepted (O-1, O-2); rest proposed, pending review | 2026-12-01 |
+| [0021](0021-slice-2a-tool-calls-failure-and-retry.md) | Slice 2a: tool calls recorded on arrival, the Failed card and Retry | Proposed, pending review | 2026-12-01 |
+| [0022](0022-blobs-per-thread.md) | Blobs are kept per thread, at `blobs/<threadId>/<sha256>` | Proposed, pending review | 2026-12-01 |
