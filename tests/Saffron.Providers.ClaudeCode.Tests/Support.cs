@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Common;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Providers.ClaudeCode.Processes;
@@ -32,7 +33,7 @@ public static class Recorded
 /// <summary>Captures what the adapter would have started, and hands back a process the test scripts.</summary>
 public sealed class FakeProcessLauncher : IProcessLauncher
 {
-    private readonly Queue<FakeChildProcess> _next = new();
+    private readonly Queue<Func<ProcessStart, FakeChildProcess>> _next = new();
 
     public List<ProcessStart> Starts { get; } = [];
 
@@ -40,6 +41,9 @@ public sealed class FakeProcessLauncher : IProcessLauncher
 
     /// <summary>When set, starting fails the way a missing program does.</summary>
     public bool ProgramIsMissing { get; set; }
+
+    /// <summary>Called with each start, before the process is handed back.</summary>
+    public Action<ProcessStart>? OnStart { get; set; }
 
     public FakeChildProcess Enqueue(params string[] output)
     {
@@ -49,19 +53,36 @@ public sealed class FakeProcessLauncher : IProcessLauncher
             process.Emit(line);
         }
 
-        _next.Enqueue(process);
+        _next.Enqueue(_ => process);
         return process;
+    }
+
+    /// <summary>The next process writes what <paramref name="output"/> makes of what it was started with (its session id, its folders).</summary>
+    public void EnqueueFor(Func<ProcessStart, IEnumerable<string>> output, Action<FakeChildProcess>? configure = null)
+    {
+        _next.Enqueue(start =>
+        {
+            FakeChildProcess process = new();
+            configure?.Invoke(process);
+            foreach (string line in output(start))
+            {
+                process.Emit(line);
+            }
+
+            return process;
+        });
     }
 
     public IChildProcess Start(ProcessStart start)
     {
         Starts.Add(start);
+        OnStart?.Invoke(start);
         if (ProgramIsMissing)
         {
             throw new Win32Exception(2, "No such file or directory");
         }
 
-        FakeChildProcess process = _next.Count > 0 ? _next.Dequeue() : new FakeChildProcess();
+        FakeChildProcess process = _next.Count > 0 ? _next.Dequeue()(start) : new FakeChildProcess();
         Processes.Add(process);
         return process;
     }
@@ -176,7 +197,7 @@ public sealed class FakeChildProcess : IChildProcess
 }
 
 /// <summary>The turn host of a test: it hands back whatever the test put in it.</summary>
-public sealed class StubTurnHost(SecretReadResult credential) : ITurnHost
+public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = null) : ITurnHost
 {
     public const string Token = "seeded-token-c41d2e84b6f07f3a9";
 
@@ -185,10 +206,17 @@ public sealed class StubTurnHost(SecretReadResult credential) : ITurnHost
     {
     }
 
+    /// <summary>Hands back the seeded token, after calling <paramref name="onRead"/>.</summary>
+    public StubTurnHost(Action onRead)
+        : this(new SecretFound(new SecretText(Token)), onRead)
+    {
+    }
+
     public int Reads { get; private set; }
 
     public ValueTask<SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken)
     {
+        onRead?.Invoke();
         Reads++;
         return ValueTask.FromResult(credential);
     }
@@ -225,4 +253,56 @@ public sealed class CapturingLogger<T> : ILogger<T>
             _lines.Add($"{eventId.Id} {logLevel} {formatter(state, exception)} | {values}");
         }
     }
+}
+
+/// <summary>
+/// File identities a test sets by hand (feature 0002, AC-1 to AC-3). Paths not set do not exist. Links are set
+/// with <see cref="Link"/>, and the adapter reads their targets through <see cref="ReadLink"/>.
+/// </summary>
+public sealed class FakeFileIdentityReader : IFileIdentityReader
+{
+    public const uint User = 1000;
+    public const uint OtherUser = 1001;
+    public const uint UsersGroup = 100;
+    public const ulong DeviceNumber = 64512;
+
+    private ulong _nextInode = 4000;
+
+    public Dictionary<string, FileIdentity> Identities { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, string> Links { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Groups that count as the user's private group. By default the user's own (gid = uid).</summary>
+    public HashSet<uint> PrivateGroups { get; } = [User];
+
+    public bool IsSupported { get; set; } = true;
+
+    public uint CurrentUserId => User;
+
+    public int ReadCount { get; private set; }
+
+    public FileIdentity? Read(string path)
+    {
+        ReadCount++;
+        return Identities.GetValueOrDefault(path);
+    }
+
+    public bool IsPrivateGroup(uint groupId) => PrivateGroups.Contains(groupId);
+
+    public string? ReadLink(string path) => Links.GetValueOrDefault(path);
+
+    public void Folder(string path, uint mode = 0x1ED /* 0755 */, uint owner = User, uint group = User) =>
+        Identities[path] = new FileIdentity(false, false, true, owner, group, mode, DeviceNumber, _nextInode++, 4096, 1_796_000_000_000);
+
+    public FileIdentity File(string path, uint mode = 0x1ED /* 0755 */, uint owner = User, uint group = User, long size = 251_658_240, long modified = 1_796_000_000_123) =>
+        Identities[path] = new FileIdentity(false, true, false, owner, group, mode, DeviceNumber, _nextInode++, size, modified);
+
+    public void Link(string path, string target, uint owner = User)
+    {
+        Identities[path] = new FileIdentity(true, false, false, owner, owner, 0x1FF /* 0777 */, DeviceNumber, _nextInode++, target.Length, 1_796_000_000_000);
+        Links[path] = target;
+    }
+
+    /// <summary>Replaces one field of an existing identity.</summary>
+    public void Change(string path, Func<FileIdentity, FileIdentity> change) => Identities[path] = change(Identities[path]);
 }

@@ -7,6 +7,7 @@ using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Secrets;
+using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Secrets;
 using Saffron.Platform.Logging;
 using Saffron.Providers.ClaudeCode;
@@ -39,12 +40,18 @@ public static class EngineServices
             Environment.GetEnvironmentVariable(SessionBusEnvironment.RuntimeDirectoryVariable));
 
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
+        services.AddSingleton<IFileIdentityReader, StatxFileIdentityReader>();
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
             ClaudeCodeProvider adapter = new(
-                new ClaudeCodeOptions { PassThroughEnvironment = passThrough, ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe") },
-                new SystemProcessLauncher(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
+                new ClaudeCodeOptions
+                {
+                    PassThroughEnvironment = passThrough,
+                    ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe"),
+                    PreflightDirectory = Path.Combine(paths.ProviderRoot, "preflight"),
+                },
+                new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
             EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths))
             {

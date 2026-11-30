@@ -20,6 +20,8 @@ public sealed class RealProcessTests : IDisposable
     private readonly string _scratch;
     private readonly string _state;
     private readonly CapturingLogger<ClaudeCodeProvider> _log = new();
+    private readonly FakeFileIdentityReader _files = new();
+    private readonly RuntimePin? _pin;
 
     public RealProcessTests()
     {
@@ -31,12 +33,17 @@ public sealed class RealProcessTests : IDisposable
             string script = Path.Combine(_bin, SpawnContract.ExecutableName);
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "stand-in-cli.sh"), script);
             File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            // The stand-in is pinned as it is; its identity is set by hand, because a script is never pinned for real.
+            _files.Folder(_bin);
+            Saffron.Core.Diagnostics.FileIdentity identity = _files.File(script);
+            _pin = new RuntimePin(script, script, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "0.0.0", 0);
         }
     }
 
     public void Dispose()
     {
-        foreach (string file in (string[])["child-pid", "own-pid"])
+        foreach (string file in (string[])["child-pid", "own-pid", "grandchild-pid", "stray-pid"])
         {
             if (ReadPid(file) is int pid && IsAlive(pid))
             {
@@ -99,6 +106,51 @@ public sealed class RealProcessTests : IDisposable
         ending[1].ShouldContain("CLI process exited with code 137");
     }
 
+    /// <summary>AC-18 (D-12, V-11): the CLI's own children have children; the tree kill reaches the grandchild holding standard error.</summary>
+    [Fact]
+    public async Task Cancelling_kills_a_tree_whose_grandchild_holds_stderr()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        SetMode("grandchild");
+
+        await CancelOnceStartedAsync("grandchild-pid");
+
+        int own = ReadPid("own-pid").ShouldNotBeNull();
+        int child = ReadPid("child-pid").ShouldNotBeNull();
+        int grandchild = ReadPid("grandchild-pid").ShouldNotBeNull();
+        IsAlive(own).ShouldBeFalse();
+        await UntilGoneAsync(child);
+        await UntilGoneAsync(grandchild);
+        _log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: stopped", StringComparison.Ordinal));
+        _log.Lines.ShouldNotContain(line => line.Contains("still held open", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// D-12, what the bound is for: a descendant that escaped the tree (re-parented) keeps standard error open.
+    /// The turn still ends, after the bounded wait. The stray itself is not found: the process group that would
+    /// find it is owed by 2b, and this test kills it by its pid afterwards.
+    /// </summary>
+    [Fact]
+    public async Task A_stray_that_escaped_the_tree_and_holds_stderr_does_not_hang_the_turn()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        SetMode("stray");
+
+        await CancelOnceStartedAsync("stray-pid").WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+        IsAlive(ReadPid("own-pid").ShouldNotBeNull()).ShouldBeFalse();
+        IsAlive(ReadPid("stray-pid").ShouldNotBeNull()).ShouldBeTrue();
+        _log.Lines.ShouldContain(line => line.Contains("4017 Warning CLI standard error still held open after the process ended", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_child_that_exits_with_no_result_is_seen_as_exited_with_its_code()
     {
@@ -144,6 +196,7 @@ public sealed class RealProcessTests : IDisposable
         {
             PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = _bin + ":/usr/bin:/bin" },
             ProbeStateDirectory = Path.Combine(_root, "provider", "claude", "probe"),
+            PreflightDirectory = Path.Combine(_root, "provider", "preflight"),
             TempRoots = [Path.Combine(_root, "tmp")],
 
             // Short, so the test does not sit through the product's two and five seconds; their lengths are not what it is about.
@@ -152,8 +205,11 @@ public sealed class RealProcessTests : IDisposable
 
             // Long, and never sat through: this wait ends when the killed process is gone, however busy the machine.
             KillWait = TimeSpan.FromSeconds(60),
+
+            // Short, so the stray test does not sit through the product's two seconds.
+            ErrorDrainWait = TimeSpan.FromMilliseconds(300),
         },
-        new SystemProcessLauncher(), TimeProvider.System, _log);
+        new SystemProcessLauncher(), _files, TimeProvider.System, _log);
 
     private TurnRequest Request() => new()
     {
@@ -164,6 +220,7 @@ public sealed class RealProcessTests : IDisposable
         WorkingDirectory = _scratch,
         ProviderStateDirectory = _state,
         Credential = ClaudeCredentialScheme.Token,
+        Runtime = _pin,
     };
 
     private async Task<List<ProviderEvent>> RunAsync()
@@ -178,6 +235,35 @@ public sealed class RealProcessTests : IDisposable
     }
 
     private void SetMode(string mode) => File.WriteAllText(Path.Combine(_bin, "mode"), mode);
+
+    /// <summary>Streams a turn and stops it once the stand-in has written <paramref name="pidFile"/>; returns when the stream has ended.</summary>
+    private async Task CancelOnceStartedAsync(string pidFile)
+    {
+        using CancellationTokenSource stop = new();
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (ProviderEvent providerEvent in Provider().StreamAsync(Request(), new StubTurnHost(), stop.Token))
+            {
+                providerEvent.ShouldBeOfType<SessionStarted>();
+                using CancellationTokenSource limit = new(TimeSpan.FromSeconds(30));
+                while (ReadPid(pidFile) is null || ReadPid("own-pid") is null)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(10), limit.Token);
+                }
+
+                await stop.CancelAsync();
+            }
+        });
+    }
+
+    private static async Task UntilGoneAsync(int pid)
+    {
+        using CancellationTokenSource reaped = new(TimeSpan.FromSeconds(30));
+        while (IsAlive(pid))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), reaped.Token);
+        }
+    }
 
     private int? ReadPid(string file)
     {

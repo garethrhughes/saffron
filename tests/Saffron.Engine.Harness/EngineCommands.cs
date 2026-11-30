@@ -12,6 +12,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Secrets;
 using Saffron.Platform;
+using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Logging;
 using Saffron.Providers.ClaudeCode;
 using Saffron.Providers.ClaudeCode.Processes;
@@ -56,8 +57,13 @@ internal static class EngineCommands
         RecordingLauncher launcher = new(new SystemProcessLauncher(), record, noToken, noToken ? DummyToken : token);
         using ILoggerFactory loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Debug }, paths));
         ClaudeCodeProvider provider = new(
-            new ClaudeCodeOptions { PassThroughEnvironment = SpawnContract.CapturePassThrough(environment), ProbeStateDirectory = Path.Combine(paths.ProviderDirectory("claude"), "probe") },
-            launcher, TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
+            new ClaudeCodeOptions
+            {
+                PassThroughEnvironment = SpawnContract.CapturePassThrough(environment),
+                ProbeStateDirectory = Path.Combine(paths.ProviderDirectory("claude"), "probe"),
+                PreflightDirectory = Path.Combine(paths.ProviderRoot, "preflight"),
+            },
+            launcher, new StatxFileIdentityReader(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
         SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
         await using SaffronEngine engine = new(new EngineOptions(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths)), store, provider, secrets, TimeProvider.System, loggers);
         EngineStart start = await engine.StartAsync(CancellationToken.None);

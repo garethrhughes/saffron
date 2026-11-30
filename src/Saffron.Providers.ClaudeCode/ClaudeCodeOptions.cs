@@ -19,11 +19,38 @@ public sealed record ClaudeCodeOptions
     /// </summary>
     public IReadOnlyList<string>? TempRoots { get; init; }
 
-    /// <summary>Finds a program on a PATH value. Replaced in tests.</summary>
+    /// <summary>
+    /// The folder the preflight makes its configuration and work folders in, and removes after (feature 0002,
+    /// section 2.5): <c>&lt;data&gt;/provider/preflight</c>. Everything in it is deleted before each preflight.
+    /// </summary>
+    public required string PreflightDirectory { get; init; }
+
+    /// <summary>
+    /// Where the CLI reads managed settings on this machine (V-14: <c>/etc/claude-code/managed-settings.json</c> and
+    /// the <c>managed-settings.d</c> folder on Linux). The preflight refuses when any of them exists (D-7).
+    /// </summary>
+    public IReadOnlyList<string> ManagedSettingsPaths { get; init; } = ["/etc/claude-code/managed-settings.json", "/etc/claude-code/managed-settings.d"];
+
+    /// <summary>Finds a program on a PATH value. Called only when the user resolves the runtime; never on a turn. Replaced in tests.</summary>
     public Func<string, string?, string?> FindExecutable { get; init; } = ExecutableOnPath.Find;
+
+    /// <summary>A link's target as written in it, or null when the path is not a link. Replaced in tests.</summary>
+    public Func<string, string?> ReadLinkTarget { get; init; } = path => new FileInfo(path).LinkTarget;
+
+    /// <summary>The first bytes of a file (up to four), or null when it cannot be read. Replaced in tests.</summary>
+    public Func<string, byte[]?> ReadFirstBytes { get; init; } = FileStart.Read;
 
     /// <summary>How long the CLI has to answer when asked its version.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long the preflight waits for the CLI's result (feature 0002, section 2.5, step 5).</summary>
+    public TimeSpan PreflightTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// After the process has gone (or been killed), how long the adapter waits for its standard error to end
+    /// (D-12). A descendant that escaped the tree kill and holds the pipe would otherwise hang the turn.
+    /// </summary>
+    public TimeSpan ErrorDrainWait { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>When a turn is stopped: how long the CLI has to answer the interrupt with its result (feature brief 0001, section 4.5).</summary>
     public TimeSpan InterruptWait { get; init; } = TimeSpan.FromSeconds(2);
@@ -36,6 +63,27 @@ public sealed record ClaudeCodeOptions
     /// seen. This is not a grace period: the wait ends the moment the process is gone.
     /// </summary>
     public TimeSpan KillWait { get; init; } = TimeSpan.FromSeconds(5);
+}
+
+/// <summary>Reads the start of a file, to tell a native executable from a script (feature 0002, section 2.2, step 3).</summary>
+public static class FileStart
+{
+    private const int Length = 4;
+
+    public static byte[]? Read(string path)
+    {
+        try
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            byte[] start = new byte[Length];
+            int read = stream.ReadAtLeast(start, Length, throwOnEndOfStream: false);
+            return start[..read];
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>Looks for a program the way a shell would, on a PATH value the head captured.</summary>

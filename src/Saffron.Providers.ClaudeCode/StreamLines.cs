@@ -10,12 +10,13 @@ public abstract record StreamLine;
 /// The <c>system/init</c> line, emitted at the start of every turn. Counts are null when the field is missing
 /// or is not a list: a missing field is not an empty one. <paramref name="Plugins"/> is null unless the field
 /// is a list in which every entry is an object with a string <c>name</c>: a list that cannot be read in full
-/// is not a list known to be without some plugin.
+/// is not a list known to be without some plugin. <paramref name="Tools"/> is null unless the field is a list of
+/// strings (feature 0002, section 3.3).
 /// </summary>
 public sealed record InitLine(
     string? Cwd, string? SessionId, string? Version,
-    int? McpServers, int? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
-    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled) : StreamLine;
+    int? McpServers, IReadOnlyList<string>? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
+    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null) : StreamLine;
 
 /// <summary>A message from the model has begun.</summary>
 public sealed record MessageStartLine : StreamLine;
@@ -26,10 +27,30 @@ public sealed record TextDeltaLine(string Text) : StreamLine;
 public sealed record MessageStopLine : StreamLine;
 
 /// <summary>
-/// A whole content block as the CLI records it. <paramref name="Error"/> is set on a line the CLI wrote itself
-/// to describe a failure: that text is the CLI's prose, never the model's, and is never shown.
+/// A whole content block as the CLI records it. <paramref name="Error"/> is the line's <c>error</c> field, which the
+/// CLI sets on a line it wrote itself to describe a failure; <paramref name="IsSynthetic"/> says the CLI wrote the
+/// line (<c>model: "&lt;synthetic&gt;"</c> or <c>is_api_error_message</c>). The text of such a line is the CLI's
+/// prose, never the model's, and is never shown. <paramref name="ToolUses"/> are the line's whole
+/// <c>tool_use</c> blocks (feature 0002, section 4.1).
 /// </summary>
-public sealed record AssistantLine(string Text, string? Error) : StreamLine;
+public sealed record AssistantLine(string Text, string? Error, IReadOnlyList<ToolUseBlock> ToolUses, bool IsSynthetic = false) : StreamLine
+{
+    /// <summary>The CLI wrote this line itself to describe a failure.</summary>
+    public bool IsFromCli => Error is not null || IsSynthetic;
+}
+
+/// <param name="Id">The runtime's id for the call; opaque.</param>
+/// <param name="InputJson">The call's whole <c>input</c> object as raw JSON.</param>
+public sealed record ToolUseBlock(string Id, string Name, string InputJson);
+
+/// <summary>A <c>user</c> line carrying the results of tool calls (feature 0002, section 4.1).</summary>
+public sealed record ToolResultLine(IReadOnlyList<ToolResultBlock> Results) : StreamLine;
+
+/// <param name="IsError">The block's <c>is_error</c>; absent means false (V-3: a success has no key).</param>
+/// <param name="Text">The text of the result: the string, or the text blocks of the list joined by line ends.</param>
+/// <param name="OmittedBlocks">Blocks of the list that are not text (an image, for a Read of a picture), counted and not kept (D-8).</param>
+/// <param name="Decision">The line's <c>tool_result_meta</c> entry for this call: its <c>permission_decision.decision</c>, if any.</param>
+public sealed record ToolResultBlock(string ToolUseId, bool IsError, string Text, int OmittedBlocks, string? Decision);
 
 public sealed record RateLimitLine(LimitState State, DateTimeOffset? ResetsAt) : StreamLine;
 
@@ -68,6 +89,7 @@ public static class StreamLineParser
                 "system" when Text(root, "subtype") == "init" => Init(root),
                 "stream_event" => StreamEvent(root),
                 "assistant" => Assistant(root),
+                "user" => User(root),
                 "rate_limit_event" => RateLimit(root),
                 "result" => Result(root),
                 _ => new OtherLine(),
@@ -76,6 +98,21 @@ public static class StreamLineParser
         catch (JsonException)
         {
             return new UnparseableLine();
+        }
+    }
+
+    /// <summary>The line's <c>type</c>, or null when it is not a JSON object with one.</summary>
+    public static string? TypeOf(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(line);
+            return document.RootElement.ValueKind == JsonValueKind.Object ? Text(document.RootElement, "type") : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -103,8 +140,8 @@ public static class StreamLineParser
 
         return new InitLine(
             Text(root, "cwd"), Text(root, "session_id"), Text(root, "claude_code_version"),
-            Count(root, "mcp_servers"), Count(root, "tools"), Count(root, "skills"), Count(root, "slash_commands"),
-            HasContent(root, "memory_paths"), plugins, Flag(root, "sandbox_enabled"), Flag(root, "analytics_disabled"));
+            Count(root, "mcp_servers"), Strings(root, "tools"), Count(root, "skills"), Count(root, "slash_commands"),
+            HasContent(root, "memory_paths"), plugins, Flag(root, "sandbox_enabled"), Flag(root, "analytics_disabled"), Text(root, "permissionMode"));
     }
 
     private static bool? Flag(JsonElement element, string name) =>
@@ -143,20 +180,136 @@ public static class StreamLineParser
         }
 
         System.Text.StringBuilder text = new();
+        List<ToolUseBlock> toolUses = [];
         if (message.TryGetProperty("content", out JsonElement content) && content.ValueKind == JsonValueKind.Array)
         {
             foreach (JsonElement block in content.EnumerateArray())
             {
-                if (block.ValueKind == JsonValueKind.Object && Text(block, "type") == "text" && Text(block, "text") is string part)
+                if (block.ValueKind != JsonValueKind.Object)
                 {
-                    text.Append(part);
+                    continue;
+                }
+
+                switch (Text(block, "type"))
+                {
+                    case "text" when Text(block, "text") is string part:
+                        text.Append(part);
+                        break;
+                    case "tool_use":
+                        // A call the adapter cannot read whole cannot be checked against the policy: the line is
+                        // unparseable and the turn ends (fail closed).
+                        if (Text(block, "id") is not { Length: > 0 } id || Text(block, "name") is not { Length: > 0 } name
+                            || !block.TryGetProperty("input", out JsonElement input) || input.ValueKind != JsonValueKind.Object)
+                        {
+                            return new UnparseableLine();
+                        }
+
+                        toolUses.Add(new ToolUseBlock(id, name, input.GetRawText()));
+                        break;
+                    default:
+                        break;
                 }
             }
         }
 
-        bool written = root.TryGetProperty("is_api_error_message", out JsonElement flagged) && flagged.ValueKind == JsonValueKind.True;
-        string? error = Text(root, "error") ?? (written || Text(message, "model") == "<synthetic>" ? "synthetic" : null);
-        return new AssistantLine(text.ToString(), error);
+        bool synthetic = (root.TryGetProperty("is_api_error_message", out JsonElement flagged) && flagged.ValueKind == JsonValueKind.True)
+            || Text(message, "model") == "<synthetic>";
+        return new AssistantLine(text.ToString(), Text(root, "error"), toolUses, synthetic);
+    }
+
+    /// <summary>A <c>user</c> line: its <c>tool_result</c> blocks, or Other when it has none.</summary>
+    private static StreamLine User(JsonElement root)
+    {
+        if (!root.TryGetProperty("message", out JsonElement message) || message.ValueKind != JsonValueKind.Object
+            || !message.TryGetProperty("content", out JsonElement content) || content.ValueKind != JsonValueKind.Array)
+        {
+            return new OtherLine();
+        }
+
+        List<ToolResultBlock> results = [];
+        foreach (JsonElement block in content.EnumerateArray())
+        {
+            if (block.ValueKind != JsonValueKind.Object || Text(block, "type") != "tool_result")
+            {
+                continue;
+            }
+
+            if (Text(block, "tool_use_id") is not { Length: > 0 } id)
+            {
+                return new UnparseableLine();
+            }
+
+            bool isError = false;
+            if (block.TryGetProperty("is_error", out JsonElement flag))
+            {
+                if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return new UnparseableLine();
+                }
+
+                isError = flag.GetBoolean();
+            }
+
+            (string text, int omitted) = ResultContent(block);
+            results.Add(new ToolResultBlock(id, isError, text, omitted, Decision(root, id)));
+        }
+
+        return results.Count == 0 ? new OtherLine() : new ToolResultLine(results);
+    }
+
+    /// <summary><c>content</c> as a string, or as a list whose text blocks are joined and whose other blocks are counted.</summary>
+    private static (string Text, int Omitted) ResultContent(JsonElement block)
+    {
+        if (!block.TryGetProperty("content", out JsonElement content))
+        {
+            return (string.Empty, 0);
+        }
+
+        if (content.ValueKind == JsonValueKind.String)
+        {
+            return (content.GetString()!, 0);
+        }
+
+        if (content.ValueKind != JsonValueKind.Array)
+        {
+            return (string.Empty, 0);
+        }
+
+        List<string> parts = [];
+        int omitted = 0;
+        foreach (JsonElement part in content.EnumerateArray())
+        {
+            if (part.ValueKind == JsonValueKind.Object && Text(part, "type") == "text" && Text(part, "text") is string text)
+            {
+                parts.Add(text);
+            }
+            else
+            {
+                omitted++;
+            }
+        }
+
+        return (string.Join('\n', parts), omitted);
+    }
+
+    /// <summary>The <c>permission_decision.decision</c> of the line's <c>tool_result_meta</c> entry for the call, if there is one.</summary>
+    private static string? Decision(JsonElement root, string id)
+    {
+        if (!root.TryGetProperty("tool_result_meta", out JsonElement meta) || meta.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (JsonElement entry in meta.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object && Text(entry, "id") == id
+                && entry.TryGetProperty("permission_decision", out JsonElement decision) && decision.ValueKind == JsonValueKind.Object)
+            {
+                return Text(decision, "decision");
+            }
+        }
+
+        return null;
     }
 
     private static StreamLine RateLimit(JsonElement root)
@@ -203,6 +356,28 @@ public static class StreamLineParser
 
     private static long? Number(JsonElement element, string name) =>
         element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) ? number : null;
+
+    /// <summary>The field as a list of strings; null when it is missing, not a list, or holds anything but strings.</summary>
+    private static List<string>? Strings(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        List<string> strings = [];
+        foreach (JsonElement entry in value.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            strings.Add(entry.GetString()!);
+        }
+
+        return strings;
+    }
 
     private static int? Count(JsonElement element, string name) =>
         element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Array ? value.GetArrayLength() : null;

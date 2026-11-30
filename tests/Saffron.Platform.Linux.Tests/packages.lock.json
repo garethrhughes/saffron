@@ -392,6 +392,12 @@
           "Saffron.Core": "[0.0.0, )"
         }
       },
+      "saffron.providers.claudecode": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.0.0, )"
+        }
+      },
       "Microsoft.Extensions.Logging": {
         "type": "CentralTransitive",
         "requested": "[11.0.0, )",

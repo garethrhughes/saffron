@@ -26,10 +26,35 @@ public sealed partial class VendorWordsTests
     [GeneratedRegex("\"(sonnet|opus|haiku)\"")]
     private static partial Regex ModelAlias();
 
+    /// <summary>
+    /// Slice 2a's contract (feature 0002, section 3.1, departure X-1; AC-25): every flag of the turn, the tool policy
+    /// passed with <c>--settings</c>, and any <c>CLAUDE_</c> variable.
+    /// </summary>
+    [GeneratedRegex(@"CLAUDE_|--permission-prompts|--permission-mode|--settings\b|--tools\b|--model\b|--resume\b|--session-id|--input-format|--output-format|--verbose\b|blockReadsOutsideWorkingDirectories|blockWritesOutsideWorkingDirectories|disableAllHooks|Edit\(\*\)|Write\(\*\)")]
+    private static partial Regex ToolContractWord();
+
     [Fact]
     public void No_cli_flag_or_cli_variable_or_the_clis_name_is_written_outside_the_adapter()
     {
         Found(VendorWord(), exceptUnder: null).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void No_cli_flag_tool_policy_or_claude_variable_of_the_tools_contract_is_written_outside_the_adapter()
+    {
+        Found(ToolContractWord(), exceptUnder: null).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_tools_contract_words_are_found_in_the_adapter_itself()
+    {
+        string adapter = string.Concat(SourceFiles(RepositoryRoot.Combine("src", AdapterProject)).Select(File.ReadAllText));
+
+        foreach (string word in (string[])["--permission-prompts", "--settings", "--tools", "blockReadsOutsideWorkingDirectories", "disableAllHooks", "Edit(*)", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"])
+        {
+            ToolContractWord().IsMatch(word).ShouldBeTrue(word);
+            adapter.ShouldContain(word, Case.Sensitive);
+        }
     }
 
     [Fact]
