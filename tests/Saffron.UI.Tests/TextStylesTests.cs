@@ -58,7 +58,7 @@ public sealed class TextStylesTests
     {
         string[] bold = [.. TextStyles.All.Where(spec => TextStyles.Resolve(spec, TextRendering.Gtk4Pango).Bold).Select(spec => spec.Key)];
 
-        bold.ShouldBe([TextStyles.Eyebrow]);
+        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.Badge]);
         Fonts.Face(Spec(TextStyles.Eyebrow).FontAlias).Weight.ShouldBe(700);
     }
 
@@ -88,6 +88,6 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code]);
     }
 }

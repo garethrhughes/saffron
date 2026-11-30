@@ -114,4 +114,21 @@ public sealed class Gtk4KeyTests
         keyboard.Dispatch(CtrlK).ShouldBeFalse();
         calls.ShouldBe(0);
     }
+
+    [Theory]
+    [InlineData(0xff55u, "PageUp")]
+    [InlineData(0xff56u, "PageDown")]
+    [InlineData(0xff50u, "Home")]
+    [InlineData(0xff57u, "End")]
+    public void The_keys_that_move_a_list_have_names(uint keyValue, string name)
+    {
+        Gtk4KeyMap.ToChord(keyValue, control: false, shift: false, alt: false).ShouldBe(new KeyChord(KeyModifiers.None, name));
+    }
+
+    [Fact]
+    public void A_key_cap_for_enter_draws_the_return_glyph_beside_the_modifiers_word()
+    {
+        Gtk4KeyMap.Describe(new KeyChord(KeyModifiers.Primary, KeyNames.Enter)).ShouldBe("Ctrl \u21b5");
+        Gtk4KeyMap.Describe(new KeyChord(KeyModifiers.Primary, "K")).ShouldBe("Ctrl K");
+    }
 }
