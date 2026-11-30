@@ -170,6 +170,41 @@ public sealed class ToolTurnTests : IDisposable
         Directory.Exists(task).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// Infosec C1 of the second round: a stop that arrives after the breach was seen (here, the token is cancelled as
+    /// the failed result is passed on) must not turn the breach into a plain stop. The folders are still deleted.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task A_breach_followed_by_a_stop_still_deletes_the_clis_folders()
+    {
+        string transcript = Path.Combine(_fixture.StateDirectory, "projects", "x", Recorded.Session + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, "breached content");
+        FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        List<ProviderEvent> events = [];
+
+        try
+        {
+            await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(_fixture.ToolRequest(), _fixture.Host, stop.Token))
+            {
+                events.Add(providerEvent);
+                if (providerEvent is ToolResult { Outcome: ToolOutcome.Failed })
+                {
+                    await stop.CancelAsync();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Either ending is the adapter's to choose; the folders are what this case is about.
+        }
+
+        process.WasKilled.ShouldBeTrue();
+        Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("tree killed: stopped", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_turn_that_ends_without_a_breach_keeps_the_session_and_its_folders()
     {

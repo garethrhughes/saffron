@@ -166,6 +166,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
         bool resultSeen = false;
         string killReason = "failure";
 
+        // Infosec C1 of the second round: kept apart from the kill reason, which a stop after the breach would overwrite.
+        bool breached = false;
+
         // The calls the CLI has started and not answered, oldest first (section 5.1). While any is open the
         // idle deadline is replaced by the tool ceiling, measured from the oldest. Kept outside the loop so the
         // lines read while the CLI answers an interrupt are checked against them too.
@@ -305,6 +308,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             {
                                 // The call ran outside the policy (section 3.4). Killed at once, not asked to stop.
                                 process.KillTree();
+                                breached = true;
                                 killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
                                 PolicyBreach(_logger, call.LoggedName, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
@@ -383,19 +387,20 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
         finally
         {
-            if (cancellationToken.IsCancellationRequested && !resultSeen)
+            // A breached process was killed already: it is not asked to interrupt, and the stop does not rename it.
+            bool interrupt = cancellationToken.IsCancellationRequested && !resultSeen && !breached;
+            if (interrupt)
             {
                 killReason = "stopped";
             }
 
-            bool interrupt = cancellationToken.IsCancellationRequested && !resultSeen;
             if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory)).ConfigureAwait(false))
             {
-                killReason = PolicyBreachReason;
+                breached = true;
             }
 
             await AfterStopAsync(process, errors).ConfigureAwait(false);
-            if (killReason == PolicyBreachReason)
+            if (breached)
             {
                 ForgetBreachedSession(request);
             }
