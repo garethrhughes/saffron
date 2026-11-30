@@ -1,0 +1,214 @@
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>The Providers card, the composer's block and the keychain (feature brief 0001, AC-11, AC-18 and AC-19, sections 4.4 and 5.3).</summary>
+public sealed class ProviderSettingsTests : IAsyncDisposable
+{
+    private static readonly ProviderId Fake = new("fake");
+
+    private readonly EngineFixture _fixture = new();
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task The_card_shows_a_connected_provider_with_its_runtime_and_models()
+    {
+        await _fixture.StartAsync();
+
+        ProviderCard card = await CardAsync();
+
+        card.Id.ShouldBe(Fake);
+        card.Name.ShouldBe("Fake Provider");
+        card.IsDefault.ShouldBeTrue();
+        card.Connection.ShouldBe(ProviderConnection.Connected);
+        card.StoreProblem.ShouldBe(SecretStoreProblem.None);
+        card.Credential.ShouldBe(new CredentialCard("fake-token", "Fake token", "Paste the fake token", IsStored: true));
+        card.Runtime.ShouldBe(new RuntimeCard("Fake Runtime", RuntimeState.Found, "1.0.0", IsTestedVersion: true));
+        card.Models.ShouldBe([new ModelChip("fake-large", IsDefault: false), new ModelChip("fake-default", IsDefault: true)]);
+    }
+
+    [Fact]
+    public async Task With_no_token_the_composer_is_blocked_and_no_thread_record_is_created()
+    {
+        _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new ThreadRefused(SendBlock.CredentialMissing));
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.NotConnected);
+        (await TurnTests.FirstAsync(_fixture.Engine.Workspace.ObserveNewThreadAsync(new ScratchpadSource(), TestContext.Current.CancellationToken))).Composer.Block.ShouldBe(SendBlock.CredentialMissing);
+        await NothingWasCreatedAsync();
+    }
+
+    [Theory]
+    [InlineData(RuntimeState.Missing)]
+    [InlineData(RuntimeState.Unusable)]
+    public async Task With_the_runtime_missing_or_unusable_the_composer_is_blocked_and_no_thread_record_is_created(RuntimeState state)
+    {
+        _fixture.Provider.Runtime = new RuntimeProbe("Fake Runtime", state, state == RuntimeState.Unusable ? "0.1.0" : null, IsTestedVersion: false);
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new ThreadRefused(SendBlock.RuntimeMissing));
+        ProviderCard card = await CardAsync();
+        card.Connection.ShouldBe(ProviderConnection.RuntimeMissing);
+        card.Runtime!.State.ShouldBe(state);
+        await NothingWasCreatedAsync();
+    }
+
+    [Fact]
+    public async Task A_rejected_token_blocks_the_composer_until_another_is_saved()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.CredentialRejected, retryable: false, code: "api_status_401"));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected);
+
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.CredentialRejected);
+        (await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Another", TestContext.Current.CancellationToken)).ShouldBe(new ThreadRefused(SendBlock.CredentialRejected));
+        (await _fixture.Engine.Threads.SendAsync(thread, "Again", TestContext.Current.CancellationToken)).ShouldBe(SendBlock.CredentialRejected);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["1"]);
+        (await WorkspaceTests.SnapshotAsync(_fixture)).Footer!.Connection.ShouldBe(ProviderConnection.CredentialRejected);
+
+        await _fixture.RestartAsync();
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.CredentialRejected);
+
+        CredentialSaveResult saved = await _fixture.Engine.Providers.SaveCredentialAsync(Fake, "fake-token", new SecretText("a-new-token"), TestContext.Current.CancellationToken);
+        saved.ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.Saved));
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.Connected);
+        (await _fixture.Engine.Threads.SendAsync(thread, "Again", TestContext.Current.CancellationToken)).ShouldBe(SendBlock.None);
+    }
+
+    [Theory]
+    [InlineData(SecretStoreProblem.NoSessionBus, SendBlock.SecretStoreUnavailable, ProviderConnection.SecretStoreUnavailable)]
+    [InlineData(SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, ProviderConnection.SecretStoreUnavailable)]
+    [InlineData(SecretStoreProblem.NotSupportedOnThisPlatform, SendBlock.SecretStoreUnavailable, ProviderConnection.SecretStoreUnavailable)]
+    [InlineData(SecretStoreProblem.Locked, SendBlock.SecretStoreLocked, ProviderConnection.SecretStoreLocked)]
+    public async Task With_the_keychain_unavailable_no_thread_starts_and_the_card_says_why(SecretStoreProblem problem, SendBlock block, ProviderConnection connection)
+    {
+        _fixture.Secrets.Problem = problem;
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", TestContext.Current.CancellationToken);
+        CredentialSaveResult save = await _fixture.Engine.Providers.SaveCredentialAsync(Fake, "fake-token", new SecretText("typed-while-unavailable-55aa"), TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new ThreadRefused(block));
+        save.ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.StoreUnavailable, problem));
+        ProviderCard card = await CardAsync();
+        card.Connection.ShouldBe(connection);
+        card.StoreProblem.ShouldBe(problem);
+        card.Credential.IsStored.ShouldBeFalse();
+        await NothingWasCreatedAsync();
+        await _fixture.CloseAsync();
+        EngineFixture.FilesContaining(_fixture.Root, "typed-while-unavailable-55aa").ShouldBeEmpty();
+        EngineFixture.FilesContaining(_fixture.Root, EngineFixture.SeededToken).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_locked_keychain_is_unlocked_only_by_a_refresh_that_may_prompt()
+    {
+        _fixture.Secrets.Problem = SecretStoreProblem.Locked;
+        _fixture.Secrets.UnlocksWhenPrompted = true;
+        await _fixture.StartAsync();
+        IProviderSettings providers = _fixture.Engine.Providers;
+
+        await providers.RefreshAsync(Fake, mayPrompt: false, TestContext.Current.CancellationToken);
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.SecretStoreLocked);
+        _fixture.Secrets.Prompts.ShouldAllBe(prompt => prompt == SecretPrompt.Never);
+
+        await providers.RefreshAsync(Fake, mayPrompt: true, TestContext.Current.CancellationToken);
+        ProviderCard card = await CardAsync();
+        card.Connection.ShouldBe(ProviderConnection.Connected);
+        card.Credential.IsStored.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_turn_reads_the_token_without_ever_prompting()
+    {
+        await _fixture.StartAsync();
+
+        await _fixture.RunThreadAsync();
+
+        _fixture.Secrets.Prompts.ShouldAllBe(prompt => prompt == SecretPrompt.Never);
+    }
+
+    [Fact]
+    public async Task Saving_a_token_stores_it_in_the_keychain_only_and_disconnect_deletes_it()
+    {
+        const string Typed = "typed-token-91c7e0aa42";
+        _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        await _fixture.StartAsync();
+        IProviderSettings providers = _fixture.Engine.Providers;
+
+        CredentialSaveResult saved = await providers.SaveCredentialAsync(Fake, "fake-token", new SecretText("  " + Typed + "\n"), TestContext.Current.CancellationToken);
+
+        saved.ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.Saved));
+        _fixture.Secrets.Peek(_fixture.Provider.CredentialKind.Key).ShouldBe(Typed);
+        (await CardAsync()).ShouldSatisfyAllConditions(card => card.Connection.ShouldBe(ProviderConnection.Connected), card => card.Credential.IsStored.ShouldBeTrue());
+        await _fixture.RunThreadAsync();
+
+        (await providers.DisconnectAsync(Fake, TestContext.Current.CancellationToken)).ShouldBe(SecretStoreProblem.None);
+
+        _fixture.Secrets.Count.ShouldBe(0);
+        (await CardAsync()).Connection.ShouldBe(ProviderConnection.NotConnected);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["1"]);
+        await _fixture.CloseAsync();
+        EngineFixture.FilesContaining(_fixture.Root, Typed).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("", CredentialSaveOutcome.Empty)]
+    [InlineData("   ", CredentialSaveOutcome.Empty)]
+    [InlineData("two words", CredentialSaveOutcome.Malformed)]
+    public async Task A_token_of_the_wrong_shape_is_not_stored(string typed, CredentialSaveOutcome outcome)
+    {
+        _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        await _fixture.StartAsync();
+
+        (await _fixture.Engine.Providers.SaveCredentialAsync(Fake, "fake-token", new SecretText(typed), TestContext.Current.CancellationToken)).ShouldBe(new CredentialSaveResult(outcome));
+
+        _fixture.Secrets.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Observers_are_told_when_the_card_changes()
+    {
+        await _fixture.StartAsync();
+        await using IAsyncEnumerator<IReadOnlyList<ProviderCard>> cards = _fixture.Engine.Providers.ObserveAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        (await cards.MoveNextAsync()).ShouldBeTrue();
+        await using IAsyncEnumerator<WorkspaceDeltaBatch> workspace = _fixture.Engine.Workspace.ObserveAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        (await workspace.MoveNextAsync()).ShouldBeTrue();
+
+        await _fixture.Engine.Providers.DisconnectAsync(Fake, TestContext.Current.CancellationToken);
+
+        (await cards.MoveNextAsync()).ShouldBeTrue();
+        cards.Current.ShouldHaveSingleItem().Connection.ShouldBe(ProviderConnection.NotConnected);
+        (await workspace.MoveNextAsync()).ShouldBeTrue();
+        workspace.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ProviderFooterChanged>().Footer!.Connection.ShouldBe(ProviderConnection.NotConnected);
+    }
+
+    private async Task<ProviderCard> CardAsync() =>
+        (await TurnTests.FirstAsync(_fixture.Engine.Providers.ObserveAsync(CancellationToken.None))).ShouldHaveSingleItem();
+
+    private async Task NothingWasCreatedAsync()
+    {
+        await _fixture.Store.FlushAsync(CancellationToken.None);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM event").ShouldBe(["0"]);
+        Directory.EnumerateFileSystemEntries(_fixture.Paths.ScratchRoot).ShouldBeEmpty();
+        Directory.EnumerateFileSystemEntries(_fixture.Paths.ProviderRoot).ShouldBeEmpty();
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+}

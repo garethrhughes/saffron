@@ -1,0 +1,234 @@
+using System.Diagnostics;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Storage;
+using Shouldly;
+using Xunit;
+using ThreadState = Saffron.Contracts.Threads.ThreadState;
+
+namespace Saffron.Storage.Sqlite.Tests;
+
+/// <summary>Feature brief 0001, section 3.3 and AC-22.</summary>
+public sealed class WritePathTests : IAsyncDisposable
+{
+    private const int SqliteConstraint = 19;
+
+    private static readonly TimeSpan BatchWindow = TimeSpan.FromMilliseconds(50);
+
+    private readonly StoreFixture _fixture = new();
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task A_flushed_command_is_committed_when_its_write_completes()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new AppendEvent(_fixture.Event("t1", 1))], Flush: true), Token);
+
+        _fixture.Count("thread").ShouldBe(1);
+        _fixture.Count("event").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task An_ordinary_command_waits_for_the_batch_window_and_commits_with_what_arrived_in_it()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+        Task<int> committed = NextBatch(store);
+
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 1))], Flush: false), Token);
+        _fixture.Time.Advance(BatchWindow - TimeSpan.FromMilliseconds(1));
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 2))], Flush: false), Token);
+        committed.IsCompleted.ShouldBeFalse();
+        _fixture.Count("event").ShouldBe(0);
+        _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        (await committed.WaitAsync(Token)).ShouldBe(2);
+        _fixture.Count("event").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_flush_commits_everything_queued_before_it()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: false), Token);
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 1))], Flush: false), Token);
+
+        await store.FlushAsync(Token);
+
+        _fixture.Count("event").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Only_the_newest_checkpoint_of_a_message_in_a_batch_is_kept()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new OpenInFlight(_fixture.InFlight("t1", 2))], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new CheckpointInFlight("t1", 2, "one", _fixture.Time.GetUtcNow())], Flush: false), Token);
+        await store.WriteAsync(new WriteCommand([new CheckpointInFlight("t1", 2, "one two", _fixture.Time.GetUtcNow())], Flush: false), Token);
+        await store.FlushAsync(Token);
+
+        (await store.ReadInFlightAsync(Token)).ShouldHaveSingleItem().Text.ShouldBe("one two");
+    }
+
+    [Fact]
+    public async Task Closing_a_message_puts_its_event_at_the_reserved_number_and_removes_the_in_flight_row()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new OpenInFlight(_fixture.InFlight("t1", 4, "partial"))], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new CloseInFlight(_fixture.Event("t1", 4, payload: """{"text":"whole"}"""))], Flush: true), Token);
+
+        (await store.ReadInFlightAsync(Token)).ShouldBeEmpty();
+        (await store.ReadEventsAsync("t1", long.MaxValue, 10, [], Token)).ShouldHaveSingleItem().Seq.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task What_was_not_committed_when_the_process_died_is_all_that_is_lost()
+    {
+        SqliteThreadStore abandoned = await _fixture.OpenAsync();
+        await abandoned.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new OpenInFlight(_fixture.InFlight("t1", 2))], Flush: true), Token);
+        Task<int> committed = NextBatch(abandoned);
+        await abandoned.WriteAsync(new WriteCommand([new CheckpointInFlight("t1", 2, "sent before the window", _fixture.Time.GetUtcNow())], Flush: false), Token);
+        _fixture.Time.Advance(BatchWindow);
+        await committed.WaitAsync(Token);
+        await abandoned.WriteAsync(new WriteCommand([new CheckpointInFlight("t1", 2, "sent before the window, and after it", _fixture.Time.GetUtcNow())], Flush: false), Token);
+
+        // The writer is not closed: a second store opens the same file, as the next launch would after a kill.
+        SqliteThreadStore reopened = await _fixture.OpenAsync();
+
+        (await reopened.ReadInFlightAsync(Token)).ShouldHaveSingleItem().Text.ShouldBe("sent before the window");
+    }
+
+    [Fact]
+    public async Task Deleting_a_thread_removes_its_events_and_its_in_flight_row()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new InsertThread(_fixture.Thread("t2")), new AppendEvent(_fixture.Event("t1", 1)), new AppendEvent(_fixture.Event("t2", 1)), new OpenInFlight(_fixture.InFlight("t1", 2))], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new DeleteThread("t1")], Flush: true), Token);
+
+        _fixture.Count("thread").ShouldBe(1);
+        _fixture.Count("event", "thread_id = 't1'").ShouldBe(0);
+        _fixture.Count("event", "thread_id = 't2'").ShouldBe(1);
+        _fixture.Count("message_in_flight").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_command_that_cannot_be_written_is_reported_and_the_rest_of_its_batch_is_kept()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        List<StoreWriteFailure> failures = [];
+        store.WriteFailed = failures.Add;
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new AppendEvent(_fixture.Event("t1", 1))], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 1))], Flush: false, ThreadId: "t1"), Token);
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 2))], Flush: false, ThreadId: "t1"), Token);
+        await store.FlushAsync(Token);
+
+        failures.ShouldBe([new StoreWriteFailure("t1", SqliteConstraint)]);
+        _fixture.Count("event").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_flushed_command_that_cannot_be_written_throws_with_the_result_code()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+
+        StoreWriteException refused = await Should.ThrowAsync<StoreWriteException>(async () =>
+            await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("no-such-thread", 1))], Flush: true), Token));
+
+        refused.ResultCode.ShouldBe(SqliteConstraint);
+    }
+
+    [Fact]
+    public async Task Thread_rows_keep_their_state_reason_and_session()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new UpdateThreadState("t1", ThreadState.Stopped, ThreadStateReason.Paused, _fixture.Time.GetUtcNow()), new SetThreadSession("t1", "session-1", _fixture.Time.GetUtcNow())], Flush: true), Token);
+
+        ThreadRecord thread = (await store.ReadThreadsAsync(Token)).ShouldHaveSingleItem();
+        thread.State.ShouldBe(ThreadState.Stopped);
+        thread.Reason.ShouldBe(ThreadStateReason.Paused);
+        thread.ProviderSession.ShouldBe("session-1");
+    }
+
+    [Fact]
+    public async Task Events_are_read_newest_first_by_page_and_returned_oldest_first()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        List<WriteOp> ops = [new InsertThread(_fixture.Thread("t1"))];
+        for (int seq = 1; seq <= 6; seq++)
+        {
+            ops.Add(new AppendEvent(_fixture.Event("t1", seq, seq % 2 == 0 ? "usage" : "message")));
+        }
+
+        await store.WriteAsync(new WriteCommand(ops, Flush: true), Token);
+
+        (await store.ReadEventsAsync("t1", long.MaxValue, 2, [], Token)).Select(stored => stored.Seq).ShouldBe([5, 6]);
+        (await store.ReadEventsAsync("t1", 5, 10, [], Token)).Select(stored => stored.Seq).ShouldBe([1, 2, 3, 4]);
+        (await store.ReadEventsAsync("t1", long.MaxValue, 2, ["message"], Token)).Select(stored => stored.Seq).ShouldBe([3, 5]);
+    }
+
+    [Fact]
+    public async Task The_highest_sequence_number_counts_the_in_flight_row()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new AppendEvent(_fixture.Event("t1", 1)), new OpenInFlight(_fixture.InFlight("t1", 2))], Flush: true), Token);
+
+        (await store.ReadHighestSeqAsync(Token)).ShouldBe(new Dictionary<string, long> { ["t1"] = 2 });
+    }
+
+    [Fact]
+    public async Task Settings_and_drafts_are_set_replaced_and_removed()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        DateTimeOffset now = _fixture.Time.GetUtcNow();
+
+        await store.WriteAsync(new WriteCommand([new SetSetting("k", "1", now), new SetSetting("k", "2", now), new SetDraft("scratchpad", "half a thought", now)], Flush: true), Token);
+        (await store.ReadSettingAsync("k", Token)).ShouldBe("2");
+        (await store.ReadDraftAsync("scratchpad", Token)).ShouldBe("half a thought");
+
+        await store.WriteAsync(new WriteCommand([new SetSetting("k", null, now), new SetDraft("scratchpad", "", now)], Flush: true), Token);
+        (await store.ReadSettingAsync("k", Token)).ShouldBeNull();
+        (await store.ReadDraftAsync("scratchpad", Token)).ShouldBeNull();
+    }
+
+    /// <summary>AC-22: the caller's cost of an ordinary append is the enqueue. Measured on the real clock; the figure is reported, the bound is the budget.</summary>
+    [Fact]
+    public async Task The_callers_cost_of_an_append_is_under_a_millisecond_at_the_95th_percentile()
+    {
+        const int Appends = 2000;
+        SqliteThreadStore store = await _fixture.OpenAsync(TimeProvider.System);
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+        double[] milliseconds = new double[Appends];
+
+        for (int index = 0; index < Appends; index++)
+        {
+            WriteCommand command = new([new AppendEvent(_fixture.Event("t1", index + 1))], Flush: false);
+            long started = Stopwatch.GetTimestamp();
+            await store.WriteAsync(command, Token);
+            milliseconds[index] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        }
+
+        await store.FlushAsync(Token);
+        Array.Sort(milliseconds);
+        double p95 = milliseconds[(int)(Appends * 0.95)];
+        TestContext.Current.TestOutputHelper?.WriteLine($"append enqueue: p50 {milliseconds[Appends / 2]:F4} ms, p95 {p95:F4} ms, max {milliseconds[^1]:F4} ms over {Appends} appends");
+
+        p95.ShouldBeLessThan(1.0);
+        _fixture.Count("event").ShouldBe(Appends);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static Task<int> NextBatch(SqliteThreadStore store)
+    {
+        TaskCompletionSource<int> committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.BatchCommitted = count => committed.TrySetResult(count);
+        return committed.Task;
+    }
+}
