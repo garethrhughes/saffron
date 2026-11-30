@@ -103,9 +103,10 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 ## Open
 
 - **D-4:** what to do if a subscription-token run cannot be stopped from loading a
-  project's `.claude/` and `CLAUDE.md`. Waits on spike S3(d). Slice 2 does not start
-  until S3(d) has a written result and, if it failed, the owner has answered
-  ([plan, Decisions](docs/proposals/0001-architecture-plan.md#decisions)).
+  project's `.claude/` and `CLAUDE.md`. Spike S3(d) passed on the owner's token: with the
+  spawn contract in [0006](docs/decisions/0006-provider-interface-claude-code-cli-first.md)
+  nothing from the project loads. The question does not arise; the owner has not yet
+  closed it.
 - Offering the subscription-token path in a public build: deferred by the owner (R-006).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's

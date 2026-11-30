@@ -59,3 +59,42 @@ credential the owner has. The interface is shaped so option A is another adapter
 
 - [0007](0007-secrets-keychain-store.md), [0008](0008-process-boundaries.md),
   [0010](0010-workflow-format-v1.md)
+
+## Amendment, 2026-11-30: spike S3
+
+Measured in `spikes/s3-cli/RESULT.md`, first on the owner's existing login and then on his
+subscription token under a Saffron-style config directory (`spikes/s3-cli/owner-run.sh`, run by
+him the same day). The adapter decision stands. The API key `--bare` control was not run.
+
+- **Session, permission round trip, kill and resume: pass on the token.** A finished tool call
+  is not re-run. A command running when the CLI is killed carries on, so the adapter kills the
+  process tree.
+- **Isolation: pass on the token.** With no flags a project's hooks, allow rule, skill, agent,
+  command, `.mcp.json` server and every `CLAUDE.md` load, and an ancestor folder's `.mcp.json`
+  too. With the flag set below none did: one MCP server (the bridge), no skills or commands, no
+  canary text, no marker file, no auto-memory path, and every shell command reached the bridge.
+  The premise of D-4 does not arise; closing it is the owner's call.
+- **Spawn contract.** Environment built from a known list: `CLAUDE_CONFIG_DIR`,
+  `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`,
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. Arguments:
+  `--setting-sources ""`, `--strict-mcp-config` with the bridge as the only server,
+  `--disable-slash-commands`, an explicit `--tools` list, `--permission-prompt-tool`, and
+  `--settings` carrying an `ask` rule for every granted tool plus the git and PR deny rules.
+  The adapter checks each `init` event against this and fails the step on a mismatch.
+- **Every tool call is gated only with `ask` rules.** Without them read-only shell commands and
+  reads inside the working folder run without a request.
+- **An unanswered approval is dropped after 30 minutes** and the turn still ends "success". The
+  bridge sets a `timeout` on its MCP entry or sends progress heartbeats; both held for 60
+  minutes.
+- **Failure is not in `subtype`.** A schema miss is `success` with no `structured_output`;
+  logged out, unknown model and the usage limit are `success` with `is_error` set.
+- **The token.** Without the scrub variable an agent command reads the token from the CLI's
+  environment through `/proc` (confirmed with the real token). With it, on Linux, the command
+  sees three processes and no token. macOS and Windows are untested (S4). An agent command can
+  still read the user's own `~/.claude/.credentials.json` if Claude Code is logged in on the
+  machine (R-014).
+- **No live command output.** It arrives with the tool result, so command tabs fill on
+  completion. `ProviderEvent` gets no output chunks, no numeric exit code and no thinking text
+  from this adapter.
+- **Built-in plugins, one named telemetry, and the built-in agents load under every flag set.**
+  Not investigated (R-015).
