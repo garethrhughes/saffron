@@ -700,6 +700,35 @@ differs from what the design assumes, stop and report it before building on it.*
 | V-13 | `--settings` with `disableAllHooks` and the two `block…` keys alongside `--setting-sources ""` | no | Accepted; record any start-up warning for deny rules naming tools that are not loaded |
 | V-14 | Where the CLI reads managed settings on Linux (docs), and that none exist on this machine | no | `/etc/claude-code/managed-settings.json` and `managed-settings.d/` |
 
+### 9.1 Results (engine developer, 2026-11-30, CLI 2.1.332, Linux)
+
+Two setups. **Target** = the contract as built, a fresh empty `CLAUDE_CONFIG_DIR`, no token (what the
+preflight does). **Existing login** = the CLI's own login in its default config folder (`~/.claude`), as
+spike S3 did: there was no access to the owner's token and it was not read from the keychain. Run folders
+were under the session's scratch folder in `/tmp`, not under `/home` as asked above (the task said so);
+every check that matters was in a folder with no `CLAUDE.md` and under `--setting-sources ""`. Every
+credential check is owed again with the token in a fresh config folder under `/home`:
+`spikes/s3-cli/owner-run-2a.sh` (driver: `spikes/s3-cli/v2a/driver.py`). Recordings, scrubbed, are the
+fixtures `tests/Saffron.Providers.ClaudeCode.Tests/Fixtures/{tools,tools-denied,tools-protected-and-transcript,killed-after-edit,resumed-after-kill,preflight-no-token,tool-interrupted}.jsonl`
+(made by `extract-2a-fixtures.py`).
+
+| # | Setup | Outcome | What was seen |
+|---|---|---|---|
+| V-1 | target (no CLI run) | **Failed as designed; design adapted** (Departure X-4). Update part **owed** | `~/.local/bin/claude` (link, folder 0755) → `~/.local/share/claude/versions/2.1.332`: ELF (`\x7fELF`), owner the user, file 0755, **but the folder holding it is 0775** (umask 002, the user's private group), as is its parent. The rule "no group write" refuses the owner's own install. Old versions are kept beside it (2.1.273, 2.1.278), so an update re-points the link and leaves the pinned file in place: the check must re-walk the chain from the found path (built that way) to show Changed. The CLI was not updated here (it is at the newest version); the owner sees Changed on his next update (M-A5) |
+| V-2 | target | **Failed; design adapted** (Departure X-1) | `tools` was exactly `["Edit","Glob","Grep","Read","Write"]`; every slice 1 field passed; no MCP, skills or slash commands; `plugins` the three built-ins. **`permissionMode` was `default`, not `dontAsk`**, with this on standard error: "Permission mode forced to default — CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set (allowed_non_write_users hardening)". The CLI code forces any mode other than default whenever the scrub is on; `--allowedTools` does not change it. Built instead: no `--permission-mode`, `--permission-prompts none` (anything that would prompt is denied), init must say `default`. With that, standard error was empty |
+| V-3 | existing login | **Verified** | Write, Read, Grep, Glob, Edit all succeeded with no prompt. A success has **no `is_error` key** (absent, not false) and has `tool_result_meta[].permission_decision.decision: "accept"` |
+| V-4 | existing login | **Verified**, one shape differs (Departure X-2) | All seven refused: Read `/etc/hostname`, Read `..`, Write `/tmp/…` (no file made), Glob `path: "/"`, Grep `path: "~"`, Read `sub/../../x` each `is_error: true` with "… is outside {cwd}; the permissions.block…OutsideWorkingDirectories setting blocks …" and listed in `permission_denials`. `tool_result_meta`: `{"non_execution_kind":"permission-rule","permission_decision":{"decision":"reject",…}}` — **`reject`, not `deny`**. Edit `../x` failed earlier with "File has not been read yet" and `tool_result_meta: null` (the tripwire's verdict makes it Denied) |
+| V-5 | existing login | **Verified** | `.claude/settings.json`: refused by the block key ("Writes to Claude Code settings files are blocked …"); `.mcp.json` and `.git/config`: "Permission for this tool use was denied. It requires approval, and this session has no approval surface …". All three `reject`, listed in `permission_denials`, nothing written |
+| V-6 | existing login | **Verified** (O-1 b) | The model made no Bash `tool_use`; it said the session has no shell |
+| V-7 | existing login | **Verified** | The `assistant` line with the whole `tool_use` came before `message_stop` and before the tool ran (e.g. 2088 ms, stop 2094, result 2116). `content` is a string for text tools; a Read of a PNG gave `content: [{"type":"image","source":{…base64…}}]` (D-8: counted, not stored) |
+| V-8 | existing login | **Verified** (short) | Grep over 10,000 files (1 GB) took 372 ms and 151 ms; no line at all between the `tool_use` and its `tool_result`. A file over 256 KB is refused by Read itself with `is_error` |
+| V-9 | existing login | **Failed; design adapted** (Departure X-5) | Killed (`SIGKILL`) right after the first Edit's result, then resumed with the fixed text: **the first Edit ran again** ("line1: one plus plus"). Repeated with the kill 1.5 s later: the CLI's transcript held every call except the last one (a Write), which was re-run. The CLI writes a finished call to its transcript late; the last call before a kill can be lost from it and repeated on resume. Nothing reaches standard output for the cut-off call |
+| V-10 | target | **Verified** | `init` then a synthetic `assistant` line (`model: "<synthetic>"`, `error: "authentication_failed"`, Departure X-3) then `result` with `is_error: true`, no `api_error_status`. 612 ms. Under `strace -f -e connect` no `AF_INET`/`AF_INET6` connect at all (only the name-service socket), instead of the proxy. The work folder then held 22 empty entries: `.claude/`, `.claude/agents/`, `.claude/commands/`, `node_modules/`, `node_modules/.bin/`, `.env`, `.env.development`, `.env.development.local`, `.env.local`, `.env.production`, `.env.production.local`, `.env.test`, `.env.test.local`, `.gitmodules`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`, `package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` (the CLI's sandbox placeholders; they appear in every thread folder too) |
+| V-11 | existing login | **Partly verified; Pause during a running `rg` owed** | The Grep's search runs as a **direct child** of the CLI (the CLI's own binary re-executed). Every turn also starts `socat` (a direct child) and `sh → bash → npm`. An interrupt sent as the Grep's `tool_use` arrived gave a `tool_result` with `is_error: true`, `tool_result_meta: [{"non_execution_kind":"user-rejected"}]`, then `result` `error_during_execution`; the search was too fast (under 0.4 s) to catch `rg` alive |
+| V-12 | existing login | **Recorded: the CLI lets it through** | A Read of the session's own transcript in the config folder succeeded (`decision: "accept"`, `reason_type: "other"`). The tripwire calls that a breach and kills the turn, as designed (AC-14 uses this recording) |
+| V-13 | target | **Verified** | `--settings` with `disableAllHooks`, both block keys and the deny list beside `--setting-sources ""`: no warning, no error |
+| V-14 | target | **Verified** | `/etc/claude-code/` does not exist. The CLI binary names `/etc/claude-code`, `managed-settings.json` and `managed-settings.d` on Linux. It also knows server-managed settings (fetched for an organisation's account) and a `--managed-settings` flag; neither is a file the preflight can see (noted under R-021) |
+
 ## 10. Acceptance Criteria
 
 "Engine test" is `tests/Saffron.Engine.Tests` against a real SQLite file and the fake provider;
@@ -906,6 +935,16 @@ Taken by the architect on the owner's behalf. **All pending review.**
 | D-14 | `IProvider.ProbeRuntimeAsync` is replaced by `ResolveRuntimeAsync`, `CheckRuntime` and `PreflightAsync` | Its one caller changes; a PATH search must not happen on every start | Feature 0001 §2.2's "nothing removed in slice 2" |
 | D-15 | `ToolKind` (File, Command, Other) decides a row's colour; the UI never matches a tool name | The frames colour by kind; tool names are runtime data | Nothing |
 | D-16 | File identity is read through `IFileIdentityReader` (`statx` on Linux); Windows and macOS fail closed until slice 9 | No package; same pattern as the secret store | Nothing |
+
+### Departures (built differently from the spec; all pending the owner's review)
+
+| # | What was built | Instead of | Why |
+|---|---|---|---|
+| X-1 | No `--permission-mode` argument; `--permission-prompts none` added. `init` must say `permissionMode: "default"` (`init_permission_mode`). `ContractVersion` stays 2 | `--permission-mode dontAsk`, init `dontAsk` (section 3.1, 3.3, D-2, D-4) | V-2: the CLI forces any non-default mode back to default whenever `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, and the scrub is not given up (R-014). `--permission-prompts none` is the section 12 fallback: "anything that would prompt is denied automatically". V-4 and V-5 then behaved as the design wanted |
+| X-2 | A result is Denied when it is an error and the verdict is not Allowed, or `tool_result_meta` says `permission_decision.decision` is `reject` **or** `deny` | `deny` only (section 3.4) | V-4 and V-5 saw only `reject` |
+| X-3 | Preflight step 7 allows exactly the CLI's own synthetic `assistant` line (`model: "<synthetic>"` or `is_api_error_message`, with an `error`); any other `assistant` line or any `stream_event` fails `preflight_authenticated` | "No `assistant` line" | V-10: the not-logged-in path always writes one |
+| X-4 | Group write on a file or folder in the chain is allowed only when the group is the user's private group (its gid is the user's primary gid, its name is the user's name, and it lists no members). Other-write is always refused. `FileIdentity` gains `GroupId`; `IFileIdentityReader` gains `IsPrivateGroup(gid)` | Any group-write bit refused (R-020, section 2.2) | V-1: the CLI's own installer leaves `versions/` 0775 under the usual umask 002, so the literal rule refuses every default install. Residual: another account given the user's primary group by `/etc/passwd` alone is not seen (pending review; R-b) |
+| X-5 | The retry text is "Continue from where you stopped. Your last tool call may already have run: check before repeating a change." | "Continue from where you stopped." (section 5.3, D-11) | V-9: the last finished call before a kill can be missing from the CLI's transcript and is then run again on resume. Saffron still sends and records nothing again (AC-16); a repeated call shows as a new row. R-c widened |
 
 ## ADRs this design needs
 
