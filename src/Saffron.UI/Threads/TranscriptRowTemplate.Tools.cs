@@ -41,6 +41,8 @@ public sealed partial class TranscriptRowTemplate
 
         public ToolRowView()
         {
+            // A named element of its own (AC-24): on GTK the platform layer makes it a group so the name is read.
+            AutomationProperties.SetIsInAccessibleTree(this, true);
             _box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             _box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
             _lines = new Grid

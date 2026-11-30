@@ -11,10 +11,10 @@ Scenarios: "retry" (the tree's roles and names, then Tab to Retry from here and 
 to Stop the thread and press Space). Writes <out-dir>/drive.json; exits non-zero when a check fails. The
 fixture's fakes answer Retry and Stop as the engine would, so what the keys did shows in the window.
 
-OWED lines are not checks and never pass: GTK 4 follows ARIA's naming rules, and every MAUI layout, content
-view and border on this backend is a widget of the generic role, whose name is prohibited, so a tool row's
-"{tool} {target}, {status}" and the card's group name cannot reach the tree until a native widget with a row
-or group role carries them. What the tree does hold (each row's labels in order, the card's title) is checked.
+GTK 4 follows ARIA's naming rules, and every MAUI layout, content view and border on this backend is a widget
+of the generic role, whose name is prohibited. Saffron.Platform.Linux gives a content view or border in the
+accessible tree the group role (Corrections/GenericContainersHaveNoAccessibleName.cs), so a tool row's
+"{tool} {target}, {status}" and the card's name are checked as named groups, as are each row's labels in order.
 """
 import json
 import os
@@ -34,6 +34,7 @@ import xinput  # noqa: E402
 OUT = sys.argv[1]
 SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "retry"
 BUTTONS = ("push button", "button")
+GROUPS = ("grouping", "group")
 # The failed-after-tools fixture: the WsFailed frame's two rows, then the card.
 TOOL_ROWS = ("Edit src/core/session.ts, succeeded", "Bash npm test -- providers, failed")
 CARD = "The run stopped part-way through"
@@ -132,15 +133,10 @@ def tree_checks():
     labels = [entry["name"] for entry in tree if entry["role"] == "label"]
     for row, parts in zip(TOOL_ROWS, ROW_LABELS):
         check(f"tool row is read as its labels in order: {' | '.join(parts)}", in_order(labels, parts))
-        if named(row) is None:
-            owe(f"tool row named \"{row}\"", "a generic-role container cannot be named on GTK 4")
-        else:
-            check(f"tool row has a role and name: {row}", True)
+        entry = named(row, GROUPS)
+        check(f"tool row is a group with its name: {row}", entry is not None, entry)
     check("the card's title is read", CARD in labels)
-    if any(entry["name"] == CARD and entry["role"] != "label" for entry in tree):
-        check("the card is a group named by its title", True)
-    else:
-        owe("the card as a group named by its title", "a generic-role container cannot be named on GTK 4")
+    check("the card is a group named by its title", any(entry["name"] == CARD and entry["role"] in GROUPS for entry in tree))
     for button in (RETRY, STOP):
         entry = named(button, BUTTONS)
         check(f"{button} is a button with that name", entry is not None and entry["sensitive"], entry)
