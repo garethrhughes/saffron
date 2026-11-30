@@ -24,6 +24,20 @@ mkdir -p "$1" || fail "cannot create $1"
 OUT="$(readlink -f "$1")"
 shift
 
+# Everything the run started lives in one session of its own (setsid). Whatever is still in it afterwards
+# (a service the private bus activated outlives the bus) is this run's and nobody else's, and is stopped by
+# that session id.
+stop_leftovers() {
+  local sid pid
+  sid="$(tr -d ' ' < "$OUT/session.sid" 2> /dev/null)"
+  case "$sid" in ''|*[!0-9]*) return 0 ;; esac
+  if [ "$sid" = "$(ps -o sid= -p $$ | tr -d ' ')" ]; then return 0; fi
+  for pid in $(pgrep -s "$sid"); do
+    kill "$pid" 2> /dev/null
+  done
+  return 0
+}
+
 if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
   for tool in xvfb-run dbus-run-session xwd ffmpeg; do
     command -v "$tool" > /dev/null || fail "$tool is not installed"
@@ -33,10 +47,15 @@ if [ "${SAFFRON_FIDELITY_INNER:-}" != "1" ]; then
   # Xvfb first, then the private bus inside it, and no Wayland display at all: a service the bus activates
   # (a desktop portal, an input method) then sees only Xvfb and goes away with it. With the bus outside,
   # such a service inherits the real desktop's display, attaches to it and is left running after every run.
-  SAFFRON_FIDELITY_INNER=1 exec env -u WAYLAND_DISPLAY \
+  SAFFRON_FIDELITY_INNER=1 setsid --wait env -u WAYLAND_DISPLAY \
     xvfb-run -a -s "-screen 0 ${SCREEN_W:-1440}x${SCREEN_H:-900}x24 -dpi 96 -nolisten tcp" \
-    dbus-run-session -- "$0" "$OUT" "$@" 2> "$OUT/session.log"
+    dbus-run-session -- "$0" "$OUT" "$@" 2> "$OUT/session.log" < /dev/null
+  STATUS=$?
+  stop_leftovers
+  exit "$STATUS"
 fi
+
+ps -o sid= -p $$ > "$OUT/session.sid"
 
 APP="${SAFFRON_APP:-$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron}"
 [ -x "$APP" ] || fail "$APP is not built"

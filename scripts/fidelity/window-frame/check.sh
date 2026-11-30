@@ -9,7 +9,8 @@
 # A local check, not a CI job: it needs kwin_wayland, qdbus6 and python3 with gi (GTK 4), Pillow and numpy.
 # Nothing is shown on the desktop it is run from, and no input is sent anywhere. Plain Xvfb cannot do this:
 # without a compositor there is no transparency to see.
-# The script deletes nothing. The nested KWin removes its own socket when it stops.
+# The script deletes nothing. The nested KWin removes its own socket when it stops, and anything the run
+# started that is still alive afterwards is stopped by its session id.
 set -u
 
 fail() { echo "window-frame: $*" >&2; exit 1; }
@@ -21,6 +22,20 @@ mkdir -p "$1" || fail "cannot create $1"
 OUT="$(readlink -f "$1")"
 shift
 
+# Everything the run started lives in one session of its own (setsid). Whatever is still in it afterwards
+# (a service the private bus activated outlives the bus) is this run's and nobody else's, and is stopped by
+# that session id.
+stop_leftovers() {
+  local sid pid
+  sid="$(tr -d ' ' < "$OUT/session.sid" 2> /dev/null)"
+  case "$sid" in ''|*[!0-9]*) return 0 ;; esac
+  if [ "$sid" = "$(ps -o sid= -p $$ | tr -d ' ')" ]; then return 0; fi
+  for pid in $(pgrep -s "$sid"); do
+    kill "$pid" 2> /dev/null
+  done
+  return 0
+}
+
 if [ "${SAFFRON_FRAME_INNER:-}" != "1" ]; then
   for tool in dbus-run-session kwin_wayland qdbus6 python3; do
     command -v "$tool" > /dev/null || fail "$tool is not installed"
@@ -30,12 +45,14 @@ if [ "${SAFFRON_FRAME_INNER:-}" != "1" ]; then
   # The private session's own services (portals, input methods) would otherwise hold this terminal open.
   # No display of the real desktop reaches the private session: a service its bus activates (a desktop
   # portal) would otherwise attach to the real desktop and be left running after the check.
-  SAFFRON_FRAME_INNER=1 env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- "$0" "$OUT" "$@" > "$OUT/check.log" 2> "$OUT/session.log" < /dev/null
+  SAFFRON_FRAME_INNER=1 setsid --wait env -u DISPLAY -u WAYLAND_DISPLAY dbus-run-session -- "$0" "$OUT" "$@" > "$OUT/check.log" 2> "$OUT/session.log" < /dev/null
   STATUS=$?
+  stop_leftovers
   cat "$OUT/check.log"
   exit "$STATUS"
 fi
 
+ps -o sid= -p $$ > "$OUT/session.sid"
 APP="${SAFFRON_APP:-$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron}"
 [ -x "$APP" ] || fail "$APP is not built"
 THEMES=("$@")
