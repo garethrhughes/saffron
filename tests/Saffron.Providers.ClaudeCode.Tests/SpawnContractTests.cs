@@ -192,6 +192,29 @@ public sealed class SpawnContractTests : IDisposable
         _fixture.Launcher.Starts.ShouldHaveSingleItem();
     }
 
+    /// <summary>Infosec F9: an untested version is started only with the user's allowance, which Core sends after the preflight passed.</summary>
+    [Fact]
+    public async Task An_untested_version_is_not_started_without_the_users_allowance()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest() with { Runtime = _fixture.Pin(version: "9.9.9") });
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_untested")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+        _fixture.Host.Reads.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task An_untested_version_the_user_allowed_is_started()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        await _fixture.RunAsync(_fixture.ToolRequest() with { Runtime = _fixture.Pin(version: "9.9.9"), RuntimeUntestedAllowed = true });
+
+        _fixture.Launcher.Starts.ShouldHaveSingleItem();
+    }
+
     [Fact]
     public async Task A_turn_with_nothing_pinned_starts_nothing()
     {

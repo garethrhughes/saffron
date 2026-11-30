@@ -130,6 +130,15 @@ public sealed partial class ClaudeCodeProvider : IProvider
             yield break;
         }
 
+        if (!IsTestedVersion(pin.Version) && !request.RuntimeUntestedAllowed)
+        {
+            // Infosec F9: an untested version runs only with the user's allowance, which Core gives after its preflight passed (O-2 b).
+            TurnFailed untested = new(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_untested");
+            TurnFailedWith(_logger, untested.Kind, untested.Code, apiErrorStatus: 0, exitCode: -1);
+            yield return untested;
+            yield break;
+        }
+
         // The credential is read now, used for this one spawn, and not kept (section 5.1).
         SecretReadResult credential = await host.ReadCredentialAsync(request.Credential, cancellationToken).ConfigureAwait(false);
         if (credential is not SecretFound found)

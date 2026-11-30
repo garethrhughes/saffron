@@ -405,16 +405,16 @@ internal sealed partial class ThreadEngine(
 
     private async Task<StartThreadResult> StartCoreAsync(ThreadSource source, string text, CancellationToken cancellationToken)
     {
-        SendBlock block = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
-        if (block != SendBlock.None)
+        RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
+        if (approval.Block != SendBlock.None)
         {
-            return new ThreadRefused(block);
+            return new ThreadRefused(approval.Block);
         }
 
         DateTimeOffset now = time.GetUtcNow();
         string id = Guid.CreateVersion7(now).ToString("N");
         ThreadEntry entry = new(id, TitleOf(text), now) { State = ThreadState.Working, ModelAlias = settings.DefaultModelAlias, ProviderId = provider.Id.Value };
-        ActiveTurn turn = new(new CancellationTokenSource());
+        ActiveTurn turn = new(new CancellationTokenSource()) { Approval = approval };
         entry.Turn = turn;
         List<WriteOp> ops =
         [
@@ -553,7 +553,8 @@ internal sealed partial class ThreadEngine(
     /// <param name="decide">Under the thread's lock, given the provider's block: the refusal (None to go on) and the text to send.</param>
     private async Task<SendBlock> ContinueAsync(ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text)> decide, string? origin, CancellationToken cancellationToken)
     {
-        SendBlock block = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
+        RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
+        SendBlock block = approval.Block;
         string text;
         ActiveTurn turn;
         List<WriteOp> ops = [];
@@ -579,7 +580,7 @@ internal sealed partial class ThreadEngine(
                 return refusal;
             }
 
-            turn = new ActiveTurn(new CancellationTokenSource());
+            turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
             entry.Turn = turn;
             ThreadState from = entry.State;
             entry.State = ThreadState.Working;
@@ -656,7 +657,8 @@ internal sealed partial class ThreadEngine(
                 ProviderStateDirectory = paths.ProviderStateDirectory(entry.ProviderId, entry.Id),
                 Credential = settings.Credential,
                 GrantedTools = ScratchpadPolicy.Tools,
-                Runtime = settings.Pin,
+                Runtime = turn.Approval?.Pin,
+                RuntimeUntestedAllowed = turn.Approval?.UntestedAllowed ?? false,
             };
             TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
             (end, characters) = await ConsumeAsync(entry, turn, request, stepExecutionId).ConfigureAwait(false);

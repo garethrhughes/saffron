@@ -111,11 +111,23 @@ public sealed record TurnRequest
     /// <summary>The pinned program to start (R-020). An adapter that drives a program ends the turn RuntimeNotTrusted (<c>runtime_not_pinned</c>) when it is null.</summary>
     public RuntimePin? Runtime { get; init; }
 
+    /// <summary>
+    /// True only when <see cref="Runtime"/> is a version outside the adapter's tested list that the user allowed and
+    /// whose preflight passed (O-2 b). An adapter refuses an untested version without it (infosec F9).
+    /// </summary>
+    public bool RuntimeUntestedAllowed { get; init; }
+
     public TurnTimeouts Timeouts { get; init; } = TurnTimeouts.Default;
 
     // Slice 2 and later, each an optional init property: InstructionsFile, ExtraReadableDirectories,
     // McpEndpoint, PermissionMode, PermissionRules, OutputSchema, Limits.
 }
+
+/// <summary>
+/// What the send check approved (infosec F9): the block, and when nothing blocks, the pin the turn must run (null
+/// when it is not Trusted) and whether that pin is an untested version the user allowed (O-2 b).
+/// </summary>
+public sealed record RuntimeApproval(SendBlock Block, RuntimePin? Pin, bool UntestedAllowed);
 
 /// <summary>What Core does for a running turn. Slice 2 adds RequestPermissionAsync and ExecuteToolAsync.</summary>
 public interface ITurnHost

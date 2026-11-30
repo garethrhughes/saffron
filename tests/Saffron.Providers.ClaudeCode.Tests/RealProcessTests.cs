@@ -38,7 +38,7 @@ public sealed class RealProcessTests : IDisposable
             _files.Folder(_bin);
             _files.Ancestors(_bin);
             Saffron.Core.Diagnostics.FileIdentity identity = _files.File(script);
-            _pin = new RuntimePin(script, script, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "0.0.0", 0, identity.ChangedUnixMs);
+            _pin = new RuntimePin(script, script, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "2.1.332", 0, identity.ChangedUnixMs);
         }
     }
 

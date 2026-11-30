@@ -23,6 +23,16 @@ public sealed class RuntimePinTests : IAsyncDisposable
 
     private FakeProvider Provider => _fixture.Provider;
 
+    [Fact]
+    public async Task A_tested_version_is_sent_without_an_allowance()
+    {
+        await _fixture.StartAsync();
+
+        await _fixture.RunThreadAsync();
+
+        Provider.Requests.ShouldHaveSingleItem().RuntimeUntestedAllowed.ShouldBeFalse();
+    }
+
     /// <summary>AC-1: the PATH search happens at the first start and on "Check again" only; a second binary found later is never started.</summary>
     [Fact]
     public async Task The_binary_is_found_once_and_not_again_until_the_user_asks()
@@ -130,6 +140,7 @@ public sealed class RuntimePinTests : IAsyncDisposable
         StoredSetting().UntestedAllowed.ShouldBeTrue();
         await _fixture.RunThreadAsync();
         Provider.Requests.ShouldHaveSingleItem().Runtime.ShouldBe(untested);
+        Provider.Requests[0].RuntimeUntestedAllowed.ShouldBeTrue();
 
         // Any resolution clears the allowance, even one that finds the same file.
         await _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);

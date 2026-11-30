@@ -96,16 +96,7 @@ internal sealed partial class ProviderSettingsService(
         {
             lock (_gate)
             {
-                return Connection() switch
-                {
-                    ProviderConnection.SecretStoreUnavailable => SendBlock.SecretStoreUnavailable,
-                    ProviderConnection.SecretStoreLocked => SendBlock.SecretStoreLocked,
-                    ProviderConnection.NotConnected => SendBlock.CredentialMissing,
-                    ProviderConnection.CredentialRejected => SendBlock.CredentialRejected,
-                    ProviderConnection.RuntimeMissing => SendBlock.RuntimeMissing,
-                    ProviderConnection.RuntimeNotTrusted => SendBlock.RuntimeNotTrusted,
-                    _ => SendBlock.None,
-                };
+                return BlockNow();
             }
         }
     }
@@ -161,7 +152,7 @@ internal sealed partial class ProviderSettingsService(
     /// Before a turn: looks in the keychain again, without a prompt, and when nothing else blocks and the
     /// preflight is due for the pin and contract, runs it and waits for it. Starts nothing otherwise.
     /// </summary>
-    public async Task<SendBlock> RecheckAsync(CancellationToken cancellationToken)
+    public async Task<RuntimeApproval> RecheckAsync(CancellationToken cancellationToken)
     {
         await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
         RuntimePin? due;
@@ -175,8 +166,26 @@ internal sealed partial class ProviderSettingsService(
             await PreflightOnceAsync(due).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return Block;
+        // Infosec F9: the pin is read with the block, under one lock, and the turn runs that pin and no other.
+        lock (_gate)
+        {
+            SendBlock block = BlockNow();
+            RuntimePin? pin = block == SendBlock.None && Evaluate().Trust == RuntimeTrust.Trusted ? _runtime?.Pin : null;
+            return new RuntimeApproval(block, pin, pin is not null && !provider.IsTestedVersion(pin.Version) && _runtime!.UntestedAllowed);
+        }
     }
+
+    /// <summary>Called under the lock.</summary>
+    private SendBlock BlockNow() => Connection() switch
+    {
+        ProviderConnection.SecretStoreUnavailable => SendBlock.SecretStoreUnavailable,
+        ProviderConnection.SecretStoreLocked => SendBlock.SecretStoreLocked,
+        ProviderConnection.NotConnected => SendBlock.CredentialMissing,
+        ProviderConnection.CredentialRejected => SendBlock.CredentialRejected,
+        ProviderConnection.RuntimeMissing => SendBlock.RuntimeMissing,
+        ProviderConnection.RuntimeNotTrusted => SendBlock.RuntimeNotTrusted,
+        _ => SendBlock.None,
+    };
 
     /// <summary>
     /// A turn ended because the runtime could not be trusted or was not there (for example the adapter found the

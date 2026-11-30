@@ -1,6 +1,7 @@
 using System.Text;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
 using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
@@ -46,6 +47,9 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     private int _reason;
 
     public CancellationToken Token { get; } = stop.Token;
+
+    /// <summary>What the send check approved for this turn: the pin it runs (infosec F9).</summary>
+    public RuntimeApproval? Approval { get; init; }
 
     /// <summary>Completes when the turn has ended and everything it wrote is committed.</summary>
     public Task Completion => _done.Task;
