@@ -60,7 +60,7 @@ public sealed class ScriptedProvider : IProvider
     public ICredentialScheme Credentials => _scheme;
 
     /// <summary>What the runtime looks like: found, missing or unusable. A resolution, the preflight and the card follow from it.</summary>
-    public RuntimeProbe Runtime { get; init; } = new("Claude Code", RuntimeState.Found, "2.1.332", IsTestedVersion: true);
+    public ScriptedRuntime Runtime { get; init; } = new("Claude Code", RuntimeState.Found, "2.1.332", IsTestedVersion: true);
 
     public string RuntimeName => Runtime.Name;
 
@@ -235,3 +235,6 @@ public sealed class ScriptedProvider : IProvider
             value.IsEmpty ? CredentialShape.Empty : value.Reveal().Any(char.IsWhiteSpace) ? CredentialShape.Malformed : CredentialShape.Ok;
     }
 }
+
+/// <summary>What the scripted provider pretends its runtime is: found, missing or unusable, and its version.</summary>
+public sealed record ScriptedRuntime(string Name, RuntimeState State, string? Version, bool IsTestedVersion);

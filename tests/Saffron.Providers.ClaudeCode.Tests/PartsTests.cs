@@ -139,63 +139,6 @@ public sealed class PartsTests : IDisposable
         Recorded.AllFiles.Count.ShouldBe(16);
     }
 
-    [Theory]
-    [InlineData("2.1.332 (Claude Code)", "2.1.332", true)]
-    [InlineData("2.2.0 (Claude Code)", "2.2.0", false)]
-    [InlineData("10.0.1", "10.0.1", false)]
-    public async Task The_probe_reports_the_version_and_whether_it_is_a_tested_one(string printed, string version, bool tested)
-    {
-        _fixture.Launcher.Enqueue(printed);
-
-        RuntimeProbe probe = await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken);
-
-        probe.ShouldBe(new RuntimeProbe("Claude Code", RuntimeState.Found, version, tested));
-        ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
-        start.Arguments.ShouldBe(["--version"]);
-        start.Environment.ShouldNotContainKey("CLAUDE_CODE_OAUTH_TOKEN");
-        start.Environment["CLAUDE_CONFIG_DIR"].ShouldBe(_fixture.Options.ProbeStateDirectory);
-        start.Environment.Keys.ShouldNotContain(name => name.StartsWith("ANTHROPIC", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task The_probe_reports_a_missing_cli_without_starting_anything()
-    {
-        _fixture.ExecutableIsOnPath = false;
-
-        (await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken)).ShouldBe(new RuntimeProbe("Claude Code", RuntimeState.Missing, null, false));
-        _fixture.Launcher.Starts.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task The_probe_reports_a_cli_that_cannot_be_started_as_missing()
-    {
-        _fixture.Launcher.ProgramIsMissing = true;
-
-        (await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken)).State.ShouldBe(RuntimeState.Missing);
-    }
-
-    [Fact]
-    public async Task The_probe_reports_a_cli_that_prints_no_version_as_unusable()
-    {
-        _fixture.Launcher.Enqueue("Segmentation fault");
-
-        (await _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken)).ShouldBe(new RuntimeProbe("Claude Code", RuntimeState.Unusable, null, false));
-    }
-
-    [Fact]
-    public async Task The_probe_gives_up_on_a_cli_that_does_not_answer_and_kills_it()
-    {
-        FakeChildProcess process = _fixture.Launcher.Enqueue();
-        process.ExitsWhenInputCloses = false;
-        Task<RuntimeProbe> probing = _fixture.Provider.ProbeRuntimeAsync(TestContext.Current.CancellationToken);
-        await process.InputClosed.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
-
-        _fixture.Time.Advance(_fixture.Options.ProbeTimeout);
-
-        (await probing.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).State.ShouldBe(RuntimeState.Unusable);
-        process.WasKilled.ShouldBeTrue();
-    }
-
     [Fact]
     public async Task The_provider_names_itself_its_models_and_what_it_cannot_stream()
     {

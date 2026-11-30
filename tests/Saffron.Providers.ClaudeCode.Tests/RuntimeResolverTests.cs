@@ -195,6 +195,18 @@ public sealed class RuntimeResolverTests : IDisposable
         _fixture.Launcher.Starts.ShouldHaveSingleItem().FileName.ShouldBe(AdapterFixture.Executable);
     }
 
+    /// <summary>Moved from slice 1's probe tests when the probe was removed (D-14).</summary>
+    [Fact]
+    public async Task A_target_that_cannot_be_started_is_refused_with_no_pin()
+    {
+        _fixture.Launcher.ProgramIsMissing = true;
+
+        RuntimeResolution resolution = await ResolveAsync();
+
+        resolution.Pin.ShouldBeNull();
+        resolution.RefusedCode.ShouldBe("refused_no_version");
+    }
+
     [Fact]
     public async Task A_version_from_a_process_that_then_fails_is_refused()
     {

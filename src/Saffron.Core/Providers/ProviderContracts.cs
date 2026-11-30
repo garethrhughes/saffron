@@ -27,9 +27,6 @@ public interface ICredentialScheme
     CredentialShape Check(CredentialKind kind, SecretText value);
 }
 
-/// <summary>Slice 1's answer about the runtime. No longer part of <see cref="IProvider"/> (D-14); kept only until the adapter's own leftover use of it is removed.</summary>
-public sealed record RuntimeProbe(string Name, RuntimeState State, string? Version, bool IsTestedVersion);
-
 /// <summary>The program a provider drives, fixed when the user last resolved it (R-020; feature 0002, section 2.1). Not a secret; internal class.</summary>
 /// <param name="FoundPath">Where it was found on the captured PATH, for the card.</param>
 /// <param name="ResolvedPath">The final target after every link; this is what is started.</param>

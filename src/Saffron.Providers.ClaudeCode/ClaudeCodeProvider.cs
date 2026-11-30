@@ -68,26 +68,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
     public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
 
-    /// <summary>Slice 1's probe, kept until Core stops calling it (D-14). It searches PATH; nothing in a turn does.</summary>
-    public async Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken)
-    {
-        string? executable = FindExecutable();
-        if (executable is null)
-        {
-            return new RuntimeProbe(RuntimeName, RuntimeState.Missing, Version: null, IsTestedVersion: false);
-        }
-
-        (bool started, string? version, bool exitedCleanly) = await AskVersionAsync(executable, cancellationToken).ConfigureAwait(false);
-        if (!started)
-        {
-            return new RuntimeProbe(RuntimeName, RuntimeState.Missing, Version: null, IsTestedVersion: false);
-        }
-
-        return version is not null && exitedCleanly
-            ? new RuntimeProbe(RuntimeName, RuntimeState.Found, version, TestedVersions.Contains(version))
-            : new RuntimeProbe(RuntimeName, RuntimeState.Unusable, version, IsTestedVersion: false);
-    }
-
     public int RuntimeContractVersion => SpawnContract.Version;
 
     public bool IsTestedVersion(string version) => TestedVersions.Contains(version);
