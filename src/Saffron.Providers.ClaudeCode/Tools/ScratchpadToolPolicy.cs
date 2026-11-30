@@ -105,12 +105,18 @@ public static class ScratchpadToolPolicy
     }
 
     private static bool IsOutside(string path, string workingDirectory) =>
-        path.StartsWith(Home, StringComparison.Ordinal) || !FolderPaths.IsInside(Path.GetFullPath(path, workingDirectory), workingDirectory);
+        path.StartsWith(Home, StringComparison.Ordinal) || !FolderPaths.IsInside(Unresolved(path, workingDirectory), workingDirectory);
+
+    /// <summary>
+    /// The path against the working directory with nothing collapsed: a <c>..</c> is resolved only after the links
+    /// before it (infosec F3), which <see cref="Path.GetFullPath(string, string)"/> would do first.
+    /// </summary>
+    private static string Unresolved(string path, string workingDirectory) => Path.Combine(workingDirectory, path);
 
     private static bool IsPlaceholder(string path, string workingDirectory)
     {
         string folder = Path.TrimEndingDirectorySeparator(FolderPaths.Resolved(workingDirectory));
-        string full = FolderPaths.Resolved(Path.GetFullPath(path, workingDirectory));
+        string full = FolderPaths.Resolved(Unresolved(path, workingDirectory));
         return FolderPlaceholders.IsProtected(Path.GetRelativePath(folder, full).Replace(Path.DirectorySeparatorChar, '/'));
     }
 
@@ -125,8 +131,7 @@ public static class ScratchpadToolPolicy
             return path;
         }
 
-        string full = Path.GetFullPath(path, workingDirectory);
-        return FolderPaths.IsInside(full, workingDirectory) ? Path.GetRelativePath(workingDirectory, full) : path;
+        return FolderPaths.IsInside(Unresolved(path, workingDirectory), workingDirectory) ? Path.GetRelativePath(workingDirectory, Path.GetFullPath(path, workingDirectory)) : path;
     }
 
     private static string? FirstString(JsonElement root)

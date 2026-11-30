@@ -48,10 +48,72 @@ public sealed class ToolPolicyTests
     public void A_file_tool_without_a_string_path_is_outside(string tool, string inputJson) =>
         Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
 
+    /// <summary>
+    /// Infosec F3, on real folders: the kernel follows a link before it applies the <c>..</c> after it, so
+    /// <c>link/../x</c> is beside the link's target, not beside the link. Collapsing <c>..</c> first put it inside.
+    /// </summary>
+    [Theory]
+    [InlineData("Read", "link/../secret")]
+    [InlineData("Write", "link/../secret")]
+    [InlineData("Read", "inner/link/../../secret")]
+    [InlineData("Edit", "chain/../secret")]
+    public void A_dot_dot_after_a_link_is_taken_from_the_links_target(string tool, string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using RealFolders folders = new();
+        folders.Link("link", folders.Deep);
+        folders.Link("inner/link", folders.Deep);
+        folders.Link("chain", "link");
+
+        ScratchpadToolPolicy.Verdict(tool, FilePath(path), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.OutsideFolder);
+    }
+
+    [Fact]
+    public void A_dot_dot_that_stays_inside_after_its_link_is_inside()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using RealFolders folders = new();
+        Directory.CreateDirectory(Path.Combine(folders.Work, "real", "sub"));
+        folders.Link("link", Path.Combine(folders.Work, "real", "sub"));
+
+        ScratchpadToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), folders.Work, SpawnContract.FileTools).ShouldBe(ToolVerdict.Allowed);
+    }
+
     [Fact]
     public void A_protected_write_that_succeeded_is_a_breach_and_one_that_was_refused_is_denied()
     {
         ScratchpadToolPolicy.IsBreach(ToolVerdict.Protected, isError: false).ShouldBeTrue();
         ScratchpadToolPolicy.Outcome(ToolVerdict.Protected, isError: true, decision: null).ShouldBe(ToolOutcome.Denied);
+    }
+
+    /// <summary>A working folder and, beside it, a deep folder outside it, under a new temp folder.</summary>
+    private sealed class RealFolders : IDisposable
+    {
+        private readonly string _root = Directory.CreateTempSubdirectory("saffron-policy-").FullName;
+
+        public RealFolders()
+        {
+            Work = Path.Combine(_root, "work");
+            Deep = Path.Combine(_root, "outside", "deep");
+            Directory.CreateDirectory(Work);
+            Directory.CreateDirectory(Deep);
+            Directory.CreateDirectory(Path.Combine(Work, "inner"));
+        }
+
+        public string Work { get; }
+
+        public string Deep { get; }
+
+        public void Link(string name, string target) => File.CreateSymbolicLink(Path.Combine(Work, name), target);
+
+        public void Dispose() => Directory.Delete(_root, recursive: true);
     }
 }
