@@ -10,6 +10,8 @@ slice 2a and is restored by 2b. Adds the `tool_result` outcomes and the Failed s
 Retry, which 0011 does not describe.
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (Events row: tool inputs and results
 now real) · **Risks:** R-025 raised, Open
+**Revised:** 2026-12-01: point 6 (what a breach does to the session) added after the infosec review
+of slice 2a (F2) and its second round (C1, N1, N3). Pending review like the rest.
 **Proposal:** none; feature [0002](../features/0002-slice-2a-tools.md) sections 4.2, 5.2, 5.3 and
 departure X-5
 
@@ -60,6 +62,15 @@ missing from it and run again on resume.
 5. **After a kill, the last finished call can run again on resume** (V-9). Saffron does not
    prevent it in 2a; the retry text tells the model to check first, and a repeated call shows as a
    new row.
+6. **A breach forgets the session and deletes the CLI's folders** (infosec F2). After a call that
+   ran outside the policy, the CLI's transcript holds what the policy should have kept out, so
+   nothing may resume it: the adapter tells Core the session is lost (Core forgets the handle, so
+   the next message or Retry starts a new session) and, once the process has gone, deletes the
+   thread's CLI state folder and its folder under the temp root. The breach is kept apart from the
+   reason the process was stopped, so a stop that arrives after it still deletes the folders (C1,
+   N1). A breach seen while the CLI answers a stop ends the stream with `TurnBreachedException`
+   instead of a plain cancellation; Core records `policy_breach`, not retryable, leaves the thread
+   Failed instead of Stopped, and forgets the handle in the same transaction (N3).
 
 ## Rationale
 
@@ -73,7 +84,9 @@ last call, so the retry text and a visible new row are the cheapest honest respo
 - **Positive:** tool calls survive a restart with their statuses; a broken turn can be continued
   from where it stopped.
 - **Negative / trade-offs:** 0011's guarantee is suspended for 2a; Saffron's rows, not the
-  database, are the only record of what ran, and they can miss a call.
+  database, are the only record of what ran, and they can miss a call. After a breach a thread
+  cannot continue its conversation: the next message starts a new session with no memory of the
+  earlier turns.
 - **Risks:** R-025 (Open): a crash between a tool running and its `tool_call` commit leaves a file
   change with no row, and after a kill the last finished call can be repeated on resume. Reviewed at
   slice 2b's entry, whose hub answers before the CLI runs anything and restores the rule.
