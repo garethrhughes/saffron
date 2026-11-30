@@ -25,6 +25,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
     private SqliteConnection? _writer;
     private Task? _writerLoop;
     private bool _disposed;
+    private volatile bool _writerFailed;
+
+    /// <summary>The batch the writer is gathering or committing. Touched only by the writer's task.</summary>
+    private readonly List<Pending> _inHand = [];
 
     public SqliteThreadStore(SqliteStoreOptions options, TimeProvider time, ILogger<SqliteThreadStore> logger)
     {
@@ -50,8 +54,21 @@ public sealed partial class SqliteThreadStore : IThreadStore
             throw new InvalidOperationException("The store is not open.");
         }
 
+        if (_writerFailed)
+        {
+            throw new StoreWriteException("The store's writer has stopped; nothing more can be written.");
+        }
+
         Pending pending = new(command, _time.GetTimestamp(), command.Flush ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) : null);
-        await _queue.Writer.WriteAsync(pending, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _queue.Writer.WriteAsync(pending, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ChannelClosedException) when (_writerFailed)
+        {
+            throw new StoreWriteException("The store's writer has stopped; nothing more can be written.");
+        }
+
         if (pending.Committed is not null)
         {
             await pending.Committed.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -142,6 +159,23 @@ public sealed partial class SqliteThreadStore : IThreadStore
     public Task<string?> ReadSettingAsync(string key, CancellationToken cancellationToken) =>
         Read(connection => Scalar(connection, "SELECT value_json FROM setting WHERE key = $key", key), cancellationToken);
 
+    public Task<IReadOnlyDictionary<string, string>> ReadSettingsAsync(string keyPrefix, CancellationToken cancellationToken) => Read<IReadOnlyDictionary<string, string>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT key, value_json FROM setting WHERE substr(key, 1, length($prefix)) = $prefix ORDER BY key";
+            command.Parameters.AddWithValue("$prefix", keyPrefix);
+            using SqliteDataReader reader = command.ExecuteReader();
+            Dictionary<string, string> settings = new(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                settings[reader.GetString(0)] = reader.GetString(1);
+            }
+
+            return settings;
+        },
+        cancellationToken);
+
     public Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken) =>
         Read(connection => Scalar(connection, "SELECT text FROM draft WHERE scope = $key", scope), cancellationToken);
 
@@ -175,7 +209,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             }
 
             _writer = SqliteConnections.OpenWriter(_options.DatabaseFile);
-            _writerLoop = Task.Run(DrainAsync);
+            _writerLoop = Task.Run(RunWriterAsync);
             return StoreOpenOutcome.Ready;
         }
         catch (Exception failure) when (failure is SqliteException or IOException or UnauthorizedAccessException)
@@ -185,10 +219,78 @@ public sealed partial class SqliteThreadStore : IThreadStore
         }
     }
 
+    /// <summary>
+    /// The writer's task. If the loop ever ends other than by the store being closed, that is said in the log,
+    /// every write still waiting is failed, and every later write fails at once: nothing waits for ever on a
+    /// writer that is not there.
+    /// </summary>
+    private async Task RunWriterAsync()
+    {
+        try
+        {
+            await DrainAsync().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Whatever ended the writer, the callers waiting on it must be told; there is nothing above this task to tell.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            _writerFailed = true;
+            WriterStopped(_logger, failure.GetType().Name);
+            _queue.Writer.TryComplete();
+
+            // What the writer had taken from the queue and not yet committed, then what was still queued.
+            foreach (Pending taken in _inHand)
+            {
+                Fail(taken, 0, failure);
+            }
+
+            _inHand.Clear();
+            while (_queue.Reader.TryRead(out Pending? abandoned))
+            {
+                Fail(abandoned, 0, failure);
+            }
+        }
+    }
+
+    /// <summary>Tells whoever is waiting on a command that it was not written: its caller if it was flushed, its thread's run if not.</summary>
+    private void Fail(Pending pending, int resultCode, Exception failure)
+    {
+        if (pending.Committed is not null)
+        {
+            pending.Committed.TrySetException(new StoreWriteException(resultCode, failure));
+            return;
+        }
+
+        try
+        {
+            WriteFailed?.Invoke(new StoreWriteFailure(pending.Command.ThreadId, resultCode));
+        }
+#pragma warning disable CA1031 // A handler is the engine's code running on the writer's task: nothing it throws may stop the writer.
+        catch (Exception thrown)
+#pragma warning restore CA1031
+        {
+            HandlerThrew(_logger, nameof(WriteFailed), thrown.GetType().Name);
+        }
+    }
+
+    private void Announce(int commands)
+    {
+        try
+        {
+            BatchCommitted?.Invoke(commands);
+        }
+#pragma warning disable CA1031 // As above: a handler may not stop the writer.
+        catch (Exception thrown)
+#pragma warning restore CA1031
+        {
+            HandlerThrew(_logger, nameof(BatchCommitted), thrown.GetType().Name);
+        }
+    }
+
     private async Task DrainAsync()
     {
         ChannelReader<Pending> reader = _queue.Reader;
-        List<Pending> batch = [];
+        List<Pending> batch = _inHand;
         Task<bool>? more = null;
         while (true)
         {
@@ -239,7 +341,16 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
             }
 
+            // Whatever was queued by the moment of the commit goes into it: the window may have ended while
+            // the writer was waiting for its turn on a busy machine, after its last look at the queue.
+            while (!flush && reader.TryRead(out Pending? late))
+            {
+                batch.Add(late);
+                flush = late.Command.Flush;
+            }
+
             Commit(batch);
+            batch.Clear();
         }
     }
 
@@ -265,14 +376,26 @@ public sealed partial class SqliteThreadStore : IThreadStore
         {
             // Something in the batch cannot be written. Each command is tried by itself, so only the one that
             // fails is lost, and its caller or its thread's run is told.
-            CommitOneByOne(batch, superseded);
-            BatchCommitted?.Invoke(batch.Count);
+            List<Action> outcomes = CommitOneByOne(batch, superseded);
+            Announce(batch.Count);
+            foreach (Action tell in outcomes)
+            {
+                tell();
+            }
+
             return;
         }
-
-        foreach (Pending pending in batch)
+#pragma warning disable CA1031 // Anything else thrown while writing a batch (the connection gone, a fault in this file) fails that batch and is logged; the writer goes on, so later writes are not left waiting for ever.
+        catch (Exception failure)
+#pragma warning restore CA1031
         {
-            pending.Committed?.TrySetResult();
+            BatchFailed(_logger, failure.GetType().Name);
+            foreach (Pending pending in batch)
+            {
+                Fail(pending, 0, failure);
+            }
+
+            return;
         }
 
         if (_logger.IsEnabled(LogLevel.Debug))
@@ -281,11 +404,19 @@ public sealed partial class SqliteThreadStore : IThreadStore
             BatchWritten(_logger, batch.Count, elapsed);
         }
 
-        BatchCommitted?.Invoke(batch.Count);
+        // The batch is announced before any caller waiting on it is released: whoever watches commits has seen
+        // this one by the time a flushed write returns, so what it sees next is a later batch.
+        Announce(batch.Count);
+        foreach (Pending pending in batch)
+        {
+            pending.Committed?.TrySetResult();
+        }
     }
 
-    private void CommitOneByOne(List<Pending> batch, HashSet<WriteOp> superseded)
+    /// <summary>Returns what to tell each caller, to be told after the batch has been announced.</summary>
+    private List<Action> CommitOneByOne(List<Pending> batch, HashSet<WriteOp> superseded)
     {
+        List<Action> outcomes = [];
         foreach (Pending pending in batch)
         {
             try
@@ -297,21 +428,16 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
 
                 ScrubAfterDelete([pending]);
-                pending.Committed?.TrySetResult();
+                outcomes.Add(() => pending.Committed?.TrySetResult());
             }
             catch (SqliteException failure)
             {
                 WriteFailedWith(_logger, failure.SqliteErrorCode, failure.SqliteExtendedErrorCode);
-                if (pending.Committed is null)
-                {
-                    WriteFailed?.Invoke(new StoreWriteFailure(pending.Command.ThreadId, failure.SqliteErrorCode));
-                }
-                else
-                {
-                    pending.Committed.TrySetException(new StoreWriteException(failure.SqliteErrorCode, failure));
-                }
+                outcomes.Add(() => Fail(pending, failure.SqliteErrorCode, failure));
             }
         }
+
+        return outcomes;
     }
 
     /// <summary>
@@ -508,6 +634,15 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
     [LoggerMessage(EventId = 3013, Level = LogLevel.Warning, Message = "The write-ahead log could not be truncated after a delete: a reader held it. It is truncated at the next delete or clean close")]
     private static partial void WalNotTruncated(ILogger logger);
+
+    [LoggerMessage(EventId = 3014, Level = LogLevel.Error, Message = "A handler of {Handler} threw {ExceptionType}; the writer goes on")]
+    private static partial void HandlerThrew(ILogger logger, string handler, string exceptionType);
+
+    [LoggerMessage(EventId = 3015, Level = LogLevel.Error, Message = "A batch could not be written ({ExceptionType}); its commands are reported as failed and the writer goes on")]
+    private static partial void BatchFailed(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 3016, Level = LogLevel.Critical, Message = "The store's writer stopped ({ExceptionType}); every waiting and later write fails")]
+    private static partial void WriterStopped(ILogger logger, string exceptionType);
 
     [LoggerMessage(EventId = 3012, Level = LogLevel.Error, Message = "The database could not be opened: {Failure}, SQLite result {ResultCode}")]
     private static partial void OpenFailed(ILogger logger, string failure, int resultCode);

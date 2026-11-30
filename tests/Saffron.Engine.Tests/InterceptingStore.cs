@@ -1,0 +1,43 @@
+using Saffron.Core.Storage;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>Stands between the engine and the store so a test can act at the moment the engine hands over a write.</summary>
+public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
+{
+    /// <summary>Called on the engine's thread, before the command reaches the store.</summary>
+    public Action<WriteCommand>? BeforeWrite { get; set; }
+
+    public Action<StoreWriteFailure>? WriteFailed
+    {
+        get => inner.WriteFailed;
+        set => inner.WriteFailed = value;
+    }
+
+    public ValueTask WriteAsync(WriteCommand command, CancellationToken cancellationToken)
+    {
+        BeforeWrite?.Invoke(command);
+        return inner.WriteAsync(command, cancellationToken);
+    }
+
+    public Task<StoreOpenOutcome> OpenAsync(CancellationToken cancellationToken) => inner.OpenAsync(cancellationToken);
+
+    public Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+    public Task<IReadOnlyList<ThreadRecord>> ReadThreadsAsync(CancellationToken cancellationToken) => inner.ReadThreadsAsync(cancellationToken);
+
+    public Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken) =>
+        inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken);
+
+    public Task<IReadOnlyList<InFlightMessage>> ReadInFlightAsync(CancellationToken cancellationToken) => inner.ReadInFlightAsync(cancellationToken);
+
+    public Task<IReadOnlyDictionary<string, long>> ReadHighestSeqAsync(CancellationToken cancellationToken) => inner.ReadHighestSeqAsync(cancellationToken);
+
+    public Task<string?> ReadSettingAsync(string key, CancellationToken cancellationToken) => inner.ReadSettingAsync(key, cancellationToken);
+
+    public Task<IReadOnlyDictionary<string, string>> ReadSettingsAsync(string keyPrefix, CancellationToken cancellationToken) => inner.ReadSettingsAsync(keyPrefix, cancellationToken);
+
+    public Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken) => inner.ReadDraftAsync(scope, cancellationToken);
+
+    public ValueTask DisposeAsync() => inner.DisposeAsync();
+}

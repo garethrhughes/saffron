@@ -20,6 +20,7 @@ public sealed class EngineFixture : IAsyncDisposable
     public const string SeededToken = "seeded-token-7f3a9c41d2e84b6f";
 
     private readonly List<(SaffronEngine Engine, ILoggerFactory Loggers)> _engines = [];
+    private DataFolderLock? _lock;
 
     public EngineFixture(TimeProvider? time = null)
     {
@@ -54,7 +55,12 @@ public sealed class EngineFixture : IAsyncDisposable
     {
         ILoggerFactory loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Debug }, Paths));
         Store = new SqliteThreadStore(new SqliteStoreOptions { DatabaseFile = Paths.DatabaseFile }, Time, loggers.CreateLogger<SqliteThreadStore>());
-        Engine = new SaffronEngine(new EngineOptions(Paths, LogDirectory), WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
+        EngineOptions options = new(Paths, LogDirectory)
+        {
+            // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
+            AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
+        };
+        Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));
         return Engine;
     }
@@ -77,8 +83,16 @@ public sealed class EngineFixture : IAsyncDisposable
         await StartAsync();
     }
 
-    /// <summary>A new launch without stopping the old engine: what the files look like after the process was killed.</summary>
-    public Task<EngineStart> StartAfterAKillAsync() => StartAsync();
+    /// <summary>
+    /// A new launch without stopping the old engine: what the files look like after the process was killed. The
+    /// old engine is not stopped and its store is not closed; only its lock on the data folder is let go of,
+    /// which is what the operating system does for a process that has died.
+    /// </summary>
+    public Task<EngineStart> StartAfterAKillAsync()
+    {
+        _lock?.Dispose();
+        return StartAsync();
+    }
 
     public async Task<ThreadId> StartThreadAsync(string text = "Hello")
     {
@@ -86,7 +100,22 @@ public sealed class EngineFixture : IAsyncDisposable
         return result is ThreadStarted started ? started.Id : throw new InvalidOperationException($"The thread was refused: {result}.");
     }
 
-    public ThreadView Observe(ThreadId thread, int newestItems = 200) => new(Engine.Threads, thread, newestItems);
+    /// <summary>A view of the thread whose waits return only when what it has seen is committed, so a test can read the database next.</summary>
+    public ThreadView Observe(ThreadId thread, int newestItems = 200)
+    {
+        SqliteThreadStore store = Store;
+        return new ThreadView(Engine.Threads, thread, newestItems, async () =>
+        {
+            try
+            {
+                await store.FlushAsync(CancellationToken.None);
+            }
+            catch (Exception closed) when (closed is System.Threading.Channels.ChannelClosedException or InvalidOperationException or Saffron.Core.Storage.StoreWriteException)
+            {
+                // The engine has stopped: everything it wrote was committed as it closed.
+            }
+        });
+    }
 
     /// <summary>Starts a thread and waits for its turn to end in <paramref name="state"/>.</summary>
     public async Task<ThreadId> RunThreadAsync(string text = "Hello", ThreadState state = ThreadState.Done)
@@ -103,7 +132,9 @@ public sealed class EngineFixture : IAsyncDisposable
         using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = Paths.DatabaseFile, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         connection.Open();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = sql;
+
+        // A test helper: every statement is a literal in a test, read against a database the test made.
+        command.CommandText = sql; // nosemgrep: csharp-sqli
         using SqliteDataReader reader = command.ExecuteReader();
         List<string> values = [];
         while (reader.Read())
@@ -112,6 +143,18 @@ public sealed class EngineFixture : IAsyncDisposable
         }
 
         return values;
+    }
+
+    /// <summary>Changes the database behind the engine's back, as a test's own statement, while no engine has it open.</summary>
+    public void Execute(string sql)
+    {
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = Paths.DatabaseFile, Pooling = false }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+
+        // A test helper: every statement is a literal in a test.
+        command.CommandText = sql; // nosemgrep: csharp-sqli
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Stops every engine and closes the log files, so what is on disk is everything that was written.</summary>

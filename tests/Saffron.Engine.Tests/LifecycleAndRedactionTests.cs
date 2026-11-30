@@ -134,9 +134,19 @@ public sealed class LifecycleAndRedactionTests : IAsyncDisposable
         ThreadId thread = await _fixture.RunThreadAsync();
 
         UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        foreach (string folder in (string[])[_fixture.Paths.DataDirectory, _fixture.Paths.ScratchRoot, _fixture.Paths.ProviderRoot, _fixture.Paths.ScratchDirectory(thread.Value)])
+        foreach (string folder in (string[])[_fixture.Paths.DataDirectory, _fixture.Paths.ScratchRoot, _fixture.Paths.ProviderRoot, _fixture.Paths.ScratchDirectory(thread.Value), _fixture.LogDirectory])
         {
             File.GetUnixFileMode(folder).ShouldBe(ownerOnly, folder);
+        }
+
+        // The database with its write-ahead log and shared-memory files, and every log file.
+        string[] files = [.. Directory.GetFiles(_fixture.Paths.DataDirectory, "saffron.db*"), .. Directory.GetFiles(_fixture.LogDirectory)];
+        files.Select(Path.GetFileName).ShouldContain("saffron.db-wal");
+        files.Select(Path.GetFileName).ShouldContain("saffron.db-shm");
+        files.Length.ShouldBeGreaterThanOrEqualTo(4);
+        foreach (string file in files)
+        {
+            File.GetUnixFileMode(file).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite, file);
         }
     }
 

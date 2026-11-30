@@ -216,15 +216,15 @@ internal sealed partial class ProviderSettingsService(
     {
         RuntimeProbe? runtime = probeRuntime ? await provider.ProbeRuntimeAsync(cancellationToken).ConfigureAwait(false) : null;
 
-        // Only whether it is there is kept; the value is dropped here.
-        SecretReadResult read = await secrets.GetAsync(_credential.Key, prompt, cancellationToken).ConfigureAwait(false);
+        // Only whether it is there is asked: the value is not read into this process for a card or a block.
+        SecretPresence presence = await secrets.ExistsAsync(_credential.Key, prompt, cancellationToken).ConfigureAwait(false);
         bool changed;
         lock (_gate)
         {
             ProviderCard before = Card();
             _runtime = runtime ?? _runtime;
-            _stored = read is SecretFound;
-            _storeProblem = read is SecretUnavailable unavailable ? unavailable.Problem : SecretStoreProblem.None;
+            _stored = presence is SecretPresent;
+            _storeProblem = presence is SecretPresenceUnknown unknown ? unknown.Problem : SecretStoreProblem.None;
             changed = !Same(before, Card());
         }
 

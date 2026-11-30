@@ -83,9 +83,18 @@ def main():
     #   saffron-harness turn --data <folder> --no-token --message hello --record <file>
     # and made into the fixture by passing that file as this script's argument. Without the argument the
     # committed init.jsonl is left as it is.
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 1 and sys.argv[1] != "-":
         recorded = [json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.startswith("{")]
         write("init.jsonl", [next(line for line in recorded if is_init(line))])
+
+    # resume-session-missing.jsonl is everything the CLI wrote when it was asked, with no token and under the
+    # same contract, to resume a session id it has no transcript for: one result line and no init. Recorded by
+    # hand by the engine workstream; pass its file as the second argument ("-" as the first keeps init.jsonl).
+    if len(sys.argv) > 2:
+        missing = [json.loads(line) for line in pathlib.Path(sys.argv[2]).read_text(encoding="utf-8").splitlines() if line.startswith("{")]
+        for line in missing:
+            line["errors"] = [UUID.sub("{{session}}", error) for error in line.get("errors", [])]
+        write("resume-session-missing.jsonl", missing)
 
     # The owner's token run in spike S3 had neither the memory variable nor the telemetry variables set: its
     # init lists a memory path and the telemetry plugin, and says analytics are on. It is kept as recorded,

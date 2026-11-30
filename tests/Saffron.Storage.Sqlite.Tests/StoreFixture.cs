@@ -55,7 +55,9 @@ public sealed class StoreFixture : IAsyncDisposable
         using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = DatabaseFile, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
         connection.Open();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"SELECT count(*) FROM {table}" + (where is null ? string.Empty : " WHERE " + where);
+
+        // A test helper: the table and the condition are literals in a test, read against a database the test made.
+        command.CommandText = $"SELECT count(*) FROM {table}" + (where is null ? string.Empty : " WHERE " + where); // nosemgrep: csharp-sqli
         return (long)command.ExecuteScalar()!;
     }
 

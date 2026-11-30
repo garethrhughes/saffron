@@ -294,6 +294,9 @@ internal static class EngineCommands
 
         public void Put(SecretKey key, string value) => _items[key] = value;
 
+        public Task<SecretPresence> ExistsAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken) =>
+            Task.FromResult<SecretPresence>(_items.ContainsKey(key) ? new SecretPresent() : new SecretAbsent());
+
         public Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken) =>
             Task.FromResult<SecretReadResult>(_items.TryGetValue(key, out string? value) ? new SecretFound(new SecretText(value)) : new SecretNotFound());
 

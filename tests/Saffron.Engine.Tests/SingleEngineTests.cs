@@ -1,0 +1,134 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Hosting;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Saffron.Storage.Sqlite;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// One engine per data folder. A second one, however it is reached (a second launch, a second window in the
+/// same process), is refused before it opens the database, and the first is not disturbed.
+/// </summary>
+public sealed class SingleEngineTests : IAsyncDisposable
+{
+    private readonly EngineFixture _fixture = new();
+    private readonly List<SaffronEngine> _others = [];
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (SaffronEngine other in _others)
+        {
+            await other.StopAsync(CancellationToken.None);
+        }
+
+        await _fixture.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_second_engine_on_the_same_folder_is_refused_and_the_first_is_unaffected()
+    {
+        await _fixture.StartAsync();
+        TurnGate hold = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(hold).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await hold.Reached;
+
+        SaffronEngine second = Another();
+        EngineStart refused = await second.StartAsync(TestContext.Current.CancellationToken);
+
+        refused.Outcome.ShouldBe(EngineStartOutcome.AlreadyRunning);
+        Should.Throw<InvalidOperationException>(() => second.Workspace.ObserveAsync(TestContext.Current.CancellationToken));
+        _fixture.Column("SELECT state FROM thread").ShouldBe(["working"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'error'").ShouldBe(["0"]);
+        hold.Release();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Directory.Exists(_fixture.Paths.ScratchDirectory(thread.Value)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_lock_is_let_go_of_when_the_engine_stops()
+    {
+        await _fixture.StartAsync();
+        SaffronEngine second = Another();
+        (await second.StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.AlreadyRunning);
+
+        await _fixture.Engine.StopAsync(TestContext.Current.CancellationToken);
+
+        (await Another().StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.Ready);
+    }
+
+    [Fact]
+    public async Task An_engine_that_could_not_start_does_not_keep_the_lock()
+    {
+        await _fixture.StartAsync();
+        await _fixture.Engine.StopAsync(TestContext.Current.CancellationToken);
+        _fixture.Execute("INSERT INTO schema_version (version, applied_at, script_sha256) VALUES (999, 0, 'from the future')");
+        (await Another().StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.DatabaseNewerThanApp);
+        _fixture.Execute("DELETE FROM schema_version WHERE version = 999");
+
+        (await Another().StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.Ready);
+    }
+
+    /// <summary>
+    /// The lock belongs to the process that took it. Another process holding it is refused to; when that process
+    /// is killed, with no chance to let go, the operating system lets go for it. The other process here is the
+    /// <c>flock</c> tool holding the same file the way the engine does.
+    /// </summary>
+    [Fact]
+    public async Task Another_process_holding_the_lock_is_respected_and_its_death_frees_it()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/flock"))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(_fixture.Paths.DataDirectory);
+        string lockFile = Path.Combine(_fixture.Paths.DataDirectory, DataFolderLock.FileName);
+        string ready = Path.Combine(_fixture.Root, "holder-ready");
+        ProcessStartInfo start = new("/usr/bin/flock") { UseShellExecute = false };
+        foreach (string argument in (string[])["--exclusive", "--nonblock", lockFile, "/bin/sh", "-c", "touch \"$0\"; exec sleep 300", ready])
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process holder = Process.Start(start)!;
+        try
+        {
+            using CancellationTokenSource limit = new(TimeSpan.FromSeconds(20));
+            while (!File.Exists(ready))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token);
+            }
+
+            (await Another().StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.AlreadyRunning);
+
+            holder.Kill(entireProcessTree: true);
+            await holder.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+            (await Another().StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.Ready);
+        }
+        finally
+        {
+            if (!holder.HasExited)
+            {
+                holder.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    /// <summary>An engine of its own on the fixture's folder, with the real lock.</summary>
+    private SaffronEngine Another()
+    {
+        SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = _fixture.Paths.DatabaseFile }, TimeProvider.System, NullLogger<SqliteThreadStore>.Instance);
+        SaffronEngine engine = new(new EngineOptions(_fixture.Paths, _fixture.LogDirectory), store, _fixture.Provider, _fixture.Secrets, TimeProvider.System, NullLoggerFactory.Instance);
+        _others.Add(engine);
+        return engine;
+    }
+}

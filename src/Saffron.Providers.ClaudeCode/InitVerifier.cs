@@ -1,10 +1,16 @@
 namespace Saffron.Providers.ClaudeCode;
 
 /// <summary>
-/// What every <c>init</c> must say before anything of the turn is shown (feature brief 0001, section 4.3). A
-/// CLI update that changes what a flag covers then shows up as a failed turn, not a silent leak. The expected
-/// values are fixed from recorded runs (spikes/s3-cli/results/token-a-session.jsonl for <c>tools</c> under an
-/// empty tools list); none is relaxed to "anything".
+/// What every <c>init</c> must say before anything of the turn is shown (feature brief 0001, section 4.3). The
+/// expected values are fixed from recorded runs (spikes/s3-cli/results/token-a-session.jsonl for <c>tools</c>
+/// under an empty tools list); none is relaxed to "anything".
+///
+/// What this check is and is not. The CLI writes <c>init</c> only after it has read the user's message from
+/// standard input, so by the time a broken contract is seen the first message of the turn has already been
+/// handed to the CLI, and the CLI may already have acted on it. The check detects the break, stops that
+/// process, shows nothing of the turn and fails it; it does not prevent that one turn's message from having
+/// reached a CLI that was not as expected. Preventing it needs a check before any message is written (a
+/// start with no message), which is a slice 2 entry condition.
 /// </summary>
 public static class InitVerifier
 {
@@ -42,14 +48,16 @@ public static class InitVerifier
 
         // No telemetry (risk R-015). With the three variables of the spawn contract set, CLI 2.1.332 reports
         // analytics as disabled and no longer lists its built-in telemetry plugin (observed by the engine
-        // workstream; the plugin is listed and analytics are on without them). A CLI that stops honouring the
-        // variables then fails the turn instead of sending.
+        // workstream with no token; the plugin is listed and analytics are on without them). A CLI that stops
+        // honouring the variables then fails this turn and every later one, instead of going on sending.
+        // Both fail closed: a missing flag is not "disabled", and a plugin list that is missing or cannot be
+        // read in full is not a list without the plugin.
         if (init.AnalyticsDisabled != true)
         {
             return "analytics_disabled";
         }
 
-        if (init.Plugins.Contains(TelemetryPlugin, StringComparer.Ordinal))
+        if (init.Plugins is null || init.Plugins.Contains(TelemetryPlugin, StringComparer.Ordinal))
         {
             return "plugins";
         }

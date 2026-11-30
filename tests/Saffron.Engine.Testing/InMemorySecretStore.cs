@@ -58,10 +58,27 @@ public sealed class InMemorySecretStore : ISecretStore
         }
     }
 
+    public Task<SecretPresence> ExistsAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (Unavailable(prompt) is SecretStoreProblem problem)
+            {
+                return Task.FromResult<SecretPresence>(new SecretPresenceUnknown(problem));
+            }
+
+            return Task.FromResult<SecretPresence>(_items.ContainsKey(key) ? new SecretPresent() : new SecretAbsent());
+        }
+    }
+
+    /// <summary>How many times a value was asked for. Asking whether an item exists does not count.</summary>
+    public int Reads { get; private set; }
+
     public Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
+            Reads++;
             if (Unavailable(prompt) is SecretStoreProblem problem)
             {
                 return Task.FromResult<SecretReadResult>(new SecretUnavailable(problem));

@@ -134,6 +134,28 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         card.Credential.IsStored.ShouldBeTrue();
     }
 
+    /// <summary>The value is read once per turn, by the adapter, and by nothing that only needs to know whether a token is there.</summary>
+    [Fact]
+    public async Task Knowing_whether_a_token_is_stored_never_reads_its_value()
+    {
+        await _fixture.StartAsync();
+        IProviderSettings providers = _fixture.Engine.Providers;
+
+        (await CardAsync()).Credential.IsStored.ShouldBeTrue();
+        await providers.RefreshAsync(Fake, mayPrompt: false, TestContext.Current.CancellationToken);
+        await providers.RefreshAsync(Fake, mayPrompt: true, TestContext.Current.CancellationToken);
+        await providers.SaveCredentialAsync(Fake, "fake-token", new SecretText("another-token"), TestContext.Current.CancellationToken);
+        (await TurnTests.FirstAsync(_fixture.Engine.Workspace.ObserveNewThreadAsync(new ScratchpadSource(), TestContext.Current.CancellationToken))).Composer.CanSend.ShouldBeTrue();
+        _fixture.Secrets.Reads.ShouldBe(0);
+
+        await _fixture.RunThreadAsync();
+
+        _fixture.Secrets.Reads.ShouldBe(1);
+        await providers.DisconnectAsync(Fake, TestContext.Current.CancellationToken);
+        (await CardAsync()).Credential.IsStored.ShouldBeFalse();
+        _fixture.Secrets.Reads.ShouldBe(1);
+    }
+
     [Fact]
     public async Task A_turn_reads_the_token_without_ever_prompting()
     {

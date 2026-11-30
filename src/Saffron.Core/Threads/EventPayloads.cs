@@ -48,6 +48,12 @@ public sealed record ErrorPayload(string Kind, bool Retryable, long? RetryAfter,
 /// <summary>The value of the <c>workspace.selection</c> setting.</summary>
 public sealed record SelectionSetting(string Kind, string? ThreadId = null, string? ProjectId = null);
 
+/// <summary>
+/// The value of a <c>deletion.pending.&lt;threadId&gt;</c> setting: a thread whose rows are deleted and whose
+/// folders may not be yet. Written with the row delete and removed when the folders are gone.
+/// </summary>
+public sealed record PendingDeletion(string ProviderId, string? Session, long At);
+
 /// <summary>The value of a <c>provider.&lt;id&gt;.auth</c> setting.</summary>
 public sealed record AuthSetting(string Status, long At);
 
@@ -60,6 +66,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(ErrorPayload))]
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
+[JsonSerializable(typeof(PendingDeletion))]
 public sealed partial class EventJson : JsonSerializerContext;
 
 /// <summary>The names error kinds have in an <c>error</c> event: the enum's name in snake case.</summary>

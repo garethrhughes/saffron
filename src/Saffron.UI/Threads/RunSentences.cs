@@ -75,6 +75,7 @@ public static class RunSentences
     {
         EngineStartOutcome.MigrationFailedAndRestored => "Saffron couldn't update its database, so it put the previous one back. No thread can start until this is fixed.",
         EngineStartOutcome.DatabaseNewerThanApp => "This database was written by a newer version of Saffron. Nothing in it was changed. Install the newer version to open it.",
+        EngineStartOutcome.AlreadyRunning => "Saffron is already running with this data. Use the window that is already open, or close it first.",
         _ => "Saffron couldn't open its database.",
     };
 }

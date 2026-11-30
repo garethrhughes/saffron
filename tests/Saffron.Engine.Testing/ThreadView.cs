@@ -16,9 +16,17 @@ public sealed class ThreadView : IAsyncDisposable
     private readonly List<(Func<ThreadView, bool> Condition, TaskCompletionSource Met)> _waiters = [];
     private readonly Task _pump;
 
-    public ThreadView(IThreadService threads, ThreadId thread, int newestItems = 200)
+    private readonly Func<Task>? _settle;
+
+    /// <param name="settle">
+    /// Awaited after a waited-for condition is met, before the wait returns. The engine tells its observers of a
+    /// change when the write for it is queued, a moment before it is committed; a test that reads the database
+    /// next passes the store's flush here, so what it reads is what the view has just shown.
+    /// </param>
+    public ThreadView(IThreadService threads, ThreadId thread, int newestItems = 200, Func<Task>? settle = null)
     {
         ArgumentNullException.ThrowIfNull(threads);
+        _settle = settle;
         _pump = Task.Run(() => PumpAsync(threads.ObserveAsync(thread, newestItems, _stop.Token)));
     }
 
@@ -65,21 +73,29 @@ public sealed class ThreadView : IAsyncDisposable
     }
 
     /// <summary>Completes when the view satisfies <paramref name="condition"/>; fails the test after <paramref name="timeout"/>.</summary>
-    public Task WaitForAsync(Func<ThreadView, bool> condition, TimeSpan? timeout = null)
+    public async Task WaitForAsync(Func<ThreadView, bool> condition, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(condition);
         TaskCompletionSource met = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool already;
         lock (_gate)
         {
-            if (condition(this))
+            already = condition(this);
+            if (!already)
             {
-                return Task.CompletedTask;
+                _waiters.Add((condition, met));
             }
-
-            _waiters.Add((condition, met));
         }
 
-        return met.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(20));
+        if (!already)
+        {
+            await met.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        }
+
+        if (_settle is not null)
+        {
+            await _settle().ConfigureAwait(false);
+        }
     }
 
     public Task WaitForStateAsync(ThreadState state) => WaitForAsync(view => view.Header?.State == state);

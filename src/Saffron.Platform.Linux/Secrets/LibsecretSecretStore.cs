@@ -64,6 +64,36 @@ public sealed class LibsecretSecretStore : ISecretStore, IDisposable
         _worker.Start();
     }
 
+    public Task<SecretPresence> ExistsAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken) => Run<SecretPresence>(
+        () =>
+        {
+            if (prompt == SecretPrompt.Allowed)
+            {
+                // The user asked for the keychain to be unlocked: the service is asked, and may show its prompt.
+                NativeResult<bool> unlocked = _client.UnlockDefaultCollection(cancellationToken);
+                if (unlocked.Error is NativeError unlockError)
+                {
+                    return new SecretPresenceUnknown(Problem(unlockError, cancellationToken));
+                }
+            }
+
+            // A search counts the matches and reads no value.
+            NativeResult<MatchCounts> matches = _client.Search(key, cancellationToken);
+            if (matches.Error is NativeError error)
+            {
+                return new SecretPresenceUnknown(Problem(error, cancellationToken));
+            }
+
+            if (matches.Value.Unlocked > 0)
+            {
+                return new SecretPresent();
+            }
+
+            return matches.Value.Locked > 0 ? new SecretPresenceUnknown(SecretStoreProblem.Locked) : new SecretAbsent();
+        },
+        problem => new SecretPresenceUnknown(problem),
+        cancellationToken);
+
     public Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken) => Run<SecretReadResult>(
         () =>
         {
@@ -243,6 +273,12 @@ public sealed class LibsecretSecretStore : ISecretStore, IDisposable
             catch (OperationCanceledException cancelled)
             {
                 done.TrySetCanceled(cancelled.CancellationToken);
+            }
+#pragma warning disable CA1031 // Nothing thrown by a call may leave this thread: an unhandled exception here would end the process, at a moment when a token may be in its memory. Whatever it was, the keychain could not be used.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                done.TrySetResult(unavailable(SecretStoreProblem.Failed));
             }
         }, CancellationToken.None);
         return done.Task;

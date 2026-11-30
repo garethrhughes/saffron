@@ -228,6 +228,24 @@ public sealed class TurnTests : IAsyncDisposable
         _fixture.Provider.Requests.Select(request => request.Session.GetType()).ShouldBe([typeof(NewSession), typeof(NewSession)]);
     }
 
+    /// <summary>The provider's files for the session are gone (deleted from outside, or restored from an older copy). The thread must not fail the same way for ever.</summary>
+    [Fact]
+    public async Task When_the_provider_has_lost_the_session_the_next_message_starts_a_new_one()
+    {
+        await _fixture.StartAsync();
+        ThreadId thread = await _fixture.RunThreadAsync("First");
+        await using ThreadView view = _fixture.Observe(thread);
+        _fixture.Provider.Enqueue(new FakeTurn().Emit(new SessionLost()).Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "session_missing")));
+
+        await _fixture.Engine.Threads.SendAsync(thread, "Second", TestContext.Current.CancellationToken);
+        await view.WaitForTurnAsync(userMessages: 2, ThreadState.Failed);
+
+        _fixture.Column("SELECT provider_session FROM thread").ShouldBe(["<null>"]);
+        await _fixture.Engine.Threads.SendAsync(thread, "Third", TestContext.Current.CancellationToken);
+        await view.WaitForTurnAsync(userMessages: 3, ThreadState.Done);
+        _fixture.Provider.Requests.Select(request => request.Session.GetType()).ShouldBe([typeof(NewSession), typeof(ResumeSession), typeof(NewSession)]);
+    }
+
     [Fact]
     public async Task Sending_is_refused_while_the_thread_is_working()
     {

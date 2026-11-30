@@ -8,12 +8,14 @@ public abstract record StreamLine;
 
 /// <summary>
 /// The <c>system/init</c> line, emitted at the start of every turn. Counts are null when the field is missing
-/// or is not a list: a missing field is not an empty one.
+/// or is not a list: a missing field is not an empty one. <paramref name="Plugins"/> is null unless the field
+/// is a list in which every entry is an object with a string <c>name</c>: a list that cannot be read in full
+/// is not a list known to be without some plugin.
 /// </summary>
 public sealed record InitLine(
     string? Cwd, string? SessionId, string? Version,
     int? McpServers, int? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
-    IReadOnlyList<string> Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled) : StreamLine;
+    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled) : StreamLine;
 
 /// <summary>A message from the model has begun.</summary>
 public sealed record MessageStartLine : StreamLine;
@@ -82,15 +84,20 @@ public static class StreamLineParser
 
     private static InitLine Init(JsonElement root)
     {
-        List<string> plugins = [];
+        List<string>? plugins = null;
         if (root.TryGetProperty("plugins", out JsonElement listed) && listed.ValueKind == JsonValueKind.Array)
         {
+            plugins = [];
             foreach (JsonElement plugin in listed.EnumerateArray())
             {
-                if (plugin.ValueKind == JsonValueKind.Object && Text(plugin, "name") is string name)
+                if (plugin.ValueKind != JsonValueKind.Object || Text(plugin, "name") is not string name)
                 {
-                    plugins.Add(name);
+                    // An entry of a shape this adapter does not know: the list is not read, so it cannot pass.
+                    plugins = null;
+                    break;
                 }
+
+                plugins.Add(name);
             }
         }
 

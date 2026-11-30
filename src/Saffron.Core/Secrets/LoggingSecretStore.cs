@@ -15,6 +15,22 @@ public sealed partial class LoggingSecretStore(ISecretStore inner, ILogger<Loggi
     private const string Unavailable = "Unavailable";
     private const string Done = "Done";
 
+    public async Task<SecretPresence> ExistsAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        long started = Stopwatch.GetTimestamp();
+        SecretPresence result = await inner.ExistsAsync(key, prompt, cancellationToken).ConfigureAwait(false);
+        (string outcome, SecretStoreProblem problem) = result switch
+        {
+            SecretPresent => (Found, SecretStoreProblem.None),
+            SecretAbsent => (NotFound, SecretStoreProblem.None),
+            SecretPresenceUnknown unknown => (Unavailable, unknown.Problem),
+            _ => (Unavailable, SecretStoreProblem.Failed),
+        };
+        long elapsed = ElapsedMilliseconds(started);
+        Operation(logger, "exists", outcome, problem, elapsed);
+        return result;
+    }
+
     public async Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();

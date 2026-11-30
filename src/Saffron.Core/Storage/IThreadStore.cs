@@ -20,7 +20,8 @@ public sealed record InsertThread(ThreadRecord Thread) : WriteOp;
 
 public sealed record UpdateThreadState(string ThreadId, ThreadState State, ThreadStateReason Reason, DateTimeOffset At) : WriteOp;
 
-public sealed record SetThreadSession(string ThreadId, string Session, DateTimeOffset At) : WriteOp;
+/// <param name="Session">Null forgets the session: the provider no longer has it.</param>
+public sealed record SetThreadSession(string ThreadId, string? Session, DateTimeOffset At) : WriteOp;
 
 public sealed record AppendEvent(StoredEvent Event) : WriteOp;
 
@@ -110,6 +111,9 @@ public interface IThreadStore : IAsyncDisposable
     Task<IReadOnlyDictionary<string, long>> ReadHighestSeqAsync(CancellationToken cancellationToken);
 
     Task<string?> ReadSettingAsync(string key, CancellationToken cancellationToken);
+
+    /// <summary>Every setting whose key starts with <paramref name="keyPrefix"/>, by key.</summary>
+    Task<IReadOnlyDictionary<string, string>> ReadSettingsAsync(string keyPrefix, CancellationToken cancellationToken);
 
     Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken);
 }
