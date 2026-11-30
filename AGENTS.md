@@ -102,6 +102,8 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   ([0017](docs/decisions/0017-performance-budgets.md)).
 - Releases are unsigned builds on GitHub with an in-app update check
   ([0009](docs/decisions/0009-packaging-and-updates.md)).
+- Slice 2 is built in four parts: tools, permissions, projects, snapshots and diff
+  ([0019](docs/decisions/0019-slice-2-in-four-parts.md)).
 
 ## Open
 
