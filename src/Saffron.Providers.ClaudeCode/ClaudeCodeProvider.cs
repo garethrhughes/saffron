@@ -26,6 +26,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
 {
     public const string RuntimeName = "Claude Code";
 
+    /// <summary>The name the Providers card gives the program (workstream B added the member with the provider's name as its default).</summary>
+    string IProvider.RuntimeName => RuntimeName;
+
     /// <summary>The CLI versions the parser and the init check were written against (risk R-002). Outside it the Providers card says so.</summary>
     public static IReadOnlyList<string> TestedVersions { get; } = ["2.1.332"];
 

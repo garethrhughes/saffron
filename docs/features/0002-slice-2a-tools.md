@@ -1,7 +1,7 @@
 # 0002 — Slice 2a: built-in tools in the Scratchpad
 
 **Date:** 2026-11-30
-**Status:** Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
+**Status:** Built, in review (2026-11-30). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
 decisions D-1 to D-16 taken on the owner's behalf, still pending review.
 **Source:** Manual (slice 2 part a, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
@@ -945,6 +945,8 @@ Taken by the architect on the owner's behalf. **All pending review.**
 | X-3 | Preflight step 7 allows exactly the CLI's own synthetic `assistant` line (`model: "<synthetic>"` or `is_api_error_message`, with an `error`); any other `assistant` line or any `stream_event` fails `preflight_authenticated` | "No `assistant` line" | V-10: the not-logged-in path always writes one |
 | X-4 | Group write on a file or folder in the chain is allowed only when the group is the user's private group (its gid is the user's primary gid, its name is the user's name, and it lists no members). Other-write is always refused. `FileIdentity` gains `GroupId`; `IFileIdentityReader` gains `IsPrivateGroup(gid)` | Any group-write bit refused (R-020, section 2.2) | V-1: the CLI's own installer leaves `versions/` 0775 under the usual umask 002, so the literal rule refuses every default install. Residual: another account given the user's primary group by `/etc/passwd` alone is not seen (pending review; R-b) |
 | X-5 | The retry text is "Continue from where you stopped. Your last tool call may already have run: check before repeating a change." | "Continue from where you stopped." (section 5.3, D-11) | V-9: the last finished call before a kill can be missing from the CLI's transcript and is then run again on resume. Saffron still sends and records nothing again (AC-16); a repeated call shows as a new row. R-c widened |
+
+Also pending review, taken while building: Core logs the tool call and result lines (4011, 4012) as well as the adapter, so the two ids are used twice (to be renumbered); `IProvider.RuntimeName` added for the card; the preflight runs inside the send check and a failed one records nothing; open calls are closed `interrupted` at every turn end, Completed included; Retry refusals answer `ThreadBusy`; a no-session Retry with a note appends it to the last message; AC-24's accessible names for tool rows and the card group are owed (GTK 4 gives generic-role widgets no name); Retry from here sends no note even when the composer holds text.
 
 ## ADRs this design needs
 
