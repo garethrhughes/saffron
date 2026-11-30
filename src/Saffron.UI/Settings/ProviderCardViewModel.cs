@@ -64,9 +64,16 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
         ProviderConnection.SecretStoreUnavailable => "Keychain unavailable",
         ProviderConnection.SecretStoreLocked => "Keychain locked",
         ProviderConnection.RuntimeMissing => $"{RuntimeName} not found",
-        ProviderConnection.RuntimeNotTrusted => $"{RuntimeName} not checked",
+        ProviderConnection.RuntimeNotTrusted => RuntimeHeader(),
         _ => "Not connected",
     };
+
+    /// <summary>The header when the program is what blocks: the program row's own status, so the two agree.</summary>
+    private string RuntimeHeader()
+    {
+        string status = Card.Runtime is { } runtime ? RunSentences.RuntimeStatus(runtime) : "Not checked";
+        return $"{RuntimeName} {char.ToLowerInvariant(status[0])}{status[1..]}";
+    }
 
     public StatusMarkKind StatusMark => Card.Connection switch
     {

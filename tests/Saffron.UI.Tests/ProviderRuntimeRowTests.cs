@@ -89,6 +89,26 @@ public sealed class ProviderRuntimeRowTests
         card.ShowsRuntimeProblem.ShouldBeTrue();
     }
 
+    /// <summary>The card's header agrees with the program row whenever the runtime is what blocks (review).</summary>
+    [Theory]
+    [InlineData(RuntimeTrust.NotChecked, RuntimeState.Found, "Claude Code not checked")]
+    [InlineData(RuntimeTrust.Changed, RuntimeState.Found, "Claude Code changed")]
+    [InlineData(RuntimeTrust.Unsafe, RuntimeState.Unusable, "Claude Code not safe to run")]
+    [InlineData(RuntimeTrust.Untested, RuntimeState.Found, "Claude Code not a tested version")]
+    [InlineData(RuntimeTrust.PreflightFailed, RuntimeState.Found, "Claude Code check failed")]
+    [InlineData(RuntimeTrust.UnsupportedPlatform, RuntimeState.Unusable, "Claude Code not supported here")]
+    public void The_header_says_what_the_program_row_says(RuntimeTrust trust, RuntimeState state, string header)
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.Providers)!;
+        ProviderCard card = world.Providers.Cards[0] with
+        {
+            Connection = ProviderConnection.RuntimeNotTrusted,
+            Runtime = new RuntimeCard("Claude Code", state, "2.1.332", true, Found, Target, trust),
+        };
+
+        new ProviderCardViewModel(world.Providers, card).StatusText.ShouldBe(header);
+    }
+
     [Fact]
     public void A_missing_program_says_so_and_offers_check_again()
     {
@@ -149,7 +169,7 @@ public sealed class ProviderRuntimeRowTests
         ProviderCardViewModel card = new(world.Providers, world.Providers.Cards[0]);
 
         card.RuntimeStatusText.ShouldBe("Changed");
-        card.StatusText.ShouldBe("Claude Code not checked");
+        card.StatusText.ShouldBe("Claude Code changed");
         world.Workspace.DefaultComposer.Block.ShouldBe(Saffron.Contracts.Threads.SendBlock.RuntimeNotTrusted);
 
         await card.CheckRuntimeAgainCommand.ExecuteAsync(null);
