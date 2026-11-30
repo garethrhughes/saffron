@@ -111,4 +111,14 @@ public sealed class CorrectionTests
     {
         SizedBorderHandler.NativeStrokeInset(thickness).ShouldBe(inset);
     }
+
+    [Fact]
+    public void An_italic_span_is_marked_italic_and_an_upright_one_is_not()
+    {
+        string markup = SpanMarkupUsesAliasAndPoints.BuildMarkup(
+            [new SpanText("upright "), new SpanText("slanted", Italic: true)],
+            new Dictionary<string, PangoFont>());
+
+        markup.ShouldBe("upright <span style=\"italic\">slanted</span>");
+    }
 }

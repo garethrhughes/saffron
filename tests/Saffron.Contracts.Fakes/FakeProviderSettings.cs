@@ -1,0 +1,144 @@
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Providers;
+
+namespace Saffron.Contracts.Fakes;
+
+public sealed record SaveCredentialCall(ProviderId Provider, string CredentialKind, SecretText Value);
+
+public sealed record RefreshCall(ProviderId Provider, bool MayPrompt);
+
+/// <summary>
+/// The Providers list in memory. Saving stores nothing: it marks the card as holding a credential, the way
+/// the engine reports a keychain item without ever handing the value back.
+/// </summary>
+public sealed class FakeProviderSettings : IProviderSettings
+{
+    private readonly Lock _gate = new();
+    private readonly Feed<IReadOnlyList<ProviderCard>> _feed;
+    private readonly List<SaveCredentialCall> _saves = [];
+    private readonly List<RefreshCall> _refreshes = [];
+    private readonly List<ProviderId> _disconnects = [];
+    private IReadOnlyList<ProviderCard> _cards;
+
+    public FakeProviderSettings(params ProviderCard[] cards)
+    {
+        _cards = cards;
+        _feed = new Feed<IReadOnlyList<ProviderCard>>(_gate);
+    }
+
+    /// <summary>What a save answers. Null: an empty value is Empty, anything else is Saved.</summary>
+    public Func<SaveCredentialCall, CredentialSaveResult>? SaveResult { get; set; }
+
+    /// <summary>What a disconnect answers.</summary>
+    public SecretStoreProblem DisconnectProblem { get; set; } = SecretStoreProblem.None;
+
+    /// <summary>Called on every refresh, after it is recorded: a fixture changes the cards here.</summary>
+    public Action<RefreshCall>? OnRefresh { get; set; }
+
+    public IReadOnlyList<ProviderCard> Cards
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cards;
+            }
+        }
+    }
+
+    public IReadOnlyList<SaveCredentialCall> Saves => Snapshot(_saves);
+
+    public IReadOnlyList<RefreshCall> Refreshes => Snapshot(_refreshes);
+
+    public IReadOnlyList<ProviderId> Disconnects => Snapshot(_disconnects);
+
+    /// <summary>Replaces the list and tells every observer.</summary>
+    public void Publish(params ProviderCard[] cards)
+    {
+        lock (_gate)
+        {
+            _cards = cards;
+            _feed.Publish(_cards);
+        }
+    }
+
+    public IAsyncEnumerable<IReadOnlyList<ProviderCard>> ObserveAsync(CancellationToken cancellationToken) =>
+        _feed.ReadAsync(() => _cards, cancellationToken);
+
+    public Task<CredentialSaveResult> SaveCredentialAsync(ProviderId provider, string credentialKind, SecretText value, CancellationToken cancellationToken)
+    {
+        SaveCredentialCall call = new(provider, credentialKind, value);
+        lock (_gate)
+        {
+            _saves.Add(call);
+        }
+
+        CredentialSaveResult result = SaveResult?.Invoke(call)
+            ?? new CredentialSaveResult(value.IsEmpty ? CredentialSaveOutcome.Empty : CredentialSaveOutcome.Saved);
+        if (result.Outcome == CredentialSaveOutcome.Saved)
+        {
+            Change(provider, card => card with
+            {
+                Connection = ProviderConnection.Connected,
+                StoreProblem = SecretStoreProblem.None,
+                Credential = card.Credential with { IsStored = true },
+            });
+        }
+
+        return Task.FromResult(result);
+    }
+
+    public Task<SecretStoreProblem> DisconnectAsync(ProviderId provider, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _disconnects.Add(provider);
+        }
+
+        if (DisconnectProblem == SecretStoreProblem.None)
+        {
+            Change(provider, card => card with
+            {
+                Connection = ProviderConnection.NotConnected,
+                Credential = card.Credential with { IsStored = false },
+            });
+        }
+
+        return Task.FromResult(DisconnectProblem);
+    }
+
+    public Task RefreshAsync(ProviderId provider, bool mayPrompt, CancellationToken cancellationToken)
+    {
+        RefreshCall call = new(provider, mayPrompt);
+        lock (_gate)
+        {
+            _refreshes.Add(call);
+        }
+
+        OnRefresh?.Invoke(call);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Changes one card and tells every observer. An unknown provider changes nothing.</summary>
+    public void Change(ProviderId provider, Func<ProviderCard, ProviderCard> change)
+    {
+        lock (_gate)
+        {
+            if (!_cards.Any(card => card.Id == provider))
+            {
+                return;
+            }
+
+            _cards = [.. _cards.Select(card => card.Id == provider ? change(card) : card)];
+            _feed.Publish(_cards);
+        }
+    }
+
+    private T[] Snapshot<T>(List<T> list)
+    {
+        lock (_gate)
+        {
+            return [.. list];
+        }
+    }
+}

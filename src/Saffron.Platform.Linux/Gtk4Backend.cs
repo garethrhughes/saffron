@@ -1,17 +1,34 @@
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Hosting;
+using Saffron.Contracts.Input;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Windowing;
 
 namespace Saffron.Platform.Linux;
 
 /// <summary>
+/// What the corrections for stock <c>Button</c>, <c>Entry</c> and <c>Editor</c> need to know about the UI,
+/// supplied by the head so this project never references Saffron.UI.
+/// </summary>
+/// <param name="CssClassOf">The stylesheet class of a control's variant, or null when it is not restyled.</param>
+/// <param name="CssClassProperty">The name of the UI property that carries that class; the class is re-applied when it changes.</param>
+/// <param name="EditorKey">Given an editor and a key pressed in it, before the editor handles it; true swallows the key.</param>
+/// <param name="EditorNaturalHeight">Given an editor and the height all its text needs; applies it and returns true when all the text then fits.</param>
+public sealed record Gtk4ControlAdapters(
+    Func<BindableObject, string?> CssClassOf,
+    string CssClassProperty,
+    Func<BindableObject, KeyChord, bool> EditorKey,
+    Func<BindableObject, double, bool> EditorNaturalHeight);
+
+/// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
 /// (<c>Microsoft.Maui.Platforms.Linux.Gtk4</c> 0.1.0-preview.16) and can be deleted on its own when upstream
 /// closes it; the numbers are those in spikes/s1-s2-gtk4/RESULT.md, "Backend bugs and missing handlers hit".
+/// Call one overload, once: the corrections are additions to the handlers' static mappers.
 /// </summary>
 public static class Gtk4Backend
 {
+    /// <summary>The corrections that need nothing from the UI.</summary>
     public static MauiAppBuilder UseSaffronGtk4Corrections(this MauiAppBuilder builder, IReadOnlyDictionary<string, PangoFont> fontsByAlias)
     {
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Border, SizedBorderHandler>()); // gap 1, and the S6 stroke offset
@@ -19,6 +36,22 @@ public static class Gtk4Backend
         LabelIgnoresLineBreakMode.Register(); // gap 4
         SpanMarkupUsesAliasAndPoints.Register(fontsByAlias); // gap 7
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
+        EntryCompletedNeverFires.Register(); // gaps 19, 24
+        EntryAndEditorHaveNoAccessibleName.Register(); // gap 26
+        EditorTrapsTab.Register(); // gap 25
+        EditorIgnoresArrangedHeight.Register(); // gap 18
+
+        // Gap 24's icon slot (EntryIconSlotAddsHeight) is a stylesheet rule: Gtk4Stylesheet writes it.
+        return builder;
+    }
+
+    /// <summary>Every correction, including those that ask the UI something through <paramref name="controls"/>.</summary>
+    public static MauiAppBuilder UseSaffronGtk4Corrections(this MauiAppBuilder builder, IReadOnlyDictionary<string, PangoFont> fontsByAlias, Gtk4ControlAdapters controls)
+    {
+        builder.UseSaffronGtk4Corrections(fontsByAlias);
+        StockControlsHaveNoCssClass.Register(controls.CssClassOf, controls.CssClassProperty); // S6: variants are stylesheet classes
+        EditorRaisesNoKeyEvents.Register(controls.EditorKey); // gap 18
+        EditorDoesNotGrowWithItsText.Register(controls.EditorNaturalHeight); // gaps 25, 27
         return builder;
     }
 }

@@ -7,9 +7,62 @@ namespace Saffron.Platform.Linux.Corrections;
 public sealed record Gtk4ButtonStyle(string CssClass, double CornerRadius, string InkHex);
 
 /// <summary>
+/// One text-only stock <c>Button</c> variant (Pause, Save token, Disconnect): unlike a content button, the
+/// native button draws its own resting look. A null <paramref name="FillHex"/> is a transparent button.
+/// <paramref name="LabelLineHeight"/> is the factor GTK multiplies the font's own line height by.
+/// </summary>
+public sealed record Gtk4TextButtonStyle(
+    string CssClass,
+    double PaddingVertical,
+    double PaddingHorizontal,
+    double CornerRadius,
+    double BorderWidth,
+    string BorderHex,
+    string? FillHex,
+    string InkHex,
+    double LabelLineHeight);
+
+/// <summary>Selected text: the background colour and its alpha, and the ink drawn over it.</summary>
+public sealed record Gtk4SelectionStyle(string BackgroundHex, double BackgroundAlpha, string InkHex);
+
+/// <summary>
+/// A bordered single-line field (stock <c>Entry</c>). Focused, its border takes
+/// <paramref name="FocusBorderHex"/> and the spec's focus ring is drawn around it.
+/// </summary>
+public sealed record Gtk4FieldStyle(
+    string CssClass,
+    double PaddingVertical,
+    double PaddingHorizontal,
+    double CornerRadius,
+    double BorderWidth,
+    string BorderHex,
+    string FillHex,
+    string InkHex,
+    string PlaceholderHex,
+    string CaretHex,
+    Gtk4SelectionStyle Selection,
+    string FocusBorderHex);
+
+/// <summary>
+/// A frameless multi-line text area (stock <c>Editor</c>): the composer's input, whose box MAUI draws around
+/// it. <paramref name="LineHeight"/> is the factor GTK multiplies the font's own line height by.
+/// </summary>
+public sealed record Gtk4TextAreaStyle(
+    string CssClass,
+    double PaddingVertical,
+    double PaddingHorizontal,
+    string InkHex,
+    string CaretHex,
+    Gtk4SelectionStyle Selection,
+    double LineHeight);
+
+/// <summary>The scroll bar of the scroller around an editor (<see cref="Gtk4Stylesheet.EditorScrollerClass"/>).</summary>
+public sealed record Gtk4ScrollBarStyle(string ThumbHex, double Width, double CornerRadius);
+
+/// <summary>
 /// Everything the stylesheet draws, handed over by the head from the generated tokens and <c>Metrics</c>, so
 /// no colour or size is written here. The four state values are placeholders: the frames draw no hover,
-/// pressed, focused or disabled state (design question DQ-7).
+/// pressed, focused or disabled state (design question DQ-7). An optional part that is absent writes no rule.
 /// </summary>
 public sealed record Gtk4StylesheetSpec(
     IReadOnlyList<Gtk4ButtonStyle> Buttons,
@@ -19,18 +72,32 @@ public sealed record Gtk4StylesheetSpec(
     double HoverWashAlpha,
     double PressedWashAlpha,
     double DisabledOpacity,
-    double WindowCornerRadius);
+    double WindowCornerRadius,
+    IReadOnlyList<Gtk4TextButtonStyle>? TextButtons = null,
+    IReadOnlyList<Gtk4FieldStyle>? Fields = null,
+    IReadOnlyList<Gtk4TextAreaStyle>? TextAreas = null,
+    Gtk4ScrollBarStyle? EditorScrollBar = null);
 
 /// <summary>
 /// The one application stylesheet (spike S6): it removes GTK's own chrome from the widgets Saffron restyles
 /// and removes the backend's 200 ms transition on every widget (backend gap 11), which the frames do not
-/// have. Control variants are CSS classes; nothing is set per widget. The resting look of a button is drawn
-/// by its MAUI content, so only the state washes and the focus ring live here.
+/// have. Control variants are CSS classes; nothing is set per widget. The resting look of a content button is
+/// drawn by its MAUI content, so only its state washes and focus ring live here; a text-only stock button, a
+/// field and a text area are drawn by GTK, so their whole look does.
 /// </summary>
 public static class Gtk4Stylesheet
 {
-    /// <summary>On every native button Saffron creates.</summary>
+    /// <summary>On every native button Saffron creates, and on a stock button the head gives a class.</summary>
     public const string ButtonClass = "sf";
+
+    /// <summary>On a stock entry the head gives a class (<see cref="StockControlsHaveNoCssClass"/>).</summary>
+    public const string EntryClass = "sf";
+
+    /// <summary>On a stock editor's text view the head gives a class.</summary>
+    public const string TextViewClass = "sf";
+
+    /// <summary>On the scrolled window around an editor, put there by <see cref="EditorDoesNotGrowWithItsText"/>.</summary>
+    public const string EditorScrollerClass = "sf-editor-scroller";
 
     /// <summary>On the window when the app draws its own frame.</summary>
     public const string WindowClass = "sf-window";
@@ -55,13 +122,34 @@ public static class Gtk4Stylesheet
         // Buttons: every piece of theme chrome is named, because 'all: unset' would also drop the font MAUI sets.
         css.Append(invariant, $"button.{ButtonClass} {{ min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; background-image: none; background-color: transparent; box-shadow: none; text-shadow: none; outline: none; -gtk-icon-shadow: none; }}\n");
         css.Append(invariant, $"button.{ButtonClass}:disabled {{ opacity: {spec.DisabledOpacity}; }}\n");
+        string focusRing = string.Create(invariant, $"box-shadow: 0 0 0 {spec.FocusRingWidth}px alpha({spec.FocusRingHex}, {spec.FocusRingAlpha});");
         foreach (Gtk4ButtonStyle button in spec.Buttons)
         {
             string selector = $"button.{ButtonClass}.{button.CssClass}";
             css.Append(invariant, $"{selector} {{ border-radius: {button.CornerRadius}px; }}\n");
             css.Append(invariant, $"{selector}:hover {{ background-color: alpha({button.InkHex}, {spec.HoverWashAlpha}); }}\n");
             css.Append(invariant, $"{selector}:active {{ background-color: alpha({button.InkHex}, {spec.PressedWashAlpha}); }}\n");
-            css.Append(invariant, $"{selector}:focus-visible {{ box-shadow: 0 0 0 {spec.FocusRingWidth}px alpha({spec.FocusRingHex}, {spec.FocusRingAlpha}); }}\n");
+            css.Append(invariant, $"{selector}:focus-visible {{ {focusRing} }}\n");
+        }
+
+        foreach (Gtk4TextButtonStyle button in spec.TextButtons ?? [])
+        {
+            AppendTextButton(css, button, spec, focusRing);
+        }
+
+        foreach (Gtk4FieldStyle field in spec.Fields ?? [])
+        {
+            AppendField(css, field, focusRing);
+        }
+
+        foreach (Gtk4TextAreaStyle area in spec.TextAreas ?? [])
+        {
+            AppendTextArea(css, area);
+        }
+
+        if (spec.EditorScrollBar is { } bar)
+        {
+            AppendEditorScrollBar(css, bar);
         }
 
         return css.ToString();
@@ -75,4 +163,58 @@ public static class Gtk4Stylesheet
         provider.LoadFromString(css);
         Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, provider, Priority);
     }
+
+    /// <summary>
+    /// A text-only stock button draws its own resting look, over the reset every <c>button.sf</c> gets. A
+    /// filled one mixes its ink into the fill when hovered or pressed; a transparent one is washed with it.
+    /// The disabled look is the rule every <c>button.sf</c> has.
+    /// </summary>
+    private static void AppendTextButton(StringBuilder css, Gtk4TextButtonStyle button, Gtk4StylesheetSpec spec, string focusRing)
+    {
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        string selector = $"button.{ButtonClass}.{button.CssClass}";
+        css.Append(invariant, $"{selector} {{ padding: {button.PaddingVertical}px {button.PaddingHorizontal}px; border: {button.BorderWidth}px solid {button.BorderHex}; border-radius: {button.CornerRadius}px; background-color: {button.FillHex ?? "transparent"}; color: {button.InkHex}; }}\n");
+        css.Append(invariant, $"{selector} > label {{ line-height: {button.LabelLineHeight}; padding: 0; margin: 0; }}\n");
+        css.Append(invariant, $"{selector}:hover {{ background-color: {Wash(button, spec.HoverWashAlpha)}; }}\n");
+        css.Append(invariant, $"{selector}:active {{ background-color: {Wash(button, spec.PressedWashAlpha)}; }}\n");
+        css.Append(invariant, $"{selector}:focus-visible {{ {focusRing} }}\n");
+    }
+
+    private static string Wash(Gtk4TextButtonStyle button, double amount) => button.FillHex is { } fill
+        ? string.Create(CultureInfo.InvariantCulture, $"mix({fill}, {button.InkHex}, {amount})")
+        : string.Create(CultureInfo.InvariantCulture, $"alpha({button.InkHex}, {amount})");
+
+    private static void AppendField(StringBuilder css, Gtk4FieldStyle field, string focusRing)
+    {
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        string selector = $"entry.{EntryClass}.{field.CssClass}";
+        css.Append(invariant, $"{selector} {{ min-width: 0; min-height: 0; margin: 0; padding: {field.PaddingVertical}px {field.PaddingHorizontal}px; border: {field.BorderWidth}px solid {field.BorderHex}; border-radius: {field.CornerRadius}px; background-image: none; background-color: {field.FillHex}; color: {field.InkHex}; caret-color: {field.CaretHex}; box-shadow: none; outline: none; }}\n");
+        css.Append(invariant, $"{selector} > text {{ min-height: 0; padding: 0; margin: 0; }}\n");
+        css.Append(EntryIconSlotAddsHeight.RuleFor(selector)).Append('\n'); // gap 24
+        css.Append(invariant, $"{selector} > text > placeholder {{ color: {field.PlaceholderHex}; opacity: 1; }}\n");
+        css.Append(invariant, $"{selector} > text > selection {{ {SelectionDeclarations(field.Selection)} }}\n");
+        css.Append(invariant, $"{selector}:focus-within {{ border-color: {field.FocusBorderHex}; {focusRing} }}\n");
+    }
+
+    private static void AppendTextArea(StringBuilder css, Gtk4TextAreaStyle area)
+    {
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        string selector = $"textview.{TextViewClass}.{area.CssClass}";
+        css.Append(invariant, $"{selector}, {selector} > text {{ background: none; background-color: transparent; color: {area.InkHex}; caret-color: {area.CaretHex}; }}\n");
+        css.Append(invariant, $"{selector} {{ padding: {area.PaddingVertical}px {area.PaddingHorizontal}px; line-height: {area.LineHeight}; outline: none; }}\n");
+        css.Append(invariant, $"{selector} > text > selection {{ {SelectionDeclarations(area.Selection)} }}\n");
+    }
+
+    /// <summary>At its maximum height an editor's scroller shows the theme's light thumb in a trough (spike S6).</summary>
+    private static void AppendEditorScrollBar(StringBuilder css, Gtk4ScrollBarStyle bar)
+    {
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        string scrollBar = $"scrolledwindow.{EditorScrollerClass} > scrollbar";
+        css.Append(invariant, $"{scrollBar}, {scrollBar} > range > trough {{ background: none; border: none; }}\n");
+        css.Append(invariant, $"{scrollBar} > range > trough > slider {{ min-width: {bar.Width}px; border: none; border-radius: {bar.CornerRadius}px; background-color: {bar.ThumbHex}; }}\n");
+    }
+
+    private static string SelectionDeclarations(Gtk4SelectionStyle selection) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"background-color: alpha({selection.BackgroundHex}, {selection.BackgroundAlpha}); color: {selection.InkHex};");
 }

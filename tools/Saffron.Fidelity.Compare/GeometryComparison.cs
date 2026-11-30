@@ -32,12 +32,16 @@ public static class GeometryComparison
     // The reference rounds to half a pixel and the dump to a thousandth: compare without float noise.
     private const double Epsilon = 1e-9;
 
+    /// <exception cref="FidelityInputException">An expectation lists no value to compare, or an unknown one.</exception>
     public static ComparisonResult Compare(ReferenceFile reference, IReadOnlyList<DumpElement> dump, ExpectationFile expectations)
     {
+        // Before anything is judged: a bad list must stop the run even when its element is missing.
+        JudgedValues[] judged = [.. expectations.Elements.Select(ReadJudgedValues)];
         Dictionary<string, Box> referenceBoxes = IndexReference(reference);
         List<ComparedElement> compared = [];
-        foreach (Expectation expectation in expectations.Elements)
+        for (int index = 0; index < expectations.Elements.Count; index++)
         {
+            Expectation expectation = expectations.Elements[index];
             string selector = expectation.Reference ?? expectation.Id;
             DumpElement[] found = [.. dump.Where(element => element.Id == expectation.Id)];
             Box? referenceBox = referenceBoxes.TryGetValue(selector, out Box box) ? box : null;
@@ -57,7 +61,7 @@ public static class GeometryComparison
             }
             else
             {
-                compared.Add(Judge(expectation, referenceBox.Value, appBox!.Value));
+                compared.Add(Judge(expectation.Id, judged[index], referenceBox.Value, appBox!.Value));
             }
         }
 
@@ -81,15 +85,62 @@ public static class GeometryComparison
         return boxes;
     }
 
-    private static ComparedElement Judge(Expectation expectation, Box reference, Box app)
+    private static ComparedElement Judge(string id, JudgedValues judged, Box reference, Box app)
     {
-        bool within = Within(app.X - reference.X) && Within(app.Y - reference.Y)
-            && Within(app.W - reference.W) && Within(app.H - reference.H);
-        Verdict verdict = within ? Verdict.Ok : Verdict.Miss;
+        (JudgedValues Value, double Delta)[] deltas =
+        [
+            (JudgedValues.X, app.X - reference.X),
+            (JudgedValues.Y, app.Y - reference.Y),
+            (JudgedValues.W, app.W - reference.W),
+            (JudgedValues.H, app.H - reference.H),
+        ];
+        bool within = deltas.All(delta => !judged.HasFlag(delta.Value) || Within(delta.Delta));
+        string detail = string.Join(", ", deltas.Select(delta => Format(delta.Delta, judged.HasFlag(delta.Value))));
+        return new ComparedElement(id, reference, app, within ? Verdict.Ok : Verdict.Miss, detail);
+    }
 
-        string detail = FormattableString.Invariant($"{app.X - reference.X:+0.###;-0.###;0}, {app.Y - reference.Y:+0.###;-0.###;0}, {app.W - reference.W:+0.###;-0.###;0}, {app.H - reference.H:+0.###;-0.###;0}");
-        return new ComparedElement(expectation.Id, reference, app, verdict, detail);
+    /// <summary>A value that was not judged is shown in parentheses.</summary>
+    private static string Format(double delta, bool judged)
+    {
+        string text = FormattableString.Invariant($"{delta:+0.###;-0.###;0}");
+        return judged ? text : $"({text})";
+    }
+
+    private static JudgedValues ReadJudgedValues(Expectation expectation)
+    {
+        if (expectation.Compare is not { } names)
+        {
+            return JudgedValues.All;
+        }
+
+        JudgedValues judged = JudgedValues.None;
+        foreach (string? name in names)
+        {
+            judged |= name switch
+            {
+                "x" => JudgedValues.X,
+                "y" => JudgedValues.Y,
+                "w" => JudgedValues.W,
+                "h" => JudgedValues.H,
+                _ => throw new FidelityInputException($"'{expectation.Id}' compares '{name}', which is not one of x, y, w, h."),
+            };
+        }
+
+        return judged != JudgedValues.None
+            ? judged
+            : throw new FidelityInputException($"'{expectation.Id}' compares nothing: list at least one of x, y, w, h, or leave 'compare' out.");
     }
 
     private static bool Within(double delta) => Math.Abs(delta) <= Tolerance + Epsilon;
+
+    [Flags]
+    private enum JudgedValues
+    {
+        None = 0,
+        X = 1,
+        Y = 2,
+        W = 4,
+        H = 8,
+        All = X | Y | W | H,
+    }
 }

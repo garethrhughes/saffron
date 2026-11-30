@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The New thread screen (docs/design/WsNew.dc.html): header, empty state, the composer in its new-thread
+     form and the row under it. Left out, each a later slice: Diff, Terminal, "New worktree" and the base branch. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.NewThreadView"
+             x:DataType="t:NewThreadViewModel">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
+
+        <Grid Grid.Row="0" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
+                  ColumnDefinitions="Auto,Auto,*" ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
+                <!-- The header's row is as tall as the frame's buttons make it, though slice 1 draws none here. -->
+                <BoxView Grid.Column="2" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
+                         Opacity="0" InputTransparent="True" HorizontalOptions="End" />
+                <Label Grid.Column="0" d:DesignId.Id="h1:thread-title" Text="{Binding Title}"
+                       Style="{StaticResource Text.ThreadTitle}"
+                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                <Border Grid.Column="1" VerticalOptions="Center" StrokeThickness="0"
+                        Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
+                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                    </Border.StrokeShape>
+                    <Label Text="{Binding LocationLabel}" Style="{StaticResource Text.Mono11}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </Grid>
+            <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+        </Grid>
+
+        <VerticalStackLayout Grid.Row="1" Spacing="{x:Static d:Metrics+EmptyState.Gap}"
+                             Padding="{x:Static d:Metrics+EmptyState.Padding}"
+                             HorizontalOptions="Center" VerticalOptions="Center">
+            <Path c:Icon.Data="{x:Static c:IconPaths.EmptyThread}"
+                  c:Icon.Size="{x:Static d:Metrics+EmptyState.MarkSize}"
+                  c:Icon.StrokeWidth="{x:Static d:Metrics+EmptyState.MarkStroke}"
+                  Stroke="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
+            <Label Text="{Binding EmptyStateText}" Style="{StaticResource Text.EmptyState}"
+                   TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
+        </VerticalStackLayout>
+
+        <Grid Grid.Row="2" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
+            <VerticalStackLayout Spacing="{x:Static d:Metrics+Composer.NewThreadOuterGap}"
+                                 MaximumWidthRequest="{x:Static d:Metrics+Composer.NewThreadMaxWidth}">
+                <t:ComposerView BindingContext="{Binding Composer}" />
+
+                <Grid Padding="{x:Static d:Metrics+Composer.UnderRowPadding}" ColumnDefinitions="Auto,*,Auto"
+                      ColumnSpacing="{x:Static d:Metrics+Composer.ChipGap}">
+                    <!-- Where the thread runs. One fixed choice in slice 1, so the chip is inert (DQ-20). -->
+                    <c:ContentButton Grid.Column="0" Variant="Chip" VerticalOptions="Center"
+                                     d:DesignId.Id="{Binding LocationLabel, StringFormat='button:{0}'}"
+                                     SemanticProperties.Description="{Binding LocationLabel}">
+                        <Border StrokeThickness="{x:Static d:Metrics+Composer.ChipBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                Padding="{x:Static d:Metrics+Composer.ChipPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.ChipRadius}" />
+                            </Border.StrokeShape>
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+Composer.ChipInnerGap}">
+                                <Label Text="{Binding LocationLabel}" Style="{StaticResource Text.ChipLabel}"
+                                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                <Path c:Icon.Data="{x:Static c:IconPaths.Chevron}"
+                                      c:Icon.Size="{x:Static d:Metrics+Composer.ChevronSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.ChevronStroke}"
+                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </Border>
+                    </c:ContentButton>
+                    <Label Grid.Column="2" Text="{Binding RunsLine}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                </Grid>
+            </VerticalStackLayout>
+        </Grid>
+    </Grid>
+</ContentView>

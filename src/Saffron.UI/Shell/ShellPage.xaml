@@ -9,6 +9,9 @@
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
              xmlns:shell="clr-namespace:Saffron.UI.Shell"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             xmlns:w="clr-namespace:Saffron.UI.Workspace"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
              x:Class="Saffron.UI.Shell.ShellPage"
              x:DataType="shell:ShellViewModel">
     <ContentPage.Resources>
@@ -233,9 +236,9 @@
                   RowDefinitions="Auto,*,Auto" RowSpacing="0"
                   BackgroundColor="{DynamicResource Color.RailBg}">
                 <VerticalStackLayout Grid.Row="0" Spacing="{x:Static d:Metrics+Rail.ItemGap}">
-                    <!-- Starting a thread arrives with slice 1; the button is drawn and inert until then. -->
                     <c:ContentButton d:DesignId.Id="button:New thread" SemanticProperties.Description="New thread"
                                      Variant="RailAction" HorizontalOptions="Center"
+                                     Command="{Binding NewThreadCommand}"
                                      Margin="{x:Static d:Metrics+Rail.NewThreadMargin}">
                         <Border WidthRequest="{x:Static d:Metrics+Rail.ButtonSize}"
                                 HeightRequest="{x:Static d:Metrics+Rail.ButtonSize}"
@@ -275,23 +278,77 @@
                 </VerticalStackLayout>
             </Grid>
 
-            <!-- Side panel: 248 wide with its 1px right border inside it. Its lists arrive with slice 1. -->
-            <Grid Grid.Column="1" d:DesignId.Id="aside:Projects and threads"
-                  SemanticProperties.Description="Projects and threads"
+            <!-- Side panel: 248 wide with its 1px right border inside it. What it lists follows the destination. -->
+            <Grid Grid.Column="1" x:Name="SidePanel"
                   WidthRequest="{x:Static d:Metrics+SidePanel.Width}"
                   ColumnDefinitions="*,Auto" ColumnSpacing="0"
                   BackgroundColor="{DynamicResource Color.PanelBg}"
                   IsVisible="{Binding IsSidePanelVisible}">
-                <Label Grid.Column="0" d:DesignId.Id="p:Workspace" Text="WORKSPACE"
-                       Style="{StaticResource Text.PanelTitle}"
-                       Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
-                       TextColor="{DynamicResource Color.TextSecondary}"
-                       HorizontalOptions="Start" VerticalOptions="Start" />
+                <Grid Grid.Column="0" IsVisible="{Binding ShowsWorkspace}">
+                    <w:SidePanelView BindingContext="{Binding Workspace}" />
+                </Grid>
+                <Grid Grid.Column="0" IsVisible="{Binding ShowsSettings}">
+                    <s:SettingsPanelView BindingContext="{Binding Settings}" />
+                </Grid>
                 <BoxView Grid.Column="1" WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
                          Color="{DynamicResource Color.BorderColor}" />
             </Grid>
 
-            <Grid Grid.Column="2" d:DesignId.Id="main" BackgroundColor="{DynamicResource Color.Surface}" />
+            <Grid Grid.Column="2" d:DesignId.Id="main" BackgroundColor="{DynamicResource Color.Surface}">
+
+                <!-- Workspace: a new thread, or the open one. -->
+                <Grid IsVisible="{Binding ShowsWorkspace}">
+                    <Grid BindingContext="{Binding Workspace}" x:DataType="w:WorkspaceViewModel">
+                        <Grid IsVisible="{Binding IsNewThread}">
+                            <t:NewThreadView BindingContext="{Binding NewThread}" />
+                        </Grid>
+                        <Grid IsVisible="{Binding IsThread}">
+                            <t:ThreadView BindingContext="{Binding OpenThread}" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- Settings: Providers, or a section that is not built. -->
+                <Grid IsVisible="{Binding ShowsSettings}">
+                    <Grid BindingContext="{Binding Settings}" x:DataType="s:SettingsViewModel">
+                        <Grid IsVisible="{Binding IsProviders}">
+                            <s:ProvidersView />
+                        </Grid>
+                        <VerticalStackLayout x:Name="SectionNotBuilt"
+                                             Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+                                             Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+                            <Label Text="{Binding SelectedSection}" Style="{StaticResource Text.PageTitle}"
+                                   TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                            <Label Text="{x:Static shell:ShellPage.NotBuiltYet}" Style="{StaticResource Text.Body}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                        </VerticalStackLayout>
+                    </Grid>
+                </Grid>
+
+                <!-- PLACEHOLDER (DQ-25): a destination that is not built. -->
+                <VerticalStackLayout IsVisible="{Binding ShowsNotBuilt}"
+                                     Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+                                     Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+                    <Label Text="{Binding NotBuiltTitle}" Style="{StaticResource Text.PageTitle}"
+                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                    <Label Text="{Binding NotBuiltText}" Style="{StaticResource Text.Body}"
+                           TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                </VerticalStackLayout>
+
+                <!-- PLACEHOLDER (DQ-24): the engine did not start. Nothing else is shown and nothing is called. -->
+                <VerticalStackLayout IsVisible="{Binding IsStartupError}" d:DesignId.Id="page:startup-error"
+                                     Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
+                                     Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+                    <Label Text="{Binding StartupErrorTitle}" Style="{StaticResource Text.PageTitle}"
+                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                    <Label Text="{Binding StartupErrorText}" Style="{StaticResource Text.BodyWrap}"
+                           TextColor="{DynamicResource Color.TextPrimary}" HorizontalOptions="Start" />
+                    <Label Text="{Binding LogDirectoryLabel}" Style="{StaticResource Text.Body}"
+                           TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                    <c:SelectableLabel Text="{Binding LogDirectory}" Style="{StaticResource Text.Mono12}"
+                                       TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                </VerticalStackLayout>
+            </Grid>
         </Grid>
     </Grid>
 </ContentPage>

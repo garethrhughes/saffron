@@ -1,0 +1,75 @@
+{
+  "frame": "Providers.dc.html",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "svg:Saffron mark"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Settings sections"
+    },
+    {
+      "id": "main",
+      "reference": "main:Providers Where models come from. Agents and wor"
+    },
+    {
+      "id": "header:providers",
+      "reference": "header:Providers Where models come from. Agents and wor"
+    },
+    {
+      "id": "h1:Providers"
+    },
+    {
+      "id": "h2:Anthropic",
+      "reference": "h2:#pv-anthropic"
+    },
+    {
+      "id": "button:Replace token"
+    },
+    {
+      "id": "button:Disconnect"
+    }
+  ]
+}

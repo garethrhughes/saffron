@@ -143,7 +143,20 @@ public static class Metrics
         public const double DoneTickSize = 12;
         public const double DoneTickStroke = 3;
 
+        /// <summary>The frames disagree: WsNew gives the marks a 2px side margin, Main gives none. One pixel is within tolerance of both.</summary>
+        public const double MarkSideMargin = 1;
+
+        /// <summary>The needs-you diamond is a 7px square turned 45 degrees: its drawn box is its diagonal.</summary>
+        public const double DiamondBox = 10;
+
         public static readonly Thickness TitleMargin = new(TitlePaddingHorizontal, TitlePaddingTop, TitlePaddingHorizontal, TitlePaddingBottom);
+        public static readonly Thickness ListPadding = new(ListPaddingHorizontal, 0, ListPaddingHorizontal, ListPaddingBottom);
+        public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
+        public static readonly Thickness ChildRowPadding = new(ChildRowIndent, RowPaddingVertical, RowPaddingHorizontal, RowPaddingVertical);
+        public static readonly Thickness FirstSectionLabelMargin = new(RowPaddingHorizontal, FirstSectionLabelMarginTop, RowPaddingHorizontal, SectionLabelMarginBottom);
+        public static readonly Thickness SectionLabelMargin = new(RowPaddingHorizontal, SectionLabelMarginTop, RowPaddingHorizontal, SectionLabelMarginBottom);
+        public static readonly Thickness FooterPadding = new(FooterPaddingHorizontal, FooterPaddingVertical);
+        public static readonly Thickness MarkMargin = new(MarkSideMargin, 0);
     }
 
     public static class ThreadHeader
@@ -168,6 +181,13 @@ public static class Metrics
         public const double KeyCapPaddingHorizontal = 5;
         public const double KeyCapRadius = 4;
         public const double KeyCapBorder = 1;
+
+        /// <summary>The header's row is as tall as its tallest button even when it holds none (WsNew: 56 with the border).</summary>
+        public const double ContentMinHeight = 31;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+        public static readonly Thickness LocationPillPadding = new(BranchPillPaddingHorizontal, BranchPillPaddingVertical);
+        public static readonly Thickness KeyCapPadding = new(KeyCapPaddingHorizontal, KeyCapPaddingVertical);
     }
 
     public static class Composer
@@ -194,5 +214,157 @@ public static class Metrics
         public const double SendButtonRadius = 8;
         public const double SendIconSize = 14;
         public const double SendIconStroke = 2.5;
+
+        /// <summary>The new-thread form (WsNew): a wider top padding and gap, a 64px input, and a row under the box.</summary>
+        public const double NewThreadMaxWidth = 820;
+        public const double NewThreadPaddingTop = 14;
+        public const double NewThreadGap = 12;
+        public const double NewThreadInputMinHeight = 68;
+        public const double NewThreadOuterGap = 8;
+        public const double UnderRowPaddingHorizontal = 4;
+
+        /// <summary>The reply form's input is one line of 14px text, 22.5 in the frame, and grows to six lines (spike S6).</summary>
+        public const double ReplyInputMinHeight = 22.5;
+        public const double InputMaxHeight = 123.8;
+
+        /// <summary>The text view's own inset, which the frame's textarea has as its 2px padding.</summary>
+        public const double InputInsetVertical = 2;
+        public const double InputInsetHorizontal = 2;
+
+        /// <summary>PLACEHOLDER: the scroll bar the input shows at its maximum height is not drawn in any frame.</summary>
+        public const double ScrollBarWidth = 6;
+        public const double ScrollBarRadius = 3;
+
+        public static readonly Thickness OuterPadding = new(OuterPaddingHorizontal, OuterPaddingTop, OuterPaddingHorizontal, OuterPaddingBottom);
+        public static readonly Thickness ReplyPadding = new(PaddingHorizontal, PaddingTop, PaddingHorizontal, PaddingBottom);
+        public static readonly Thickness NewThreadPadding = new(PaddingHorizontal, NewThreadPaddingTop, PaddingHorizontal, PaddingBottom);
+        public static readonly Thickness ChipPadding = new(ChipPaddingHorizontal, ChipPaddingVertical);
+        public static readonly Thickness UnderRowPadding = new(UnderRowPaddingHorizontal, 0);
+    }
+
+    /// <summary>The 28px mark and one line in the middle of an empty thread (WsNew).</summary>
+    public static class EmptyState
+    {
+        public const double MarkSize = 28;
+        public const double MarkStroke = 1.5;
+        public const double Gap = 8;
+        public const double Padding = 24;
+    }
+
+    /// <summary>The transcript (Main, section "Thread").</summary>
+    public static class Transcript
+    {
+        public const double PaddingTop = 20;
+        public const double PaddingHorizontal = 24;
+        public const double PaddingBottom = 8;
+        public const double RowGap = 14;
+        public const double ListItemGap = 4;
+        public const double ListIndent = 22;
+        public const double BubbleMaxWidthFraction = 0.78;
+        public const double BubbleRadius = 10;
+        public const double BubbleBorder = 1;
+        public const double BubblePaddingVertical = 10;
+        public const double BubblePaddingHorizontal = 14;
+        public const double InlineCodeSize = 12.5;
+        public const double ErrorGap = 8;
+
+        /// <summary>A row not yet measured is assumed this tall: a paragraph of two or three lines.</summary>
+        public const double RowEstimate = 60;
+
+        /// <summary>Rows are realised this far above and below what is in view (spike S2).</summary>
+        public const double Overscan = 300;
+
+        public static readonly Thickness BubblePadding = new(BubblePaddingHorizontal, BubblePaddingVertical);
+        public static readonly Thickness RowPadding = new(PaddingHorizontal, 0, PaddingHorizontal, RowGap);
+        public static readonly Thickness ListItemPadding = new(PaddingHorizontal, 0, PaddingHorizontal, ListItemGap);
+        public static readonly Thickness ListPadding = new(0, PaddingTop, 0, 0);
+    }
+
+    /// <summary>PLACEHOLDER (DQ-16): the event log panel. 232 is the smaller drawer height the frames use; a row is the states frame's list row.</summary>
+    public static class EventLog
+    {
+        public const double Height = 232;
+        public const double RowHeight = 32;
+        public const double RowPaddingHorizontal = 24;
+        public const double ColumnGap = 12;
+        public const double SeqColumn = 48;
+        public const double TimeColumn = 72;
+        public const double KindColumn = 150;
+        public const double BorderWidth = 1;
+
+        public static readonly Thickness RowPadding = new(RowPaddingHorizontal, 0);
+    }
+
+    /// <summary>Settings: providers (docs/design/Providers.dc.html).</summary>
+    public static class Providers
+    {
+        public const double HeaderPaddingTop = 18;
+        public const double HeaderPaddingHorizontal = 24;
+        public const double HeaderPaddingBottom = 14;
+        public const double HeaderGap = 4;
+        public const double ContentPadding = 24;
+        public const double ContentGap = 16;
+        public const double ContentMaxWidth = 760;
+        public const double CardRadius = 10;
+        public const double CardBorder = 1;
+        public const double CardHeaderPaddingVertical = 14;
+        public const double RowPaddingVertical = 12;
+        public const double RowPaddingHorizontal = 16;
+        public const double CardHeaderGap = 10;
+        public const double RowGap = 12;
+        public const double CredentialTextGap = 2;
+        public const double BadgePaddingVertical = 3;
+        public const double BadgePaddingHorizontal = 7;
+        public const double StatusGap = 6;
+        public const double StatusTickSize = 11;
+        public const double ModelChipGap = 6;
+        public const double ModelChipPaddingVertical = 3;
+        public const double ModelChipPaddingHorizontal = 10;
+        public const double ModelChipBorder = 1;
+        public const double FieldWidth = 355;
+        public const double FieldHeight = 34;
+        public const double FieldPaddingVertical = 8;
+        public const double FieldPaddingHorizontal = 10;
+        public const double FieldRadius = 8;
+        public const double FieldBorder = 1;
+        public const double EntryErrorGap = 4;
+
+        public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
+        public static readonly Thickness CardHeaderPadding = new(RowPaddingHorizontal, CardHeaderPaddingVertical);
+        public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
+        public static readonly Thickness BadgePadding = new(BadgePaddingHorizontal, BadgePaddingVertical);
+        public static readonly Thickness ModelChipPadding = new(ModelChipPaddingHorizontal, ModelChipPaddingVertical);
+        public static readonly Thickness DetailBelowMargin = new(RowPaddingHorizontal, 0, RowPaddingHorizontal, RowPaddingVertical);
+    }
+
+    /// <summary>Text-only buttons (Pause, Replace token, Disconnect): 13px medium, 1px border, radius 8, padding 6 by 12.</summary>
+    public static class TextButton
+    {
+        public const double PaddingVertical = 6;
+        public const double PaddingHorizontal = 12;
+        public const double Radius = 8;
+        public const double Border = 1;
+        public const double FontSize = 13;
+        public const double Gap = 8;
+    }
+
+    /// <summary>PLACEHOLDER (DQ-9): the minimum window size is not decided.</summary>
+    public static class MinimumWindow
+    {
+        public const double Width = 960;
+        public const double Height = 640;
+    }
+
+    /// <summary>The status marks (docs/design/WsStates.dc.html).</summary>
+    public static class Marks
+    {
+        public const double Dot = 8;
+        public const double RingStroke = 1.5;
+        public const double BarWidth = 8;
+        public const double BarHeight = 2;
+        public const double Diamond = 7;
+        public const double DiamondRadius = 1;
+        public const double Glyph = 12;
+        public const double GlyphStroke = 3;
     }
 }

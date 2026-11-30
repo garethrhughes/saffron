@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Hosting;
+using Saffron.App.Linux.Composition;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
 using Saffron.Core.Diagnostics;
@@ -15,14 +16,17 @@ using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Shell;
+using Saffron.UI.Threads;
 
 namespace Saffron.App.Linux;
 
 /// <summary>
 /// The Linux composition root. Types are registered explicitly: no assembly scanning (proposal 0001,
 /// section 6). This and <see cref="Program"/> are the only code that knows every project.
+/// The engine is the default composition (<see cref="EngineServices.AddSaffronEngine"/>); a build with the
+/// fidelity hooks composes the in-memory fakes instead when <c>--fidelity-fixture</c> names a fixture.
 /// </summary>
-public static class MauiProgram
+public static partial class MauiProgram
 {
     public static MauiApp CreateMauiApp(LaunchOptions options)
     {
@@ -36,7 +40,7 @@ public static class MauiProgram
                     fonts.AddFont(face.FileName, face.Alias);
                 }
             })
-            .UseSaffronGtk4Corrections(Fonts.All.ToDictionary(face => face.Alias, face => new PangoFont(face.Family, face.Weight)))
+            .UseSaffronGtk4Corrections(Fonts.All.ToDictionary(face => face.Alias, face => new PangoFont(face.Family, face.Weight)), ControlAdapters)
             .ConfigureMauiHandlers(handlers =>
             {
                 handlers.AddHandler<SelectableLabel, SelectableLabelHandler>();
@@ -55,13 +59,41 @@ public static class MauiProgram
         builder.Services.AddSingleton<ShellViewModel>();
         builder.Services.AddSingleton<ShellPage>();
         builder.Services.AddSingleton<Gtk4Shell>();
+        builder.Services.AddSingleton<AppLifetime>();
+
+        bool usesFixture = false;
+        AddFixture(builder.Services, options, ref usesFixture);
+        if (!usesFixture)
+        {
+            builder.Services.AddSaffronEngine(paths);
+        }
 
         return builder.Build();
     }
+
+    /// <summary>True when this build can show <paramref name="name"/>. A build without the fidelity hooks has no fixture.</summary>
+    public static bool IsKnownFixture(string name)
+    {
+        bool known = false;
+        CheckFixture(name, ref known);
+        return known;
+    }
+
+    /// <summary>Composes the fakes for the fixture the command line names, in a build that has them.</summary>
+    static partial void AddFixture(IServiceCollection services, LaunchOptions options, ref bool added);
+
+    static partial void CheckFixture(string name, ref bool known);
 
     /// <summary>How the native button handler talks to the UI's button type, which Saffron.Platform.Linux never sees.</summary>
     private static ContentButtonAdapter<ContentButton> ContentButtons { get; } = new(
         Activate: button => button.Activate(),
         CssClass: button => PlaceholderButtonStates.ShapeOf(button.Variant).Name,
         MappedProperties: [nameof(ContentButton.Variant)]);
+
+    /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
+    private static Gtk4ControlAdapters ControlAdapters { get; } = new(
+        CssClassOf: ControlClasses.GetClass,
+        CssClassProperty: ControlClasses.ClassProperty.PropertyName,
+        EditorKey: ComposerView.HandleKey,
+        EditorNaturalHeight: ComposerView.ApplyNaturalHeight);
 }

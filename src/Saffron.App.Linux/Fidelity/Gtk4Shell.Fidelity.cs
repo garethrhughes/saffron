@@ -1,61 +1,146 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Fakes;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Design.Generated;
 using Saffron.UI.Shell;
 
 namespace Saffron.App.Linux;
 
 /// <summary>
-/// Fidelity hooks (ADR 0015), compiled only with SAFFRON_FIDELITY_HOOKS. With <c>--fidelity-out</c> the app
-/// shows a frame's example content, waits for layout to settle, writes the box of every element that carries
-/// a design id to <c>geometry.json</c>, and then writes an empty <c>ready</c> file. The script that launched
-/// it captures the screen and stops the process.
+/// Fidelity hooks (ADR 0015), compiled only with SAFFRON_FIDELITY_HOOKS. With a fixture the app shows that
+/// fixture's content on the fakes. With <c>--fidelity-out</c> it also waits for layout to settle, writes the
+/// box of every element that carries a design id to <c>geometry.json</c>, the points whose colour the
+/// capture must show to <c>colours.json</c>, with <c>--fidelity-measure</c> the frame times of a streaming
+/// fixture to <c>perf.json</c>, and then an empty <c>ready</c> file. The script that launched it captures
+/// the screen and stops the process.
 /// </summary>
 public sealed partial class Gtk4Shell
 {
-    private const string MainFixture = "Main";
     private const string GeometryFileName = "geometry.json";
+    private const string ColoursFileName = "colours.json";
+    private const string PerfFileName = "perf.json";
     private const string ReadyFileName = "ready";
     private const int BoxDecimals = 3;
+    private const double FrameBudgetMilliseconds = 16.7;
 
     // Layout and font loading finish within a few frames; the spike measured content laid out about 1 s after start.
     private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(1500);
 
+    /// <summary>
+    /// Where a capture must show a role's colour, as a point inside the element with that design id: an inset
+    /// from its left or right edge and its top or bottom edge (negative counts from the far edge), or the
+    /// centre when both are zero. Each point is on a flat fill, clear of text and antialiased edges.
+    /// </summary>
+    private static readonly (string Id, string Role, Func<SaffronPalette, Color> Colour, double X, double Y)[] ColourPoints =
+    [
+        ("header:top-bar", "rail-bg", palette => palette.RailBg, 46, 22),
+        ("nav:Destinations", "rail-bg", palette => palette.RailBg, 3, 400),
+        ("button:New thread", "rail-action", palette => palette.RailAction, 6, 6),
+        ("aside:Projects and threads", "panel-bg", palette => palette.PanelBg, 4, 300),
+        ("aside:Settings sections", "panel-bg", palette => palette.PanelBg, 4, 300),
+        ("main", "surface", palette => palette.Surface, 6, 200),
+        ("header:thread", "surface", palette => palette.Surface, -6, 6),
+        ("header:providers", "surface", palette => palette.Surface, -6, 6),
+        ("span:Working", "warn", palette => palette.Warn, 0, 0),
+        ("span:Needs you", "warn", palette => palette.Warn, 0, 0),
+        ("span:Connected", "ok", palette => palette.Ok, 0, 0),
+        ("textarea:#nt-task", "surface-alt", palette => palette.SurfaceAlt, -8, -8),
+        ("input:#dr-msg", "surface-alt", palette => palette.SurfaceAlt, -8, -4),
+        ("button:Start thread", "primary", palette => palette.Primary, 5, 5),
+        ("button:Send", "primary", palette => palette.Primary, 5, 5),
+        ("button:Pause", "surface-raised", palette => palette.SurfaceRaised, 4, 16),
+        ("button:Replace token", "surface-raised", palette => palette.SurfaceRaised, 4, 16),
+        ("button:Disconnect", "surface-alt", palette => palette.SurfaceAlt, 4, 16),
+    ];
+
     partial void AfterAttach(Page page, Gtk.Window window)
     {
-        if (options.FidelityOutputDirectory is not { } directory)
+        if (page.BindingContext is not ShellViewModel shell)
         {
             return;
         }
 
-        if (options.FidelityFixture == MainFixture && page.BindingContext is ShellViewModel shell)
+        // With no fixture the head runs on the engine, and the dump is of whatever that shows.
+        FakeWorld? world = _services.GetService<FakeWorld>();
+        shell.AvatarInitials = world?.AvatarInitials ?? string.Empty;
+        WhenStarted(shell, () =>
         {
-            // docs/design/Main.dc.html: "1 needs you" in the status pill and the avatar "GH" on the rail.
-            shell.ThreadsNeedingYou = 1;
-            shell.AvatarInitials = "GH";
-        }
+            if (world?.Screen == FixtureScreen.Providers)
+            {
+                shell.OpenProviders();
+            }
 
-        page.Dispatcher.DispatchDelayed(SettleTime, () =>
-        {
-            try
+            if (options.FidelityOutputDirectory is not { } directory)
             {
-                Directory.CreateDirectory(directory);
-                WriteGeometry(page, window, Path.Combine(directory, GeometryFileName));
-                File.WriteAllText(Path.Combine(directory, ReadyFileName), string.Empty);
+                world?.Start();
+                return;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                FidelityDumpFailed(logger, exception.GetType().Name);
-            }
+
+            page.Dispatcher.DispatchDelayed(SettleTime, () => _ = DumpAsync(page, window, world, directory));
         });
     }
 
-    /// <summary>One entry per design id: the box GTK allocated and drew, in window coordinates.</summary>
-    private static void WriteGeometry(Page page, Gtk.Window window, string path)
+    private static void WhenStarted(ShellViewModel shell, Action action)
     {
+        if (shell.Stage != AppStage.Starting)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ShellViewModel.Stage) && shell.Stage != AppStage.Starting)
+            {
+                shell.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        shell.PropertyChanged += OnChanged;
+    }
+
+    private async Task DumpAsync(Page page, Gtk.Window window, FakeWorld? world, string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            if (world is not null && options.FidelityMeasureSeconds is { } seconds && FindTranscript(page) is { } list)
+            {
+                await MeasureAsync(list, world, TimeSpan.FromSeconds(seconds), Path.Combine(directory, PerfFileName));
+            }
+            else
+            {
+                world?.Start();
+            }
+
+            Dictionary<string, Rect> boxes = WriteGeometry(page, window, Path.Combine(directory, GeometryFileName));
+            WriteColours(boxes, _palette, Path.Combine(directory, ColoursFileName));
+            await File.WriteAllTextAsync(Path.Combine(directory, ReadyFileName), string.Empty);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            FidelityDumpFailed(logger, exception.GetType().Name);
+        }
+    }
+
+    private static VirtualList? FindTranscript(Page page) =>
+        ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<VirtualList>().FirstOrDefault(list => list.TakesPagingKeys && list.IsVisible && list.Height > 0);
+
+    /// <summary>One entry per design id: the box GTK allocated and drew, in window coordinates.</summary>
+    private static Dictionary<string, Rect> WriteGeometry(Page page, Gtk.Window window, string path)
+    {
+        Dictionary<string, Rect> visible = [];
         using FileStream stream = File.Create(path);
         using Utf8JsonWriter json = new(stream, new JsonWriterOptions { Indented = true });
         json.WriteStartArray();
@@ -67,10 +152,20 @@ public sealed partial class Gtk4Shell
                 continue;
             }
 
+            // An element that is not on screen (a hidden page, a pooled row) is left out: the same id may be
+            // carried by the one that is, and an expected element that is missing still fails the comparison.
+            bool shown = visual.IsVisible && widget.GetMapped();
+            if (!shown)
+            {
+                continue;
+            }
+
+            visible.TryAdd(id, new Rect(bounds.GetX(), bounds.GetY(), bounds.GetWidth(), bounds.GetHeight()));
+
             json.WriteStartObject();
             json.WriteString("id", id);
             json.WriteString("type", visual.GetType().Name);
-            json.WriteBoolean("visible", visual.IsVisible && widget.GetMapped());
+            json.WriteBoolean("visible", shown);
             json.WriteNumber("x", Math.Round(bounds.GetX(), BoxDecimals));
             json.WriteNumber("y", Math.Round(bounds.GetY(), BoxDecimals));
             json.WriteNumber("w", Math.Round(bounds.GetWidth(), BoxDecimals));
@@ -79,6 +174,106 @@ public sealed partial class Gtk4Shell
         }
 
         json.WriteEndArray();
+        return visible;
+    }
+
+    /// <summary>The points to sample in the capture and the colour each must be, from the generated palette.</summary>
+    private static void WriteColours(Dictionary<string, Rect> boxes, SaffronPalette palette, string path)
+    {
+        using FileStream stream = File.Create(path);
+        using Utf8JsonWriter json = new(stream, new JsonWriterOptions { Indented = true });
+        json.WriteStartArray();
+        foreach ((string id, string role, Func<SaffronPalette, Color> colour, double x, double y) in ColourPoints)
+        {
+            if (!boxes.TryGetValue(id, out Rect box))
+            {
+                continue;
+            }
+
+            bool centre = x == 0 && y == 0;
+            json.WriteStartObject();
+            json.WriteString("id", id);
+            json.WriteString("role", role);
+            json.WriteString("expected", Hex(colour(palette)));
+            json.WriteNumber("x", Math.Round(centre ? box.Center.X : x < 0 ? box.Right + x : box.Left + x, BoxDecimals));
+            json.WriteNumber("y", Math.Round(centre ? box.Center.Y : y < 0 ? box.Bottom + y : box.Top + Math.Min(y, box.Height / 2), BoxDecimals));
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+    }
+
+    /// <summary>
+    /// Frame time while the fixture streams: each frame from the GTK frame clock's before-paint to its
+    /// after-paint, as spike S2 measured it. Also what the panel did meanwhile: how often the tail row and any
+    /// other row were measured, how many row views exist, and whether the view ended at the bottom.
+    /// </summary>
+    private static async Task MeasureAsync(VirtualList list, FakeWorld world, TimeSpan duration, string path)
+    {
+        if (list.Handler?.PlatformView is not Gtk.ScrolledWindow scrolled || scrolled.GetFrameClock() is not { } clock)
+        {
+            world.Start();
+            return;
+        }
+
+        List<double> frames = [];
+        long started = 0;
+        int tailMeasures = 0;
+        int otherMeasures = 0;
+        void OnBefore(Gdk.FrameClock sender, EventArgs args) => started = Stopwatch.GetTimestamp();
+        void OnAfter(Gdk.FrameClock sender, EventArgs args)
+        {
+            if (started != 0)
+            {
+                frames.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+        }
+
+        void OnMeasured(int index)
+        {
+            if (list.Source is { } source && index == source.Count - 1)
+            {
+                tailMeasures++;
+            }
+            else
+            {
+                otherMeasures++;
+            }
+        }
+
+        int rowsBefore = list.Source?.Count ?? 0;
+        clock.OnBeforePaint += OnBefore;
+        clock.OnAfterPaint += OnAfter;
+        list.RowMeasured += OnMeasured;
+        world.Start();
+        await Task.Delay(duration);
+        clock.OnBeforePaint -= OnBefore;
+        clock.OnAfterPaint -= OnAfter;
+        list.RowMeasured -= OnMeasured;
+
+        Gtk.Adjustment adjustment = scrolled.GetVadjustment()!;
+        double[] sorted = [.. frames.Order()];
+        double Percentile(double p) => sorted.Length == 0 ? 0 : sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(p * sorted.Length) - 1)];
+        using FileStream stream = File.Create(path);
+        using Utf8JsonWriter json = new(stream, new JsonWriterOptions { Indented = true });
+        json.WriteStartObject();
+        json.WriteNumber("seconds", duration.TotalSeconds);
+        json.WriteNumber("tokensPerSecond", world.TokensPerSecond);
+        json.WriteNumber("frames", sorted.Length);
+        json.WriteNumber("frameMsP50", Math.Round(Percentile(0.5), BoxDecimals));
+        json.WriteNumber("frameMsP95", Math.Round(Percentile(0.95), BoxDecimals));
+        json.WriteNumber("frameMsMax", Math.Round(sorted.Length == 0 ? 0 : sorted[^1], BoxDecimals));
+        json.WriteNumber("framesOverBudget", sorted.Count(frame => frame > FrameBudgetMilliseconds));
+        json.WriteNumber("rowsAtStart", rowsBefore);
+        json.WriteNumber("rowsAtEnd", list.Source?.Count ?? 0);
+        json.WriteNumber("tailRowMeasures", tailMeasures);
+        json.WriteNumber("otherRowMeasures", otherMeasures);
+        json.WriteNumber("rowViewsRealised", list.RealisedCount);
+        json.WriteNumber("rowViewsCreated", list.PooledViews);
+        json.WriteBoolean("stickToBottom", list.StickToBottom);
+        json.WriteBoolean("atBottom", Math.Abs(adjustment.GetValue() + adjustment.GetPageSize() - adjustment.GetUpper()) < 1.5);
+        json.WriteNumber("scrollExtent", Math.Round(adjustment.GetUpper(), 1));
+        json.WriteEndObject();
     }
 
     [LoggerMessage(EventId = 2001, Level = LogLevel.Error, Message = "The fidelity dump could not be written: {Reason}")]

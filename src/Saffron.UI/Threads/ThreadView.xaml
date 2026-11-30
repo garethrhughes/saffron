@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- An open thread (docs/design/Main.dc.html, without what later slices add: the Changes panel, the workflow
+     strip, step headers, tool boxes, Diff and Terminal). Header, the transcript on the virtual panel, the event
+     log panel (PLACEHOLDER, DQ-16) and the composer in its reply form. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.ThreadView"
+             x:DataType="t:ThreadViewModel">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
+
+        <Grid Grid.Row="0" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
+                  ColumnDefinitions="Auto,Auto,*,Auto"
+                  ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
+                <BoxView Grid.Column="2" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
+                         Opacity="0" InputTransparent="True" HorizontalOptions="End" />
+                <Label Grid.Column="0" d:DesignId.Id="h1:thread-title" Text="{Binding Title}"
+                       Style="{StaticResource Text.ThreadTitle}"
+                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                <!-- PLACEHOLDER (DQ-28): where the thread lives, as the New thread frame's pill. -->
+                <Border Grid.Column="1" VerticalOptions="Center" StrokeThickness="0"
+                        Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
+                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                    </Border.StrokeShape>
+                    <Label Text="{Binding LocationLabel}" Style="{StaticResource Text.Mono11}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+
+                <!-- A stack, not columns: a hidden button must leave no gap. -->
+                <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
+                    <Button d:DesignId.Id="button:Pause" Text="Pause"
+                            Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                            Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" VerticalOptions="Center" />
+                    <!-- PLACEHOLDER (DQ-16): shows and hides the event log panel. -->
+                    <Button Text="Events" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                            Command="{Binding ToggleEventLogCommand}" VerticalOptions="Center" />
+                    <!-- PLACEHOLDER (DQ-23): deleting asks once, here. -->
+                    <Button x:Name="Delete" Text="Delete" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
+                            Command="{Binding RequestDeleteCommand}" VerticalOptions="Center" />
+                    <Label Text="Delete this thread and everything it stored?"
+                           Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TitleInk}"
+                           IsVisible="{Binding IsConfirmingDelete}" VerticalOptions="Center" />
+                    <Button Text="Delete thread" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
+                            Command="{Binding ConfirmDeleteCommand}" IsVisible="{Binding IsConfirmingDelete}"
+                            VerticalOptions="Center" />
+                    <Button Text="Cancel" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                            Command="{Binding CancelDeleteCommand}" IsVisible="{Binding IsConfirmingDelete}"
+                            VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </Grid>
+            <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+        </Grid>
+
+        <c:VirtualList Grid.Row="1" d:DesignId.Id="list:transcript"
+                       SemanticProperties.Description="Thread"
+                       Source="{Binding Rows}" NearTopCommand="{Binding LoadOlderCommand}"
+                       RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
+                       TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
+                       TakesPagingKeys="True" />
+
+        <Grid Grid.Row="2" d:DesignId.Id="panel:events" RowDefinitions="Auto,*" RowSpacing="0"
+              HeightRequest="{x:Static d:Metrics+EventLog.Height}"
+              BackgroundColor="{DynamicResource Color.Surface}"
+              IsVisible="{Binding IsEventLogOpen}">
+            <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+EventLog.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+            <c:VirtualList Grid.Row="1" SemanticProperties.Description="Event log"
+                           Source="{Binding EventLog.Rows}" NearTopCommand="{Binding EventLog.LoadOlderCommand}"
+                           RowTemplate="{x:Static t:EventLogRowTemplate.Instance}"
+                           FixedRowHeight="{x:Static d:Metrics+EventLog.RowHeight}" />
+        </Grid>
+
+        <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
+            <t:ComposerView BindingContext="{Binding Composer}" />
+        </Grid>
+    </Grid>
+</ContentView>

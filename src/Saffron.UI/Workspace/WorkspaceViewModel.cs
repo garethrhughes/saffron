@@ -1,0 +1,296 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
+using Saffron.UI.Infrastructure;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Workspace;
+
+/// <summary>What one line of the side panel is.</summary>
+public enum SidePanelEntryKind
+{
+    /// <summary>"SCRATCHPAD", "PROJECTS".</summary>
+    SectionLabel,
+
+    /// <summary>A Scratchpad thread: the page icon and the title.</summary>
+    ScratchpadThread,
+
+    /// <summary>A project: the folder icon and the name.</summary>
+    Project,
+
+    /// <summary>A thread under a project, indented.</summary>
+    ProjectThread,
+}
+
+/// <summary>One line of the side panel (docs/design/WsNew.dc.html, aside "Projects and threads").</summary>
+public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayCommand<SidePanelEntry>? select = null)
+{
+    public SidePanelEntryKind Kind { get; } = kind;
+
+    public string Text { get; } = text;
+
+    /// <summary>The thread the row opens; null for a label, a project, or the row of a thread not started yet.</summary>
+    public ThreadId? Thread { get; init; }
+
+    public bool IsSelected { get; init; }
+
+    /// <summary>The first label has a smaller top margin than the ones after it.</summary>
+    public bool IsFirst { get; init; }
+
+    /// <summary>A project with the selection under it is drawn in the title ink, semibold, as the frames draw it.</summary>
+    public bool IsEmphasised { get; init; }
+
+    /// <summary>
+    /// The mark at the row's right. The frames draw Working and Needs you on project threads; a Scratchpad
+    /// row gets the same two and no other (PLACEHOLDER, design question DQ-19).
+    /// </summary>
+    public StatusMarkKind Mark { get; init; }
+
+    public bool HasMark => Mark != StatusMarkKind.None;
+
+    /// <summary>The mark's accessible name, as the frames label it.</summary>
+    public string MarkLabel => Mark == StatusMarkKind.NeedsYou ? "Needs you" : "Working";
+
+    public IRelayCommand<SidePanelEntry>? SelectCommand { get; } = select;
+
+    public bool IsSectionLabel => Kind == SidePanelEntryKind.SectionLabel;
+
+    public bool IsScratchpadThread => Kind == SidePanelEntryKind.ScratchpadThread;
+
+    public bool IsProject => Kind == SidePanelEntryKind.Project;
+
+    public bool IsProjectThread => Kind == SidePanelEntryKind.ProjectThread;
+}
+
+/// <summary>
+/// The Workspace destination: the side panel's lists and footer, and the one thing the main region shows
+/// (a new thread, or an open one). Everything comes from <see cref="IWorkspaceService"/> as batches.
+/// </summary>
+public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
+{
+    public const string NewThreadRowText = "New thread";
+    private const string NotConnectedText = "Not connected";
+
+    private readonly IWorkspaceService _workspace;
+    private readonly ThreadServices _services;
+    private readonly RelayCommand<SidePanelEntry> _select;
+    private Subscription? _subscription;
+    private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+    private bool _hasSnapshot;
+
+    public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services)
+    {
+        _workspace = workspace;
+        _services = services;
+        _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
+    }
+
+    public string PanelTitle { get; } = "WORKSPACE";
+
+    /// <summary>The side panel's lines, top to bottom.</summary>
+    public ObservableCollection<SidePanelEntry> Entries { get; } = [];
+
+    /// <summary>What the main region shows: a <see cref="NewThreadViewModel"/> or a <see cref="ThreadViewModel"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NewThread))]
+    [NotifyPropertyChangedFor(nameof(OpenThread))]
+    [NotifyPropertyChangedFor(nameof(IsNewThread))]
+    [NotifyPropertyChangedFor(nameof(IsThread))]
+    public partial object? Current { get; private set; }
+
+    public NewThreadViewModel? NewThread => Current as NewThreadViewModel;
+
+    public ThreadViewModel? OpenThread => Current as ThreadViewModel;
+
+    public bool IsNewThread => Current is NewThreadViewModel;
+
+    public bool IsThread => Current is ThreadViewModel;
+
+    /// <summary>How many threads wait on the user: the top bar's pill. Always zero from the engine in slice 1.</summary>
+    [ObservableProperty]
+    public partial int NeedsYouCount { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasFooter { get; private set; }
+
+    [ObservableProperty]
+    public partial string FooterName { get; private set; } = string.Empty;
+
+    /// <summary>The credential's label when connected; otherwise "Not connected" (feature brief 0001, section 5.3).</summary>
+    [ObservableProperty]
+    public partial string FooterDetail { get; private set; } = string.Empty;
+
+    /// <summary>The ok dot when connected; otherwise the waiting ring.</summary>
+    [ObservableProperty]
+    public partial StatusMarkKind FooterMark { get; private set; }
+
+    /// <summary>The footer mark's accessible name.</summary>
+    public string FooterMarkLabel => FooterMark == StatusMarkKind.Connected ? "Connected" : NotConnectedText;
+
+    partial void OnFooterMarkChanged(StatusMarkKind value) => OnPropertyChanged(nameof(FooterMarkLabel));
+
+    public void Activate() => _subscription ??= Subscription.Start(_workspace.ObserveAsync, _services.Ui, Apply);
+
+    public void Apply(WorkspaceDeltaBatch batch)
+    {
+        WorkspaceSelection before = _snapshot.Selection;
+        foreach (WorkspaceDelta delta in batch.Deltas)
+        {
+            _snapshot = Reduce(_snapshot, delta);
+        }
+
+        bool first = !_hasSnapshot;
+        _hasSnapshot = true;
+        NeedsYouCount = _snapshot.NeedsYouCount;
+        ApplyFooter(_snapshot.Footer);
+        if (first || !Equals(before, _snapshot.Selection))
+        {
+            Show(_snapshot.Selection);
+        }
+
+        Rebuild();
+    }
+
+    /// <summary>The rail's "New thread": a new Scratchpad thread. A project is never offered in slice 1.</summary>
+    [RelayCommand]
+    public Task NewScratchpadThreadAsync() => SelectAsync(new NewThreadSelected(new ScratchpadSource()));
+
+    public void Dispose()
+    {
+        _subscription?.Dispose();
+        (Current as IDisposable)?.Dispose();
+    }
+
+    /// <summary>An upsert by id for a changed row; the index is where the row sits afterwards.</summary>
+    public static WorkspaceSnapshot Reduce(WorkspaceSnapshot snapshot, WorkspaceDelta delta) => delta switch
+    {
+        WorkspaceReset reset => reset.Snapshot,
+        ThreadRowChanged changed => Insert(Without(snapshot, changed.Row.Id), changed),
+        ThreadRowRemoved removed => Without(snapshot, removed.Id),
+        SelectionChanged changed => snapshot with { Selection = changed.Selection },
+        NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
+        ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
+        _ => snapshot,
+    };
+
+    private static WorkspaceSnapshot Without(WorkspaceSnapshot snapshot, ThreadId id) => snapshot with
+    {
+        Scratchpad = [.. snapshot.Scratchpad.Where(row => row.Id != id)],
+        Projects = [.. snapshot.Projects.Select(project => project with { Threads = [.. project.Threads.Where(row => row.Id != id)] })],
+    };
+
+    private static WorkspaceSnapshot Insert(WorkspaceSnapshot snapshot, ThreadRowChanged changed) => changed.ProjectId is null
+        ? snapshot with { Scratchpad = InsertAt(snapshot.Scratchpad, changed) }
+        : snapshot with { Projects = [.. snapshot.Projects.Select(project => project.Id == changed.ProjectId ? project with { Threads = InsertAt(project.Threads, changed) } : project)] };
+
+    private static List<ThreadRow> InsertAt(IReadOnlyList<ThreadRow> rows, ThreadRowChanged changed)
+    {
+        List<ThreadRow> list = [.. rows];
+        list.Insert(Math.Clamp(changed.Index, 0, list.Count), changed.Row);
+        return list;
+    }
+
+    private Task SelectAsync(SidePanelEntry entry) =>
+        entry.Thread is { } thread ? SelectAsync(new ThreadSelected(thread)) : Task.CompletedTask;
+
+    private Task SelectAsync(WorkspaceSelection selection) =>
+        Task.Run(() => _workspace.SelectAsync(selection, CancellationToken.None));
+
+    private void Show(WorkspaceSelection selection)
+    {
+        (Current as IDisposable)?.Dispose();
+        switch (selection)
+        {
+            case ThreadSelected selected:
+                ThreadViewModel thread = new(_services, selected.Id);
+                thread.Removed += () =>
+                {
+                    // The engine moves the selection when a thread goes; until that arrives, show nothing stale.
+                    if (ReferenceEquals(Current, thread))
+                    {
+                        _ = NewScratchpadThreadAsync();
+                    }
+                };
+                Current = thread;
+                thread.Activate();
+                break;
+            case NewThreadSelected fresh:
+                NewThreadViewModel form = new(_services, _workspace, fresh.Source);
+                Current = form;
+                form.Activate();
+                break;
+            default:
+                Current = null;
+                break;
+        }
+    }
+
+    private void ApplyFooter(ProviderFooter? footer)
+    {
+        HasFooter = footer is not null;
+        if (footer is null)
+        {
+            return;
+        }
+
+        bool connected = footer.Connection == ProviderConnection.Connected;
+        FooterName = footer.ProviderName;
+        FooterDetail = connected ? footer.CredentialLabel : NotConnectedText;
+        FooterMark = connected ? StatusMarkKind.Connected : StatusMarkKind.Waiting;
+    }
+
+    private void Rebuild()
+    {
+        ThreadId? selected = (_snapshot.Selection as ThreadSelected)?.Id;
+        ThreadSource? fresh = (_snapshot.Selection as NewThreadSelected)?.Source;
+        List<SidePanelEntry> entries = [new SidePanelEntry(SidePanelEntryKind.SectionLabel, "SCRATCHPAD") { IsFirst = true }];
+        if (fresh is ScratchpadSource)
+        {
+            // PLACEHOLDER (DQ-19): the frame draws the unsent thread's row under its project; a Scratchpad one goes first.
+            entries.Add(new SidePanelEntry(SidePanelEntryKind.ScratchpadThread, NewThreadRowText) { IsSelected = true });
+        }
+
+        entries.AddRange(_snapshot.Scratchpad.Select(row => ThreadEntry(SidePanelEntryKind.ScratchpadThread, row, selected)));
+
+        // The engine sends no project in slice 1, and an empty section is not drawn.
+        if (_snapshot.Projects.Count > 0)
+        {
+            entries.Add(new SidePanelEntry(SidePanelEntryKind.SectionLabel, "PROJECTS"));
+        }
+
+        foreach (ProjectRow project in _snapshot.Projects)
+        {
+            bool holdsNew = fresh is ProjectSource source && source.ProjectId == project.Id;
+            bool holdsSelection = holdsNew || project.Threads.Any(row => row.Id == selected);
+            entries.Add(new SidePanelEntry(SidePanelEntryKind.Project, project.Name) { IsEmphasised = holdsSelection });
+            if (holdsNew)
+            {
+                entries.Add(new SidePanelEntry(SidePanelEntryKind.ProjectThread, NewThreadRowText) { IsSelected = true });
+            }
+
+            entries.AddRange(project.Threads.Select(row => ThreadEntry(SidePanelEntryKind.ProjectThread, row, selected)));
+        }
+
+        Entries.Clear();
+        foreach (SidePanelEntry entry in entries)
+        {
+            Entries.Add(entry);
+        }
+    }
+
+    private SidePanelEntry ThreadEntry(SidePanelEntryKind kind, ThreadRow row, ThreadId? selected) => new(kind, row.Title, _select)
+    {
+        Thread = row.Id,
+        IsSelected = row.Id == selected,
+        Mark = row.State switch
+        {
+            ThreadState.Working => StatusMarkKind.Working,
+            ThreadState.NeedsYou => StatusMarkKind.NeedsYou,
+            _ => StatusMarkKind.None,
+        },
+    };
+}

@@ -24,10 +24,25 @@ public sealed record ExpectationFile(string Frame, IReadOnlyList<Expectation> El
 /// "tag:label" as the reference file writes it, with "#n" for the nth element of that tag and label.
 /// Defaults to <paramref name="Id"/>.
 /// </param>
-public sealed record Expectation(string Id, string? Reference = null);
+/// <param name="Compare">
+/// Which of "x", "y", "w" and "h" are judged against the tolerance. Defaults to all four. The others are
+/// still shown, in parentheses, and never cause a miss.
+/// </param>
+public sealed record Expectation(string Id, string? Reference = null, IReadOnlyList<string>? Compare = null);
+
+/// <summary>
+/// One entry of the app's samples.json: a point, in CSS pixels at 1x from the top left of the window, and
+/// the colour its role has in the theme on screen.
+/// </summary>
+/// <param name="Expected">"#rrggbb".</param>
+public sealed record ColourSample(string Id, string Role, string Expected, double X, double Y);
+
+/// <summary>An input the tool cannot judge: the run is a usage error, never a pass or a defect.</summary>
+public sealed class FidelityInputException(string message) : Exception(message);
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(ReferenceFile))]
 [JsonSerializable(typeof(ExpectationFile))]
 [JsonSerializable(typeof(List<DumpElement>))]
+[JsonSerializable(typeof(List<ColourSample>))]
 internal sealed partial class FidelityJson : JsonSerializerContext;

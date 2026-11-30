@@ -77,6 +77,26 @@ public static class TextStyles
     public const string TopBarCommand = "Text.TopBarCommand";
     public const string TopBarShortcut = "Text.TopBarShortcut";
     public const string TopBarPill = "Text.TopBarPill";
+    public const string EmptyState = "Text.EmptyState";
+    public const string Bubble = "Text.Bubble";
+    public const string ThreadHeading = "Text.ThreadHeading";
+    public const string Code = "Text.Code";
+    public const string PageTitle = "Text.PageTitle";
+    public const string CardTitle = "Text.CardTitle";
+    public const string Badge = "Text.Badge";
+    public const string BodyWrap = "Text.BodyWrap";
+    public const string CaptionWrap = "Text.CaptionWrap";
+    public const string ChipLabel = "Text.ChipLabel";
+
+    /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
+    public const string TextButton = "Control.TextButton";
+    public const string Field = "Control.Field";
+    public const string ComposerEditor = "Control.ComposerEditor";
+
+    /// <summary>The composer's 14px text at the frame's 1.6 line height.</summary>
+    public const double ComposerInputSize = 14;
+    public const double ComposerInputLineHeight = 1.6;
+    public const double FieldSize = 12;
 
     // The frames' root sets 13px / 1.45; a style that does not set its own line-height inherits 1.45.
     private const double InheritedLineHeight = 1.45;
@@ -104,6 +124,16 @@ public static class TextStyles
         new(TopBarCommand, Fonts.Geist400, 12, InheritedLineHeight),
         new(TopBarShortcut, Fonts.GeistMono400, 11, KeyCapLineHeight),
         new(TopBarPill, Fonts.Geist400, 12, InheritedLineHeight),
+        new(EmptyState, Fonts.Geist400, 14, InheritedLineHeight),
+        new(Bubble, Fonts.Geist400, 14, 1.55, SingleLine: false),
+        new(ThreadHeading, Fonts.Geist600, 14, 1.6, SingleLine: false),
+        new(Code, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),
+        new(PageTitle, Fonts.Geist600, 21, 1.3),
+        new(CardTitle, Fonts.Geist600, 16, InheritedLineHeight),
+        new(Badge, Fonts.Geist700, 10, KeyCapLineHeight, TrackingEm: 0.07),
+        new(BodyWrap, Fonts.Geist400, 13, InheritedLineHeight, SingleLine: false),
+        new(CaptionWrap, Fonts.Geist400, 12, InheritedLineHeight, SingleLine: false),
+        new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>
@@ -123,6 +153,21 @@ public static class TextStyles
         {
             resources[spec.Key] = ToStyle(Resolve(spec, rendering));
         }
+
+        resources[TextButton] = ControlStyle(typeof(Button), Button.FontFamilyProperty, Fonts.Geist500, Button.FontSizeProperty, Metrics.TextButton.FontSize);
+        resources[Field] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.GeistMono400, Entry.FontSizeProperty, FieldSize);
+        resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
+    }
+
+    /// <summary>The line-height factor a platform's text engine needs for a CSS line height (see <see cref="TextRendering"/>).</summary>
+    public static double LineHeightFactor(double cssLineHeight, TextRendering rendering) => cssLineHeight / rendering.LineHeightBasisEm;
+
+    private static Style ControlStyle(Type control, BindableProperty family, string alias, BindableProperty size, double pixels)
+    {
+        Style style = new(control);
+        style.Setters.Add(new Setter { Property = family, Value = alias });
+        style.Setters.Add(new Setter { Property = size, Value = pixels });
+        return style;
     }
 
     private static Style ToStyle(ResolvedTextStyle text)

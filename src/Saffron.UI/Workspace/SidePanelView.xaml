@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Workspace side panel (docs/design/WsNew.dc.html, aside "Projects and threads"): the title, the
+     SCRATCHPAD and PROJECTS lists with their status marks, and the provider footer. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:w="clr-namespace:Saffron.UI.Workspace"
+             x:Class="Saffron.UI.Workspace.SidePanelView"
+             x:DataType="w:WorkspaceViewModel">
+    <ContentView.Resources>
+        <Style x:Key="RowBox" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+SidePanel.RowRadius}" />
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="SectionLabel" x:DataType="w:SidePanelEntry">
+            <Label Text="{Binding Text}" Style="{StaticResource Text.Eyebrow}"
+                   Margin="{x:Static d:Metrics+SidePanel.SectionLabelMargin}"
+                   TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start">
+                <Label.Triggers>
+                    <DataTrigger TargetType="Label" Binding="{Binding IsFirst}" Value="True">
+                        <Setter Property="Margin" Value="{x:Static d:Metrics+SidePanel.FirstSectionLabelMargin}" />
+                    </DataTrigger>
+                </Label.Triggers>
+            </Label>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ScratchpadThread" x:DataType="w:SidePanelEntry">
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Text}"
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.ScratchpadThread}"
+                              c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                              Stroke="{DynamicResource Color.TextPrimary}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Text.Body}"
+                               TextColor="{DynamicResource Color.TextPrimary}"
+                               LineBreakMode="TailTruncation" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.BodyMedium}" />
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <c:StatusMark Grid.Column="2" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
+                                      Margin="{x:Static d:Metrics+SidePanel.MarkMargin}"
+                                      d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
+                                      SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
+                    </Grid>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
+
+        <DataTemplate x:Key="Project" x:DataType="w:SidePanelEntry">
+            <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                    <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Project}"
+                          c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                          Stroke="{DynamicResource Color.TextPrimary}" VerticalOptions="Center">
+                        <Path.Triggers>
+                            <DataTrigger TargetType="Path" Binding="{Binding IsEmphasised}" Value="True">
+                                <Setter Property="Stroke" Value="{DynamicResource Color.TitleInk}" />
+                            </DataTrigger>
+                        </Path.Triggers>
+                    </Path>
+                    <Label Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Text.Body}"
+                           TextColor="{DynamicResource Color.TextPrimary}"
+                           LineBreakMode="TailTruncation" VerticalOptions="Center">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding IsEmphasised}" Value="True">
+                                <Setter Property="Style" Value="{StaticResource Text.BodySemibold}" />
+                                <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ProjectThread" x:DataType="w:SidePanelEntry">
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Text}"
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.ChildRowPadding}">
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                        <Label Grid.Column="0" Text="{Binding Text}" Style="{StaticResource Text.Body}"
+                               TextColor="{DynamicResource Color.TextPrimary}"
+                               LineBreakMode="TailTruncation" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.BodyMedium}" />
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <c:StatusMark Grid.Column="1" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
+                                      Margin="{x:Static d:Metrics+SidePanel.MarkMargin}"
+                                      d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
+                                      SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
+                    </Grid>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
+
+        <w:SidePanelTemplateSelector x:Key="EntryTemplate"
+                                     SectionLabel="{StaticResource SectionLabel}"
+                                     ScratchpadThread="{StaticResource ScratchpadThread}"
+                                     Project="{StaticResource Project}"
+                                     ProjectThread="{StaticResource ProjectThread}" />
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
+        <Label Grid.Row="0" d:DesignId.Id="p:Workspace" Text="{Binding PanelTitle}"
+               Style="{StaticResource Text.PanelTitle}"
+               Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
+               TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+
+        <ScrollView Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
+                                 Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                                 BindableLayout.ItemsSource="{Binding Entries}"
+                                 BindableLayout.ItemTemplateSelector="{StaticResource EntryTemplate}" />
+        </ScrollView>
+
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="0" IsVisible="{Binding HasFooter}">
+            <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+            <Grid Grid.Row="1" Padding="{x:Static d:Metrics+SidePanel.FooterPadding}"
+                  ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                <c:StatusMark Grid.Column="0" d:DesignId.Id="span:Connected" Kind="{Binding FooterMark}"
+                              SemanticProperties.Description="{Binding FooterMarkLabel}" VerticalOptions="Center" />
+                <Label Grid.Column="1" Text="{Binding FooterName}" Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="TailTruncation"
+                       VerticalOptions="Center" />
+                <Label Grid.Column="2" Text="{Binding FooterDetail}" Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+            </Grid>
+        </Grid>
+    </Grid>
+</ContentView>

@@ -1,0 +1,28 @@
+using Microsoft.Maui.Controls;
+
+namespace Saffron.UI.Controls;
+
+/// <summary>
+/// The variant of a restyled stock control (a text-only <see cref="Button"/>, an <see cref="Entry"/>, an
+/// <see cref="Editor"/>). UI code only names the variant; each head turns it into its platform's styling
+/// (on Linux a stylesheet class, spike S6).
+/// </summary>
+public static class ControlClasses
+{
+    public const string TextRaised = "text-raised";
+    public const string TextGhost = "text-ghost";
+    public const string TextGhostDanger = "text-ghost-danger";
+
+    /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
+    public const string Field = "field";
+
+    /// <summary>The composer's text area: no frame of its own.</summary>
+    public const string ComposerInput = "composer-input";
+
+    public static readonly BindableProperty ClassProperty =
+        BindableProperty.CreateAttached("Class", typeof(string), typeof(ControlClasses), null);
+
+    public static string? GetClass(BindableObject control) => (string?)control.GetValue(ClassProperty);
+
+    public static void SetClass(BindableObject control, string? value) => control.SetValue(ClassProperty, value);
+}

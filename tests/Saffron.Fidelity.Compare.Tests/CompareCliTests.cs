@@ -68,6 +68,47 @@ public sealed class CompareCliTests : IDisposable
         output.ToString().ShouldStartWith("error:");
     }
 
+    [Fact]
+    public void Passes_and_brackets_the_delta_of_a_value_the_expectation_does_not_compare()
+    {
+        using StringWriter output = new();
+        string dump = Dump("""[{ "id": "nav:Destinations", "type": "Grid", "visible": true, "x": 0, "y": 44, "w": 72, "h": 856 }]""");
+
+        CompareCli.Run([Reference, dump, Expect("""{ "id": "nav:Destinations", "compare": ["x", "y", "h"] }""")], output).ShouldBe(0);
+        output.ToString().ShouldContain("| 0, 0, (+16), 0 | ok |");
+    }
+
+    [Fact]
+    public void Fails_when_a_compared_value_is_off()
+    {
+        using StringWriter output = new();
+        string dump = Dump("""[{ "id": "nav:Destinations", "type": "Grid", "visible": true, "x": 0, "y": 44, "w": 72, "h": 856 }]""");
+
+        CompareCli.Run([Reference, dump, Expect("""{ "id": "nav:Destinations", "compare": ["w"] }""")], output).ShouldBe(1);
+        output.ToString().ShouldContain("| (0), (0), +16, (0) | FAIL |");
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""["x", "depth"]""")]
+    [InlineData("[null]")]
+    public void Reports_an_error_naming_the_element_whose_compare_list_is_empty_or_unknown(string compare)
+    {
+        using StringWriter output = new();
+        string dump = Dump("""[{ "id": "nav:Destinations", "type": "Grid", "visible": true, "x": 0, "y": 44, "w": 56, "h": 856 }]""");
+
+        CompareCli.Run([Reference, dump, Expect($$"""{ "id": "nav:Destinations", "compare": {{compare}} }""")], output).ShouldBe(2);
+        output.ToString().ShouldStartWith("error:");
+        output.ToString().ShouldContain("nav:Destinations");
+    }
+
+    private string Expect(string element)
+    {
+        string path = Path.Combine(_directory, "expect.json");
+        File.WriteAllText(path, $$"""{ "frame": "Main.dc.html", "elements": [{{element}}] }""");
+        return path;
+    }
+
     private string Dump(string json)
     {
         string path = Path.Combine(_directory, "geometry.json");

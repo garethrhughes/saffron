@@ -1,0 +1,194 @@
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+
+namespace Saffron.Contracts.Fakes;
+
+public sealed record DraftCall(ThreadSource Source, string Text);
+
+/// <summary>
+/// The side panel's data in memory. <see cref="Publish"/> applies deltas to the stored snapshot and sends
+/// them as one batch. Selecting records the call and answers with a <see cref="SelectionChanged"/>, as the
+/// engine does.
+/// </summary>
+public sealed class FakeWorkspaceService : IWorkspaceService
+{
+    private readonly Lock _gate = new();
+    private readonly Feed<WorkspaceDeltaBatch> _feed;
+    private readonly Dictionary<ThreadSource, NewThreadState> _newThreads = [];
+    private readonly Dictionary<ThreadSource, Feed<NewThreadState>> _newThreadFeeds = [];
+    private readonly List<WorkspaceSelection> _selections = [];
+    private readonly List<DraftCall> _drafts = [];
+    private WorkspaceSnapshot _snapshot;
+
+    public FakeWorkspaceService(WorkspaceSnapshot? snapshot = null)
+    {
+        _snapshot = snapshot ?? new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+        _feed = new Feed<WorkspaceDeltaBatch>(_gate);
+    }
+
+    /// <summary>What a new thread's composer starts with when no state was set for its source.</summary>
+    public ComposerState DefaultComposer { get; set; } = new(SendBlock.None, []);
+
+    public WorkspaceSnapshot Snapshot
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _snapshot;
+            }
+        }
+    }
+
+    public IReadOnlyList<WorkspaceSelection> Selections
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _selections];
+            }
+        }
+    }
+
+    public IReadOnlyList<DraftCall> Drafts
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _drafts];
+            }
+        }
+    }
+
+    /// <summary>Applies <paramref name="deltas"/> to the snapshot and sends them as one batch.</summary>
+    public void Publish(params WorkspaceDelta[] deltas)
+    {
+        lock (_gate)
+        {
+            foreach (WorkspaceDelta delta in deltas)
+            {
+                _snapshot = Apply(_snapshot, delta);
+            }
+
+            _feed.Publish(new WorkspaceDeltaBatch(deltas));
+        }
+    }
+
+    /// <summary>Sets what the new-thread form for <paramref name="state"/>'s source shows, and tells its observers.</summary>
+    public void SetNewThread(NewThreadState state)
+    {
+        lock (_gate)
+        {
+            _newThreads[state.Source] = state;
+            FeedFor(state.Source).Publish(state);
+        }
+    }
+
+    public NewThreadState NewThreadOf(ThreadSource source)
+    {
+        lock (_gate)
+        {
+            return StateFor(source);
+        }
+    }
+
+    public IAsyncEnumerable<WorkspaceDeltaBatch> ObserveAsync(CancellationToken cancellationToken) =>
+        _feed.ReadAsync(() => new WorkspaceDeltaBatch([new WorkspaceReset(_snapshot)]), cancellationToken);
+
+    public Task SelectAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _selections.Add(selection);
+        }
+
+        Publish(new SelectionChanged(selection));
+        return Task.CompletedTask;
+    }
+
+    public IAsyncEnumerable<NewThreadState> ObserveNewThreadAsync(ThreadSource source, CancellationToken cancellationToken)
+    {
+        Feed<NewThreadState> feed;
+        lock (_gate)
+        {
+            feed = FeedFor(source);
+        }
+
+        return feed.ReadAsync(() => StateFor(source), cancellationToken);
+    }
+
+    public Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _drafts.Add(new DraftCall(source, text));
+            _newThreads[source] = StateFor(source) with { DraftText = text };
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private Feed<NewThreadState> FeedFor(ThreadSource source)
+    {
+        if (!_newThreadFeeds.TryGetValue(source, out Feed<NewThreadState>? feed))
+        {
+            feed = new Feed<NewThreadState>(_gate);
+            _newThreadFeeds.Add(source, feed);
+        }
+
+        return feed;
+    }
+
+    private NewThreadState StateFor(ThreadSource source)
+    {
+        if (_newThreads.TryGetValue(source, out NewThreadState? state))
+        {
+            return state;
+        }
+
+        ThreadLocation location = source is ProjectSource project
+            ? new ThreadLocation(ThreadLocationKind.Project, project.ProjectId)
+            : new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad");
+        return new NewThreadState(source, location, string.Empty, DefaultComposer, 0);
+    }
+
+    private static WorkspaceSnapshot Apply(WorkspaceSnapshot snapshot, WorkspaceDelta delta) => delta switch
+    {
+        WorkspaceReset reset => reset.Snapshot,
+        ThreadRowChanged changed => Upsert(Remove(snapshot, changed.Row.Id), changed),
+        ThreadRowRemoved removed => Remove(snapshot, removed.Id),
+        SelectionChanged changed => snapshot with { Selection = changed.Selection },
+        NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
+        ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
+        _ => snapshot,
+    };
+
+    private static WorkspaceSnapshot Remove(WorkspaceSnapshot snapshot, ThreadId id) => snapshot with
+    {
+        Scratchpad = [.. snapshot.Scratchpad.Where(row => row.Id != id)],
+        Projects = [.. snapshot.Projects.Select(project => project with { Threads = [.. project.Threads.Where(row => row.Id != id)] })],
+    };
+
+    // An upsert by id: the old row is already gone, and Index is where the row sits afterwards.
+    private static WorkspaceSnapshot Upsert(WorkspaceSnapshot snapshot, ThreadRowChanged changed)
+    {
+        if (changed.ProjectId is null)
+        {
+            return snapshot with { Scratchpad = Insert(snapshot.Scratchpad, changed) };
+        }
+
+        return snapshot with
+        {
+            Projects = [.. snapshot.Projects.Select(project => project.Id == changed.ProjectId ? project with { Threads = Insert(project.Threads, changed) } : project)],
+        };
+    }
+
+    private static List<ThreadRow> Insert(IReadOnlyList<ThreadRow> rows, ThreadRowChanged changed)
+    {
+        List<ThreadRow> list = [.. rows];
+        list.Insert(Math.Clamp(changed.Index, 0, list.Count), changed.Row);
+        return list;
+    }
+}

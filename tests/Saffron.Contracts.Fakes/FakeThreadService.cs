@@ -1,0 +1,381 @@
+using Saffron.Contracts.Threads;
+
+namespace Saffron.Contracts.Fakes;
+
+public sealed record StartCall(ThreadSource Source, string Text);
+
+public sealed record SendCall(ThreadId Thread, string Text);
+
+/// <summary>
+/// Threads in memory. <see cref="Publish"/> is the engine's voice: it applies deltas to the stored thread
+/// (so a later subscriber's reset is right) and sends them to every subscriber as one batch. Start, send and
+/// pause do the smallest believable thing and then call <see cref="TurnStarted"/>, where a fixture plays a
+/// reply. An unknown thread behaves as the contract rules: commands do nothing, an observer gets one
+/// <see cref="ThreadRemoved"/>, reads are empty.
+/// </summary>
+public sealed class FakeThreadService : IThreadService
+{
+    public const int TitleLength = 60;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<ThreadId, Record> _threads = [];
+    private readonly List<StartCall> _starts = [];
+    private readonly List<SendCall> _sends = [];
+    private readonly List<ThreadId> _pauses = [];
+    private readonly List<ThreadId> _deletes = [];
+    private int _nextId;
+
+    /// <summary>Why a start is refused. <see cref="SendBlock.None"/> lets it through.</summary>
+    public SendBlock StartBlock { get; set; } = SendBlock.None;
+
+    /// <summary>The composer a started thread gets.</summary>
+    public ComposerState StartedComposer { get; set; } = new(SendBlock.None, []);
+
+    /// <summary>Raised once a start or a send has been accepted and the thread is working.</summary>
+    public event Action<ThreadId>? TurnStarted;
+
+    /// <summary>Raised after a thread's header changed, was created (<c>true</c>) or was removed (header null).</summary>
+    public event Action<ThreadId, ThreadHeader?>? HeaderPublished;
+
+    public IReadOnlyList<StartCall> Starts => Snapshot(_starts);
+
+    public IReadOnlyList<SendCall> Sends => Snapshot(_sends);
+
+    public IReadOnlyList<ThreadId> Pauses => Snapshot(_pauses);
+
+    public IReadOnlyList<ThreadId> Deletes => Snapshot(_deletes);
+
+    public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null)
+    {
+        lock (_gate)
+        {
+            _threads[header.Id] = new Record(_gate, header, [.. items], composer, [.. events ?? []]);
+        }
+    }
+
+    public ThreadHeader? HeaderOf(ThreadId thread)
+    {
+        lock (_gate)
+        {
+            return _threads.TryGetValue(thread, out Record? record) ? record.Header : null;
+        }
+    }
+
+    public IReadOnlyList<ThreadItem> ItemsOf(ThreadId thread)
+    {
+        lock (_gate)
+        {
+            return _threads.TryGetValue(thread, out Record? record) ? [.. record.Items] : [];
+        }
+    }
+
+    /// <summary>The next free sequence number of <paramref name="thread"/>.</summary>
+    public long NextSeq(ThreadId thread)
+    {
+        lock (_gate)
+        {
+            return _threads.TryGetValue(thread, out Record? record) ? record.NextSeq() : 1;
+        }
+    }
+
+    /// <summary>Applies <paramref name="deltas"/> to the thread and sends them as one batch.</summary>
+    public void Publish(ThreadId thread, params ThreadDelta[] deltas)
+    {
+        ThreadHeader? header = null;
+        bool headerChanged = false;
+        lock (_gate)
+        {
+            if (!_threads.TryGetValue(thread, out Record? record))
+            {
+                return;
+            }
+
+            foreach (ThreadDelta delta in deltas)
+            {
+                record.Apply(delta);
+                headerChanged |= delta is HeaderChanged or ThreadReset or ThreadRemoved;
+            }
+
+            record.Deltas.Publish(new ThreadDeltaBatch(deltas));
+            if (deltas.Any(delta => delta is ThreadRemoved))
+            {
+                _threads.Remove(thread);
+                record.Deltas.Complete();
+                record.EventFeed.Complete();
+            }
+            else
+            {
+                header = record.Header;
+            }
+        }
+
+        if (headerChanged)
+        {
+            HeaderPublished?.Invoke(thread, header);
+        }
+    }
+
+    /// <summary>Adds rows to the thread's event log and sends them to its observers.</summary>
+    public void AppendEvents(ThreadId thread, params EventLogRow[] rows)
+    {
+        lock (_gate)
+        {
+            if (_threads.TryGetValue(thread, out Record? record))
+            {
+                record.Events.AddRange(rows);
+                record.EventFeed.Publish(new EventLogBatch(false, rows, record.Events.Count > rows.Length));
+            }
+        }
+    }
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, CancellationToken cancellationToken)
+    {
+        ThreadHeader header;
+        lock (_gate)
+        {
+            _starts.Add(new StartCall(source, text));
+            if (StartBlock != SendBlock.None)
+            {
+                return Task.FromResult<StartThreadResult>(new ThreadRefused(StartBlock));
+            }
+
+            ThreadId id = new($"fake-{++_nextId:D4}");
+            ThreadLocation location = source is ProjectSource project
+                ? new ThreadLocation(ThreadLocationKind.Project, project.ProjectId)
+                : new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad");
+            header = new ThreadHeader(id, TitleOf(text), location, ThreadState.Working, ThreadStateReason.None, CanPause: true);
+            _threads[id] = new Record(_gate, header, [new UserMessageItem(1, text)], StartedComposer with { Block = SendBlock.ThreadBusy }, StartEvents(text.Length));
+        }
+
+        HeaderPublished?.Invoke(header.Id, header);
+        TurnStarted?.Invoke(header.Id);
+        return Task.FromResult<StartThreadResult>(new ThreadStarted(header.Id));
+    }
+
+    public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
+    {
+        ThreadHeader header;
+        ComposerState composer;
+        long seq;
+        lock (_gate)
+        {
+            _sends.Add(new SendCall(thread, text));
+            if (!_threads.TryGetValue(thread, out Record? record))
+            {
+                return Task.FromResult(SendBlock.None);
+            }
+
+            if (record.Composer.Block != SendBlock.None)
+            {
+                return Task.FromResult(record.Composer.Block);
+            }
+
+            header = record.Header with { State = ThreadState.Working, Reason = ThreadStateReason.None, CanPause = true };
+            composer = record.Composer with { Block = SendBlock.ThreadBusy };
+            seq = record.NextSeq();
+        }
+
+        Publish(thread, new ItemsAppended([new UserMessageItem(seq, text)]), new HeaderChanged(header), new ComposerChanged(composer));
+        TurnStarted?.Invoke(thread);
+        return Task.FromResult(SendBlock.None);
+    }
+
+    public Task PauseAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        ThreadHeader header;
+        ComposerState composer;
+        ThreadDelta[] closing;
+        lock (_gate)
+        {
+            _pauses.Add(thread);
+            if (!_threads.TryGetValue(thread, out Record? record) || record.Header.State != ThreadState.Working)
+            {
+                return Task.CompletedTask;
+            }
+
+            header = record.Header with { State = ThreadState.Stopped, Reason = ThreadStateReason.Paused, CanPause = false };
+            composer = record.Composer with { Block = SendBlock.None };
+            closing = [.. record.Items.OfType<AgentMessageItem>().Where(item => item.IsStreaming).Select(item => new MessageClosed(item.Seq, WasInterrupted: true))];
+        }
+
+        Publish(thread, [.. closing, new HeaderChanged(header), new ComposerChanged(composer)]);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _deletes.Add(thread);
+        }
+
+        Publish(thread, new ThreadRemoved());
+        return Task.CompletedTask;
+    }
+
+    public IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken)
+    {
+        Record? record;
+        lock (_gate)
+        {
+            _threads.TryGetValue(thread, out record);
+        }
+
+        return record is null
+            ? Once(new ThreadDeltaBatch([new ThreadRemoved()]))
+            : record.Deltas.ReadAsync(() => new ThreadDeltaBatch([new ThreadReset(record.Snapshot(newestItems))]), cancellationToken);
+    }
+
+    public Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (!_threads.TryGetValue(thread, out Record? record))
+            {
+                return Task.FromResult(new ThreadPage([], false));
+            }
+
+            ThreadItem[] older = [.. record.Items.Where(item => item.Seq < beforeSeq)];
+            return Task.FromResult(new ThreadPage([.. older.TakeLast(count)], older.Length > count));
+        }
+    }
+
+    public IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken)
+    {
+        Record? record;
+        lock (_gate)
+        {
+            _threads.TryGetValue(thread, out record);
+        }
+
+        return record is null
+            ? Once(new EventLogBatch(true, [], false))
+            : record.EventFeed.ReadAsync(
+                () => new EventLogBatch(true, [.. record.Events.TakeLast(newestRows)], record.Events.Count > newestRows),
+                cancellationToken);
+    }
+
+    public Task<EventLogPage> ReadOlderEventsAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (!_threads.TryGetValue(thread, out Record? record))
+            {
+                return Task.FromResult(new EventLogPage([], false));
+            }
+
+            EventLogRow[] older = [.. record.Events.Where(row => row.Seq < beforeSeq)];
+            return Task.FromResult(new EventLogPage([.. older.TakeLast(count)], older.Length > count));
+        }
+    }
+
+    // What the engine stores as a thread starts: sizes and names, never the text.
+    private static List<EventLogRow> StartEvents(int characters) =>
+    [
+        new EventLogRow(1, DateTimeOffset.UnixEpoch, "message", null, [new EventLogField("role", "user"), new EventLogField("chars", characters.ToString(System.Globalization.CultureInfo.InvariantCulture))]),
+        new EventLogRow(2, DateTimeOffset.UnixEpoch, "state_changed", null, [new EventLogField("from", "draft"), new EventLogField("to", "working")]),
+        new EventLogRow(3, DateTimeOffset.UnixEpoch, "step_started", "s1", [new EventLogField("step", "1")]),
+    ];
+
+    /// <summary>The first line of the first message, cut at 60 characters (feature brief 0001, A-9).</summary>
+    public static string TitleOf(string text)
+    {
+        string line = text.Split('\n', 2)[0].Trim();
+        return line.Length <= TitleLength ? line : line[..TitleLength];
+    }
+
+#pragma warning disable CS1998 // An iterator with no await is what a stream of one value is.
+    private static async IAsyncEnumerable<T> Once<T>(T value)
+#pragma warning restore CS1998
+    {
+        yield return value;
+    }
+
+    private T[] Snapshot<T>(List<T> list)
+    {
+        lock (_gate)
+        {
+            return [.. list];
+        }
+    }
+
+    /// <summary>One thread as the engine would hold it.</summary>
+    private sealed class Record(Lock gate, ThreadHeader header, List<ThreadItem> items, ComposerState composer, List<EventLogRow> events)
+    {
+        public ThreadHeader Header { get; private set; } = header;
+
+        public List<ThreadItem> Items { get; } = items;
+
+        public ComposerState Composer { get; private set; } = composer;
+
+        public List<EventLogRow> Events { get; } = events;
+
+        public Feed<ThreadDeltaBatch> Deltas { get; } = new(gate);
+
+        public Feed<EventLogBatch> EventFeed { get; } = new(gate);
+
+        public long NextSeq() => (Items.Count == 0 ? 0 : Items[^1].Seq) + 1;
+
+        public ThreadSnapshot Snapshot(int newestItems)
+        {
+            ThreadItem[] newest = [.. Items.TakeLast(newestItems)];
+            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer);
+        }
+
+        public void Apply(ThreadDelta delta)
+        {
+            switch (delta)
+            {
+                case ThreadReset reset:
+                    Header = reset.Snapshot.Header;
+                    Composer = reset.Snapshot.Composer;
+                    Items.Clear();
+                    Items.AddRange(reset.Snapshot.Items);
+                    break;
+                case HeaderChanged changed:
+                    Header = changed.Header;
+                    break;
+                case ComposerChanged changed:
+                    Composer = changed.Composer;
+                    break;
+                case ItemsAppended appended:
+                    Items.AddRange(appended.Items);
+                    break;
+                case ItemReplaced replaced:
+                    Replace(replaced.Item.Seq, _ => replaced.Item);
+                    break;
+                case BlockOpened opened:
+                    ReplaceAgent(opened.Seq, item => item with { Blocks = [.. item.Blocks, new TextBlock(opened.Kind, [new TextSpan(string.Empty)], IsClosed: false)] });
+                    break;
+                case TailTextAppended tail:
+                    ReplaceBlock(tail.Seq, tail.BlockIndex, block => block with { Spans = [new TextSpan(block.Spans[0].Text + tail.Text)] });
+                    break;
+                case BlockClosed closed:
+                    ReplaceBlock(closed.Seq, closed.BlockIndex, _ => closed.Block);
+                    break;
+                case MessageClosed closed:
+                    ReplaceAgent(closed.Seq, item => item with { IsStreaming = false, WasInterrupted = closed.WasInterrupted });
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ReplaceBlock(long seq, int blockIndex, Func<TextBlock, TextBlock> change) =>
+            ReplaceAgent(seq, item => blockIndex < item.Blocks.Count
+                ? item with { Blocks = [.. item.Blocks.Select((block, index) => index == blockIndex ? change(block) : block)] }
+                : item);
+
+        private void ReplaceAgent(long seq, Func<AgentMessageItem, AgentMessageItem> change) =>
+            Replace(seq, item => item is AgentMessageItem agent ? change(agent) : item);
+
+        private void Replace(long seq, Func<ThreadItem, ThreadItem> change)
+        {
+            int index = Items.FindLastIndex(item => item.Seq == seq);
+            if (index >= 0)
+            {
+                Items[index] = change(Items[index]);
+            }
+        }
+    }
+}

@@ -12,12 +12,18 @@ namespace Saffron.Platform.Startup;
 /// The fixture whose example content the app shows in place of the engine, such as "Main". It needs no
 /// <paramref name="FidelityOutputDirectory"/>: given alone, the head runs by hand on the fakes.
 /// </param>
-public sealed record LaunchOptions(string? Theme = null, string? FidelityOutputDirectory = null, string? FidelityFixture = null)
+/// <param name="FidelityMeasureSeconds">
+/// With <paramref name="FidelityOutputDirectory"/> and a fixture that streams: how long the hooks measure
+/// frame times before they write the dump.
+/// </param>
+public sealed record LaunchOptions(string? Theme = null, string? FidelityOutputDirectory = null, string? FidelityFixture = null, int? FidelityMeasureSeconds = null)
 {
     public const string ThemeOption = "--theme";
     public const string FidelityOutputOption = "--fidelity-out";
     public const string FidelityFixtureOption = "--fidelity-fixture";
+    public const string FidelityMeasureOption = "--fidelity-measure";
 
+    // --fidelity-measure is not in this line: the test that pins it belongs to the engine workstream (slice 1 ownership).
     public const string Usage = "usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>]";
 
     /// <summary>Parses <paramref name="args"/>, or returns null with <paramref name="error"/> saying what is wrong.</summary>
@@ -44,6 +50,15 @@ public sealed record LaunchOptions(string? Theme = null, string? FidelityOutputD
                     break;
                 case FidelityFixtureOption:
                     options = options with { FidelityFixture = value };
+                    break;
+                case FidelityMeasureOption:
+                    if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int seconds) || seconds <= 0)
+                    {
+                        error = $"{name} needs a whole number of seconds above zero.";
+                        return null;
+                    }
+
+                    options = options with { FidelityMeasureSeconds = seconds };
                     break;
                 default:
                     error = $"Unknown option {name}.";

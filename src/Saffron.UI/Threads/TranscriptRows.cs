@@ -1,0 +1,107 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Threads;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>
+/// One row of a thread's transcript. A row is a block, not a message (feature brief 0001, section 6.3
+/// rule 1): a user bubble, each block of an agent message, an error row.
+/// </summary>
+public abstract class TranscriptRow(long seq) : ObservableObject
+{
+    /// <summary>The sequence number of the item this row belongs to.</summary>
+    public long Seq { get; } = seq;
+}
+
+public sealed class UserMessageRow(long seq, string text) : TranscriptRow(seq)
+{
+    public string Text { get; } = text;
+}
+
+/// <summary>
+/// One block of an agent message. While it streams it is the tail: plain text that grows. When it closes it
+/// takes its parsed block once and never changes again.
+/// </summary>
+public sealed partial class AgentBlockRow : TranscriptRow
+{
+    public AgentBlockRow(long seq, int blockIndex, TextBlockKind kind)
+        : base(seq)
+    {
+        BlockIndex = blockIndex;
+        Kind = kind;
+    }
+
+    public AgentBlockRow(long seq, int blockIndex, TextBlock block)
+        : this(seq, blockIndex, block.Kind)
+    {
+        if (block.IsClosed)
+        {
+            Block = block;
+        }
+        else
+        {
+            TailText = string.Concat(block.Spans.Select(span => span.Text));
+        }
+    }
+
+    public int BlockIndex { get; }
+
+    public TextBlockKind Kind { get; }
+
+    /// <summary>The plain source text so far. Only the tail block's changes.</summary>
+    [ObservableProperty]
+    public partial string TailText { get; private set; } = string.Empty;
+
+    /// <summary>The parsed block, once the block has closed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsClosed))]
+    public partial TextBlock? Block { get; private set; }
+
+    public bool IsClosed => Block is not null;
+
+    /// <summary>Appends streamed text. A closed block ignores it.</summary>
+    public void Append(string text)
+    {
+        if (!IsClosed)
+        {
+            TailText += text;
+        }
+    }
+
+    /// <summary>Replaces the plain text with the parsed block. Returns false, and changes nothing, on a block already closed.</summary>
+    public bool Close(TextBlock block)
+    {
+        if (IsClosed)
+        {
+            return false;
+        }
+
+        Block = block;
+        return true;
+    }
+}
+
+/// <summary>
+/// PLACEHOLDER (design question DQ-17): how an interrupted message is marked. One caption row under the
+/// message's last block.
+/// </summary>
+public sealed class InterruptedRow(long seq) : TranscriptRow(seq)
+{
+    public string Text { get; } = "Interrupted";
+}
+
+/// <summary>
+/// PLACEHOLDER (design question DQ-18): an error in a thread before the failed card exists. One row: the
+/// cross mark, the sentence, and a button to Providers where that is the way out.
+/// </summary>
+public sealed class RunErrorRow(long seq, RunErrorKind kind, string sentence, IRelayCommand? openProviders) : TranscriptRow(seq)
+{
+    public RunErrorKind Kind { get; } = kind;
+
+    public string Sentence { get; } = sentence;
+
+    public IRelayCommand? OpenProvidersCommand { get; } = openProviders;
+
+    public bool OffersProviders => OpenProvidersCommand is not null;
+}

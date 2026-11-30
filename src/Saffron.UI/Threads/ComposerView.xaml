@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The composer in both forms (docs/design/WsNew.dc.html and Main.dc.html): the input, the chips, the key cap
+     and the send tile, with the one line a blocked composer shows above it (feature brief 0001, section 5.3).
+     Padding, gap and the input's minimum height differ by form and are set from Metrics in the code-behind. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             xmlns:contracts="clr-namespace:Saffron.Contracts.Threads;assembly=Saffron.Contracts"
+             x:Class="Saffron.UI.Threads.ComposerView"
+             x:DataType="t:ComposerViewModel">
+    <ContentView.Resources>
+        <!-- A chip: drawn, and inert in slice 1 (design question DQ-20). A literal thing is in Geist Mono. -->
+        <DataTemplate x:Key="ChipTemplate" x:DataType="contracts:ComposerChip">
+            <c:ContentButton Variant="Chip" VerticalOptions="Center"
+                             d:DesignId.Id="{Binding Label, StringFormat='button:{0}'}"
+                             SemanticProperties.Description="{Binding Label}">
+                <Border StrokeThickness="{x:Static d:Metrics+Composer.ChipBorder}"
+                        Stroke="{DynamicResource Color.BorderColor}"
+                        Padding="{x:Static d:Metrics+Composer.ChipPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.ChipRadius}" />
+                    </Border.StrokeShape>
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Composer.ChipInnerGap}">
+                        <Label Text="{Binding Label}" Style="{StaticResource Text.ChipLabel}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsLiteral}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.MonoChip}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <Path c:Icon.Data="{x:Static c:IconPaths.Chevron}"
+                              c:Icon.Size="{x:Static d:Metrics+Composer.ChevronSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.ChevronStroke}"
+                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                              IsVisible="{Binding HasMenu}" />
+                    </HorizontalStackLayout>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
+    </ContentView.Resources>
+
+    <VerticalStackLayout Spacing="{x:Static d:Metrics+Composer.NewThreadOuterGap}">
+        <!-- PLACEHOLDER (design questions DQ-13, DQ-15): why the composer cannot send, and the way out. -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+TextButton.Gap}"
+              Padding="{x:Static d:Metrics+Composer.UnderRowPadding}"
+              IsVisible="{Binding HasBlockSentence}">
+            <Label Grid.Column="0" Text="{Binding BlockSentence}" Style="{StaticResource Text.BodyWrap}"
+                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+            <Button Grid.Column="1" Text="Open Providers" Style="{StaticResource Control.TextButton}"
+                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                    Command="{Binding OpenProvidersCommand}" IsVisible="{Binding OffersProviders}"
+                    VerticalOptions="Center" />
+        </Grid>
+
+        <Border x:Name="Box"
+                StrokeThickness="{x:Static d:Metrics+Composer.Border}"
+                Stroke="{DynamicResource Color.BorderColor}"
+                BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.Radius}" />
+            </Border.StrokeShape>
+            <Grid x:Name="Rows" RowDefinitions="Auto,Auto">
+                <ScrollView x:Name="InputScroll" Grid.Row="0" Orientation="Vertical">
+                    <Grid>
+                        <Editor x:Name="Input" Text="{Binding Text, Mode=TwoWay}"
+                                Style="{StaticResource Control.ComposerEditor}"
+                                TextColor="{DynamicResource Color.TitleInk}"
+                                c:ControlClasses.Class="{x:Static c:ControlClasses.ComposerInput}"
+                                SemanticProperties.Description="{Binding InputLabel}" />
+                        <Label Text="{Binding Placeholder}" Style="{StaticResource Text.ComposerInput}"
+                               TextColor="{DynamicResource Color.TextSecondary}"
+                               Margin="{x:Static t:ComposerView.PlaceholderInset}"
+                               InputTransparent="True" HorizontalOptions="Start" VerticalOptions="Start"
+                               IsVisible="{Binding IsPlaceholderVisible}" />
+                    </Grid>
+                </ScrollView>
+
+                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto"
+                      ColumnSpacing="{x:Static d:Metrics+Composer.ChipGap}">
+                    <HorizontalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Composer.ChipGap}"
+                                           VerticalOptions="Center"
+                                           BindableLayout.ItemsSource="{Binding Chips}"
+                                           BindableLayout.ItemTemplate="{StaticResource ChipTemplate}" />
+                    <Border Grid.Column="2" VerticalOptions="Center"
+                            StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
+                            Stroke="{DynamicResource Color.KbdBorder}"
+                            BackgroundColor="{DynamicResource Color.KbdBg}"
+                            Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}"
+                            IsVisible="{Binding ShowsKeyCap}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding KeyCap}" Style="{StaticResource Text.KeyCap}"
+                               TextColor="{DynamicResource Color.KbdInk}" />
+                    </Border>
+                    <c:ContentButton Grid.Column="3" Variant="Primary" VerticalOptions="Center"
+                                     d:DesignId.Id="{Binding SubmitLabel, StringFormat='button:{0}'}"
+                                     SemanticProperties.Description="{Binding SubmitLabel}"
+                                     Command="{Binding SubmitCommand}">
+                        <Border WidthRequest="{x:Static d:Metrics+Composer.SendButtonSize}"
+                                HeightRequest="{x:Static d:Metrics+Composer.SendButtonSize}"
+                                StrokeThickness="0"
+                                BackgroundColor="{DynamicResource Color.Primary}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.SendButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Path c:Icon.Data="{x:Static c:IconPaths.Send}"
+                                  c:Icon.Size="{x:Static d:Metrics+Composer.SendIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.SendIconStroke}"
+                                  Stroke="{DynamicResource Color.PrimaryFg}"
+                                  HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                    </c:ContentButton>
+                </Grid>
+            </Grid>
+        </Border>
+    </VerticalStackLayout>
+</ContentView>
