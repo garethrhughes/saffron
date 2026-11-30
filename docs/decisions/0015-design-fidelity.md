@@ -60,3 +60,10 @@ Measured in `spikes/s1-s2-gtk4/RESULT.md`. The GTK4 backend truncates sizes to w
 57.85 px thread header is drawn one pixel short. Gareth Hughes, 2026-11-30: "Accept 1px". On
 Linux, element heights may differ from the reference by up to 1 px; every other edge keeps
 0.5 px, still to be confirmed by spike S9. The truncation is to be reported to `dotnet/maui-labs`.
+
+## Amendment, 2026-11-30: 1 px on any edge on Linux
+
+Spike S6 found GTK rounds each text run's width up to a whole pixel, which accumulates along a
+row. Gareth Hughes, 2026-11-30: "Yes 1px is fine". On Linux the geometry tolerance is 1 px on
+any edge, for position and size, replacing the height-only rule above. Whole-pixel rounding by
+the backend is not to be raised with the owner again; a difference over 1 px is a defect.
