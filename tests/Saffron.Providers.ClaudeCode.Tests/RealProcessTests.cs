@@ -64,6 +64,15 @@ public sealed class RealProcessTests : IDisposable
             await foreach (ProviderEvent providerEvent in Provider().StreamAsync(Request(), new StubTurnHost(), stop.Token))
             {
                 events.Add(providerEvent);
+
+                // Stopped only once the stand-in has started its own child and said so: on a busy machine the
+                // session can be reported before the script has got that far.
+                using CancellationTokenSource limit = new(TimeSpan.FromSeconds(30));
+                while (ReadPid("own-pid") is null)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(10), limit.Token);
+                }
+
                 await stop.CancelAsync();
             }
         });
@@ -75,8 +84,15 @@ public sealed class RealProcessTests : IDisposable
         events.ShouldHaveSingleItem().ShouldBeOfType<SessionStarted>();
         int own = ReadPid("own-pid").ShouldNotBeNull();
         int child = ReadPid("child-pid").ShouldNotBeNull();
+
+        // The stream ends only after the adapter has waited for the process it killed, so the script is gone
+        // by now. Its child was killed in the same call; the kernel may take a moment more to remove it.
         IsAlive(own).ShouldBeFalse();
-        IsAlive(child).ShouldBeFalse();
+        using CancellationTokenSource reaped = new(TimeSpan.FromSeconds(30));
+        while (IsAlive(child))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), reaped.Token);
+        }
         string[] ending = [.. _log.Lines.Where(line => line.Contains("tree killed", StringComparison.Ordinal) || line.Contains("CLI process exited", StringComparison.Ordinal))];
         ending.Length.ShouldBe(2);
         ending[0].ShouldContain("CLI process tree killed: stopped");

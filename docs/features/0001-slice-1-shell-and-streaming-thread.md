@@ -1,7 +1,9 @@
 # 0001 — Slice 1: the shell and one streaming thread
 
 **Date:** 2026-11-30
-**Status:** Draft
+**Status:** Built, in review (2026-11-30). Sections 4.1, 4.3 and AC-6 were brought in line with the
+code after the slice's security and code reviews; the rest is the brief as written, and where the
+build departs from it the departure is in the developer's report, not yet here.
 **Source:** Manual (slice 1 as fixed by `AGENTS.md` and
 [proposal 0001 §16](../proposals/0001-architecture-plan.md#16-build-order))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
@@ -741,7 +743,19 @@ CLAUDE_CODE_OAUTH_TOKEN=<from the keychain, read at spawn>
 CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+DISABLE_TELEMETRY=1
+DISABLE_ERROR_REPORTING=1
 ```
+
+The last three are for risk R-015 and were added while the slice was built. The CLI's documentation
+says the first stops "auto-updates, telemetry, error reporting" and other nonessential traffic, the
+second opts out of usage metrics (and is what stops the built-in telemetry plugin sending), and the
+third opts out of error reports; the second and third are named as well so that a later narrowing
+of the first does not turn them back on. Observed with no token on CLI 2.1.332: with them the CLI
+reports `analytics_disabled: true`, does not list `cc-plugin-telemetry`, and asks for no host;
+without them it reports analytics on, lists the plugin and asks for `api.anthropic.com` once.
+**Unverified:** what the CLI sends during a turn on a real token. No such run has been measured.
 
 Passed through by name when set, and nothing else: `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`,
 `LC_ALL`, `LC_CTYPE`, `TZ`, `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`,
@@ -749,12 +763,16 @@ Passed through by name when set, and nothing else: `PATH`, `HOME`, `USER`, `LOGN
 No other `CLAUDE*` variable, no `ANTHROPIC*` variable, no `DBUS_SESSION_BUS_ADDRESS`, no
 `XDG_RUNTIME_DIR`.
 
-**Unverified:** S3 ran with everything inherited except `CLAUDE*` and `ANTHROPIC*`. An allow-list
-is what [0006](../decisions/0006-provider-interface-claude-code-cli-first.md) asks for ("built from
-a known list") and has not been run. If the CLI will not start under it, the missing variable is
-added to the list by name; the adapter never falls back to inheriting.
+S3 ran with everything inherited except `CLAUDE*` and `ANTHROPIC*`. An allow-list is what
+[0006](../decisions/0006-provider-interface-claude-code-cli-first.md) asks for ("built from a known
+list"). As built: the CLI starts under the allow-list and writes its `init` with no token; a real
+child was seen to receive only the names above (test
+`A_child_ends_by_itself_when_its_standard_input_is_closed_and_gets_only_the_built_environment`).
+**Unverified:** that it authenticates and completes a request under it; that needs the token. If it
+will not, the missing variable is added to the list by name; the adapter never falls back to
+inheriting.
 
-The five `CLAUDE_*` lines are the contract in ADR 0006, except that the configuration directory is
+The first five `CLAUDE_*` lines are the contract in ADR 0006, except that the configuration directory is
 a per-thread folder inside `provider/claude/` (decision A-2). The scrub variable has no effect
 while tools are off; it is set so the contract does not change when slice 2 turns them on.
 
@@ -794,21 +812,31 @@ is not fixed, and unknown keys and unknown line types are ignored.
 The CLI emits `system/init` at the start of every turn. The adapter checks each one before it
 emits `SessionStarted`. Any mismatch kills the tree and ends the turn with
 `TurnFailed(RuntimeIncompatible, retryable: false, code: "init_<field>")`: a CLI update that
-changes what a flag covers shows up as a failed turn, not a silent leak.
+changes what a flag covers shows up as a failed turn, and as a failure of every later turn.
+
+**What the check does not do.** The CLI writes `init` only after it has read the user's message
+from standard input (S3). So the check detects a broken contract after the first message of that
+turn has been handed to the CLI; it does not prevent that turn. On the turn where a CLI update
+first loads something it should not, or stops honouring a variable, that one message has already
+reached a CLI that was not as expected, and the CLI may have acted on it before the adapter kills
+it. Nothing of the turn is shown and no later turn starts. Preventing the first one needs a start
+with no message that is checked before any message is written; that is a slice 2 entry condition.
 
 | `init` field | Must be | Why |
 |---|---|---|
 | `mcp_servers` | empty | `--strict-mcp-config` with no config file. Slice 2 changes this to "exactly the bridge" |
-| `tools` | empty | `--tools ""`. **Unverified**: S3 did not record this field for that run. The expected value is fixed from the first recorded `init` in workstream A and committed as a fixture; it is not relaxed to "anything" |
+| `tools` | empty | `--tools ""`. Recorded empty in the owner's S3 token run and in workstream A's no-token run under this contract; the latter is the committed fixture. It is not relaxed to "anything" |
 | `skills` | empty | `--disable-slash-commands`, `--setting-sources ""` |
 | `slash_commands` | empty | same |
 | `memory_paths` | absent or empty | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` |
+| `analytics_disabled` | `true`. Absent or anything else fails | The three telemetry variables of section 4.1 (R-015). A CLI that drops the field fails every turn until the adapter is changed: that is intended, not relaxed |
+| `plugins` | a list, every entry an object with a string `name`, none named `cc-plugin-telemetry`. A missing list, or one that cannot be read in full, fails | The same; the check fails closed |
 | `cwd` | the thread's scratch folder | resume depends on it |
 | `session_id` | the id asked for, or the handle resumed | Core stored it before the event |
 
 Recorded and not enforced: `claude_code_version` (compared with the tested range, which starts as
-2.1.332 alone; outside it the Providers card says so, R-002), `plugins` (the built-in plugin names,
-for R-015), `agents` (built-in, unreachable without the Agent tool) and `sandbox_enabled`
+2.1.332 alone; outside it the Providers card says so, R-002), the other built-in plugin names
+(logged), `agents` (built-in, unreachable without the Agent tool) and `sandbox_enabled`
 (S5: true whenever the scrub is on; slice 2 decides whether to enforce it).
 
 ### 4.4 How failures reach the user
@@ -1228,7 +1256,7 @@ against a real SQLite file and the fake provider.
 | AC-3 | A finished turn leaves `message` (user), `state_changed`, `step_started`, `message` (agent), `usage`, `step_finished`, `state_changed` in the store in that order, and the event log panel lists them | Engine test; UI test on the event log view model; M1 |
 | AC-4 | The thread record is created by the first send, not by opening the form; the draft survives switching away and restarting | Engine tests `No_thread_row_until_the_first_message`, `Draft_is_kept_per_source` |
 | AC-5 | A second message in a Done, Stopped or Failed thread resumes the same session (`ResumeSession` with the stored handle, same working and state directories) | Engine test; adapter test on the built arguments; M2 |
-| AC-6 | The child process is started with exactly the arguments in section 4.2 and exactly the environment in section 4.1; no inherited `CLAUDE*` or `ANTHROPIC*` variable reaches it; the working directory is the thread's scratch folder and the configuration directory is the thread's folder under Saffron's data | Adapter tests `Arguments_are_exactly_the_contract`, `Environment_is_built_from_the_list_only` with `FakeProcessLauncher` |
+| AC-6 | The child process is started with exactly the arguments in section 4.2 and exactly the environment in section 4.1 (the eight variables the adapter sets, the three telemetry ones among them, and the allow-listed names that are set); no inherited `CLAUDE*` or `ANTHROPIC*` variable reaches it; the working directory is the thread's scratch folder and the configuration directory is the thread's folder under Saffron's data | Adapter tests `Arguments_are_exactly_the_contract`, `Environment_is_built_from_the_list_only` with `FakeProcessLauncher`; `A_child_ends_by_itself_when_its_standard_input_is_closed_and_gets_only_the_built_environment` on a real child |
 | AC-7 | `StreamAsync` throws before starting a process when `GrantedTools` is not empty | Adapter test |
 | AC-8 | For each field in section 4.3, an `init` that breaks it ends the turn `RuntimeIncompatible` with that field's code, the process is killed, and no text reaches the thread | Adapter tests, one per field |
 | AC-9 | Each row of section 4.4 produces its `RunErrorKind`; in particular a `result` with `subtype: "success"` and `is_error: true` is never a completed turn | Adapter tests on recorded streams, one per row |
@@ -1364,8 +1392,8 @@ brief. Numbers continue the plan's DQ-1 to DQ-11.
 
 ## Decisions
 
-No answer from the owner is recorded for this brief yet. Settled earlier and relied on, not
-reopened: the 1 px geometry tolerance on Linux
+The owner answered the four questions O-1 to O-4 on 2026-11-30; his answers are recorded under
+"Owner's answers" at the end of this document. Settled earlier and relied on, not reopened: the 1 px geometry tolerance on Linux
 ([0015](../decisions/0015-design-fidelity.md), "Yes 1px is fine", 2026-11-30); scrub only, no
 bubblewrap wrapper ([0007](../decisions/0007-secrets-keychain-store.md), "Agree", 2026-11-30); the
 virtual panel on all three platforms ([0003](../decisions/0003-native-maui-xaml-renderer.md),

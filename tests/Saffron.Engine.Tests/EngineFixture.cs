@@ -100,7 +100,22 @@ public sealed class EngineFixture : IAsyncDisposable
         return result is ThreadStarted started ? started.Id : throw new InvalidOperationException($"The thread was refused: {result}.");
     }
 
-    public ThreadView Observe(ThreadId thread, int newestItems = 200) => new(Engine.Threads, thread, newestItems);
+    /// <summary>A view of the thread whose waits return only when what it has seen is committed, so a test can read the database next.</summary>
+    public ThreadView Observe(ThreadId thread, int newestItems = 200)
+    {
+        SqliteThreadStore store = Store;
+        return new ThreadView(Engine.Threads, thread, newestItems, async () =>
+        {
+            try
+            {
+                await store.FlushAsync(CancellationToken.None);
+            }
+            catch (Exception closed) when (closed is System.Threading.Channels.ChannelClosedException or InvalidOperationException or Saffron.Core.Storage.StoreWriteException)
+            {
+                // The engine has stopped: everything it wrote was committed as it closed.
+            }
+        });
+    }
 
     /// <summary>Starts a thread and waits for its turn to end in <paramref name="state"/>.</summary>
     public async Task<ThreadId> RunThreadAsync(string text = "Hello", ThreadState state = ThreadState.Done)
