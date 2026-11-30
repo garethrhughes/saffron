@@ -1,4 +1,5 @@
 using Saffron.Contracts.Threads;
+using Saffron.Core.Permissions;
 
 namespace Saffron.Core.Storage;
 
@@ -43,6 +44,23 @@ public sealed record SetSetting(string Key, string? ValueJson, DateTimeOffset At
 
 /// <param name="Text">Empty removes the draft.</param>
 public sealed record SetDraft(string Scope, string Text, DateTimeOffset At) : WriteOp;
+
+/// <summary>A row of <c>permission_rule</c>: one of a thread's Always-allow rules (feature 0003, section 5.3). Confidential: its words can name files or people.</summary>
+/// <param name="DecisionSeq">The seq of the <c>decision</c> event that made it.</param>
+public sealed record PermissionRuleRecord(string ThreadId, CommandRule Rule, DateTimeOffset CreatedAt, long DecisionSeq);
+
+/// <summary>A row of <c>live_process</c>: a runtime's process tree that may outlive the app (feature 0003, section 7.4). No content.</summary>
+/// <param name="StartTicks">The leader's start time in clock ticks since boot; with the boot id, it names one process.</param>
+public sealed record LiveProcessRecord(string RunId, string ThreadId, int Pid, int SessionId, ulong StartTicks, string BootId, DateTimeOffset RecordedAt);
+
+/// <summary>Adds a thread rule. Rules are only ever added; they go with their thread (cascade).</summary>
+public sealed record AddPermissionRule(PermissionRuleRecord Rule) : WriteOp;
+
+/// <summary>Records a runtime's process tree, before anything is sent to it.</summary>
+public sealed record NoteLiveProcess(LiveProcessRecord Process) : WriteOp;
+
+/// <summary>Forgets a run's process tree once it is confirmed gone (or swept).</summary>
+public sealed record ForgetLiveProcess(string RunId) : WriteOp;
 
 /// <param name="Flush">Commit at once; the write completes after the commit (feature brief 0001, section 3.3).</param>
 /// <param name="ThreadId">The thread whose run is stopped if this cannot be written. Null when no run depends on it.</param>
@@ -124,4 +142,10 @@ public interface IThreadStore : IAsyncDisposable
     Task<IReadOnlyDictionary<string, string>> ReadSettingsAsync(string keyPrefix, CancellationToken cancellationToken);
 
     Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken);
+
+    /// <summary>A thread's Always-allow rules, in the order they were added (feature 0003, section 5.3).</summary>
+    Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>Every recorded runtime process tree, for the start-up sweep and for deletion (section 7.4).</summary>
+    Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken);
 }

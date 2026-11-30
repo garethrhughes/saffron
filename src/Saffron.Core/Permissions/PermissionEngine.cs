@@ -1,0 +1,125 @@
+using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
+
+namespace Saffron.Core.Permissions;
+
+public enum PermissionOutcome { Allow, Deny, Ask }
+
+/// <summary>Who decided a call (the <c>decision</c> event's <c>by</c>).</summary>
+public static class PermissionBy
+{
+    public const string Fixed = "fixed";
+    public const string ThreadRule = "thread_rule";
+    public const string User = "user";
+    public const string Stopped = "stopped";
+    public const string Expired = "expired";
+    public const string AppClosed = "app_closed";
+}
+
+/// <summary>The rule codes of feature 0003, sections 4.2 and 4.4. A thread rule is named by its id instead.</summary>
+public static class PermissionRules
+{
+    public const string NotGranted = "fixed:not_granted";
+    public const string OutsideFolder = "fixed:outside_folder";
+    public const string Protected = "fixed:protected";
+    public const string Unsandboxed = "fixed:unsandboxed";
+    public const string Background = "fixed:background";
+    public const string Folder = "fixed:folder";
+    public const string EveryCommand = "ask:every_command";
+
+    /// <summary>The catching rule as the card says it (DQ-36).</summary>
+    public const string EveryCommandSentence = "Every command asks first in this thread.";
+}
+
+/// <summary>What the agent is told when a call is denied (D-24): Core's plain sentences, which the adapter only wraps.</summary>
+public static class PermissionMessages
+{
+    public const string NotGranted = "This tool is not available in this thread.";
+    public const string OutsideFolder = "That path is outside this thread's folder.";
+    public const string Protected = "That file is kept by the tool runtime and cannot be changed.";
+    public const string Unsandboxed = "Commands cannot run outside the sandbox in this thread.";
+    public const string Background = "Background commands are not available in this thread. Run it in the foreground.";
+    public const string Denied = "The user denied this.";
+    public const string Stopped = "The thread was stopped.";
+    public const string Expired = "The agent stopped waiting.";
+
+    /// <summary>The user's deny, with their note when one was typed.</summary>
+    public static string UserDenied(string? note) => string.IsNullOrWhiteSpace(note) ? Denied : Denied + " Their note: " + note;
+}
+
+/// <summary>The result of evaluating one request: decided by a rule, or the user is asked (with what Always allow would store).</summary>
+/// <param name="By">For a decision: <see cref="PermissionBy.Fixed"/> or <see cref="PermissionBy.ThreadRule"/>. Null when asking.</param>
+/// <param name="Rule">A fixed rule code, a thread rule's id, or <see cref="PermissionRules.EveryCommand"/>.</param>
+/// <param name="Message">For a deny: what the agent is told.</param>
+/// <param name="Offer">When asking: what the card offers.</param>
+public sealed record PermissionEvaluation(PermissionOutcome Outcome, string? By, string Rule, string? Message, CommandOffer? Offer)
+{
+    public static PermissionEvaluation Allow(string by, string rule) => new(PermissionOutcome.Allow, by, rule, null, null);
+
+    public static PermissionEvaluation Deny(string rule, string message) => new(PermissionOutcome.Deny, PermissionBy.Fixed, rule, message, null);
+
+    public static PermissionEvaluation Ask(CommandOffer offer) => new(PermissionOutcome.Ask, null, PermissionRules.EveryCommand, null, offer);
+}
+
+/// <summary>
+/// Decides a call before it runs (feature 0003, section 4.2; D-9): the fixed rules (granted, the folder verdict,
+/// unsandboxed, background), then reads and writes in the folder, then the thread's rules for a command, then the user.
+/// Pure: the engine's caller writes the events and asks.
+/// </summary>
+public static class PermissionEngine
+{
+    public static PermissionEvaluation Evaluate(PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(granted);
+        ArgumentNullException.ThrowIfNull(threadRules);
+
+        // Core's own list decides what was granted, whatever the adapter's verdict says.
+        if (!granted.Contains(request.Tool, StringComparer.Ordinal))
+        {
+            return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
+        }
+
+        switch (request.Verdict)
+        {
+            case ToolVerdict.Allowed:
+                break;
+            case ToolVerdict.OutsideFolder:
+                return PermissionEvaluation.Deny(PermissionRules.OutsideFolder, PermissionMessages.OutsideFolder);
+            case ToolVerdict.Protected:
+                return PermissionEvaluation.Deny(PermissionRules.Protected, PermissionMessages.Protected);
+            default:
+                return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
+        }
+
+        if (request.Flags.HasFlag(PermissionFlags.UnsandboxedRequested))
+        {
+            return PermissionEvaluation.Deny(PermissionRules.Unsandboxed, PermissionMessages.Unsandboxed);
+        }
+
+        if (request.Flags.HasFlag(PermissionFlags.Background))
+        {
+            return PermissionEvaluation.Deny(PermissionRules.Background, PermissionMessages.Background);
+        }
+
+        if (request.Effect is ToolEffect.Reads or ToolEffect.Writes)
+        {
+            return PermissionEvaluation.Allow(PermissionBy.Fixed, PermissionRules.Folder);
+        }
+
+        if (request.Effect != ToolEffect.Runs || request.Command is not string command)
+        {
+            return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
+        }
+
+        foreach (CommandRule rule in threadRules)
+        {
+            if (CommandRules.Matches(rule, request.Tool, command))
+            {
+                return PermissionEvaluation.Allow(PermissionBy.ThreadRule, rule.Id);
+            }
+        }
+
+        return PermissionEvaluation.Ask(CommandRules.Offer(command));
+    }
+}

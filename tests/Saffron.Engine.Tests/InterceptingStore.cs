@@ -59,5 +59,9 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 
     public Task<string?> ReadDraftAsync(string scope, CancellationToken cancellationToken) => inner.ReadDraftAsync(scope, cancellationToken);
 
+    public Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken) => inner.ReadRulesAsync(threadId, cancellationToken);
+
+    public Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken) => inner.ReadLiveProcessesAsync(cancellationToken);
+
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }
