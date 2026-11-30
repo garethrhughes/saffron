@@ -627,7 +627,7 @@ public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;
 // Changed, with defaults so existing call sites compile:
 //   UserMessageItem(long Seq, string Text, bool IsRetry = false)
 //   ThreadSnapshot(..., ComposerState Composer, FailureCard? Failure = null)
-//   RunErrorKind: + RuntimeNotTrusted
+//   RunErrorKind: + RuntimeNotTrusted; + FolderUnsafe, RuntimeManaged (second review, pending the owner)
 //   SendBlock:    + RuntimeNotTrusted
 // IThreadService:
 //   Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
