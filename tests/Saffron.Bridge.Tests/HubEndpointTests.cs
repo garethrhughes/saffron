@@ -49,6 +49,36 @@ public sealed class HubEndpointTests : IDisposable
         HubEndpoint.Choose(runtime, "/data", Files).Kind.ShouldBe(HubEndpointKind.DataFolder);
     }
 
+    /// <summary>X2b-I7: a private runtime folder whose socket path would not fit <c>sun_path</c> gives way to the data folder.</summary>
+    [Fact]
+    public void A_runtime_folder_too_deep_for_sun_path_gives_way_to_the_data_folder()
+    {
+        string deep = PrivateFolderWithPathOf(HubEndpoint.MaxSocketPathBytes);
+
+        HubEndpoint endpoint = HubEndpoint.Choose(deep, "/data", Files);
+
+        (endpoint.Kind, endpoint.SocketPath, endpoint.IsTooLong).ShouldBe((HubEndpointKind.DataFolder, "/data/run/hub.sock", false));
+    }
+
+    /// <summary>X2b-I7: when the data folder's socket path is too long as well, the hub fails every run closed, as before.</summary>
+    [Fact]
+    public async Task When_both_socket_paths_are_too_long_every_run_fails_closed()
+    {
+        string deep = PrivateFolderWithPathOf(HubEndpoint.MaxSocketPathBytes);
+        HubEndpoint endpoint = HubEndpoint.Choose(deep, deep, Files);
+        await using BridgeHub hub = NewHub(endpoint);
+
+        (endpoint.Kind, hub.Start()).ShouldBe((HubEndpointKind.DataFolder, HubRefusals.PathTooLong));
+    }
+
+    /// <summary>A real 0700 folder under the test's folder whose own path is <paramref name="length"/> bytes long.</summary>
+    private string PrivateFolderWithPathOf(int length)
+    {
+        string deep = _folder.Path + "/" + new string('d', length - _folder.Path.Length - 1);
+        PrivateFiles.CreateDirectory(deep);
+        return deep;
+    }
+
     [Fact]
     public void A_runtime_folder_that_is_a_link_is_not_used()
     {

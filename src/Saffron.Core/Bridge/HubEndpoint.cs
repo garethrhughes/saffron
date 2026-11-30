@@ -9,7 +9,7 @@ public enum HubEndpointKind
     /// <summary><c>$XDG_RUNTIME_DIR/saffron</c>: a tmpfs only this user can open, gone at logout.</summary>
     XdgRuntime,
 
-    /// <summary><c>&lt;data&gt;/run</c>, when the runtime folder is missing or not private.</summary>
+    /// <summary><c>&lt;data&gt;/run</c>, when the runtime folder is missing, not private, or too deep for <c>sun_path</c>.</summary>
     DataFolder,
 }
 
@@ -33,8 +33,9 @@ public sealed record HubEndpoint(string Directory, string SocketPath, HubEndpoin
 
     /// <summary>
     /// <c>$XDG_RUNTIME_DIR/saffron</c> when <paramref name="runtimeDirectory"/> is an absolute path to a real folder (not
-    /// a link) owned by this user and not open to its group or others; otherwise <c>&lt;data&gt;/run</c>. The head reads
-    /// the variable at start-up; Core never reads the environment.
+    /// a link) owned by this user and not open to its group or others, and the socket's path there fits <c>sun_path</c>
+    /// (X2b-I7); otherwise <c>&lt;data&gt;/run</c>, which the hub refuses if it does not fit either. The head reads the
+    /// variable at start-up; Core never reads the environment.
     /// </summary>
     public static HubEndpoint Choose(string? runtimeDirectory, string dataDirectory, IFileIdentityReader files)
     {
@@ -43,9 +44,10 @@ public sealed record HubEndpoint(string Directory, string SocketPath, HubEndpoin
         if (!string.IsNullOrEmpty(runtimeDirectory) && Path.IsPathFullyQualified(runtimeDirectory)
             && files.Lookup(runtimeDirectory).Identity is { IsDirectory: true, IsLink: false } folder
             && folder.OwnerId == files.CurrentUserId
-            && (folder.Mode & 0b000_111_111) == 0)
+            && (folder.Mode & 0b000_111_111) == 0
+            && InFolder(Path.Combine(runtimeDirectory, RuntimeFolderName), HubEndpointKind.XdgRuntime) is { IsTooLong: false } runtime)
         {
-            return InFolder(Path.Combine(runtimeDirectory, RuntimeFolderName), HubEndpointKind.XdgRuntime);
+            return runtime;
         }
 
         return InFolder(Path.Combine(dataDirectory, DataFolderName), HubEndpointKind.DataFolder);
