@@ -1,0 +1,127 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+
+namespace Saffron.Contracts.Fakes;
+
+/// <summary>Which screen a fixture opens on.</summary>
+public enum FixtureScreen
+{
+    Workspace,
+    Providers,
+}
+
+/// <summary>
+/// The four fakes joined the way the engine joins its services: a started thread gets a side-panel row and
+/// becomes the selection, a changed header changes its row, a deleted thread loses its row and the selection
+/// falls back to a new Scratchpad thread, and an accepted turn plays the fixture's reply.
+/// </summary>
+public sealed class FakeWorld
+{
+    private readonly Lock _gate = new();
+    private readonly List<StreamScript> _scripts = [];
+    private readonly TimeProvider _time;
+
+    public FakeWorld(TimeProvider? time = null, EngineStart? start = null)
+    {
+        _time = time ?? TimeProvider.System;
+        Host = start is null ? new FakeEngineHost() : new FakeEngineHost(start);
+        Threads.HeaderPublished += OnHeaderPublished;
+        Threads.TurnStarted += OnTurnStarted;
+    }
+
+    public FakeEngineHost Host { get; }
+
+    public FakeThreadService Threads { get; } = new();
+
+    public FakeWorkspaceService Workspace { get; private set; } = new();
+
+    public FakeProviderSettings Providers { get; private set; } = new();
+
+    public FixtureScreen Screen { get; set; } = FixtureScreen.Workspace;
+
+    /// <summary>Initials for the rail's avatar, as the frames draw it. Empty: no avatar.</summary>
+    public string AvatarInitials { get; set; } = string.Empty;
+
+    /// <summary>The reply every accepted turn streams. Null: a turn stays working until a test publishes.</summary>
+    public IReadOnlyList<ScriptedBlock>? Reply { get; set; }
+
+    public double TokensPerSecond { get; set; } = StreamScript.DefaultTokensPerSecond;
+
+    /// <summary>A thread that starts streaming <see cref="Reply"/> when the fixture is shown.</summary>
+    public ThreadId? StreamsOnStart { get; set; }
+
+    public void Use(FakeWorkspaceService workspace) => Workspace = workspace;
+
+    public void Use(FakeProviderSettings providers) => Providers = providers;
+
+    /// <summary>Starts whatever the fixture plays by itself. Call once the window shows it.</summary>
+    public void Start()
+    {
+        if (StreamsOnStart is { } thread)
+        {
+            OnTurnStarted(thread);
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            foreach (StreamScript script in _scripts)
+            {
+                script.Stop();
+            }
+
+            _scripts.Clear();
+        }
+    }
+
+    private void OnTurnStarted(ThreadId thread)
+    {
+        if (Reply is not { } reply)
+        {
+            return;
+        }
+
+        StreamScript script = new(Threads, _time, thread, reply, TokensPerSecond);
+        lock (_gate)
+        {
+            _scripts.Add(script);
+        }
+
+        script.Start();
+    }
+
+    private void OnHeaderPublished(ThreadId id, ThreadHeader? header)
+    {
+        WorkspaceSnapshot snapshot = Workspace.Snapshot;
+        if (header is null)
+        {
+            List<WorkspaceDelta> removal = [new ThreadRowRemoved(id)];
+            if (snapshot.Selection is ThreadSelected selected && selected.Id == id)
+            {
+                removal.Add(new SelectionChanged(new NewThreadSelected(new ScratchpadSource())));
+            }
+
+            Workspace.Publish([.. removal]);
+            return;
+        }
+
+        ThreadRow row = new(id, header.Title, header.State, header.Reason);
+        ProjectRow? project = snapshot.Projects.FirstOrDefault(candidate => candidate.Threads.Any(thread => thread.Id == id))
+            ?? (header.Location.Kind == ThreadLocationKind.Project ? snapshot.Projects.FirstOrDefault(candidate => candidate.Name == header.Location.Label) : null);
+        IReadOnlyList<ThreadRow> list = project?.Threads ?? snapshot.Scratchpad;
+        int existing = list.ToList().FindIndex(thread => thread.Id == id);
+        bool isNew = existing < 0;
+
+        // A new thread goes to the top of its list; a changed one stays where it is.
+        List<WorkspaceDelta> deltas = [new ThreadRowChanged(row, project?.Id, isNew ? 0 : existing)];
+        if (isNew)
+        {
+            deltas.Add(new SelectionChanged(new ThreadSelected(id)));
+        }
+
+        Workspace.Publish([.. deltas]);
+    }
+}

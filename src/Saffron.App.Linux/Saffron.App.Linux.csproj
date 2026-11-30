@@ -14,6 +14,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- System.Threading.ThreadState is an implicit using; this is the one the app means (ruling 1 of slice 1).
+         Declared here, not in a .cs file: the fakes' sources are linked into the Linux head, which declares its own. -->
+    <Using Include="Saffron.Contracts.Threads.ThreadState" Alias="ThreadState" />
+  </ItemGroup>
+  <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
       <_Parameter1>linux</_Parameter1>
     </AssemblyAttribute>

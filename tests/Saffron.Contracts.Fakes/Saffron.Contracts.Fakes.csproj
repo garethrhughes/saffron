@@ -3,11 +3,16 @@
        shows (feature brief 0001, section 7). Its source files are also compiled into Saffron.App.Linux when
        that head has the fidelity hooks, so they may use Saffron.Contracts and the framework only: no package,
        no test library, no other project. tests/Saffron.Architecture.Tests holds that.
-       EMPTY: step 0 of slice 1 adds the project; the UI workstream writes it. -->
+ -->
   <PropertyGroup>
     <RootNamespace>Saffron.Contracts.Fakes</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- System.Threading.ThreadState is an implicit using; this is the one the app means (ruling 1 of slice 1).
+         Declared here, not in a .cs file: the fakes' sources are linked into the Linux head, which declares its own. -->
+    <Using Include="Saffron.Contracts.Threads.ThreadState" Alias="ThreadState" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Contracts\Saffron.Contracts.csproj" />
   </ItemGroup>
