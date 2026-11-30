@@ -1063,6 +1063,7 @@ this spike; the cause column is from reading the source at `8f53402`.
 | 25 | Editor | Tab types a tab and traps focus; a multi-line paste is not measured in `TextChanged`; the view stays scrolled after it grows | GTK defaults; lazy text layout | `SetAcceptsTab(false)`; re-measure over the next frames; reset the scroll |
 | 26 | Accessibility | `SemanticProperties.Description` becomes the accessible description, not the name; Entry and Editor have no name | `MapSemantics` | Set GTK's accessible `label` |
 | 27 | ScrollView | Does not size to its content | `GetDesiredSize` reports at most 50 px | Set the height in code |
+| 28 | Accessibility | Every layout, content view and border is a widget of the `generic` role, which GTK 4 (following ARIA) will not name, so a description never reaches a screen reader. Added after the spike, by feature 0002 (AC-24) | The backend creates plain containers and never sets `accessible-role` | Set the `group` role before the widget is realised; set GTK's accessible `label`, and reset it when the description is cleared |
 
 None of these was reported upstream.
 

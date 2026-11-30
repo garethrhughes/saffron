@@ -4,14 +4,29 @@ using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 
 namespace Saffron.Platform.Linux.Corrections;
 
+/// <summary>What a description change does to a container's GTK label.</summary>
+public enum LabelChange
+{
+    /// <summary>The container is not in the accessible tree: its label is left alone.</summary>
+    None,
+
+    /// <summary>The label is set to the description.</summary>
+    Set,
+
+    /// <summary>The description was cleared: the label is reset, so the old name is not announced.</summary>
+    Reset,
+}
+
 /// <summary>
-/// Feature 0002, AC-24: every MAUI layout, content view and border on this backend is a GTK widget of the
-/// <c>generic</c> role, and GTK 4 follows ARIA, which prohibits naming that role: a tool row or the failure card
-/// reached a screen reader with no name whatever its <c>SemanticProperties.Description</c> said. A content view or
-/// border the UI puts in the accessible tree (<c>AutomationProperties.IsInAccessibleTree</c>) is given the
-/// <c>group</c> role when its handler connects, before GTK realises its accessible context (the role cannot change
-/// after that), and its accessible label from the description, again whenever that changes. Delete when the
-/// backend gives a container a role that can be named.
+/// Gap 28 of spike S1/S2 (found by feature 0002, AC-24): every MAUI layout, content view and border on this backend
+/// is a GTK widget of the <c>generic</c> role, and GTK 4 follows ARIA, which prohibits naming that role: a tool row
+/// or the failure card reached a screen reader with no name whatever its <c>SemanticProperties.Description</c> said.
+/// A content view or border the UI puts in the accessible tree (<c>AutomationProperties.IsInAccessibleTree</c>) is
+/// given the <c>group</c> role when its handler connects, before GTK realises its accessible context (the role
+/// cannot change after that), and its accessible label from the description, again whenever that changes; a
+/// description that is cleared resets the label. <c>IsInAccessibleTree</c> is read only when the handler connects
+/// and when the description changes: setting it later does not change the role, so the UI sets it before the view
+/// is shown. Delete when the backend gives a container a role that can be named.
 /// </summary>
 public static partial class GenericContainersHaveNoAccessibleName
 {
@@ -33,6 +48,10 @@ public static partial class GenericContainersHaveNoAccessibleName
         BorderHandler.Mapper.AppendToMapping(RoleKey, (handler, view) => ApplyRole(handler.PlatformView, view));
         BorderHandler.Mapper.AppendToMapping(description, (handler, view) => ApplyName(handler.PlatformView, view));
     }
+
+    /// <summary>What to do to the label of a container when its description is <paramref name="description"/>.</summary>
+    public static LabelChange LabelChangeFor(bool inAccessibleTree, string? description) =>
+        !inAccessibleTree ? LabelChange.None : string.IsNullOrEmpty(description) ? LabelChange.Reset : LabelChange.Set;
 
     /// <summary>The role to give a widget whose role is <paramref name="currentRole"/>, or null to leave it.</summary>
     public static int? RoleFor(bool inAccessibleTree, int currentRole) => inAccessibleTree && currentRole == GenericRole ? GroupRole : null;
@@ -68,10 +87,22 @@ public static partial class GenericContainersHaveNoAccessibleName
 
     private static void ApplyName(Gtk.Widget? native, object view)
     {
-        if (native is not null && view is BindableObject bindable && AutomationProperties.GetIsInAccessibleTree(bindable) == true
-            && SemanticProperties.GetDescription(bindable) is { Length: > 0 } name)
+        if (native is null || view is not BindableObject bindable)
         {
-            Gtk4Accessibility.SetLabel(native, name);
+            return;
+        }
+
+        string? name = SemanticProperties.GetDescription(bindable);
+        switch (LabelChangeFor(AutomationProperties.GetIsInAccessibleTree(bindable) == true, name))
+        {
+            case LabelChange.Set:
+                Gtk4Accessibility.SetLabel(native, name!);
+                break;
+            case LabelChange.Reset:
+                Gtk4Accessibility.ResetLabel(native);
+                break;
+            default:
+                break;
         }
     }
 

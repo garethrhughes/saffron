@@ -38,7 +38,7 @@ public static class Gtk4Backend
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
         EntryCompletedNeverFires.Register(); // gaps 19, 24
         EntryAndEditorHaveNoAccessibleName.Register(); // gap 26
-        GenericContainersHaveNoAccessibleName.Register(); // AC-24: a named container is a group
+        GenericContainersHaveNoAccessibleName.Register(); // gap 28: a named container is a group
         EditorTrapsTab.Register(); // gap 25
         EditorIgnoresArrangedHeight.Register(); // gap 18
 

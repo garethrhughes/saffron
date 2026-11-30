@@ -179,6 +179,16 @@ public static partial class Gtk4Accessibility
         }
     }
 
+    /// <summary>Takes the accessible label off <paramref name="widget"/>, so GTK names it as it would with none set.</summary>
+    public static void ResetLabel(Gtk.Widget widget)
+    {
+        ArgumentNullException.ThrowIfNull(widget);
+        gtk_accessible_reset_property(widget.Handle.DangerousGetHandle(), AccessiblePropertyLabel);
+    }
+
+    [LibraryImport(GtkLibrary)]
+    private static partial void gtk_accessible_reset_property(nint self, int property);
+
     [LibraryImport(GtkLibrary)]
     private static partial void gtk_accessible_update_property_value(nint self, int count, ref int properties, ref GValue values);
 

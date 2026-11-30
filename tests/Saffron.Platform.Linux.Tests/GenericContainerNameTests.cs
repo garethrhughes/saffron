@@ -5,7 +5,7 @@ using Xunit;
 namespace Saffron.Platform.Linux.Tests;
 
 /// <summary>
-/// The decisions of the correction for containers GTK 4 cannot name (AC-24). What it does to a live widget is
+/// The decisions of the correction for containers GTK 4 cannot name (gap 28 of spike S1/S2; feature 0002, AC-24). What it does to a live widget is
 /// checked in the headless session (<c>scripts/fidelity/check-slice2a.sh</c>), on real AT-SPI.
 /// </summary>
 public sealed class GenericContainerNameTests
@@ -28,6 +28,21 @@ public sealed class GenericContainerNameTests
     {
         const int Button = 3;
         GenericContainersHaveNoAccessibleName.RoleFor(inAccessibleTree: true, Button).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// The second review: a description that is cleared must clear the GTK label too, or the container keeps
+    /// announcing the old name.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "Failure card", LabelChange.Set)]
+    [InlineData(true, "", LabelChange.Reset)]
+    [InlineData(true, null, LabelChange.Reset)]
+    [InlineData(false, "Failure card", LabelChange.None)]
+    [InlineData(false, null, LabelChange.None)]
+    public void The_label_follows_the_description_and_is_reset_when_it_is_cleared(bool inAccessibleTree, string? description, LabelChange change)
+    {
+        GenericContainersHaveNoAccessibleName.LabelChangeFor(inAccessibleTree, description).ShouldBe(change);
     }
 
     /// <summary>The numbers are GTK's own (gtkenums.h); a GTK that renumbered them would break the correction silently.</summary>
