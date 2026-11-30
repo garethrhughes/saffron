@@ -491,6 +491,39 @@ public sealed class EventLogViewModelTests
     }
 }
 
+public sealed class SubscriptionTests
+{
+    [Fact]
+    public async Task A_stream_that_throws_is_reported_and_ends_without_taking_the_caller_down()
+    {
+        TestDispatcher ui = new();
+        List<int> applied = [];
+        Exception? reported = null;
+        Subscription.Faulted = exception => reported = exception;
+        try
+        {
+            using Subscription subscription = Subscription.Start(_ => Broken(), ui, applied.Add);
+
+            await subscription.Completion;
+        }
+        finally
+        {
+            Subscription.Faulted = null;
+        }
+
+        applied.ShouldBe([1]);
+        reported.ShouldBeOfType<InvalidOperationException>();
+    }
+
+#pragma warning disable CS1998 // An iterator that throws needs no await.
+    private static async IAsyncEnumerable<int> Broken()
+#pragma warning restore CS1998
+    {
+        yield return 1;
+        throw new InvalidOperationException("the store went away");
+    }
+}
+
 public sealed class FakesTests
 {
     private static readonly ThreadId Unknown = new("nobody");

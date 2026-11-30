@@ -13,6 +13,12 @@ public sealed class Subscription : IDisposable
     {
     }
 
+    /// <summary>
+    /// Told when a service's stream ends with an exception. The head sets it once, at start-up, to write the
+    /// exception's type to the log; UI code has no log of its own. Never given text a user typed.
+    /// </summary>
+    public static Action<Exception>? Faulted { get; set; }
+
     /// <summary>Completes when the stream has ended or the subscription was disposed.</summary>
     public Task Completion { get; private set; } = Task.CompletedTask;
 
@@ -53,6 +59,13 @@ public sealed class Subscription : IDisposable
         }
         catch (OperationCanceledException)
         {
+            return;
+        }
+#pragma warning disable CA1031 // Whatever a service throws, the window must outlive it: it is reported and the stream ends.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            Faulted?.Invoke(exception);
             return;
         }
 

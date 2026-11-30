@@ -63,8 +63,25 @@ APP="${SAFFRON_APP:-$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron}"
 export GDK_BACKEND=x11 GSK_RENDERER="${GSK_RENDERER:-cairo}" GTK_A11Y="${GTK_A11Y:-none}"
 # The app needs no desktop portal here, so GTK is told not to ask the bus to start one.
 export GDK_DEBUG="${GDK_DEBUG:-no-portals}"
-export XDG_DATA_HOME="$OUT/data"
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
+# The app's data folder for this run. SAFFRON_DATA_HOME names one to reuse, to launch again on the same data.
+export XDG_DATA_HOME="${SAFFRON_DATA_HOME:-$OUT/data}"
+if [ "${PRIVATE_HOME:-}" = "1" ]; then
+  # A home of its own as well, so nothing the app or a keyring writes can land in the real one.
+  export HOME="$OUT/home" XDG_CONFIG_HOME="$OUT/home/.config" XDG_CACHE_HOME="$OUT/home/.cache" XDG_RUNTIME_DIR="$OUT/rt"
+  mkdir -p "$HOME" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR" || fail "cannot create the private home"
+fi
+
+KEYRING_PID=""
+if [ "${KEYRING:-}" = "1" ]; then
+  # A throwaway gnome-keyring on this run's private bus, unlocked and empty. Never the user's keyring.
+  [ "${PRIVATE_HOME:-}" = "1" ] || fail "KEYRING=1 needs PRIVATE_HOME=1"
+  case "${DBUS_SESSION_BUS_ADDRESS:-}" in ""|*"/run/user/"*) fail "refusing to start a keyring: this is not a private bus" ;; esac
+  command -v gnome-keyring-daemon > /dev/null || fail "gnome-keyring-daemon is not installed"
+  printf 'throwaway-keyring-password' | gnome-keyring-daemon --unlock --foreground --components=secrets --control-directory="$OUT/rt/keyring" > "$OUT/keyring.log" 2>&1 &
+  KEYRING_PID=$!
+  for _ in $(seq 20); do busctl --user status org.freedesktop.secrets > /dev/null 2>&1 && break; sleep 0.5; done
+fi
 
 if [ -n "${ROOT_COLOUR:-}" ]; then
   xsetroot -solid "$ROOT_COLOUR" || fail "xsetroot failed"
@@ -104,6 +121,10 @@ fi
 
 kill "$APP_PID" 2> /dev/null
 wait "$APP_PID" 2> /dev/null
+if [ -n "$KEYRING_PID" ]; then
+  kill "$KEYRING_PID" 2> /dev/null
+  wait "$KEYRING_PID" 2> /dev/null
+fi
 if [ -n "$WM_PID" ]; then
   kill "$WM_PID" 2> /dev/null
   wait "$WM_PID" 2> /dev/null

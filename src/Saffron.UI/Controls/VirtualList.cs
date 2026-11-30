@@ -392,7 +392,7 @@ public sealed class VirtualList : ScrollView
 
         // The backend's layout panel takes its scroll extent from its arranged children, not from its own
         // size (backend gap 17), so a 1px child is kept at the very bottom.
-        private readonly BoxView _sentinel = new() { WidthRequest = 1, HeightRequest = 1, InputTransparent = true };
+        private readonly BoxView _sentinel = new() { WidthRequest = 1, HeightRequest = 1, InputTransparent = true, Opacity = 0 };
 
         public Canvas(VirtualList list)
         {

@@ -63,5 +63,9 @@
        release build has none. They are source, not a project reference: a head references no test project. -->
   <ItemGroup Condition="'$(SaffronFidelityHooks)' == 'true'">
     <Compile Include="..\..\tests\Saffron.Contracts.Fakes\**\*.cs" Exclude="..\..\tests\Saffron.Contracts.Fakes\bin\**;..\..\tests\Saffron.Contracts.Fakes\obj\**" Link="Fidelity\Fakes\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The engine's scripted provider and in-memory secret store, for running the whole app on the real
+         engine with no model and no keyring (scripts/fidelity/check-engine.sh). Hooks only, like the fakes. -->
+    <Compile Include="..\..\tests\Saffron.Engine.Testing\ScriptedProvider.cs" Link="Fidelity\Engine\ScriptedProvider.cs" />
+    <Compile Include="..\..\tests\Saffron.Engine.Testing\InMemorySecretStore.cs" Link="Fidelity\Engine\InMemorySecretStore.cs" />
   </ItemGroup>
 </Project>

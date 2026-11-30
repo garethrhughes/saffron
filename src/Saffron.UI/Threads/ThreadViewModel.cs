@@ -32,6 +32,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Keyboard, services.Providers, SendAsync, services.OpenProviders);
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
+        services.Providers.Changed += OnProvidersChanged;
     }
 
     /// <summary>Raised on the UI thread when the thread was deleted.</summary>
@@ -190,6 +191,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _services.Providers.Changed -= OnProvidersChanged;
         _subscription?.Dispose();
         EventLog.Dispose();
         Composer.Detach();
@@ -210,6 +212,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 Composer.Block = block;
             }
         });
+    }
+
+    // A thread can be on screen before the first provider list has arrived: its error rows then name
+    // "your provider", and are rewritten here once the card's names are known.
+    private void OnProvidersChanged()
+    {
+        for (int index = 0; index < Rows.Count; index++)
+        {
+            if (Rows[index] is RunErrorRow error)
+            {
+                string sentence = RunSentences.ForError(error.Kind, error.RetryAfter, _services.Providers.Words, _services.Time.LocalTimeZone);
+                if (sentence != error.Sentence)
+                {
+                    error.Sentence = sentence;
+                    Rows.Invalidate(index);
+                }
+            }
+        }
     }
 
     private void ApplyHeader(ThreadHeader header)
@@ -243,6 +263,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new RunErrorRow(
                     error.Seq,
                     error.Kind,
+                    error.RetryAfter,
                     RunSentences.ForError(error.Kind, error.RetryAfter, _services.Providers.Words, _services.Time.LocalTimeZone),
                     RunSentences.ErrorLeadsToProviders(error.Kind) ? OpenProvidersCommand : null);
                 break;

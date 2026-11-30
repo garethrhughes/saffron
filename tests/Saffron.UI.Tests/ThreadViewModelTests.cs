@@ -187,6 +187,50 @@ public sealed class ThreadViewModelTests : IDisposable
     }
 
     [Fact]
+    public void An_error_row_written_before_the_provider_list_arrived_takes_the_providers_names_when_it_does()
+    {
+        using Harness harness = new();
+        ThreadViewModel thread = new(harness.Services, Id);
+        thread.Apply(Reset(new RunErrorItem(1, RunErrorKind.CredentialRejected, Retryable: false, RetryAfter: null)));
+        RunErrorRow row = (RunErrorRow)thread.Rows[0];
+        row.Sentence.ShouldBe("Your provider didn't accept your token.");
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        harness.Providers.Apply(Fixtures.Create(Fixtures.Providers)!.Providers.Cards);
+
+        thread.Rows[0].ShouldBeSameAs(row);
+        row.Sentence.ShouldBe("Anthropic didn't accept your Claude token.");
+        invalidated.ShouldBe([0]);
+    }
+
+    [Fact]
+    public void A_stream_that_opens_and_closes_a_block_in_one_batch_shows_the_closed_block()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(new UserMessageItem(1, "hello")));
+        TextBlock heading = new(TextBlockKind.Heading, [new TextSpan("Title")], Level: 2);
+
+        thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(2, [], IsStreaming: true, WasInterrupted: false)]), new BlockOpened(2, 0, TextBlockKind.Heading), new BlockClosed(2, 0, heading)));
+
+        ((AgentBlockRow)thread.Rows[1]).Block.ShouldBeSameAs(heading);
+    }
+
+    [Fact]
+    public void A_message_replaced_while_it_streams_shows_only_the_final_text()
+    {
+        ThreadViewModel thread = Streaming(out _);
+        thread.Apply(Batch(new TailTextAppended(2, 0, "draft that will not survive")));
+
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [Paragraph("Final text.")], IsStreaming: false, WasInterrupted: false))));
+
+        thread.Rows.Count.ShouldBe(2);
+        AgentBlockRow final = (AgentBlockRow)thread.Rows[1];
+        final.IsClosed.ShouldBeTrue();
+        final.Block!.Spans[0].Text.ShouldBe("Final text.");
+    }
+
+    [Fact]
     public async Task Each_batch_from_the_service_is_one_post_to_the_ui_thread()
     {
         _harness.World.Threads.AddThread(Header(), [new UserMessageItem(1, "hello")], Free);

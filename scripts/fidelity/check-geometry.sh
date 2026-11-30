@@ -4,7 +4,8 @@
 #   - its element boxes with docs/design/reference/<Frame>.geometry.json (tests/fidelity/<Frame>.slice1.json
 #     lists the elements; tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
-# Prints one line per run and the table of every miss; exits non-zero on any miss.
+# Prints one line per run and the table row of every miss; exits non-zero on any miss, except a box listed in
+# tests/fidelity/known-design-defects.tsv, which is reported by name as a known design defect.
 #
 #   scripts/fidelity/check-geometry.sh <empty out-dir> [Debug|Release]
 #
@@ -28,6 +29,9 @@ command -v ffmpeg > /dev/null || fail "ffmpeg is not installed"
 mkdir -p "$OUT" || fail "cannot create $OUT"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 
+# Frame and element id of each known design defect, tab-separated.
+grep -v -E '^(#|$)' "$REPO/tests/fidelity/known-design-defects.tsv" | cut -f 1,2 > "$OUT/known.tsv"
+
 WIDTH=$((1440 * SCALE))
 HEIGHT=$((900 * SCALE))
 STATUS=0
@@ -41,13 +45,32 @@ for FRAME in ${FRAMES:-WsNew Main Providers}; do
       continue
     fi
 
-    if "$DOTNET" "$COMPARE" "$REPO/docs/design/reference/$FRAME.geometry.json" "$RUN/geometry.json" "$REPO/tests/fidelity/$FRAME.slice1.json" > "$RUN/geometry.md"; then
-      echo "$FRAME $THEME geometry: $(tail -n 1 "$RUN/geometry.md")"
-    else
-      echo "$FRAME $THEME geometry: $(tail -n 1 "$RUN/geometry.md")"
-      grep -E '\| (FAIL|MISSING) \|$|^error' "$RUN/geometry.md"
+    "$DOTNET" "$COMPARE" "$REPO/docs/design/reference/$FRAME.geometry.json" "$RUN/geometry.json" "$REPO/tests/fidelity/$FRAME.slice1.json" > "$RUN/geometry.md"
+    COMPARED=$?
+    echo "$FRAME $THEME geometry: $(tail -n 1 "$RUN/geometry.md")"
+    if [ "$COMPARED" -gt 1 ]; then
+      grep -E '^error' "$RUN/geometry.md"
       STATUS=1
     fi
+
+    # Every miss is printed. One listed in known-design-defects.tsv for this frame is named as such and does
+    # not fail the run; any other does. A listed box that now passes fails the run too, so the list cannot rot.
+    while IFS= read -r LINE; do
+      ID="$(printf '%s' "$LINE" | sed -E 's/^\| ([^|]*[^| ]) +\|.*/\1/')"
+      if grep -q -F -x "$FRAME	$ID" "$OUT/known.tsv"; then
+        echo "  KNOWN DESIGN DEFECT (recorded for the designer, not a build failure): $LINE"
+      else
+        echo "  $LINE"
+        STATUS=1
+      fi
+    done < <(grep -E '\| (FAIL|MISSING) \|$' "$RUN/geometry.md")
+    while IFS= read -r KNOWN; do
+      ID="${KNOWN#*	}"
+      if [ "${KNOWN%%	*}" = "$FRAME" ] && grep -q -F "| $ID |" "$RUN/geometry.md" && ! grep -F "| $ID |" "$RUN/geometry.md" | grep -q -E '\| (FAIL|MISSING) \|$'; then
+        echo "  $ID is listed in tests/fidelity/known-design-defects.tsv but is now within tolerance: remove its line"
+        STATUS=1
+      fi
+    done < "$OUT/known.tsv"
 
     if ! ffmpeg -loglevel error -y -i "$RUN/screen.png" -f rawvideo -pix_fmt rgb24 "$RUN/screen.rgb"; then
       echo "$FRAME $THEME colours: the capture could not be read"

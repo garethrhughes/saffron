@@ -240,6 +240,7 @@ public sealed class TranscriptRowTemplate : IVirtualRowTemplate
 
     private sealed class ErrorRowView : ContentView
     {
+        private RunErrorRow? _row;
         private readonly Label _sentence = new();
         private readonly Button _providers = new() { Text = "Open Providers", VerticalOptions = LayoutOptions.Center };
 
@@ -267,10 +268,28 @@ public sealed class TranscriptRowTemplate : IVirtualRowTemplate
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            RunErrorRow? row = BindingContext as RunErrorRow;
+            if (_row is not null)
+            {
+                _row.PropertyChanged -= OnRowChanged;
+            }
+
+            RunErrorRow? row = _row = BindingContext as RunErrorRow;
+            if (row is not null)
+            {
+                row.PropertyChanged += OnRowChanged;
+            }
+
             _sentence.Text = row?.Sentence ?? string.Empty;
             _providers.IsVisible = row?.OffersProviders == true;
             _providers.Command = row?.OpenProvidersCommand;
+        }
+
+        private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(RunErrorRow.Sentence) && _row is not null)
+            {
+                _sentence.Text = _row.Sentence;
+            }
         }
     }
 }

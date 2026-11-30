@@ -1,24 +1,54 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Hosting;
+using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+using Saffron.Engine.Testing;
+using Saffron.Platform.Logging;
 using Saffron.Platform.Startup;
+using Saffron.Storage.Sqlite;
 
 namespace Saffron.App.Linux;
 
 /// <summary>
-/// Compiled only with SAFFRON_FIDELITY_HOOKS: <c>--fidelity-fixture &lt;name&gt;</c> runs the head on the
-/// in-memory fakes with that fixture's content, with no engine, no store and no keychain.
+/// Compiled only with SAFFRON_FIDELITY_HOOKS. <c>--fidelity-fixture &lt;name&gt;</c> runs the head on the
+/// in-memory fakes with that fixture's content. The names starting "engine" are different: they run the
+/// real engine on a real database in the app's data folder, with a scripted provider where the adapter is
+/// and an in-memory secret store where the keychain is, so the whole app can be driven with no model, no
+/// token and no keyring (scripts/fidelity/check-engine.sh).
 /// </summary>
 public static partial class MauiProgram
 {
-    static partial void CheckFixture(string name, ref bool known) => known = Fixtures.Create(name) is not null;
+    /// <summary>The real engine with the scripted provider.</summary>
+    public const string EngineFixture = "engine";
 
-    static partial void AddFixture(IServiceCollection services, LaunchOptions options, ref bool added)
+    /// <summary>The same, with the provider's program reported as not installed.</summary>
+    public const string EngineRuntimeMissingFixture = "engine-runtime-missing";
+
+    static partial void CheckFixture(string name, ref bool known) =>
+        known = name is EngineFixture or EngineRuntimeMissingFixture || Fixtures.Create(name) is not null;
+
+    static partial void AddFixture(IServiceCollection services, LaunchOptions options, IAppPaths paths, ref bool added)
     {
-        if (options.FidelityFixture is not { } name || Fixtures.Create(name) is not { } world)
+        if (options.FidelityFixture is not { } name)
+        {
+            return;
+        }
+
+        if (name is EngineFixture or EngineRuntimeMissingFixture)
+        {
+            AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture);
+            added = true;
+            return;
+        }
+
+        if (Fixtures.Create(name) is not { } world)
         {
             return;
         }
@@ -29,5 +59,27 @@ public static partial class MauiProgram
         services.AddSingleton<IWorkspaceService>(world.Workspace);
         services.AddSingleton<IProviderSettings>(world.Providers);
         added = true;
+    }
+
+    // As Composition/EngineServices.cs composes it, but for the adapter and the keychain.
+    private static void AddScriptedEngine(IServiceCollection services, IAppPaths paths, bool runtimeMissing)
+    {
+        ScriptedProvider scripted = new() { SpawnsChild = true };
+        IProvider provider = runtimeMissing
+            ? new ScriptedProvider { Runtime = scripted.Runtime with { State = RuntimeState.Missing, Version = null } }
+            : scripted;
+        services.AddSingleton<ISecretStore>(new InMemorySecretStore());
+        services.AddSingleton(provider =>
+        {
+            ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
+            SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
+            EngineOptions engine = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths));
+            return new SaffronEngine(engine, store, provider.GetRequiredService<IProvider>(), provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
+        });
+        services.AddSingleton(provider);
+        services.AddSingleton<IEngineHost>(provider => provider.GetRequiredService<SaffronEngine>());
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Threads);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Workspace);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Providers);
     }
 }

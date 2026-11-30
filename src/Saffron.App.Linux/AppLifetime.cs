@@ -38,6 +38,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         }
 
         MauiUiDispatcher ui = new(dispatcher);
+        Subscription.Faulted = exception => StreamFailed(logger, exception.GetType().Name);
         if (services.GetService<IEngineHost>() is not { } host)
         {
             // A head built without an engine (before the engine workstream lands) can only say so.
@@ -114,6 +115,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
 
     [LoggerMessage(EventId = 2104, Level = LogLevel.Information, Message = "The engine stopped")]
     private static partial void Stopped(ILogger logger);
+
+    [LoggerMessage(EventId = 2105, Level = LogLevel.Error, Message = "A service stream ended with {Reason}; what it fed is no longer updated")]
+    private static partial void StreamFailed(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 2102, Level = LogLevel.Warning, Message = "The engine did not stop in time")]
     private static partial void StopTimedOut(ILogger logger);

@@ -405,12 +405,225 @@ def scenario_minimise():
     del before
 
 
+TOKEN = "sk-test-token-0123"
+BLOCKED = "Add your Claude token in Settings to start a thread."
+INTERRUPTED_ROW = "The run was interrupted. Send a message to continue."
+CANARY = "write the plan canary7391"
+
+
+def press(name):
+    """Moves keyboard focus to the element called name with Tab and activates it with Space."""
+    reached = tab_to(name)
+    if reached >= 0:
+        xinput.key(" ")
+        time.sleep(0.5)
+    return reached >= 0
+
+
+def save_token():
+    """Opens Providers from wherever it is offered and saves the dummy token, by keyboard."""
+    if find("Open Providers") is not None:
+        press("Open Providers")
+    else:
+        press("Settings")
+    if find("Replace token") is not None:
+        press("Replace token")
+    ok = tab_to("Claude token") >= 0
+    xinput.text(TOKEN)
+    xinput.key("Return")
+    return ok and wait_for(lambda: has_label("Connected") and find("Replace token") is not None)
+
+
+def new_thread(text):
+    """Starts a Scratchpad thread with text, by keyboard. Returns False if the composer could not be reached."""
+    if not press("New thread"):
+        return False
+    if tab_to("Task") < 0:
+        return False
+    xinput.key("a", modifiers=("Control",))
+    xinput.text(text)
+    xinput.key("Return", modifiers=("Control",))
+    return True
+
+
+def open_thread(title):
+    return click(title) and wait_for(lambda: any(e["name"] == title for _, e in nodes() if e["role"] == "label"), 4)
+
+
+def close_app():
+    click("Close")
+    return wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 15)
+
+
+def signal_app(signal_number):
+    os.kill(APP_PID, signal_number)
+    return wait_for(lambda: not os.path.exists(f"/proc/{APP_PID}"), 15)
+
+
+def scenario_engine_a():
+    """Real engine, first launch: no token, save one, start, stream, pause, follow up, events, the failure rows, quit."""
+    time.sleep(1.0)
+    check("first run: the composer is blocked for want of a token", has_label(BLOCKED))
+    check("first run: the footer says not connected", has_label("Not connected"))
+    xinput.key("Tab")
+    check("first run: Tab reaches the composer", tab_to("Task") >= 0)
+    xinput.text("too early")
+    xinput.key("Return", modifiers=("Control",))
+    time.sleep(0.6)
+    check("first run: nothing starts without a token", find("Pause") is None and find("too early") is None)
+    shot("a1-first-run")
+    check("a token can be saved", save_token())
+    shot("a2-connected")
+
+    check("a thread can be started", new_thread(CANARY))
+    check("the reply streams", wait_for(lambda: find("Pause") is not None, 5))
+    check("the new thread is in the side panel", find(CANARY) is not None)
+    check("text arrives while the turn is still running", wait_for(lambda: has_label("Provider interface") and find("Pause") is not None, 5))
+    shot("a3-streaming")
+    check("Pause is pressed", click("Pause"))
+    check("the paused message is marked interrupted", wait_for(lambda: has_label("Interrupted") and find("Pause") is None, 10))
+    check("the partial text is kept", has_label("Provider interface"))
+    shot("a4-paused")
+
+    check("the reply composer is reachable", tab_to("Message this thread") >= 0)
+    xinput.text("short reply please")
+    xinput.key("Return")
+    check("a follow-up gets its reply in the same thread", wait_for(lambda: has_label("Done.") and find("Pause") is None, 10))
+    check("the composer is empty after sending", text_of("Message this thread") == "")
+    shot("a5-follow-up")
+    check("Events is reachable", press("Events"))
+    for kind in ("message", "state_changed", "step_started", "usage", "step_finished"):
+        check(f"the event log lists {kind}", has_label(kind))
+    shot("a6-events")
+    press("Events")
+
+    check("a thread whose token is refused can be started", new_thread("please reject this"))
+    check("a refused token is an error row", wait_for(lambda: has_label("Anthropic didn't accept your Claude token."), 8))
+    shot("a7-rejected")
+    press("Settings")
+    check("the card says the token was rejected", wait_for(lambda: has_label("Token rejected"), 4))
+    shot("a8-rejected-card")
+    check("replacing the token reconnects", save_token())
+
+    check("a thread that hits the limit can be started", new_thread("hit the limit"))
+    check("the usage limit row carries a reset time", wait_for(lambda: has_label_starting("You've reached your plan's usage limit. It resets at "), 8))
+    shot("a9-usage-limit")
+
+    check("a thread whose stream breaks can be started", new_thread("broken stream"))
+    check("a provider error part-way is an error row", wait_for(lambda: has_label("The run stopped because of a provider error. Send a message to try again."), 10))
+    check("the text that had arrived is kept", has_label_starting("Both findings stand."))
+    shot("a10-provider-error")
+
+    check("a thread whose final text differs can be started", new_thread("differ at the end"))
+    check("the final text replaces what streamed", wait_for(lambda: has_label("Final text that differs.") and find("Pause") is None, 10))
+    check("the streamed draft is gone", not has_label_starting("Both findings stand."))
+    shot("a11-final-text")
+    check("Close ends the app", close_app())
+
+
+def scenario_engine_b():
+    """Second launch on the same data: everything is back. Then SIGTERM in the middle of a reply."""
+    time.sleep(1.0)
+    for title in (CANARY, "please reject this", "hit the limit", "broken stream", "differ at the end"):
+        check(f"restored row: {title}", find(title) is not None)
+    check("the last opened thread is shown again with its text", has_label("Final text that differs."))
+    shot("b1-relaunched")
+    check("the first thread opens", open_thread(CANARY))
+    check("its interrupted reply is back", wait_for(lambda: has_label("Interrupted") and has_label("Provider interface"), 5))
+    check("its follow-up and reply are back", has_label("short reply please") and has_label("Done."))
+    press("Events")
+    check("its event log is back", wait_for(lambda: has_label("usage") and has_label("step_finished"), 5))
+    shot("b2-restored-thread")
+    press("Events")
+    check("the broken thread still shows its error", open_thread("broken stream") and wait_for(lambda: has_label("The run stopped because of a provider error. Send a message to try again."), 5))
+    # The in-memory secret store of this check forgets its token between launches; the real keychain does not.
+    record["tokenAfterRelaunch"] = "missing" if has_label("Not connected") else "present"
+    check("a token can be saved again", save_token())
+    check("a long thread can be started", new_thread("long one before sigterm"))
+    check("it streams", wait_for(lambda: find("Pause") is not None and has_label("Provider interface"), 6))
+    check("SIGTERM ends the app", signal_app(15))
+
+
+def scenario_engine_c():
+    """Third launch: the thread SIGTERM caught is paused, not failed. Then SIGKILL in the middle of a reply."""
+    time.sleep(1.0)
+    check("the thread SIGTERM caught is shown", find("long one before sigterm") is not None and has_label("Provider interface"))
+    check("a clean quit pauses: the reply is marked interrupted", has_label("Interrupted"))
+    check("a clean quit pauses: there is no error row", not has_label(INTERRUPTED_ROW))
+    check("no thread is still working", find("Pause") is None)
+    shot("c1-after-sigterm")
+    check("a token can be saved again", save_token())
+    check("another long thread can be started", new_thread("long two before sigkill"))
+    check("it streams", wait_for(lambda: find("Pause") is not None and has_label("Provider interface"), 6))
+    check("SIGKILL ends the app", signal_app(9))
+
+
+def scenario_engine_d():
+    """Fourth launch: the thread SIGKILL caught failed and can be retried. Then delete a thread."""
+    time.sleep(1.0)
+    check("the thread SIGKILL caught is shown with its partial text", find("long two before sigkill") is not None and has_label("Provider interface"))
+    check("a crash fails: the error row says it was interrupted", has_label(INTERRUPTED_ROW))
+    check("no thread is still working", find("Pause") is None)
+    shot("d1-after-sigkill")
+    check("the first thread opens", open_thread(CANARY))
+    check("Delete is reachable", press("Delete"))
+    check("delete asks first", has_label("Delete this thread and everything it stored?") and find(CANARY) is not None)
+    check("the confirming button is reachable", press("Delete thread"))
+    check("the thread is gone from the side panel", wait_for(lambda: find(CANARY) is None, 6))
+    check("the other threads are still there", find("broken stream") is not None)
+    shot("d2-deleted")
+    check("Close ends the app", close_app())
+
+
+def scenario_engine_runtime():
+    """The provider's program is not installed: said on the card, and the composer is blocked once a token is stored."""
+    time.sleep(1.0)
+    check("with no token the token comes first", has_label(BLOCKED))
+    press("Open Providers")
+    check("the card's program row says not found", wait_for(lambda: has_label("Not found on your PATH"), 4))
+    tab_to("Claude token")
+    xinput.text(TOKEN)
+    xinput.key("Return")
+    check("with a token the card says the program is missing", wait_for(lambda: has_label("Claude Code not found"), 5))
+    shot("runtime-missing-card")
+    press("Workspace")
+    check("the composer is blocked by the missing program", wait_for(lambda: has_label("Claude Code isn't installed, or isn't on your PATH."), 4))
+    tab_to("Task")
+    xinput.text("cannot start")
+    xinput.key("Return", modifiers=("Control",))
+    time.sleep(0.6)
+    check("nothing starts", find("Pause") is None and find("cannot start") is None)
+    shot("runtime-missing-composer")
+    check("Close ends the app", close_app())
+
+
+def scenario_real_first():
+    """The real composition on an empty throwaway keyring: first run, then a dummy token saved. No thread is started."""
+    time.sleep(1.5)
+    record["labels"] = sorted({e["name"] for _, e in nodes() if e["role"] == "label" and e["name"]})
+    check("first run shows on the real composition", has_label(BLOCKED) and has_label("Not connected"))
+    shot("real-first-run")
+    press("Open Providers")
+    check("the card names the provider, its token and its program", wait_for(lambda: has_label("Anthropic") and has_label("Claude token") and has_label("Claude Code"), 5))
+    record["providerLabels"] = sorted({e["name"] for _, e in nodes() if e["role"] == "label" and e["name"]})
+    shot("real-providers")
+    check("the token field is reachable", tab_to("Claude token") >= 0)
+    xinput.text("not a real token")
+    xinput.key("Return")
+    check("a malformed token is refused with a line under the field", wait_for(lambda: has_label_starting("That doesn't look like"), 5))
+    shot("real-malformed")
+    check("Close ends the app", close_app())
+
+
+SCENARIOS = {
+    "main": scenario_main, "minimise": scenario_minimise,
+    "engine-a": scenario_engine_a, "engine-b": scenario_engine_b, "engine-c": scenario_engine_c, "engine-d": scenario_engine_d,
+    "engine-runtime": scenario_engine_runtime, "real-first": scenario_real_first,
+}
+
 Atspi.init()
 try:
-    if SCENARIO == "minimise":
-        scenario_minimise()
-    else:
-        scenario_main()
+    SCENARIOS[SCENARIO]()
 finally:
     with open(f"{OUT}/drive.json", "w") as handle:
         json.dump(record, handle, indent=1)

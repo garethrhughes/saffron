@@ -127,10 +127,10 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         StartThreadResult result = await Task.Run(() => _services.Threads.StartAsync(Source, text, CancellationToken.None)).ConfigureAwait(false);
         if (result is ThreadStarted started)
         {
-            // The thread now holds the text: the draft goes, and the new thread is what the window shows.
+            // The thread now holds the text. The engine has cleared the stored draft and selected the thread
+            // itself; a second request from here could arrive late and undo what the user did meanwhile.
+            _ = started;
             DropPendingDraft();
-            await _workspace.SaveDraftAsync(Source, string.Empty, CancellationToken.None).ConfigureAwait(false);
-            await _workspace.SelectAsync(new ThreadSelected(started.Id), CancellationToken.None).ConfigureAwait(false);
             _services.Ui.Post(() =>
             {
                 _applyingDraft = true;

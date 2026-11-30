@@ -23,6 +23,7 @@ dotnet format  $R/Saffron.slnx --verify-no-changes --no-restore
 node --test    $R/scripts/__tests__/privacy-screening.test.mjs
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop
 $R/scripts/fidelity/check-slice1.sh   $R/out/slice1/$(date +%s)          # input, AT-SPI, frame time, 2x captures; local only
+$R/scripts/fidelity/check-engine.sh   $R/out/engine/$(date +%s)          # the app on the real engine, end to end; local only
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
 
@@ -72,5 +73,11 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
 - `scripts/fidelity/check-slice1.sh`: synthetic input, the AT-SPI tree and the frame-time run need a window
   manager (`kwin_x11`), `at-spi2-core`, Python with `gi` and Pillow, none of which the CI image is known to have.
   Run locally and reported in the pull request.
+- `scripts/fidelity/check-engine.sh`: the whole app on the real engine and a real database with a scripted
+  provider and an in-memory secret store (first run, token, start, stream, pause, follow-up, relaunch, SIGTERM,
+  SIGKILL, delete), then the real composition on a throwaway keyring. Same tools as above, plus
+  `gnome-keyring-daemon` and `busctl`. Local only.
+- A box in `tests/fidelity/known-design-defects.tsv` is reported by `check-geometry.sh` as a known design
+  defect and does not fail the job; every other miss does.
 - The window-frame transparency check, which needs KWin.
 - Publishing and releases (slice 9).

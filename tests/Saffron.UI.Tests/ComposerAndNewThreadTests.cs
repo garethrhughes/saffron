@@ -188,7 +188,7 @@ public sealed class NewThreadViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Starting_creates_the_thread_selects_it_and_empties_the_form_and_the_draft()
+    public async Task Starting_creates_the_thread_and_empties_the_form_and_leaves_selecting_and_the_draft_to_the_engine()
     {
         using NewThreadViewModel form = Create();
         form.Apply(State());
@@ -198,11 +198,14 @@ public sealed class NewThreadViewModelTests : IDisposable
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
 
         _harness.World.Threads.Starts.ShouldBe([new StartCall(Source, "Compare embedding models")]);
-        _harness.World.Workspace.Selections[^1].ShouldBeOfType<ThreadSelected>();
-        _harness.World.Workspace.Drafts[^1].ShouldBe(new DraftCall(Source, string.Empty));
+        _harness.World.Workspace.Snapshot.Selection.ShouldBeOfType<ThreadSelected>();
+        _harness.World.Workspace.NewThreadOf(Source).DraftText.ShouldBe(string.Empty);
         _harness.Time.Advance(TimeSpan.FromSeconds(5));
         await form.DraftSave;
-        _harness.World.Workspace.Drafts.Count.ShouldBe(1);
+
+        // The engine selects the thread and clears the draft: the form asks for neither, and saves no draft late.
+        _harness.World.Workspace.Selections.ShouldBeEmpty();
+        _harness.World.Workspace.Drafts.ShouldBeEmpty();
     }
 
     [Theory]

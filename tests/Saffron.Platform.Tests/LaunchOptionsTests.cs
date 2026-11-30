@@ -51,6 +51,25 @@ public sealed class LaunchOptionsTests
     [Fact]
     public void The_usage_line_shows_the_fixture_as_an_option_of_its_own()
     {
-        LaunchOptions.Usage.ShouldBe("usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>]");
+        LaunchOptions.Usage.ShouldBe("usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>] [--fidelity-measure <seconds>]");
+    }
+
+    [Fact]
+    public void Reads_how_long_to_measure_frame_times()
+    {
+        LaunchOptions.Parse(["--fidelity-measure", "10"], out string? error).ShouldBe(new LaunchOptions(FidelityMeasureSeconds: 10));
+        error.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-3")]
+    [InlineData("1.5")]
+    [InlineData("ten")]
+    [InlineData("")]
+    public void Rejects_a_measuring_time_that_is_not_a_whole_number_of_seconds_above_zero(string value)
+    {
+        LaunchOptions.Parse(["--fidelity-measure", value], out string? error).ShouldBeNull();
+        error.ShouldBe("--fidelity-measure needs a whole number of seconds above zero.");
     }
 }

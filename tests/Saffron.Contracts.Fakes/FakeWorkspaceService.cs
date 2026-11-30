@@ -86,6 +86,15 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         }
     }
 
+    /// <summary>What the engine does when a thread starts from <paramref name="source"/>: the stored draft goes.</summary>
+    public void ClearDraft(ThreadSource source)
+    {
+        lock (_gate)
+        {
+            _newThreads[source] = StateFor(source) with { DraftText = string.Empty };
+        }
+    }
+
     public NewThreadState NewThreadOf(ThreadSource source)
     {
         lock (_gate)

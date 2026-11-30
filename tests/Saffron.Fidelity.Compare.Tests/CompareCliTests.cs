@@ -7,23 +7,28 @@ namespace Saffron.Fidelity.Compare.Tests;
 public sealed class CompareCliTests : IDisposable
 {
     private static readonly string Reference = RepositoryRoot.Combine("docs", "design", "reference", "Main.geometry.json");
-    private static readonly string Expectations = RepositoryRoot.Combine("tests", "fidelity", "Main.slice0.json");
+    private static readonly string Expectations = RepositoryRoot.Combine("tests", "fidelity", "Main.slice1.json");
 
     private readonly string _directory = Directory.CreateTempSubdirectory("saffron-fidelity-").FullName;
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    [Fact]
-    public void Every_slice_0_expectation_names_an_element_of_the_real_reference_file()
+    [Theory]
+    [InlineData("WsNew", 28)]
+    [InlineData("Main", 27)]
+    [InlineData("Providers", 22)]
+    public void Every_slice_1_expectation_names_an_element_of_the_real_reference_file(string frame, int elements)
     {
         // A dump with nothing in it: every row must be MISSING because the dump lacks it, never because the
         // reference does.
         using StringWriter output = new();
+        string reference = RepositoryRoot.Combine("docs", "design", "reference", frame + ".geometry.json");
+        string expectations = RepositoryRoot.Combine("tests", "fidelity", frame + ".slice1.json");
 
-        CompareCli.Run([Reference, Dump("[]"), Expectations], output).ShouldBe(1);
+        CompareCli.Run([reference, Dump("[]"), expectations], output).ShouldBe(1);
 
         output.ToString().ShouldNotContain("is not in the reference");
-        output.ToString().ShouldContain("0 of 17 boxes within 1 px");
+        output.ToString().ShouldContain($"0 of {elements} boxes within 1 px");
     }
 
     [Fact]

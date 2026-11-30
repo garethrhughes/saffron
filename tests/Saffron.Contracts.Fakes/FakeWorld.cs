@@ -120,6 +120,7 @@ public sealed class FakeWorld
         if (isNew)
         {
             deltas.Add(new SelectionChanged(new ThreadSelected(id)));
+            Workspace.ClearDraft(header.Location.Kind == ThreadLocationKind.Project ? new ProjectSource(project?.Id ?? header.Location.Label) : new ScratchpadSource());
         }
 
         Workspace.Publish([.. deltas]);

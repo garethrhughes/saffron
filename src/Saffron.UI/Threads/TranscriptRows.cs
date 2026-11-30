@@ -95,11 +95,16 @@ public sealed class InterruptedRow(long seq) : TranscriptRow(seq)
 /// PLACEHOLDER (design question DQ-18): an error in a thread before the failed card exists. One row: the
 /// cross mark, the sentence, and a button to Providers where that is the way out.
 /// </summary>
-public sealed class RunErrorRow(long seq, RunErrorKind kind, string sentence, IRelayCommand? openProviders) : TranscriptRow(seq)
+public sealed partial class RunErrorRow(long seq, RunErrorKind kind, DateTimeOffset? retryAfter, string sentence, IRelayCommand? openProviders) : TranscriptRow(seq)
 {
     public RunErrorKind Kind { get; } = kind;
 
-    public string Sentence { get; } = sentence;
+    /// <summary>When a usage limit resets, as the engine sent it.</summary>
+    public DateTimeOffset? RetryAfter { get; } = retryAfter;
+
+    /// <summary>Written from the kind with the provider's names; written again if those names arrive later.</summary>
+    [ObservableProperty]
+    public partial string Sentence { get; set; } = sentence;
 
     public IRelayCommand? OpenProvidersCommand { get; } = openProviders;
 

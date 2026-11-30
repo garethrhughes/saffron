@@ -62,7 +62,7 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<AppLifetime>();
 
         bool usesFixture = false;
-        AddFixture(builder.Services, options, ref usesFixture);
+        AddFixture(builder.Services, options, paths, ref usesFixture);
         if (!usesFixture)
         {
             builder.Services.AddSaffronEngine(paths);
@@ -80,7 +80,7 @@ public static partial class MauiProgram
     }
 
     /// <summary>Composes the fakes for the fixture the command line names, in a build that has them.</summary>
-    static partial void AddFixture(IServiceCollection services, LaunchOptions options, ref bool added);
+    static partial void AddFixture(IServiceCollection services, LaunchOptions options, IAppPaths paths, ref bool added);
 
     static partial void CheckFixture(string name, ref bool known);
 
