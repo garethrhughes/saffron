@@ -7,12 +7,19 @@ namespace Saffron.Providers.ClaudeCode;
 
 /// <summary>
 /// What the child process is started with, and nothing else (ADR 0006 as amended; feature brief 0001, sections
-/// 4.1 and 4.2). The environment is built from nothing: five variables the adapter sets, and the variables on
-/// <see cref="PassThroughNames"/> that the head captured at start-up. A variable is added to that list by
-/// name when the CLI is shown to need it; the adapter never falls back to inheriting.
+/// 4.1 and 4.2; feature 0002, section 3.1 with departure X-1). The environment is built from nothing: the
+/// variables the adapter sets, and the variables on <see cref="PassThroughNames"/> that the head captured at
+/// start-up. A variable is added to that list by name when the CLI is shown to need it; the adapter never falls
+/// back to inheriting. The program started is always the pinned target, never a name looked up on PATH.
 /// </summary>
 public static class SpawnContract
 {
+    /// <summary>
+    /// Raised by any change to the arguments, the environment or the init check. A preflight that passed under
+    /// another value counts as not run (feature 0002, section 2.1). 2: slice 2a's file tools and policy.
+    /// </summary>
+    public const int Version = 2;
+
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
     public const string TokenVariable = "CLAUDE_CODE_OAUTH_TOKEN";
@@ -23,7 +30,7 @@ public static class SpawnContract
     public static IReadOnlyDictionary<string, string> FixedEnvironment { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         // A command the agent runs cannot read the CLI's environment or reach the session bus (S3 part e, S5).
-        // No effect while tools are off; set now so the contract does not change when slice 2 turns them on.
+        // Kept in 2a although it forces the permission mode to default (V-2, departure X-1): risk R-014.
         ["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1",
 
         // No memory carried between runs (S3 part d).
@@ -94,10 +101,39 @@ public static class SpawnContract
         return environment;
     }
 
-    /// <summary>The argument list of a turn, as S3's run <c>a-session</c> had it, plus the session flag.</summary>
-    public static List<string> Arguments(string modelAlias, SessionRef session)
+    /// <summary>The five built-in tools a Scratchpad thread may use in slice 2a (O-1 b: no Bash), in the order they are passed.</summary>
+    public static IReadOnlyList<string> FileTools { get; } = ["Read", "Grep", "Glob", "Edit", "Write"];
+
+    /// <summary>
+    /// The fixed policy passed inline with <c>--settings</c> (feature 0002, section 3.1): Edit and Write
+    /// pre-approved inside the working directory, every other tool denied by name, reads and writes outside the
+    /// working directories blocked, hooks off. Written once with Utf8JsonWriter; compared byte for byte by the
+    /// arguments test.
+    /// </summary>
+    public static string PolicySettings { get; } = WritePolicySettings();
+
+    /// <summary>The granted set is the empty set (a text-only turn) or exactly <see cref="FileTools"/>, in any order.</summary>
+    public static bool IsSupportedToolSet(IReadOnlyCollection<string> tools)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        return tools.Count == 0 || (tools.Count == FileTools.Count && tools.Distinct(StringComparer.Ordinal).Count() == FileTools.Count && tools.All(FileTools.Contains));
+    }
+
+    /// <summary>
+    /// The argument list of a turn: S3's run <c>a-session</c>, the 2a tools and policy, and the session flag.
+    /// Departure X-1: no <c>--permission-mode</c> (the CLI forces any other mode back to <c>default</c> while the
+    /// environment scrub is on, V-2); <c>--permission-prompts none</c> denies whatever would have prompted.
+    /// A text-only turn has the same contract with an empty tool list.
+    /// </summary>
+    public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(tools);
+        if (!IsSupportedToolSet(tools))
+        {
+            throw new NotSupportedException("This adapter runs with no tools or with the five file tools in this slice.");
+        }
+
         List<string> arguments =
         [
             "-p", "--verbose",
@@ -105,7 +141,9 @@ public static class SpawnContract
             "--setting-sources", string.Empty,
             "--strict-mcp-config",
             "--disable-slash-commands",
-            "--tools", string.Empty,
+            "--tools", tools.Count == 0 ? string.Empty : string.Join(',', FileTools),
+            "--permission-prompts", "none",
+            "--settings", PolicySettings,
             "--model", modelAlias,
         ];
         switch (session)
@@ -132,10 +170,20 @@ public static class SpawnContract
         return session.Id.ToString("D");
     }
 
-    public static ProcessStart Turn(string executable, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token)
+    /// <summary>A turn: the pinned target, the turn's tools, the thread's folders and the token.</summary>
+    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token)
     {
+        ArgumentNullException.ThrowIfNull(pin);
         ArgumentNullException.ThrowIfNull(request);
-        return new ProcessStart(executable, Arguments(request.ModelAlias, request.Session), Environment(passThrough, request.ProviderStateDirectory, token), request.WorkingDirectory);
+        return new ProcessStart(
+            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools), Environment(passThrough, request.ProviderStateDirectory, token), request.WorkingDirectory);
+    }
+
+    /// <summary>The preflight (feature 0002, section 2.5): the turn contract with the five tools, fresh folders, and no token variable at all.</summary>
+    public static ProcessStart Preflight(RuntimePin pin, NewSession session, string modelAlias, string configDirectory, string workDirectory, IReadOnlyDictionary<string, string> passThrough)
+    {
+        ArgumentNullException.ThrowIfNull(pin);
+        return new ProcessStart(pin.ResolvedPath, Arguments(modelAlias, session, FileTools), Environment(passThrough, configDirectory, token: null), workDirectory);
     }
 
     /// <summary>The one line written to standard input: the user's message.</summary>
@@ -173,6 +221,34 @@ public static class SpawnContract
             writer.WriteStartObject("request");
             writer.WriteString("subtype", "interrupt");
             writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static string WritePolicySettings()
+    {
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("permissions");
+            writer.WriteStartArray("allow");
+            writer.WriteStringValue("Edit(*)");
+            writer.WriteStringValue("Write(*)");
+            writer.WriteEndArray();
+            writer.WriteStartArray("deny");
+            foreach (string tool in (string[])["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"])
+            {
+                writer.WriteStringValue(tool);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteBoolean("blockReadsOutsideWorkingDirectories", true);
+            writer.WriteBoolean("blockWritesOutsideWorkingDirectories", true);
+            writer.WriteEndObject();
+            writer.WriteBoolean("disableAllHooks", true);
             writer.WriteEndObject();
         }
 

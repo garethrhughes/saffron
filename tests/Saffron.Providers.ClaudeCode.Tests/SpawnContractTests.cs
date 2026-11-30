@@ -6,19 +6,26 @@ using Xunit;
 
 namespace Saffron.Providers.ClaudeCode.Tests;
 
-/// <summary>What the child process is started with (feature brief 0001, sections 4.1 and 4.2; AC-5, AC-6, AC-7, AC-14).</summary>
+/// <summary>
+/// What the child process is started with (feature brief 0001, sections 4.1 and 4.2; AC-5, AC-6, AC-7, AC-14) and,
+/// from slice 2a, the pinned program and the tools contract (feature 0002, sections 2.3, 3.1, 3.2; AC-3, AC-8, AC-9, AC-16).
+/// </summary>
 public sealed class SpawnContractTests : IDisposable
 {
     private readonly AdapterFixture _fixture = new();
 
     public void Dispose() => _fixture.Dispose();
 
-    [Fact]
-    public async Task Arguments_are_exactly_the_contract()
-    {
-        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+    /// <summary>The policy as section 3.1 writes it, byte for byte.</summary>
+    public const string Policy =
+        """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
-        await _fixture.RunAsync();
+    [Fact]
+    public async Task Arguments_are_exactly_the_2a_contract()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        await _fixture.RunAsync(_fixture.ToolRequest());
 
         ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
         start.FileName.ShouldBe(AdapterFixture.Executable);
@@ -29,26 +36,94 @@ public sealed class SpawnContractTests : IDisposable
             "--setting-sources", "",
             "--strict-mcp-config",
             "--disable-slash-commands",
-            "--tools", "",
+            "--tools", "Read,Grep,Glob,Edit,Write",
+            "--permission-prompts", "none",
+            "--settings", Policy,
             "--model", "sonnet",
             "--session-id", Recorded.Session,
         ]);
+        start.Arguments.ShouldNotContain("--permission-mode");
+        System.Text.Encoding.UTF8.GetBytes(SpawnContract.PolicySettings).ShouldBe(System.Text.Encoding.UTF8.GetBytes(Policy));
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
+        SpawnContract.Version.ShouldBe(2);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task The_tools_are_passed_in_one_order_whatever_order_they_were_granted_in()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        await _fixture.RunAsync(_fixture.Request(tools: ["Write", "Edit", "Glob", "Grep", "Read"]));
+
+        List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
+        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep,Glob,Edit,Write");
+    }
+
+    /// <summary>A text-only turn keeps the same contract with an empty tool list (decision: one contract, not slice 1's).</summary>
+    [Fact]
+    public async Task A_turn_with_no_tools_has_the_same_contract_with_an_empty_tool_list()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        await _fixture.RunAsync();
+
+        List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
+        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("");
+        arguments[arguments.IndexOf("--settings") + 1].ShouldBe(Policy);
+        arguments[arguments.IndexOf("--permission-prompts") + 1].ShouldBe("none");
     }
 
     [Fact]
     public async Task A_later_turn_resumes_the_session_by_its_handle_from_the_same_folders()
     {
-        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+        _fixture.Launcher.Enqueue(Recorded.Lines("resumed-after-kill"));
 
-        await _fixture.RunAsync(_fixture.Request(new ResumeSession(Recorded.Session)));
+        await _fixture.RunAsync(_fixture.ToolRequest(new ResumeSession(Recorded.Session)));
 
         ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+        start.FileName.ShouldBe(AdapterFixture.Executable);
         start.Arguments.TakeLast(2).ShouldBe(["--resume", Recorded.Session]);
         start.Arguments.ShouldNotContain("--session-id");
-        start.Arguments.Count.ShouldBe(17);
+        start.Arguments.Count.ShouldBe(21);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
         start.Environment["CLAUDE_CONFIG_DIR"].ShouldBe(_fixture.StateDirectory);
+    }
+
+    [Fact]
+    public async Task Launch_refuses_a_changed_binary()
+    {
+        RuntimePin pin = _fixture.Pin();
+        _fixture.Files.Change(AdapterFixture.Executable, identity => identity with { Inode = identity.Inode + 1 });
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.Request() with { Runtime = pin });
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_changed")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+        _fixture.PathSearches.ShouldBe(0);
+    }
+
+    /// <summary>The check is made after the credential is read, immediately before the start: a change in between is seen.</summary>
+    [Fact]
+    public async Task The_binary_is_checked_again_after_everything_else_and_just_before_the_start()
+    {
+        _fixture.Host = new StubTurnHost(onRead: () => _fixture.Files.Change(AdapterFixture.Executable, identity => identity with { ModifiedUnixMs = identity.ModifiedUnixMs + 1 }));
+
+        List<ProviderEvent> events = await _fixture.RunAsync();
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_changed")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_turn_with_nothing_pinned_starts_nothing()
+    {
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.Request() with { Runtime = null });
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_not_pinned")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+        _fixture.Host.Reads.ShouldBe(0);
+        _fixture.PathSearches.ShouldBe(0);
     }
 
     [Fact]
@@ -159,10 +234,16 @@ public sealed class SpawnContractTests : IDisposable
         _fixture.Host.Reads.ShouldBe(1);
     }
 
-    [Fact]
-    public void A_turn_that_grants_a_tool_is_refused_before_anything_is_started()
+    [Theory]
+    [InlineData("Bash")]
+    [InlineData("Read,Grep,Glob,Edit")]
+    [InlineData("Read,Grep,Glob,Edit,Write,Bash")]
+    [InlineData("Read,Read,Glob,Edit,Write")]
+    [InlineData("read,grep,glob,edit,write")]
+    [InlineData("Read,Grep,Glob,Edit,NotebookEdit")]
+    public void A_turn_that_grants_anything_but_no_tools_or_the_five_is_refused_before_anything_is_started(string tools)
     {
-        Should.Throw<NotSupportedException>(() => _fixture.Provider.StreamAsync(_fixture.Request(tools: ["Bash"]), _fixture.Host, TestContext.Current.CancellationToken));
+        Should.Throw<NotSupportedException>(() => _fixture.Provider.StreamAsync(_fixture.Request(tools: tools.Split(',')), _fixture.Host, TestContext.Current.CancellationToken));
 
         _fixture.Launcher.Starts.ShouldBeEmpty();
         _fixture.Host.Reads.ShouldBe(0);
@@ -205,16 +286,14 @@ public sealed class SpawnContractTests : IDisposable
         _fixture.Launcher.Starts.ShouldBeEmpty();
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task With_the_cli_not_installed_the_turn_fails_as_runtime_missing(bool onPath, bool startFails)
+    [Fact]
+    public async Task A_pinned_program_that_cannot_be_started_fails_the_turn_as_runtime_missing()
     {
-        _fixture.ExecutableIsOnPath = onPath;
-        _fixture.Launcher.ProgramIsMissing = startFails;
+        _fixture.Launcher.ProgramIsMissing = true;
 
         List<ProviderEvent> events = await _fixture.RunAsync();
 
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeMissing, Retryable: false, RetryAfter: null, "runtime_missing")]);
+        _fixture.PathSearches.ShouldBe(0);
     }
 }

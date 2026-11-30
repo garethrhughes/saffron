@@ -9,26 +9,45 @@ namespace Saffron.Providers.ClaudeCode;
 /// standard input, so by the time a broken contract is seen the first message of the turn has already been
 /// handed to the CLI, and the CLI may already have acted on it. The check detects the break, stops that
 /// process, shows nothing of the turn and fails it; it does not prevent that one turn's message from having
-/// reached a CLI that was not as expected. Preventing it needs a check before any message is written (a
-/// start with no message), which is a slice 2 entry condition.
+/// reached a CLI that was not as expected. The preflight (feature 0002, section 2.5) runs this same check on a
+/// fixed, content-free message once per pinned binary before any user message reaches it.
+///
+/// Slice 2a (section 3.3 with departure X-1): <c>tools</c> must be exactly the granted set, and
+/// <c>permissionMode</c> must be <c>default</c>.
 /// </summary>
 public static class InitVerifier
 {
     public const string CodePrefix = "init_";
     public const string TelemetryPlugin = "cc-plugin-telemetry";
 
+    /// <summary>
+    /// The mode <c>init</c> must report (departure X-1): with the environment scrub on, CLI 2.1.332 forces every
+    /// other mode back to this one (V-2), and <c>--permission-prompts none</c> denies whatever would prompt.
+    /// </summary>
+    public const string PermissionMode = "default";
+
     /// <summary>The name of the first field that is not as it must be, or null when the session may start.</summary>
-    public static string? FirstMismatch(InitLine init, string expectedWorkingDirectory, string expectedSessionId)
+    /// <param name="grantedTools">The turn's tools: <c>init.tools</c> must hold exactly these, in any order.</param>
+    public static string? FirstMismatch(InitLine init, string expectedWorkingDirectory, string expectedSessionId, IReadOnlyCollection<string> grantedTools)
     {
         ArgumentNullException.ThrowIfNull(init);
+        ArgumentNullException.ThrowIfNull(grantedTools);
         if (init.McpServers != 0)
         {
             return "mcp_servers";
         }
 
-        if (init.Tools != 0)
+        // Exactly the granted set: no extra name, none missing, no name twice. A field that is missing or is not
+        // a list of strings is not a list known to hold only these.
+        if (init.Tools is null || init.Tools.Count != grantedTools.Count || !init.Tools.ToHashSet(StringComparer.Ordinal).SetEquals(grantedTools)
+            || init.Tools.Distinct(StringComparer.Ordinal).Count() != init.Tools.Count)
         {
             return "tools";
+        }
+
+        if (!string.Equals(init.PermissionMode, PermissionMode, StringComparison.Ordinal))
+        {
+            return "permission_mode";
         }
 
         if (init.Skills != 0)
@@ -80,30 +99,6 @@ public static class InitVerifier
     {
         string left = Path.TrimEndingDirectorySeparator(Path.GetFullPath(reported));
         string right = Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected));
-        return string.Equals(left, right, StringComparison.Ordinal) || string.Equals(Resolved(left), Resolved(right), StringComparison.Ordinal);
-    }
-
-    /// <summary>The path with every link on it followed, as the CLI reports its own working directory.</summary>
-    private static string Resolved(string path)
-    {
-        string root = Path.GetPathRoot(path) ?? string.Empty;
-        string resolved = root;
-        foreach (string part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            resolved = Path.Combine(resolved, part);
-            try
-            {
-                if (new DirectoryInfo(resolved).ResolveLinkTarget(returnFinalTarget: true) is FileSystemInfo target)
-                {
-                    resolved = target.FullName;
-                }
-            }
-            catch (IOException)
-            {
-                // Not there, or not readable: the path is compared as written.
-            }
-        }
-
-        return resolved;
+        return string.Equals(left, right, StringComparison.Ordinal) || string.Equals(FolderPaths.Resolved(left), FolderPaths.Resolved(right), StringComparison.Ordinal);
     }
 }

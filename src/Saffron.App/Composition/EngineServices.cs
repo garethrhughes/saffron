@@ -7,6 +7,7 @@ using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Secrets;
+using Saffron.Platform.Files;
 using Saffron.Platform.Logging;
 using Saffron.Platform.Secrets;
 using Saffron.Providers.ClaudeCode;
@@ -36,12 +37,20 @@ public static class EngineServices
         IReadOnlyDictionary<string, string> passThrough = SpawnContract.CapturePassThrough(Environment.GetEnvironmentVariable);
 
         services.AddSingleton<ISecretStore, UnavailableSecretStore>();
+
+        // No file identity reader here until slice 9: every pinning check refuses (D-16).
+        services.AddSingleton<IFileIdentityReader, UnavailableFileIdentityReader>();
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
             ClaudeCodeProvider adapter = new(
-                new ClaudeCodeOptions { PassThroughEnvironment = passThrough, ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe") },
-                new SystemProcessLauncher(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
+                new ClaudeCodeOptions
+                {
+                    PassThroughEnvironment = passThrough,
+                    ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe"),
+                    PreflightDirectory = Path.Combine(paths.ProviderRoot, "preflight"),
+                },
+                new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
             EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths));
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);

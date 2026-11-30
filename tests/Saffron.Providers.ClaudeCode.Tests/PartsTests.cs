@@ -30,18 +30,92 @@ public sealed class PartsTests : IDisposable
         init.Cwd.ShouldBe(Recorded.WorkingDirectory);
         init.SessionId.ShouldBe(Recorded.Session);
         init.Version.ShouldBe("2.1.332");
-        (init.McpServers, init.Tools, init.Skills, init.SlashCommands).ShouldBe((0, 0, 0, 0));
+        (init.McpServers, init.Skills, init.SlashCommands).ShouldBe((0, 0, 0));
+        init.Tools.ShouldBe([]);
+        init.PermissionMode.ShouldBe("default");
         init.HasMemoryPaths.ShouldBeFalse();
         init.Plugins.ShouldBe(["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]);
         init.AnalyticsDisabled.ShouldBe(true);
         init.SandboxEnabled.ShouldBe(true);
-        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory + "/", Recorded.Session.ToUpperInvariant()).ShouldBeNull();
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory + "/", Recorded.Session.ToUpperInvariant(), []).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_2a_init_lists_the_five_tools_in_its_own_order_and_passes_for_the_five()
+    {
+        InitLine init = StreamLineParser.Parse(Recorded.Lines("tools")[0]).ShouldBeOfType<InitLine>();
+
+        init.Tools.ShouldBe(["Edit", "Glob", "Grep", "Read", "Write"]);
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.FileTools).ShouldBeNull();
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, []).ShouldBe("tools");
+    }
+
+    [Fact]
+    public void An_assistant_line_with_a_tool_use_carries_the_whole_call()
+    {
+        string line = Recorded.Lines("tools").First(line => line.Contains("\"type\":\"tool_use\"", StringComparison.Ordinal) && line.StartsWith("{\"type\":\"assistant\"", StringComparison.Ordinal));
+
+        AssistantLine assistant = StreamLineParser.Parse(line).ShouldBeOfType<AssistantLine>();
+
+        assistant.IsFromCli.ShouldBeFalse();
+        ToolUseBlock use = assistant.ToolUses.ShouldHaveSingleItem();
+        use.Id.ShouldBe("toolu_fixture");
+        use.Name.ShouldBe("Write");
+        use.InputJson.ShouldBe("""{"file_path":"{{cwd}}/a.txt","content":"alpha line\n"}""".Replace("{{cwd}}", Recorded.WorkingDirectory, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"tool_use","name":"Read","input":{}}""")]
+    [InlineData("""{"type":"tool_use","id":"toolu_1","input":{}}""")]
+    [InlineData("""{"type":"tool_use","id":"toolu_1","name":"Read"}""")]
+    [InlineData("""{"type":"tool_use","id":"toolu_1","name":"Read","input":"file_path"}""")]
+    public void A_tool_use_that_cannot_be_read_whole_makes_the_line_unparseable(string block)
+    {
+        StreamLineParser.Parse("{\"type\":\"assistant\",\"message\":{\"content\":[" + block + "]}}").ShouldBeOfType<UnparseableLine>();
+    }
+
+    [Fact]
+    public void A_success_has_no_error_flag_and_carries_its_text_and_the_clis_decision()
+    {
+        string line = Recorded.Lines("tools").First(line => line.StartsWith("{\"type\":\"user\"", StringComparison.Ordinal));
+        line.ShouldNotContain("is_error");
+
+        ToolResultBlock result = StreamLineParser.Parse(line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
+
+        result.ShouldBe(new ToolResultBlock("toolu_fixture", IsError: false, $"File created successfully at: {Recorded.WorkingDirectory}/a.txt (file state is current in your context — no need to Read it back)", 0, "accept"));
+    }
+
+    [Fact]
+    public void A_list_result_joins_its_text_and_counts_what_is_not_text()
+    {
+        string line = """{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"one"},{"type":"image","source":{}},{"type":"text","text":"two"}]}]},"tool_result_meta":[{"id":"t2","permission_decision":{"decision":"accept"}},{"id":"t1","permission_decision":{"decision":"reject"}}]}""";
+
+        StreamLineParser.Parse(line).ShouldBeOfType<ToolResultLine>().Results.ShouldBe([new ToolResultBlock("t1", true, "one\ntwo", 1, "reject")]);
+    }
+
+    [Fact]
+    public void The_recorded_picture_read_is_one_omitted_block_and_no_text()
+    {
+        string line = Recorded.Lines("tools").Where(line => line.StartsWith("{\"type\":\"user\"", StringComparison.Ordinal)).Last();
+
+        ToolResultBlock result = StreamLineParser.Parse(line).ShouldBeOfType<ToolResultLine>().Results.ShouldHaveSingleItem();
+
+        (result.Text, result.OmittedBlocks, result.IsError).ShouldBe((string.Empty, 1, false));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"user","message":{"content":[{"type":"tool_result","content":"x"}]}}""")]
+    [InlineData("""{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":"yes","content":"x"}]}}""")]
+    public void A_tool_result_without_its_id_or_with_an_error_flag_that_is_not_a_flag_is_unparseable(string line)
+    {
+        StreamLineParser.Parse(line).ShouldBeOfType<UnparseableLine>();
     }
 
     [Theory]
     [InlineData("""{"type":"system","subtype":"status","status":"requesting"}""")]
     [InlineData("""{"type":"control_response","response":{"subtype":"success"}}""")]
     [InlineData("""{"type":"user","message":{"role":"user","content":[]}}""")]
+    [InlineData("""{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}""")]
     [InlineData("""{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":""}}}""")]
     [InlineData("""{"no_type":true}""")]
     public void A_line_the_adapter_has_no_use_for_is_other(string line)
