@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,23 +75,15 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 56,
-   "h": 900
-  },
-  {
-   "tag": "svg",
-   "label": "Saffron",
-   "x": 17,
-   "y": 12,
-   "w": 22,
-   "h": 22
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New thread",
    "x": 9,
-   "y": 48,
+   "y": 56,
    "w": 38,
    "h": 38
   },
@@ -67,7 +91,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 9,
-   "y": 98,
+   "y": 106,
    "w": 38,
    "h": 38
   },
@@ -75,7 +99,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 9,
-   "y": 140,
+   "y": 148,
    "w": 38,
    "h": 38
   },
@@ -83,7 +107,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 9,
-   "y": 182,
+   "y": 190,
    "w": 38,
    "h": 38
   },
@@ -91,7 +115,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 9,
-   "y": 224,
+   "y": 232,
    "w": 38,
    "h": 38
   },
@@ -107,15 +131,15 @@
    "tag": "aside",
    "label": "Projects and threads",
    "x": 56,
-   "y": 0,
+   "y": 44,
    "w": 248,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "span",
    "label": "Running",
    "x": 278,
-   "y": 214.5,
+   "y": 258.5,
    "w": 8,
    "h": 8
   },
@@ -123,7 +147,7 @@
    "tag": "span",
    "label": "Needs your approval",
    "x": 277.5,
-   "y": 246,
+   "y": 290,
    "w": 10,
    "h": 10
   },
@@ -131,7 +155,7 @@
    "tag": "button",
    "label": "Open folder⌘O",
    "x": 64,
-   "y": 334.5,
+   "y": 378.5,
    "w": 231,
    "h": 31
   },
@@ -139,7 +163,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 73,
-   "y": 411,
+   "y": 455,
    "w": 12,
    "h": 12
   },
@@ -147,7 +171,7 @@
    "tag": "span",
    "label": "Running",
    "x": 75,
-   "y": 446,
+   "y": 490,
    "w": 8,
    "h": 8
   },
@@ -155,7 +179,7 @@
    "tag": "span",
    "label": "Waiting",
    "x": 75,
-   "y": 479,
+   "y": 523,
    "w": 8,
    "h": 8
   },
@@ -171,15 +195,15 @@
    "tag": "main",
    "label": "Model calls behind a Provider Feature build Conv",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "header",
    "label": "Model calls behind a Provider Feature build Conv",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
    "h": 56
   },
@@ -187,39 +211,39 @@
    "tag": "h1",
    "label": "Model calls behind a Provider",
    "x": 324,
-   "y": 16.5,
+   "y": 60.5,
    "w": 239.5,
    "h": 22
   },
   {
    "tag": "div",
    "label": "Thread view",
-   "x": 1051,
-   "y": 12.5,
+   "x": 1155,
+   "y": 56.5,
    "w": 158.5,
    "h": 29.5
   },
   {
    "tag": "button",
    "label": "Conversation",
-   "x": 1053,
-   "y": 14.5,
+   "x": 1157,
+   "y": 58.5,
    "w": 92,
    "h": 25.5
   },
   {
    "tag": "button",
    "label": "Stages",
-   "x": 1146.5,
-   "y": 14.5,
+   "x": 1250.5,
+   "y": 58.5,
    "w": 60.5,
    "h": 25.5
   },
   {
    "tag": "button",
    "label": "Open report",
-   "x": 1221,
-   "y": 12,
+   "x": 1325,
+   "y": 56,
    "w": 95,
    "h": 31
   },
@@ -227,15 +251,15 @@
    "tag": "nav",
    "label": "Stages",
    "x": 304,
-   "y": 56,
+   "y": 100,
    "w": 320,
-   "h": 844
+   "h": 800
   },
   {
    "tag": "button",
    "label": "Architectplan",
    "x": 314,
-   "y": 68,
+   "y": 112,
    "w": 299,
    "h": 33
   },
@@ -243,7 +267,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 323,
-   "y": 78.5,
+   "y": 122.5,
    "w": 12,
    "h": 12
   },
@@ -251,7 +275,7 @@
    "tag": "button",
    "label": "Developerdiff",
    "x": 314,
-   "y": 131,
+   "y": 175,
    "w": 299,
    "h": 33
   },
@@ -259,7 +283,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 335,
-   "y": 141.5,
+   "y": 185.5,
    "w": 12,
    "h": 12
   },
@@ -267,7 +291,7 @@
    "tag": "button",
    "label": "Reviewerchanges requested",
    "x": 314,
-   "y": 166,
+   "y": 210,
    "w": 299,
    "h": 33
   },
@@ -275,7 +299,7 @@
    "tag": "span",
    "label": "Changes requested",
    "x": 335.5,
-   "y": 177.5,
+   "y": 221.5,
    "w": 10,
    "h": 10
   },
@@ -283,7 +307,7 @@
    "tag": "button",
    "label": "Developerdiff",
    "x": 314,
-   "y": 229.5,
+   "y": 273.5,
    "w": 299,
    "h": 33
   },
@@ -291,7 +315,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 335,
-   "y": 240,
+   "y": 284,
    "w": 12,
    "h": 12
   },
@@ -299,7 +323,7 @@
    "tag": "button",
    "label": "Reviewerapproved",
    "x": 314,
-   "y": 264,
+   "y": 308,
    "w": 299,
    "h": 33
   },
@@ -307,7 +331,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 335,
-   "y": 274.5,
+   "y": 318.5,
    "w": 12,
    "h": 12
   },
@@ -315,7 +339,7 @@
    "tag": "button",
    "label": "Infosecskipped, condition false",
    "x": 314,
-   "y": 327.5,
+   "y": 371.5,
    "w": 299,
    "h": 33
   },
@@ -323,7 +347,7 @@
    "tag": "span",
    "label": "Skipped",
    "x": 337,
-   "y": 343,
+   "y": 387,
    "w": 8,
    "h": 2
   },
@@ -331,7 +355,7 @@
    "tag": "button",
    "label": "Reportwritten",
    "x": 314,
-   "y": 391,
+   "y": 435,
    "w": 299,
    "h": 33
   },
@@ -339,7 +363,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 323,
-   "y": 401.5,
+   "y": 445.5,
    "w": 12,
    "h": 12
   },
@@ -347,7 +371,7 @@
    "tag": "button",
    "label": "Doneready to commit",
    "x": 314,
-   "y": 426,
+   "y": 470,
    "w": 299,
    "h": 33
   },
@@ -355,7 +379,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 323,
-   "y": 436,
+   "y": 480,
    "w": 12,
    "h": 12
   },
@@ -363,15 +387,15 @@
    "tag": "section",
    "label": "Stage detail",
    "x": 624,
-   "y": 56,
+   "y": 100,
    "w": 816,
-   "h": 844
+   "h": 800
   },
   {
    "tag": "h2",
    "label": "Reviewer",
    "x": 648,
-   "y": 88.5,
+   "y": 132.5,
    "w": 253,
    "h": 24.5
   },
@@ -379,7 +403,7 @@
    "tag": "div",
    "label": "Stage detail",
    "x": 913,
-   "y": 77.5,
+   "y": 121.5,
    "w": 346.5,
    "h": 29.5
   },
@@ -387,7 +411,7 @@
    "tag": "button",
    "label": "Result",
    "x": 915,
-   "y": 79.5,
+   "y": 123.5,
    "w": 57,
    "h": 25.5
   },
@@ -395,7 +419,7 @@
    "tag": "button",
    "label": "What it was given",
    "x": 974,
-   "y": 79.5,
+   "y": 123.5,
    "w": 116.5,
    "h": 25.5
   },
@@ -403,7 +427,7 @@
    "tag": "button",
    "label": "Tool calls",
    "x": 1092.5,
-   "y": 79.5,
+   "y": 123.5,
    "w": 71,
    "h": 25.5
   },
@@ -411,7 +435,7 @@
    "tag": "button",
    "label": "Conversation",
    "x": 1165.5,
-   "y": 79.5,
+   "y": 123.5,
    "w": 92,
    "h": 25.5
   },
@@ -419,7 +443,7 @@
    "tag": "button",
    "label": "Run again from here",
    "x": 1271.5,
-   "y": 77,
+   "y": 121,
    "w": 144.5,
    "h": 31
   },
@@ -427,7 +451,7 @@
    "tag": "span",
    "label": "Changes requested",
    "x": 754.5,
-   "y": 135.5,
+   "y": 179.5,
    "w": 10,
    "h": 10
   },
@@ -435,7 +459,7 @@
    "tag": "svg",
    "label": "Valid",
    "x": 1220.5,
-   "y": 140.5,
+   "y": 184.5,
    "w": 12,
    "h": 12
   },
@@ -443,7 +467,7 @@
    "tag": "pre",
    "label": "{ \"verdict\": \"changes_requested\", \"summary\": \"Th",
    "x": 1094,
-   "y": 164.5,
+   "y": 208.5,
    "w": 321,
    "h": 380.5
   }

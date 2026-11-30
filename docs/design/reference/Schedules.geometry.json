@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,23 +75,15 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 56,
-   "h": 900
-  },
-  {
-   "tag": "svg",
-   "label": "Saffron",
-   "x": 17,
-   "y": 12,
-   "w": 22,
-   "h": 22
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New thread",
    "x": 9,
-   "y": 48,
+   "y": 56,
    "w": 38,
    "h": 38
   },
@@ -67,7 +91,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 9,
-   "y": 98,
+   "y": 106,
    "w": 38,
    "h": 38
   },
@@ -75,7 +99,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 9,
-   "y": 140,
+   "y": 148,
    "w": 38,
    "h": 38
   },
@@ -83,7 +107,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 9,
-   "y": 182,
+   "y": 190,
    "w": 38,
    "h": 38
   },
@@ -91,7 +115,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 9,
-   "y": 224,
+   "y": 232,
    "w": 38,
    "h": 38
   },
@@ -107,15 +131,15 @@
    "tag": "aside",
    "label": "Schedules",
    "x": 56,
-   "y": 0,
+   "y": 44,
    "w": 248,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "span",
    "label": "On",
    "x": 75,
-   "y": 81.5,
+   "y": 125.5,
    "w": 8,
    "h": 8
   },
@@ -123,7 +147,7 @@
    "tag": "span",
    "label": "On",
    "x": 75,
-   "y": 114,
+   "y": 158,
    "w": 8,
    "h": 8
   },
@@ -131,7 +155,7 @@
    "tag": "span",
    "label": "Paused",
    "x": 75,
-   "y": 147,
+   "y": 191,
    "w": 8,
    "h": 8
   },
@@ -139,7 +163,7 @@
    "tag": "button",
    "label": "New schedule",
    "x": 64,
-   "y": 168.5,
+   "y": 212.5,
    "w": 231,
    "h": 31
   },
@@ -147,15 +171,15 @@
    "tag": "main",
    "label": "Morning inbox scan~/.saffron/schedules/morning-i",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "header",
    "label": "Morning inbox scan~/.saffron/schedules/morning-i",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
    "h": 66
   },
@@ -163,23 +187,23 @@
    "tag": "h1",
    "label": "Morning inbox scan",
    "x": 328,
-   "y": 21,
+   "y": 65,
    "w": 196.5,
    "h": 27.5
   },
   {
    "tag": "button",
    "label": "Run now",
-   "x": 1170.5,
-   "y": 18,
+   "x": 1270.5,
+   "y": 62,
    "w": 79,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Save",
-   "x": 1261,
-   "y": 18,
+   "x": 1361,
+   "y": 62,
    "w": 55,
    "h": 33
   },
@@ -187,7 +211,7 @@
    "tag": "button",
    "label": "",
    "x": 974,
-   "y": 90,
+   "y": 134,
    "w": 34,
    "h": 20
   },
@@ -195,7 +219,7 @@
    "tag": "select",
    "label": "#sc-wf",
    "x": 328,
-   "y": 170.5,
+   "y": 214.5,
    "w": 332,
    "h": 35
   },
@@ -203,7 +227,7 @@
    "tag": "select",
    "label": "#sc-in",
    "x": 676,
-   "y": 170.5,
+   "y": 214.5,
    "w": 332,
    "h": 35
   },
@@ -211,7 +235,7 @@
    "tag": "div",
    "label": "How often",
    "x": 328,
-   "y": 252,
+   "y": 296,
    "w": 303.5,
    "h": 29.5
   },
@@ -219,7 +243,7 @@
    "tag": "button",
    "label": "Weekdays",
    "x": 330,
-   "y": 254,
+   "y": 298,
    "w": 79,
    "h": 25.5
   },
@@ -227,7 +251,7 @@
    "tag": "button",
    "label": "Every day",
    "x": 411,
-   "y": 254,
+   "y": 298,
    "w": 73,
    "h": 25.5
   },
@@ -235,7 +259,7 @@
    "tag": "button",
    "label": "Every hour",
    "x": 486.5,
-   "y": 254,
+   "y": 298,
    "w": 78.5,
    "h": 25.5
   },
@@ -243,7 +267,7 @@
    "tag": "button",
    "label": "Custom",
    "x": 567,
-   "y": 254,
+   "y": 298,
    "w": 63,
    "h": 25.5
   },
@@ -251,7 +275,7 @@
    "tag": "input",
    "label": "#sc-time",
    "x": 662.5,
-   "y": 251,
+   "y": 295,
    "w": 86,
    "h": 32
   },
@@ -259,7 +283,7 @@
    "tag": "input",
    "label": "#sc-cron",
    "x": 362,
-   "y": 291,
+   "y": 335,
    "w": 172,
    "h": 32
   },
@@ -267,7 +291,7 @@
    "tag": "select",
    "label": "#sc-miss",
    "x": 328,
-   "y": 366.5,
+   "y": 410.5,
    "w": 680,
    "h": 35
   },
@@ -275,7 +299,7 @@
    "tag": "input",
    "label": "",
    "x": 332,
-   "y": 474.5,
+   "y": 518.5,
    "w": 13,
    "h": 13
   },
@@ -283,7 +307,7 @@
    "tag": "input",
    "label": "",
    "x": 332,
-   "y": 501.5,
+   "y": 545.5,
    "w": 13,
    "h": 13
   },
@@ -291,7 +315,7 @@
    "tag": "input",
    "label": "",
    "x": 332,
-   "y": 528.5,
+   "y": 572.5,
    "w": 13,
    "h": 13
   },
@@ -299,7 +323,7 @@
    "tag": "input",
    "label": "",
    "x": 332,
-   "y": 555.5,
+   "y": 599.5,
    "w": 13,
    "h": 13
   },
@@ -307,15 +331,15 @@
    "tag": "aside",
    "label": "Recent runs",
    "x": 1100,
-   "y": 66,
+   "y": 110,
    "w": 340,
-   "h": 834
+   "h": 790
   },
   {
    "tag": "h2",
    "label": "Recent runs",
    "x": 1121,
-   "y": 84,
+   "y": 128,
    "w": 299,
    "h": 16
   },
@@ -323,7 +347,7 @@
    "tag": "button",
    "label": "Open",
    "x": 1378.5,
-   "y": 120,
+   "y": 164,
    "w": 41.5,
    "h": 19.5
   },
@@ -331,7 +355,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 1121,
-   "y": 187,
+   "y": 231,
    "w": 12,
    "h": 12
   },
@@ -339,7 +363,7 @@
    "tag": "button",
    "label": "Open",
    "x": 1378.5,
-   "y": 182,
+   "y": 226,
    "w": 41.5,
    "h": 19.5
   },
@@ -347,7 +371,7 @@
    "tag": "svg",
    "label": "Stopped",
    "x": 1121,
-   "y": 249.5,
+   "y": 293.5,
    "w": 12,
    "h": 12
   },
@@ -355,7 +379,7 @@
    "tag": "button",
    "label": "Open",
    "x": 1378.5,
-   "y": 244.5,
+   "y": 288.5,
    "w": 41.5,
    "h": 19.5
   },
@@ -363,7 +387,7 @@
    "tag": "button",
    "label": "Open",
    "x": 1378.5,
-   "y": 306.5,
+   "y": 350.5,
    "w": 41.5,
    "h": 19.5
   }

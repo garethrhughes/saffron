@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,23 +75,15 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 56,
-   "h": 900
-  },
-  {
-   "tag": "svg",
-   "label": "Saffron",
-   "x": 17,
-   "y": 12,
-   "w": 22,
-   "h": 22
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New thread",
    "x": 9,
-   "y": 48,
+   "y": 56,
    "w": 38,
    "h": 38
   },
@@ -67,7 +91,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 9,
-   "y": 98,
+   "y": 106,
    "w": 38,
    "h": 38
   },
@@ -75,7 +99,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 9,
-   "y": 140,
+   "y": 148,
    "w": 38,
    "h": 38
   },
@@ -83,7 +107,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 9,
-   "y": 182,
+   "y": 190,
    "w": 38,
    "h": 38
   },
@@ -91,7 +115,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 9,
-   "y": 224,
+   "y": 232,
    "w": 38,
    "h": 38
   },
@@ -107,15 +131,15 @@
    "tag": "aside",
    "label": "Agents and skills",
    "x": 56,
-   "y": 0,
+   "y": 44,
    "w": 248,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New agent or skill",
    "x": 64,
-   "y": 400,
+   "y": 444,
    "w": 231,
    "h": 31
   },
@@ -123,7 +147,7 @@
    "tag": "button",
    "label": "Import a skill",
    "x": 64,
-   "y": 433,
+   "y": 477,
    "w": 231,
    "h": 31
   },
@@ -131,15 +155,15 @@
    "tag": "main",
    "label": "caveman .saffron/skills/caveman/ Duplicate Expor",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "header",
    "label": "caveman .saffron/skills/caveman/ Duplicate Expor",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
    "h": 66
   },
@@ -147,23 +171,23 @@
    "tag": "h1",
    "label": "caveman",
    "x": 328,
-   "y": 21,
+   "y": 65,
    "w": 91,
    "h": 27.5
   },
   {
    "tag": "button",
    "label": "Duplicate",
-   "x": 1154,
-   "y": 18,
+   "x": 1254,
+   "y": 62,
    "w": 84,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Export",
-   "x": 1250,
-   "y": 18,
+   "x": 1350,
+   "y": 62,
    "w": 66,
    "h": 33
   },
@@ -171,7 +195,7 @@
    "tag": "input",
    "label": "#sk-desc",
    "x": 328,
-   "y": 113,
+   "y": 157,
    "w": 768,
    "h": 37
   },
@@ -179,7 +203,7 @@
    "tag": "button",
    "label": "Add",
    "x": 485,
-   "y": 195.5,
+   "y": 239.5,
    "w": 44,
    "h": 25.5
   },
@@ -187,7 +211,7 @@
    "tag": "button",
    "label": "Add a file",
    "x": 337,
-   "y": 335,
+   "y": 379,
    "w": 163,
    "h": 27.5
   },
@@ -195,23 +219,23 @@
    "tag": "textarea",
    "label": "#sk-body",
    "x": 509,
-   "y": 242,
+   "y": 286,
    "w": 586,
-   "h": 633
+   "h": 589
   },
   {
    "tag": "aside",
    "label": "Import and origin",
    "x": 1120,
-   "y": 66,
+   "y": 110,
    "w": 320,
-   "h": 834
+   "h": 790
   },
   {
    "tag": "h2",
    "label": "Import a skill",
    "x": 1141,
-   "y": 84,
+   "y": 128,
    "w": 279,
    "h": 16
   },
@@ -219,7 +243,7 @@
    "tag": "button",
    "label": "From a folderAny folder with a SKILL.md in it",
    "x": 1141,
-   "y": 108,
+   "y": 152,
    "w": 279,
    "h": 59
   },
@@ -227,7 +251,7 @@
    "tag": "button",
    "label": "From a fileA .zip or .skill package",
    "x": 1141,
-   "y": 175,
+   "y": 219,
    "w": 279,
    "h": 59
   },
@@ -235,7 +259,7 @@
    "tag": "button",
    "label": "From a Git addressA repository, or a folder insi",
    "x": 1141,
-   "y": 242.5,
+   "y": 286.5,
    "w": 279,
    "h": 59
   },
@@ -243,7 +267,7 @@
    "tag": "h2",
    "label": "Where this one came from",
    "x": 1141,
-   "y": 381.5,
+   "y": 425.5,
    "w": 279,
    "h": 16
   },
@@ -251,7 +275,7 @@
    "tag": "button",
    "label": "Import again to update",
    "x": 1141,
-   "y": 431,
+   "y": 475,
    "w": 150,
    "h": 29.5
   },
@@ -259,7 +283,7 @@
    "tag": "h2",
    "label": "Safety",
    "x": 1141,
-   "y": 495.5,
+   "y": 539.5,
    "w": 279,
    "h": 16
   },
@@ -267,7 +291,7 @@
    "tag": "button",
    "label": "",
    "x": 1386,
-   "y": 521.5,
+   "y": 565.5,
    "w": 34,
    "h": 20
   }

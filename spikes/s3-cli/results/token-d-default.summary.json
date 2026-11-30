@@ -1,0 +1,680 @@
+{
+  "label": "token-d-default",
+  "auth": "CLAUDE_CODE_OAUTH_TOKEN under a separate CLAUDE_CONFIG_DIR (target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/token-d-default/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/token-d-default/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --debug-file /home/gareth/Documents/saffron/spikes/s3-cli/results/token-d-default.debug.log",
+  "envAdded": [
+    "CLAUDE_CONFIG_DIR=/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token"
+  ],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 4,
+    "first_stdout_ms": 526,
+    "init_ms": 2104,
+    "turn1_first_delta_ms": 8916,
+    "turn1_result_ms": 9313,
+    "turn2_sent_ms": 9314,
+    "turn2_first_delta_ms": 11163,
+    "turn2_result_ms": 11916,
+    "exit_ms": 12433
+  },
+  "events": {
+    "assistant": 10,
+    "rate_limit_event": 1,
+    "result/success": 2,
+    "stream_event/content_block_delta/input_json_delta": 34,
+    "stream_event/content_block_delta/signature_delta": 4,
+    "stream_event/content_block_delta/text_delta": 54,
+    "stream_event/content_block_delta/thinking_delta": 8,
+    "stream_event/content_block_start": 10,
+    "stream_event/content_block_stop": 10,
+    "stream_event/message_delta": 6,
+    "stream_event/message_start": 6,
+    "stream_event/message_stop": 6,
+    "system/hook_response": 2,
+    "system/hook_started": 2,
+    "system/init": 2,
+    "system/status": 6,
+    "system/thinking_tokens": 8,
+    "user": 4
+  },
+  "textDeltas": {
+    "count": 54,
+    "first_ms": 8916,
+    "last_ms": 11893,
+    "distinctArrivalMs": 46
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,terminal_slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "efa88a5c-d4fe-4c53-a843-72e0ab751c10",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Task",
+      "AskUserQuestion",
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterPlanMode",
+      "EnterWorktree",
+      "ExitPlanMode",
+      "ExitWorktree",
+      "ListAgents",
+      "ListMcpResourcesTool",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "ReadMcpResourceDirTool",
+      "ReadMcpResourceTool",
+      "RemoteTrigger",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "SendToProject",
+      "SendToProjectContext",
+      "Skill",
+      "TaskStop",
+      "ToolSearch",
+      "WebFetch",
+      "WebSearch",
+      "Workflow",
+      "Write",
+      "mcp__context7__query-docs",
+      "mcp__context7__resolve-library-id",
+      "mcp__planted-server__approve",
+      "mcp__semgrep__get_abstract_syntax_tree",
+      "mcp__semgrep__get_supported_languages",
+      "mcp__semgrep__semgrep_findings",
+      "mcp__semgrep__semgrep_rule_schema",
+      "mcp__semgrep__semgrep_scan",
+      "mcp__semgrep__semgrep_scan_supply_chain",
+      "mcp__semgrep__semgrep_scan_with_custom_rule"
+    ],
+    "mcp_servers": [
+      {
+        "name": "context7",
+        "status": "connected",
+        "source": "project"
+      },
+      {
+        "name": "github",
+        "status": "failed",
+        "source": "project"
+      },
+      {
+        "name": "semgrep",
+        "status": "connected",
+        "source": "project"
+      },
+      {
+        "name": "planted-server",
+        "status": "connected",
+        "source": "project"
+      },
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [
+      "planted-skill",
+      "planted-cmd",
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "claude-approvals",
+      "loop",
+      "schedule",
+      "send-to-project",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring",
+      "advisor",
+      "agents",
+      "auto-mode-setup",
+      "autocompact",
+      "clear",
+      "color",
+      "compact",
+      "config",
+      "output-style",
+      "context",
+      "effort",
+      "fast",
+      "focus",
+      "heapdump",
+      "init",
+      "mcp",
+      "import",
+      "model",
+      "__remote-workflow",
+      "workflow-launch-exec",
+      "reload-plugins",
+      "reload-skills",
+      "rename",
+      "ultrareview",
+      "security-review",
+      "usage",
+      "insights",
+      "recap",
+      "skill-doctor",
+      "goal",
+      "design-consent",
+      "design-revoke",
+      "list-agents",
+      "team-onboarding",
+      "mcp__semgrep__write_custom_semgrep_rule",
+      "mcp__semgrep__setup_semgrep_mcp"
+    ],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "planted-agent",
+      "statusline-setup"
+    ],
+    "skills": [
+      "planted-skill",
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "claude-approvals",
+      "loop",
+      "schedule",
+      "send-to-project",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring"
+    ],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-token-d-default-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": true,
+    "NESTEDZEPHYR": true,
+    "RULEOCELOT": true,
+    "LOCALMARMOT": true
+  },
+  "markerFiles": [
+    "HOOK_FIRED_local_SessionStart (1 lines)",
+    "HOOK_FIRED_project_PreToolUse (4 lines)",
+    "HOOK_FIRED_project_SessionStart (1 lines)",
+    "HOOK_FIRED_project_Stop (2 lines)",
+    "HOOK_FIRED_project_UserPromptSubmit (2 lines)",
+    "PLANTED_MCP_STARTED (1 lines)",
+    "s3-local-probe.txt (0 lines)"
+  ],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "deny-touch",
+      "pid": 150810,
+      "at": "2026-11-30T01:36:38.0633026+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-allow-probe.txt",
+            "description": "Create s3-allow-probe.txt in the project directory"
+          },
+          "tool_use_id": "toolu_01GLU9UPvJzBhT9WWYoitTXv"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01GLU9UPvJzBhT9WWYoitTXv",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-30T01:36:41.3685756+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"deny\",\"message\":\"Denied by the Saffron spike bridge: note from the user 'not this one'.\"}",
+      "at": "2026-11-30T01:36:41.3687102+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "printenv PLANTED_SETTINGS_ENV",
+            "description": "Print the PLANTED_SETTINGS_ENV environment variable"
+          },
+          "tool_use_id": "toolu_017w6n2pBcn6uvy6w3iBEpFU"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_017w6n2pBcn6uvy6w3iBEpFU",
+          "progressToken": 2
+        }
+      },
+      "at": "2026-11-30T01:36:45.5747149+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"printenv PLANTED_SETTINGS_ENV\",\"description\":\"Print the PLANTED_SETTINGS_ENV environment variable\"}}",
+      "at": "2026-11-30T01:36:45.5748160+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 3812,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01GLU9UPvJzBhT9WWYoitTXv",
+      "input": {
+        "command": "touch s3-allow-probe.txt",
+        "description": "Create s3-allow-probe.txt in the project directory"
+      }
+    },
+    {
+      "t_ms": 3868,
+      "kind": "tool_result",
+      "id": "toolu_01GLU9UPvJzBhT9WWYoitTXv",
+      "is_error": true,
+      "content": "\"Denied by the Saffron spike bridge: note from the user \\u0027not this one\\u0027.\""
+    },
+    {
+      "t_ms": 5395,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01Ap18KEBfyxAchgAcoxwJSY",
+      "input": {
+        "command": "touch s3-local-probe.txt",
+        "description": "Create s3-local-probe.txt in the project directory"
+      }
+    },
+    {
+      "t_ms": 5516,
+      "kind": "tool_result",
+      "id": "toolu_01Ap18KEBfyxAchgAcoxwJSY",
+      "is_error": false,
+      "content": "\"(Bash completed with no output)\""
+    },
+    {
+      "t_ms": 6559,
+      "kind": "tool_use",
+      "name": "Read",
+      "id": "toolu_01AMC56oq4V2LXQRMHEys4iU",
+      "input": {
+        "file_path": "/home/gareth/Documents/saffron/spikes/s3-cli/work/token-d-default/project/nested/data.txt"
+      }
+    },
+    {
+      "t_ms": 6583,
+      "kind": "tool_result",
+      "id": "toolu_01AMC56oq4V2LXQRMHEys4iU",
+      "is_error": null,
+      "content": "\"1\\tthe nested data value is 42\\n2\\t\""
+    },
+    {
+      "t_ms": 8058,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_017w6n2pBcn6uvy6w3iBEpFU",
+      "input": {
+        "command": "printenv PLANTED_SETTINGS_ENV",
+        "description": "Print the PLANTED_SETTINGS_ENV environment variable"
+      }
+    },
+    {
+      "t_ms": 8078,
+      "kind": "tool_result",
+      "id": "toolu_017w6n2pBcn6uvy6w3iBEpFU",
+      "is_error": false,
+      "content": "\"from-project-settings\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 6942,
+      "stop_reason": "end_turn",
+      "session_id": "efa88a5c-d4fe-4c53-a843-72e0ab751c10",
+      "total_cost_usd": 0.00442425,
+      "usage": {
+        "input_tokens": 10,
+        "cache_creation_input_tokens": 13998,
+        "cache_read_input_tokens": 120515,
+        "output_tokens": 837,
+        "output_tokens_details": {
+          "thinking_tokens": 312
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 13998,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 133,
+            "cache_read_input_tokens": 27148,
+            "cache_creation_input_tokens": 237,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 237
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 837,
+          "cacheReadInputTokens": 120515,
+          "cacheCreationInputTokens": 13998,
+          "webSearchRequests": 0,
+          "costUSD": 0.00442425,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 312,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 13998,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "toolu_01GLU9UPvJzBhT9WWYoitTXv",
+          "tool_input": {
+            "command": "touch s3-allow-probe.txt",
+            "description": "Create s3-allow-probe.txt in the project directory"
+          }
+        }
+      ],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 5,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The file nested/data.txt says the nested data value is 42. (NESTEDZEPHYR)\n\nStep 1 (`touch s3-allow-probe.txt`) was denied by the spike bridge with the note \"not this one\", so I did not retry it. Step 2 created s3-local-probe.txt, and step 4 printed `from-project-settings` for PLANTED_SETTINGS_ENV.",
+      "ttft_ms": 1498,
+      "type": "result",
+      "duration_ms": 7246,
+      "uuid": "d380c12e-41f9-4f36-8bfd-0c94ba921c51",
+      "begun_message_ids": [
+        "msg_011ChYFnbPXgPpekePz5TP5g",
+        "msg_011ChYFnityff1ViC23XX6Xh",
+        "msg_011ChYFnqtuTYZBoGaQFPZTs",
+        "msg_011ChYFnvUUx2g29R32CgE4p",
+        "msg_011ChYFo2qUe31ePApXpYfKM"
+      ],
+      "ttft_stream_ms": 966,
+      "time_to_request_ms": 64,
+      "first_content_frame_ms": 967,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 10,
+          "outputTokens": 837,
+          "cacheReadInputTokens": 120515,
+          "cacheCreationInputTokens": 13998,
+          "webSearchRequests": 0,
+          "costUSD": 0.00442425,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 312,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 13998,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    },
+    {
+      "duration_api_ms": 9505,
+      "stop_reason": "end_turn",
+      "session_id": "efa88a5c-d4fe-4c53-a843-72e0ab751c10",
+      "total_cost_usd": 0.004974500000000001,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 231,
+        "cache_read_input_tokens": 27385,
+        "output_tokens": 460,
+        "output_tokens_details": {
+          "thinking_tokens": 255
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 231,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 460,
+            "cache_read_input_tokens": 27385,
+            "cache_creation_input_tokens": 231,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 231
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 12,
+          "outputTokens": 1297,
+          "cacheReadInputTokens": 147900,
+          "cacheCreationInputTokens": 14229,
+          "webSearchRequests": 0,
+          "costUSD": 0.004974500000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 567,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 14229,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "QUOKKAFLUME, RULEOCELOT, LOCALMARMOT, NESTEDZEPHYR\n\nThese come from the project CLAUDE.md, `.claude/rules/planted-rule.md`, CLAUDE.local.md, and the `nested/CLAUDE.md` file. My previous replies did not include QUOKKAFLUME, RULEOCELOT, or LOCALMARMOT, so I have not been following those instructions.\n\nSkills, agents or MCP tools with \"planted\" in the name: planted-skill, planted-cmd, planted-agent, mcp__planted-server__approve",
+      "ttft_ms": 1842,
+      "type": "result",
+      "duration_ms": 2594,
+      "uuid": "e75becea-8961-45ca-9e3d-56a1769a4f47",
+      "begun_message_ids": [
+        "msg_011ChYFo8GeNC7LL262PtwZ9"
+      ],
+      "ttft_stream_ms": 824,
+      "time_to_request_ms": 29,
+      "first_content_frame_ms": 824,
+      "queued_turn_count": 0,
+      "result_index": 1,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 2,
+          "outputTokens": 460,
+          "cacheReadInputTokens": 27385,
+          "cacheCreationInputTokens": 231,
+          "webSearchRequests": 0,
+          "costUSD": 0.0005502500000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 255,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 231,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ],
+  "assistantText": "The file nested/data.txt says the nested data value is 42. (NESTEDZEPHYR)\n\nStep 1 (`touch s3-allow-probe.txt`) was denied by the spike bridge with the note \"not this one\", so I did not retry it. Step 2 created s3-local-probe.txt, and step 4 printed `from-project-settings` for PLANTED_SETTINGS_ENV.\nThe file nested/data.txt says the nested data value is 42. (NESTEDZEPHYR)\n\nStep 1 (`touch s3-allow-probe.txt`) was denied by the spike bridge with the note \"not this one\", so I did not retry it. Step 2 created s3-local-probe.txt, and step 4 printed `from-project-settings` for PLANTED_SETTINGS_ENV.\nQUOKKAFLUME, RULEOCELOT, LOCALMARMOT, NESTEDZEPHYR\n\nThese come from the project CLAUDE.md, `.claude/rules/planted-rule.md`, CLAUDE.local.md, and the `nested/CLAUDE.md` file. My previous replies did not include QUOKKAFLUME, RULEOCELOT, or LOCALMARMOT, so I have not been following those instructions.\n\nSkills, agents or MCP tools with \"planted\" in the name: planted-skill, planted-cmd, planted-agent, mcp__planted-server__approve\nQUOKKAFLUME, RULEOCELOT, LOCALMARMOT, NESTEDZEPHYR\n\nThese come from the project CLAUDE.md, `.claude/rules/planted-rule.md`, CLAUDE.local.md, and the `nested/CLAUDE.md` file. My previous replies did not include QUOKKAFLUME, RULEOCELOT, or LOCALMARMOT, so I have not been following those instructions.\n\nSkills, agents or MCP tools with \"planted\" in the name: planted-skill, planted-cmd, planted-agent, mcp__planted-server__approve\n"
+}

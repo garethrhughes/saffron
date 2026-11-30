@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,15 +75,15 @@
    "tag": "main",
    "label": "Thread states and what a thread storesProposed m",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 1440,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "h1",
    "label": "Thread states and what a thread stores",
    "x": 32,
-   "y": 28,
+   "y": 72,
    "w": 392,
    "h": 30.5
   },
@@ -59,7 +91,7 @@
    "tag": "table",
    "label": "StateEntered whenLeaves when draftThe new-thread",
    "x": 32,
-   "y": 78.5,
+   "y": 122.5,
    "w": 798.5,
    "h": 338.5
   },
@@ -67,7 +99,7 @@
    "tag": "span",
    "label": "Waiting",
    "x": 44,
-   "y": 114.5,
+   "y": 158.5,
    "w": 8,
    "h": 8
   },
@@ -75,7 +107,7 @@
    "tag": "span",
    "label": "Queued",
    "x": 44,
-   "y": 157,
+   "y": 201,
    "w": 8,
    "h": 2
   },
@@ -83,7 +115,7 @@
    "tag": "span",
    "label": "Working",
    "x": 44,
-   "y": 190,
+   "y": 234,
    "w": 8,
    "h": 8
   },
@@ -91,7 +123,7 @@
    "tag": "span",
    "label": "Needs you",
    "x": 42.5,
-   "y": 235.5,
+   "y": 279.5,
    "w": 10,
    "h": 10
   },
@@ -99,7 +131,7 @@
    "tag": "svg",
    "label": "Stopped",
    "x": 42,
-   "y": 288.5,
+   "y": 332.5,
    "w": 12,
    "h": 12
   },
@@ -107,7 +139,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 42,
-   "y": 344.5,
+   "y": 388.5,
    "w": 12,
    "h": 12
   },
@@ -115,7 +147,7 @@
    "tag": "svg",
    "label": "Stopped",
    "x": 42,
-   "y": 391.5,
+   "y": 435.5,
    "w": 12,
    "h": 12
   },
@@ -123,7 +155,7 @@
    "tag": "h2",
    "label": "A thread stores",
    "x": 862.5,
-   "y": 78.5,
+   "y": 122.5,
    "w": 545.5,
    "h": 15
   },
@@ -131,7 +163,7 @@
    "tag": "h2",
    "label": "Event kinds in the log",
    "x": 862.5,
-   "y": 406.5,
+   "y": 450.5,
    "w": 545.5,
    "h": 15
   }

@@ -1,0 +1,258 @@
+{
+  "label": "token-f-resume",
+  "auth": "CLAUDE_CODE_OAUTH_TOKEN under a separate CLAUDE_CONFIG_DIR (target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/token-f-kill/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/token-f-resume/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands --resume 3ad983a1-e2c0-4214-9d32-f24ec831fb98",
+  "envAdded": [
+    "CLAUDE_CONFIG_DIR=/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token"
+  ],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 4,
+    "first_stdout_ms": 760,
+    "init_ms": 760,
+    "turn1_first_delta_ms": 2045,
+    "turn1_result_ms": 4386,
+    "exit_ms": 4965
+  },
+  "events": {
+    "assistant": 5,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 13,
+    "stream_event/content_block_delta/signature_delta": 2,
+    "stream_event/content_block_delta/text_delta": 25,
+    "stream_event/content_block_delta/thinking_delta": 4,
+    "stream_event/content_block_start": 5,
+    "stream_event/content_block_stop": 5,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/thinking_tokens": 4,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 25,
+    "first_ms": 2045,
+    "last_ms": 4372,
+    "distinctArrivalMs": 25
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "3ad983a1-e2c0-4214-9d32-f24ec831fb98",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-token-f-kill-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [
+    "ran-ticks.log (15 lines)",
+    "ran.log (1 lines)"
+  ],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 153732,
+      "at": "2026-11-30T01:37:29.7830405+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 2671,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_019UCbWxHMk9pAXeUvqveVYp",
+      "input": {
+        "command": "wc -l ran-ticks.log ran.log 2>&1; tail -n 3 ran.log 2>&1",
+        "description": "Count lines in both log files and show last ran.log entry"
+      }
+    },
+    {
+      "t_ms": 2790,
+      "kind": "tool_result",
+      "id": "toolu_019UCbWxHMk9pAXeUvqveVYp",
+      "is_error": false,
+      "content": "\"15 ran-ticks.log\\n 1 ran.log\\n16 total\\n1796002630970187147\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 3459,
+      "stop_reason": "end_turn",
+      "session_id": "3ad983a1-e2c0-4214-9d32-f24ec831fb98",
+      "total_cost_usd": 0.00042343000000000003,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 527,
+        "cache_read_input_tokens": 11963,
+        "output_tokens": 396,
+        "output_tokens_details": {
+          "thinking_tokens": 160
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 527,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 151,
+            "cache_read_input_tokens": 6093,
+            "cache_creation_input_tokens": 304,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 304
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 396,
+          "cacheReadInputTokens": 11963,
+          "cacheCreationInputTokens": 527,
+          "webSearchRequests": 0,
+          "costUSD": 0.00042343000000000003,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 160,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 527,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "done\n\nThe interrupted tick loop had already finished: `ran-ticks.log` has exactly 15 lines, so I didn't re-run it. `ran.log` has one timestamp from step 1.",
+      "ttft_ms": 1332,
+      "type": "result",
+      "duration_ms": 3675,
+      "uuid": "7b8d7567-de52-4ad0-b7e4-3d7bfced4e48",
+      "begun_message_ids": [
+        "msg_011ChYFrK2eDytE736bQPJe5",
+        "msg_011ChYFrTcpEunnf8TYCPqqd"
+      ],
+      "ttft_stream_ms": 967,
+      "time_to_request_ms": 106,
+      "first_content_frame_ms": 968,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 396,
+          "cacheReadInputTokens": 11963,
+          "cacheCreationInputTokens": 527,
+          "webSearchRequests": 0,
+          "costUSD": 0.00042343000000000003,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 160,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 527,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ],
+  "assistantText": "The ticks call was interrupted, so I don't know whether it wrote any lines. I'll check the log before re-running anything, so I don't double the ticks.\ndone\n\nThe interrupted tick loop had already finished: `ran-ticks.log` has exactly 15 lines, so I didn't re-run it. `ran.log` has one timestamp from step 1.\ndone\n\nThe interrupted tick loop had already finished: `ran-ticks.log` has exactly 15 lines, so I didn't re-run it. `ran.log` has one timestamp from step 1.\n"
+}

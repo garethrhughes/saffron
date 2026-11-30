@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,23 +75,15 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 56,
-   "h": 900
-  },
-  {
-   "tag": "svg",
-   "label": "Saffron",
-   "x": 17,
-   "y": 12,
-   "w": 22,
-   "h": 22
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New thread",
    "x": 9,
-   "y": 48,
+   "y": 56,
    "w": 38,
    "h": 38
   },
@@ -67,7 +91,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 9,
-   "y": 98,
+   "y": 106,
    "w": 38,
    "h": 38
   },
@@ -75,7 +99,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 9,
-   "y": 140,
+   "y": 148,
    "w": 38,
    "h": 38
   },
@@ -83,7 +107,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 9,
-   "y": 182,
+   "y": 190,
    "w": 38,
    "h": 38
   },
@@ -91,7 +115,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 9,
-   "y": 224,
+   "y": 232,
    "w": 38,
    "h": 38
   },
@@ -107,15 +131,15 @@
    "tag": "aside",
    "label": "Workflows",
    "x": 56,
-   "y": 0,
+   "y": 44,
    "w": 248,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New workflow",
    "x": 64,
-   "y": 236,
+   "y": 280,
    "w": 231,
    "h": 31
   },
@@ -123,15 +147,15 @@
    "tag": "main",
    "label": "Feature build 4 steps, 1 loop, 1 condition, 1 re",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "header",
    "label": "Feature build 4 steps, 1 loop, 1 condition, 1 re",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
    "h": 66
   },
@@ -139,23 +163,23 @@
    "tag": "h1",
    "label": "Feature build",
    "x": 328,
-   "y": 21,
+   "y": 65,
    "w": 132,
    "h": 27.5
   },
   {
    "tag": "button",
    "label": "Duplicate",
-   "x": 1051.5,
-   "y": 18,
+   "x": 1151.5,
+   "y": 62,
    "w": 84,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Run on a new thread",
-   "x": 1147.5,
-   "y": 18,
+   "x": 1247.5,
+   "y": 62,
    "w": 168.5,
    "h": 33
   },
@@ -163,7 +187,7 @@
    "tag": "button",
    "label": "Agent step",
    "x": 356,
-   "y": 655,
+   "y": 699,
    "w": 83.5,
    "h": 29.5
   },
@@ -171,7 +195,7 @@
    "tag": "button",
    "label": "Loop",
    "x": 445.5,
-   "y": 655,
+   "y": 699,
    "w": 50,
    "h": 29.5
   },
@@ -179,7 +203,7 @@
    "tag": "button",
    "label": "If",
    "x": 501,
-   "y": 655,
+   "y": 699,
    "w": 30,
    "h": 29.5
   },
@@ -187,7 +211,7 @@
    "tag": "button",
    "label": "Report",
    "x": 537,
-   "y": 655,
+   "y": 699,
    "w": 60,
    "h": 29.5
   },
@@ -195,7 +219,7 @@
    "tag": "pre",
    "label": "name: Feature build steps: - agent: architect - ",
    "x": 783,
-   "y": 125,
+   "y": 169,
    "w": 332,
    "h": 332.5
   },
@@ -203,15 +227,15 @@
    "tag": "aside",
    "label": "Condition settings",
    "x": 1140,
-   "y": 66,
+   "y": 110,
    "w": 300,
-   "h": 834
+   "h": 790
   },
   {
    "tag": "h2",
    "label": "Security check needed?",
    "x": 1161,
-   "y": 100.5,
+   "y": 144.5,
    "w": 259,
    "h": 24.5
   },
@@ -219,7 +243,7 @@
    "tag": "input",
    "label": "#wf-name",
    "x": 1161,
-   "y": 164.5,
+   "y": 208.5,
    "w": 259,
    "h": 35
   },
@@ -227,7 +251,7 @@
    "tag": "select",
    "label": "#wf-f",
    "x": 1161,
-   "y": 248.5,
+   "y": 292.5,
    "w": 259,
    "h": 34
   },
@@ -235,7 +259,7 @@
    "tag": "select",
    "label": "#wf-op",
    "x": 1161,
-   "y": 290.5,
+   "y": 334.5,
    "w": 125.5,
    "h": 35
   },
@@ -243,7 +267,7 @@
    "tag": "select",
    "label": "#wf-v",
    "x": 1294.5,
-   "y": 290.5,
+   "y": 334.5,
    "w": 125.5,
    "h": 35
   },
@@ -251,7 +275,7 @@
    "tag": "button",
    "label": "Add another condition",
    "x": 1161,
-   "y": 333.5,
+   "y": 377.5,
    "w": 143,
    "h": 27.5
   },
@@ -259,7 +283,7 @@
    "tag": "select",
    "label": "#wf-else",
    "x": 1161,
-   "y": 400.5,
+   "y": 444.5,
    "w": 259,
    "h": 35
   },
@@ -267,7 +291,7 @@
    "tag": "h3",
    "label": "Where the fields come from",
    "x": 1161,
-   "y": 466.5,
+   "y": 510.5,
    "w": 259,
    "h": 16
   }

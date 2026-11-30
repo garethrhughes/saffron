@@ -21,11 +21,12 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 - `*.dc.html`: one file per screen. Plain HTML with inline styles, so sizes, spacing and colours can be read straight from the markup. The `{{theme}}` hole and the small script at the bottom of each file belong to the design tool and are not app code. The HTML is a reference for layout and values, not markup to port.
 - `canvas.json`: the canvas index. It lists every frame, its title and page, and holds the build notes as `notes`.
 - `tokens.css`: the colour roles for the three themes drawn (Dark, Default Light, Flexoki Dark).
+- `DELTA-*.md`: what changed since the previous export, written for whoever is building it. Read the newest first.
 - `reference/`: a 2x PNG of every frame in each theme, and a geometry file per frame with element boxes. See `reference/README.md`.
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-All seventeen frames were re-exported on 2026-11-30 with window controls in the top bar, and match the reference renders.
+All seventeen frames were re-exported on 2026-11-30 with the top bar, and match the reference renders. `canvas.json` also lists six `TopBar*` option frames from the canvas's "Top bar options" page; they are not exported here, and option A is what the seventeen frames use.
 
 ## Decisions already made
 
@@ -39,7 +40,7 @@ All seventeen frames were re-exported on 2026-11-30 with window controls in the 
 - Schedules are local cron. No cloud.
 - Gmail and MCP servers are connections an agent can be given.
 - The side panel has a Scratchpad for threads with no project folder.
-- Window controls for Linux (GTK style), macOS and Windows sit in each screen's existing top bar. There is no separate title bar; frames are 1440 by 900.
+- One 44px top bar across every screen, borrowed from the Squirrel Notes title bar: window controls for Linux (GTK style), macOS and Windows, the app mark and name, and the command field. Frames are 1440 by 900. See `DELTA-2026-11-30-top-bar.md`.
 - Nothing is sent by email without the user approving the exact text.
 
 ## Proposed, not yet confirmed
@@ -64,8 +65,8 @@ These come from the designer, not from the product owner. Check before building 
 ### Screens
 
 **1 Workspace: projects, threads and the diff** (`Main.dc.html`)
-- Window controls live in each screen's existing top bar; there is no separate title bar. The frame's "platform" tweak switches them. Windows: minimise, maximise and close flush in the top right corner, 46 by 32 each; close turns red on hover. Linux: three round 24px buttons at the right of the top bar. macOS: traffic lights at the top left, drawn by the system, in place of the app mark. The lights are 52px across and do not fit a 56px rail, so on macOS the rail is 72px wide and the lights sit centred in it with 10px either side. Everything to the right of the rail is 16px narrower on macOS.
-- The top bar reserves room at its right end for the controls (124px on Linux, 154px on Windows), so its own buttons shift left by that much. The top bar is the drag region, except its buttons; double-click maximises. The Linux buttons follow GTK and assume the app draws its own window frame. On KDE Plasma the window manager normally draws a title bar, so either opt into client-side decorations there or hide these buttons and keep the system frame.
+- Top bar (Option A, borrowed from the Squirrel Notes title bar). One 44px bar in the rail colour across the whole window, on every screen and in every theme. Left to right: window controls on macOS, the side-panel toggle, the app mark and name, the command field (centred, 440px at most, opens the command bar), the "needs you" pill, then window controls on Linux and Windows. The app mark is no longer at the top of the rail, and the rail is 56px on every platform.
+- The bar is the window's drag region, except its buttons and the command field; double-click maximises. macOS draws its own traffic lights, so leave their space clear. The Linux buttons follow GTK and assume the app draws its own window frame; on KDE Plasma either opt into client-side decorations or hide them and keep the system frame. Full values are in DELTA-2026-11-30-top-bar.md.
 
 **2 Workflows: loops, conditions and a report** (`Workflows.dc.html`)
 - Four kinds of block: agent step, loop, if, report. A loop or an if holds other blocks. Both take a condition over the JSON a step returned: a field, a comparison and a value, with several joined by all or any. A loop also has a round cap and what to do when it runs out.

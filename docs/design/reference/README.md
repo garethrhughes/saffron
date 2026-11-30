@@ -34,17 +34,13 @@ Treat the boxes as targets with a tolerance, not exact values. Text is measured 
 
 ## Window controls
 
-The window controls sit in each screen's existing top bar; there is no separate title bar, and frames are still 1440 by 900. Each frame has a `platform` setting that switches the controls between Linux (GTK style), macOS and Windows.
+Every frame has a 44px bar across the top that holds the window controls, the app mark and name, and the command field. Frames are still 1440 by 900. Each frame has a `platform` setting that switches the controls between Linux (GTK style), macOS and Windows. `../DELTA-2026-11-30-top-bar.md` has the full specification.
 
-The 51 main images and the geometry files use the Linux controls. The platforms differ only along the top of the window:
-
-- Linux: three round buttons at the right end of the top bar. The bar's own buttons sit 124px in from the right edge to make room.
-- Windows: three flat buttons flush in the top right corner. The bar's own buttons sit 154px in.
-- macOS: traffic lights at the top left in place of the app mark. The lights are 52px across, so on macOS the rail is 72px wide (56px elsewhere) and they sit centred in it. Everything to the right of the rail is 16px narrower. Nothing is reserved at the right of the top bar.
+The 51 main images and the geometry files use the Linux controls. Below the bar the three platforms are identical; within the bar the items sit at different x positions, listed in the delta.
 
 The other platforms are in `chrome/`:
 
 - `chrome/Main.<theme>.<platform>.png`: the main workspace screen with macOS and with Windows controls, in each theme.
-- `chrome/titlebar.<theme>.<platform>.png`: the top 64px of that screen alone, for all three platforms in each theme. The name is kept from an earlier export; it shows the top bar, not a separate title bar.
+- `chrome/titlebar.<theme>.<platform>.png`: the top 64px of that screen alone, for all three platforms in each theme.
 
 A full set of every frame on every platform would be 153 images. It was left out to keep the repository small.

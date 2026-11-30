@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,23 +75,15 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 56,
-   "h": 900
-  },
-  {
-   "tag": "svg",
-   "label": "Saffron",
-   "x": 17,
-   "y": 12,
-   "w": 22,
-   "h": 22
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New thread",
    "x": 9,
-   "y": 48,
+   "y": 56,
    "w": 38,
    "h": 38
   },
@@ -67,7 +91,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 9,
-   "y": 98,
+   "y": 106,
    "w": 38,
    "h": 38
   },
@@ -75,7 +99,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 9,
-   "y": 140,
+   "y": 148,
    "w": 38,
    "h": 38
   },
@@ -83,7 +107,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 9,
-   "y": 182,
+   "y": 190,
    "w": 38,
    "h": 38
   },
@@ -91,7 +115,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 9,
-   "y": 224,
+   "y": 232,
    "w": 38,
    "h": 38
   },
@@ -107,23 +131,23 @@
    "tag": "aside",
    "label": "Settings sections",
    "x": 56,
-   "y": 0,
+   "y": 44,
    "w": 248,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "main",
    "label": "Providers Where models come from. Agents and wor",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "header",
    "label": "Providers Where models come from. Agents and wor",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
    "h": 83
   },
@@ -131,7 +155,7 @@
    "tag": "h1",
    "label": "Providers",
    "x": 328,
-   "y": 18,
+   "y": 62,
    "w": 760,
    "h": 27.5
   },
@@ -139,7 +163,7 @@
    "tag": "section",
    "label": "Anthropic Default Connected Claude token Kept in",
    "x": 328,
-   "y": 107,
+   "y": 151,
    "w": 760,
    "h": 167
   },
@@ -147,7 +171,7 @@
    "tag": "h2",
    "label": "#pv-anthropic",
    "x": 345,
-   "y": 122,
+   "y": 166,
    "w": 74.5,
    "h": 23
   },
@@ -155,7 +179,7 @@
    "tag": "button",
    "label": "Replace token",
    "x": 851,
-   "y": 175,
+   "y": 219,
    "w": 113.5,
    "h": 33
   },
@@ -163,7 +187,7 @@
    "tag": "button",
    "label": "Disconnect",
    "x": 976.5,
-   "y": 175,
+   "y": 219,
    "w": 94.5,
    "h": 33
   },
@@ -171,7 +195,7 @@
    "tag": "section",
    "label": "Amazon Bedrock Later Not set up AWS profile Regi",
    "x": 328,
-   "y": 290,
+   "y": 334,
    "w": 760,
    "h": 182
   },
@@ -179,7 +203,7 @@
    "tag": "h2",
    "label": "#pv-bedrock",
    "x": 345,
-   "y": 305,
+   "y": 349,
    "w": 130.5,
    "h": 23
   },
@@ -187,7 +211,7 @@
    "tag": "input",
    "label": "#pv-profile",
    "x": 345,
-   "y": 380.5,
+   "y": 424.5,
    "w": 355,
    "h": 34
   },
@@ -195,7 +219,7 @@
    "tag": "input",
    "label": "#pv-region",
    "x": 716,
-   "y": 380.5,
+   "y": 424.5,
    "w": 355,
    "h": 34
   },
@@ -203,7 +227,7 @@
    "tag": "section",
    "label": "What a provider has to supply models()What it ca",
    "x": 328,
-   "y": 488,
+   "y": 532,
    "w": 760,
    "h": 95.5
   },
@@ -211,7 +235,7 @@
    "tag": "h2",
    "label": "#pv-how",
    "x": 345,
-   "y": 503,
+   "y": 547,
    "w": 726,
    "h": 19
   }

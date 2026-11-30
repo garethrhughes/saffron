@@ -8,34 +8,66 @@
  "units": "CSS px at 1x, origin top left",
  "elements": [
   {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
    "tag": "div",
    "label": "Window controls",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 88,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Minimise",
-   "x": 1338,
-   "y": 15,
+   "x": 1340,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise",
-   "x": 1370,
-   "y": 15,
+   "x": 1372,
+   "y": 10,
    "w": 24,
    "h": 24
   },
   {
    "tag": "button",
    "label": "Close",
-   "x": 1402,
-   "y": 15,
+   "x": 1404,
+   "y": 10,
    "w": 24,
    "h": 24
   },
@@ -43,23 +75,15 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 0,
-   "y": 0,
+   "y": 44,
    "w": 56,
-   "h": 900
-  },
-  {
-   "tag": "svg",
-   "label": "Saffron",
-   "x": 17,
-   "y": 12,
-   "w": 22,
-   "h": 22
+   "h": 856
   },
   {
    "tag": "button",
    "label": "New thread",
    "x": 9,
-   "y": 48,
+   "y": 56,
    "w": 38,
    "h": 38
   },
@@ -67,7 +91,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 9,
-   "y": 98,
+   "y": 106,
    "w": 38,
    "h": 38
   },
@@ -75,7 +99,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 9,
-   "y": 140,
+   "y": 148,
    "w": 38,
    "h": 38
   },
@@ -83,7 +107,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 9,
-   "y": 182,
+   "y": 190,
    "w": 38,
    "h": 38
   },
@@ -91,7 +115,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 9,
-   "y": 224,
+   "y": 232,
    "w": 38,
    "h": 38
   },
@@ -107,23 +131,23 @@
    "tag": "aside",
    "label": "Settings sections",
    "x": 56,
-   "y": 0,
+   "y": 44,
    "w": 248,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "main",
    "label": "Connections Services and MCP servers your agents",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
-   "h": 900
+   "h": 856
   },
   {
    "tag": "header",
    "label": "Connections Services and MCP servers your agents",
    "x": 304,
-   "y": 0,
+   "y": 44,
    "w": 1136,
    "h": 83
   },
@@ -131,23 +155,23 @@
    "tag": "h1",
    "label": "Connections",
    "x": 328,
-   "y": 18,
-   "w": 705,
+   "y": 62,
+   "w": 805,
    "h": 27.5
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1045,
-   "y": 26.5,
+   "x": 1145,
+   "y": 70.5,
    "w": 118,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1174.5,
-   "y": 26.5,
+   "x": 1274.5,
+   "y": 70.5,
    "w": 141.5,
    "h": 33
   },
@@ -155,7 +179,7 @@
    "tag": "button",
    "label": "Gmailsign-in",
    "x": 314,
-   "y": 121.5,
+   "y": 165.5,
    "w": 299,
    "h": 35
   },
@@ -163,7 +187,7 @@
    "tag": "span",
    "label": "Connected",
    "x": 324,
-   "y": 135,
+   "y": 179,
    "w": 8,
    "h": 8
   },
@@ -171,7 +195,7 @@
    "tag": "span",
    "label": "Not connected",
    "x": 324,
-   "y": 172,
+   "y": 216,
    "w": 8,
    "h": 8
   },
@@ -179,7 +203,7 @@
    "tag": "span",
    "label": "Connected",
    "x": 324,
-   "y": 209,
+   "y": 253,
    "w": 8,
    "h": 8
   },
@@ -187,7 +211,7 @@
    "tag": "button",
    "label": "Squirrel Notesstdio",
    "x": 314,
-   "y": 266.5,
+   "y": 310.5,
    "w": 299,
    "h": 35
   },
@@ -195,7 +219,7 @@
    "tag": "span",
    "label": "Connected",
    "x": 324,
-   "y": 280,
+   "y": 324,
    "w": 8,
    "h": 8
   },
@@ -203,7 +227,7 @@
    "tag": "span",
    "label": "Not connected",
    "x": 324,
-   "y": 317,
+   "y": 361,
    "w": 8,
    "h": 8
   },
@@ -211,15 +235,15 @@
    "tag": "section",
    "label": "Gmail",
    "x": 624,
-   "y": 83,
+   "y": 127,
    "w": 816,
-   "h": 817
+   "h": 773
   },
   {
    "tag": "h2",
    "label": "Gmail",
    "x": 648,
-   "y": 105.5,
+   "y": 149.5,
    "w": 46.5,
    "h": 24.5
   },
@@ -227,7 +251,7 @@
    "tag": "button",
    "label": "Disconnect",
    "x": 1330.5,
-   "y": 103,
+   "y": 147,
    "w": 85.5,
    "h": 29.5
   },
@@ -235,7 +259,7 @@
    "tag": "h3",
    "label": "What agents may do",
    "x": 648,
-   "y": 150.5,
+   "y": 194.5,
    "w": 640,
    "h": 16
   },
@@ -243,7 +267,7 @@
    "tag": "div",
    "label": "Read mail",
    "x": 1136,
-   "y": 183.5,
+   "y": 227.5,
    "w": 152,
    "h": 27.5
   },
@@ -251,7 +275,7 @@
    "tag": "button",
    "label": "Off",
    "x": 1138,
-   "y": 185.5,
+   "y": 229.5,
    "w": 35,
    "h": 23.5
   },
@@ -259,7 +283,7 @@
    "tag": "button",
    "label": "Ask me",
    "x": 1175,
-   "y": 185.5,
+   "y": 229.5,
    "w": 59,
    "h": 23.5
   },
@@ -267,7 +291,7 @@
    "tag": "button",
    "label": "Allow",
    "x": 1236,
-   "y": 185.5,
+   "y": 229.5,
    "w": 50,
    "h": 23.5
   },
@@ -275,7 +299,7 @@
    "tag": "div",
    "label": "Write drafts",
    "x": 1136,
-   "y": 228,
+   "y": 272,
    "w": 152,
    "h": 27.5
   },
@@ -283,7 +307,7 @@
    "tag": "button",
    "label": "Off",
    "x": 1138,
-   "y": 230,
+   "y": 274,
    "w": 35,
    "h": 23.5
   },
@@ -291,7 +315,7 @@
    "tag": "button",
    "label": "Ask me",
    "x": 1175,
-   "y": 230,
+   "y": 274,
    "w": 59,
    "h": 23.5
   },
@@ -299,7 +323,7 @@
    "tag": "button",
    "label": "Allow",
    "x": 1236,
-   "y": 230,
+   "y": 274,
    "w": 50,
    "h": 23.5
   },
@@ -307,7 +331,7 @@
    "tag": "div",
    "label": "Send",
    "x": 1136,
-   "y": 277,
+   "y": 321,
    "w": 152,
    "h": 27.5
   },
@@ -315,7 +339,7 @@
    "tag": "button",
    "label": "Off",
    "x": 1138,
-   "y": 279,
+   "y": 323,
    "w": 35,
    "h": 23.5
   },
@@ -323,7 +347,7 @@
    "tag": "button",
    "label": "Ask me",
    "x": 1175,
-   "y": 279,
+   "y": 323,
    "w": 61,
    "h": 23.5
   },
@@ -331,7 +355,7 @@
    "tag": "button",
    "label": "Allow",
    "x": 1237.5,
-   "y": 279,
+   "y": 323,
    "w": 48.5,
    "h": 23.5
   },
@@ -339,7 +363,7 @@
    "tag": "div",
    "label": "Archive and label",
    "x": 1136,
-   "y": 326.5,
+   "y": 370.5,
    "w": 152,
    "h": 27.5
   },
@@ -347,7 +371,7 @@
    "tag": "button",
    "label": "Off",
    "x": 1138,
-   "y": 328.5,
+   "y": 372.5,
    "w": 35,
    "h": 23.5
   },
@@ -355,7 +379,7 @@
    "tag": "button",
    "label": "Ask me",
    "x": 1175,
-   "y": 328.5,
+   "y": 372.5,
    "w": 61,
    "h": 23.5
   },
@@ -363,7 +387,7 @@
    "tag": "button",
    "label": "Allow",
    "x": 1237.5,
-   "y": 328.5,
+   "y": 372.5,
    "w": 48.5,
    "h": 23.5
   },
@@ -371,7 +395,7 @@
    "tag": "div",
    "label": "Delete",
    "x": 1136.5,
-   "y": 371,
+   "y": 415,
    "w": 151.5,
    "h": 27.5
   },
@@ -379,7 +403,7 @@
    "tag": "button",
    "label": "Off",
    "x": 1138.5,
-   "y": 373,
+   "y": 417,
    "w": 36,
    "h": 23.5
   },
@@ -387,7 +411,7 @@
    "tag": "button",
    "label": "Ask me",
    "x": 1176.5,
-   "y": 373,
+   "y": 417,
    "w": 59,
    "h": 23.5
   },
@@ -395,7 +419,7 @@
    "tag": "button",
    "label": "Allow",
    "x": 1237.5,
-   "y": 373,
+   "y": 417,
    "w": 48.5,
    "h": 23.5
   },
@@ -403,7 +427,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 424.5,
+   "y": 468.5,
    "w": 640,
    "h": 16
   },
@@ -411,7 +435,7 @@
    "tag": "button",
    "label": "Add",
    "x": 771.5,
-   "y": 448,
+   "y": 492,
    "w": 44,
    "h": 25.5
   }

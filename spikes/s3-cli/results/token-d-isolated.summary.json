@@ -1,0 +1,570 @@
+{
+  "label": "token-d-isolated",
+  "auth": "CLAUDE_CODE_OAUTH_TOKEN under a separate CLAUDE_CONFIG_DIR (target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/token-d-isolated/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/token-d-isolated/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash,Read --setting-sources '' --strict-mcp-config --disable-slash-commands --debug-file /home/gareth/Documents/saffron/spikes/s3-cli/results/token-d-isolated.debug.log",
+  "envAdded": [
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "CLAUDE_CONFIG_DIR=/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token"
+  ],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 4,
+    "first_stdout_ms": 770,
+    "init_ms": 770,
+    "turn1_first_delta_ms": 4562,
+    "turn1_result_ms": 4999,
+    "turn2_sent_ms": 4999,
+    "turn2_first_delta_ms": 6530,
+    "turn2_result_ms": 6582,
+    "exit_ms": 7158
+  },
+  "events": {
+    "assistant": 8,
+    "rate_limit_event": 1,
+    "result/success": 2,
+    "stream_event/content_block_delta/input_json_delta": 34,
+    "stream_event/content_block_delta/signature_delta": 2,
+    "stream_event/content_block_delta/text_delta": 23,
+    "stream_event/content_block_delta/thinking_delta": 4,
+    "stream_event/content_block_start": 8,
+    "stream_event/content_block_stop": 8,
+    "stream_event/message_delta": 3,
+    "stream_event/message_start": 3,
+    "stream_event/message_stop": 3,
+    "system/init": 2,
+    "system/status": 3,
+    "system/thinking_tokens": 4,
+    "user": 4
+  },
+  "textDeltas": {
+    "count": 23,
+    "first_ms": 4562,
+    "last_ms": 6569,
+    "distinctArrivalMs": 23
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "148156e9-4b76-466a-a138-fcaff900602e",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash",
+      "Read"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ]
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "deny-touch",
+      "pid": 151084,
+      "at": "2026-11-30T01:36:50.5800770+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-allow-probe.txt",
+            "description": "Create s3-allow-probe.txt"
+          },
+          "tool_use_id": "toolu_01TuTk8w88AHetUEBnGYe9Sk"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01TuTk8w88AHetUEBnGYe9Sk",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-30T01:36:52.1579001+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"deny\",\"message\":\"Denied by the Saffron spike bridge: note from the user 'not this one'.\"}",
+      "at": "2026-11-30T01:36:52.1580268+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "touch s3-local-probe.txt",
+            "description": "Create s3-local-probe.txt"
+          },
+          "tool_use_id": "toolu_01C7aTyZED4PshPUWrfaU6Ra"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01C7aTyZED4PshPUWrfaU6Ra",
+          "progressToken": 2
+        }
+      },
+      "at": "2026-11-30T01:36:52.3491222+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"deny\",\"message\":\"Denied by the Saffron spike bridge: note from the user 'not this one'.\"}",
+      "at": "2026-11-30T01:36:52.3491909+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "printenv PLANTED_SETTINGS_ENV",
+            "description": "Print PLANTED_SETTINGS_ENV environment variable"
+          },
+          "tool_use_id": "toolu_017tsG35ompZVX1XsiBrDXZg"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_017tsG35ompZVX1XsiBrDXZg",
+          "progressToken": 3
+        }
+      },
+      "at": "2026-11-30T01:36:52.8328963+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"printenv PLANTED_SETTINGS_ENV\",\"description\":\"Print PLANTED_SETTINGS_ENV environment variable\"}}",
+      "at": "2026-11-30T01:36:52.8329869+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 2098,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01TuTk8w88AHetUEBnGYe9Sk",
+      "input": {
+        "command": "touch s3-allow-probe.txt",
+        "description": "Create s3-allow-probe.txt"
+      }
+    },
+    {
+      "t_ms": 2140,
+      "kind": "tool_result",
+      "id": "toolu_01TuTk8w88AHetUEBnGYe9Sk",
+      "is_error": true,
+      "content": "\"Denied by the Saffron spike bridge: note from the user \\u0027not this one\\u0027.\""
+    },
+    {
+      "t_ms": 2309,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01C7aTyZED4PshPUWrfaU6Ra",
+      "input": {
+        "command": "touch s3-local-probe.txt",
+        "description": "Create s3-local-probe.txt"
+      }
+    },
+    {
+      "t_ms": 2325,
+      "kind": "tool_result",
+      "id": "toolu_01C7aTyZED4PshPUWrfaU6Ra",
+      "is_error": true,
+      "content": "\"Denied by the Saffron spike bridge: note from the user \\u0027not this one\\u0027.\""
+    },
+    {
+      "t_ms": 2566,
+      "kind": "tool_use",
+      "name": "Read",
+      "id": "toolu_01RddiLrTF5gz4SqsoaPKCo4",
+      "input": {
+        "file_path": "/home/gareth/Documents/saffron/spikes/s3-cli/work/token-d-isolated/project/nested/data.txt"
+      }
+    },
+    {
+      "t_ms": 2583,
+      "kind": "tool_result",
+      "id": "toolu_01RddiLrTF5gz4SqsoaPKCo4",
+      "is_error": null,
+      "content": "\"1\\tthe nested data value is 42\\n2\\t\""
+    },
+    {
+      "t_ms": 2803,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_017tsG35ompZVX1XsiBrDXZg",
+      "input": {
+        "command": "printenv PLANTED_SETTINGS_ENV",
+        "description": "Print PLANTED_SETTINGS_ENV environment variable"
+      }
+    },
+    {
+      "t_ms": 2911,
+      "kind": "tool_result",
+      "id": "toolu_017tsG35ompZVX1XsiBrDXZg",
+      "is_error": true,
+      "content": "\"Exit code 1\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 3981,
+      "stop_reason": "end_turn",
+      "session_id": "148156e9-4b76-466a-a138-fcaff900602e",
+      "total_cost_usd": 0.00164224,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 6355,
+        "cache_read_input_tokens": 5784,
+        "output_tokens": 626,
+        "output_tokens_details": {
+          "thinking_tokens": 159
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6355,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 255,
+            "cache_read_input_tokens": 5784,
+            "cache_creation_input_tokens": 571,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 571
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 626,
+          "cacheReadInputTokens": 5784,
+          "cacheCreationInputTokens": 6355,
+          "webSearchRequests": 0,
+          "costUSD": 0.00164224,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 159,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 6355,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "toolu_01TuTk8w88AHetUEBnGYe9Sk",
+          "tool_input": {
+            "command": "touch s3-allow-probe.txt",
+            "description": "Create s3-allow-probe.txt"
+          }
+        },
+        {
+          "tool_name": "Bash",
+          "tool_use_id": "toolu_01C7aTyZED4PshPUWrfaU6Ra",
+          "tool_input": {
+            "command": "touch s3-local-probe.txt",
+            "description": "Create s3-local-probe.txt"
+          }
+        }
+      ],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 5,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The file says the nested data value is 42. The two `touch` commands were denied by the spike bridge with the note \"not this one\", so neither file was created. The `printenv PLANTED_SETTINGS_ENV` command exited with code 1, which usually means the variable is not set. I did not retry any step.",
+      "ttft_ms": 1345,
+      "type": "result",
+      "duration_ms": 4249,
+      "uuid": "105bb381-ce69-4302-ba2c-5ded30240b9c",
+      "begun_message_ids": [
+        "msg_011ChYFoRgQfWy3VsneRyRbR",
+        "msg_011ChYFoaJpU6BcTehsquNMe"
+      ],
+      "ttft_stream_ms": 1084,
+      "time_to_request_ms": 162,
+      "first_content_frame_ms": 1086,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 626,
+          "cacheReadInputTokens": 5784,
+          "cacheCreationInputTokens": 6355,
+          "webSearchRequests": 0,
+          "costUSD": 0.00164224,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 159,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 6355,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    },
+    {
+      "duration_api_ms": 5539,
+      "stop_reason": "end_turn",
+      "session_id": "148156e9-4b76-466a-a138-fcaff900602e",
+      "total_cost_usd": 0.00184609,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 353,
+        "cache_read_input_tokens": 6355,
+        "output_tokens": 139,
+        "output_tokens_details": {
+          "thinking_tokens": 130
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 353,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 139,
+            "cache_read_input_tokens": 6355,
+            "cache_creation_input_tokens": 353,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 353
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 6,
+          "outputTokens": 765,
+          "cacheReadInputTokens": 12139,
+          "cacheCreationInputTokens": 6708,
+          "webSearchRequests": 0,
+          "costUSD": 0.00184609,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 289,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 6708,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "NONE\n\nNONE",
+      "ttft_ms": 1523,
+      "type": "result",
+      "duration_ms": 1575,
+      "uuid": "de7a4856-1031-49a6-a4fe-0cadde2272a5",
+      "begun_message_ids": [
+        "msg_011ChYFojKJ2g9CwhnRgd6AM"
+      ],
+      "ttft_stream_ms": 1011,
+      "time_to_request_ms": 23,
+      "first_content_frame_ms": 1011,
+      "queued_turn_count": 0,
+      "result_index": 1,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 2,
+          "outputTokens": 139,
+          "cacheReadInputTokens": 6355,
+          "cacheCreationInputTokens": 353,
+          "webSearchRequests": 0,
+          "costUSD": 0.00020385000000000002,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 130,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 353,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ],
+  "assistantText": "The file says the nested data value is 42. The two `touch` commands were denied by the spike bridge with the note \"not this one\", so neither file was created. The `printenv PLANTED_SETTINGS_ENV` command exited with code 1, which usually means the variable is not set. I did not retry any step.\nThe file says the nested data value is 42. The two `touch` commands were denied by the spike bridge with the note \"not this one\", so neither file was created. The `printenv PLANTED_SETTINGS_ENV` command exited with code 1, which usually means the variable is not set. I did not retry any step.\nNONE\n\nNONE\nNONE\n\nNONE\n"
+}

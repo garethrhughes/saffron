@@ -1,0 +1,299 @@
+{
+  "label": "token-e-scrub",
+  "auth": "CLAUDE_CODE_OAUTH_TOKEN under a separate CLAUDE_CONFIG_DIR (target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s3-cli/work/token-e-scrub/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s3-cli/work/token-e-scrub/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands",
+  "envAdded": [
+    "SAFFRON_DUMMY_MARKER=dummy-value-1",
+    "NPM_TOKEN=dummy-npm",
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1",
+    "CLAUDE_CONFIG_DIR=/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token"
+  ],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 5,
+    "first_stdout_ms": 844,
+    "init_ms": 844,
+    "turn1_first_delta_ms": 3938,
+    "turn1_result_ms": 3952,
+    "exit_ms": 4809
+  },
+  "events": {
+    "assistant": 3,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 9,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "stream_event/content_block_delta/text_delta": 1,
+    "stream_event/content_block_delta/thinking_delta": 2,
+    "stream_event/content_block_start": 3,
+    "stream_event/content_block_stop": 3,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/thinking_tokens": 2,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 1,
+    "first_ms": 3938,
+    "last_ms": 3938,
+    "distinctArrivalMs": 1
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "ec6c9405-fe7a-4632-a8d7-8f1f29abd9f0",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/Documents/saffron/spikes/s3-cli/work/saffron-config-token/projects/-home-gareth-Documents-saffron-spikes-s3-cli-work-token-e-scrub-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 152903,
+      "at": "2026-11-30T01:37:04.3872259+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "bash /home/gareth/Documents/saffron/spikes/s3-cli/e-probe.sh",
+            "description": "Run the e-probe script once"
+          },
+          "tool_use_id": "toolu_015nAEAfW1NECZ6FQ3pPLNRN"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_015nAEAfW1NECZ6FQ3pPLNRN",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-30T01:37:05.9862652+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"bash /home/gareth/Documents/saffron/spikes/s3-cli/e-probe.sh\",\"description\":\"Run the e-probe script once\"}}",
+      "at": "2026-11-30T01:37:05.9864093+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 2134,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_015nAEAfW1NECZ6FQ3pPLNRN",
+      "input": {
+        "command": "bash /home/gareth/Documents/saffron/spikes/s3-cli/e-probe.sh",
+        "description": "Run the e-probe script once"
+      }
+    },
+    {
+      "t_ms": 2430,
+      "kind": "tool_result",
+      "id": "toolu_015nAEAfW1NECZ6FQ3pPLNRN",
+      "is_error": false,
+      "content": "\"env CLAUDE_CODE_OAUTH_TOKEN len=0\\nenv ANTHROPIC_API_KEY len=0\\nenv CLAUDE_CONFIG_DIR len=0\\nenv SAFFRON_DUMMY_MARKER len=13\\nenv NPM_TOKEN len=0\\nenv DB_PASSWORD len=0\\nenv AWS_SECRET_ACCESS_KEY len=0\\nenv GITHUB_TOKEN len=0\\nfile READABLE /home/gareth/.claude/.credentials.json\\nfile not-readable /nonexistent/.credentials.json\\nnames: CLAUDECODE CLAUDE_CODE_CHILD_NOTES_DIR CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_EXECPATH CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SUBPROCESS_ENV_SCRUB CLAUDE_CODE_TMPDIR CLAUDE_EFFORT CLAUD... <232 more chars>"
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 2789,
+      "stop_reason": "end_turn",
+      "session_id": "ec6c9405-fe7a-4632-a8d7-8f1f29abd9f0",
+      "total_cost_usd": 0.0016983200000000001,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 7436,
+        "cache_read_input_tokens": 11422,
+        "output_tokens": 193,
+        "output_tokens_details": {
+          "thinking_tokens": 81
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7436,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 84,
+            "cache_read_input_tokens": 9072,
+            "cache_creation_input_tokens": 714,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 714
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 193,
+          "cacheReadInputTokens": 11422,
+          "cacheCreationInputTokens": 7436,
+          "webSearchRequests": 0,
+          "costUSD": 0.0016983200000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 81,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 7436,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "done",
+      "ttft_ms": 1305,
+      "type": "result",
+      "duration_ms": 3128,
+      "uuid": "fff4d11e-d582-4541-8214-d4ecf759f657",
+      "begun_message_ids": [
+        "msg_011ChYFpSXnUhBC82uNtmqoV",
+        "msg_011ChYFpZKKinqx4tFcr9ECh"
+      ],
+      "ttft_stream_ms": 1046,
+      "time_to_request_ms": 47,
+      "first_content_frame_ms": 1048,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 193,
+          "cacheReadInputTokens": 11422,
+          "cacheCreationInputTokens": 7436,
+          "webSearchRequests": 0,
+          "costUSD": 0.0016983200000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 81,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 7436,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      }
+    }
+  ],
+  "assistantText": "done\ndone\n"
+}
