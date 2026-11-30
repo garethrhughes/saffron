@@ -93,3 +93,14 @@ The backend can also write `~/.local/share/applications/<application id>.desktop
 pointing at whichever build ran last. `Program` turns that off (`CreateDesktopEntry`): the app never writes
 into the user's desktop configuration. A package carries its own entry (slice 9); a build run from `bin/`
 gets one from `scripts/dev/install-desktop-entry.sh`, and loses it with `scripts/dev/uninstall-desktop-entry.sh`.
+
+## Platform services for the bridge (slice 2b)
+
+Not corrections: the Linux implementations of Core's interfaces for the bridge and the process tree (feature 0003,
+sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServices.cs`.
+
+| Interface | File | What it reads or calls |
+|---|---|---|
+| `IPeerCredentialReader` | `Bridge/SoPeerCredReader.cs` | `SO_PEERCRED` on the hub's accepted socket |
+| `IProcessInspector` | `Processes/ProcFsProcessInspector.cs` | `/proc/<pid>/stat`, `status`, `exe`, `maps`, the boot id; `kill(2)`, never to 0, 1, a negative id or itself |
+| `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context |

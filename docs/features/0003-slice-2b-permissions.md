@@ -6,7 +6,8 @@ design, build, review and infosec proceed without stopping; decisions taken on t
 are marked pending review. Design added by the architect, 2026-12-01 (sections 1 to 16): open
 questions O-1 to O-9 and decisions D-1 to D-24 taken as recommended on the owner's behalf, **all
 pending review by Gareth Hughes**. Pre-build checks run (section 11.1); departures Y-1 to Y-7 adopted as
-proposed, pending review.
+proposed, pending review. Stream A (bridge, hub, platform) built on branch `stream-2b-a`, 2026-12-01: section
+12.1; departures X2b-A1 to X2b-A9, pending review.
 **Source:** Manual (slice 2 part b, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), section 8. No new proposal, following features 0001 and 0002.
@@ -1225,6 +1226,31 @@ keys (adapter only); `ReferenceGraphTests` gains `Saffron.Bridge` → `Saffron.B
 | M-B5 | After M-B1 to M-B4 with a canary in a command and a note, search `logs/` for both: count zero |
 | M-B6 | V2b-1 to V2b-18 again on every CLI version before it is added to `TestedVersions` (joins M-A5) |
 
+### 12.1 Stream A: the tests as built (2026-12-01)
+
+Stream A's share of the criteria. "Bridge" is `tests/Saffron.Bridge.Tests`; "Platform" is
+`tests/Saffron.Platform.Linux.Tests`; "Core" is `tests/Saffron.Core.Tests`. Real-bridge tests run the AOT image the
+build publishes (`src/Saffron.Bridge/Saffron.Bridge.Publish.targets`), each in its own session.
+
+| AC | Stream A tests |
+|---|---|
+| AC-1 | Platform `GioNotificationsTests`: no content, `app.open-thread` with the thread id, withdrawn by id, nothing sent without an application id; every libgio, GLib and GObject function it calls is exported (a live D-Bus notification is not sent by the suite: it would show on the owner's desktop) |
+| AC-5 | Bridge `McpServerTests.Progress_is_sent_against_the_token_while_a_call_waits`, `No_progress_is_sent_for_a_call_without_a_token`, `A_cancelled_call_is_cancelled_at_the_hub_and_gets_no_answer`; real bridge `RealBridgeTests.The_bridge_sends_progress_while_a_call_waits` (`--progress-seconds 1`); `BridgeHostTests.The_arguments_name_the_progress_interval`, `Other_arguments_are_refused` (below 1 refused) |
+| AC-6 | Bridge `A_hub_that_is_gone_answers_every_call_with_an_error`, `A_hub_lost_while_a_call_waits_answers_it_with_an_error_and_fires_the_watchdog`, `An_unreachable_hub_fails_every_call_and_fires_the_watchdog`, `A_hub_that_closes_before_the_welcome_refuses_every_call_and_the_watchdog_stays_still`, `A_call_to_another_tool_is_refused_and_never_reaches_the_hub` |
+| AC-7 | Bridge `HubTests`, one per refusal code, each asserting no call reached the handler and the 1052 code: `Another_users_connection_is_refused_and_nothing_is_decided` and `A_peer_whose_credentials_cannot_be_read_is_refused` (`peer_user`, a fake `IPeerCredentialReader`), `A_connection_that_never_says_hello_is_closed` (`hello_timeout`), `A_hello_over_one_kibibyte_is_refused_as_protocol`, `A_first_frame_that_is_not_hello_is_refused_as_protocol`, `Another_protocol_version_is_refused`, `A_wrong_capability_is_refused`, `A_capability_that_is_not_base64url_is_refused`, `A_revoked_runs_capability_is_refused`, `A_second_hello_for_a_claimed_run_is_refused_and_the_run_is_lost` (Y-4), `A_peer_whose_parent_is_not_the_runs_runtime_is_refused`, `A_peer_is_refused_until_the_runtimes_pid_is_known`, `A_peer_whose_running_image_differs_is_refused`, `A_peer_whose_image_cannot_be_opened_is_refused`, `A_peer_that_maps_a_library_the_user_owns_is_refused`, `A_peer_whose_mapped_files_cannot_be_read_is_refused`, `A_mapped_link_is_refused_even_when_root_owns_it`, `An_oversized_frame_after_the_claim_closes_the_connection_and_raises_lost`; real bridge `A_real_bridge_claims_its_run_and_forwards_a_call` and `A_bridge_started_with_a_preloaded_library_the_user_owns_is_refused` (`LD_PRELOAD`, check 7 on real maps); Platform `SoPeerCredReaderTests`; `Nothing_the_hub_logs_carries_the_capability_or_the_socket_path`, `The_capability_never_reaches_standard_error_or_output` |
+| AC-7 (endpoint) | Bridge `HubEndpointTests`: the runtime folder only when private and not a link, the 0700 folder and 0600 socket, a stale socket replaced, a live one left (`hub_in_use`), a file not touched, a path over 107 bytes failing every run closed, the D-22 hub failing every run closed |
+| AC-9 | Platform `Killing_the_group_ends_a_grandchild_that_ignores_sigterm`, `Descendants_are_found_by_parent_whatever_their_session` (Y-3), `In_session_lists_the_users_processes_in_that_session`, `Kill_ends_one_process`, `The_sweep_kills_a_recorded_session_and_spares_another`, the signal guard (`Ids_that_would_signal_more_than_one_process_tree_or_init_are_never_signalled`, `This_process_is_never_signalled`); Core `ProcessSweepTests` (start ticks, user, boot, a reused session id); real bridge `A_bridge_whose_hub_goes_away_kills_its_group` (a session leader `sh` with the bridge as its child: revoking the hub kills both); Bridge `The_watchdog_stays_still_when_the_bridge_is_not_in_its_sessions_group`, `The_watchdog_stays_still_when_the_runtime_closed_the_bridges_input_first`. `A_detached_child_dies_with_its_parent` is stream B's (`KillOnParentExit` is the adapter's) |
+| AC-10 (image) | Platform `The_running_image_is_the_executable_that_was_started`, `Mapped_files_leave_out_the_kernels_pseudo_entries`, `A_maps_line_names_its_file_and_nothing_else` (V2b-13) |
+
+Each enforcing line was broken once and seen red, then restored (corrections-log pattern 3): the peer uid, the
+capability comparison, the single claim, a revoked run's comparison (`BridgeRun.CapabilityEquals`), the parent pid,
+the image digest, the mapped-file owner, the protocol version, the watchdog's two guards (input open, group is the
+session), the signal guard, and the sweep's start-ticks and boot-id conditions.
+One line stayed green when broken alone: the hub forgetting a revoked run (`BridgeHub.Forget`), because the revoked
+run's own comparison (`BridgeRun.CapabilityEquals`, false once revoked and the bytes zeroed) refuses it too; breaking
+that comparison turns step 0's `A_revoked_run_matches_nothing_not_even_its_own_capability` red. Two locks, one test
+each would need the other removed.
+
 ## 13. Workstreams
 
 Step 0 (engine developer, one commit, reviewed by the others): section 8.1's Contracts changes, section
@@ -1504,6 +1530,20 @@ section 11.1 and written into the sections they touch.
 | Y-5 | No change | — | V2b-7: the capability reaches every command's environment (spent at claim, and the socket's folder is a tmpfs inside the sandbox); V2b-4: the per-call ceiling is the entry's `timeout`, not lifted by progress, so section 5.4's `expired` path is what AC-5 rests on |
 | Y-6 | The prerequisite reads "clang (or gcc) and zlib headers"; clang stays the default (section 2.6) | clang only | V2b-13: the ILCompiler falls back to gcc on its own when clang is missing |
 | Y-7 | `denyRead`/`allowRead` kept. The wider writable set and the unsandboxed `~/.bashrc` snapshot are recorded (section 3.3; R-014, R-017, R-031) | "Writes only to the working folder and a per-user temp folder" (sections 2.2, 3.3, 15) | V2b-10, read from the `bwrap` options: `/tmp`, `/var`, `/opt`, `/run`, `/mnt`, `/root` and `/home` (with `~` hidden by a tmpfs) are bound writable; on a session's first Bash call the CLI runs `bash -c -l` outside the sandbox to snapshot `~/.bashrc`. To be measured once Y-1 is fixed |
+
+### Departures in stream A (bridge, hub, platform; built 2026-12-01, all pending review by Gareth Hughes)
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2b-A1 | The socket is bound inside the 0700 folder and then set 0600; the process umask is not changed | umask 077 for the bind (section 2.4) | Core cannot set the umask without native code, and the umask is process-wide: other threads' files would get it too. Nobody else can reach the socket between the bind and the chmod, the folder being the user's alone |
+| X2b-A2 | A socket already at the path is removed only when nobody answers on it and it is the user's and neither a link, a regular file nor a folder; one that answers is left and the hub fails closed (`hub_in_use`); anything else is left (`hub_endpoint_taken`) | "`lstat` says it is a socket owned by the user" | `FileIdentity` has no socket type. The probe also keeps a second Saffron on another data folder (a fixture) from taking the first one's socket |
+| X2b-A3 | A hub that cannot listen (path too long, folder or bind failed, a live socket, Windows) hands out runs whose `Claimed` fails at once with `BridgeUnavailableException(code)`; logged once as 1058. `UnavailableBridgeHub` does the same | Not said | The adapter fails the turn at once instead of waiting for the connect timeout |
+| X2b-A4 | Revoking a run answers each waiting call `hub_revoked` and closes the connection. The bridge cannot tell that from the app dying: if its standard input is still open it then kills its group, the CLI included | Not said | The frames are frozen (six). **Stream B:** dispose the `BridgeRun` after the CLI has exited, or expect the group to be killed by the bridge |
+| X2b-A5 | The bridge's watchdog fires when the hub is unreachable at start or lost after the welcome, not when the hub refused the hello (the hub is alive and reports `Lost` itself, Y-4) | "when its connection returns end of stream, or `connect` fails" | A refused second bridge (Y-4) must not kill the CLI behind the adapter's back; the adapter fails the turn on `Lost` |
+| X2b-A6 | `initialize` echoes the client's version when it is `2026-07-28`, `2025-11-25` or `2025-06-18`; `McpResults` gains `SupportedVersions` and `Initialize(server, requested)` (a small change to step 0's protocol library) | "the two before it, from S3's recording" | S3's recordings hold only `2026-07-28`; the two before it are MCP's published revisions |
+| X2b-A7 | The sweep's kill is `ProcessSweep.Run(marks, inspector, uid)` in Core, which also skips a session whose leader is alive with other start ticks (the pid was reused); `InSession` and `Descendants` leave out zombies | Section 7.4's rule alone | A reused session id after a pid wrap would otherwise take a stranger's processes; a zombie cannot be killed and is not a survivor |
+| X2b-A8 | No kill is ever sent to 0, 1, a negative id or this process (`ProcFsProcessInspector.IsSignallable`) | Not said | `kill(0)` or `kill(-1)` would take the app's own group or every process of the user |
+| X2b-A9 | `g_application_send_notification` reports no error, so 2201 logs only "no application" (no GApplication runs); the notification is built and sent on GLib's main context (`g_main_context_invoke`). The head must register the `app.open-thread` action (not done: no thread-opening service exists yet) | 2201 with a GLib error domain and code | The API has no `GError`; GApplication is not thread-safe |
 
 ## ADRs this design needs
 

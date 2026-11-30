@@ -78,7 +78,7 @@ public sealed class McpServer : IDisposable
             _inputOpen = false;
             foreach (CancellationTokenSource call in _calls.Values)
             {
-                await call.CancelAsync().ConfigureAwait(false);
+                await TryCancelAsync(call).ConfigureAwait(false);
             }
 
             await Task.WhenAll(_running.Keys).ConfigureAwait(false);
@@ -255,7 +255,20 @@ public sealed class McpServer : IDisposable
             && parameters.TryGetProperty("requestId", out JsonElement requestId)
             && _calls.TryGetValue(requestId.GetRawText(), out CancellationTokenSource? call))
         {
+            await TryCancelAsync(call).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Cancels a call that may have just finished, in which case its source is already disposed.</summary>
+    private static async Task TryCancelAsync(CancellationTokenSource call)
+    {
+        try
+        {
             await call.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The call was answered meanwhile.
         }
     }
 

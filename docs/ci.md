@@ -67,7 +67,9 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
 
 ## Machine prerequisites (Linux)
 
-- Native AOT (the `saffron-bridge` executable, slice 2b) needs clang (or gcc) and zlib headers.
+- Native AOT (the `saffron-bridge` executable, slice 2b) needs clang (or gcc) and zlib headers (`clang zlib1g-dev` on
+  Ubuntu; the CI job installs them). Every build of the Linux head and of `tests/Saffron.Bridge.Tests` publishes the
+  bridge (`src/Saffron.Bridge/Saffron.Bridge.Publish.targets`), so `dotnet build` fails without them.
 - Commands run in the CLI's bubblewrap sandbox; on Ubuntu with the AppArmor user-namespace restriction it needs the owner's one-time fix (feature 0003, Y-1).
 
 ## Not in CI yet

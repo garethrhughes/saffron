@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Saffron now ships its own permission bridge.** A small helper, `saffron-bridge`, is built beside the app; Claude Code asks it before a tool runs, and it asks Saffron over a private socket only you can open. If Saffron goes away, the helper refuses everything and stops Claude Code.
+- **System notifications on Linux.** When a thread is waiting for you, the desktop shows "A thread is waiting for you." with nothing else in it, and takes it away once you answer.
 - **Stricter search patterns.** A file search whose pattern holds a backslash, or is longer than 4,096 characters, now stops the run, because Saffron cannot tell where such a pattern reaches.
 - **Clearer stops around file tools.** A search for several file types (`*.{ts,tsx}`) no longer stops the run. A thread whose folder holds a file Saffron won't run next to says so, and settings an administrator put on Claude Code now show on the Providers card.
 - **Tighter checks around file tools.** Saffron now refuses to start a turn when the Claude Code program, a folder above it, or a config file it keeps in the thread's folder has changed, and stops a run that wrote or read outside its folder. Screen readers name each tool row.

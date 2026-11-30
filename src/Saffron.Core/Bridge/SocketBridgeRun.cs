@@ -169,16 +169,15 @@ internal sealed class SocketBridgeRun : BridgeRun
         {
             answer = new AnswerFrame(call.Id, null, BridgeHub.HandlerFailedCode);
         }
-        finally
-        {
-            _calls.TryRemove(call.Id, out _);
-            waiting.Cancel.Dispose();
-        }
 
         if (answer is not null)
         {
             await TryWriteAsync(stream, answer).ConfigureAwait(false);
         }
+
+        // Removed only once answered: a revoke waits for every call it finds here before it closes the connection.
+        _calls.TryRemove(call.Id, out _);
+        waiting.Cancel.Dispose();
     }
 
     private async Task<bool> TryWriteAsync(NetworkStream stream, Frame frame)

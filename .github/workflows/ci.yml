@@ -42,12 +42,14 @@ jobs:
         with:
           node-version: "24"
 
-      # GTK 4 runtime for the head, and what the headless capture needs. No maui workload: Linux has none.
+      # GTK 4 runtime for the head, what the headless capture needs, and the Native AOT toolchain the build uses to
+      # publish saffron-bridge (feature 0003, section 2.6). No maui workload: Linux has none.
       - name: Install GTK 4 and the capture tools
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg
+            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg \
+            clang zlib1g-dev
 
       - name: Restore (locked)
         run: dotnet restore Saffron.slnx --locked-mode
