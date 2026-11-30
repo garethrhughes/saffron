@@ -44,7 +44,6 @@
                     <!-- PLACEHOLDER (DQ-23): deleting asks once, here. -->
                     <Button x:Name="Delete" Text="Delete" Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
-                            SemanticProperties.Description="Delete thread"
                             Command="{Binding RequestDeleteCommand}" VerticalOptions="Center" />
                     <Label Text="Delete this thread and everything it stored?"
                            Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TitleInk}"

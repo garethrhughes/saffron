@@ -22,6 +22,7 @@ dotnet test    --solution $R/Saffron.slnx --no-build
 dotnet format  $R/Saffron.slnx --verify-no-changes --no-restore
 node --test    $R/scripts/__tests__/privacy-screening.test.mjs
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop
+$R/scripts/fidelity/check-slice1.sh   $R/out/slice1/$(date +%s)          # input, AT-SPI, frame time, 2x captures; local only
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
 
@@ -66,6 +67,10 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
 ## Not in CI yet
 
 - Launching the Windows and macOS heads (the plan asks for it from slice 1).
-- The colour-sampling and pixel-diff layers of the fidelity suite (ADR 0015); only element boxes are compared.
+- The pixel-diff layer of the fidelity suite (ADR 0015). Element boxes and sampled colours are compared for
+  WsNew, Main and Providers in three themes; the overlay against the reference renders is still reviewed by eye.
+- `scripts/fidelity/check-slice1.sh`: synthetic input, the AT-SPI tree and the frame-time run need a window
+  manager (`kwin_x11`), `at-spi2-core`, Python with `gi` and Pillow, none of which the CI image is known to have.
+  Run locally and reported in the pull request.
 - The window-frame transparency check, which needs KWin.
 - Publishing and releases (slice 9).

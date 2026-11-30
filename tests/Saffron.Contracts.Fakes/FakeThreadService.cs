@@ -144,7 +144,7 @@ public sealed class FakeThreadService : IThreadService
                 ? new ThreadLocation(ThreadLocationKind.Project, project.ProjectId)
                 : new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad");
             header = new ThreadHeader(id, TitleOf(text), location, ThreadState.Working, ThreadStateReason.None, CanPause: true);
-            _threads[id] = new Record(_gate, header, [new UserMessageItem(1, text)], StartedComposer with { Block = SendBlock.ThreadBusy }, []);
+            _threads[id] = new Record(_gate, header, [new UserMessageItem(1, text)], StartedComposer with { Block = SendBlock.ThreadBusy }, StartEvents(text.Length));
         }
 
         HeaderPublished?.Invoke(header.Id, header);
@@ -268,6 +268,14 @@ public sealed class FakeThreadService : IThreadService
             return Task.FromResult(new EventLogPage([.. older.TakeLast(count)], older.Length > count));
         }
     }
+
+    // What the engine stores as a thread starts: sizes and names, never the text.
+    private static List<EventLogRow> StartEvents(int characters) =>
+    [
+        new EventLogRow(1, DateTimeOffset.UnixEpoch, "message", null, [new EventLogField("role", "user"), new EventLogField("chars", characters.ToString(System.Globalization.CultureInfo.InvariantCulture))]),
+        new EventLogRow(2, DateTimeOffset.UnixEpoch, "state_changed", null, [new EventLogField("from", "draft"), new EventLogField("to", "working")]),
+        new EventLogRow(3, DateTimeOffset.UnixEpoch, "step_started", "s1", [new EventLogField("step", "1")]),
+    ];
 
     /// <summary>The first line of the first message, cut at 60 characters (feature brief 0001, A-9).</summary>
     public static string TitleOf(string text)

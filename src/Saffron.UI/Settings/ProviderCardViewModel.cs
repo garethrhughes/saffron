@@ -90,6 +90,9 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
 
     public bool ShowsCancel => ShowsEntry && IsReplacing;
 
+    /// <summary>The credential's second line sits beside the buttons, as the frame draws it, except in entry mode.</summary>
+    public bool ShowsDetailBeside => !ShowsEntry;
+
     /// <summary>The credential row's second line: where the credential is kept, or why it cannot be (section 5.3).</summary>
     public string CredentialDetail =>
         !HasStoreProblem ? KeptInKeychain

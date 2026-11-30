@@ -61,7 +61,11 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         _session = null;
         try
         {
-            if (!session.StopAsync(CancellationToken.None).Wait(StopPatience))
+            if (session.StopAsync(CancellationToken.None).Wait(StopPatience))
+            {
+                Stopped(logger);
+            }
+            else
             {
                 StopTimedOut(logger);
             }
@@ -107,6 +111,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
 
     [LoggerMessage(EventId = 2101, Level = LogLevel.Error, Message = "The engine failed to start: {Reason}")]
     private static partial void StartFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 2104, Level = LogLevel.Information, Message = "The engine stopped")]
+    private static partial void Stopped(ILogger logger);
 
     [LoggerMessage(EventId = 2102, Level = LogLevel.Warning, Message = "The engine did not stop in time")]
     private static partial void StopTimedOut(ILogger logger);

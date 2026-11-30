@@ -334,6 +334,7 @@ public static class Metrics
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
         public static readonly Thickness BadgePadding = new(BadgePaddingHorizontal, BadgePaddingVertical);
         public static readonly Thickness ModelChipPadding = new(ModelChipPaddingHorizontal, ModelChipPaddingVertical);
+        public static readonly Thickness DetailBelowMargin = new(RowPaddingHorizontal, 0, RowPaddingHorizontal, RowPaddingVertical);
     }
 
     /// <summary>Text-only buttons (Pause, Replace token, Disconnect): 13px medium, 1px border, radius 8, padding 6 by 12.</summary>

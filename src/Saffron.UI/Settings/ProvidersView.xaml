@@ -75,15 +75,16 @@
 
                     <!-- The credential. -->
                     <BoxView Style="{StaticResource RowRule}" />
+                    <VerticalStackLayout Spacing="0" BackgroundColor="{DynamicResource Color.SurfaceAlt}">
                     <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
-                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
-                          BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
                         <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.CredentialTextGap}"
                                              VerticalOptions="Center">
                             <Label Text="{Binding CredentialLabel}" Style="{StaticResource Text.BodyMedium}"
                                    TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
                             <Label Text="{Binding CredentialDetail}" Style="{StaticResource Text.CaptionWrap}"
-                                   TextColor="{DynamicResource Color.TextSecondary}" />
+                                   TextColor="{DynamicResource Color.TextSecondary}"
+                                   IsVisible="{Binding ShowsDetailBeside}" />
                         </VerticalStackLayout>
 
                         <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.RowGap}"
@@ -101,15 +102,18 @@
 
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.EntryErrorGap}"
                                                  IsVisible="{Binding ShowsEntry}" VerticalOptions="Center">
-                                <Entry d:DesignId.Id="input:token" IsPassword="True"
-                                       Text="{Binding TokenText, Mode=TwoWay}" Placeholder="{Binding EntryHint}"
-                                       ReturnCommand="{Binding SaveCommand}"
-                                       WidthRequest="{x:Static d:Metrics+Providers.FieldWidth}"
-                                       HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}"
-                                       Style="{StaticResource Control.Field}"
-                                       TextColor="{DynamicResource Color.TitleInk}"
-                                       c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
-                                       SemanticProperties.Description="{Binding CredentialLabel}" />
+                                <!-- The size is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                                <Grid d:DesignId.Id="input:token"
+                                      WidthRequest="{x:Static d:Metrics+Providers.FieldWidth}"
+                                      HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}">
+                                    <Entry IsPassword="True"
+                                           Text="{Binding TokenText, Mode=TwoWay}" Placeholder="{Binding EntryHint}"
+                                           ReturnCommand="{Binding SaveCommand}"
+                                           Style="{StaticResource Control.Field}"
+                                           TextColor="{DynamicResource Color.TitleInk}"
+                                           c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                           SemanticProperties.Description="{Binding CredentialLabel}" />
+                                </Grid>
                                 <Label Text="{Binding EntryError}" Style="{StaticResource Text.Caption}"
                                        TextColor="{DynamicResource Color.Danger}" HorizontalOptions="Start"
                                        IsVisible="{Binding HasEntryError}" />
@@ -129,6 +133,13 @@
                                     VerticalOptions="Center" />
                         </HorizontalStackLayout>
                     </Grid>
+                    <!-- Beside the field there is no room for the line, and a wrapping label beside an auto-sized
+                         column is measured at the row's full width on this backend: it goes under the field. -->
+                    <Label Text="{Binding CredentialDetail}" Style="{StaticResource Text.CaptionWrap}"
+                           Margin="{x:Static d:Metrics+Providers.DetailBelowMargin}"
+                           TextColor="{DynamicResource Color.TextSecondary}"
+                           IsVisible="{Binding ShowsEntry}" />
+                    </VerticalStackLayout>
 
                     <!-- Models. -->
                     <BoxView Style="{StaticResource RowRule}" />

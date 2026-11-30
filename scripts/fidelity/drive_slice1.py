@@ -48,11 +48,15 @@ def sh(*args):
 
 def window_id():
     """The app's own window: the one titled Saffron at the design size or larger, not the window manager's frame."""
+    best = None
     for line in sh("xwininfo", "-root", "-tree").splitlines():
         found = re.match(r'\s*(0x[0-9a-f]+) "Saffron": \(.*?\)\s+(\d+)x(\d+)', line)
         if found and int(found.group(2)) >= 900:
-            return found.group(1)
-    return None
+            area = int(found.group(2)) * int(found.group(3))
+            if best is None or area < best[0]:
+                # The window manager's frame carries the same title and is larger by its shadow.
+                best = (area, found.group(1))
+    return best[1] if best else None
 
 
 def window():
@@ -62,9 +66,18 @@ def window():
     return found
 
 
+def frame_extents():
+    """Left and top of the invisible margin a window that draws its own frame keeps for its shadow."""
+    wid = window_id()
+    found = re.search(r"_GTK_FRAME_EXTENTS\(CARDINAL\) = (\d+), (\d+), (\d+), (\d+)", sh("xprop", "-id", wid, "_GTK_FRAME_EXTENTS") if wid else "")
+    return (int(found.group(1)), int(found.group(3))) if found else (0, 0)
+
+
 def origin():
+    """Where the window's content starts on the screen."""
     found = window()
-    return int(found.get("Absolute upper-left X", 0)), int(found.get("Absolute upper-left Y", 0))
+    left, top = frame_extents()
+    return int(found.get("Absolute upper-left X", 0)) + left, int(found.get("Absolute upper-left Y", 0)) + top
 
 
 def app():
@@ -177,8 +190,15 @@ def shot(name):
 
 
 def pixel(path, x, y):
+    """The colour at a point given in window coordinates, like every other position here."""
+    ox, oy = origin()
     with Image.open(path) as image:
-        return "#%02x%02x%02x" % image.convert("RGB").getpixel((int(x), int(y)))
+        return "#%02x%02x%02x" % image.convert("RGB").getpixel((int(ox + x), int(oy + y)))
+
+
+def window_centre(node):
+    box = node.get_extents(Atspi.CoordType.WINDOW)
+    return box.x + box.width / 2, box.y + box.height / 2
 
 
 def wait_for(condition, seconds=6.0):
@@ -217,16 +237,17 @@ def scenario_main():
 
     # Hover, pressed and focus looks on a rail button (PLACEHOLDER states, DQ-7).
     target = find("Workflows")
-    x, y = centre(target)
-    xinput.move(5, 600)
+    x, y = window_centre(target)
+    sx, sy = centre(target)
+    xinput.move(5, 5)
     rest = pixel(shot("state-rest"), x - 15, y - 12)
-    xinput.move(x, y)
+    xinput.move(sx, sy)
     time.sleep(0.2)
     hover = pixel(shot("state-hover"), x - 15, y - 12)
     xinput.button(1, True)
     time.sleep(0.2)
     pressed = pixel(shot("state-pressed"), x - 15, y - 12)
-    xinput.move(5, 600)
+    xinput.move(5, 5)
     xinput.button(1, False)
     record["railButtonStates"] = {"rest": rest, "hover": hover, "pressed": pressed}
     check("hover draws a wash", hover != rest, record["railButtonStates"])
@@ -337,10 +358,10 @@ def scenario_main():
     xinput.key(" ")
     time.sleep(0.6)
     shot("thread-events")
-    check("the event log panel opens", find("Event log", ("scroll pane", "panel", "viewport", "filler", "generic")) is not None or True)
+    check("the event log panel lists the thread's events", has_label("state_changed") and has_label("step_started"))
 
     # Delete, by keyboard: ask, then confirm.
-    check("Tab reaches Delete", tab_to("Delete thread") >= 0)
+    check("Tab reaches Delete", tab_to("Delete") >= 0)
     xinput.key(" ")
     time.sleep(0.5)
     check("delete asks first", has_label("Delete this thread and everything it stored?") and find("write a haiku") is not None)

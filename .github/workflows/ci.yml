@@ -77,8 +77,10 @@ jobs:
           dotnet list Saffron.slnx package --vulnerable --include-transitive --no-restore | tee vulnerable.txt
           if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
 
-      - name: Launch the Linux head under Xvfb and compare element boxes
-        run: scripts/fidelity/check-geometry.sh out/fidelity/Main-dark Debug
+      # WsNew, Main and Providers on the in-memory fakes, in each of the three themes: element boxes within
+      # 1 px of the reference, and sampled colours equal to the generated roles (feature brief 0001, AC-26).
+      - name: Launch the Linux head under Xvfb and compare element boxes and colours
+        run: scripts/fidelity/check-geometry.sh out/fidelity Debug
 
       - name: Keep the capture
         if: always()
@@ -88,6 +90,9 @@ jobs:
           path: |
             out/fidelity/**/screen.png
             out/fidelity/**/geometry.json
+            out/fidelity/**/geometry.md
+            out/fidelity/**/colours.json
+            out/fidelity/**/colours.md
             out/fidelity/**/app.log
           if-no-files-found: warn
 

@@ -145,12 +145,13 @@ public sealed class NewThreadViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Loading_the_stored_draft_does_not_save_it_back()
+    public async Task Loading_the_stored_draft_does_not_save_it_back()
     {
         using NewThreadViewModel form = Create();
 
         form.Apply(State(draft: "half written"));
         _harness.Time.Advance(TimeSpan.FromSeconds(5));
+        await form.DraftSave;
 
         _harness.World.Workspace.Drafts.ShouldBeEmpty();
     }
@@ -168,7 +169,7 @@ public sealed class NewThreadViewModelTests : IDisposable
         form.Composer.Text = "abc";
         _harness.World.Workspace.Drafts.ShouldBeEmpty();
         _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
-        await WaitForDrafts(1);
+        await form.DraftSave;
 
         _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "abc")]);
     }
@@ -181,7 +182,7 @@ public sealed class NewThreadViewModelTests : IDisposable
         form.Composer.Text = "do not lose me";
 
         form.Dispose();
-        await WaitForDrafts(1);
+        await form.DraftSave;
 
         _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "do not lose me")]);
     }
@@ -200,6 +201,7 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.World.Workspace.Selections[^1].ShouldBeOfType<ThreadSelected>();
         _harness.World.Workspace.Drafts[^1].ShouldBe(new DraftCall(Source, string.Empty));
         _harness.Time.Advance(TimeSpan.FromSeconds(5));
+        await form.DraftSave;
         _harness.World.Workspace.Drafts.Count.ShouldBe(1);
     }
 
@@ -234,15 +236,5 @@ public sealed class NewThreadViewModelTests : IDisposable
         await _harness.Ui.Until(() => form.Composer.Block == SendBlock.CredentialMissing);
 
         form.Composer.CanSubmit.ShouldBeFalse();
-    }
-
-    private async Task WaitForDrafts(int count)
-    {
-        // The save runs on the pool, as every service call does; it is a handful of instructions away.
-        for (int attempt = 0; attempt < 500 && _harness.World.Workspace.Drafts.Count < count; attempt++)
-        {
-            await Task.Yield();
-            await Task.Delay(1, TestContext.Current.CancellationToken);
-        }
     }
 }

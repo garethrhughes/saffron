@@ -40,6 +40,7 @@ public static class Fixtures
     private const string RuntimeVersion = "2.1.332";
     private const int LongThreadSeed = 20261130;
     private const int LongReplyParagraphs = 400;
+    private const int ScriptedReplyRepeats = 12;
 
     public static readonly ThreadId MainThread = new("fixture-model-calls");
     public static readonly ThreadId WorkflowFileThread = new("fixture-workflow-file");
@@ -182,7 +183,8 @@ public static class Fixtures
 
     private static FakeWorld NotConnected(TimeProvider? time, ProviderConnection connection, SecretStoreProblem problem, SendBlock block, bool isStored)
     {
-        FakeWorld world = new(time) { Reply = ExampleReply };
+        // A reply long enough to pause by hand, or by a script, before it ends.
+        FakeWorld world = new(time) { Reply = [.. Enumerable.Repeat(ExampleReply, ScriptedReplyRepeats).SelectMany(blocks => blocks)] };
         world.Use(new FakeProviderSettings(Card(connection, problem, isStored, Runtime(RuntimeState.Found))));
         world.Use(new FakeWorkspaceService(new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), 0, new ProviderFooter(ProviderName, CredentialLabel, connection)))
         {

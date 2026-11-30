@@ -42,6 +42,9 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     public ComposerViewModel Composer { get; }
 
+    /// <summary>The latest save of the draft: complete when nothing is on its way to the store.</summary>
+    public Task DraftSave { get; private set; } = Task.CompletedTask;
+
     /// <summary>"Scratchpad", or a project's name: the header's pill and the chip under the composer.</summary>
     [ObservableProperty]
     public partial string LocationLabel { get; private set; } = string.Empty;
@@ -105,7 +108,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
         if (draft is not null)
         {
-            _ = Task.Run(() => _workspace.SaveDraftAsync(Source, draft, CancellationToken.None));
+            DraftSave = Task.Run(() => _workspace.SaveDraftAsync(Source, draft, CancellationToken.None));
         }
     }
 
