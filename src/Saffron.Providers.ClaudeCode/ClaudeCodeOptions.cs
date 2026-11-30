@@ -24,6 +24,12 @@ public sealed record ClaudeCodeOptions
 
     /// <summary>How long the CLI has to answer when asked its version.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>When a turn is stopped: how long the CLI has to answer the interrupt with its result (feature brief 0001, section 4.5).</summary>
+    public TimeSpan InterruptWait { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long the CLI has to exit once its standard input is closed, before its process tree is killed.</summary>
+    public TimeSpan ExitWait { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>Looks for a program the way a shell would, on a PATH value the head captured.</summary>

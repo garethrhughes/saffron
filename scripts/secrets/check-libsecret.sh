@@ -39,7 +39,7 @@ under_100ms() { # label, harness output
 files_written() { find "$S/home-$1" "$S/rt-$1" -type f | wc -l; }
 
 # 1. No session bus at all: the library is never called.
-for op in get set delete; do
+for op in get exists set delete; do
   out="$(printf 'dummy' | iso nobus timeout 60 "$H" secrets $op dummy-kind check --prompt 2>&1 | tail -1)"
   expect "no bus: $op" "^$op: Unavailable\(NoSessionBus\) in [0-9]+ ms$" "$out"
   under_100ms "no bus: $op is quick" "$out"
@@ -47,7 +47,7 @@ done
 expect "no bus: no file written" '^0$' "$(files_written nobus)"
 
 # 2. A bus with no Secret Service provider on it.
-for op in get set delete; do
+for op in get exists set delete; do
   out="$(printf 'dummy' | iso noprov timeout 60 dbus-run-session --config-file="$here/private-bus.conf" -- "$H" secrets $op dummy-kind check --prompt 2>&1 | tail -1)"
   expect "no provider: $op" "^$op: Unavailable\(NoProvider\) in [0-9]+ ms$" "$out"
   under_100ms "no provider: $op is quick" "$out"

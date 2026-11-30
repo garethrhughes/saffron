@@ -65,7 +65,79 @@ public sealed class SaffronFileLoggingTests : IDisposable
             TestLog.Kept(logger);
         }, category: "Microsoft.Maui.Dispatching.Dispatcher");
 
-        File.ReadAllLines(SingleLogFile()).ShouldHaveSingleItem().ShouldContain("kept");
+        File.ReadAllLines(SingleLogFile()).ShouldHaveSingleItem().ShouldContain("\"SourceContext\":\"Microsoft.Maui.Dispatching.Dispatcher\"");
+    }
+
+    /// <summary>
+    /// Saffron's own messages are written to be safe to keep. A framework's are not ours to vouch for: its
+    /// warning may quote a path, a value or user text. Only where it came from, how bad, which event and which
+    /// kind of exception are kept.
+    /// </summary>
+    [Fact]
+    public void A_framework_warning_is_kept_without_its_message_its_values_or_its_exceptions_message()
+    {
+        const string Canary = "canary-phrase-wombat-3391";
+        Log(
+            new LoggingOptions(),
+            logger => TestLog.Framework(logger, new InvalidOperationException("the exception says " + Canary), Canary, "/home/someone/" + Canary),
+            category: "Microsoft.Maui.Controls.Something");
+
+        string line = File.ReadAllLines(SingleLogFile()).ShouldHaveSingleItem();
+
+        line.ShouldNotContain(Canary);
+        line.ShouldNotContain("The framework says");
+        line.ShouldNotContain("/home/someone");
+        using JsonDocument written = JsonDocument.Parse(line);
+        written.RootElement.GetProperty("SourceContext").GetString().ShouldBe("Microsoft.Maui.Controls.Something");
+        written.RootElement.GetProperty("@l").GetString().ShouldBe("Warning");
+        written.RootElement.GetProperty("ForeignEventId").GetInt32().ShouldBe(4242);
+        written.RootElement.GetProperty("ExceptionType").GetString().ShouldBe("System.InvalidOperationException");
+        written.RootElement.TryGetProperty("@x", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_saffron_event_keeps_its_message_and_values()
+    {
+        Log(new LoggingOptions(), logger => AppLog.Started(logger, "1.2.3", "linux", "dark"), category: "Saffron.Core.Something");
+
+        File.ReadAllLines(SingleLogFile()).ShouldHaveSingleItem().ShouldContain("\"Platform\":\"linux\"");
+    }
+
+    [Fact]
+    public void The_data_folder_the_log_folder_and_the_log_file_are_made_for_the_owner_only_before_anything_else_exists()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string data = Path.Combine(_root, "not-made-yet");
+        using (ILoggerFactory factory = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions(), new FixedPaths(data))))
+        {
+            ILogger logger = factory.CreateLogger("Saffron.Tests");
+            AppLog.Stopping(logger);
+        }
+
+        UnixFileMode folder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        File.GetUnixFileMode(data).ShouldBe(folder);
+        File.GetUnixFileMode(Path.Combine(data, "logs")).ShouldBe(folder);
+        File.GetUnixFileMode(Directory.GetFiles(Path.Combine(data, "logs")).ShouldHaveSingleItem()).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    [Fact]
+    public void A_log_folder_that_was_open_to_others_is_narrowed()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string logs = Directory.CreateDirectory(Path.Combine(_root, "logs")).FullName;
+        File.SetUnixFileMode(logs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        Log(new LoggingOptions(), logger => AppLog.Stopping(logger));
+
+        File.GetUnixFileMode(logs).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     [Fact]
@@ -124,4 +196,7 @@ internal static partial class TestLog
 {
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "kept")]
     public static partial void Kept(ILogger logger);
+
+    [LoggerMessage(EventId = 4242, Level = LogLevel.Warning, Message = "The framework says {Detail} about {Other}")]
+    public static partial void Framework(ILogger logger, Exception exception, string detail, string other);
 }

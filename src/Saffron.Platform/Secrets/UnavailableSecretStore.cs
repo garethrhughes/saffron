@@ -10,6 +10,9 @@ namespace Saffron.Platform.Secrets;
 /// </summary>
 public sealed class UnavailableSecretStore : ISecretStore
 {
+    public Task<SecretPresence> ExistsAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken) =>
+        Task.FromResult<SecretPresence>(new SecretPresenceUnknown(SecretStoreProblem.NotSupportedOnThisPlatform));
+
     public Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken) =>
         Task.FromResult<SecretReadResult>(new SecretUnavailable(SecretStoreProblem.NotSupportedOnThisPlatform));
 

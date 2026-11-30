@@ -29,9 +29,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     private const string ErrorTagPrefix = "[claude-code:";
 
-    private static readonly TimeSpan InterruptWait = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan ExitWait = TimeSpan.FromSeconds(5);
-
     private readonly ClaudeCodeOptions _options;
     private readonly IProcessLauncher _launcher;
     private readonly TimeProvider _time;
@@ -96,7 +93,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 return new RuntimeProbe(RuntimeName, RuntimeState.Unusable, Version: null, IsTestedVersion: false);
             }
 
-            (bool exited, int exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), Deadline.In(_time, ExitWait), cancellationToken).ConfigureAwait(false);
+            (bool exited, int exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), Deadline.In(_time, _options.ExitWait), cancellationToken).ConfigureAwait(false);
             return exited && exitCode == 0
                 ? new RuntimeProbe(RuntimeName, RuntimeState.Found, version, TestedVersions.Contains(version))
                 : new RuntimeProbe(RuntimeName, RuntimeState.Unusable, version, IsTestedVersion: false);
@@ -220,7 +217,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 {
                     case InitLine init:
                         string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession);
-                        string plugins = string.Join(',', init.Plugins);
+                        string plugins = init.Plugins is null ? "unreadable" : string.Join(',', init.Plugins);
                         InitChecked(
                             _logger, mismatch ?? "ok", init.Version ?? string.Empty, init.McpServers ?? -1, init.Tools ?? -1, init.Skills ?? -1, init.SlashCommands ?? -1,
                             plugins, init.SandboxEnabled ?? false);
@@ -238,6 +235,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         break;
                     case UnparseableLine:
                         failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "stream_unparseable");
+                        break;
+                    case ResultLine { IsError: true, ApiErrorStatus: null } when !verified && request.Session is ResumeSession:
+                        // A result with no init, on a resume: the CLI has no transcript for the session it was
+                        // asked to continue (recorded: Fixtures/resume-session-missing.jsonl). Core is told to
+                        // forget the handle, so the next message starts a new session; this turn fails.
+                        resultSeen = true;
+                        yield return new SessionLost();
+                        failure = new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "session_missing");
                         break;
                     case MessageStartLine or TextDeltaLine or MessageStopLine or AssistantLine or ResultLine when !verified:
                         // Nothing before a verified init is shown to the user (section 2.2).
@@ -308,7 +313,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             int exitCode = -1;
             if (failure.Kind == RunErrorKind.ProcessExited)
             {
-                (bool exited, exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), Deadline.In(_time, ExitWait), cancellationToken).ConfigureAwait(false);
+                (bool exited, exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), Deadline.In(_time, _options.ExitWait), cancellationToken).ConfigureAwait(false);
                 exitCode = exited ? exitCode : -1;
             }
 
@@ -323,6 +328,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
             }
 
             await StopAsync(process, read, resultSeen, interrupt: cancellationToken.IsCancellationRequested && !resultSeen, killReason, spawnedAt).ConfigureAwait(false);
+
+            // SLICE 2: this waits for standard error to end, which it does when every process holding the pipe
+            // has gone. With tools off the CLI has no children. Once it has, a descendant that was re-parented
+            // and survived the tree kill would keep the pipe open and hang the turn here: bound this wait, or
+            // close our end, when the process group and job object of section 4.5 arrive.
             await errors.ConfigureAwait(false);
             await process.DisposeAsync().ConfigureAwait(false);
         }
@@ -359,7 +369,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         bool graceful = resultSeen;
         if (interrupt && !process.HasExited)
         {
-            long interruptEnds = Deadline.In(_time, InterruptWait);
+            long interruptEnds = Deadline.In(_time, _options.InterruptWait);
             try
             {
                 await process.WriteLineAsync(SpawnContract.InterruptLine("saffron-stop"), CancellationToken.None).ConfigureAwait(false);
@@ -371,7 +381,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             }
         }
 
-        long exitEnds = Deadline.In(_time, ExitWait);
+        long exitEnds = Deadline.In(_time, _options.ExitWait);
         process.CloseInput();
         int exitCode = -1;
         bool exited = process.HasExited;
@@ -382,7 +392,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         if (!exited)
         {
-            long killEnds = Deadline.In(_time, ExitWait);
+            long killEnds = Deadline.In(_time, _options.ExitWait);
             process.KillTree();
             TreeKilled(_logger, killReason);
             (exited, exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), killEnds, CancellationToken.None).ConfigureAwait(false);

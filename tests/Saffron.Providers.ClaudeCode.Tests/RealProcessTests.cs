@@ -57,7 +57,6 @@ public sealed class RealProcessTests : IDisposable
 
         SetMode("deaf");
         using CancellationTokenSource stop = new();
-        Stopwatch watch = new();
         List<ProviderEvent> events = [];
 
         await Should.ThrowAsync<OperationCanceledException>(async () =>
@@ -65,19 +64,23 @@ public sealed class RealProcessTests : IDisposable
             await foreach (ProviderEvent providerEvent in Provider().StreamAsync(Request(), new StubTurnHost(), stop.Token))
             {
                 events.Add(providerEvent);
-                watch.Start();
                 await stop.CancelAsync();
             }
         });
 
-        // Pause must stop the stream within 8 seconds (AC-12): two for the interrupt, five for the exit, then the kill.
-        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(8));
+        // No time is asserted here. How long each step waits (two seconds for the interrupt, five for the exit,
+        // then the kill) is asserted to the millisecond on a clock moved by hand, in StoppingTests; this test
+        // uses short waits and asserts what only a real process can show: when the stream has ended, the
+        // child that ignored everything and the child it started are both dead.
         events.ShouldHaveSingleItem().ShouldBeOfType<SessionStarted>();
         int own = ReadPid("own-pid").ShouldNotBeNull();
         int child = ReadPid("child-pid").ShouldNotBeNull();
         IsAlive(own).ShouldBeFalse();
         IsAlive(child).ShouldBeFalse();
-        _log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: stopped", StringComparison.Ordinal));
+        string[] ending = [.. _log.Lines.Where(line => line.Contains("tree killed", StringComparison.Ordinal) || line.Contains("CLI process exited", StringComparison.Ordinal))];
+        ending.Length.ShouldBe(2);
+        ending[0].ShouldContain("CLI process tree killed: stopped");
+        ending[1].ShouldContain("CLI process exited with code 137");
     }
 
     [Fact]
@@ -126,6 +129,10 @@ public sealed class RealProcessTests : IDisposable
             PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = _bin + ":/usr/bin:/bin" },
             ProbeStateDirectory = Path.Combine(_root, "provider", "claude", "probe"),
             TempRoots = [Path.Combine(_root, "tmp")],
+
+            // Short, so the test does not sit through the product's two and five seconds; their lengths are not what it is about.
+            InterruptWait = TimeSpan.FromMilliseconds(200),
+            ExitWait = TimeSpan.FromMilliseconds(300),
         },
         new SystemProcessLauncher(), TimeProvider.System, _log);
 

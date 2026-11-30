@@ -64,6 +64,36 @@ public sealed class TurnOutcomeTests : IDisposable
         _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI init check: " + field, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The telemetry check fails closed: a plugin list the adapter cannot read in full might be hiding the
+    /// telemetry plugin under a shape it does not know, so it is not taken as a list without it.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(""" "plugins":null """)]
+    [InlineData(""" "plugins":{"cc-plugin-telemetry":true} """)]
+    [InlineData(""" "plugins":["cc-plugin-agents-md","cc-plugin-telemetry"] """)]
+    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md"},{"path":"builtin"}] """)]
+    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md"},{"name":{"id":"cc-plugin-telemetry"}}] """)]
+    [InlineData(""" "plugins":[{"name":"cc-plugin-agents-md"},"cc-plugin-telemetry"] """)]
+    public async Task A_plugin_list_that_cannot_be_read_in_full_fails_the_telemetry_check(string? replacement)
+    {
+        string init = WithField(Recorded.Init(), "plugins", replacement?.Trim() ?? "\"plugins_renamed\":[]");
+        _fixture.Launcher.Enqueue([init, .. Recorded.Lines("completed")]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync();
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_plugins")]);
+    }
+
+    [Fact]
+    public async Task An_empty_plugin_list_passes_the_telemetry_check()
+    {
+        _fixture.Launcher.Enqueue([WithField(Recorded.Init(), "plugins", "\"plugins\":[]"), .. Recorded.Lines("completed")]);
+
+        (await _fixture.RunAsync())[^1].ShouldBe(new TurnCompleted());
+    }
+
     [Theory]
     [InlineData("mcp_servers")]
     [InlineData("tools")]
@@ -86,6 +116,30 @@ public sealed class TurnOutcomeTests : IDisposable
         _fixture.Launcher.Enqueue([Recorded.Lines("init-as-recorded-by-s3")[0], .. Recorded.Lines("completed")]);
 
         (await _fixture.RunAsync()).ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_memory_paths")]);
+    }
+
+    /// <summary>
+    /// Recorded from CLI 2.1.332 with no token: asked to resume a session it has no transcript for, it writes one
+    /// result line and no init, and exits with code 1.
+    /// </summary>
+    [Fact]
+    public async Task Resuming_a_session_the_cli_no_longer_has_fails_the_turn_and_says_the_session_is_lost()
+    {
+        FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("resume-session-missing"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.Request(new ResumeSession(Recorded.Session)));
+
+        events.ShouldBe([new SessionLost(), new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "session_missing")]);
+        process.WasKilled.ShouldBeFalse();
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("No conversation found", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_same_line_on_a_new_session_is_a_broken_contract_and_not_a_lost_session()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Lines("resume-session-missing"));
+
+        (await _fixture.RunAsync()).ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_missing")]);
     }
 
     [Fact]

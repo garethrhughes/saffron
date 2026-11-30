@@ -30,7 +30,7 @@ internal static class SecretsCommand
 
         if (arguments.Length < 3)
         {
-            Console.Error.WriteLine("usage: secrets <get|set|delete> <kind> <id> [--prompt]   (set reads the value from standard input)");
+            Console.Error.WriteLine("usage: secrets <get|exists|set|delete> <kind> <id> [--prompt]   (set reads the value from standard input)");
             return 2;
         }
 
@@ -43,6 +43,15 @@ internal static class SecretsCommand
         {
             case "get":
                 outcome = Described(await store.GetAsync(key, prompt, CancellationToken.None));
+                break;
+            case "exists":
+                outcome = await store.ExistsAsync(key, prompt, CancellationToken.None) switch
+                {
+                    SecretPresent => "Present",
+                    SecretAbsent => "Absent",
+                    SecretPresenceUnknown unknown => "Unavailable(" + unknown.Problem + ")",
+                    _ => "Unknown",
+                };
                 break;
             case "get-twice":
                 // One process, two reads, with a wait between them for the script to lock or unlock the keyring:

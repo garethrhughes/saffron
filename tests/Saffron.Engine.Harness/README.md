@@ -22,8 +22,12 @@ $H turn  --data $D --thread <id printed above> --message "What was the last numb
 $H threads --data $D
 $H turn  --data $D --message "Remember the phrase canary-quokka-4417 and say it back."
 $H delete --data $D --thread <that id> --canary canary-quokka-4417                       # M4
-grep -r -c -F "$CLAUDE_CODE_OAUTH_TOKEN" $D | grep -v ':0$' | wc -l                      # M3: must print 0
+grep -r -l -F -f <(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN") $D | wc -l                    # M3: must print 0
 ```
+
+The M3 line gives `grep` the token as a pattern file on a file descriptor (`printf` is the shell's own, not
+a process), so the token is on no command line, where any process of the same user could read it. Never put
+it in an argument. The harness itself gives the token to the CLI only in the child's environment.
 
 `turn` prints the reply as it streams, then the thread's final state, the event log rows, and four things a
 test cannot know:

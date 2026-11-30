@@ -82,6 +82,58 @@ public sealed class LibsecretSecretStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Asking_whether_an_item_is_there_counts_matches_and_never_reads_the_value()
+    {
+        _service.Items[Key] = "a-value";
+
+        (await _store.ExistsAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresent());
+        (await _store.ExistsAsync(new SecretKey("some-kind", "other"), SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretAbsent());
+
+        _service.Calls.ShouldBe(["search", "search"]);
+    }
+
+    [Fact]
+    public async Task Asking_whether_a_locked_item_is_there_says_locked_and_prompts_only_with_leave()
+    {
+        _service.Items[Key] = "a-value";
+        _service.Locked = true;
+
+        (await _store.ExistsAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresenceUnknown(SecretStoreProblem.Locked));
+        _service.Prompts.ShouldBe(0);
+        (await _store.ExistsAsync(Key, SecretPrompt.Allowed, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresent());
+
+        _service.Prompts.ShouldBe(1);
+        _service.Calls.ShouldBe(["search", "unlock", "search"]);
+    }
+
+    [Fact]
+    public async Task Asking_whether_an_item_is_there_reports_the_keychains_problems_like_any_other_call()
+    {
+        _service.Error = new NativeError("g-dbus-error-quark", 2);
+        (await _store.ExistsAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresenceUnknown(SecretStoreProblem.NoProvider));
+        (await _store.ExistsAsync(Key, SecretPrompt.Allowed, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresenceUnknown(SecretStoreProblem.NoProvider));
+
+        using LibsecretSecretStore noBus = new(_service, new SessionBusEnvironment(null, null), _ => false);
+        (await noBus.ExistsAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresenceUnknown(SecretStoreProblem.NoSessionBus));
+    }
+
+    /// <summary>Nothing a call throws may leave the store's thread: an unhandled exception there would end the process.</summary>
+    [Fact]
+    public async Task A_surprise_from_the_library_is_a_failed_keychain_and_the_store_goes_on_working()
+    {
+        _service.Surprise = new InvalidOperationException("something nobody planned for");
+
+        (await _store.GetAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretUnavailable(SecretStoreProblem.Failed));
+        (await _store.ExistsAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresenceUnknown(SecretStoreProblem.Failed));
+        (await _store.SetAsync(Key, new SecretText("a-value"), "label", SecretPrompt.Allowed, TestContext.Current.CancellationToken)).ShouldBe(SecretStoreProblem.Failed);
+        (await _store.DeleteAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(SecretStoreProblem.Failed);
+
+        _service.Surprise = null;
+        _service.Items[Key] = "a-value";
+        (await _store.ExistsAsync(Key, SecretPrompt.Never, TestContext.Current.CancellationToken)).ShouldBe(new SecretPresent());
+    }
+
+    [Fact]
     public async Task With_no_session_bus_the_library_is_never_called()
     {
         using LibsecretSecretStore store = new(_service, new SessionBusEnvironment(null, "/run/user/4242"), _ => false);
@@ -262,6 +314,8 @@ public sealed class LibsecretSecretStoreTests : IDisposable
 
         public bool LibraryIsMissing { get; set; }
 
+        public Exception? Surprise { get; set; }
+
         public bool BlocksUntilCancelled { get; set; }
 
         public Task Blocked => _blocked.Task;
@@ -349,6 +403,11 @@ public sealed class LibsecretSecretStoreTests : IDisposable
             if (LibraryIsMissing)
             {
                 throw new DllNotFoundException("libsecret-1.so.0");
+            }
+
+            if (Surprise is Exception surprise)
+            {
+                throw surprise;
             }
 
             if (BlocksUntilCancelled)
