@@ -272,7 +272,7 @@ public sealed class ToolEventTests : IAsyncDisposable
         await _fixture.CloseAsync();
 
         string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
-        log.ShouldContain("\"Id\":4011");
+        log.ShouldContain("\"Id\":1044");
         log.ShouldContain("\"Tool\":\"Grep\",\"Outcome\":\"failed\"");
         log.ShouldContain("\"Tool\":\"Read\",\"Outcome\":\"interrupted\"");
         foreach (string canary in canaries)

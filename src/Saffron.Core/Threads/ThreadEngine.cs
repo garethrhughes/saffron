@@ -1290,9 +1290,9 @@ internal sealed partial class ThreadEngine(
     private static partial void BlobNotWritten(ILogger logger, string exceptionType);
 
     // Section 7: names, kinds and sizes only. Never a tool's input, target, output, tail, a path or a pattern.
-    [LoggerMessage(EventId = 4011, Level = LogLevel.Information, Message = "Tool call: {Tool}, effect {Effect}, verdict {Verdict}, {InputChars} input characters, in blob {InBlob}")]
+    [LoggerMessage(EventId = 1044, Level = LogLevel.Information, Message = "Tool call: {Tool}, effect {Effect}, verdict {Verdict}, {InputChars} input characters, in blob {InBlob}")]
     private static partial void ToolCalled(ILogger logger, string tool, ToolEffect effect, ToolVerdict verdict, int inputChars, bool inBlob);
 
-    [LoggerMessage(EventId = 4012, Level = LogLevel.Information, Message = "Tool result: {Tool}, {Outcome}, {OutputChars} output characters, {OmittedBlocks} blocks omitted, open {Milliseconds} ms")]
+    [LoggerMessage(EventId = 1045, Level = LogLevel.Information, Message = "Tool result: {Tool}, {Outcome}, {OutputChars} output characters, {OmittedBlocks} blocks omitted, open {Milliseconds} ms")]
     private static partial void ToolFinished(ILogger logger, string tool, string outcome, int outputChars, int omittedBlocks, long milliseconds);
 }

@@ -655,8 +655,8 @@ Source-generated `[LoggerMessage]`, in the slice 1 scope (`threadId`, `runId`, `
 
 | Logged | Fields |
 |---|---|
-| Tool call (4011) | tool name, effect, verdict, input characters, in blob |
-| Tool result (4012) | tool name, outcome, output characters, omitted blocks, milliseconds open |
+| Tool call (adapter 4011, as seen; Core 1044, as stored) | tool name, effect, verdict, input characters, in blob (Core) |
+| Tool result (adapter 4012; Core 1045) | tool name, outcome, output characters, omitted blocks, milliseconds open |
 | Policy breach (4013, warning) | tool name, verdict |
 | Runtime resolved or checked (4014) | outcome code, version, number of link hops, found differs from target |
 | Preflight (4015) | outcome, code, milliseconds |
@@ -974,7 +974,7 @@ Taken by the architect on the owner's behalf. **All pending review.**
 | X-4 | Group write on a file or folder in the chain is allowed only when the group is the user's private group (its gid is the user's primary gid, its name is the user's name, and it lists no members). Other-write is always refused. `FileIdentity` gains `GroupId`; `IFileIdentityReader` gains `IsPrivateGroup(gid)` | Any group-write bit refused (R-020, section 2.2) | V-1: the CLI's own installer leaves `versions/` 0775 under the usual umask 002, so the literal rule refuses every default install. Residual: another account given the user's primary group by `/etc/passwd` alone is not seen (pending review; R-b) |
 | X-5 | The retry text is "Continue from where you stopped. Your last tool call may already have run: check before repeating a change." | "Continue from where you stopped." (section 5.3, D-11) | V-9: the last finished call before a kill can be missing from the CLI's transcript and is then run again on resume. Saffron still sends and records nothing again (AC-16); a repeated call shows as a new row. R-c widened |
 
-Also pending review, taken while building: Core logs the tool call and result lines (4011, 4012) as well as the adapter, so the two ids are used twice (to be renumbered); `IProvider.RuntimeName` added for the card; the preflight runs inside the send check and a failed one records nothing; open calls are closed `interrupted` at every turn end, Completed included; Retry refusals answer `ThreadBusy`; a no-session Retry with a note appends it to the last message; AC-24's accessible names for tool rows and the card group are owed (GTK 4 gives generic-role widgets no name); Retry from here sends no note even when the composer holds text.
+Also pending review, taken while building: Core logs the tool call and result lines as well as the adapter, so the two ids were used twice: Core's are now 1044 and 1045 (its own 1xxx range), and `LogEventIdTests` in the architecture tests fails on any id used twice in the solution; `IProvider.RuntimeName` added for the card; the preflight runs inside the send check and a failed one records nothing; open calls are closed `interrupted` at every turn end, Completed included; Retry refusals answer `ThreadBusy`; a no-session Retry with a note appends it to the last message; AC-24's accessible names for tool rows and the card group are owed (GTK 4 gives generic-role widgets no name); Retry from here sends no note even when the composer holds text.
 
 ## ADRs this design needs
 
