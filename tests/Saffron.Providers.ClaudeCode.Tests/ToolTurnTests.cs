@@ -181,6 +181,9 @@ public sealed class ToolTurnTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
         File.WriteAllText(transcript, "breached content");
         FakeChildProcess process = _fixture.Launcher.Enqueue(Recorded.Lines("tools-protected-and-transcript"));
+
+        // Still alive after the kill, as a real process is until it is reaped: an interrupt written then would be seen.
+        process.ExitsWhenKilled = false;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         List<ProviderEvent> events = [];
 
@@ -203,6 +206,7 @@ public sealed class ToolTurnTests : IDisposable
         process.WasKilled.ShouldBeTrue();
         Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
         _fixture.Log.Lines.ShouldNotContain(line => line.Contains("tree killed: stopped", StringComparison.Ordinal));
+        process.Input.ShouldNotContain(line => line.Contains("\"interrupt\"", StringComparison.Ordinal));
     }
 
     [Fact]

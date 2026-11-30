@@ -104,6 +104,12 @@ public sealed class FakeChildProcess : IChildProcess
     /// <summary>Set to false for a process that ignores its standard input closing.</summary>
     public bool ExitsWhenInputCloses { get; set; } = true;
 
+    /// <summary>
+    /// Set to false for a process still alive after its tree is killed (a real one is reaped later), so a request
+    /// written after the kill is seen. It then exits when its input closes, as before.
+    /// </summary>
+    public bool ExitsWhenKilled { get; set; } = true;
+
     /// <summary>What it writes when it is asked to interrupt. Empty for a process that does not answer.</summary>
     public IReadOnlyList<string> AnswerToInterrupt { get; set; } = [];
 
@@ -185,7 +191,10 @@ public sealed class FakeChildProcess : IChildProcess
         if (!HasExited)
         {
             _killed.TrySetResult();
-            Exit(137);
+            if (ExitsWhenKilled)
+            {
+                Exit(137);
+            }
         }
     }
 
