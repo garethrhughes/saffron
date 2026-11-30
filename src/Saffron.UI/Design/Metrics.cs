@@ -42,8 +42,19 @@ public static class Metrics
         public const double ToggleIconStroke = 2;
         public const double IconOpacity = 0.75;
 
+        /// <summary>The app mark keeps the old pane glyph's box, so the measured positions still hold.</summary>
         public const double MarkSize = 19;
-        public const double MarkStroke = 2;
+
+        /// <summary>The mark's geometry (delta, section 8) is on a 64 by 64 grid.</summary>
+        public const double MarkViewBox = 64;
+
+        /// <summary>The side petals are the centre petal turned this far each way about the pivot.</summary>
+        public const double MarkSidePetalRotation = 30;
+        public const double MarkPivotX = 32;
+        public const double MarkPivotY = 56;
+
+        /// <summary>The threads' stroke, in grid units.</summary>
+        public const double MarkThreadStroke = 3.5;
         public const double MarkNameGap = 8;
 
         public const double CommandFieldHeight = 28;

@@ -7,7 +7,12 @@ namespace Saffron.UI.Controls;
 public static class IconPaths
 {
     public const string SidePanelToggle = "M3 4h18v16H3z|M9 4v16";
-    public const string SaffronMark = "M3 4h18v16H3z|M12 4v16|M12 12h9";
+    /// <summary>
+    /// The app mark, the saffron crocus (top-bar delta, section 8), on its 64-unit grid: one petal, drawn
+    /// three times (turned -30 and +30 degrees about the pivot, then unturned on top), and three threads.
+    /// </summary>
+    public const string CrocusPetal = "M32 8 C43 22 43 40 32 56 C21 40 21 22 32 8 Z";
+    public const string CrocusThreads = "M32 46 L32 27 M32 46 L26 30 M32 46 L38 30";
     public const string Search = "M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12|m15 15 6 6";
 
     public const string NewThread = "M5 12h14|M12 5v14";

@@ -22,10 +22,26 @@ public sealed class Program : GtkMauiApplication
 
         _options = options;
 
+        // GTK takes a window's class and (for a window that is not a GtkApplicationWindow) its Wayland app id
+        // from the program name. Under `dotnet Saffron.dll` that would be "dotnet". Naming the program after
+        // the application id is what lets a desktop find the desktop entry, and so the icon, for the window.
+        // (GirCore resolves the native GLib only after its module is initialised; the backend does that later.)
+        Program app = new();
+        GLib.Module.Initialize();
+        GLib.Functions.SetPrgname(app.ApplicationId);
+
         // GTK's own argument parser rejects options it does not know, so it is given none.
-        new Program().Run([]);
+        app.Run([]);
         return 0;
     }
+
+    /// <summary>
+    /// The backend would otherwise write <c>~/.local/share/applications/&lt;application id&gt;.desktop</c> on every
+    /// launch, pointing at whichever build ran last and at an icon by absolute path. Saffron never writes into
+    /// the user's desktop configuration by itself: a package carries its own desktop entry, and a build run
+    /// from <c>bin/</c> gets one from <c>scripts/dev/install-desktop-entry.sh</c> when the developer asks.
+    /// </summary>
+    protected override bool CreateDesktopEntry => false;
 
     protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp(_options);
 }

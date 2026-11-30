@@ -50,6 +50,8 @@ public sealed class ThemeFlexokiDark : ResourceDictionary
         this["Color.TopBarFieldFill"] = SaffronPalette.FlexokiDark.TopBarFieldFill;
         this["Color.TopBarPillFill"] = SaffronPalette.FlexokiDark.TopBarPillFill;
         this["Color.TopBarControlFill"] = SaffronPalette.FlexokiDark.TopBarControlFill;
-        this["Color.TopBarAttention"] = SaffronPalette.FlexokiDark.TopBarAttention;
+        this["Color.MarkPetalCentre"] = SaffronPalette.FlexokiDark.MarkPetalCentre;
+        this["Color.MarkPetalSide"] = SaffronPalette.FlexokiDark.MarkPetalSide;
+        this["Color.SaffronGold"] = SaffronPalette.FlexokiDark.SaffronGold;
     }
 }

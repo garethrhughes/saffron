@@ -202,5 +202,9 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 - GTK4 backend workarounds live in `src/Saffron.Platform.Linux`, one named file per gap
   ([its README](src/Saffron.Platform.Linux/README.md)); the heads are the composition
   roots and the only projects that see both UI and platform code.
+- The app icon comes only from `docs/design/icon/saffron-icon-dark.svg`, through
+  `scripts/assets/generate-linux-icons.py`; its outputs are never edited by hand. The app
+  never writes a desktop entry itself; `scripts/dev/install-desktop-entry.sh` gives a dev
+  build one.
 - A button with content is a `ContentButton`. Its hover, pressed, focus and disabled
   looks are placeholders (`PlaceholderButtonStates`) until the designer draws them.

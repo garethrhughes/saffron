@@ -50,6 +50,8 @@ public sealed class ThemeLight : ResourceDictionary
         this["Color.TopBarFieldFill"] = SaffronPalette.Light.TopBarFieldFill;
         this["Color.TopBarPillFill"] = SaffronPalette.Light.TopBarPillFill;
         this["Color.TopBarControlFill"] = SaffronPalette.Light.TopBarControlFill;
-        this["Color.TopBarAttention"] = SaffronPalette.Light.TopBarAttention;
+        this["Color.MarkPetalCentre"] = SaffronPalette.Light.MarkPetalCentre;
+        this["Color.MarkPetalSide"] = SaffronPalette.Light.MarkPetalSide;
+        this["Color.SaffronGold"] = SaffronPalette.Light.SaffronGold;
     }
 }

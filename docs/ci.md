@@ -25,6 +25,11 @@ $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb;
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
 
+To see the app's icon in the desktop's launcher and task manager for a build run from `bin/`:
+`scripts/dev/install-desktop-entry.sh` (and `uninstall-desktop-entry.sh` to take it away). Both write only
+under `$XDG_DATA_HOME` (default `~/.local/share`). After changing the designer's icon, run
+`python3 scripts/assets/generate-linux-icons.py` and commit what it writes.
+
 `dotnet test` uses Microsoft.Testing.Platform (`global.json`), so it takes `--solution` or
 `--project`, not a bare path. The test platform's telemetry extension is removed from every
 test project in `Directory.Build.targets`.

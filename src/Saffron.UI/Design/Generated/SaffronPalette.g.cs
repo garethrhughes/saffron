@@ -126,8 +126,14 @@ public sealed record SaffronPalette
     /// <summary>Color.TopBarControlFill.</summary>
     public required Color TopBarControlFill { get; init; }
 
-    /// <summary>Color.TopBarAttention.</summary>
-    public required Color TopBarAttention { get; init; }
+    /// <summary>Color.MarkPetalCentre.</summary>
+    public required Color MarkPetalCentre { get; init; }
+
+    /// <summary>Color.MarkPetalSide.</summary>
+    public required Color MarkPetalSide { get; init; }
+
+    /// <summary>Color.SaffronGold.</summary>
+    public required Color SaffronGold { get; init; }
 
     public static SaffronPalette Dark { get; } = new()
     {
@@ -169,7 +175,9 @@ public sealed record SaffronPalette
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
         TopBarControlFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1f), // rgba(255, 255, 255, 0.12), Linux window buttons
-        TopBarAttention = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, status pill diamond; needs a role from the designer
+        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // #a78bfa, the app mark's centre petal at small sizes
+        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // #8b5cf6, the app mark's side petals at small sizes
+        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, the app mark's threads and the status pill's diamond
     };
 
     public static SaffronPalette Light { get; } = new()
@@ -212,7 +220,9 @@ public sealed record SaffronPalette
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
         TopBarControlFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1f), // rgba(255, 255, 255, 0.12), Linux window buttons
-        TopBarAttention = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, status pill diamond; needs a role from the designer
+        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // #a78bfa, the app mark's centre petal at small sizes
+        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // #8b5cf6, the app mark's side petals at small sizes
+        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, the app mark's threads and the status pill's diamond
     };
 
     public static SaffronPalette FlexokiDark { get; } = new()
@@ -255,7 +265,9 @@ public sealed record SaffronPalette
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
         TopBarControlFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1f), // rgba(255, 255, 255, 0.12), Linux window buttons
-        TopBarAttention = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, status pill diamond; needs a role from the designer
+        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // #a78bfa, the app mark's centre petal at small sizes
+        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // #8b5cf6, the app mark's side petals at small sizes
+        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, the app mark's threads and the status pill's diamond
     };
 
     /// <summary>Every theme, in the order tokens.css declares them.</summary>

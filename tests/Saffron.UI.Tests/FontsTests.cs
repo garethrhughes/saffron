@@ -34,4 +34,16 @@ public sealed class FontsTests
     {
         Should.Throw<ArgumentException>(() => Fonts.Face("Arial"));
     }
+
+    [Fact]
+    public void The_mark_metrics_are_the_top_bar_deltas_section_8_values()
+    {
+        Metrics.TopBar.MarkSize.ShouldBe(19);
+        Metrics.TopBar.MarkViewBox.ShouldBe(64);
+        Metrics.TopBar.MarkSidePetalRotation.ShouldBe(30);
+        Metrics.TopBar.MarkPivotX.ShouldBe(32);
+        Metrics.TopBar.MarkPivotY.ShouldBe(56);
+        Metrics.TopBar.MarkThreadStroke.ShouldBe(3.5);
+        Metrics.TopBar.MarkNameGap.ShouldBe(8);
+    }
 }

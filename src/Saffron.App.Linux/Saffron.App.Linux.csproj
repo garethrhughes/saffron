@@ -32,6 +32,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The app icon (top-bar delta, section 8), generated from the designer's SVG by
+         scripts/assets/generate-linux-icons.py into assets/icons/hicolor and copied beside the app as an
+         icon theme folder. The file names are the application id, so one icon name serves the window, an
+         installed icon theme and the desktop entry. At start-up the backend finds the SVG under
+         hicolor/scalable/apps, adds the folder to GTK's icon search path and sets the window icon name to
+         the file's name. It is not a MauiIcon item: the resizetizer refuses a file name with dots in it. -->
+    <Content Include="..\..\assets\icons\hicolor\**\*" Link="hicolor\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- One copy of the fonts for both heads. The licence ships beside them. -->
     <MauiFont Include="..\..\assets\fonts\*.ttf" Link="Resources\Fonts\%(Filename)%(Extension)" />
     <Content Include="..\..\assets\fonts\OFL.txt" Link="OFL.txt" CopyToOutputDirectory="PreserveNewest" />

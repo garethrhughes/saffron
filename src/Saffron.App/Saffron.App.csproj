@@ -51,7 +51,9 @@
     <!-- One copy of the fonts for both heads. The licence ships beside them. -->
     <MauiFont Include="..\..\assets\fonts\*.ttf" />
     <MauiAsset Include="..\..\assets\fonts\OFL.txt" LogicalName="OFL.txt" />
-    <!-- PLACEHOLDER icon: the platforms require one and the design has none yet. -->
+    <!-- The designer's app icon (top-bar delta, section 8): a byte copy of docs/design/icon/saffron-icon-dark.svg
+         written by scripts/assets/generate-linux-icons.py, because the resizetizer accepts only a plain
+         lower-case file name. MAUI generates each platform's icon set from it at build time. -->
     <MauiIcon Include="Resources\AppIcon\appicon.svg" />
   </ItemGroup>
 

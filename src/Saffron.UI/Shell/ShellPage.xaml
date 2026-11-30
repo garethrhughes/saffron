@@ -107,11 +107,38 @@
             </c:ContentButton>
 
             <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+TopBar.MarkNameGap}" VerticalOptions="Center">
-                <Path d:DesignId.Id="svg:Saffron mark" SemanticProperties.Description="Saffron mark"
-                      c:Icon.Data="{x:Static c:IconPaths.SaffronMark}"
-                      c:Icon.Size="{x:Static d:Metrics+TopBar.MarkSize}"
-                      c:Icon.StrokeWidth="{x:Static d:Metrics+TopBar.MarkStroke}"
-                      Stroke="{DynamicResource Color.RailIndicator}" VerticalOptions="Center" />
+                <!-- The saffron crocus: side petals turned about the base, the centre petal on top, then the threads. -->
+                <Grid d:DesignId.Id="svg:Saffron mark" SemanticProperties.Description="Saffron mark"
+                      WidthRequest="{x:Static d:Metrics+TopBar.MarkSize}"
+                      HeightRequest="{x:Static d:Metrics+TopBar.MarkSize}"
+                      VerticalOptions="Center">
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+TopBar.MarkSize}"
+                          c:Icon.Filled="True"
+                          c:Icon.Rotation="-30"
+                          c:Icon.PivotX="{x:Static d:Metrics+TopBar.MarkPivotX}"
+                          c:Icon.PivotY="{x:Static d:Metrics+TopBar.MarkPivotY}"
+                          Fill="{DynamicResource Color.MarkPetalSide}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+TopBar.MarkSize}"
+                          c:Icon.Filled="True"
+                          c:Icon.Rotation="{x:Static d:Metrics+TopBar.MarkSidePetalRotation}"
+                          c:Icon.PivotX="{x:Static d:Metrics+TopBar.MarkPivotX}"
+                          c:Icon.PivotY="{x:Static d:Metrics+TopBar.MarkPivotY}"
+                          Fill="{DynamicResource Color.MarkPetalSide}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+TopBar.MarkSize}"
+                          c:Icon.Filled="True"
+                          Fill="{DynamicResource Color.MarkPetalCentre}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusThreads}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+TopBar.MarkSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+TopBar.MarkThreadStroke}"
+                          Stroke="{DynamicResource Color.SaffronGold}" />
+                </Grid>
                 <Label d:DesignId.Id="text:Saffron" Text="Saffron" Style="{StaticResource Text.TopBarName}"
                        TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
             </HorizontalStackLayout>
@@ -163,7 +190,7 @@
                                RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
                                RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
                                Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
-                               Fill="{DynamicResource Color.TopBarAttention}" VerticalOptions="Center" />
+                               Fill="{DynamicResource Color.SaffronGold}" VerticalOptions="Center" />
                     <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
                            TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
                 </HorizontalStackLayout>

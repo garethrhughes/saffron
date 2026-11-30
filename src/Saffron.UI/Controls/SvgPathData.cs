@@ -5,6 +5,14 @@ using Microsoft.Maui.Graphics;
 
 namespace Saffron.UI.Controls;
 
+/// <summary>How path data is placed: scaled, optionally turned about a point, and stroked or filled.</summary>
+/// <param name="Scale">Output units per data unit.</param>
+/// <param name="RotationDegrees">Clockwise, as SVG's <c>rotate</c>.</param>
+/// <param name="PivotX">The centre of rotation, in the data's units.</param>
+/// <param name="PivotY">The centre of rotation, in the data's units.</param>
+/// <param name="Filled">True for filled figures (the app mark's petals); false for stroked icons.</param>
+public sealed record SvgPathPlacement(double Scale, double RotationDegrees = 0, double PivotX = 0, double PivotY = 0, bool Filled = false);
+
 /// <summary>
 /// Turns the SVG path data the frames use into a MAUI <see cref="PathGeometry"/> at a given scale.
 /// Works around GTK4 backend gap 9 (spike S1): its shape handler draws geometry unscaled (<c>Aspect</c> is a
@@ -22,12 +30,20 @@ public static partial class SvgPathData
     private const double HalfTurnDegrees = 180;
     private const double SegmentCountTolerance = 1e-9;
 
-    public static PathGeometry Parse(string data, double scale)
+    public static PathGeometry Parse(string data, double scale) => Parse(data, new SvgPathPlacement(scale));
+
+    /// <summary>
+    /// As <see cref="Parse(string, double)"/>, with the figures filled or stroked and the whole path turned
+    /// about a point given in the data's own units (SVG <c>rotate(a cx cy)</c>: clockwise, y down). The
+    /// rotation is applied to the coordinates here, not left to the view, because the backend cannot be
+    /// relied on to turn a shape about anything but its centre.
+    /// </summary>
+    public static PathGeometry Parse(string data, SvgPathPlacement placement)
     {
         PathGeometry geometry = new();
         foreach (string part in data.Split(SubPathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            new Reader(Token().Matches(part), part, scale, geometry).Read();
+            new Reader(Token().Matches(part), part, placement, geometry).Read();
         }
 
         return geometry;
@@ -110,8 +126,11 @@ public static partial class SvgPathData
         }
     }
 
-    private sealed class Reader(MatchCollection tokens, string source, double scale, PathGeometry geometry)
+    private sealed class Reader(MatchCollection tokens, string source, SvgPathPlacement placement, PathGeometry geometry)
     {
+        private readonly double _cos = Math.Cos(placement.RotationDegrees * Math.PI / HalfTurnDegrees);
+        private readonly double _sin = Math.Sin(placement.RotationDegrees * Math.PI / HalfTurnDegrees);
+
         private int _index;
         private Point _current;
         private Point _start;
@@ -144,7 +163,7 @@ public static partial class SvgPathData
                 case 'M':
                     _current = Target(relative && _figure is not null, Number(), Number());
                     _start = _current;
-                    _figure = new PathFigure { StartPoint = Scaled(_current), IsClosed = false, IsFilled = false };
+                    _figure = new PathFigure { StartPoint = Scaled(_current), IsClosed = false, IsFilled = placement.Filled };
                     geometry.Figures.Add(_figure);
                     return relative ? 'l' : 'L'; // further coordinate pairs are implicit line-tos
                 case 'L':
@@ -200,7 +219,14 @@ public static partial class SvgPathData
         private Point Target(bool relative, double x, double y) =>
             relative ? new Point(_current.X + x, _current.Y + y) : new Point(x, y);
 
-        private Point Scaled(Point point) => new(point.X * scale, point.Y * scale);
+        private Point Scaled(Point point)
+        {
+            double x = point.X - placement.PivotX;
+            double y = point.Y - placement.PivotY;
+            return new Point(
+                (placement.PivotX + (x * _cos) - (y * _sin)) * placement.Scale,
+                (placement.PivotY + (x * _sin) + (y * _cos)) * placement.Scale);
+        }
 
         private double Number()
         {

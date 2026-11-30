@@ -98,10 +98,54 @@ public sealed class SvgPathDataTests
     {
         FieldInfo[] icons = typeof(IconPaths).GetFields(BindingFlags.Public | BindingFlags.Static);
 
-        icons.Length.ShouldBe(12);
+        icons.Length.ShouldBe(13);
         foreach (FieldInfo icon in icons)
         {
             SvgPathData.Parse((string)icon.GetRawConstantValue()!, 1).Figures.Count.ShouldBeGreaterThan(0, icon.Name);
         }
+    }
+
+    [Fact]
+    public void The_app_mark_is_section_8s_petal_and_threads()
+    {
+        IconPaths.CrocusPetal.ShouldBe("M32 8 C43 22 43 40 32 56 C21 40 21 22 32 8 Z");
+        IconPaths.CrocusThreads.ShouldBe("M32 46 L32 27 M32 46 L26 30 M32 46 L38 30");
+        SvgPathData.Parse(IconPaths.CrocusThreads, 1).Figures.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_figure_can_be_filled_and_closed_instead_of_stroked()
+    {
+        PathFigure petal = SvgPathData.Parse(IconPaths.CrocusPetal, new SvgPathPlacement(1, Filled: true)).Figures.ShouldHaveSingleItem();
+
+        petal.IsFilled.ShouldBeTrue();
+        petal.IsClosed.ShouldBeTrue();
+        SvgPathData.Parse("M5 12h14", new SvgPathPlacement(1)).Figures.ShouldHaveSingleItem().IsFilled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_path_can_be_turned_clockwise_about_a_pivot_before_it_is_scaled()
+    {
+        // The crocus's side petal: rotate(30 32 56) takes the tip (32, 8) to (56, 14.43) on the 64 grid, and
+        // leaves the base, which is the pivot, where it was. At 19 px the scale is 19 / 64.
+        const double Scale = 19.0 / 64;
+        PathFigure petal = SvgPathData.Parse(IconPaths.CrocusPetal, new SvgPathPlacement(Scale, 30, 32, 56, Filled: true)).Figures.ShouldHaveSingleItem();
+
+        petal.StartPoint.X.ShouldBe(56 * Scale, Tolerance);
+        petal.StartPoint.Y.ShouldBe(14.430780618346945 * Scale, Tolerance);
+        BezierSegment last = (BezierSegment)petal.Segments[^1];
+        last.Point3.X.ShouldBe(56 * Scale, Tolerance);
+        BezierSegment toBase = (BezierSegment)petal.Segments[0];
+        toBase.Point3.X.ShouldBe(32 * Scale, Tolerance);
+        toBase.Point3.Y.ShouldBe(56 * Scale, Tolerance);
+    }
+
+    [Fact]
+    public void Turning_the_other_way_mirrors_the_petal()
+    {
+        PathFigure left = SvgPathData.Parse(IconPaths.CrocusPetal, new SvgPathPlacement(1, -30, 32, 56, Filled: true)).Figures.ShouldHaveSingleItem();
+
+        left.StartPoint.X.ShouldBe(8, Tolerance);
+        left.StartPoint.Y.ShouldBe(14.430780618346945, Tolerance);
     }
 }

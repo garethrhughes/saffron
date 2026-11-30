@@ -50,6 +50,8 @@ public sealed class ThemeDark : ResourceDictionary
         this["Color.TopBarFieldFill"] = SaffronPalette.Dark.TopBarFieldFill;
         this["Color.TopBarPillFill"] = SaffronPalette.Dark.TopBarPillFill;
         this["Color.TopBarControlFill"] = SaffronPalette.Dark.TopBarControlFill;
-        this["Color.TopBarAttention"] = SaffronPalette.Dark.TopBarAttention;
+        this["Color.MarkPetalCentre"] = SaffronPalette.Dark.MarkPetalCentre;
+        this["Color.MarkPetalSide"] = SaffronPalette.Dark.MarkPetalSide;
+        this["Color.SaffronGold"] = SaffronPalette.Dark.SaffronGold;
     }
 }

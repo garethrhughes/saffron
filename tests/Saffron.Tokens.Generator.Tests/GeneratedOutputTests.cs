@@ -27,14 +27,16 @@ public sealed partial class GeneratedOutputTests
         ("WarnMark", "warn", 22),
     ];
 
-    // DELTA-2026-11-30-top-bar.md sections 2 and 3: literal on purpose, the same in every theme.
-    private static readonly (string Role, string Rgba)[] TopBarLiterals =
+    // DELTA-2026-11-30-top-bar.md sections 2, 3 and 8: literal on purpose, the same in every theme.
+    private static readonly (string Role, string Rgba)[] FixedLiterals =
     [
         ("TopBarFieldBorder", "#ffffff29"),
         ("TopBarFieldFill", "#ffffff0f"),
         ("TopBarPillFill", "#ffffff1a"),
         ("TopBarControlFill", "#ffffff1f"),
-        ("TopBarAttention", "#fbbf24ff"),
+        ("MarkPetalCentre", "#a78bfaff"),
+        ("MarkPetalSide", "#8b5cf6ff"),
+        ("SaffronGold", "#fbbf24ff"),
     ];
 
     public static TheoryData<string, string> Themes => new()
@@ -116,11 +118,11 @@ public sealed partial class GeneratedOutputTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void The_top_bar_literals_are_the_same_in_every_theme(string theme, string fileName)
+    public void The_fixed_literals_are_the_same_in_every_theme(string theme, string fileName)
     {
         Dictionary<string, string> palette = ReadPalette(ClassSuffix(fileName));
 
-        foreach ((string role, string rgba) in TopBarLiterals)
+        foreach ((string role, string rgba) in FixedLiterals)
         {
             palette[role].ShouldBe(rgba, $"{theme} {role}");
         }
@@ -130,7 +132,7 @@ public sealed partial class GeneratedOutputTests
     [MemberData(nameof(Themes))]
     public void A_theme_holds_nothing_but_the_css_derived_and_top_bar_roles(string theme, string fileName)
     {
-        int expected = Css[theme].Count + PlanDerivedRoles.Length + TopBarLiterals.Length;
+        int expected = Css[theme].Count + PlanDerivedRoles.Length + FixedLiterals.Length;
 
         ReadDictionary(fileName).Count.ShouldBe(expected);
         ReadPalette(ClassSuffix(fileName)).Count.ShouldBe(expected);
