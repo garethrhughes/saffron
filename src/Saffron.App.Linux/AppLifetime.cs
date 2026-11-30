@@ -47,7 +47,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         }
 
         _session = new AppSession(host, ui, shell, () => Compose(ui));
-        _ = StartAsync(_session);
+        _ = StartAsync(_session, ui);
     }
 
     /// <summary>Blocks until the engine has stopped, or the patience runs out. Called by <see cref="Program"/> as the process ends.</summary>
@@ -72,7 +72,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         }
     }
 
-    private async Task StartAsync(AppSession session)
+    private async Task StartAsync(AppSession session, MauiUiDispatcher ui)
     {
         try
         {
@@ -80,7 +80,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            // An engine that threw instead of answering is an engine that did not start.
             StartFailed(logger, exception.GetType().Name);
+            ui.Post(() => shell.ShowStartupError(new EngineStart(EngineStartOutcome.StorageUnavailable, Path.Combine(paths.DataDirectory, LogFolder))));
         }
     }
 

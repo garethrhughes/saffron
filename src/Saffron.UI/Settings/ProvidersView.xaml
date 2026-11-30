@@ -144,16 +144,19 @@
                     <!-- PLACEHOLDER (DQ-14): the program the provider needs on this machine. -->
                     <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasRuntime}" />
                     <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
-                          ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
+                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
                           IsVisible="{Binding HasRuntime}">
                         <Label Grid.Column="0" Text="{Binding RuntimeName}" Style="{StaticResource Text.BodyMedium}"
                                TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
-                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
-                               IsVisible="{Binding HasRuntimeVersion}" />
-                        <Label Grid.Column="2" Text="{Binding RuntimeNote}" Style="{StaticResource Text.Caption}"
-                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                               IsVisible="{Binding HasRuntimeNote}" />
+                        <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.RowGap}"
+                                               VerticalOptions="Center">
+                            <Label Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
+                                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                                   IsVisible="{Binding HasRuntimeVersion}" />
+                            <Label Text="{Binding RuntimeNote}" Style="{StaticResource Text.Caption}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                   IsVisible="{Binding HasRuntimeNote}" />
+                        </HorizontalStackLayout>
                     </Grid>
 
                     <!-- What running a thread sends, and to whom (PIA 0001, condition 3). -->

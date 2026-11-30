@@ -71,8 +71,18 @@ public static partial class MauiProgram
         return builder.Build();
     }
 
+    /// <summary>True when this build can show <paramref name="name"/>. A build without the fidelity hooks has no fixture.</summary>
+    public static bool IsKnownFixture(string name)
+    {
+        bool known = false;
+        CheckFixture(name, ref known);
+        return known;
+    }
+
     /// <summary>Composes the fakes for the fixture the command line names, in a build that has them.</summary>
     static partial void AddFixture(IServiceCollection services, LaunchOptions options, ref bool added);
+
+    static partial void CheckFixture(string name, ref bool known);
 
     /// <summary>How the native button handler talks to the UI's button type, which Saffron.Platform.Linux never sees.</summary>
     private static ContentButtonAdapter<ContentButton> ContentButtons { get; } = new(

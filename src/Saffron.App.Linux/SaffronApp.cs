@@ -48,8 +48,13 @@ public sealed class SaffronApp : Application
             Height = Metrics.Window.DesignHeight,
         };
 
+        // The engine starts now, off this thread, so it is under way before the first frame is drawn.
+        _services.GetRequiredService<AppLifetime>().Start(page.Dispatcher);
+
         Gtk4Shell shell = _services.GetRequiredService<Gtk4Shell>();
         window.Created += (_, _) => shell.Attach(page, Palette);
+        window.MinimumWidth = Metrics.MinimumWindow.Width;
+        window.MinimumHeight = Metrics.MinimumWindow.Height;
         window.Destroying += (_, _) => AppLog.Stopping(_logger);
         long elapsedMilliseconds = (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
         AppLog.WindowCreated(_logger, elapsedMilliseconds);

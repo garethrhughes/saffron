@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Platform;
 using Saffron.Platform.Startup;
@@ -9,6 +10,7 @@ public sealed class Program : GtkMauiApplication
     private const int UsageExitCode = 2;
 
     private static LaunchOptions _options = new();
+    private static MauiApp? _app;
 
     public static int Main(string[] args)
     {
@@ -17,6 +19,12 @@ public sealed class Program : GtkMauiApplication
             // The one place a console write is right: the process is refusing to start and there is no window.
             Console.Error.WriteLine(error);
             Console.Error.WriteLine(LaunchOptions.Usage);
+            return UsageExitCode;
+        }
+
+        if (options.FidelityFixture is { } fixture && !MauiProgram.IsKnownFixture(fixture))
+        {
+            Console.Error.WriteLine($"There is no fixture called {fixture} in this build.");
             return UsageExitCode;
         }
 
@@ -32,6 +40,9 @@ public sealed class Program : GtkMauiApplication
 
         // GTK's own argument parser rejects options it does not know, so it is given none.
         app.Run([]);
+
+        // The window has closed: working threads are paused and the store is flushed before the process ends.
+        _app?.Services.GetService<AppLifetime>()?.Stop();
         return 0;
     }
 
@@ -43,5 +54,5 @@ public sealed class Program : GtkMauiApplication
     /// </summary>
     protected override bool CreateDesktopEntry => false;
 
-    protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp(_options);
+    protected override MauiApp CreateMauiApp() => _app = MauiProgram.CreateMauiApp(_options);
 }

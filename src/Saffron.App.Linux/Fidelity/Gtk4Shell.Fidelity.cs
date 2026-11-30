@@ -123,7 +123,7 @@ public sealed partial class Gtk4Shell
             }
 
             Dictionary<string, Rect> boxes = WriteGeometry(page, window, Path.Combine(directory, GeometryFileName));
-            WriteColours(boxes, services.GetRequiredService<LaunchPalette>().Palette, Path.Combine(directory, ColoursFileName));
+            WriteColours(boxes, _palette, Path.Combine(directory, ColoursFileName));
             await File.WriteAllTextAsync(Path.Combine(directory, ReadyFileName), string.Empty);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -150,11 +150,15 @@ public sealed partial class Gtk4Shell
                 continue;
             }
 
+            // An element that is not on screen (a hidden page, a pooled row) is left out: the same id may be
+            // carried by the one that is, and an expected element that is missing still fails the comparison.
             bool shown = visual.IsVisible && widget.GetMapped();
-            if (shown)
+            if (!shown)
             {
-                visible.TryAdd(id, new Rect(bounds.GetX(), bounds.GetY(), bounds.GetWidth(), bounds.GetHeight()));
+                continue;
             }
+
+            visible.TryAdd(id, new Rect(bounds.GetX(), bounds.GetY(), bounds.GetWidth(), bounds.GetHeight()));
 
             json.WriteStartObject();
             json.WriteString("id", id);

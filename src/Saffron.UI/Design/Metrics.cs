@@ -231,6 +231,10 @@ public static class Metrics
         public const double InputInsetVertical = 2;
         public const double InputInsetHorizontal = 2;
 
+        /// <summary>PLACEHOLDER: the scroll bar the input shows at its maximum height is not drawn in any frame.</summary>
+        public const double ScrollBarWidth = 6;
+        public const double ScrollBarRadius = 3;
+
         public static readonly Thickness OuterPadding = new(OuterPaddingHorizontal, OuterPaddingTop, OuterPaddingHorizontal, OuterPaddingBottom);
         public static readonly Thickness ReplyPadding = new(PaddingHorizontal, PaddingTop, PaddingHorizontal, PaddingBottom);
         public static readonly Thickness NewThreadPadding = new(PaddingHorizontal, NewThreadPaddingTop, PaddingHorizontal, PaddingBottom);

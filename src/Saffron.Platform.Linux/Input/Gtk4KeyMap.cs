@@ -12,6 +12,19 @@ public static class Gtk4KeyMap
     private const uint Escape = 0xff1b;
     private const uint Tab = 0xff09;
     private const uint IsoLeftTab = 0xfe20;
+    private const uint HomeKey = 0xff50;
+    private const uint EndKey = 0xff57;
+    private const uint PageUpKey = 0xff55;
+    private const uint PageDownKey = 0xff56;
+
+    /// <summary>Key names Saffron.Contracts has no constant for yet: the keys that move a list.</summary>
+    public const string PageUp = "PageUp";
+    public const string PageDown = "PageDown";
+    public const string Home = "Home";
+    public const string End = "End";
+
+    /// <summary>The return key as a key cap draws it on Linux and Windows, beside the modifier's word.</summary>
+    public const string ReturnGlyph = "\u21b5";
 
     /// <summary>The chord for a key press, or null for a key Saffron has no name for (a bare modifier, an arrow, ...).</summary>
     public static KeyChord? ToChord(uint keyValue, bool control, bool shift, bool alt)
@@ -21,6 +34,10 @@ public static class Gtk4KeyMap
             Return or KeypadEnter => KeyNames.Enter,
             Escape => KeyNames.Escape,
             Tab or IsoLeftTab => KeyNames.Tab,
+            PageUpKey => PageUp,
+            PageDownKey => PageDown,
+            HomeKey => Home,
+            EndKey => End,
             >= 'a' and <= 'z' => ((char)(keyValue - 'a' + 'A')).ToString(),
             (>= 'A' and <= 'Z') or (>= '0' and <= '9') => ((char)keyValue).ToString(),
             _ => null,
@@ -37,5 +54,6 @@ public static class Gtk4KeyMap
     }
 
     /// <summary>"Ctrl K", "Ctrl Shift P": Linux shows and uses Ctrl (ADR 0003, amendment of 2026-11-30).</summary>
-    public static string Describe(KeyChord chord) => KeyCapText.Describe(chord, KeyCapStyle.Words);
+    public static string Describe(KeyChord chord) =>
+        KeyCapText.Describe(chord.Key == KeyNames.Enter ? chord with { Key = ReturnGlyph } : chord, KeyCapStyle.Words);
 }
