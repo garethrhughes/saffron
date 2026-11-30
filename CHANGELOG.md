@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A clear stop when commands can't run.** If Claude Code's sandbox cannot start commands on this computer (Ubuntu's AppArmor restriction), the thread says so and points at the setup notes, instead of blaming the Claude Code version.
 - **The agent asks before it runs a command.** A card in the thread shows the command and why: Allow once, Always allow in this thread, or Deny, with any text in the composer sent as the note. The side panel marks the thread, and a command's row shows its last two lines of output.
 - **Shell commands in the Scratchpad.** An agent can run shell commands, each only after your answer; reads and edits in the thread's folder need none. Quitting while it waits leaves the thread Failed with Retry.
 - **Stronger checks on the Claude Code program.** Saffron records its content hash when it pins the program, checks it at every start and against the running program before each turn, and ends every process the turn started when the turn ends.

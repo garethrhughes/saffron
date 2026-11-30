@@ -95,6 +95,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
     [InlineData(RunErrorKind.ModelUnavailable)]
     [InlineData(RunErrorKind.FolderUnsafe)]
     [InlineData(RunErrorKind.RuntimeManaged)]
+    [InlineData(RunErrorKind.SandboxUnavailable)]
     public async Task Retry_is_refused_for_an_error_that_cannot_be_retried(RunErrorKind kind)
     {
         await _fixture.StartAsync();

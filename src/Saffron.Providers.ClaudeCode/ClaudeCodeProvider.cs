@@ -442,7 +442,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             {
                                 // Y-1: the sandbox cannot start a command on this machine. The agent is not left to retry.
                                 killReason = SandboxUnavailable;
-                                failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, SandboxUnavailable);
+                                failure = new TurnFailed(RunErrorKind.SandboxUnavailable, Retryable: false, RetryAfter: null, SandboxUnavailable);
                                 break;
                             }
                         }

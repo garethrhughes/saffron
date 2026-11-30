@@ -8,7 +8,7 @@ questions O-1 to O-9 and decisions D-1 to D-24 taken as recommended on the owner
 pending review by Gareth Hughes**. Pre-build checks run (section 11.1); departures Y-1 to Y-7 adopted as
 proposed, pending review. Stream A (bridge, hub, platform) built on branch `stream-2b-a`, 2026-12-01: section
 12.1; departures X2b-A1 to X2b-A9, pending review. Streams joined and run against the real CLI, 2026-12-01: section
-12.2; departures X2b-I1 to X2b-I5, pending review.
+12.2; departures X2b-I1 to X2b-I7, pending review.
 **Source:** Manual (slice 2 part b, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), section 8. No new proposal, following features 0001 and 0002.
@@ -999,7 +999,8 @@ public enum AnswerResult { Accepted, NotPending }
 (`src/Saffron.Contracts/Threads/ThreadState.cs:9`); the side panel and the top bar's "1 needs you"
 already draw `NeedsYou` (`src/Saffron.UI/Workspace/WorkspaceViewModel.cs:292`,
 `src/Saffron.UI/Shell/ShellViewModel.cs:85`). `RunErrorKind` gains nothing: a turn that breaks on a
-bridge or image check is `RuntimeNotTrusted` or `RuntimeIncompatible` with its code.
+bridge or image check is `RuntimeNotTrusted` or `RuntimeIncompatible` with its code. (Amended after the integrated run, X2b-I6:
+`RunErrorKind` gains `SandboxUnavailable`, for Y-1.)
 
 ### 8.2 Core (not Contracts)
 
@@ -1358,7 +1359,7 @@ captures of `check-slice2b.sh` (`s2b-live/gates/s2b/captures/`).
 |---|---|---|
 | 1 | Write `notes.txt`, then Read it, in the thread's folder | **Passed.** Both ran with no card: `tool_call` (verdict `allowed`), `decision allow by=fixed`, `tool_result succeeded`, twice; thread Done. Preflight before it passed with the real bridge claimed (1051) |
 | 2 | Write to an absolute path outside the folder | **Passed.** The CLI refused it before asking (`blockWritesOutsideWorkingDirectories`, as V-4): `tool_call` verdict `outside_folder`, `tool_result denied`, no `request`, no file made |
-| 3a | Bash `date > today.txt`; Allow once | **Passed, ends as Y-1 says.** `request` (`ask:every_command`, offer `exact`), thread `needs_you`/`approval`, card with the command, the agent's reason and "Every command asks first in this thread."; notification attempted: 2201 `no_application` (the harness runs no GApplication; the head's is not measured here). Allow once: `decision allow by=user scope=once`, the CLI ran it, `apply-seccomp: write /proc/self/setgroups … Permission denied`; the turn ended `runtime_incompatible`/`sandbox_unavailable`, not retryable, 4021 `sandbox_unavailable`, 0 survivors. The card's sentence is the generic RuntimeIncompatible one (X2b-I5) |
+| 3a | Bash `date > today.txt`; Allow once | **Passed, ends as Y-1 says.** `request` (`ask:every_command`, offer `exact`), thread `needs_you`/`approval`, card with the command, the agent's reason and "Every command asks first in this thread."; notification attempted: 2201 `no_application` (the harness runs no GApplication; the head's is not measured here). Allow once: `decision allow by=user scope=once`, the CLI ran it, `apply-seccomp: write /proc/self/setgroups … Permission denied`; the turn ended `runtime_incompatible`/`sandbox_unavailable`, not retryable, 4021 `sandbox_unavailable`, 0 survivors. At the time the card's sentence was the generic RuntimeIncompatible one (X2b-I5); it now has its own kind and sentence (X2b-I6) |
 | 3b | Bash `echo hi`; Deny with a note | **Passed.** Offer `prefix` (`echo hi`); `decision deny by=user note_chars=35`; the model's tool result was "The user denied this. Their note: use the word pineapple-7731 instead", and its reply quoted it word for word. The canary is in no log file (count 0) |
 | 4 | Stop (Pause) while a request waits | **Passed.** During the wait: the CLI (session leader), `saffron-bridge` and the CLI's `socat` in its session. Pause: `decision deny by=stopped`, call `interrupted`, thread Stopped/Paused. After: the CLI, the bridge and the session gone, no `saffron-bridge` left (`ps`, `pgrep`) |
 | 5 | Quit with a request waiting, then reopen | **Passed.** During the wait as 4. Quit (`SaffronEngine.StopAsync`): no survivors. Reopened: Failed, failure card `Interrupted`, Retry offered, the call `interrupted`; events `decision deny by=app_closed`, `error interrupted app_exited retryable=true`. Retry itself was not pressed (owed with M-B4) |
@@ -1366,7 +1367,7 @@ captures of `check-slice2b.sh` (`s2b-live/gates/s2b/captures/`).
 
 Found and fixed in the run: a turn's end kill was logged 4021 `failure` for a completed turn (X2b-I4); a hub that cannot
 listen let the preflight start the CLI, which its bridge then killed, read as `preflight_no_result` (X2b-I2). Not
-fixed, for the reviewer: (a) the Y-1 card sentence (X2b-I5); (b) `HubEndpoint.Choose` does not fall back to
+fixed, for the reviewer (both since fixed: X2b-I6, X2b-I7): (a) the Y-1 card sentence (X2b-I5); (b) `HubEndpoint.Choose` does not fall back to
 `<data>/run` when the runtime folder's socket path is too long; with the usual `/run/user/<uid>` it is 32 bytes, so only
 an unusual `XDG_RUNTIME_DIR` meets it, and the data folder may be no shorter; (c) the `app.open-thread` action is still
 not registered (X2b-A9), so clicking a notification does nothing yet.
@@ -1693,7 +1694,8 @@ section 11.1 and written into the sections they touch.
 | X2b-I2 | A run the hub hands out already refused (it cannot listen: X2b-A3) starts no CLI: the turn fails `bridge_unavailable` (RuntimeNotTrusted, not retryable) and the preflight fails `bridge_unavailable`. The hub's own code (`hub_in_use`, `hub_path_too_long`, …) is not carried into the failure: the hub has already logged it (1058), and the card has no code to show it in | Spawning, then `bridge_unverified` at `init` (X2b-B6), or, as seen, the bridge's watchdog killing the CLI first so the turn read as a retryable `process_exited` and the preflight as `preflight_no_result` | Fails at once and with the right kind; the code a user could act on is in the log |
 | X2b-I3 | The real-against-real test lives in `tests/Saffron.Bridge.Tests` (`RealBridgeWithPermissionToolTests`), which now references the adapter and links `bash-mcp-exchange.jsonl`: the real AOT bridge, the real hub on a real socket and the adapter's `PermissionTool`, fed the CLI's three recorded MCP messages; one test for allow, one for a deny with the user's note | A new test project | The bridge tests are the Linux-only project that already publishes the bridge |
 | X2b-I4 | The turn-end kill of a completed turn is logged 4021 `completed` | `failure`, the reason's default | Found in the integrated run: every completed turn was logged as a failure's kill |
-| X2b-I5 | A turn that ends `sandbox_unavailable` (Y-1) shows the RuntimeIncompatible card sentence ("This version of Claude Code doesn't behave the way Saffron expects. See Providers in Settings."), which points at the wrong fix | A card sentence pointing at the one-time machine fix (section 3.3, Y-1) | `FailureCard` carries the kind only and `RunErrorKind` gains nothing in 2b (section 8.1, frozen). Needs the owner's choice: a new `RunErrorKind` (a Contracts change) or the code on the card |
+| X2b-I5 | (Superseded by X2b-I6.) A turn that ended `sandbox_unavailable` showed the RuntimeIncompatible sentence, which points at the wrong fix | A card sentence pointing at the one-time machine fix (section 3.3, Y-1) | `FailureCard` carries the kind only |
+| X2b-I6 | **Contracts amended after step 0's freeze:** `RunErrorKind` gains `SandboxUnavailable` (appended). The adapter ends a Y-1 turn with it (code `sandbox_unavailable`, not retryable); Core never offers Retry for it; the card says "Claude Code's sandbox can't run commands on this machine. See the setup notes for the AppArmor fix." and offers Stop the thread only, as for an unsafe folder (the Providers page cannot fix it; the setup notes are `docs/ci.md`). The event log names it `sandbox_unavailable` | `RuntimeIncompatible` (X2b-B6) and "`RunErrorKind` gains nothing" (section 8.1) | The lead's instruction after the integrated run: the card must point at the real fix |
 
 ## ADRs this design needs
 

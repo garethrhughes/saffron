@@ -47,7 +47,8 @@ internal sealed partial class ThreadEngine(
 
     /// <summary>Kinds the failure card never offers Retry for (section 5.2): it offers Open Providers.</summary>
     private static readonly HashSet<RunErrorKind> NotRetryable =
-        [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable, RunErrorKind.FolderUnsafe, RunErrorKind.RuntimeManaged];
+        [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable, RunErrorKind.FolderUnsafe, RunErrorKind.RuntimeManaged,
+         RunErrorKind.SandboxUnavailable];
 
     /// <summary>A checkpoint of streaming text at most this long after text arrived; with the store's batch window it is the 250 ms of ADR 0011.</summary>
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromMilliseconds(200);

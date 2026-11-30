@@ -114,6 +114,17 @@ public sealed class FailureCardTests : IDisposable
         card.Body.ShouldStartWith("This thread's folder holds a file Saffron won't run");
     }
 
+    /// <summary>X2b-I6: commands cannot run on this machine; the card points at the setup notes and offers Stop the thread only.</summary>
+    [Fact]
+    public void A_card_for_a_sandbox_that_cannot_run_commands_offers_only_stop()
+    {
+        FailureCardRow card = CardRow(Shown(Card(RunErrorKind.SandboxUnavailable, canRetry: false, finished: 0)));
+
+        (card.OffersRetry, card.OffersProviders).ShouldBe((false, false));
+        card.ButtonLabels.ShouldBe(["Stop the thread"]);
+        card.Body.ShouldBe("The agent runtime's sandbox can't run commands on this machine. See the setup notes for the AppArmor fix. Nothing had finished.");
+    }
+
     [Fact]
     public void Open_providers_on_the_card_opens_the_providers_page()
     {

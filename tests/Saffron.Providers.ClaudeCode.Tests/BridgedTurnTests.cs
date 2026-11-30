@@ -174,7 +174,7 @@ public sealed class BridgedTurnTests : IDisposable
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
         events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Failed);
-        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "sandbox_unavailable"));
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.SandboxUnavailable, Retryable: false, RetryAfter: null, "sandbox_unavailable"));
         events.OfType<UsageReported>().ShouldBeEmpty();
         process.Input.ShouldHaveSingleItem();
     }

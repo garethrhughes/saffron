@@ -23,6 +23,12 @@ public enum RunErrorKind
 
     /// <summary>The program has settings on this computer that Saffron cannot check, such as an administrator's (feature 0002, infosec F11).</summary>
     RuntimeManaged,
+
+    /// <summary>
+    /// The program's sandbox cannot start any command on this machine (feature 0003, Y-1; X2b-I6). A one-time machine
+    /// setting fixes it; Retry and the Providers page cannot.
+    /// </summary>
+    SandboxUnavailable,
 }
 
 /// <summary>
