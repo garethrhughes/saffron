@@ -6,5 +6,6 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Tighter checks around file tools.** Saffron now refuses to start a turn when the Claude Code program, a folder above it, or a config file it keeps in the thread's folder has changed, and stops a run that wrote or read outside its folder. Screen readers name each tool row.
 - **Agents can read and write files in a Scratchpad thread.** Each tool call shows as a row; a call outside the thread's folder is denied and shown; a run that breaks offers Retry; and Saffron checks the Claude Code program before it runs it.
 - **Start a thread and watch the reply arrive.** Type a message in a new Scratchpad thread, pause it, send a follow-up, and find it again in the side panel. Settings has a Providers page where you paste your token. Linux only for now.
