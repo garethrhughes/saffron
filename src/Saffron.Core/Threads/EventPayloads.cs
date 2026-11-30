@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
 
 namespace Saffron.Core.Threads;
 
@@ -57,7 +58,7 @@ public sealed record PendingDeletion(string ProviderId, string? Session, long At
 /// <summary>The value of a <c>provider.&lt;id&gt;.auth</c> setting.</summary>
 public sealed record AuthSetting(string Status, long At);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(MessagePayload))]
 [JsonSerializable(typeof(StepStartedPayload))]
 [JsonSerializable(typeof(StepFinishedPayload))]
@@ -67,6 +68,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]
+[JsonSerializable(typeof(RuntimeSetting))]
 public sealed partial class EventJson : JsonSerializerContext;
 
 /// <summary>The names error kinds have in an <c>error</c> event: the enum's name in snake case.</summary>

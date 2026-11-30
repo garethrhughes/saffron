@@ -59,6 +59,7 @@ public sealed class EngineFixture : IAsyncDisposable
         {
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
+            HomeDirectory = FakeProvider.HomeDirectory,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

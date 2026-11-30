@@ -32,7 +32,9 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         card.Connection.ShouldBe(ProviderConnection.Connected);
         card.StoreProblem.ShouldBe(SecretStoreProblem.None);
         card.Credential.ShouldBe(new CredentialCard("fake-token", "Fake token", "Paste the fake token", IsStored: true));
-        card.Runtime.ShouldBe(new RuntimeCard("Fake Runtime", RuntimeState.Found, "1.0.0", IsTestedVersion: true));
+        card.Runtime.ShouldBe(new RuntimeCard(
+            "Fake Runtime", RuntimeState.Found, "1.0.0", IsTestedVersion: true,
+            "~/.local/bin/fake", "~/.local/share/fake/versions/1.0.0", RuntimeTrust.Trusted, ProblemCode: null, CanAllowUntested: false));
         card.Models.ShouldBe([new ModelChip("fake-large", IsDefault: false), new ModelChip("fake-default", IsDefault: true)]);
     }
 
@@ -51,19 +53,25 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(RuntimeState.Missing)]
-    [InlineData(RuntimeState.Unusable)]
-    public async Task With_the_runtime_missing_or_unusable_the_composer_is_blocked_and_no_thread_record_is_created(RuntimeState state)
+    [InlineData("runtime_missing", RuntimeState.Missing, SendBlock.RuntimeMissing, ProviderConnection.RuntimeMissing, RuntimeTrust.NotChecked)]
+    [InlineData("refused_no_version", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.Unsafe)]
+    [InlineData("refused_mode", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.Unsafe)]
+    [InlineData("refused_unsupported_platform", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.UnsupportedPlatform)]
+    public async Task With_the_runtime_missing_or_refused_the_composer_is_blocked_and_no_thread_record_is_created(
+        string code, RuntimeState state, SendBlock block, ProviderConnection connection, RuntimeTrust trust)
     {
-        _fixture.Provider.Runtime = new RuntimeProbe("Fake Runtime", state, state == RuntimeState.Unusable ? "0.1.0" : null, IsTestedVersion: false);
+        _fixture.Provider.Resolution = FakeProvider.Refused(code);
         await _fixture.StartAsync();
 
         StartThreadResult result = await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", TestContext.Current.CancellationToken);
 
-        result.ShouldBe(new ThreadRefused(SendBlock.RuntimeMissing));
+        result.ShouldBe(new ThreadRefused(block));
         ProviderCard card = await CardAsync();
-        card.Connection.ShouldBe(ProviderConnection.RuntimeMissing);
+        card.Connection.ShouldBe(connection);
         card.Runtime!.State.ShouldBe(state);
+        card.Runtime.Trust.ShouldBe(trust);
+        card.Runtime.ProblemCode.ShouldBe(code);
+        _fixture.Provider.Preflights.ShouldBeEmpty();
         await NothingWasCreatedAsync();
     }
 

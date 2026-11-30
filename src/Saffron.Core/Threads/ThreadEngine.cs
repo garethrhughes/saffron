@@ -468,6 +468,8 @@ internal sealed partial class ThreadEngine(
                 WorkingDirectory = paths.ScratchDirectory(entry.Id),
                 ProviderStateDirectory = paths.ProviderStateDirectory(entry.ProviderId, entry.Id),
                 Credential = settings.Credential,
+                GrantedTools = ScratchpadPolicy.Tools,
+                Runtime = settings.Pin,
             };
             TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
             (end, characters) = await ConsumeAsync(entry, turn, request, stepExecutionId).ConfigureAwait(false);
@@ -805,8 +807,10 @@ internal sealed partial class ThreadEngine(
                 case Failed { Kind: RunErrorKind.CredentialRejected }:
                     await settings.MarkRejectedAsync(CancellationToken.None).ConfigureAwait(false);
                     break;
-                case Failed { Kind: RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible }:
-                    await settings.ReprobeAsync(CancellationToken.None).ConfigureAwait(false);
+                case Failed { Kind: RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeNotTrusted } refused:
+                    // The adapter found the pinned file changed or gone at spawn: the card says so. An init
+                    // mismatch or a policy breach (RuntimeIncompatible) leaves the card alone (section 3.4).
+                    await settings.OnRuntimeRefusedAsync(refused.Code).ConfigureAwait(false);
                     break;
                 default:
                     break;

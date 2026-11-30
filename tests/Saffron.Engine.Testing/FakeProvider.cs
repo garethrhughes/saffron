@@ -83,6 +83,17 @@ public sealed class FakeProvider : IProvider
 {
     public const string TranscriptFileName = "transcript.jsonl";
 
+    /// <summary>Where the fake runtime is "found" on PATH; under <see cref="HomeDirectory"/>, so the card shows it with <c>~</c>.</summary>
+    public const string FoundPath = "/home/someone/.local/bin/fake";
+
+    /// <summary>The file the found path links to.</summary>
+    public const string TargetPath = "/home/someone/.local/share/fake/versions/1.0.0";
+
+    /// <summary>The home folder a head would hand the engine; a made-up one.</summary>
+    public const string HomeDirectory = "/home/someone";
+
+    public const string TestedVersion = "1.0.0";
+
     private readonly Lock _gate = new();
     private readonly Queue<FakeTurn> _turns = new();
     private readonly List<TurnRequest> _requests = [];
@@ -90,7 +101,10 @@ public sealed class FakeProvider : IProvider
     private readonly List<int> _runningAtDeletion = [];
     private readonly List<SessionDataRef> _deleted = [];
     private readonly FakeCredentialScheme _scheme = new();
+    private readonly List<RuntimePin> _preflights = [];
     private int _running;
+    private int _resolveCalls;
+    private int _checkCalls;
 
     public ProviderId Id { get; } = new("fake");
 
@@ -102,7 +116,54 @@ public sealed class FakeProvider : IProvider
 
     public CredentialKind CredentialKind => _scheme.Kinds[0];
 
-    public RuntimeProbe Runtime { get; set; } = new("Fake Runtime", RuntimeState.Found, "1.0.0", IsTestedVersion: true);
+    public string RuntimeName => "Fake Runtime";
+
+    /// <summary>What the next "Check again" (or the first start) finds. Defaults to a tested pin.</summary>
+    public RuntimeResolution Resolution { get; set; } = Resolved(Pin());
+
+    /// <summary>What CheckRuntime answers: null when the pinned file is as it was, or a refusal code.</summary>
+    public string? CheckResult { get; set; }
+
+    /// <summary>What the next preflight answers.</summary>
+    public PreflightResult PreflightResult { get; set; } = new(Passed: true, Code: null);
+
+    /// <summary>Set to make a preflight wait until the test lets it go on.</summary>
+    public TurnGate? PreflightGate { get; set; }
+
+    /// <summary>The versions IsTestedVersion accepts.</summary>
+    public ISet<string> TestedVersions { get; } = new HashSet<string>(StringComparer.Ordinal) { TestedVersion };
+
+    public int RuntimeContractVersion { get; set; } = 2;
+
+    /// <summary>PATH searches, each with its one version run.</summary>
+    public int ResolveCalls => Volatile.Read(ref _resolveCalls);
+
+    /// <summary>Re-reads of the pinned file's identity. They start nothing.</summary>
+    public int CheckCalls => Volatile.Read(ref _checkCalls);
+
+    /// <summary>The pin each preflight ran against, in order.</summary>
+    public IReadOnlyList<RuntimePin> Preflights
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _preflights];
+            }
+        }
+    }
+
+    /// <summary>Every process a real adapter would have started: the version run of each resolution, each preflight, each turn (AC-5).</summary>
+    public int Spawns
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _resolveCalls + _preflights.Count + _requests.Count;
+            }
+        }
+    }
 
     /// <summary>A folder standing in for the runtime's temp root, where a real one writes outside its state folder.</summary>
     public string? TempRoot { get; set; }
@@ -183,25 +244,52 @@ public sealed class FakeProvider : IProvider
     public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)]);
 
-    public Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken) => Task.FromResult(Runtime);
+    /// <summary>A pin as a resolution would make it; <paramref name="inode"/> tells two pins apart.</summary>
+    public static RuntimePin Pin(string version = TestedVersion, ulong inode = 4242, string foundPath = FoundPath, string targetPath = TargetPath) =>
+        new(foundPath, targetPath, Device: 2049, inode, Size: 1_000_000, ModifiedUnixMs: 1_760_000_000_000, version, ResolvedAt: 1_760_000_000_000);
 
-    public int RuntimeContractVersion => 2;
+    public static RuntimeResolution Resolved(RuntimePin pin) => new(pin, RefusedCode: null, pin.FoundPath, pin.ResolvedPath, pin.Version);
 
-    public bool IsTestedVersion(string version) => true;
+    public static RuntimeResolution Refused(string code, string? version = null) =>
+        new(Pin: null, code, code == "runtime_missing" ? null : FoundPath, code == "runtime_missing" ? null : TargetPath, version);
 
-    public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    public bool IsTestedVersion(string version) => TestedVersions.Contains(version);
 
-    public string? CheckRuntime(RuntimePin pin) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _resolveCalls);
+        return Task.FromResult(Resolution);
+    }
 
-    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+    public string? CheckRuntime(RuntimePin pin)
+    {
+        Interlocked.Increment(ref _checkCalls);
+        return CheckResult;
+    }
+
+    public async Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _preflights.Add(pin);
+        }
+
+        if (PreflightGate is TurnGate gate)
+        {
+            await gate.EnterAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return PreflightResult;
+    }
 
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        if (request.GrantedTools.Count > 0)
+        if (request.GrantedTools.Count > 0 && !request.GrantedTools.ToHashSet(StringComparer.Ordinal).SetEquals(ScratchpadPolicy.Tools))
         {
-            throw new NotSupportedException("The fake provider has no tools.");
+            // As the adapter does (feature 0002, section 3.2): the empty set or exactly the Scratchpad's five.
+            throw new NotSupportedException("The fake provider accepts no tools or exactly the Scratchpad's.");
         }
 
         return PlayAsync(request, host, cancellationToken);
@@ -283,7 +371,7 @@ public sealed class FakeProvider : IProvider
                         await gate.EnterAsync(cancellationToken).ConfigureAwait(false);
                         break;
                     case FakeTurn.SessionMarker:
-                        yield return new SessionStarted(request.Session is ResumeSession resumed ? resumed.Handle : ((NewSession)request.Session).Id.ToString(), Runtime.Version ?? string.Empty);
+                        yield return new SessionStarted(request.Session is ResumeSession resumed ? resumed.Handle : ((NewSession)request.Session).Id.ToString(), request.Runtime?.Version ?? string.Empty);
                         break;
                     default:
                         cancellationToken.ThrowIfCancellationRequested();
