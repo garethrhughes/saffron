@@ -1,0 +1,153 @@
+using System.Diagnostics;
+using System.Globalization;
+using Saffron.Core.Diagnostics;
+using Saffron.Platform.Linux.Files;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Platform.Linux.Tests.Files;
+
+/// <summary>
+/// The Linux file identity reader against real files (feature 0002, section 2.4; departure X-4). Expected values
+/// come from coreutils' <c>stat</c>, <c>id</c> and <c>getent</c> run on the same paths, never from this machine's names.
+/// </summary>
+public sealed class StatxFileIdentityReaderTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("saffron-statx-").FullName;
+    private readonly StatxFileIdentityReader _reader = new();
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    [Fact]
+    public void It_is_supported_and_knows_the_effective_user()
+    {
+        _reader.IsSupported.ShouldBeTrue();
+        _reader.CurrentUserId.ShouldBe(uint.Parse(Run("id", "-u"), CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void A_file_is_read_as_stat_sees_it()
+    {
+        string file = Path.Combine(_root, "program");
+        File.WriteAllText(file, "twelve bytes");
+
+        FileIdentity identity = _reader.Read(file).ShouldNotBeNull();
+
+        identity.IsRegularFile.ShouldBeTrue();
+        identity.IsDirectory.ShouldBeFalse();
+        identity.IsLink.ShouldBeFalse();
+        identity.Size.ShouldBe(12);
+        ShouldMatchStat(identity, file);
+    }
+
+    [Fact]
+    public void A_folder_is_read_as_a_folder()
+    {
+        FileIdentity identity = _reader.Read(_root).ShouldNotBeNull();
+
+        identity.IsDirectory.ShouldBeTrue();
+        identity.IsRegularFile.ShouldBeFalse();
+        identity.IsLink.ShouldBeFalse();
+        ShouldMatchStat(identity, _root);
+    }
+
+    [Fact]
+    public void A_link_is_read_as_the_link_and_not_followed()
+    {
+        string file = Path.Combine(_root, "target");
+        File.WriteAllText(file, "a much longer content than the link itself holds");
+        string link = Path.Combine(_root, "link");
+        File.CreateSymbolicLink(link, file);
+
+        FileIdentity identity = _reader.Read(link).ShouldNotBeNull();
+        FileIdentity target = _reader.Read(file).ShouldNotBeNull();
+
+        identity.IsLink.ShouldBeTrue();
+        identity.IsRegularFile.ShouldBeFalse();
+        identity.Inode.ShouldNotBe(target.Inode);
+        identity.Size.ShouldBe(file.Length);
+        ShouldMatchStat(identity, link);
+    }
+
+    [Theory]
+    [InlineData("755")]
+    [InlineData("775")]
+    [InlineData("757")]
+    [InlineData("700")]
+    [InlineData("4755")]
+    public void The_mode_bits_are_those_chmod_set(string octal)
+    {
+        string file = Path.Combine(_root, "program");
+        File.WriteAllText(file, "x");
+        Run("chmod", octal, file);
+
+        _reader.Read(file).ShouldNotBeNull().Mode.ShouldBe(Convert.ToUInt32(octal, 8));
+    }
+
+    [Fact]
+    public void A_missing_path_has_no_identity()
+    {
+        _reader.Read(Path.Combine(_root, "not-there")).ShouldBeNull();
+        _reader.Read(Path.Combine(_root, "not-there", "deeper")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_users_primary_group_is_private_exactly_when_getent_says_it_is_named_as_the_user_with_no_members()
+    {
+        uint gid = uint.Parse(Run("id", "-g"), CultureInfo.InvariantCulture);
+        string user = Run("id", "-un");
+        string[] group = Run("getent", "group", gid.ToString(CultureInfo.InvariantCulture)).Split(':');
+        bool expected = group[0] == user && group[3].Length == 0;
+
+        _reader.IsPrivateGroup(gid).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void A_group_that_is_not_the_users_primary_group_is_never_private()
+    {
+        uint gid = uint.Parse(Run("id", "-g"), CultureInfo.InvariantCulture);
+        foreach (string other in Run("id", "-G").Split(' ', StringSplitOptions.RemoveEmptyEntries).Append("0").Append("65534"))
+        {
+            uint candidate = uint.Parse(other, CultureInfo.InvariantCulture);
+            if (candidate != gid)
+            {
+                _reader.IsPrivateGroup(candidate).ShouldBeFalse(other);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_group_id_with_no_group_is_not_private()
+    {
+        _reader.IsPrivateGroup(4_000_000_000).ShouldBeFalse();
+    }
+
+    private static void ShouldMatchStat(FileIdentity identity, string path)
+    {
+        // %d device number, %i inode, %s size, %u owner, %g group, %a mode in octal, %.3Y mtime with milliseconds.
+        string[] fields = Run("stat", "-c", "%d %i %s %u %g %a %.3Y", path).Split(' ');
+        identity.Device.ShouldBe(ulong.Parse(fields[0], CultureInfo.InvariantCulture));
+        identity.Inode.ShouldBe(ulong.Parse(fields[1], CultureInfo.InvariantCulture));
+        identity.Size.ShouldBe(long.Parse(fields[2], CultureInfo.InvariantCulture));
+        identity.OwnerId.ShouldBe(uint.Parse(fields[3], CultureInfo.InvariantCulture));
+        identity.GroupId.ShouldBe(uint.Parse(fields[4], CultureInfo.InvariantCulture));
+        identity.Mode.ShouldBe(Convert.ToUInt32(fields[5], 8));
+        identity.ModifiedUnixMs.ShouldBe((long)decimal.Truncate(decimal.Parse(fields[6], CultureInfo.InvariantCulture) * 1000));
+    }
+
+    /// <summary>Runs a coreutils command with an argument list (no shell) and returns its trimmed output.</summary>
+    private static string Run(string program, params string[] arguments)
+    {
+        ProcessStartInfo info = new(program) { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (string argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(info)!;
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        process.ExitCode.ShouldBe(0, $"{program} failed");
+        return output.Trim();
+    }
+}
