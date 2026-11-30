@@ -1,0 +1,229 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net.Sockets;
+using Saffron.Bridge.Protocol;
+using Saffron.Core.Providers;
+
+namespace Saffron.Core.Bridge;
+
+/// <summary>
+/// One run on <see cref="BridgeHub"/>: claimed at most once, then served on the claiming connection until it ends
+/// (<see cref="BridgeRun.Lost"/>, Y-4) or the run is revoked (disposed), which answers every waiting call with
+/// <see cref="BridgeHub.RevokedCode"/> and closes the connection.
+/// </summary>
+internal sealed class SocketBridgeRun : BridgeRun
+{
+    private const int NoParent = -1;
+    private static readonly TimeSpan RevokeGrace = TimeSpan.FromSeconds(2);
+
+    private readonly BridgeHub _hub;
+    private readonly IBridgeHandler _handler;
+    private readonly long _openedAt = Stopwatch.GetTimestamp();
+    private readonly TaskCompletionSource _claimed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationTokenSource _revoked = new();
+    private readonly ConcurrentDictionary<long, Call> _calls = new();
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private int _expectedParent = NoParent;
+    private int _claimFlag;
+    private int _revokeFlag;
+
+    public SocketBridgeRun(BridgeHub hub, RunId run, IBridgeHandler handler)
+        : base(run, hub.Endpoint.SocketPath)
+    {
+        _hub = hub;
+        _handler = handler;
+    }
+
+    public override Task Claimed => _claimed.Task;
+
+    public override Task Lost => _lost.Task;
+
+    public bool IsClaimed => Volatile.Read(ref _claimFlag) == 1;
+
+    public int? ExpectedParent => Volatile.Read(ref _expectedParent) is var pid and not NoParent ? pid : null;
+
+    public override void ExpectParent(int pid)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pid);
+        Volatile.Write(ref _expectedParent, pid);
+    }
+
+    /// <summary>Claims the run for one connection. False when it is revoked or another connection won.</summary>
+    public bool TryClaim() => !IsRevoked && Interlocked.CompareExchange(ref _claimFlag, 1, 0) == 0;
+
+    /// <summary>The claimed bridge is gone (its connection ended, or a second bridge asked for the run). Not raised once revoked.</summary>
+    public void RaiseLost()
+    {
+        if (!IsRevoked)
+        {
+            _lost.TrySetResult();
+        }
+    }
+
+    /// <summary>Welcomes the claiming bridge and serves its calls until the connection ends or the run is revoked.</summary>
+    public async Task ServeAsync(NetworkStream stream)
+    {
+        if (!await TryWriteAsync(stream, new WelcomeFrame(FrameCodec.Version)).ConfigureAwait(false))
+        {
+            RaiseLost();
+            return;
+        }
+
+        _claimed.TrySetResult();
+        _hub.Claimed(_openedAt);
+        try
+        {
+            while (await FrameCodec.ReadAsync(stream, FrameCodec.MaxFrameBytes, _revoked.Token).ConfigureAwait(false) is Frame frame)
+            {
+                if (frame is CallFrame call)
+                {
+                    Start(stream, call);
+                }
+                else if (frame is CancelFrame cancel)
+                {
+                    if (_calls.TryGetValue(cancel.Id, out Call? waiting))
+                    {
+                        waiting.TryCancel();
+                    }
+                }
+                else
+                {
+                    _hub.Refused(HubRefusals.Protocol);
+                    break;
+                }
+            }
+        }
+        catch (BridgeProtocolException problem)
+        {
+            _hub.Refused(problem.Code == BridgeProtocolException.FrameTooLarge ? HubRefusals.FrameTooLarge : HubRefusals.Protocol);
+        }
+        catch (Exception problem) when (problem is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+        {
+            // Revoked, or the connection broke.
+        }
+
+        if (IsRevoked)
+        {
+            // Every waiting call's handler is cancelled and answers hub_revoked; give them a moment to be written.
+            Task[] answering = [.. _calls.Values.Select(waiting => waiting.Answered)];
+            await Task.WhenAll(answering).WaitAsync(RevokeGrace).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+            return;
+        }
+
+        int waitingCount = _calls.Count;
+        foreach (Call waiting in _calls.Values)
+        {
+            waiting.TryCancel();
+        }
+
+        _hub.Lost(waitingCount);
+        RaiseLost();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && Interlocked.Exchange(ref _revokeFlag, 1) == 0)
+        {
+            base.Dispose(disposing);
+            _revoked.Cancel();
+            _claimed.TrySetCanceled();
+            _hub.Forget(this);
+            return;
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void Start(NetworkStream stream, CallFrame call)
+    {
+        CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(_revoked.Token);
+        Call waiting = new(cancel);
+        if (!_calls.TryAdd(call.Id, waiting))
+        {
+            cancel.Dispose();
+            _ = TryWriteAsync(stream, new AnswerFrame(call.Id, null, HubRefusals.Protocol));
+            return;
+        }
+
+        waiting.Answered = AnswerAsync(stream, call, waiting);
+    }
+
+    private async Task AnswerAsync(NetworkStream stream, CallFrame call, Call waiting)
+    {
+        await Task.Yield();
+        AnswerFrame? answer;
+        try
+        {
+            BridgeReply reply = await _handler.HandleAsync(call.Arguments, waiting.Cancel.Token).ConfigureAwait(false);
+            answer = new AnswerFrame(call.Id, reply.Text, reply.Text is null ? reply.ErrorCode ?? BridgeHub.HandlerFailedCode : null);
+        }
+        catch (OperationCanceledException) when (waiting.Cancel.IsCancellationRequested)
+        {
+            // Cancelled by the bridge: nothing waits for an answer. Revoked: the bridge is told.
+            answer = IsRevoked ? new AnswerFrame(call.Id, null, BridgeHub.RevokedCode) : null;
+        }
+#pragma warning disable CA1031 // A handler that throws must still answer its call, or the runtime waits for ever.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            answer = new AnswerFrame(call.Id, null, BridgeHub.HandlerFailedCode);
+        }
+        finally
+        {
+            _calls.TryRemove(call.Id, out _);
+            waiting.Cancel.Dispose();
+        }
+
+        if (answer is not null)
+        {
+            await TryWriteAsync(stream, answer).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> TryWriteAsync(NetworkStream stream, Frame frame)
+    {
+        try
+        {
+            await _writeGate.WaitAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+
+        try
+        {
+            await FrameCodec.WriteAsync(stream, frame, CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception problem) when (problem is IOException or SocketException or ObjectDisposedException or BridgeProtocolException)
+        {
+            return false;
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
+    private sealed class Call(CancellationTokenSource cancel)
+    {
+        public CancellationTokenSource Cancel { get; } = cancel;
+
+        public Task Answered { get; set; } = Task.CompletedTask;
+
+        /// <summary>Cancels the handler's call; harmless once the call has finished and its source is disposed.</summary>
+        public void TryCancel()
+        {
+            try
+            {
+                Cancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already answered.
+            }
+        }
+    }
+}

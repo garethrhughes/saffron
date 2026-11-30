@@ -16,6 +16,7 @@ public sealed class ReferenceGraphTests
         ["Saffron.Contracts"] = [],
         ["Saffron.Core"] = ["Saffron.Contracts", "Saffron.Bridge.Protocol"],
         ["Saffron.Bridge.Protocol"] = [],
+        ["Saffron.Bridge"] = ["Saffron.Bridge.Protocol"],
         ["Saffron.Storage.Sqlite"] = ["Saffron.Core"],
         ["Saffron.Providers.ClaudeCode"] = ["Saffron.Core"],
         ["Saffron.Platform"] = ["Saffron.Core"],
@@ -65,7 +66,7 @@ public sealed class ReferenceGraphTests
     [Fact]
     public void Contracts_and_the_tools_use_no_package_at_all()
     {
-        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Bridge.Protocol", "Saffron.Providers.ClaudeCode", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
+        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Bridge.Protocol", "Saffron.Bridge", "Saffron.Providers.ClaudeCode", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
         {
             ProjectFile.Named(name).PackageReferences.ShouldBeEmpty(name);
         }
