@@ -231,12 +231,16 @@
           "xunit.v3.runner.common": "[4.0.3]"
         }
       },
+      "saffron.bridge.protocol": {
+        "type": "Project"
+      },
       "saffron.contracts": {
         "type": "Project"
       },
       "saffron.core": {
         "type": "Project",
         "dependencies": {
+          "Saffron.Bridge.Protocol": "[0.0.0, )",
           "Saffron.Contracts": "[0.0.0, )"
         }
       },
@@ -252,6 +256,9 @@
           "Microsoft.Data.Sqlite": "[11.0.0, )",
           "Saffron.Core": "[0.0.0, )"
         }
+      },
+      "saffron.testing": {
+        "type": "Project"
       },
       "Microsoft.Data.Sqlite": {
         "type": "CentralTransitive",

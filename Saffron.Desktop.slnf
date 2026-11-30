@@ -3,6 +3,7 @@
     "path": "Saffron.slnx",
     "projects": [
       "src/Saffron.Contracts/Saffron.Contracts.csproj",
+      "src/Saffron.Bridge.Protocol/Saffron.Bridge.Protocol.csproj",
       "src/Saffron.Core/Saffron.Core.csproj",
       "src/Saffron.Storage.Sqlite/Saffron.Storage.Sqlite.csproj",
       "src/Saffron.Providers.ClaudeCode/Saffron.Providers.ClaudeCode.csproj",
@@ -19,6 +20,7 @@
       "tests/Saffron.Storage.Sqlite.Tests/Saffron.Storage.Sqlite.Tests.csproj",
       "tests/Saffron.Providers.ClaudeCode.Tests/Saffron.Providers.ClaudeCode.Tests.csproj",
       "tests/Saffron.Engine.Tests/Saffron.Engine.Tests.csproj",
+      "tests/Saffron.Bridge.Tests/Saffron.Bridge.Tests.csproj",
       "tests/Saffron.Platform.Tests/Saffron.Platform.Tests.csproj",
       "tests/Saffron.UI.Tests/Saffron.UI.Tests.csproj",
       "tests/Saffron.Tokens.Generator.Tests/Saffron.Tokens.Generator.Tests.csproj",

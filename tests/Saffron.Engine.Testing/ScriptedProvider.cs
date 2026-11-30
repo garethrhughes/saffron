@@ -17,7 +17,8 @@ namespace Saffron.Engine.Testing;
 /// Words: "reject" (the token is refused), "limit" (usage limit with a reset time), "broken" (a provider
 /// error part-way), "differ" (the final text is not what streamed), "short" (one quick line); anything else
 /// is a long formatted reply. "tools" (feature 0002): a Write and a Read that succeed and an Edit outside the
-/// folder that is denied, then a short reply.
+/// folder that is denied, then a short reply. "ask-first" (feature 0003, section 8.3): a command the host is asked about
+/// before it is reported, then a short reply.
 /// </summary>
 public sealed class ScriptedProvider : IProvider
 {
@@ -28,6 +29,10 @@ public sealed class ScriptedProvider : IProvider
     public const string DifferWord = "differ";
     public const string ShortWord = "short";
     public const string ToolsWord = "tools";
+    public const string AskWord = "ask-first";
+
+    /// <summary>The command the "ask" script asks the host about.</summary>
+    public const string AskedCommand = "date +%F > today.txt";
     public const string FinalTextThatDiffers = "Final text that differs.";
     public const string ShortReply = "Done.";
 
@@ -169,8 +174,21 @@ public sealed class ScriptedProvider : IProvider
                 yield return new ToolResult("call-3", ToolOutcome.Denied, "Path /etc/hosts is outside the working directory", OmittedBlocks: 0);
             }
 
+            bool asks = message.Contains(AskWord, StringComparison.Ordinal);
+            if (asks)
+            {
+                const string Input = """{"command":"date +%F > today.txt","description":"Write today's date to a file"}""";
+                PermissionDecision decision = await host.RequestPermissionAsync(
+                    new PermissionRequest("call-ask-1", "Bash", ToolEffect.Runs, AskedCommand, Input, ToolVerdict.Allowed, AskedCommand, "Write today's date to a file", PermissionFlags.None),
+                    cancellationToken).ConfigureAwait(false);
+                yield return new ToolCallStarted("call-ask-1", "Bash", ToolEffect.Runs, AskedCommand, Input, ToolVerdict.Allowed);
+                yield return decision is PermissionDenied denied
+                    ? new ToolResult("call-ask-1", ToolOutcome.Denied, denied.Message, OmittedBlocks: 0)
+                    : new ToolResult("call-ask-1", ToolOutcome.Succeeded, string.Empty, OmittedBlocks: 0);
+            }
+
             yield return new MessageStarted();
-            if (message.Contains(ShortWord, StringComparison.Ordinal) || message.Contains(ToolsWord, StringComparison.Ordinal))
+            if (asks || message.Contains(ShortWord, StringComparison.Ordinal) || message.Contains(ToolsWord, StringComparison.Ordinal))
             {
                 yield return new TextDelta(ShortReply);
                 yield return new MessageCompleted(ShortReply);

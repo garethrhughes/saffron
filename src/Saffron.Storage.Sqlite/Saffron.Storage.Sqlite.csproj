@@ -13,5 +13,8 @@
   <ItemGroup>
     <!-- The numbered scripts, applied in order at start (section 3.4). The resource name is the file name. -->
     <EmbeddedResource Include="Migrations\*.sql" LogicalName="%(Filename)%(Extension)" />
+    <!-- Slice 2b's script (feature 0003, section 5.3) is written but not shipped: stream B embeds it with its store
+         code and adds its hash to MigrationScripts.ShippedSha256. Until then no database gets it. -->
+    <EmbeddedResource Remove="Migrations\0003_permissions.sql" />
   </ItemGroup>
 </Project>

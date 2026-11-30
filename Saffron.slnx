@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Saffron.Contracts/Saffron.Contracts.csproj" />
+    <Project Path="src/Saffron.Bridge.Protocol/Saffron.Bridge.Protocol.csproj" />
     <Project Path="src/Saffron.Core/Saffron.Core.csproj" />
     <Project Path="src/Saffron.Storage.Sqlite/Saffron.Storage.Sqlite.csproj" />
     <Project Path="src/Saffron.Providers.ClaudeCode/Saffron.Providers.ClaudeCode.csproj" />
@@ -24,6 +25,7 @@
     <Project Path="tests/Saffron.Storage.Sqlite.Tests/Saffron.Storage.Sqlite.Tests.csproj" />
     <Project Path="tests/Saffron.Providers.ClaudeCode.Tests/Saffron.Providers.ClaudeCode.Tests.csproj" />
     <Project Path="tests/Saffron.Engine.Tests/Saffron.Engine.Tests.csproj" />
+    <Project Path="tests/Saffron.Bridge.Tests/Saffron.Bridge.Tests.csproj" />
     <Project Path="tests/Saffron.Platform.Tests/Saffron.Platform.Tests.csproj" />
     <Project Path="tests/Saffron.Platform.Linux.Tests/Saffron.Platform.Linux.Tests.csproj" />
     <Project Path="tests/Saffron.UI.Tests/Saffron.UI.Tests.csproj" />

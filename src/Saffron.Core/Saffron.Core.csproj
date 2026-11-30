@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The UI-free engine. May reference Saffron.Contracts only (proposal 0001, section 3). -->
+  <!-- The UI-free engine. May reference Saffron.Contracts, and the bridge's frames for the hub (proposal 0001,
+       section 3; feature 0003, section 2.1). -->
   <PropertyGroup>
     <RootNamespace>Saffron.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
+    <ProjectReference Include="..\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
   </ItemGroup>
 </Project>

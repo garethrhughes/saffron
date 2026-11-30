@@ -25,5 +25,8 @@ public enum RunErrorKind
     RuntimeManaged,
 }
 
-/// <summary>Why the composer cannot send right now.</summary>
-public enum SendBlock { None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted }
+/// <summary>
+/// Why the composer cannot send right now. AwaitingApproval: a call waits for the user; SendAsync refuses with it,
+/// and the UI routes Send to AnswerAsync as a Deny with the text as the note (feature 0003, section 6.2).
+/// </summary>
+public enum SendBlock { None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted, AwaitingApproval }

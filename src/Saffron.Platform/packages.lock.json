@@ -56,12 +56,16 @@
         "resolved": "11.0.0",
         "contentHash": "KygQMITBDDPXw7+AAgdwQvVAaTXuDsc1iCAuvhO73ERxKX+d92cdbgZmpoYF7DIUq2hfs/yO2KD87uIreRy3MA=="
       },
+      "saffron.bridge.protocol": {
+        "type": "Project"
+      },
       "saffron.contracts": {
         "type": "Project"
       },
       "saffron.core": {
         "type": "Project",
         "dependencies": {
+          "Saffron.Bridge.Protocol": "[0.0.0, )",
           "Saffron.Contracts": "[0.0.0, )"
         }
       }

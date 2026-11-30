@@ -30,9 +30,16 @@ public sealed class CompiledReferenceTests
     }
 
     [Fact]
-    public void Saffron_Core_dll_references_only_the_framework_and_contracts()
+    public void Saffron_Core_dll_references_only_the_framework_contracts_and_the_bridge_frames()
     {
-        References("Saffron.Core").Where(name => !IsFramework(name)).ShouldBeSubsetOf(["Saffron.Contracts"]);
+        References("Saffron.Core").Where(name => !IsFramework(name)).ShouldBeSubsetOf(["Saffron.Contracts", "Saffron.Bridge.Protocol"]);
+    }
+
+    /// <summary>The bridge's frames are shared by the AOT bridge and the hub; they may use the framework only (feature 0003, section 2.1).</summary>
+    [Fact]
+    public void Saffron_Bridge_Protocol_dll_references_only_the_framework()
+    {
+        References("Saffron.Bridge.Protocol").Where(name => !IsFramework(name)).ShouldBeEmpty();
     }
 
     [Fact]

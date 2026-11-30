@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The frames saffron-bridge and the in-app hub exchange, and the few MCP results the bridge answers with
+       (feature 0003, sections 2.1 and 2.3, Y-2). Shared by the AOT bridge and Saffron.Core, so it references
+       nothing and uses no package. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Bridge.Protocol</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

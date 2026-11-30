@@ -26,6 +26,13 @@ public interface IThreadService
     /// </summary>
     Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Answers the waiting request <paramref name="requestSeq"/> (feature 0003, section 6.2). Deny carries
+    /// <paramref name="note"/>, which the agent is told; the other answers ignore it. NotPending when it was already
+    /// answered, stopped or expired.
+    /// </summary>
+    Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken);
+
     /// <summary>Failed to Stopped with reason None; the failure card goes, the error row stays. Does nothing in any other state.</summary>
     Task StopAsync(ThreadId thread, CancellationToken cancellationToken);
 

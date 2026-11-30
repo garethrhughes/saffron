@@ -28,6 +28,9 @@ public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
 /// <summary>The failure card appeared, changed, or went (null) because the thread left Failed.</summary>
 public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;
 
+/// <summary>The approval card appeared, moved to the next waiting request, or went (null) because none waits (feature 0003, section 6.2).</summary>
+public sealed record ApprovalChanged(ApprovalCard? Card) : ThreadDelta;
+
 /// <summary>The thread was deleted; the subscription then completes.</summary>
 public sealed record ThreadRemoved : ThreadDelta;
 

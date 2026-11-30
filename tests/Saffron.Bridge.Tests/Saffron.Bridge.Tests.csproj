@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The bridge's frames now; the hub on a real socket and the real AOT bridge come with stream A (feature 0003,
+       section 12, "Hub test"). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Bridge.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+  </ItemGroup>
+</Project>

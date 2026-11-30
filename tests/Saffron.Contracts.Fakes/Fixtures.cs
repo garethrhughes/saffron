@@ -34,6 +34,10 @@ public static class Fixtures
     public const string FailedAfterTools = "failed-after-tools";
     public const string RuntimeChanged = "runtime-changed";
     public const string RuntimeUntested = "runtime-untested";
+    public const string WaitingApproval = "waiting-approval";
+    public const string WaitingApprovalExact = "waiting-approval-exact";
+    public const string WaitingApprovalNoOffer = "waiting-approval-no-offer";
+    public const string TwoWaiting = "two-waiting";
 
     public const int LongThreadItems = 5000;
 
@@ -65,6 +69,7 @@ public static class Fixtures
         WsNew, Main, Providers, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
+        WaitingApproval, WaitingApprovalExact, WaitingApprovalNoOffer, TwoWaiting,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -92,6 +97,10 @@ public static class Fixtures
             FailedAfterTools => FailedPartWay(time),
             RuntimeChanged => UntrustedRuntime(time, RuntimeTrust.Changed),
             RuntimeUntested => UntrustedRuntime(time, RuntimeTrust.Untested),
+            WaitingApproval => Waiting(time, [new WaitingCommand("npm install --save-dev msw", ApprovalOfferKind.Prefix, "npm install")]),
+            WaitingApprovalExact => Waiting(time, [new WaitingCommand("npm test 2>&1 | tail -5", ApprovalOfferKind.Exact, null)]),
+            WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None, null)]),
+            TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Prefix, "echo"), new WaitingCommand("echo b", ApprovalOfferKind.Prefix, "echo")]),
             _ => null,
         };
         if (world is not null && parts.Length == 2)
@@ -243,6 +252,48 @@ public static class Fixtures
             ExampleEvents);
         world.Workspace.Publish(
             new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.Done, ThreadStateReason.None), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? OfferLabel);
+
+    /// <summary>Core's sentence for the one catching rule of slice 2b (feature 0003, section 4.4, DQ-36).</summary>
+    private const string EveryCommandAsks = "Every command asks first in this thread.";
+
+    // docs/design/WsApproval.dc.html lines 90 to 108 (feature 0003, section 6.2): one Read row, then each waiting
+    // command's row and the card for the oldest. A Scratchpad thread, so the frame's workflow strip, step header,
+    // Changes panel and chips are not drawn; the title names no step (DQ-35).
+    private static FakeWorld Waiting(TimeProvider? time, IReadOnlyList<WaitingCommand> commands)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Fake a provider that stalls";
+        List<ThreadItem> items =
+        [
+            new UserMessageItem(1, "Add a contract test that cancels a stream part-way."),
+            new AgentMessageItem(2, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("To test cancelling part-way I need a provider that stalls on demand. The usual tool for that isn't installed.")])], IsStreaming: false, WasInterrupted: false),
+            ToolCall(3, "Read", ToolKind.File, "package.json"),
+        ];
+        List<ApprovalCard> cards = [];
+        long seq = 4;
+        foreach (WaitingCommand command in commands)
+        {
+            long callSeq = seq++;
+            items.Add(ToolCall(callSeq, "Bash", ToolKind.Command, command.Command, ToolCallStatus.WaitingForYou));
+            cards.Add(new ApprovalCard(
+                RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
+                "It adds a dev dependency so the contract tests can fake a provider that stalls.",
+                EveryCommandAsks, command.Offer, command.OfferLabel, MoreWaiting: 0));
+        }
+
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true),
+            items,
+            new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
+            ExampleEvents,
+            waiting: cards);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Approval), null, 0),
             new SelectionChanged(new ThreadSelected(ScriptedThread)));
         return world;
     }

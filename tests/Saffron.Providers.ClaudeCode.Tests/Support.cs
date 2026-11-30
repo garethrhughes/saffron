@@ -2,9 +2,11 @@ using System.ComponentModel;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Common;
+using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
+using Saffron.Engine.Testing;
 using Saffron.Providers.ClaudeCode.Processes;
 
 namespace Saffron.Providers.ClaudeCode.Tests;
@@ -228,6 +230,38 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
         onRead?.Invoke();
         Reads++;
         return ValueTask.FromResult(credential);
+    }
+
+    /// <summary>The hub runs are opened on (feature 0003, section 8.3).</summary>
+    public FakeBridgeHub Hub { get; } = new();
+
+    /// <summary>What every permission request is answered with. Denied unless a test says otherwise.</summary>
+    public PermissionDecision Decision { get; set; } = new PermissionDenied("This tool is not available in this thread.");
+
+    public List<PermissionRequest> Requests { get; } = [];
+
+    public List<ProcessMark> Marks { get; } = [];
+
+    public List<RunId> Forgotten { get; } = [];
+
+    public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken)
+    {
+        Requests.Add(request);
+        return ValueTask.FromResult(Decision);
+    }
+
+    public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => Hub.Open(run, handler);
+
+    public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken)
+    {
+        Marks.Add(mark);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken)
+    {
+        Forgotten.Add(run);
+        return ValueTask.CompletedTask;
     }
 }
 

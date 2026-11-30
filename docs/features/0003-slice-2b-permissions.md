@@ -990,6 +990,22 @@ Sha256 = null` (`ProviderContracts.cs:40-42`). A pin stored before 2b has no has
 until the user presses Check again, as F7 did for the ctime (D-14); with the contract version raised,
 the preflight runs again anyway. `TurnTimeouts` (line 80) is unchanged: section 5.4.
 
+**As built at step 0** (frozen with 8.1; pending review with the rest):
+
+- `IProcessInspector` gains `Descendants(pid)` (by parent pid, any session) and `Kill(pid)`, for Y-3's
+  descendant and session kill; `MappedFiles` leaves out the kernel's pseudo-entries (V2b-13).
+- `BridgeRun` is an abstract class: `Run`, `Endpoint`, `FormatCapability()` (base64url, refused once revoked),
+  `CapabilityEquals(bytes)` (constant time, false once revoked), `IsRevoked`, and abstract `Claimed`, `Lost`
+  (Y-4) and `ExpectParent(pid)`; `Dispose` revokes and zeroes the capability. `IBridgeHandler.HandleAsync(JsonElement
+  arguments, CancellationToken)` returns a `BridgeReply` (text or error code).
+- `PermissionFlags` keeps the design's name with CA1711 suppressed; `ProcessMark` is `(RunId, Pid, SessionId,
+  StartTicks, BootId)`.
+- `ThreadEngine` implements the new members failing closed (every request denied, `AnswerAsync` NotPending, the
+  bridge and process members throw) until stream B. `IThreadStore`'s rule and live-process members (section 5.3)
+  come with stream B's store code; `0003_permissions.sql` is in the repository but not embedded.
+- `Saffron.Bridge.Protocol` holds the six frames, `FrameCodec` and, for Y-2, the MCP results (`server/discover`,
+  `initialize`, `tools/list`, a tool result) in `Saffron.Bridge.Protocol.Mcp`.
+
 ### 8.3 Fakes
 
 `Saffron.Contracts.Fakes` gains the `waiting-approval`, `waiting-approval-exact`, `waiting-approval-no-offer`

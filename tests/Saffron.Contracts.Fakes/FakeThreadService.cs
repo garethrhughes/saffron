@@ -6,6 +6,8 @@ public sealed record StartCall(ThreadSource Source, string Text);
 
 public sealed record SendCall(ThreadId Thread, string Text);
 
+public sealed record AnswerCall(ThreadId Thread, long RequestSeq, ApprovalAnswer Answer, string? Note);
+
 /// <summary>
 /// Threads in memory. <see cref="Publish"/> is the engine's voice: it applies deltas to the stored thread
 /// (so a later subscriber's reset is right) and sends them to every subscriber as one batch. Start, send and
@@ -45,11 +47,15 @@ public sealed class FakeThreadService : IThreadService
 
     public IReadOnlyList<ThreadId> Deletes => Snapshot(_deletes);
 
-    public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null, FailureCard? failure = null)
+    /// <param name="waiting">Approval cards, oldest first: the first is shown, the rest wait behind it (feature 0003, D-23).</param>
+    public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null, FailureCard? failure = null, IReadOnlyList<ApprovalCard>? waiting = null)
     {
         lock (_gate)
         {
-            _threads[header.Id] = new Record(_gate, header, [.. items], composer, [.. events ?? []]) { Failure = failure };
+            Record record = new(_gate, header, [.. items], composer, [.. events ?? []]) { Failure = failure };
+            record.Waiting.AddRange(waiting ?? []);
+            record.Approval = record.Waiting.Count == 0 ? null : record.Waiting[0] with { MoreWaiting = record.Waiting.Count - 1 };
+            _threads[header.Id] = record;
         }
     }
 
@@ -245,6 +251,52 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(SendBlock.None);
     }
 
+    private readonly List<AnswerCall> _answers = [];
+
+    /// <summary>Every answer to an approval card, in order, whether or not it was pending.</summary>
+    public IReadOnlyList<AnswerCall> Answers => Snapshot(_answers);
+
+    /// <summary>
+    /// Answers the card shown, as the engine would (feature 0003, sections 6.1 and 6.4): its row runs, or is Denied with
+    /// "Denied by you" or the note's first line; the card moves to the next waiting request, and when none is left the
+    /// thread is working again.
+    /// </summary>
+    public Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken)
+    {
+        List<ThreadDelta> deltas = [];
+        lock (_gate)
+        {
+            _answers.Add(new AnswerCall(thread, requestSeq, answer, note));
+            if (!_threads.TryGetValue(thread, out Record? record) || record.Approval?.RequestSeq != requestSeq)
+            {
+                return Task.FromResult(AnswerResult.NotPending);
+            }
+
+            long callSeq = record.Approval.CallSeq;
+            record.Waiting.RemoveAll(card => card.RequestSeq == requestSeq);
+            if (record.Items.FindLast(item => item.Seq == callSeq) is ToolCallItem row)
+            {
+                deltas.Add(new ItemReplaced(answer == ApprovalAnswer.Deny
+                    ? row with { Status = ToolCallStatus.Denied, Tail = DeniedTail(note) }
+                    : row with { Status = ToolCallStatus.Running, Tail = null }));
+            }
+
+            ApprovalCard? next = record.Waiting.Count == 0 ? null : record.Waiting[0] with { MoreWaiting = record.Waiting.Count - 1 };
+            deltas.Add(new ApprovalChanged(next));
+            if (next is null)
+            {
+                deltas.Add(new HeaderChanged(record.Header with { State = ThreadState.Working, Reason = ThreadStateReason.None, CanPause = true }));
+                deltas.Add(new ComposerChanged(record.Composer with { Block = SendBlock.ThreadBusy }));
+            }
+        }
+
+        Publish(thread, [.. deltas]);
+        return Task.FromResult(AnswerResult.Accepted);
+    }
+
+    private static string DeniedTail(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? "Denied by you" : "Denied: " + note.Split('\n', 2)[0].Trim();
+
     public Task StopAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         ThreadHeader header;
@@ -375,6 +427,12 @@ public sealed class FakeThreadService : IThreadService
 
         public FailureCard? Failure { get; set; }
 
+        /// <summary>The card shown, which <see cref="ApprovalChanged"/> sets.</summary>
+        public ApprovalCard? Approval { get; set; }
+
+        /// <summary>Every request still waiting, oldest first; the head is the card shown.</summary>
+        public List<ApprovalCard> Waiting { get; } = [];
+
         public Feed<ThreadDeltaBatch> Deltas { get; } = new(gate);
 
         public Feed<EventLogBatch> EventFeed { get; } = new(gate);
@@ -384,7 +442,7 @@ public sealed class FakeThreadService : IThreadService
         public ThreadSnapshot Snapshot(int newestItems)
         {
             ThreadItem[] newest = [.. Items.TakeLast(newestItems)];
-            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure);
+            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure, Approval);
         }
 
         public void Apply(ThreadDelta delta)
@@ -397,9 +455,13 @@ public sealed class FakeThreadService : IThreadService
                     Items.Clear();
                     Items.AddRange(reset.Snapshot.Items);
                     Failure = reset.Snapshot.Failure;
+                    Approval = reset.Snapshot.Approval;
                     break;
                 case FailureChanged changed:
                     Failure = changed.Card;
+                    break;
+                case ApprovalChanged changed:
+                    Approval = changed.Card;
                     break;
                 case HeaderChanged changed:
                     Header = changed.Header;

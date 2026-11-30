@@ -22,8 +22,8 @@ public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks,
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
-/// <summary>Where a tool call has got to (feature 0002, section 6.1).</summary>
-public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted }
+/// <summary>Where a tool call has got to (feature 0002, section 6.1). WaitingForYou: the call asks the user first (feature 0003, section 6.2).</summary>
+public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, WaitingForYou }
 
 /// <summary>Decides the name's colour: the frames draw reads and writes in ok, commands in warn. The UI never matches a tool name (D-15).</summary>
 public enum ToolKind { File, Command, Other }
@@ -40,8 +40,30 @@ public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string T
 /// <param name="ToolCallsFinished">Calls that finished in the step that broke; the card's sentence counts them.</param>
 public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffset? RetryAfter, int ToolCallsFinished);
 
+/// <summary>What Always allow would store for the waiting call (feature 0003, section 4.3); None: the button is not drawn.</summary>
+public enum ApprovalOfferKind { None, Prefix, Exact }
+
+/// <summary>What the approval card shows while a call waits for the user (feature 0003, section 6.2). A projection, not an item (D-18).</summary>
+/// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>
+/// <param name="CallSeq">The tool_call's seq: the row that shows "waiting for you".</param>
+/// <param name="Input">The command exactly as it will run, with control and bidirectional characters escaped.</param>
+/// <param name="Reason">The agent's own words, or null.</param>
+/// <param name="RuleSentence">Which rule caught it, as a sentence (Core writes it).</param>
+/// <param name="OfferLabel">For Prefix: the words, drawn in Geist Mono. Null otherwise.</param>
+/// <param name="MoreWaiting">Requests queued behind this one.</param>
+public sealed record ApprovalCard(
+    long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
+    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting);
+
+/// <summary>The user's answer to the approval card.</summary>
+public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }
+
+/// <summary>NotPending: the request was already answered, stopped or expired; nothing changed.</summary>
+public enum AnswerResult { Accepted, NotPending }
+
 /// <param name="OldestLoadedSeq">The lowest Seq in <paramref name="Items"/>; pass it to ReadOlderAsync.</param>
 /// <param name="Failure">The failure card while the thread is Failed; null otherwise.</param>
-public sealed record ThreadSnapshot(ThreadHeader Header, IReadOnlyList<ThreadItem> Items, long OldestLoadedSeq, bool HasOlder, ComposerState Composer, FailureCard? Failure = null);
+/// <param name="Approval">The approval card while a call waits for the user; null otherwise.</param>
+public sealed record ThreadSnapshot(ThreadHeader Header, IReadOnlyList<ThreadItem> Items, long OldestLoadedSeq, bool HasOlder, ComposerState Composer, FailureCard? Failure = null, ApprovalCard? Approval = null);
 
 public sealed record ThreadPage(IReadOnlyList<ThreadItem> Items, bool HasOlder);

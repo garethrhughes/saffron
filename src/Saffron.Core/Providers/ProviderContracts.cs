@@ -1,6 +1,8 @@
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Bridge;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Secrets;
 
 namespace Saffron.Core.Providers;
@@ -37,9 +39,13 @@ public interface ICredentialScheme
 /// modification time still moves it, and no user call can set it. A pin stored before it existed reads 0, which
 /// no file has, so it shows Changed until the user checks again.
 /// </param>
+/// <param name="Sha256">
+/// The target's content hash, lower-case hex, taken at resolve (feature 0003, D-14; R-024). A pin stored before it
+/// existed has none and shows Changed until the user checks again, as for <paramref name="ChangedUnixMs"/>.
+/// </param>
 public sealed record RuntimePin(
     string FoundPath, string ResolvedPath, ulong Device, ulong Inode, long Size, long ModifiedUnixMs,
-    string Version, long ResolvedAt, long ChangedUnixMs = 0);
+    string Version, long ResolvedAt, long ChangedUnixMs = 0, string? Sha256 = null);
 
 public enum PreflightOutcome { NotRun, Passed, Failed }
 
@@ -129,11 +135,27 @@ public sealed record TurnRequest
 /// </summary>
 public sealed record RuntimeApproval(SendBlock Block, RuntimePin? Pin, bool UntestedAllowed);
 
-/// <summary>What Core does for a running turn. Slice 2 adds RequestPermissionAsync and ExecuteToolAsync.</summary>
+/// <summary>What Core does for a running turn. A later slice adds ExecuteToolAsync.</summary>
 public interface ITurnHost
 {
     /// <summary>The credential, read from the keychain now and not cached. Never prompts.</summary>
     ValueTask<SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Decides a call before it runs (feature 0003, section 4): the fixed rules, then the thread's rules, then the
+    /// user, who may take any length of time. The call's <c>tool_call</c> and the decision are durable before this
+    /// returns (section 5.1). Cancelled when the runtime stops waiting or the turn stops.
+    /// </summary>
+    ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Opens the turn's run on the hub (section 2.4). The adapter disposes it at the turn's end.</summary>
+    BridgeRun OpenBridge(RunId run, IBridgeHandler handler);
+
+    /// <summary>Records the runtime's process tree, flushed, before anything else is sent to it (section 7.4).</summary>
+    ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken);
+
+    /// <summary>Forgets the tree of <paramref name="run"/> once it is confirmed gone (section 7.4).</summary>
+    ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken);
 }
 
 public enum LimitState { Allowed, Warning, Rejected }

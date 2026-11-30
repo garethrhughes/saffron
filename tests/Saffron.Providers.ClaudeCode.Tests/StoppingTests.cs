@@ -146,5 +146,14 @@ public sealed class StoppingTests : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             return ValueTask.FromResult<Saffron.Core.Secrets.SecretReadResult>(new Saffron.Core.Secrets.SecretNotFound());
         }
+
+        // Slice 2b's members: nothing in a 2a turn calls them.
+        public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Saffron.Core.Bridge.BridgeRun OpenBridge(RunId run, Saffron.Core.Bridge.IBridgeHandler handler) => throw new NotSupportedException();
+
+        public ValueTask NoteProcessAsync(Saffron.Core.Diagnostics.ProcessMark mark, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
