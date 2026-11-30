@@ -56,6 +56,12 @@ public static class McpResults
     /// <summary>The protocol version the recorded runtime spoke (V2b-1).</summary>
     public const string ProtocolVersion = "2026-07-28";
 
+    /// <summary>
+    /// The versions an <c>initialize</c> may name and get back as asked (section 2.3): the recorded one and the two MCP
+    /// revisions before it. Anything else is answered with <see cref="ProtocolVersion"/>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> SupportedVersions = [ProtocolVersion, "2025-11-25", "2025-06-18"];
+
     /// <summary>The one tool the bridge offers in slice 2b: the permission tool.</summary>
     public const string ApproveTool = "approve";
 
@@ -80,6 +86,10 @@ public static class McpResults
     public static DiscoverResult Discover(ServerInfo server) => new([ProtocolVersion], Tools, Complete, new ResultMeta(server));
 
     public static InitializeResult Initialize(ServerInfo server) => new(ProtocolVersion, Tools, server);
+
+    /// <summary>The <c>initialize</c> answer: the client's <paramref name="requested"/> version when it is supported, else the newest.</summary>
+    public static InitializeResult Initialize(ServerInfo server, string? requested) =>
+        new(requested is not null && SupportedVersions.Contains(requested, StringComparer.Ordinal) ? requested : ProtocolVersion, Tools, server);
 
     public static ToolsListResult ToolsList(ServerInfo server) =>
         new([new ToolDefinition(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput)], Complete, new ResultMeta(server));

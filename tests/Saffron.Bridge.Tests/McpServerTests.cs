@@ -1,0 +1,249 @@
+using System.Text.Json.Nodes;
+using Saffron.Bridge.Protocol.Mcp;
+using Saffron.Bridge.Tests.Support;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Bridge.Tests;
+
+/// <summary>Feature 0003, section 2.3: the MCP subset the bridge speaks on standard input and output, and departure Y-2.</summary>
+public sealed class McpServerTests
+{
+    private const string BashArguments = """{"tool_name":"Bash","input":{"command":"echo created","description":"Print"},"tool_use_id":"toolu_1"}""";
+
+    private readonly ScriptedHub _hub = new();
+
+    [Fact]
+    public async Task Server_discover_is_answered_with_the_y2_shape_and_the_request_id()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("\"server-discover-probe-1\"", "server/discover"));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["id"]!.GetValue<string>().ShouldBe("server-discover-probe-1");
+        reply["jsonrpc"]!.GetValue<string>().ShouldBe("2.0");
+        reply["result"]!["supportedVersions"]!.ToJsonString().ShouldBe("""["2026-07-28"]""");
+        reply["result"]!["_meta"]!["io.modelcontextprotocol/serverInfo"]!["name"]!.GetValue<string>().ShouldBe("saffron-bridge");
+    }
+
+    [Fact]
+    public async Task Initialize_answers_with_the_clients_version_when_it_is_supported()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("0", "initialize", """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"c","version":"1"}}"""));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["result"]!["protocolVersion"]!.GetValue<string>().ShouldBe("2025-06-18");
+        reply["result"]!["serverInfo"]!["name"]!.GetValue<string>().ShouldBe("saffron-bridge");
+    }
+
+    [Fact]
+    public async Task Initialize_answers_with_the_newest_version_when_the_clients_is_unknown()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("0", "initialize", """{"protocolVersion":"1999-01-01"}"""));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["result"]!["protocolVersion"]!.GetValue<string>().ShouldBe(McpResults.ProtocolVersion);
+    }
+
+    [Fact]
+    public async Task Tools_list_offers_only_approve()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("0", "tools/list"));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["result"]!["tools"]!.AsArray().ShouldHaveSingleItem()!["name"]!.GetValue<string>().ShouldBe("approve");
+    }
+
+    [Fact]
+    public async Task Ping_is_answered_with_an_empty_result()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("7", "ping"));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["result"]!.ToJsonString().ShouldBe("{}");
+    }
+
+    [Fact]
+    public async Task An_unknown_method_is_answered_method_not_found()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("3", "resources/list"));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["error"]!["code"]!.GetValue<int>().ShouldBe(-32601);
+        reply["id"]!.GetValue<int>().ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task The_initialized_notification_gets_no_answer()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Notification("notifications/initialized"));
+        await session.SendAsync(McpSession.Request("1", "ping"));
+
+        (await session.ReceiveAsync())["id"]!.GetValue<int>().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_call_forwards_the_arguments_exactly_and_returns_the_hubs_text()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+        call.Answer.SetResult(new HubAnswer("""{"behavior":"allow"}""", null));
+        JsonObject reply = await session.ReceiveAsync();
+
+        call.ArgumentsJson.ShouldBe(BashArguments);
+        reply["id"]!.GetValue<int>().ShouldBe(1);
+        reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("""{"behavior":"allow"}""");
+    }
+
+    [Fact]
+    public async Task A_hub_error_is_a_json_rpc_error_carrying_only_its_code()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        (await _hub.NextCallAsync()).Answer.SetResult(new HubAnswer(null, "hub_revoked"));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["result"].ShouldBeNull();
+        reply["error"]!["message"]!.GetValue<string>().ShouldBe("hub_revoked");
+    }
+
+    [Fact]
+    public async Task A_hub_that_is_gone_answers_every_call_with_an_error()
+    {
+        await using McpSession session = new(new DeadHubLink(BridgeCodes.HubLost));
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        await session.SendAsync(McpSession.ApproveCall("2", BashArguments));
+        JsonObject first = await session.ReceiveAsync();
+        JsonObject second = await session.ReceiveAsync();
+
+        first["error"]!["message"]!.GetValue<string>().ShouldBe("hub_lost");
+        second["error"]!["message"]!.GetValue<string>().ShouldBe("hub_lost");
+    }
+
+    [Fact]
+    public async Task A_call_to_another_tool_is_refused_and_never_reaches_the_hub()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.Request("1", "tools/call", """{"name":"shell","arguments":{}}"""));
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["error"]!["code"]!.GetValue<int>().ShouldBe(-32602);
+        await Should.ThrowAsync<TimeoutException>(() => WithShortPatience(_hub.NextCallAsync()));
+    }
+
+    [Fact]
+    public async Task Progress_is_sent_against_the_token_while_a_call_waits()
+    {
+        await using McpSession session = new(_hub, progressInterval: TimeSpan.FromMilliseconds(50));
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments, progressToken: 9));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+        JsonObject first = await session.ReceiveAsync();
+        JsonObject second = await session.ReceiveAsync();
+        call.Answer.SetResult(new HubAnswer("ok", null));
+
+        first["method"]!.GetValue<string>().ShouldBe("notifications/progress");
+        first["params"]!["progressToken"]!.GetValue<int>().ShouldBe(9);
+        second["params"]!["progress"]!.GetValue<int>().ShouldBeGreaterThan(first["params"]!["progress"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task No_progress_is_sent_for_a_call_without_a_token()
+    {
+        await using McpSession session = new(_hub, progressInterval: TimeSpan.FromMilliseconds(20));
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+
+        (await session.StaysQuietAsync(TimeSpan.FromMilliseconds(200))).ShouldBeTrue();
+        call.Answer.SetResult(new HubAnswer("ok", null));
+    }
+
+    [Fact]
+    public async Task A_cancelled_call_is_cancelled_at_the_hub_and_gets_no_answer()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.ApproveCall("\"c1\"", BashArguments));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+        await session.SendAsync(McpSession.Notification("notifications/cancelled", """{"requestId":"c1","reason":"interrupted"}"""));
+        await call.Cancelled.Task.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
+        await session.SendAsync(McpSession.Request("2", "ping"));
+
+        (await session.ReceiveAsync())["id"]!.GetValue<int>().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Calls_wait_concurrently_and_are_answered_in_the_order_the_hub_answers()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        ScriptedHub.PendingCall first = await _hub.NextCallAsync();
+        await session.SendAsync(McpSession.ApproveCall("2", BashArguments));
+        ScriptedHub.PendingCall second = await _hub.NextCallAsync();
+        second.Answer.SetResult(new HubAnswer("two", null));
+        JsonObject reply = await session.ReceiveAsync();
+        first.Answer.SetResult(new HubAnswer("one", null));
+
+        reply["id"]!.GetValue<int>().ShouldBe(2);
+        (await session.ReceiveAsync())["id"]!.GetValue<int>().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_line_that_is_not_json_is_answered_parse_error()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync("{not json");
+        JsonObject reply = await session.ReceiveAsync();
+
+        reply["error"]!["code"]!.GetValue<int>().ShouldBe(-32700);
+    }
+
+    [Fact]
+    public async Task The_input_ending_ends_the_server_and_cancels_waiting_calls()
+    {
+        McpSession session = new(_hub);
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+
+        await session.CloseInputAsync();
+
+        session.Server.InputOpen.ShouldBeFalse();
+        await call.Cancelled.Task.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
+        await session.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Nothing_is_written_to_standard_error_for_a_normal_exchange()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.ApproveCall("1", BashArguments));
+        (await _hub.NextCallAsync()).Answer.SetResult(new HubAnswer("ok", null));
+        await session.ReceiveAsync();
+
+        session.Error.ToString().ShouldBeEmpty();
+    }
+
+    private static Task<T> WithShortPatience<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromMilliseconds(200));
+}

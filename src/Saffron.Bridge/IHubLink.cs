@@ -1,0 +1,63 @@
+using System.Text.Json;
+
+namespace Saffron.Bridge;
+
+/// <summary>The hub's answer to one forwarded call: the tool result's text, or a short error code. Exactly one is set.</summary>
+public readonly record struct HubAnswer(string? Text, string? Error);
+
+/// <summary>Where the bridge sends each <c>tools/call</c> (feature 0003, section 2.3): the in-app hub, or nothing when it is gone.</summary>
+public interface IHubLink
+{
+    /// <summary>
+    /// Forwards a call's arguments as the runtime sent them and waits for the hub's answer, however long that takes.
+    /// Throws <see cref="HubUnavailableException"/> when the hub is gone or was never reached; cancelling
+    /// <paramref name="cancellationToken"/> tells the hub the runtime cancelled the call.
+    /// </summary>
+    Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken);
+}
+
+/// <summary>The hub cannot answer. <see cref="Code"/> is one of <see cref="BridgeCodes"/>, never content.</summary>
+public sealed class HubUnavailableException : Exception
+{
+    public HubUnavailableException()
+        : this(BridgeCodes.HubLost)
+    {
+    }
+
+    public HubUnavailableException(string code)
+        : base("The Saffron hub cannot answer: " + code)
+    {
+        Code = code;
+    }
+
+    public HubUnavailableException(string code, Exception innerException)
+        : base("The Saffron hub cannot answer: " + code, innerException)
+    {
+        Code = code;
+    }
+
+    public string Code { get; }
+}
+
+/// <summary>A hub that was never reached, or refused the bridge: every call fails with the same code.</summary>
+public sealed class DeadHubLink(string code) : IHubLink
+{
+    public string Code { get; } = code;
+
+    public Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken) =>
+        Task.FromException<HubAnswer>(new HubUnavailableException(Code));
+}
+
+/// <summary>
+/// The short codes the bridge writes to standard error, at most one per failure (section 2.3). The runtime may copy a
+/// server's standard error into its own debug log, so nothing else is ever written there: no capability, path, tool
+/// name or input.
+/// </summary>
+public static class BridgeCodes
+{
+    public const string HubUnreachable = "hub_unreachable";
+    public const string HubRefused = "hub_refused";
+    public const string HubLost = "hub_lost";
+    public const string FrameTooLarge = "frame_too_large";
+    public const string Usage = "usage";
+}

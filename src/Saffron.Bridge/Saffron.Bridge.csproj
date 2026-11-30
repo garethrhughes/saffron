@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- saffron-bridge: the one stdio MCP server the runtime is given (feature 0003, sections 2.1 to 2.3). It speaks a
+       small MCP subset on standard input and output and forwards each tools/call to the in-app hub over the
+       user-only socket. References Saffron.Bridge.Protocol only, uses no package, never writes a file.
+       Published with Native AOT in every configuration (D-2): its digest then covers all of its code. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Bridge</RootNamespace>
+    <AssemblyName>saffron-bridge</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>false</StackTraceSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
+  </ItemGroup>
+</Project>

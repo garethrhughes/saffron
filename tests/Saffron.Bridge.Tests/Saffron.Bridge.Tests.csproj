@@ -1,16 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The bridge's frames now; the hub on a real socket and the real AOT bridge come with stream A (feature 0003,
-       section 12, "Hub test"). -->
+  <!-- Feature 0003, section 12, "Hub test": the bridge's frames and MCP answers, the bridge's server and hub client
+       in process, the real hub on a real socket in a temporary 0700 folder, and the real AOT bridge where a test
+       says so (it is published by the same target the Linux head uses, Saffron.Bridge.Publish.targets). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Saffron.Bridge.Tests</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Saffron.Platform.Linux brings the GTK4 backend's implicit usings; its Frame is not the bridge's. -->
+    <Using Remove="Microsoft.Maui.Controls" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Bridge\Saffron.Bridge.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+    <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
     <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
   </ItemGroup>
 </Project>
