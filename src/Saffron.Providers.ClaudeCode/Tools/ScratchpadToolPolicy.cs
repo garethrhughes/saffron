@@ -241,9 +241,12 @@ public static class ScratchpadToolPolicy
     /// </summary>
     private static string Unresolved(string path, string workingDirectory) => Path.Combine(workingDirectory, path);
 
-    /// <summary>A write to a placeholder; one whose path cannot be resolved is taken as one (fail closed).</summary>
+    /// <summary>A write to a placeholder.</summary>
     private static bool IsPlaceholder(string path, string workingDirectory)
     {
+        // Defensive: unreachable from the input alone. A path or folder that cannot be resolved was already
+        // OutsideFolder (IsOutside runs first and resolves both). Only a link changed between the two resolutions
+        // gets here; it is taken as a placeholder (fail closed). No test constructs that race.
         if (FolderPaths.Resolved(workingDirectory) is not string folder || FolderPaths.Resolved(Unresolved(path, workingDirectory)) is not string full)
         {
             return true;
