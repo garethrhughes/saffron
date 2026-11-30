@@ -98,3 +98,37 @@ him the same day). The adapter decision stands. The API key `--bare` control was
   from this adapter.
 - **Built-in plugins, one named telemetry, and the built-in agents load under every flag set.**
   Not investigated (R-015).
+
+## Amendment, 2026-11-30: slice 1 as built
+
+1. **Three more fixed variables on every spawn**, for risk R-015:
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`,
+   `DISABLE_ERROR_REPORTING=1`. The second and third are set by name so that a narrowing of the
+   first does not turn them back on. This replaces "Not investigated" above.
+2. **Two more enforced `init` checks.** A turn fails with `RuntimeIncompatible`
+   (`init_analytics_disabled`, `init_plugins`) unless `analytics_disabled` is `true` and `plugins`
+   is a list in which every entry is an object with a string `name` and none is
+   `cc-plugin-telemetry`. A missing field, or a list that cannot be read in full, fails: the check
+   fails closed, and a CLI that drops either field fails every turn until the adapter is changed.
+3. **What the `init` check is.** The CLI writes `init` after it has read the user's message, so
+   the check detects a broken contract after the first message of that turn has been handed to
+   the CLI; it does not prevent that turn. Preventing it needs a start with no message, checked
+   first; that is a slice 2 entry condition (R-021).
+4. **Environment by allow-list.** The child's environment is built from a named list of
+   pass-through variables plus the fixed ones, `CLAUDE_CONFIG_DIR` and the token; nothing is
+   inherited. A variable the CLI turns out to need is added by name.
+5. **A config directory per thread** (`provider/claude/threads/<threadId>/`), not one shared
+   directory, so deleting a thread deletes one folder (the feature brief's A-2).
+6. **Immediate kill on a contract breach.** A process that fails an `init` check or stops
+   answering is not sent an interrupt and is not given the grace period: its tree is killed at
+   once. A normal stop is: interrupt, 2 s for the result, close standard input, 5 s to exit, then
+   kill the tree, and up to 5 s to see it gone. The adapter never retries a turn by itself.
+7. **"Not logged in" is recognised.** A result with `is_error` and no API status that says the
+   CLI is not logged in maps to `CredentialMissing`, not to a provider error.
+8. **A lost session is recognised.** On resume, an error result with no API status before any
+   verified `init` is reported as `SessionLost` with a retryable failure; the engine forgets the
+   handle and the next message starts a new session.
+9. **Unverified.** All of the above was observed with no token (CLI 2.1.332) or from spike S3's
+   recordings. No turn has been run under this contract with a real token, and the CLI's traffic
+   during one has not been measured.
+
