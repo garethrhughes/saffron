@@ -119,6 +119,32 @@ public sealed class FakeProviderSettings : IProviderSettings
         return Task.CompletedTask;
     }
 
+    /// <summary>Every "Check again" asked for, in order.</summary>
+    public List<ProviderId> Resolves { get; } = [];
+
+    /// <summary>Every "Use this version anyway" asked for, in order.</summary>
+    public List<ProviderId> UntestedAllowances { get; } = [];
+
+    public Task ResolveRuntimeAsync(ProviderId provider, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            Resolves.Add(provider);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            UntestedAllowances.Add(provider);
+        }
+
+        return Task.CompletedTask;
+    }
+
     /// <summary>Changes one card and tells every observer. An unknown provider changes nothing.</summary>
     public void Change(ProviderId provider, Func<ProviderCard, ProviderCard> change)
     {

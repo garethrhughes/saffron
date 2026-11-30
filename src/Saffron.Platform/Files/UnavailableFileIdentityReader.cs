@@ -1,0 +1,18 @@
+using Saffron.Core.Diagnostics;
+
+namespace Saffron.Platform.Files;
+
+/// <summary>
+/// The file identity reader on a platform that has none yet (Windows and macOS until slice 9; D-16). Every
+/// pinning check then fails closed with <c>refused_unsupported_platform</c>, as the secret store stubs do.
+/// </summary>
+public sealed class UnavailableFileIdentityReader : IFileIdentityReader
+{
+    public bool IsSupported => false;
+
+    public uint CurrentUserId => uint.MaxValue;
+
+    public FileIdentity? Read(string path) => null;
+
+    public bool IsPrivateGroup(uint groupId) => false;
+}

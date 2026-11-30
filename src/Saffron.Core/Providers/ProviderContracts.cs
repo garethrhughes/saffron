@@ -29,6 +29,39 @@ public interface ICredentialScheme
 
 public sealed record RuntimeProbe(string Name, RuntimeState State, string? Version, bool IsTestedVersion);
 
+/// <summary>The program a provider drives, fixed when the user last resolved it (R-020; feature 0002, section 2.1). Not a secret; internal class.</summary>
+/// <param name="FoundPath">Where it was found on the captured PATH, for the card.</param>
+/// <param name="ResolvedPath">The final target after every link; this is what is started.</param>
+/// <param name="ModifiedUnixMs">The target's modification time, Unix milliseconds.</param>
+/// <param name="ResolvedAt">When it was resolved, Unix milliseconds.</param>
+public sealed record RuntimePin(
+    string FoundPath, string ResolvedPath, ulong Device, ulong Inode, long Size, long ModifiedUnixMs,
+    string Version, long ResolvedAt);
+
+public enum PreflightOutcome { NotRun, Passed, Failed }
+
+/// <summary>
+/// The value of the <c>provider.&lt;id&gt;.runtime</c> setting. The pin, the preflight result and the refusal code
+/// are replaced together on every resolution, so a preflight result never outlives the binary it ran against.
+/// </summary>
+/// <param name="RefusedCode">Why the last resolution refused, with <paramref name="Pin"/> null; or null.</param>
+/// <param name="ContractVersion">The adapter's spawn-contract version the preflight ran under; another value counts as NotRun.</param>
+/// <param name="UntestedAllowed">The user chose "Use this version anyway" for this pin (O-2 b).</param>
+public sealed record RuntimeSetting(
+    RuntimePin? Pin, string? RefusedCode, PreflightOutcome Preflight, string? PreflightCode,
+    int ContractVersion, long? PreflightAt, bool UntestedAllowed);
+
+/// <summary>What a resolution found (feature 0002, section 2.2).</summary>
+/// <param name="Pin">The pin when every check passed; null when refused or missing.</param>
+/// <param name="RefusedCode">Null when pinned. <c>runtime_missing</c> when nothing was found on PATH; otherwise a <c>refused_…</c> code.</param>
+/// <param name="FoundPath">Where something was found on PATH, even when refused, for the card.</param>
+/// <param name="ResolvedPath">The final target, when it could be read, for the card.</param>
+/// <param name="Version">The version it printed, when it got that far.</param>
+public sealed record RuntimeResolution(RuntimePin? Pin, string? RefusedCode, string? FoundPath, string? ResolvedPath, string? Version);
+
+/// <param name="Code">Null when it passed; otherwise a short machine code such as <c>preflight_timeout</c> or <c>init_tools</c>.</param>
+public sealed record PreflightResult(bool Passed, string? Code);
+
 public readonly record struct RunId(string Value);
 
 public abstract record SessionRef;
@@ -39,10 +72,16 @@ public sealed record NewSession(Guid Id) : SessionRef;
 public sealed record ResumeSession(string Handle) : SessionRef;
 
 /// <param name="Connect">From spawn to a verified session.</param>
-/// <param name="Idle">Longest silence allowed while a turn is open. Slice 2 suspends it while a tool call or an approval is pending (S3: the stream is silent then).</param>
-public sealed record TurnTimeouts(TimeSpan Connect, TimeSpan Idle)
+/// <param name="Idle">Longest silence allowed while a turn is open and no tool call is. Suspended while a call is open (S3: the stream is silent then; feature 0002, section 5.1).</param>
+/// <param name="ToolCeiling">Longest a tool call may stay open, from the oldest open call (D-9).</param>
+public sealed record TurnTimeouts(TimeSpan Connect, TimeSpan Idle, TimeSpan ToolCeiling)
 {
-    public static TurnTimeouts Default { get; } = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(180));
+    public TurnTimeouts(TimeSpan connect, TimeSpan idle)
+        : this(connect, idle, TimeSpan.FromMinutes(30))
+    {
+    }
+
+    public static TurnTimeouts Default { get; } = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(180), TimeSpan.FromMinutes(30));
 }
 
 public sealed record TurnRequest
@@ -63,8 +102,11 @@ public sealed record TurnRequest
 
     public required CredentialKind Credential { get; init; }
 
-    /// <summary>Empty in slice 1. An adapter that is given a tool it does not support for this slice throws NotSupportedException before starting anything.</summary>
+    /// <summary>The built-in tools the turn may use: empty, or exactly <c>ScratchpadPolicy.Tools</c> in slice 2a. An adapter given any other set throws NotSupportedException before starting anything.</summary>
     public IReadOnlyList<string> GrantedTools { get; init; } = [];
+
+    /// <summary>The pinned program to start (R-020). An adapter that drives a program ends the turn RuntimeNotTrusted (<c>runtime_not_pinned</c>) when it is null.</summary>
+    public RuntimePin? Runtime { get; init; }
 
     public TurnTimeouts Timeouts { get; init; } = TurnTimeouts.Default;
 
@@ -112,9 +154,26 @@ public sealed record TurnCompleted : ProviderEvent;
 /// <param name="Code">A short machine code for the log and the event row, for example "api_status_429" or "init_mcp_servers". Never provider prose.</param>
 public sealed record TurnFailed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code) : ProviderEvent;
 
-// Slice 2 adds: ToolCallStarted(id, name, input), ToolResult(id, isError, text, int? ExitCode),
-// StructuredResult(json), ThinkingProgress(estimatedTokens). There is deliberately no tool-output-chunk
-// event and no non-nullable exit code: an adapter that has them says so in ProviderCapabilities.
+/// <summary>What a tool does, as the adapter knows it; Core maps it to the row's colour (D-15).</summary>
+public enum ToolEffect { Reads, Writes, Runs, Network, Other }
+
+/// <summary>The adapter's own check of a call against the policy, made when the call arrives (feature 0002, section 3.4).</summary>
+public enum ToolVerdict { Allowed, NotGranted, OutsideFolder }
+
+public enum ToolOutcome { Succeeded, Failed, Denied }
+
+/// <summary>A tool call, whole, as the runtime is about to run it (or has started).</summary>
+/// <param name="CallId">The runtime's own id for the call; opaque to Core.</param>
+/// <param name="Target">What the row shows: a path relative to the working directory, a pattern, or the input's first line; at most 200 characters.</param>
+/// <param name="InputJson">The call's whole input as the runtime gave it.</param>
+public sealed record ToolCallStarted(string CallId, string Name, ToolEffect Effect, string Target, string InputJson, ToolVerdict Verdict) : ProviderEvent;
+
+/// <param name="Text">The result's text blocks joined. Non-text blocks are counted in OmittedBlocks and not kept (D-8).</param>
+/// <param name="ExitCode">Always null from an adapter whose ReportsExitCodes is false.</param>
+public sealed record ToolResult(string CallId, ToolOutcome Outcome, string Text, int OmittedBlocks, int? ExitCode = null) : ProviderEvent;
+
+// Later slices add StructuredResult(json) and ThinkingProgress(estimatedTokens). There is deliberately no
+// tool-output-chunk event: S3(g) found none, and StreamsToolOutput says so.
 
 public sealed record SessionDataRef(string? SessionHandle, string WorkingDirectory, string ProviderStateDirectory, string ThreadKey);
 
@@ -132,7 +191,23 @@ public interface IProvider
     Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken);
 
     /// <summary>Whether the program the adapter drives is installed, and its version.</summary>
+    /// <remarks>Replaced by the three members below (D-14); removed once ProviderSettingsService no longer calls it.</remarks>
     Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken);
+
+    /// <summary>The version of the spawn contract (arguments, environment, init check). A stored preflight result with another value counts as not run.</summary>
+    int RuntimeContractVersion { get; }
+
+    /// <summary>Whether the parser and the checks were written against this version of the program (R-002, R-021).</summary>
+    bool IsTestedVersion(string version);
+
+    /// <summary>The one PATH search (feature 0002, section 2.2): finds the program, follows every link, applies every refusal, asks its version. Starts no process but the version run.</summary>
+    Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken);
+
+    /// <summary>Re-reads the identity of every file and folder in the pin's chain and compares the target with the pin. Starts no process. Null when it may be started; otherwise a refusal code (<c>runtime_changed</c>, <c>refused_owner</c>, …).</summary>
+    string? CheckRuntime(RuntimePin pin);
+
+    /// <summary>R-021: the turn contract with no token, fresh folders and a fixed text; passes only when the program could not authenticate and every init check held (section 2.5).</summary>
+    Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken);
 
     /// <summary>
     /// Runs one turn. A provider failure is a TurnFailed event, never an exception. Cancelling stops the turn:

@@ -13,6 +13,12 @@ public interface IProviderSettings
     /// <summary>Deletes the keychain item. Threads keep their history.</summary>
     Task<SecretStoreProblem> DisconnectAsync(ProviderId provider, CancellationToken cancellationToken);
 
-    /// <summary>Looks again for the runtime and the keychain. <paramref name="mayPrompt"/> lets the keychain show its unlock prompt.</summary>
+    /// <summary>Looks again in the keychain. <paramref name="mayPrompt"/> lets the keychain show its unlock prompt. It does not touch the runtime (feature 0002, section 2.2): that is ResolveRuntimeAsync.</summary>
     Task RefreshAsync(ProviderId provider, bool mayPrompt, CancellationToken cancellationToken);
+
+    /// <summary>"Check again": searches PATH afresh, applies every refusal, and runs the preflight on a tested version (feature 0002, section 2.2).</summary>
+    Task ResolveRuntimeAsync(ProviderId provider, CancellationToken cancellationToken);
+
+    /// <summary>"Use this version anyway" (O-2 b): allows the pinned untested version, for that pin only, once its preflight passes.</summary>
+    Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken);
 }

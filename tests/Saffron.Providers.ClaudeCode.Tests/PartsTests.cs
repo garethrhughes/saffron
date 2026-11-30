@@ -62,7 +62,7 @@ public sealed class PartsTests : IDisposable
                 .Select(match => match.Value).Distinct().ShouldBeSubsetOf(["00000000-0000-4000-8000-000000000000"], file);
         }
 
-        Recorded.AllFiles.Count.ShouldBe(9);
+        Recorded.AllFiles.Count.ShouldBe(16);
     }
 
     [Theory]

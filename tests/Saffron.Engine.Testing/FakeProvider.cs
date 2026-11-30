@@ -185,6 +185,16 @@ public sealed class FakeProvider : IProvider
 
     public Task<RuntimeProbe> ProbeRuntimeAsync(CancellationToken cancellationToken) => Task.FromResult(Runtime);
 
+    public int RuntimeContractVersion => 2;
+
+    public bool IsTestedVersion(string version) => true;
+
+    public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
+    public string? CheckRuntime(RuntimePin pin) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
+    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

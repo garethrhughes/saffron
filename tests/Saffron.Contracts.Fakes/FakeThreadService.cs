@@ -202,6 +202,35 @@ public sealed class FakeThreadService : IThreadService
         return Task.CompletedTask;
     }
 
+    /// <summary>Every Retry asked for, with its note, in order.</summary>
+    public List<(ThreadId Thread, string? Note)> Retries { get; } = [];
+
+    /// <summary>Every Stop the thread asked for, in order.</summary>
+    public List<ThreadId> Stops { get; } = [];
+
+    /// <summary>What RetryAsync answers.</summary>
+    public SendBlock RetryResult { get; set; } = SendBlock.None;
+
+    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            Retries.Add((thread, note));
+        }
+
+        return Task.FromResult(RetryResult);
+    }
+
+    public Task StopAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            Stops.Add(thread);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         lock (_gate)

@@ -155,6 +155,10 @@ internal sealed partial class ProviderSettingsService(
         return Task.Run(() => RefreshCoreAsync(mayPrompt ? SecretPrompt.Allowed : SecretPrompt.Never, probeRuntime: true, cancellationToken), cancellationToken);
     }
 
+    public Task ResolveRuntimeAsync(ProviderId provider, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
+    public Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
     /// <summary>Looks for the runtime again, after a turn found it missing.</summary>
     public Task ReprobeAsync(CancellationToken cancellationToken) => RefreshCoreAsync(SecretPrompt.Never, probeRuntime: true, cancellationToken);
 

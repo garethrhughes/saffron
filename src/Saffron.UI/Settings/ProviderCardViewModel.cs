@@ -63,6 +63,7 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
         ProviderConnection.SecretStoreUnavailable => "Keychain unavailable",
         ProviderConnection.SecretStoreLocked => "Keychain locked",
         ProviderConnection.RuntimeMissing => $"{RuntimeName} not found",
+        ProviderConnection.RuntimeNotTrusted => $"{RuntimeName} not checked",
         _ => "Not connected",
     };
 

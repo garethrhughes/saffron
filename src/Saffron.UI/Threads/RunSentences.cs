@@ -30,6 +30,7 @@ public static class RunSentences
         SendBlock.SecretStoreUnavailable => "Saffron can't reach your keychain.",
         SendBlock.SecretStoreLocked => "Your keychain is locked.",
         SendBlock.RuntimeMissing => $"{words.Runtime} isn't installed, or isn't on your PATH.",
+        SendBlock.RuntimeNotTrusted => $"Saffron won't run {words.Runtime} until it has been checked. See Providers in Settings.",
         _ => null,
     };
 
@@ -55,12 +56,13 @@ public static class RunSentences
         RunErrorKind.ProcessExited => "The run stopped unexpectedly. Send a message to continue.",
         RunErrorKind.Interrupted => "The run was interrupted. Send a message to continue.",
         RunErrorKind.StorageFailed => "Saffron couldn't save this thread. Send a message to try again.",
+        RunErrorKind.RuntimeNotTrusted => $"Saffron won't run {words.Runtime} until it has been checked. See Providers in Settings.",
         _ => "The run stopped.",
     };
 
     /// <summary>True when the error row offers a button to the Providers page.</summary>
     public static bool ErrorLeadsToProviders(RunErrorKind kind) => kind is RunErrorKind.CredentialMissing
-        or RunErrorKind.CredentialRejected or RunErrorKind.SecretStoreUnavailable or RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible;
+        or RunErrorKind.CredentialRejected or RunErrorKind.SecretStoreUnavailable or RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted;
 
     /// <summary>The line under the new-thread composer.</summary>
     public static string RunsLine(int otherWorkingThreads) => otherWorkingThreads switch

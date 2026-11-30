@@ -25,6 +25,9 @@ public sealed record BlockClosed(long Seq, int BlockIndex, TextBlock Block) : Th
 
 public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
 
+/// <summary>The failure card appeared, changed, or went (null) because the thread left Failed.</summary>
+public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;
+
 /// <summary>The thread was deleted; the subscription then completes.</summary>
 public sealed record ThreadRemoved : ThreadDelta;
 

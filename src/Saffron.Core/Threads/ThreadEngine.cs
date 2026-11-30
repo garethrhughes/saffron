@@ -125,6 +125,10 @@ internal sealed partial class ThreadEngine(
         }
     }
 
+    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
+    public Task StopAsync(ThreadId thread, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream B.");
+
     public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();

@@ -100,6 +100,16 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
     }
 
+    public int RuntimeContractVersion => 2;
+
+    public bool IsTestedVersion(string version) => TestedVersions.Contains(version);
+
+    public Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream A.");
+
+    public string? CheckRuntime(RuntimePin pin) => throw new NotSupportedException("Step 0 stub: built in workstream A.");
+
+    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => throw new NotSupportedException("Step 0 stub: built in workstream A.");
+
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

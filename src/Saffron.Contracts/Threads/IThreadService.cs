@@ -19,6 +19,16 @@ public interface IThreadService
     /// <summary>Stops the running turn; the thread becomes Stopped with reason Paused. A later SendAsync continues it.</summary>
     Task PauseAsync(ThreadId thread, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Continues a Failed thread whose error is retryable (feature 0002, section 5.3): resumes the stored session
+    /// with <paramref name="note"/>, or a fixed text when there is none, or starts a new session with the last
+    /// user message when there is no session. Refused with ThreadBusy, or the provider's block, otherwise.
+    /// </summary>
+    Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
+
+    /// <summary>Failed to Stopped with reason None; the failure card goes, the error row stays. Does nothing in any other state.</summary>
+    Task StopAsync(ThreadId thread, CancellationToken cancellationToken);
+
     /// <summary>Removes everything section 3.5 lists. Completes when all of it is gone.</summary>
     Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken);
 

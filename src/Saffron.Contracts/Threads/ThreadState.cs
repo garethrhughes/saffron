@@ -14,7 +14,10 @@ public enum RunErrorKind
     CredentialMissing, CredentialRejected, SecretStoreUnavailable,
     RuntimeMissing, RuntimeIncompatible, UsageLimit, ModelUnavailable,
     ProviderError, TimedOut, ProcessExited, Interrupted, StorageFailed,
+
+    /// <summary>The program the provider drives is not pinned, has changed, is unsafe, untested, or failed its preflight (feature 0002, section 2).</summary>
+    RuntimeNotTrusted,
 }
 
 /// <summary>Why the composer cannot send right now.</summary>
-public enum SendBlock { None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing }
+public enum SendBlock { None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted }
