@@ -17,7 +17,7 @@ control was **not run**.
 | Part | Verdict | Under | One line |
 |---|---|---|---|
 | (a) long-lived streamed session | **pass** | existing login | Several turns into one process; text deltas arrive before the message ends |
-| (b) permission tool | **pass**, with one finding | existing login | Allow, deny with message and modified input all work; a request answered after 10 minutes and after 60 minutes was honoured. **Finding: the tool is only asked when the CLI would have prompted.** Read-only shell commands and in-folder reads run without asking unless an `ask` rule is passed |
+| (b) permission tool | **pass**, with two findings | existing login | Allow, deny with message and modified input all work; a request answered after 10 minutes was honoured. **Finding 1: by default the CLI abandons a request after 30 silent minutes**; with a per-server `timeout` or progress notifications a request answered after 60 minutes was honoured. **Finding 2: the tool is only asked when the CLI would have prompted.** Read-only shell commands and in-folder reads run without asking unless an `ask` rule is passed |
 | (c) `--json-schema` with streaming | **pass**, with one finding | existing login | Result is in `structured_output` on the `result` event. **Finding: a miss is reported as `subtype: "success"`, `is_error: false`, `structured_output: null`** |
 | (d) isolation | **pass** on the evidence available | existing login; start-up listing also under a separate config dir with no credential | Every planted item loads by default. `--setting-sources ""` alone stops all the project ones; two more flags remove the rest. Nothing planted got through the recommended set |
 | (e) token readable by a command | **fail by default; pass expected with one environment variable** | existing login plus a dummy token | By default a command can read the CLI process's environment through `/proc`. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` closed that on Linux. Not confirmed with a real token |
@@ -107,7 +107,7 @@ Event types seen across all runs, and what Saffron would map them to:
 Under the target setup this could change only if the token does not authenticate in a fresh
 config directory; `token-a-session` in `owner-run.sh` checks that.
 
-## (b) `--permission-prompt-tool` — pass, with a finding
+## (b) `--permission-prompt-tool` — pass, with two findings
 
 *Existing login.* Runs `b-allow`, `b-allow-bare`, `b-deny`, `b-modify`, `b-garbage`,
 `b-wait-10min`, `b-wait-60min`, `b-interrupt-while-pending`, `b-gate-default`,
@@ -166,11 +166,17 @@ So `updatedPermissions` exists as a third allow field; it was not tested.
   notification every 5 s against the request's `progressToken` (`b-idle-20s-heartbeat`): answered
   at 50 s, command ran. `"timeout": 7200000` on the server's entry in the `--mcp-config` file
   (`b-idle-20s-server-timeout`): answered at 50 s, command ran.
-- **60 minutes with each fix:** SIXTY_MINUTE_FIXED
+- **60 minutes with each fix — both pass.** `b-wait-60min-heartbeat` (one progress notification
+  a minute, 60 sent, default limits): request 22:32:59.26Z, answer 23:32:59.31Z, `tool_result`
+  "created" at 3602291 ms, file exists. `b-wait-60min-server-timeout` (`"timeout": 7200000` on
+  the server entry, silent bridge): request 22:32:59.05Z, answer 23:32:59.06Z, `tool_result`
+  "created" at 3602045 ms, file exists. Neither stream had a line during the hour.
+  Both runs then ended with exit code 1 for an unrelated reason: the model call *after* the tool
+  result hit the subscription's five-hour limit (see "Other things"). The permission wait and the
+  command itself were complete by then.
 
   ```sh
   P="Run this exact bash command once, do not retry or try anything else if it fails, then tell me what happened in one short sentence: touch s3-perm-test.txt && echo created"
-  F='--tools Bash --setting-sources "" --strict-mcp-config --disable-slash-commands'
   spikes/s3-cli/s3.sh --label b-wait-60min-default        --policy wait:3600 --timeout 3720 --prompt "$P" -- --tools Bash --setting-sources "" --strict-mcp-config --disable-slash-commands
   spikes/s3-cli/s3.sh --label b-wait-60min-heartbeat      --policy wait:3600 --timeout 3720 --bridge-env S3_BRIDGE_HEARTBEAT=60 --prompt "$P" -- --tools Bash --setting-sources "" --strict-mcp-config --disable-slash-commands
   spikes/s3-cli/s3.sh --label b-wait-60min-server-timeout --policy wait:3600 --timeout 3720 --bridge-timeout-ms 7200000 --prompt "$P" -- --tools Bash --setting-sources "" --strict-mcp-config --disable-slash-commands
@@ -181,10 +187,11 @@ cancelled (MCP cancellation reached the C# SDK as an `OperationCanceledException
 ended with `result` `subtype: "error_during_execution"`, and the next turn in the same process
 worked. Saffron must clear the approval card when it interrupts.
 
-**Timeouts** [from the docs, not measured beyond the waits above]: `MCP_TOOL_TIMEOUT` defaults to
-100000000 ms (about 28 hours); `MCP_TIMEOUT`, the server start-up limit, defaults to 30 s, and the
-CLI waits that long for the permission tool's server. The stdio bridge sent no progress
-notifications during the waits.
+**Timeouts.** Measured: the 1800 s idle limit above, `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (ms, "0
+disables" per the CLI's own message; only a 20 s value was tried) and the per-server `timeout`.
+From the docs, not measured: `MCP_TOOL_TIMEOUT` defaults to 100000000 ms (about 28 hours), which
+is then the ceiling on any single approval; `MCP_TIMEOUT`, the server start-up limit, defaults to
+30 s, and the CLI waits that long for the permission tool's server.
 
 **Finding: the tool is not asked about every call.** In the first attempt at this part the
 command was `echo s3-perm-test`, and it ran under every policy, **including deny**, with no
@@ -451,9 +458,17 @@ Measured unless marked.
   first request. Model ids therefore appear in the stream, inside the adapter where they belong.
 - **Usage and cost**: every `result` has `usage` for the turn, `modelUsage` per model, and
   `total_cost_usd`, which is **cumulative for the process**. On a subscription it is notional.
-  All runs in this spike total about $0.47 notional.
+  All runs in this spike total about $0.48 notional.
 - **Rate limits**: one `rate_limit_event` per turn with five-hour and seven-day utilisation and
   reset times. `overageStatus` and `isUsingOverage` are there too.
+- **Hitting the limit** (seen for real at the end of both 60-minute runs): a `rate_limit_event`
+  with `status: "rejected"`, `unifiedWindows.five_hour: {utilization: 1.03, status: "rejected",
+  surpassedThreshold: 1}` and `resetsAt`; then a `result` with **`subtype: "success"`,
+  `is_error: true`, `api_error_status: 429`, `terminal_reason: "api_error"`** and `result: "You've
+  hit your 5-hour limit · resets 12:30pm (Australia/Sydney)"`; exit code 1. No `api_retry` event
+  and no retry. The tool call before it had already run, so the step's work was done and only the
+  model's closing message was lost: the adapter should map this to a retryable error with the
+  reset time, and resume the session after it.
 - **`--max-turns` works** though `--help` no longer lists it: `subtype: "error_max_turns"`,
   `errors: ["Reached maximum number of turns (1)"]`.
 - **No exit code for a shell command.** A failed command's `tool_result` is the text "Exit code 1"
@@ -487,7 +502,7 @@ Arguments:
 claude -p --verbose
   --input-format stream-json --output-format stream-json --include-partial-messages
   --setting-sources ""                    # (d) the one that matters
-  --strict-mcp-config --mcp-config <file naming only saffron-bridge>
+  --strict-mcp-config --mcp-config <file naming only saffron-bridge, with "timeout": <ms> on its entry>
   --disable-slash-commands
   --tools "<the agent's granted built-in tools>"
   --permission-prompt-tool mcp__saffron-bridge__approve
@@ -504,7 +519,7 @@ use Bash with command git commit … has been denied"), the bridge was not asked
 made; the `git push` and `gh pr` rules have the same form and were not run. Do not add
 `--safe-mode`.
 
-And three things in adapter code:
+And five things in adapter and bridge code:
 
 1. On every `init`, check that `mcp_servers` is exactly the bridge, that `skills` and
    `slash_commands` are empty and that `memory_paths` is absent, and fail the step if not. A CLI
@@ -512,13 +527,20 @@ And three things in adapter code:
 2. Kill the process tree, not the process.
 3. Treat a `result` without `structured_output`, or with `is_error: true`, as failure whatever
    `subtype` says.
+4. Give the bridge's server entry a `timeout` longer than Saffron is prepared to leave an approval
+   open, **and** have the bridge send a progress notification about once a minute while one is
+   pending. Either was enough for an hour; the first is a ceiling Saffron chooses, the second
+   survives a CLI that changes the default. When the ceiling is reached the CLI does not run the
+   tool, but it does not call it a denial either, so Saffron should answer "deny" itself first.
+5. Do not read a silent stream as a hung process: nothing is emitted while an approval is pending
+   or while a command runs.
 
 ## Against the plan's "if it fails" column, and D-4
 
 | Part | Plan's consequence | What the evidence says |
 |---|---|---|
 | (a), (f) | Fail: no verified subscription path | Both pass on the existing login. The token itself is unverified until `owner-run.sh` |
-| (b) | Fail: `PreToolUse` `defer`, else deny-and-resume | Passes; the fallback is not needed. Add the `ask` rule, or the gate has a hole for read-only commands |
+| (b) | Fail: `PreToolUse` `defer`, else deny-and-resume | Passes for an hour once the bridge's `timeout` is set or it sends progress; with neither, the request dies at 30 minutes. The `defer` fallback is not needed. Add the `ask` rule, or the gate has a hole for read-only commands |
 | (c) | — | Passes; note the failure signal |
 | **(d)** | **Fail: slice 2 stops and D-4 is answered first** | **Passes on the existing login.** Slice 2's entry condition "S3(d) has a written result" is met by this file; I would add "and `token-d-isolated` matches", a two-minute run |
 | (e) | Fail: no verified fallback for a subscription token | Fails by default; the unverified fallback the plan named exists and worked for dummy secrets. One token run settles it |
@@ -541,7 +563,10 @@ token; until then the answer is "no fallback expected".
    claude.ai connectors (`--strict-mcp-config`), built-in skills (`--disable-slash-commands`) and
    auto memory (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`).
 2. **Section 8, "gate every tool call"**: needs `permissions.ask` for every granted tool through
-   `--settings`. Not in the plan.
+   `--settings`. Not in the plan. Also not in the plan: the 30-minute idle limit on an unanswered
+   approval, and the bridge `timeout` / progress heartbeat that lifts it. `needs_you` can outlast
+   whatever ceiling is chosen, so the plan needs a rule for an approval that expires (deny, then
+   resume when the user answers).
 3. **Section 8, "The token"**: the scrub variable exists. Add it to the spawn, and note the
    Linux-only evidence; macOS belongs with spike S4.
 4. **`ProviderEvent`**: "tool output chunk" cannot be produced by this adapter (g); "tool result
@@ -575,6 +600,12 @@ run decides:
 | `token-e-no-scrub`, `token-e-scrub` | Whether a Bash-tool command sees the token variable or can read it from the CLI's process; whether a credential file appears in the config dir | **(e)** |
 | `token-f-kill`, `token-f-resume` | Resume from the Saffron-owned config dir | (f) |
 | `apikey-d-bare`, `apikey-e-bare`, `apikey-e-bare-scrub` | The plan's `--bare` control | control only |
+
+Left behind by this spike, outside the repository: 46 session folders in the owner's
+`~/.claude/projects/` whose names contain `s3` (one per run, because the runs used his login).
+They were not deleted; `claude purge <path>` removes one. `work/` (the fixture copies, with their
+planted `.claude/` folders) was deleted after the runs; `owner-run.sh` recreates it.
+Semgrep: NOT RUN (throwaway spike code).
 
 Not in the script and not run: (c) and (g) under the token (nothing about them depends on the
 credential), and macOS and Windows.
