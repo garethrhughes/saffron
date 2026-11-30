@@ -142,6 +142,77 @@ public sealed class WritePathTests : IAsyncDisposable
         refused.ResultCode.ShouldBe(SqliteConstraint);
     }
 
+    /// <summary>The engine's handlers run on the writer's task. Whatever one throws, the writer goes on: a later write must not wait for ever.</summary>
+    [Fact]
+    public async Task A_handler_that_throws_does_not_stop_the_writer()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        store.BatchCommitted = _ => throw new InvalidOperationException("a handler broke");
+        store.WriteFailed = _ => throw new InvalidOperationException("another handler broke");
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new AppendEvent(_fixture.Event("t1", 1))], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 1))], Flush: false, ThreadId: "t1"), Token);
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 2))], Flush: true), Token).AsTask().WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await store.FlushAsync(Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+        _fixture.Count("event").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_batch_that_fails_for_a_reason_that_is_not_the_databases_fails_its_callers_and_the_writer_goes_on()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+
+        await Should.ThrowAsync<StoreWriteException>(async () =>
+            await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 1)), null!], Flush: true), Token).AsTask().WaitAsync(TimeSpan.FromSeconds(20), Token));
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 2))], Flush: true), Token).AsTask().WaitAsync(TimeSpan.FromSeconds(20), Token);
+
+        _fixture.Count("event").ShouldBe(1);
+        _fixture.Count("event", "seq = 2").ShouldBe(1);
+    }
+
+    /// <summary>If the writer's loop itself ever ends, whoever was waiting is told and every later write fails at once, with a line in the log: nothing hangs on a writer that is not there.</summary>
+    [Fact]
+    public async Task If_the_writer_stops_what_was_waiting_is_failed_and_later_writes_fail_at_once()
+    {
+        BreakableTime time = new();
+        SqliteThreadStore store = await _fixture.OpenAsync(time);
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+        TaskCompletionSource<StoreWriteFailure> failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.WriteFailed = failure => failed.TrySetResult(failure);
+
+        await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 1))], Flush: false, ThreadId: "t1"), Token);
+        time.Broken = true;
+
+        (await failed.Task.WaitAsync(TimeSpan.FromSeconds(20), Token)).ThreadId.ShouldBe("t1");
+        time.Broken = false;
+        await Should.ThrowAsync<StoreWriteException>(async () => await store.WriteAsync(new WriteCommand([new AppendEvent(_fixture.Event("t1", 2))], Flush: true), Token));
+        await Should.ThrowAsync<StoreWriteException>(() => store.FlushAsync(Token));
+    }
+
+    [Fact]
+    public async Task Settings_are_read_by_the_start_of_their_key()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        DateTimeOffset now = _fixture.Time.GetUtcNow();
+        await store.WriteAsync(new WriteCommand([new SetSetting("deletion.pending.a", "1", now), new SetSetting("deletion.pending.b", "2", now), new SetSetting("deletion%pending.c", "3", now), new SetSetting("other", "4", now)], Flush: true), Token);
+
+        (await store.ReadSettingsAsync("deletion.pending.", Token)).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ShouldBe(new Dictionary<string, string> { ["deletion.pending.a"] = "1", ["deletion.pending.b"] = "2" });
+    }
+
+    [Fact]
+    public async Task A_threads_session_can_be_forgotten()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new SetThreadSession("t1", "session-1", _fixture.Time.GetUtcNow())], Flush: true), Token);
+
+        await store.WriteAsync(new WriteCommand([new SetThreadSession("t1", null, _fixture.Time.GetUtcNow())], Flush: true), Token);
+
+        (await store.ReadThreadsAsync(Token)).ShouldHaveSingleItem().ProviderSession.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Thread_rows_keep_their_state_reason_and_session()
     {
@@ -224,6 +295,20 @@ public sealed class WritePathTests : IAsyncDisposable
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>The system clock, until it is broken: then reading it throws, which is a fault no part of the writer expects.</summary>
+    private sealed class BreakableTime : TimeProvider
+    {
+        private volatile bool _broken;
+
+        public bool Broken
+        {
+            get => _broken;
+            set => _broken = value;
+        }
+
+        public override long GetTimestamp() => _broken ? throw new InvalidOperationException("the clock broke") : base.GetTimestamp();
+    }
 
     private static Task<int> NextBatch(SqliteThreadStore store)
     {
