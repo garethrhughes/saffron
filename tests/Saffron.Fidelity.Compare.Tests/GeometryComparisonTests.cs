@@ -117,4 +117,67 @@ public sealed class GeometryComparisonTests
         GeometryComparison.Compare(Reference, [], new ExpectationFile("Main.dc.html", []))
             .Succeeded.ShouldBeFalse();
     }
+
+    private static ComparedElement JudgeOnly(Box app, params string[] compare) =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Top", true, app.X, app.Y, app.W, app.H)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Top", Compare: compare)])).Elements.ShouldHaveSingleItem();
+
+    [Theory]
+    [InlineData(9, 0, 0, 0, "y", "w", "h")]
+    [InlineData(0, 9, 0, 0, "x", "w", "h")]
+    [InlineData(0, 0, 9, 0, "x", "y", "h")]
+    [InlineData(0, 0, 0, 9, "x", "y", "w")]
+    public void A_value_that_is_not_listed_never_causes_a_miss(double dx, double dy, double dw, double dh, params string[] compare)
+    {
+        JudgeOnly(new Box(0 + dx, 0 + dy, 1440 + dw, 44 + dh), compare).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Theory]
+    [InlineData(9, 0, 0, 0, "x")]
+    [InlineData(0, 9, 0, 0, "y")]
+    [InlineData(0, 0, 9, 0, "w")]
+    [InlineData(0, 0, 0, 9, "h")]
+    public void A_listed_value_outside_the_tolerance_is_a_defect(double dx, double dy, double dw, double dh, string compare)
+    {
+        JudgeOnly(new Box(0 + dx, 0 + dy, 1440 + dw, 44 + dh), compare).Verdict.ShouldBe(Verdict.Miss);
+    }
+
+    [Fact]
+    public void Values_that_were_not_judged_are_shown_in_parentheses()
+    {
+        JudgeOnly(new Box(3, 0, 1456, 40.5), "x", "y").Detail.ShouldBe("+3, 0, (+16), (-3.5)");
+    }
+
+    [Fact]
+    public void Every_value_is_judged_and_shown_bare_when_no_list_is_given()
+    {
+        Judge(new Box(0, 0, 1456, 44)).Detail.ShouldBe("0, 0, +16, 0");
+    }
+
+    [Fact]
+    public void An_empty_list_of_values_is_refused_naming_the_element()
+    {
+        Should.Throw<FidelityInputException>(() => JudgeOnly(new Box(0, 0, 1440, 44)))
+            .Message.ShouldContain("header:Top");
+    }
+
+    [Theory]
+    [InlineData("z")]
+    [InlineData("X")]
+    [InlineData("width")]
+    [InlineData("")]
+    public void An_unknown_value_is_refused_naming_the_element(string value)
+    {
+        Should.Throw<FidelityInputException>(() => JudgeOnly(new Box(0, 0, 1440, 44), "x", value))
+            .Message.ShouldContain("header:Top");
+    }
+
+    [Fact]
+    public void A_bad_list_is_refused_even_when_its_element_is_absent_from_the_dump()
+    {
+        Should.Throw<FidelityInputException>(() => GeometryComparison.Compare(
+            Reference, [], new ExpectationFile("Main.dc.html", [new Expectation("header:Top", Compare: [])])));
+    }
 }
