@@ -612,6 +612,31 @@ passed to the CLI (every Bash call reaches the hub through the `ask` rule).
    `python`, `python3`, `node`, `bun`, `deno`, `ruby`, `php`, `lua`, `Rscript`, `pwsh`, `npx`, `bunx`,
    `pnpx`, `uvx`). Adding a name only narrows.
 
+**Amended by the review fixes (A, 2026-12-01; pending review).** Verified on bash 5.3.9: `test -v 'a[$(cmd)]'`,
+`printf -v 'b[$(cmd)]' x`, `declare -a 'c[$(cmd)]=1'`, `read 'd[$(cmd)]'`, `let 'a[$(cmd)]=1'` and `trap 'cmd' EXIT` run
+the quoted command, and `git -c alias.x='!cmd' x`, `git rebase -x`, `git fetch --upload-pack`, `git grep -O`,
+`make --eval`, `tar --to-command`, `rsync -e` run a command named in an argument; each was a plain command with a
+prefix offer. Now:
+
+- **A1.** A `$` or a backtick anywhere, single quotes included, makes a command not plain.
+- **A2.** No prefix rule is offered or matched for a bash builtin or reserved word
+  (`CommandRules.BashBuiltinsAndReservedWords`, bash 5.3's `compgen -b -k`, checked against bash by a test); those get
+  the exact rule. Interpreters, shells and launchers get nothing (as `NoPrefix`), matched by normalised name (trailing
+  version digits, dots and dashes removed): anything ending in `sh`, starting with `python` or `pypy`, or in
+  `CommandRules.Interpreters` (`nodejs`, `ts-node`, `tsx`, `mawk`, `nawk`, `R`, `julia`, `tclsh`, `expect`, `gdb`,
+  `vim`, `nvim`, `ex`, `emacs`, `parallel`, `prlimit`, `setpriv`, `runuser`, `sg`, `fakeroot`, `torsocks`,
+  `proxychains`, and more).
+- **A3.** A one-word prefix is offered only for a one-word command; a two-word prefix only when the second word is a
+  known subcommand of the program (`npm install`, `cargo build`, `dotnet test`, …). Programs whose arguments can name a
+  command (`CommandRules.ExactOnly`: `git`, `tar`, `rsync`, `make`, `sort`, `man`, `docker`, …) get the exact rule only.
+  A stored prefix rule is checked again against all of this when it is matched.
+- **A4.** When syntax other than a word end (`;` `&` `|` `<` `>`) stops the reading inside the first word (`b$x -c …`,
+  `l\s`), the program is not known: nothing beyond Allow once and Deny.
+- **A5.** CLI 2.1.332 runs each command as `/bin/bash -c` (through `apply-seccomp` inside `bwrap`, after sourcing its
+  `snapshot-bash-*.sh`), traced with `strace -f -e execve` on 2026-12-01, whatever the user's login shell (here `fish`).
+  The lists are written against bash. A CLI that ran another shell would need them redone before its version is tested
+  (M-B6).
+
 **A prefix rule matches** a command only if the command is plain and its first N words, after quote
 removal, equal the rule's N words, ordinally. `npm` does not match `/usr/bin/npm` or `./npm`.
 **An exact rule matches** only the identical string.
@@ -620,10 +645,11 @@ removal, equal the rule's N words, ordinally. `npm` does not match `/usr/bin/npm
 
 | The command | Always allow stores | Button |
 |---|---|---|
-| Plain, second word a subcommand (`^[a-z][a-z0-9-]*$`) | prefix of two words | Always allow `npm install` in this thread |
-| Plain, otherwise | prefix of the first word | Always allow `ls` in this thread |
+| Plain, first word may have a prefix (A2, A3), second word a known subcommand | prefix of two words | Always allow `npm install` in this thread |
+| Plain, one word, which may have a prefix | prefix of that word | Always allow `ls` in this thread |
+| Plain otherwise, or a builtin, or on `ExactOnly` (A2, A3) | exact | Always allow this exact command in this thread |
 | Not plain only because of rule 2 (a compound, a redirect, a glob…) and rules 3, 4 hold for its first word | exact | Always allow this exact command in this thread |
-| First word path-like, an assignment, or on `NoPrefix` | nothing | Not drawn: Allow once and Deny only |
+| First word path-like, an assignment, on `NoPrefix`, an interpreter family (A2), or cut short by syntax (A4) | nothing | Not drawn: Allow once and Deny only |
 
 Why conservative: the CLI's own matcher splits compound commands and understands wrappers (docs,
 permissions: "Every subcommand must be allowed for a compound command to run without a prompt"), but
@@ -1377,6 +1403,16 @@ format clean; privacy guard 41 of 41; `check-geometry.sh` every frame and theme 
 `PARTS="retry stop" check-slice2a.sh` 12 of 12 and 3 of 3; `check-slice2b.sh` every scenario passed (allow 14, always 3,
 deny-note 4, enter-empty 2, queue 6, exact 1, no-offer 2) and 12 captures.
 
+### Review fixes (2026-12-01)
+
+The reviewer's BLOCK and infosec's REQUIRES CHANGES, fixed on this branch by the lead developer, test-first, each enforcing
+change broken once and seen red (mutation check), all pending review by Gareth Hughes.
+
+| Finding | What changed | Test |
+|---|---|---|
+| A. Reviewer 1, 2, 10, 11; infosec F1: builtins, `$` in single quotes and command-naming options made a "plain" command that ran other code | Section 4.3 amended A1 to A5: `$`/backtick anywhere is not plain; no prefix for bash builtins and reserved words (exact only), interpreter families by normalised name (nothing), or `ExactOnly` programs (exact only); one-word prefix only for one-word commands, two words only for a known subcommand, checked again at match; a first word cut by syntax gets nothing. The CLI's shell is `/bin/bash -c` (A5). R-030 widened | `CommandRulesTests`: every example of the finding in the offer tables, `A_prefix_rule_never_matches_a_command_holding_a_dollar_or_a_backtick`, `A_prefix_rule_for_a_builtin_an_interpreter_or_a_command_naming_program_never_matches`, `A_two_word_prefix_rule_whose_second_word_is_not_a_known_subcommand_never_matches`, `The_builtin_list_is_what_bash_itself_lists` (against `bash -c 'compgen -b -k'`). 78 red on the old matcher. Mutations, each red: single-quote `$` (5), builtins (7), interpreter list (22), ends-in-`sh` (1), `ExactOnly` (4), one-word (8), rule shape at match (1), cut first word (5) |
+| (Found while gating A) `HubTests.Another_users_connection_is_refused_and_nothing_is_decided` failed once under the full suite | The test's hello write now tolerates the hub having closed first (the peer check refuses before the hello is read); the close is then seen by the read, as the test asserts | Full suite, twice |
+
 ## 13. Workstreams
 
 Step 0 (engine developer, one commit, reviewed by the others): section 8.1's Contracts changes, section
@@ -1445,7 +1481,7 @@ New rows for the register (Open, owner Gareth Hughes, review pending), to be add
 |---|---|---|---|---|
 | R-028 | The CLI trusts whatever answers its permission tool. A process that can write the app's folder could swap `saffron-bridge` between Saffron's file check and the CLI's start of it | Low | High | Digest of the file before spawn, of the running image and its mapped files at connect; the turn fails at `init` unless the run was claimed by a verified peer whose parent is the CLI; agent commands are sandboxed to the working folder for writes (V2b-10). Residual: the race itself, by a writer outside the sandbox |
 | R-029 | A command that leaves the CLI's session (`setsid`, a daemon, `systemd-run --user`, cron) survives Stop, the turn's end and the app's death. Every command does so by default: the CLI's wrapper calls `setsid()` and `bwrap` adds `--new-session` (V2b-8, Y-3) | Medium | Medium | Group kill, then each descendant's session killed and "no descendant left" checked at Stop and turn end (Y-3); `PR_SET_PDEATHSIG`; for app death a command relies on the CLI's chain (fd-7 pipe, `--die-with-parent`, PID namespace), which the bridge's watchdog and the sweep (by session) do not reach; background calls denied (O-5). Residual: a command that escapes the PID namespace or the chain; measured by M-B3 and V2b-9 once Y-1 is fixed |
-| R-030 | An Always-allow prefix rule covers every argument after it, and some programs run code the agent wrote (`npm install` runs `package.json` scripts, `make` a `Makefile`) | Medium | Medium | Conservative matcher (section 4.3): operators, substitutions, redirects, newlines, globs and assignments never match a prefix; wrappers and interpreters get no prefix offer; the button names exactly what is stored; rules are per thread; the sandbox bounds writes and network |
+| R-030 | An Always-allow prefix rule covers every argument after it, and some programs run code the agent wrote (`npm install` runs `package.json` scripts, `make` a `Makefile`). **Widened by the review:** bash builtins evaluate quoted text (`test -v 'a[$(cmd)]'`, `printf -v`, `declare`, `read`, `let`, `trap`), and many programs run a command named in an option (`git -c alias.x='!cmd'`, `git rebase -x`, `tar --to-command`, `rsync -e`, `make --eval`, `sort --compress-program`); a denylist of names cannot be complete | Medium | High | Conservative matcher (section 4.3, amended A1 to A5): operators, substitutions, redirects, newlines, globs, assignments and any `$` or backtick (even single-quoted) never match a prefix; no prefix for a builtin, a reserved word, an interpreter family or a command-naming program; a one-word prefix only for a one-word command, two words only for a known subcommand; the button names exactly what is stored; rules are per thread; the sandbox bounds writes and network. Residual: a program not on the lists whose options run text; checked against bash 5.3 only |
 | R-031 | The sandbox is the CLI's, read from its options on 2.1.332 but not measured (Y-1): the home folder is hidden except the working folder; `/tmp`, `/var`, `/opt`, `/run`, `/mnt`, `/root`, `/home` are bound writable (Y-7); no network; reads reach most of the machine outside `~` | Medium | High | V2b-10 (options read); `denyRead` for the data folder and `~/.claude` kept as a guard (O-6); M-B6 per CLI version; measured once Y-1 is fixed. Residual: `/tmp` and `/var/tmp` are shared by every thread's commands and the rest of the user's session; reads outside `~` are open, and their output reaches the model |
 
 Changed rows:

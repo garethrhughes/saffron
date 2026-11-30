@@ -389,7 +389,16 @@ public sealed class HubTests : IAsyncLifetime
     private async Task<TestBridgeConnection> HelloAsync(string capability, int version = FrameCodec.Version)
     {
         TestBridgeConnection bridge = await TestBridgeConnection.ConnectAsync(_hub.Endpoint.SocketPath);
-        await bridge.WriteAsync(new HelloFrame(version, capability));
+        try
+        {
+            await bridge.WriteAsync(new HelloFrame(version, capability));
+        }
+        catch (IOException)
+        {
+            // The peer checks (1 and 6, 7) can refuse before the hello is read: under load the hub has already closed the
+            // connection when the hello is written (a flake seen in the full suite). The caller's read then sees the close.
+        }
+
         return bridge;
     }
 

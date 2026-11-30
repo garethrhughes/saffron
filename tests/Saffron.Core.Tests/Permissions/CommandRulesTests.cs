@@ -127,9 +127,9 @@ public sealed class CommandRulesTests
 
     [Theory]
     [InlineData("npm install --save-dev msw", "npm install")]
-    [InlineData("git status", "git status")]
-    [InlineData("cargo build-std x", "cargo build-std")]
-    public void A_plain_command_with_a_subcommand_offers_its_first_two_words(string command, string words)
+    [InlineData("cargo build --release", "cargo build")]
+    [InlineData("dotnet test", "dotnet test")]
+    public void A_plain_command_with_a_known_subcommand_offers_its_first_two_words(string command, string words)
     {
         CommandOffer offer = CommandRules.Offer(command);
 
@@ -138,12 +138,11 @@ public sealed class CommandRulesTests
     }
 
     [Theory]
-    [InlineData("ls -la", "ls")]
     [InlineData("ls", "ls")]
-    [InlineData("cat README.md", "cat")]
-    [InlineData("echo Hello", "echo")]
-    [InlineData("make 2", "make")]
-    public void Another_plain_command_offers_its_first_word(string command, string words)
+    [InlineData("'ls'", "ls")]
+    [InlineData("whoami", "whoami")]
+    [InlineData("date", "date")]
+    public void A_plain_one_word_command_offers_that_word(string command, string words)
     {
         CommandOffer offer = CommandRules.Offer(command);
 
@@ -157,7 +156,38 @@ public sealed class CommandRulesTests
     [InlineData("date +%F > today.txt")]
     [InlineData("ls *.txt")]
     [InlineData("ls 'unclosed")]
-    public void A_command_that_is_not_plain_only_for_its_syntax_offers_the_exact_text(string command)
+    [InlineData("ls;rm x")]
+    [InlineData("npm install 'a$b'")]
+    [InlineData("npm install '`x`'")]
+    // Review fixes A3: a one-word prefix only for a one-word command; two words only for a known subcommand.
+    [InlineData("ls -la")]
+    [InlineData("cat README.md")]
+    [InlineData("make 2")]
+    [InlineData("cargo build-std x")]
+    [InlineData("npm exec x")]
+    [InlineData("go generate")]
+    // Review fixes A2: bash builtins and reserved words that evaluate quoted text (verified on bash 5.3.9).
+    [InlineData("test -v 'a[$(cmd)]'")]
+    [InlineData("printf -v 'b[$(cmd)]' x")]
+    [InlineData("declare -a 'c[$(cmd)]=1'")]
+    [InlineData("read 'd[$(cmd)]'")]
+    [InlineData("trap 'cmd' EXIT")]
+    [InlineData("let 'a[$(cmd)]=1'")]
+    [InlineData("echo Hello")]
+    [InlineData("cd x")]
+    [InlineData("alias x=y")]
+    // Review fixes A3: programs whose arguments can name a command to run.
+    [InlineData("git status")]
+    [InlineData("git -c alias.x='!cmd' x")]
+    [InlineData("git rebase -x cmd main")]
+    [InlineData("git fetch --upload-pack=cmd origin")]
+    [InlineData("git grep -O cmd x")]
+    [InlineData("make --eval=x")]
+    [InlineData("tar --to-command=cmd -xf a.tar")]
+    [InlineData("rsync -e cmd a b")]
+    [InlineData("sort --compress-program=cmd x")]
+    [InlineData("man -P cmd ls")]
+    public void A_command_that_may_not_have_a_prefix_rule_offers_the_exact_text(string command)
     {
         CommandOffer offer = CommandRules.Offer(command);
 
@@ -182,6 +212,42 @@ public sealed class CommandRulesTests
     [InlineData("'sh' -c x")]
     [InlineData("coproc ls")]
     [InlineData("sh -c 'ls' && x")]
+    // Review fixes A2: interpreter, shell and launcher families by normalised name.
+    [InlineData("python3.12 x.py")]
+    [InlineData("pypy3 x.py")]
+    [InlineData("nodejs x.js")]
+    [InlineData("ts-node x.ts")]
+    [InlineData("tsx x.ts")]
+    [InlineData("mawk 1")]
+    [InlineData("nawk 1")]
+    [InlineData("R -e 1")]
+    [InlineData("julia -e 1")]
+    [InlineData("tclsh x")]
+    [InlineData("expect x")]
+    [InlineData("gdb -batch -ex x")]
+    [InlineData("vim -c x")]
+    [InlineData("nvim -c x")]
+    [InlineData("ex -c x")]
+    [InlineData("emacs --eval x")]
+    [InlineData("parallel x ::: a")]
+    [InlineData("prlimit ls")]
+    [InlineData("setpriv ls")]
+    [InlineData("runuser ls")]
+    [InlineData("sg grp ls")]
+    [InlineData("fakeroot ls")]
+    [InlineData("torsocks ls")]
+    [InlineData("proxychains4 ls")]
+    [InlineData("mksh -c x")]
+    [InlineData("zsh-5.9 -c x")]
+    [InlineData("perl5.36 -e 1")]
+    [InlineData("lua5.4 -e 1")]
+    // Review fixes A4: syntax cuts the first word short, so the program is not known.
+    [InlineData("b$x -c 'ls'")]
+    [InlineData("l\"$x\" y")]
+    [InlineData("ls$(x)")]
+    [InlineData("l`x`s")]
+    [InlineData("l\\s x")]
+    [InlineData("'sh")]
     public void A_shell_wrapper_or_interpreter_gets_no_offer(string command)
     {
         CommandRules.Offer(command).Kind.ShouldBe(ApprovalOfferKind.None);
@@ -201,6 +267,58 @@ public sealed class CommandRulesTests
     public void A_path_an_assignment_a_control_character_or_no_program_gets_no_offer(string command)
     {
         CommandRules.Offer(command).Kind.ShouldBe(ApprovalOfferKind.None);
+    }
+
+    /// <summary>Review fixes A1: a dollar sign or a backtick anywhere, single quotes included, makes a command not plain.</summary>
+    [Theory]
+    [InlineData("npm install 'a$(cmd)'")]
+    [InlineData("npm install '`cmd`'")]
+    [InlineData("npm install a'$'b")]
+    public void A_prefix_rule_never_matches_a_command_holding_a_dollar_or_a_backtick(string command)
+    {
+        CommandRules.Matches(NpmInstall, "Bash", command).ShouldBeFalse();
+    }
+
+    /// <summary>Review fixes A2 and A3: a stored prefix rule for these first words is checked again and never matches.</summary>
+    [Theory]
+    [InlineData("test", "test -v 'a[x]'")]
+    [InlineData("printf", "printf x")]
+    [InlineData("declare", "declare x")]
+    [InlineData("read", "read x")]
+    [InlineData("trap", "trap x EXIT")]
+    [InlineData("let", "let x=1")]
+    [InlineData("echo", "echo x")]
+    [InlineData("git", "git -c alias.x=y x")]
+    [InlineData("tar", "tar --to-command=cmd -xf a")]
+    [InlineData("rsync", "rsync -e cmd a b")]
+    [InlineData("make", "make --eval=x")]
+    [InlineData("python3.12", "python3.12 x")]
+    [InlineData("nodejs", "nodejs x")]
+    public void A_prefix_rule_for_a_builtin_an_interpreter_or_a_command_naming_program_never_matches(string first, string command)
+    {
+        CommandRules.Matches(CommandRule.Prefix("rule-5", "Bash", [first]), "Bash", command).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_two_word_prefix_rule_whose_second_word_is_not_a_known_subcommand_never_matches()
+    {
+        CommandRules.Matches(CommandRule.Prefix("rule-6", "Bash", ["npm", "exec"]), "Bash", "npm exec x").ShouldBeFalse();
+    }
+
+    /// <summary>Review fixes A2: the constant is bash 5.3's whole list of builtins and reserved words.</summary>
+    [Fact]
+    public void The_builtin_list_is_what_bash_itself_lists()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/bin/bash"))
+        {
+            Assert.Skip("bash is not installed here.");
+        }
+
+        using System.Diagnostics.Process bash = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/bash", ["-c", "compgen -b -k"]) { RedirectStandardOutput = true })!;
+        string listed = bash.StandardOutput.ReadToEnd();
+        bash.WaitForExit();
+
+        listed.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal).SetEquals(CommandRules.BashBuiltinsAndReservedWords).ShouldBeTrue();
     }
 
     [Fact]
