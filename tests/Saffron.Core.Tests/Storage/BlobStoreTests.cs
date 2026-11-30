@@ -58,12 +58,11 @@ public sealed class BlobStoreTests : IDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public void A_blob_and_its_folders_can_be_opened_only_by_their_owner()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are checked on Unix only.");
 
         BlobWrite written = _blobs.WriteIfLarge(Thread, new string('c', BlobStore.InlineLimitBytes + 1)).ShouldNotBeNull();
 

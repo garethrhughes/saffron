@@ -393,12 +393,11 @@ public sealed class SpawnContractTests : IDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task The_threads_configuration_folder_is_made_for_the_owner_only()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Folder modes are checked on Unix only.");
 
         _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
 

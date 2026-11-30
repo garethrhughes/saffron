@@ -87,10 +87,7 @@ public sealed class SingleEngineTests : IAsyncDisposable
     [Fact]
     public async Task Another_process_holding_the_lock_is_respected_and_its_death_frees_it()
     {
-        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/flock"))
-        {
-            return;
-        }
+        Assert.SkipWhen(!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/flock"), "Needs Linux and /usr/bin/flock to hold the lock from another process.");
 
         Directory.CreateDirectory(_fixture.Paths.DataDirectory);
         string lockFile = Path.Combine(_fixture.Paths.DataDirectory, DataFolderLock.FileName);

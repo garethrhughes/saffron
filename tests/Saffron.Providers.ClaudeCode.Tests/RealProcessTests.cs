@@ -58,10 +58,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task Cancelling_kills_the_whole_tree()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
 
         SetMode("deaf");
         using CancellationTokenSource stop = new();
@@ -111,10 +108,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task Cancelling_kills_a_tree_whose_grandchild_holds_stderr()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
 
         SetMode("grandchild");
 
@@ -138,10 +132,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task A_stray_that_escaped_the_tree_and_holds_stderr_does_not_hang_the_turn()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
 
         SetMode("stray");
 
@@ -155,10 +146,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task A_child_that_exits_with_no_result_is_seen_as_exited_with_its_code()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
 
         SetMode("crash");
 
@@ -171,10 +159,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task A_child_ends_by_itself_when_its_standard_input_is_closed_and_gets_only_the_built_environment()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
 
         SetMode("polite");
 

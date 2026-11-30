@@ -228,12 +228,11 @@ public sealed class PartsTests : IDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public void A_program_is_found_in_the_first_folder_of_the_path_that_has_it_as_an_executable()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The executable bit is checked on Unix only.");
 
         string first = Directory.CreateDirectory(Path.Combine(_fixture.Root, "first")).FullName;
         string second = Directory.CreateDirectory(Path.Combine(_fixture.Root, "second")).FullName;

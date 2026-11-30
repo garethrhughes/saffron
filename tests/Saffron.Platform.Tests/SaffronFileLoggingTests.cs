@@ -104,12 +104,11 @@ public sealed class SaffronFileLoggingTests : IDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public void The_data_folder_the_log_folder_and_the_log_file_are_made_for_the_owner_only_before_anything_else_exists()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are checked on Unix only.");
 
         string data = Path.Combine(_root, "not-made-yet");
         using (ILoggerFactory factory = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions(), new FixedPaths(data))))
@@ -125,12 +124,11 @@ public sealed class SaffronFileLoggingTests : IDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public void A_log_folder_that_was_open_to_others_is_narrowed()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are checked on Unix only.");
 
         string logs = Directory.CreateDirectory(Path.Combine(_root, "logs")).FullName;
         File.SetUnixFileMode(logs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);

@@ -124,12 +124,11 @@ public sealed class MigrationTests : IAsyncDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task The_database_files_can_be_opened_only_by_their_owner()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are checked on Unix only.");
 
         SqliteThreadStore store = await _fixture.OpenAsync();
         await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), TestContext.Current.CancellationToken);

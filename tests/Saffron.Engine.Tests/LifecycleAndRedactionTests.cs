@@ -123,12 +123,11 @@ public sealed class LifecycleAndRedactionTests : IAsyncDisposable
     }
 
     [Fact]
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task The_data_folders_are_made_for_the_owner_only()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Folder modes are checked on Unix only.");
 
         await _fixture.StartAsync();
         ThreadId thread = await _fixture.RunThreadAsync();
