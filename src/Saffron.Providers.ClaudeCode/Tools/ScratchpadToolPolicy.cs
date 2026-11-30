@@ -18,8 +18,14 @@ public static class ScratchpadToolPolicy
 
     private const string Home = "~";
 
-    /// <summary>The openings of extended-glob groups (infosec F4).</summary>
-    private static readonly string[] ExtendedGlobs = ["@(", "!(", "+(", "*(", "?("];
+    /// <summary>The most expansions a Glob pattern's braces are followed to; past it the pattern cannot be checked (the second review).</summary>
+    private const int MostExpansions = 1024;
+
+    /// <summary>What separates the parts of an expansion: folders, and the alternatives of an extended-glob group.</summary>
+    private static readonly char[] PartSeparators = ['/', '\\', '(', '|', ')'];
+
+    /// <summary>An extended-glob alternative that starts at the root or the home folder.</summary>
+    private static readonly string[] GroupStarts = ["(/", "|/", "(~", "|~"];
 
     /// <summary>The verdict at <c>tool_use</c>: not granted, a path outside the working directory, or allowed.</summary>
     public static ToolVerdict Verdict(string name, string inputJson, string workingDirectory, IReadOnlyCollection<string> granted)
@@ -176,12 +182,31 @@ public static class ScratchpadToolPolicy
     }
 
     /// <summary>
-    /// A Glob pattern that is absolute, starts at the home folder, has <c>..</c> anywhere in it, or uses brace or
-    /// extended-glob syntax (infosec F4), whose expansions a segment check cannot follow.
+    /// A Glob pattern one of whose expansions is absolute, starts at the home folder, or has a <c>..</c> part
+    /// (infosec F4; the second review). Braces are expanded to find them, at most <see cref="MostExpansions"/>; a
+    /// pattern past that, with unbalanced braces, or with a brace range other than numbers cannot be followed and
+    /// counts as leaving. Anything else is left to the listing check (<see cref="ListsPathOutside"/>): a pattern
+    /// that matched outside the folder lists a path outside it.
     /// </summary>
-    private static bool PatternLeaves(string pattern) =>
-        Path.IsPathRooted(pattern) || pattern.StartsWith(Home, StringComparison.Ordinal) || pattern.Contains("..", StringComparison.Ordinal)
-        || pattern.AsSpan().IndexOfAny('{', '}') >= 0 || ExtendedGlobs.Any(start => pattern.Contains(start, StringComparison.Ordinal));
+    private static bool PatternLeaves(string pattern)
+    {
+        List<string> expansions = [];
+        if (!BraceExpansion.TryExpand(pattern, MostExpansions, expansions))
+        {
+            return true;
+        }
+
+        return expansions.Any(AlternativeLeaves);
+    }
+
+    /// <summary>
+    /// An expansion that is absolute, starts at the home folder, or has a <c>..</c> part. The alternatives of an
+    /// extended-glob group are parts too: <c>@(..|x)</c> names the parent, and <c>@(x|/etc)</c> a rooted path.
+    /// </summary>
+    private static bool AlternativeLeaves(string expansion) =>
+        Path.IsPathRooted(expansion) || expansion.StartsWith(Home, StringComparison.Ordinal)
+        || expansion.Split(PartSeparators).Contains("..", StringComparer.Ordinal)
+        || GroupStarts.Any(start => expansion.Contains(start, StringComparison.Ordinal));
 
     private static string Shown(string path, string workingDirectory)
     {

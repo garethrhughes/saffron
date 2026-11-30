@@ -391,8 +391,11 @@ policy, independently, in `Tools/ScratchpadToolPolicy.cs`:
 **Added by the review fixes (2026-12-01; all pending the owner's review):** a fourth verdict, `Protected`,
 for an Edit or Write of a placeholder the CLI keeps in the folder or anything under `.claude/` or
 `node_modules/` (infosec F1), so one that ran is a breach; `OutsideFolder` also for a file tool whose
-`file_path` is missing or not a string (F5) and for a Glob pattern with `{`, `}`, an extended-glob group
-(`@(`, `!(`, `+(`, `*(`, `?(`) or `..` anywhere (F4); `..` is resolved after the links before it, part by
+`file_path` is missing or not a string (F5) and for a Glob pattern one of whose expansions is rooted, starts
+with `~` or has a `..` part (F4; braces are expanded to find them, at most 1,024 expansions and 64 braces, and
+the alternatives of an extended-glob group count as parts; a pattern past those bounds, with an unclosed brace
+or with a range other than numbers is outside; corrected by the second review, which found that refusing every
+brace made `src/**/*.{ts,tsx}` a breach); `..` is resolved after the links before it, part by
 part (F3); a Glob, or a Grep that lists files or counts, whose listing names a path outside the folder is a
 breach (F4; a Grep printing matching lines is not checked); lines read while the CLI answers an interrupt
 go through the same check (review); and a breach forgets the session and deletes the thread's CLI folders
@@ -1020,7 +1023,7 @@ change undone. All pending the owner's review.
 | F1 (High) placeholder config files | V-15 run (section 9.1). Policy denies `Edit(./<name>)` for the 17 placeholder files and `Edit(./.claude/**)`, `Edit(./node_modules/**)`; verdict `Protected`; pre-spawn placeholder check (`folder_placeholder_unsafe`); `SpawnContract.Version` 3, so the preflight runs again | `5f13010`; residual R-026 |
 | F2 resume after a breach | `SessionLost` before the `policy_breach` failure; the thread's state folder and temp-root folders deleted once the process has gone | `40c36bb` (and `370d6e1` for a breach seen during the interrupt wait) |
 | F3 `..` after links | `FolderPaths.Resolved` walks part by part like `realpath`; the policy joins without collapsing | `b0fa394`; residual R-027 |
-| F4 Glob patterns and listings | Patterns with braces, extended-glob groups or any `..` refused; a listing naming a path outside is a breach | `382e8a9`; residual R-027 (Grep content output) |
+| F4 Glob patterns and listings | A listing naming a path outside is a breach. Patterns: first, any brace, extended-glob group or `..` was refused; the second review found that this made every brace Glob that succeeded a breach. Now outside only when an expansion is rooted, starts with `~` or has a `..` part (braces expanded, bounded) | `382e8a9`, corrected in the second round (below); residual R-027 (Grep content output) |
 | F5 missing `file_path` | Missing or non-string `file_path` is `OutsideFolder` | `b24fe79` |
 | F6 tool names in logs | Only known names logged; others as `other (N characters)`, in the adapter and Core | `f2067af` |
 | F7 ctime | `statx` reads ctime; the pin records and compares it. A pin stored before this reads 0 and shows Changed until the user checks again | `15fd22a`; residual R-024 |

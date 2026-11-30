@@ -88,21 +88,23 @@ public sealed class ToolPolicyTests
     }
 
     /// <summary>
-    /// Infosec F4 and the review: a Glob pattern with brace or extended-glob syntax, or any <c>..</c>, can name
-    /// paths outside the folder in ways a segment check does not see, so it is refused.
+    /// Infosec F4 and the second review: a Glob pattern is outside only when one of its expansions starts at the
+    /// root or the home folder or has a <c>..</c> part. Braces are expanded to find those (bounded); what a pattern
+    /// lists is checked again when the result arrives.
     /// </summary>
     [Theory]
     [InlineData("../x/*")]
     [InlineData("a/../../b")]
-    [InlineData("x..y/*")]
     [InlineData("{a,../b}/*")]
-    [InlineData("{a,b}.txt")]
-    [InlineData("x}")]
-    [InlineData("@(a|b).txt")]
-    [InlineData("!(a).txt")]
-    [InlineData("+(a).txt")]
-    [InlineData("*(a).txt")]
-    [InlineData("?(a).txt")]
+    [InlineData("{..,x}/*")]
+    [InlineData("{.,.}./x")]
+    [InlineData("x/{a,{b,..}}/y")]
+    [InlineData("{/etc,x}/*")]
+    [InlineData("{~,x}/notes")]
+    [InlineData("{.../}{.../}etc")]
+    [InlineData("{a,b")]
+    [InlineData("@(..|x)/*")]
+    [InlineData("@(x|/etc)/*")]
     public void A_glob_pattern_that_could_leave_the_folder_is_outside(string pattern) =>
         Verdict("Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldBe(ToolVerdict.OutsideFolder);
 
@@ -111,8 +113,22 @@ public sealed class ToolPolicyTests
     [InlineData("**/*.md")]
     [InlineData("src/?.cs")]
     [InlineData("[ab].txt")]
+    [InlineData("src/**/*.{ts,tsx}")]
+    [InlineData("{a,b}.txt")]
+    [InlineData("{src,test}/**/*.{cs,{xaml,json}}")]
+    [InlineData("x..y/*")]
+    [InlineData("v{1..3}/*")]
+    [InlineData("@(a|b).txt")]
+    [InlineData("x}")]
     public void An_ordinary_glob_pattern_is_allowed(string pattern) =>
         Verdict("Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldBe(ToolVerdict.Allowed);
+
+    /// <summary>A pattern whose braces expand past the bound, or open too many to follow, cannot be checked, so it is outside.</summary>
+    [Theory]
+    [InlineData("{a,b}", 12)]
+    [InlineData("{}", 65)]
+    public void A_glob_pattern_whose_braces_go_past_the_bound_is_outside(string brace, int times) =>
+        Verdict("Glob", $$"""{"pattern":"{{string.Concat(Enumerable.Repeat(brace, times))}}"}""").ShouldBe(ToolVerdict.OutsideFolder);
 
     /// <summary>Infosec F4: a Glob or Grep listing that names a path outside the folder shows the search left it.</summary>
     [Theory]

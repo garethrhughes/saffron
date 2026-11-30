@@ -195,6 +195,28 @@ public sealed class ToolTurnTests : IDisposable
         _fixture.Launcher.Processes.ShouldHaveSingleItem().WasKilled.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The second review: a brace pattern (the commonest way to name two extensions) that lists only paths inside
+    /// the folder is an ordinary call, and the turn completes. Before, any brace was OutsideFolder, so its success
+    /// was a breach that killed the turn.
+    /// </summary>
+    [Fact]
+    public async Task A_brace_glob_that_lists_only_paths_inside_the_folder_completes()
+    {
+        string[] lines = [.. Recorded.Lines("tools").Select(line => line
+            .Replace("\"pattern\":\"*.txt\"", "\"pattern\":\"src/**/*.{ts,tsx}\"", StringComparison.Ordinal)
+            .Replace("\"content\":\"a.txt\"", "\"content\":\"src/a.ts\\nsrc/b/c.tsx\"", StringComparison.Ordinal))];
+        _fixture.Launcher.Enqueue(lines);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        ToolCallStarted glob = events.OfType<ToolCallStarted>().Single(call => call.Name == "Glob");
+        (glob.Target, glob.Verdict).ShouldBe(("src/**/*.{ts,tsx}", ToolVerdict.Allowed));
+        events.OfType<ToolResult>().Single(result => result.CallId == glob.CallId && result.Text.Contains("src/b/c.tsx", StringComparison.Ordinal)).Outcome.ShouldBe(ToolOutcome.Succeeded);
+        events[^1].ShouldBe(new TurnCompleted());
+        _fixture.Launcher.Processes.ShouldHaveSingleItem().WasKilled.ShouldBeFalse();
+    }
+
     /// <summary>Infosec F6: a tool name the adapter does not know is runtime data; it is logged as <c>other</c> with its length.</summary>
     [Fact]
     public async Task A_tool_name_the_adapter_does_not_know_is_logged_as_other_and_its_length()
