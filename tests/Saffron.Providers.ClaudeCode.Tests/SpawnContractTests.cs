@@ -17,8 +17,12 @@ public sealed class SpawnContractTests : IDisposable
     public void Dispose() => _fixture.Dispose();
 
     /// <summary>The policy as section 3.1 writes it, byte for byte.</summary>
+    /// <summary>
+    /// The policy as section 3.1 writes it, byte for byte, with infosec F1's deny rules: every placeholder the CLI
+    /// makes in the working folder (V-10), and everything under its two placeholder folders (V-15).
+    /// </summary>
     public const string Policy =
-        """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
+        """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     [Fact]
     public async Task Arguments_are_exactly_the_2a_contract()
@@ -45,8 +49,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Arguments.ShouldNotContain("--permission-mode");
         System.Text.Encoding.UTF8.GetBytes(SpawnContract.PolicySettings).ShouldBe(System.Text.Encoding.UTF8.GetBytes(Policy));
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(2);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(2);
+        SpawnContract.Version.ShouldBe(3);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(3);
     }
 
     [Fact]
@@ -113,6 +117,79 @@ public sealed class SpawnContractTests : IDisposable
 
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "runtime_changed")]);
         _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    public static TheoryData<string, string> UnsafePlaceholders => new()
+    {
+        { ".env", "a file with content" },
+        { "bunfig.toml", "a file with content" },
+        { ".env.local", "a link" },
+        { "package.json", "not a regular file" },
+        { ".npmrc", "a folder" },
+        { "node_modules", "a link" },
+        { ".claude", "a file" },
+        { "node_modules/.bin", "a link" },
+        { ".claude/agents", "a link" },
+    };
+
+    /// <summary>
+    /// Infosec F1: the CLI makes empty placeholders in the working folder (V-10) and a runtime may read some of them
+    /// from its working directory. Before every spawn each is absent or as the CLI makes it: an empty regular file
+    /// that is not a link, or a folder that is not a link. Anything else and nothing is started.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(UnsafePlaceholders))]
+    public async Task A_placeholder_that_is_not_as_the_cli_makes_it_starts_nothing(string name, string how)
+    {
+        string path = Recorded.WorkingDirectory + "/" + name;
+        switch (how)
+        {
+            case "a file with content":
+                _fixture.Files.File(path, mode: 0x1A4, size: 38);
+                break;
+            case "a link":
+                _fixture.Files.Link(path, "/home/someone/elsewhere");
+                break;
+            case "not a regular file":
+                _fixture.Files.File(path, mode: 0x1A4, size: 0);
+                _fixture.Files.Change(path, identity => identity with { IsRegularFile = false });
+                break;
+            case "a folder":
+                _fixture.Files.Folder(path);
+                break;
+            case "a file":
+                _fixture.Files.File(path, mode: 0x1A4, size: 0);
+                break;
+        }
+
+        // A recorded turn that ends by itself, so a missed refusal fails the assertion instead of hanging.
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "folder_placeholder_unsafe")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Placeholders_as_the_cli_makes_them_let_the_turn_start()
+    {
+        foreach (string file in (string[])[".env", ".npmrc", "bunfig.toml", "package.json"])
+        {
+            _fixture.Files.File(Recorded.WorkingDirectory + "/" + file, mode: 0x1A4, size: 0);
+        }
+
+        foreach (string folder in (string[])[".claude", ".claude/agents", "node_modules", "node_modules/.bin"])
+        {
+            _fixture.Files.Folder(Recorded.WorkingDirectory + "/" + folder);
+        }
+
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events[^1].ShouldBe(new TurnCompleted());
+        _fixture.Launcher.Starts.ShouldHaveSingleItem();
     }
 
     [Fact]

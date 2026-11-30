@@ -155,8 +155,12 @@ public sealed record TurnFailed(RunErrorKind Kind, bool Retryable, DateTimeOffse
 /// <summary>What a tool does, as the adapter knows it; Core maps it to the row's colour (D-15).</summary>
 public enum ToolEffect { Reads, Writes, Runs, Network, Other }
 
-/// <summary>The adapter's own check of a call against the policy, made when the call arrives (feature 0002, section 3.4).</summary>
-public enum ToolVerdict { Allowed, NotGranted, OutsideFolder }
+/// <summary>
+/// The adapter's own check of a call against the policy, made when the call arrives (feature 0002, section 3.4).
+/// <see cref="Protected"/>: a write to a file or folder the runtime itself keeps in the working folder and may read
+/// on start (infosec F1); refused by the policy, so a success is a breach.
+/// </summary>
+public enum ToolVerdict { Allowed, NotGranted, OutsideFolder, Protected }
 
 public enum ToolOutcome { Succeeded, Failed, Denied }
 

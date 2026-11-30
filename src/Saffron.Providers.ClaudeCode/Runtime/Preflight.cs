@@ -5,6 +5,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Timing;
 using Saffron.Providers.ClaudeCode.Processes;
+using Saffron.Providers.ClaudeCode.Tools;
 
 namespace Saffron.Providers.ClaudeCode;
 
@@ -28,16 +29,6 @@ public sealed partial class ClaudeCodeProvider
     private const string PreflightAuthenticated = "preflight_authenticated";
     private const string PreflightWroteFiles = "preflight_wrote_files";
     private const string PreflightManagedSettings = "preflight_managed_settings";
-
-    /// <summary>The empty folders the CLI makes in its working directory on every start (V-10: its sandbox's placeholders).</summary>
-    private static readonly string[] PlaceholderFolders = [".claude", ".claude/agents", ".claude/commands", "node_modules", "node_modules/.bin"];
-
-    /// <summary>The empty files it makes beside them (V-10). Together with the folders, the 22 entries of the recording.</summary>
-    private static readonly string[] PlaceholderFiles =
-    [
-        ".env", ".env.development", ".env.development.local", ".env.local", ".env.production", ".env.production.local", ".env.test", ".env.test.local",
-        ".gitmodules", ".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
-    ];
 
     public async Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken)
     {
@@ -202,8 +193,8 @@ public sealed partial class ClaudeCodeProvider
                 string relative = Path.GetRelativePath(work, entry.FullName).Replace(Path.DirectorySeparatorChar, '/');
                 bool expected = entry.LinkTarget is null && entry switch
                 {
-                    DirectoryInfo => PlaceholderFolders.Contains(relative, StringComparer.Ordinal),
-                    FileInfo file => PlaceholderFiles.Contains(relative, StringComparer.Ordinal) && file.Length == 0,
+                    DirectoryInfo => FolderPlaceholders.Folders.Contains(relative, StringComparer.Ordinal),
+                    FileInfo file => FolderPlaceholders.Files.Contains(relative, StringComparer.Ordinal) && file.Length == 0,
                     _ => false,
                 };
                 if (!expected)

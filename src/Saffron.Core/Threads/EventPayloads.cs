@@ -57,7 +57,7 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 
 /// <summary>A <c>tool_call</c> (feature 0002, section 4.2). Flushed when it arrives (D-10).</summary>
 /// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>
-/// <param name="Verdict">The adapter's own check: <c>allowed</c>, <c>not_granted</c>, <c>outside_folder</c>.</param>
+/// <param name="Verdict">The adapter's own check: <c>allowed</c>, <c>not_granted</c>, <c>outside_folder</c>, <c>protected</c>.</param>
 /// <param name="Input">The call's input JSON, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
 public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated);
 

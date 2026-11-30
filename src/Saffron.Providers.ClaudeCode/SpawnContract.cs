@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Saffron.Core.Providers;
 using Saffron.Providers.ClaudeCode.Processes;
+using Saffron.Providers.ClaudeCode.Tools;
 
 namespace Saffron.Providers.ClaudeCode;
 
@@ -16,9 +17,10 @@ public static class SpawnContract
 {
     /// <summary>
     /// Raised by any change to the arguments, the environment or the init check. A preflight that passed under
-    /// another value counts as not run (feature 0002, section 2.1). 2: slice 2a's file tools and policy.
+    /// another value counts as not run (feature 0002, section 2.1). 2: slice 2a's file tools and policy. 3: the
+    /// placeholder deny rules (infosec F1, V-15).
     /// </summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -106,8 +108,9 @@ public static class SpawnContract
 
     /// <summary>
     /// The fixed policy passed inline with <c>--settings</c> (feature 0002, section 3.1): Edit and Write
-    /// pre-approved inside the working directory, every other tool denied by name, reads and writes outside the
-    /// working directories blocked, hooks off. Written once with Utf8JsonWriter; compared byte for byte by the
+    /// pre-approved inside the working directory, every other tool denied by name, every write to a placeholder
+    /// the CLI keeps in the working directory denied (infosec F1; V-15 saw <c>Edit(./name)</c> refuse Write too),
+    /// reads and writes outside the working directories blocked, hooks off. Written once with Utf8JsonWriter; compared byte for byte by the
     /// arguments test.
     /// </summary>
     public static string PolicySettings { get; } = WritePolicySettings();
@@ -242,6 +245,16 @@ public static class SpawnContract
             foreach (string tool in (string[])["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"])
             {
                 writer.WriteStringValue(tool);
+            }
+
+            foreach (string file in FolderPlaceholders.Files)
+            {
+                writer.WriteStringValue("Edit(./" + file + ")");
+            }
+
+            foreach (string folder in FolderPlaceholders.KeptFolders)
+            {
+                writer.WriteStringValue("Edit(./" + folder + "/**)");
             }
 
             writer.WriteEndArray();

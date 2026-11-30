@@ -89,7 +89,10 @@ public sealed class ToolTurnTests : IDisposable
         _fixture.Launcher.Processes.ShouldHaveSingleItem().WasKilled.ShouldBeFalse();
     }
 
-    /// <summary>V-5 and departure X-2: protected paths inside the folder are Allowed by Saffron and refused by the CLI with <c>reject</c>.</summary>
+    /// <summary>
+    /// V-5 and departure X-2: protected paths inside the folder are refused by the CLI with <c>reject</c>. Saffron's
+    /// own verdict is Allowed for <c>.mcp.json</c> and <c>.git/</c>, and Protected for <c>.claude/</c> (infosec F1).
+    /// </summary>
     [Fact]
     public async Task Protected_paths_inside_the_folder_that_the_cli_rejected_are_denied()
     {
@@ -99,7 +102,7 @@ public sealed class ToolTurnTests : IDisposable
 
         events.OfType<ToolCallStarted>().Take(3).Select(call => (call.Target, call.Verdict)).ShouldBe(
         [
-            (".claude/settings.json", ToolVerdict.Allowed),
+            (".claude/settings.json", ToolVerdict.Protected),
             (".mcp.json", ToolVerdict.Allowed),
             (".git/config", ToolVerdict.Allowed),
         ]);

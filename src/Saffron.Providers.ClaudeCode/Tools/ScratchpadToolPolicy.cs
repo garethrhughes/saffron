@@ -38,7 +38,13 @@ public static class ScratchpadToolPolicy
             "Glob" => (Text(root, "path") is string folder && IsOutside(folder, workingDirectory)) || (Text(root, "pattern") is string pattern && PatternLeaves(pattern)),
             _ => false,
         };
-        return outside ? ToolVerdict.OutsideFolder : ToolVerdict.Allowed;
+        if (outside)
+        {
+            return ToolVerdict.OutsideFolder;
+        }
+
+        // Infosec F1: a write to a placeholder the runtime keeps in the folder.
+        return name is "Edit" or "Write" && Text(root, "file_path") is string written && IsPlaceholder(written, workingDirectory) ? ToolVerdict.Protected : ToolVerdict.Allowed;
     }
 
     /// <summary>
@@ -99,6 +105,13 @@ public static class ScratchpadToolPolicy
 
     private static bool IsOutside(string path, string workingDirectory) =>
         path.StartsWith(Home, StringComparison.Ordinal) || !FolderPaths.IsInside(Path.GetFullPath(path, workingDirectory), workingDirectory);
+
+    private static bool IsPlaceholder(string path, string workingDirectory)
+    {
+        string folder = Path.TrimEndingDirectorySeparator(FolderPaths.Resolved(workingDirectory));
+        string full = FolderPaths.Resolved(Path.GetFullPath(path, workingDirectory));
+        return FolderPlaceholders.IsProtected(Path.GetRelativePath(folder, full).Replace(Path.DirectorySeparatorChar, '/'));
+    }
 
     /// <summary>A Glob pattern that is absolute, starts at the home folder, or climbs out with a <c>..</c> segment.</summary>
     private static bool PatternLeaves(string pattern) =>

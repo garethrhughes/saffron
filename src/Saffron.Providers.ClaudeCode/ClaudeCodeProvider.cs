@@ -33,6 +33,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     public static IReadOnlyList<string> TestedVersions { get; } = ["2.1.332"];
 
     private const string ErrorTagPrefix = "[claude-code:";
+    private const string FolderPlaceholderUnsafe = "folder_placeholder_unsafe";
 
     private readonly ClaudeCodeOptions _options;
     private readonly IProcessLauncher _launcher;
@@ -400,6 +401,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
         if (CheckRuntime(pin) is string refusal)
         {
             return (null, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, refusal));
+        }
+
+        // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
+        if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
+        {
+            return (null, new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, FolderPlaceholderUnsafe));
         }
 
         try
