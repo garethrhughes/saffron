@@ -1,7 +1,7 @@
 # 0002 — Slice 2a: built-in tools in the Scratchpad
 
 **Date:** 2026-11-30
-**Status:** Built, in review (2026-11-30); review and infosec findings fixed or registered (2026-12-01, see [Review fixes](#review-fixes-2026-12-01) and its [second round](#review-fixes-second-round-2026-12-01)). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
+**Status:** Built, in review (2026-11-30); review and infosec findings fixed or registered (2026-12-01, see [Review fixes](#review-fixes-2026-12-01), its [second round](#review-fixes-second-round-2026-12-01) and [third round](#review-fixes-third-round-2026-12-01)). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
 decisions D-1 to D-16 taken on the owner's behalf, still pending review.
 **Source:** Manual (slice 2 part a, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
@@ -1077,6 +1077,23 @@ line). All pending the owner's review.
 | Minor: GTK correction gaps | Clearing the description resets the GTK label; the doc comment says when `IsInAccessibleTree` is read; the correction is gap 28 in the S1/S2 result, used in the README row and `Gtk4Backend` | `0f7a380` |
 | Minor: silent passes on Windows | `Assert.SkipWhen` in `ToolPolicyTests`; the same early return remains in four other test files (not named by the review; listed for a later pass) | `ed5ff31` |
 | Minor: two tool-name lists | `IProvider.KnownToolNames` (the adapter's `SpawnContract.KnownTools`); the adapter and Core log against it; the names stay in the adapter (the vendor-words guard is unaffected) | `197ad2f` |
+
+### Review fixes, third round (2026-12-01)
+
+From the third code review. Each code fix had a failing test first and was seen red against a mutant of the
+enforcing line that built (the mutated production DLL in the test project's bin checked fresh; a condition
+that is always false but not a compile-time constant). All pending the owner's review.
+
+| Finding | What was done | Where |
+|---|---|---|
+| Backslash escapes in Glob patterns | On Unix any `\` in a Glob pattern is `OutsideFolder` (fail closed): the CLI's glob reads an escape, the brace expansion does not, so `.\./*`, `{x,.\.}/*`, `{x\},..}/*` and `\/etc/*` hid a `..` part, a brace's end or a root. Chosen over following escapes, which would be a second glob parser to keep in step with the CLI's; the cost is a false breach for a Glob that escapes a file-name character and succeeds. The four probes added (skipped on Windows); the rule turned off once, all four red. R-027, ADR 0020 and section 3.4's wording updated | `c9976f7` |
+| Pattern size | A Glob pattern over 4,096 characters (`ScratchpadToolPolicy.MostPatternCharacters`) is `OutsideFolder`; one at the cap is checked as usual. The cap turned off once: red | `c9976f7` |
+| Breached process asked to interrupt | The C1 test's fake now outlives its kill (`FakeChildProcess.ExitsWhenKilled`), as a real process does until it is reaped, and the test asserts no interrupt request was written. `!breached` dropped once: red (the fake that exited on kill could not show it, because the stop asks only a live process) | `00a939c` |
+| Core `NotRetryable` backstop | `FolderUnsafe` and `RuntimeManaged` sent as retryable get `CanRetry` false (`FailureAndRetryTests`). Both kinds taken out of the set once: both red | `10be1ea` |
+| Unreachable placeholder branch | Kept, with a comment saying it is defensive: an unresolvable path is `OutsideFolder` before `IsPlaceholder` runs, so only a link changed between the two resolutions reaches it. The N4 row above corrected; no test constructs that race | `f32038f` |
+| GTK label reset | **Owed.** No cheap check: no test creates a GTK widget (GTK needs a display), GTK 4 has no public call to read an accessible label back, and no fixture clears a description, so `check-slice2a.sh` has nothing to read over AT-SPI. Needs a fixture that clears a container's description and a drive step that reads the name before and after. Only the decision (`LabelChangeFor`) is tested | owed |
+| Silent passes on Windows | The thirteen tests that returned early (`LifecycleAndRedactionTests`, `MigrationTests`, `BlobStoreTests`, `SaffronFileLoggingTests` (2), and, found by search, `PartsTests`, `SpawnContractTests`, `RealProcessTests` (5) and `SingleEngineTests`' `flock` case) now call `Assert.SkipWhen` with a reason; those touching Unix file modes carry `UnsupportedOSPlatform("windows")`. Probed once with the condition flipped: reported skipped. Two conditional blocks inside larger tests (`ToolEventTests`, a `PreflightTests` callback) left as they are: the rest of each test runs | `9d98b7c` |
+| Corrections log | Rows 14 (freshness of the mutated production DLL) and 15 (constant-false mutants under warnings-as-errors) | this commit |
 
 ## ADRs this design needs
 
