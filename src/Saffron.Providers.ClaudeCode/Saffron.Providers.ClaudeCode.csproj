@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Claude Code CLI adapter (ADR 0006; feature brief 0001, section 4). The only project where a CLI
+       flag, a CLI environment variable name or a model alias may appear. May reference Saffron.Core only,
+       and uses no package.
+       EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Providers.ClaudeCode</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -26,6 +26,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
     <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+    <ProjectReference Include="..\Saffron.Storage.Sqlite\Saffron.Storage.Sqlite.csproj" />
+    <ProjectReference Include="..\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
     <ProjectReference Include="..\Saffron.Platform\Saffron.Platform.csproj" />
     <ProjectReference Include="..\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
     <ProjectReference Include="..\Saffron.UI\Saffron.UI.csproj" />
@@ -49,5 +51,12 @@
 
   <ItemGroup Condition="'$(SaffronFidelityHooks)' != 'true'">
     <Compile Remove="Fidelity\**" />
+  </ItemGroup>
+
+  <!-- The in-memory fakes of the Saffron.Contracts services, which the fixtures run on (feature brief 0001,
+       section 7). Their source is compiled into this head with the fidelity hooks and never otherwise, so a
+       release build has none. They are source, not a project reference: a head references no test project. -->
+  <ItemGroup Condition="'$(SaffronFidelityHooks)' == 'true'">
+    <Compile Include="..\..\tests\Saffron.Contracts.Fakes\**\*.cs" Exclude="..\..\tests\Saffron.Contracts.Fakes\bin\**;..\..\tests\Saffron.Contracts.Fakes\obj\**" Link="Fidelity\Fakes\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

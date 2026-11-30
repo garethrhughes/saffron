@@ -8,14 +8,17 @@ namespace Saffron.Platform.Startup;
 /// <param name="FidelityOutputDirectory">
 /// When set, a build with the fidelity hooks writes its element boxes there and exits (ADR 0015).
 /// </param>
-/// <param name="FidelityFixture">The frame whose example content the fidelity run shows, such as "Main".</param>
+/// <param name="FidelityFixture">
+/// The fixture whose example content the app shows in place of the engine, such as "Main". It needs no
+/// <paramref name="FidelityOutputDirectory"/>: given alone, the head runs by hand on the fakes.
+/// </param>
 public sealed record LaunchOptions(string? Theme = null, string? FidelityOutputDirectory = null, string? FidelityFixture = null)
 {
     public const string ThemeOption = "--theme";
     public const string FidelityOutputOption = "--fidelity-out";
     public const string FidelityFixtureOption = "--fidelity-fixture";
 
-    public const string Usage = "usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-out <directory> [--fidelity-fixture <frame>]]";
+    public const string Usage = "usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>]";
 
     /// <summary>Parses <paramref name="args"/>, or returns null with <paramref name="error"/> saying what is wrong.</summary>
     public static LaunchOptions? Parse(IReadOnlyList<string> args, out string? error)
@@ -46,12 +49,6 @@ public sealed record LaunchOptions(string? Theme = null, string? FidelityOutputD
                     error = $"Unknown option {name}.";
                     return null;
             }
-        }
-
-        if (options.FidelityFixture is not null && options.FidelityOutputDirectory is null)
-        {
-            error = $"{FidelityFixtureOption} needs {FidelityOutputOption}.";
-            return null;
         }
 
         error = null;

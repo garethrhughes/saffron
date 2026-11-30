@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The event store: schema, the single writer, numbered SQL migrations (feature brief 0001, section 3).
+       May reference Saffron.Core only. The one project that uses Microsoft.Data.Sqlite.
+       EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Storage.Sqlite</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+</Project>

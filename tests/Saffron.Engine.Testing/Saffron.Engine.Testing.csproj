@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared by the engine's test projects: the fake provider that plays a script of provider events
+       (ADR 0014), and what the manual runs against the real CLI need (feature brief 0001, section 7).
+       EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Engine.Testing</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+</Project>

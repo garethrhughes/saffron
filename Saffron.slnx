@@ -2,6 +2,8 @@
   <Folder Name="/src/">
     <Project Path="src/Saffron.Contracts/Saffron.Contracts.csproj" />
     <Project Path="src/Saffron.Core/Saffron.Core.csproj" />
+    <Project Path="src/Saffron.Storage.Sqlite/Saffron.Storage.Sqlite.csproj" />
+    <Project Path="src/Saffron.Providers.ClaudeCode/Saffron.Providers.ClaudeCode.csproj" />
     <Project Path="src/Saffron.Platform/Saffron.Platform.csproj" />
     <Project Path="src/Saffron.Platform.Linux/Saffron.Platform.Linux.csproj" />
     <Project Path="src/Saffron.UI/Saffron.UI.csproj" />
@@ -14,8 +16,13 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Saffron.Testing/Saffron.Testing.csproj" />
+    <Project Path="tests/Saffron.Contracts.Fakes/Saffron.Contracts.Fakes.csproj" />
+    <Project Path="tests/Saffron.Engine.Testing/Saffron.Engine.Testing.csproj" />
     <Project Path="tests/Saffron.Architecture.Tests/Saffron.Architecture.Tests.csproj" />
     <Project Path="tests/Saffron.Core.Tests/Saffron.Core.Tests.csproj" />
+    <Project Path="tests/Saffron.Storage.Sqlite.Tests/Saffron.Storage.Sqlite.Tests.csproj" />
+    <Project Path="tests/Saffron.Providers.ClaudeCode.Tests/Saffron.Providers.ClaudeCode.Tests.csproj" />
+    <Project Path="tests/Saffron.Engine.Tests/Saffron.Engine.Tests.csproj" />
     <Project Path="tests/Saffron.Platform.Tests/Saffron.Platform.Tests.csproj" />
     <Project Path="tests/Saffron.Platform.Linux.Tests/Saffron.Platform.Linux.Tests.csproj" />
     <Project Path="tests/Saffron.UI.Tests/Saffron.UI.Tests.csproj" />

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Providers.ClaudeCode.Tests</RootNamespace>
+    <!-- No test exists yet, and a test program that runs none exits 8. Delete this line with the first test:
+         TestProjectTests fails while a project has both. -->
+    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --ignore-exit-code 8</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
+  </ItemGroup>
+</Project>

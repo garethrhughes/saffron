@@ -39,7 +39,7 @@ The Windows and Mac Catalyst head (`src/Saffron.App`) has not been built yet. Th
 | `docs/design/*.dc.html` | One file per screen, as design source to read |
 | `docs/design/tokens.css` | Colour roles for the Dark, Default Light and Flexoki Dark themes |
 | `docs/design/reference/` | A render of every frame in each theme, with element boxes |
-| `src/` | The app: `Saffron.Contracts`, `Saffron.Core`, `Saffron.Platform`, `Saffron.Platform.Linux`, `Saffron.UI`, and the two heads `Saffron.App.Linux` and `Saffron.App` |
+| `src/` | The app: `Saffron.Contracts`, `Saffron.Core`, `Saffron.Storage.Sqlite`, `Saffron.Providers.ClaudeCode`, `Saffron.Platform`, `Saffron.Platform.Linux`, `Saffron.UI`, and the two heads `Saffron.App.Linux` and `Saffron.App` |
 | `tools/`, `tests/`, `scripts/fidelity/` | The token generator and geometry comparer, the test projects, and the headless fidelity checks |
 | `assets/fonts/` | Geist and Geist Mono (SIL OFL 1.1) |
 | `docs/ci.md` | What CI runs, how to run it locally, and what is still unverified |

@@ -23,6 +23,11 @@
     <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Storage">
+    <!-- Saffron.Storage.Sqlite only. Brings SQLite itself as a native library through SQLitePCLRaw. -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Analyzers">
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
@@ -30,5 +35,6 @@
   <ItemGroup Label="Tests">
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
+    <PackageVersion Include="NSubstitute" Version="6.2.0" />
   </ItemGroup>
 </Project>

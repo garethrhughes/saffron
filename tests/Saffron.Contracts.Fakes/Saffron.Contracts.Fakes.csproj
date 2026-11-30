@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- In-memory fakes of the Saffron.Contracts services, for the UI tests and for the fixtures the Linux head
+       shows (feature brief 0001, section 7). Its source files are also compiled into Saffron.App.Linux when
+       that head has the fidelity hooks, so they may use Saffron.Contracts and the framework only: no package,
+       no test library, no other project. tests/Saffron.Architecture.Tests holds that.
+       EMPTY: step 0 of slice 1 adds the project; the UI workstream writes it. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Contracts.Fakes</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Saffron.Contracts\Saffron.Contracts.csproj" />
+  </ItemGroup>
+</Project>

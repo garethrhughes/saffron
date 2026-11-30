@@ -42,9 +42,15 @@ public sealed class LaunchOptionsTests
     }
 
     [Fact]
-    public void Rejects_a_fixture_without_somewhere_to_write()
+    public void Accepts_a_fixture_with_nowhere_to_write_so_the_head_can_be_run_by_hand_on_the_fakes()
     {
-        LaunchOptions.Parse(["--fidelity-fixture", "Main"], out string? error).ShouldBeNull();
-        error.ShouldBe("--fidelity-fixture needs --fidelity-out.");
+        LaunchOptions.Parse(["--fidelity-fixture", "Main"], out string? error).ShouldBe(new LaunchOptions(FidelityFixture: "Main"));
+        error.ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_usage_line_shows_the_fixture_as_an_option_of_its_own()
+    {
+        LaunchOptions.Usage.ShouldBe("usage: saffron [--theme dark|light|flexoki-dark] [--fidelity-fixture <frame>] [--fidelity-out <directory>]");
     }
 }

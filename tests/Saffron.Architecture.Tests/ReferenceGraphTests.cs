@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Shouldly;
 using Xunit;
 
@@ -14,14 +15,18 @@ public sealed class ReferenceGraphTests
     {
         ["Saffron.Contracts"] = [],
         ["Saffron.Core"] = ["Saffron.Contracts"],
+        ["Saffron.Storage.Sqlite"] = ["Saffron.Core"],
+        ["Saffron.Providers.ClaudeCode"] = ["Saffron.Core"],
         ["Saffron.Platform"] = ["Saffron.Core"],
         ["Saffron.Platform.Linux"] = ["Saffron.Core"],
         ["Saffron.UI"] = ["Saffron.Contracts"],
-        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.UI"],
-        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Platform", "Saffron.UI"],
+        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.UI"],
+        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Platform", "Saffron.UI"],
         ["Saffron.Tokens.Generator"] = [],
         ["Saffron.Fidelity.Compare"] = [],
     };
+
+    private const string FakesProject = "Saffron.Contracts.Fakes";
 
     private static readonly string[] UiPackages = ["CommunityToolkit.Mvvm", "Microsoft.CodeAnalysis.BannedApiAnalyzers", "Microsoft.Maui.Controls"];
 
@@ -59,10 +64,52 @@ public sealed class ReferenceGraphTests
     [Fact]
     public void Contracts_and_the_tools_use_no_package_at_all()
     {
-        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
+        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Providers.ClaudeCode", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
         {
             ProjectFile.Named(name).PackageReferences.ShouldBeEmpty(name);
         }
+    }
+
+    [Fact]
+    public void The_store_uses_the_sqlite_package_and_nothing_else()
+    {
+        ProjectFile.Named("Saffron.Storage.Sqlite").PackageReferences.ShouldBe(["Microsoft.Data.Sqlite"]);
+    }
+
+    [Fact]
+    public void Only_the_store_and_what_is_built_on_it_can_reach_sqlite()
+    {
+        string[] reachers = [.. Production.Where(project => project.Name == "Saffron.Storage.Sqlite" || Reachable(project.Name).Contains("Saffron.Storage.Sqlite"))
+            .Select(project => project.Name).Order(StringComparer.Ordinal)];
+
+        reachers.ShouldBe(["Saffron.App", "Saffron.App.Linux", "Saffron.Storage.Sqlite"]);
+    }
+
+    /// <summary>The fakes' source is compiled into the Linux head for its fixtures, so it can use only what the UI can.</summary>
+    [Fact]
+    public void The_contract_fakes_reference_Saffron_Contracts_and_no_package()
+    {
+        ProjectFile fakes = ProjectFile.Named(FakesProject);
+
+        fakes.ProjectReferences.ShouldBe(["Saffron.Contracts"]);
+        fakes.PackageReferences.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_Linux_head_compiles_the_fakes_only_when_it_has_the_fidelity_hooks()
+    {
+        XElement[] links = [.. XDocument.Load(ProjectFile.Named("Saffron.App.Linux").Path).Descendants("Compile")
+            .Where(compile => compile.Attribute("Include")?.Value.Contains(FakesProject, StringComparison.Ordinal) == true)];
+
+        links.Length.ShouldBe(1);
+        string? condition = links[0].Parent!.Attribute("Condition")?.Value;
+        condition.ShouldBe("'$(SaffronFidelityHooks)' == 'true'");
+    }
+
+    [Fact]
+    public void The_windows_and_mac_head_never_compiles_the_fakes()
+    {
+        File.ReadAllText(ProjectFile.Named("Saffron.App").Path).ShouldNotContain(FakesProject);
     }
 
     [Fact]

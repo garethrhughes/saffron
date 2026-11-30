@@ -239,6 +239,12 @@
       "saffron.contracts": {
         "type": "Project"
       },
+      "saffron.contracts.fakes": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Contracts": "[0.0.0, )"
+        }
+      },
       "saffron.testing": {
         "type": "Project"
       },

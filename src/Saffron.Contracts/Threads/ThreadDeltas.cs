@@ -1,0 +1,32 @@
+namespace Saffron.Contracts.Threads;
+
+/// <summary>A change to one subscription's view state. A closed set; the view model ignores a kind it does not know.</summary>
+public abstract record ThreadDelta;
+
+/// <summary>Always the first delta of a subscription, and sent again if the service has to resynchronise.</summary>
+public sealed record ThreadReset(ThreadSnapshot Snapshot) : ThreadDelta;
+
+public sealed record HeaderChanged(ThreadHeader Header) : ThreadDelta;
+
+public sealed record ComposerChanged(ComposerState Composer) : ThreadDelta;
+
+public sealed record ItemsAppended(IReadOnlyList<ThreadItem> Items) : ThreadDelta;
+
+public sealed record ItemReplaced(ThreadItem Item) : ThreadDelta;
+
+/// <summary>A new tail block on a streaming message; the previous tail was closed by a BlockClosed in the same or an earlier batch.</summary>
+public sealed record BlockOpened(long Seq, int BlockIndex, TextBlockKind Kind) : ThreadDelta;
+
+/// <summary>Text to append to the tail block. At most one per message per batch.</summary>
+public sealed record TailTextAppended(long Seq, int BlockIndex, string Text) : ThreadDelta;
+
+/// <summary>The parsed block that replaces the tail's plain text, once. It never changes again.</summary>
+public sealed record BlockClosed(long Seq, int BlockIndex, TextBlock Block) : ThreadDelta;
+
+public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
+
+/// <summary>The thread was deleted; the subscription then completes.</summary>
+public sealed record ThreadRemoved : ThreadDelta;
+
+/// <summary>Everything to apply in one dispatcher post. The service sends at most 30 a second per subscription.</summary>
+public sealed record ThreadDeltaBatch(IReadOnlyList<ThreadDelta> Deltas);
