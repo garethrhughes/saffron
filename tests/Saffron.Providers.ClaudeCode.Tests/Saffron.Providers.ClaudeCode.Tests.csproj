@@ -1,11 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+  <!-- The adapter against recorded streams and a fake process (feature brief 0001, section 7.4), and against a
+       real child tree started from a shell script for the three things only a real process shows. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Saffron.Providers.ClaudeCode.Tests</RootNamespace>
-    <!-- No test exists yet, and a test program that runs none exits 8. Delete this line with the first test:
-         TestProjectTests fails while a project has both. -->
-    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --ignore-exit-code 8</TestingPlatformCommandLineArguments>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
@@ -14,5 +12,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
+    <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Recorded CLI output, scrubbed by Fixtures/extract-fixtures.py from spikes/s3-cli/results. -->
+    <None Include="Fixtures\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\*.sh" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

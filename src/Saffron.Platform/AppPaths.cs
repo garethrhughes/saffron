@@ -5,16 +5,27 @@ namespace Saffron.Platform;
 /// <summary>
 /// The OS default app-data location: <c>$XDG_DATA_HOME/saffron</c> on Linux (default
 /// <c>~/.local/share/saffron</c>), <c>~/Library/Application Support/Saffron</c> on macOS and
-/// <c>%LOCALAPPDATA%\Saffron</c> on Windows (proposal 0001, section 7).
+/// <c>%LOCALAPPDATA%\Saffron</c> on Windows (proposal 0001, section 7), and the files Saffron keeps under it
+/// (feature brief 0001, section 3.1).
 /// </summary>
 public sealed class AppPaths : IAppPaths
 {
     private const string LinuxFolderName = "saffron";
     private const string FolderName = "Saffron";
+    private const string DatabaseFileName = "saffron.db";
+    private const string ScratchFolderName = "scratch";
+    private const string ProviderFolderName = "provider";
+    private const string ThreadsFolderName = "threads";
 
     private AppPaths(string dataDirectory) => DataDirectory = dataDirectory;
 
     public string DataDirectory { get; }
+
+    public string DatabaseFile => Path.Combine(DataDirectory, DatabaseFileName);
+
+    public string ScratchRoot => Path.Combine(DataDirectory, ScratchFolderName);
+
+    public string ProviderRoot => Path.Combine(DataDirectory, ProviderFolderName);
 
     /// <summary>
     /// Resolves the folder for this machine. .NET maps <see cref="Environment.SpecialFolder.LocalApplicationData"/>
@@ -33,5 +44,30 @@ public sealed class AppPaths : IAppPaths
         }
 
         return new AppPaths(Path.Combine(localApplicationData, linuxNaming ? LinuxFolderName : FolderName));
+    }
+
+    public string ScratchDirectory(string threadId) => Path.Combine(ScratchRoot, FolderNameFrom(threadId));
+
+    public string ProviderDirectory(string providerId) => Path.Combine(ProviderRoot, FolderNameFrom(providerId));
+
+    public string ProviderStateDirectory(string providerId, string threadId) =>
+        Path.Combine(ProviderDirectory(providerId), ThreadsFolderName, FolderNameFrom(threadId));
+
+    /// <summary>
+    /// An id used as one folder name. Ids are made by Saffron (a thread id is 32 hex characters), so anything
+    /// else is a fault: refusing it here means an id can never step outside the data folder.
+    /// </summary>
+    private static string FolderNameFrom(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        foreach (char c in id)
+        {
+            if (!(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_'))
+            {
+                throw new ArgumentException("An id used as a folder name may hold only lower-case letters, digits, '-' and '_'.", nameof(id));
+            }
+        }
+
+        return id;
     }
 }

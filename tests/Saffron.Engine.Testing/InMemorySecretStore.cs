@@ -1,0 +1,113 @@
+using Saffron.Contracts.Common;
+using Saffron.Core.Secrets;
+
+namespace Saffron.Engine.Testing;
+
+/// <summary>
+/// A keychain that lives in the test's memory, with the three outcomes of the real one: found, not found, and
+/// unavailable with a reason. Set <see cref="Problem"/> to take it away.
+/// </summary>
+public sealed class InMemorySecretStore : ISecretStore
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<SecretKey, string> _items = [];
+    private readonly List<SecretPrompt> _prompts = [];
+
+    /// <summary>Anything but <see cref="SecretStoreProblem.None"/> makes every call fail with it.</summary>
+    public SecretStoreProblem Problem { get; set; }
+
+    /// <summary>When set, a call that may prompt unlocks a locked store, as a user answering the prompt would.</summary>
+    public bool UnlocksWhenPrompted { get; set; }
+
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _items.Count;
+            }
+        }
+    }
+
+    /// <summary>Whether each call so far was allowed to prompt, in order.</summary>
+    public IReadOnlyList<SecretPrompt> Prompts
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _prompts];
+            }
+        }
+    }
+
+    public void Put(SecretKey key, string value)
+    {
+        lock (_gate)
+        {
+            _items[key] = value;
+        }
+    }
+
+    public string? Peek(SecretKey key)
+    {
+        lock (_gate)
+        {
+            return _items.GetValueOrDefault(key);
+        }
+    }
+
+    public Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (Unavailable(prompt) is SecretStoreProblem problem)
+            {
+                return Task.FromResult<SecretReadResult>(new SecretUnavailable(problem));
+            }
+
+            return Task.FromResult<SecretReadResult>(_items.TryGetValue(key, out string? value) ? new SecretFound(new SecretText(value)) : new SecretNotFound());
+        }
+    }
+
+    public Task<SecretStoreProblem> SetAsync(SecretKey key, SecretText value, string label, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        lock (_gate)
+        {
+            if (Unavailable(prompt) is SecretStoreProblem problem)
+            {
+                return Task.FromResult(problem);
+            }
+
+            _items[key] = value.Reveal();
+            return Task.FromResult(SecretStoreProblem.None);
+        }
+    }
+
+    public Task<SecretStoreProblem> DeleteAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (Unavailable(prompt) is SecretStoreProblem problem)
+            {
+                return Task.FromResult(problem);
+            }
+
+            _items.Remove(key);
+            return Task.FromResult(SecretStoreProblem.None);
+        }
+    }
+
+    private SecretStoreProblem? Unavailable(SecretPrompt prompt)
+    {
+        _prompts.Add(prompt);
+        if (Problem == SecretStoreProblem.Locked && prompt == SecretPrompt.Allowed && UnlocksWhenPrompted)
+        {
+            Problem = SecretStoreProblem.None;
+        }
+
+        return Problem == SecretStoreProblem.None ? null : Problem;
+    }
+}

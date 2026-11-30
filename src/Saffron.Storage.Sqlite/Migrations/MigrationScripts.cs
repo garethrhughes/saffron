@@ -1,0 +1,52 @@
+using System.Globalization;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Saffron.Storage.Sqlite.Migrations;
+
+/// <summary>One numbered script: <c>NNNN_name.sql</c>.</summary>
+public sealed record MigrationScript(int Version, string Name, string Sql)
+{
+    /// <summary>Recorded in <c>schema_version</c> when the script is applied. Line endings do not change it.</summary>
+    public string Sha256 { get; } = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Sql.ReplaceLineEndings("\n"))));
+}
+
+/// <summary>The scripts built into this assembly (feature brief 0001, section 3.4).</summary>
+public static class MigrationScripts
+{
+    private const string Extension = ".sql";
+    private const int VersionDigits = 4;
+
+    /// <summary>
+    /// The hash of every script that has shipped. An applied script is never edited: a test recomputes each
+    /// script's hash against this list, so an edit fails the build's tests rather than a user's database.
+    /// </summary>
+    public static IReadOnlyDictionary<int, string> ShippedSha256 { get; } = new Dictionary<int, string>
+    {
+        [1] = "d4ce915140c771e69d160bae0c2554bd13ef02ec50cb3148565ca118c393f463",
+    };
+
+    public static IReadOnlyList<MigrationScript> Embedded { get; } = Load();
+
+    private static List<MigrationScript> Load()
+    {
+        Assembly assembly = typeof(MigrationScripts).Assembly;
+        List<MigrationScript> scripts = [];
+        foreach (string resource in assembly.GetManifestResourceNames())
+        {
+            if (!resource.EndsWith(Extension, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int version = int.Parse(resource.AsSpan(0, VersionDigits), NumberStyles.None, CultureInfo.InvariantCulture);
+            using Stream stream = assembly.GetManifestResourceStream(resource)!;
+            using StreamReader reader = new(stream, Encoding.UTF8);
+            scripts.Add(new MigrationScript(version, resource[..^Extension.Length], reader.ReadToEnd()));
+        }
+
+        scripts.Sort((left, right) => left.Version.CompareTo(right.Version));
+        return scripts;
+    }
+}

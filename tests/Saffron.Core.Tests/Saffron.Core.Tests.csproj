@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
+    <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,58 @@
+namespace Saffron.Core.Diagnostics;
+
+/// <summary>
+/// Folders and files only this OS account may open (feature brief 0001, section 3.1: mode 0700 and 0600 on
+/// Unix). Windows keeps the profile folder's own access list, which is already per user.
+/// </summary>
+public static class PrivateFiles
+{
+    public const UnixFileMode DirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    public const UnixFileMode FileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    /// <summary>Creates the folder if it is missing, and narrows it to the owner either way.</summary>
+    public static void CreateDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(path);
+            return;
+        }
+
+        Directory.CreateDirectory(path, DirectoryMode);
+        File.SetUnixFileMode(path, DirectoryMode);
+    }
+
+    /// <summary>Creates an empty file only the owner can open, unless it already exists; narrows it either way.</summary>
+    public static void EnsureFile(string path)
+    {
+        FileStreamOptions options = new() { Mode = System.IO.FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.ReadWrite };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = FileMode;
+        }
+
+        using (FileStream created = new(path, options))
+        {
+        }
+
+        Narrow(path);
+    }
+
+    /// <summary>Narrows an existing file to the owner. A file that is not there is left alone.</summary>
+    public static void Narrow(string path)
+    {
+        if (!OperatingSystem.IsWindows() && File.Exists(path))
+        {
+            File.SetUnixFileMode(path, FileMode);
+        }
+    }
+
+    /// <summary>Removes a folder and everything in it. A folder that is not there is already removed.</summary>
+    public static void DeleteDirectory(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+}

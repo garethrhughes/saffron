@@ -1,12 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The engine end to end: Saffron.Core against a real SQLite file and the fake provider (ADR 0014).
-       EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+  <!-- The engine end to end: Saffron.Core against a real SQLite file and the fake provider (ADR 0014). The log
+       files are the real ones, from Saffron.Platform, so the redaction test searches what would ship. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Saffron.Engine.Tests</RootNamespace>
-    <!-- No test exists yet, and a test program that runs none exits 8. Delete this line with the first test:
-         TestProjectTests fails while a project has both. -->
-    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --ignore-exit-code 8</TestingPlatformCommandLineArguments>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
@@ -16,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Storage.Sqlite\Saffron.Storage.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform\Saffron.Platform.csproj" />
     <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
   </ItemGroup>
 </Project>

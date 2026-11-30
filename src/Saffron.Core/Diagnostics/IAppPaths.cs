@@ -1,8 +1,29 @@
 namespace Saffron.Core.Diagnostics;
 
-/// <summary>Where Saffron keeps its own files on this machine (proposal 0001, section 7).</summary>
+/// <summary>
+/// Where Saffron keeps its own files on this machine (proposal 0001, section 7; feature brief 0001, section
+/// 3.1). Nothing outside the implementation builds these paths.
+/// </summary>
 public interface IAppPaths
 {
-    /// <summary>The app-data folder: the database, blobs and logs live under it.</summary>
+    /// <summary>The app-data folder: the database, the thread folders and the logs live under it.</summary>
     string DataDirectory { get; }
+
+    /// <summary>The database file. Its write-ahead log and shared-memory files sit beside it.</summary>
+    string DatabaseFile { get; }
+
+    /// <summary>The folder that holds one working directory per thread.</summary>
+    string ScratchRoot { get; }
+
+    /// <summary>The folder that holds what each provider's runtime keeps.</summary>
+    string ProviderRoot { get; }
+
+    /// <summary>A thread's working directory. Empty in slice 1: the agent has no tools.</summary>
+    string ScratchDirectory(string threadId);
+
+    /// <summary>Everything one provider's runtime keeps, for all threads.</summary>
+    string ProviderDirectory(string providerId);
+
+    /// <summary>The folder a provider's runtime keeps its files in for one thread, so deleting the thread is deleting this folder.</summary>
+    string ProviderStateDirectory(string providerId, string threadId);
 }

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A console program for the checks that need the real Claude Code CLI or a real Secret Service, which no
+       automated test may touch (feature brief 0001, section 7.3 and manual checks M1 to M6). It composes the
+       engine as the Linux head does, with one difference: the token comes from the environment of the terminal
+       it is run from, into memory, and never from or to a keychain. Not shipped, and not a test project. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Engine.Harness</RootNamespace>
+    <AssemblyName>saffron-harness</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Storage.Sqlite\Saffron.Storage.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform\Saffron.Platform.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+  </ItemGroup>
+</Project>

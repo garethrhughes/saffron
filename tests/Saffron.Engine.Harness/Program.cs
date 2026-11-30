@@ -1,0 +1,40 @@
+using Saffron.Engine.Harness;
+
+// saffron-harness: manual checks against the real CLI and a real Secret Service. See README.md beside this file.
+// This is the harness's start-up: the one place it reads the process environment.
+Func<string, string?> environment = Environment.GetEnvironmentVariable;
+if (args.Length == 0)
+{
+    Console.Error.WriteLine(Usage.Text);
+    return 2;
+}
+
+string[] rest = args[1..];
+switch (args[0])
+{
+    case "secrets":
+        return await SecretsCommand.RunAsync(rest, environment);
+    case "probe":
+    case "turn":
+    case "delete":
+    case "threads":
+        return await EngineCommands.RunAsync(args[0], rest, environment);
+    default:
+        Console.Error.WriteLine(Usage.Text);
+        return 2;
+}
+
+internal static class Usage
+{
+    public const string Text = """
+        saffron-harness probe   --data <folder>
+        saffron-harness turn    --data <folder> --message <text> [--thread <id>] [--record <file>] [--no-token]
+        saffron-harness threads --data <folder>
+        saffron-harness delete  --data <folder> --thread <id> [--canary <text>]
+        saffron-harness secrets <get|set|delete> <kind> <id> [--prompt]     (private bus only)
+
+        turn reads the token from CLAUDE_CODE_OAUTH_TOKEN in this terminal's environment, keeps it in memory, and
+        never prints or stores it. --no-token starts the CLI with no token at all: it stops at "not logged in"
+        after its init, which is enough to see what it loads and what it tries to reach.
+        """;
+}

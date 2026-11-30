@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The event store: schema, the single writer, numbered SQL migrations (feature brief 0001, section 3).
-       May reference Saffron.Core only. The one project that uses Microsoft.Data.Sqlite.
-       EMPTY: step 0 of slice 1 adds the project; the engine workstream writes it. -->
+       May reference Saffron.Core only. The one project that uses Microsoft.Data.Sqlite. -->
   <PropertyGroup>
     <RootNamespace>Saffron.Storage.Sqlite</RootNamespace>
   </PropertyGroup>
@@ -10,5 +9,9 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The numbered scripts, applied in order at start (section 3.4). The resource name is the file name. -->
+    <EmbeddedResource Include="Migrations\*.sql" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
