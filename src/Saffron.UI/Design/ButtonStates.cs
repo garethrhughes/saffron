@@ -60,6 +60,7 @@ public static class PlaceholderButtonStates
         new(ButtonVariant.SidePanelRow, "side-panel-row", Metrics.SidePanel.RowRadius, ButtonInk.Title),
         new(ButtonVariant.Chip, "chip", Metrics.Composer.ChipRadius, ButtonInk.Title),
         new(ButtonVariant.Primary, "primary", Metrics.Composer.SendButtonRadius, ButtonInk.PrimaryFg),
+        new(ButtonVariant.Raised, "raised", Metrics.ApprovalCard.RaisedRadius, ButtonInk.Title),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>

@@ -25,6 +25,18 @@ public sealed class CorrectionTests
         LabelIgnoresLineBreakMode.Translate(mode).ShouldBe((wrap, ellipsize));
     }
 
+    /// <summary>
+    /// Feature 0003, section 6.2: the approval card's command is never cut, so a word longer than the box (a path, an
+    /// escaped string) breaks between characters; text that has spaces still breaks at them.
+    /// </summary>
+    [Theory]
+    [InlineData(LineBreakMode.CharacterWrap, Pango.WrapMode.WordChar)]
+    [InlineData(LineBreakMode.WordWrap, Pango.WrapMode.Word)]
+    public void Character_wrap_falls_back_to_characters_only_where_a_word_does_not_fit(LineBreakMode mode, Pango.WrapMode wrapMode)
+    {
+        LabelIgnoresLineBreakMode.WrapModeOf(mode).ShouldBe(wrapMode);
+    }
+
     [Fact]
     public void A_span_names_the_real_family_and_numeric_weight_not_the_maui_alias()
     {

@@ -32,6 +32,9 @@ public enum ButtonVariant
 
     /// <summary>Send, and Start thread: the 30px primary tile.</summary>
     Primary,
+
+    /// <summary>A bordered button on the raised surface whose face is more than text: the approval card's Always allow and Deny.</summary>
+    Raised,
 }
 
 /// <summary>

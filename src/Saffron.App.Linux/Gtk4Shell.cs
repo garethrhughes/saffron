@@ -11,6 +11,7 @@ using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Design.Generated;
+using Saffron.UI.Infrastructure;
 using Saffron.UI.Shell;
 
 namespace Saffron.App.Linux;
@@ -64,6 +65,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         Gtk4Stylesheet.Load(Gtk4Stylesheet.Build(StylesheetFor(palette)), error => StylesheetRejected(logger, error));
         chrome.Attach(window);
         keyboard.Attach(window);
+        ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachDragRegions(page, window);
         if (options.FidelityOutputDirectory is not null && !HasFidelityHooks)

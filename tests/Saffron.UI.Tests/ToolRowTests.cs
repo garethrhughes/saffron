@@ -119,6 +119,7 @@ public sealed class ToolRowTests : IDisposable
     [InlineData(ToolCallStatus.Failed, "failed", "Color.Danger")]
     [InlineData(ToolCallStatus.Denied, "denied", "Color.Danger")]
     [InlineData(ToolCallStatus.Interrupted, "interrupted", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.WaitingForYou, "waiting for you", "Color.Warn")]
     public void The_status_at_the_right_is_a_word_in_its_colour_and_nothing_for_a_success(ToolCallStatus status, string text, string? role)
     {
         ToolCallRow row = new(Call(1, status: status), GroupPosition.Only);
@@ -204,6 +205,7 @@ public sealed class ToolRowTests : IDisposable
     [InlineData(ToolCallStatus.Failed, "Edit notes.md, failed")]
     [InlineData(ToolCallStatus.Interrupted, "Edit notes.md, interrupted")]
     [InlineData(ToolCallStatus.Succeeded, "Edit notes.md, succeeded")]
+    [InlineData(ToolCallStatus.WaitingForYou, "Edit notes.md, waiting for you")]
     public void A_rows_accessible_name_is_the_tool_the_target_and_the_status(ToolCallStatus status, string name)
     {
         new ToolCallRow(Call(1, "Edit", status, "notes.md"), GroupPosition.Only).AccessibleName.ShouldBe(name);
@@ -220,5 +222,71 @@ public sealed class ToolRowTests : IDisposable
         RetriedRow retried = thread.Rows[1].ShouldBeOfType<RetriedRow>();
         retried.Label.ShouldBe("Retried");
         retried.Note.ShouldBe("Skip the archive folder");
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Succeeded)]
+    [InlineData(ToolCallStatus.Failed)]
+    [InlineData(ToolCallStatus.Denied)]
+    [InlineData(ToolCallStatus.Interrupted)]
+    public void A_command_row_shows_the_last_two_lines_of_its_output_for_every_outcome(ToolCallStatus status)
+    {
+        ToolCallRow row = new(Call(1, "Bash", status, "npm test", "added 12 packages\n\n  found 0 vulnerabilities  \n", ToolKind.Command), GroupPosition.Only);
+
+        row.HasTail.ShouldBeTrue();
+        row.TailLines.ShouldBe(["added 12 packages", "found 0 vulnerabilities"]);
+        row.Lines.ShouldBe(3);
+        row.Height.ShouldBe(11 + 20 + 20 + 20 + 11 + 14);
+    }
+
+    [Fact]
+    public void A_command_tail_of_more_lines_keeps_only_the_last_two()
+    {
+        ToolCallRow row = new(Call(1, "Bash", ToolCallStatus.Succeeded, "ls", "a\nb\nc", ToolKind.Command), GroupPosition.Only);
+
+        row.TailLines.ShouldBe(["b", "c"]);
+    }
+
+    [Fact]
+    public void A_command_with_one_line_of_output_has_one_tail_line()
+    {
+        ToolCallRow row = new(Call(1, "Bash", ToolCallStatus.Denied, "rm -rf build", "Denied by you", ToolKind.Command), GroupPosition.Only);
+
+        row.TailLines.ShouldBe(["Denied by you"]);
+        row.Height.ShouldBe(11 + 20 + 20 + 11 + 14);
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Running)]
+    [InlineData(ToolCallStatus.WaitingForYou)]
+    public void A_command_that_has_not_run_yet_draws_no_tail(ToolCallStatus status)
+    {
+        ToolCallRow row = new(Call(1, "Bash", status, "npm test", "stale", ToolKind.Command), GroupPosition.Only);
+
+        row.HasTail.ShouldBeFalse();
+        row.Lines.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_file_row_keeps_its_one_joined_tail_line()
+    {
+        ToolCallRow row = new(Call(1, status: ToolCallStatus.Failed, tail: "first\nsecond"), GroupPosition.Only);
+
+        row.TailLines.ShouldBe(["first second"]);
+        row.Lines.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_waiting_command_that_is_allowed_and_succeeds_gains_its_tail_and_is_measured_again()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Call(1, "Bash", ToolCallStatus.WaitingForYou, "date", kind: ToolKind.Command)));
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        thread.Apply(Batch(new ItemReplaced(Call(1, "Bash", ToolCallStatus.Succeeded, "date", "Tue Dec  1 09:00:00 AEDT 2026", ToolKind.Command))));
+
+        ((ToolCallRow)thread.Rows[0]).TailLines.ShouldBe(["Tue Dec  1 09:00:00 AEDT 2026"]);
+        invalidated.ShouldBe([0]);
     }
 }

@@ -29,6 +29,9 @@ public enum GroupPosition
 /// </summary>
 public sealed partial class ToolCallRow : TranscriptRow
 {
+    /// <summary>A command row's tail is at most this many lines (D-17).</summary>
+    public const int MaxCommandTailLines = 2;
+
     public ToolCallRow(ToolCallItem item, GroupPosition position)
         : base(item.Seq)
     {
@@ -47,11 +50,11 @@ public sealed partial class ToolCallRow : TranscriptRow
     public string Target { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(HasTail), nameof(TailText), nameof(Lines), nameof(Height), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(Height), nameof(AccessibleName))]
     public partial ToolCallStatus Status { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailText), nameof(Lines), nameof(Height))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(Height))]
     public partial string? Tail { get; private set; }
 
     [ObservableProperty]
@@ -66,6 +69,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     {
         ToolCallStatus.Failed or ToolCallStatus.Denied => "Color.Danger",
         ToolCallStatus.Running or ToolCallStatus.Interrupted => "Color.TextSecondary",
+        ToolCallStatus.WaitingForYou => "Color.Warn",
         _ => null,
     };
 
@@ -77,13 +81,36 @@ public sealed partial class ToolCallRow : TranscriptRow
         _ => "Color.TextSecondary",
     };
 
-    /// <summary>Only a failed or denied call says why, on one more line (D-13).</summary>
-    public bool HasTail => Status is ToolCallStatus.Failed or ToolCallStatus.Denied && !string.IsNullOrWhiteSpace(Tail);
+    /// <summary>
+    /// A command shows its tail for every outcome once it has one (feature 0003, D-17); nothing new is drawn while it
+    /// runs or waits. A file call says why only when it failed or was denied (feature 0002, D-13).
+    /// </summary>
+    public bool HasTail => !string.IsNullOrWhiteSpace(Tail) && (Kind == ToolKind.Command
+        ? Status is not (ToolCallStatus.Running or ToolCallStatus.WaitingForYou)
+        : Status is ToolCallStatus.Failed or ToolCallStatus.Denied);
 
-    /// <summary>The tail's lines joined into the one line the row has for it.</summary>
-    public string TailText => HasTail ? string.Join(' ', Tail!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) : string.Empty;
+    /// <summary>
+    /// The lines under the target: a command's last two non-empty lines, each on a line of its own (DQ-39); a file
+    /// call's lines joined into the one line it has for them.
+    /// </summary>
+    public IReadOnlyList<string> TailLines
+    {
+        get
+        {
+            if (!HasTail)
+            {
+                return [];
+            }
 
-    public int Lines => HasTail ? 2 : 1;
+            string[] lines = Tail!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return Kind == ToolKind.Command ? lines[^Math.Min(MaxCommandTailLines, lines.Length)..] : [string.Join(' ', lines)];
+        }
+    }
+
+    /// <summary>The tail as drawn, one line per line.</summary>
+    public string TailText => string.Join('\n', TailLines);
+
+    public int Lines => 1 + TailLines.Count;
 
     /// <summary>The space above the first line: the box's top edge, on its first row.</summary>
     public double Top => Position is GroupPosition.Only or GroupPosition.First ? Metrics.ToolBox.Inset : 0;

@@ -6,7 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **The agent asks before a command.** A Scratchpad agent can run shell commands; each one waits for Allow once, Always allow (this thread only) or Deny with a note. Reads and edits in the folder need no answer. Quitting while it waits leaves the thread Failed with Retry.
+- **The agent asks before it runs a command.** A card in the thread shows the command and why: Allow once, Always allow in this thread, or Deny, with any text in the composer sent as the note. The side panel marks the thread, and a command's row shows its last two lines of output.
+- **Shell commands in the Scratchpad.** An agent can run shell commands, each only after your answer; reads and edits in the thread's folder need none. Quitting while it waits leaves the thread Failed with Retry.
 - **Stronger checks on the Claude Code program.** Saffron records its content hash when it pins the program, checks it at every start and against the running program before each turn, and ends every process the turn started when the turn ends.
 - **Saffron now ships its own permission bridge.** A small helper, `saffron-bridge`, is built beside the app; Claude Code asks it before a tool runs, and it asks Saffron over a private socket only you can open. If Saffron goes away, the helper refuses everything and stops Claude Code.
 - **System notifications on Linux.** When a thread is waiting for you, the desktop shows "A thread is waiting for you." with nothing else in it, and takes it away once you answer.

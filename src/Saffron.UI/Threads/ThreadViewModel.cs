@@ -25,6 +25,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private long _oldestLoadedSeq;
     private bool _isLoadingOlder;
     private FailureCardRow? _card;
+    private ApprovalCardRow? _approval;
     private ITimer? _retryHold;
 
     public ThreadViewModel(ThreadServices services, ThreadId id)
@@ -39,6 +40,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Raised on the UI thread when the thread was deleted.</summary>
     public event Action? Removed;
+
+    /// <summary>Raised on the UI thread with a sentence for the screen reader: once when the approval card appears (feature 0003, section 6.3).</summary>
+    public event Action<string>? Announced;
 
     public ThreadId Id { get; }
 
@@ -89,9 +93,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     ApplyHeader(reset.Snapshot.Header);
                     Composer.Apply(reset.Snapshot.Composer);
                     _card = null;
+                    _approval = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
+                    ShowApproval(reset.Snapshot.Approval);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
                     break;
@@ -102,8 +108,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Composer.Apply(changed.Composer);
                     break;
                 case ItemsAppended appended:
-                    // The failure card is always the last row: items that arrive while it shows go above it.
-                    InsertRows(_card is null ? Rows.Count : Rows.Count - 1, [.. appended.Items.SelectMany(RowsFor)]);
+                    // The cards are always the last rows: items that arrive while one shows go above it.
+                    InsertRows(Rows.Count - CardRows, [.. appended.Items.SelectMany(RowsFor)]);
                     break;
                 case ItemReplaced replaced:
                     Replace(replaced.Item);
@@ -135,6 +141,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     break;
                 case FailureChanged changed:
                     ShowCard(changed.Card);
+                    break;
+                case ApprovalChanged changed:
+                    ShowApproval(changed.Card);
                     break;
                 case ThreadRemoved:
                     Removed?.Invoke();
@@ -213,7 +222,39 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Composer.Detach();
     }
 
-    private Task SendAsync(string text) => _card is { OffersRetry: true } ? RetryAsync(text) : SendMessageAsync(text);
+    /// <summary>
+    /// What Send does: while a request waits it is a Deny with the text as the note (feature 0003, section 6.2); while
+    /// the failure card offers Retry it is a Retry with the text as the note; otherwise a message.
+    /// </summary>
+    private Task SendAsync(string text)
+    {
+        if (_approval is { } approval && approval.TryTakeAnswer())
+        {
+            return AnswerAsync(approval.Card.RequestSeq, ApprovalAnswer.Deny, text);
+        }
+
+        return _card is { OffersRetry: true } ? RetryAsync(text) : SendMessageAsync(text);
+    }
+
+    /// <summary>A button on the approval card. A Deny carries the composer's text as its note when there is any; the others leave it.</summary>
+    private Task AnswerFromCardAsync(ApprovalCardRow row, ApprovalAnswer answer)
+    {
+        string? note = answer == ApprovalAnswer.Deny && !string.IsNullOrWhiteSpace(Composer.Text) ? Composer.Text : null;
+        return AnswerAsync(row.Card.RequestSeq, answer, note);
+    }
+
+    /// <summary>Sends the answer off the UI thread. A note the engine took is cleared from the composer, unless the text changed meanwhile.</summary>
+    private async Task AnswerAsync(long requestSeq, ApprovalAnswer answer, string? note)
+    {
+        AnswerResult result = await Task.Run(() => _services.Threads.AnswerAsync(Id, requestSeq, answer, note, CancellationToken.None)).ConfigureAwait(false);
+        _services.Ui.Post(() =>
+        {
+            if (result == AnswerResult.Accepted && note is not null && Composer.Text == note)
+            {
+                Composer.Text = string.Empty;
+            }
+        });
+    }
 
     /// <summary>Retries with <paramref name="note"/>, or the engine's fixed text when it is null. A refusal is said above the composer.</summary>
     private async Task RetryAsync(string? note)
@@ -405,14 +446,52 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>How many rows at the end are cards, which every other row goes above.</summary>
+    private int CardRows => (_card is null ? 0 : 1) + (_approval is null ? 0 : 1);
+
+    private void RemoveCardRow(TranscriptRow card)
+    {
+        int index = Rows.LastIndexOf(row => ReferenceEquals(row, card));
+        if (index >= 0)
+        {
+            Rows.RemoveRange(index, 1);
+        }
+    }
+
+    /// <summary>
+    /// Shows the approval card as the last row, in place of any card before it, or removes it when null. The screen
+    /// reader is told once when a card appears where none was; a card that moves to the next request is not announced.
+    /// </summary>
+    private void ShowApproval(ApprovalCard? card)
+    {
+        bool appears = _approval is null && card is not null;
+        if (_approval is not null)
+        {
+            RemoveCardRow(_approval);
+            _approval = null;
+        }
+
+        if (card is null)
+        {
+            return;
+        }
+
+        _approval = new ApprovalCardRow(card, AnswerFromCardAsync);
+        Rows.Add(_approval);
+        if (appears)
+        {
+            Announced?.Invoke(RunSentences.AgentWaiting);
+        }
+    }
+
     /// <summary>Shows <paramref name="card"/> as the last row, in place of any card before it, or removes the card when null.</summary>
     private void ShowCard(FailureCard? card)
     {
         _retryHold?.Dispose();
         _retryHold = null;
-        if (_card is not null && Rows.Count > 0 && ReferenceEquals(Rows[^1], _card))
+        if (_card is not null)
         {
-            Rows.RemoveRange(Rows.Count - 1, 1);
+            RemoveCardRow(_card);
         }
 
         _card = null;

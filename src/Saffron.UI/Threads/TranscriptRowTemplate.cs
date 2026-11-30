@@ -30,6 +30,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(ToolCallRow) => new ToolRowView(),
         Type type when type == typeof(RetriedRow) => new RetriedRowView(),
         Type type when type == typeof(FailureCardRow) => new FailureCardView(),
+        Type type when type == typeof(ApprovalCardRow) => new ApprovalCardView(),
         _ => new InterruptedRowView(),
     };
 

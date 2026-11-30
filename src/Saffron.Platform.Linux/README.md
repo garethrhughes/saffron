@@ -30,6 +30,7 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | 21. A press outside a widget's box reaches its controller | `Windowing/Gtk4WindowDragRegion.cs` (bounds check) | fixed upstream |
 | S6. Stock `Button` cannot hold content; no accessible name for icon-only buttons | `Corrections/ContentButtonHandler.cs` | stays: MAUI's `Button` has no content |
 | MAUI has no selectable label | `Corrections/LabelHasNoTextSelection.cs` | MAUI gains one |
+| MAUI's `SemanticScreenReader` is not wired on this head (its Linux implementation is in a package the head does not reference), so `Announce` would throw (found by feature 0003, section 6.3) | `Corrections/ScreenReaderAnnouncementsAreNotWired.cs` (`gtk_accessible_announce` on the window; the head sets `Saffron.UI.Infrastructure.ScreenReader.Announce`) | the backend wires it without another package |
 
 Three corrections live in `Saffron.UI` because XAML uses them, each behind a switch the head sets:
 

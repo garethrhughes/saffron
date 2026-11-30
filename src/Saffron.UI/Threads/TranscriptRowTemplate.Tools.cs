@@ -37,6 +37,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
         private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap);
         private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation);
+        private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation);
         private ToolCallRow? _row;
 
         public ToolRowView()
@@ -55,13 +56,20 @@ public sealed partial class TranscriptRowTemplate
                     new ColumnDefinition(GridLength.Star),
                     new ColumnDefinition(GridLength.Auto),
                 ],
-                RowDefinitions = [new RowDefinition(Metrics.ToolBox.LineHeight), new RowDefinition(Metrics.ToolBox.LineHeight)],
+                RowDefinitions =
+                [
+                    new RowDefinition(Metrics.ToolBox.LineHeight),
+                    new RowDefinition(Metrics.ToolBox.LineHeight),
+                    new RowDefinition(Metrics.ToolBox.LineHeight),
+                ],
             };
             _lines.Add(_name, 0, 0);
             _lines.Add(_target, 1, 0);
             _lines.Add(_status, 2, 0);
             _lines.Add(_tail, 1, 1);
             Grid.SetColumnSpan(_tail, 2);
+            _lines.Add(_tail2, 1, 2);
+            Grid.SetColumnSpan(_tail2, 2);
             Content = new Grid { Children = { _box, _joinAbove, _joinBelow, _lines } };
         }
 
@@ -126,9 +134,17 @@ public sealed partial class TranscriptRowTemplate
                 _status.SetDynamicResource(Label.TextColorProperty, role);
             }
 
-            _tail.Text = row.TailText;
-            _tail.IsVisible = row.HasTail;
-            _lines.RowDefinitions[1].Height = row.HasTail ? Metrics.ToolBox.LineHeight : 0;
+            // A file call's tail is one line; a command's is its last two (D-17).
+            IReadOnlyList<string> tail = row.TailLines;
+            Label[] tailLabels = [_tail, _tail2];
+            for (int index = 0; index < tailLabels.Length; index++)
+            {
+                bool shown = index < tail.Count;
+                tailLabels[index].Text = shown ? tail[index] : string.Empty;
+                tailLabels[index].IsVisible = shown;
+                _lines.RowDefinitions[index + 1].Height = shown ? Metrics.ToolBox.LineHeight : 0;
+            }
+
             SemanticProperties.SetDescription(this, row.AccessibleName);
         }
 
@@ -216,7 +232,7 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(mark, 0, 0);
             heading.Add(_title, 1, 0);
 
-            _retry = RetryButton();
+            _retry = PrimaryButton(RunSentences.RetryFromHere);
             foreach (Button button in new[] { _providers, _stop })
             {
                 button.SetDynamicResource(StyleProperty, TextStyles.TextButton);
@@ -263,25 +279,6 @@ public sealed partial class TranscriptRowTemplate
             _providers.IsVisible = row?.OffersProviders == true;
             _providers.Command = row?.OpenProvidersCommand;
             _stop.Command = row?.StopCommand;
-        }
-
-        private static ContentButton RetryButton()
-        {
-            Label label = new() { Text = RunSentences.RetryFromHere };
-            label.SetDynamicResource(StyleProperty, TextStyles.BodySemibold);
-            label.SetDynamicResource(Label.TextColorProperty, "Color.PrimaryFg");
-            Border face = new()
-            {
-                StrokeThickness = 0,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.FailureCard.PrimaryRadius },
-                Padding = Metrics.FailureCard.PrimaryPadding,
-                Content = label,
-            };
-            face.SetDynamicResource(BackgroundColorProperty, "Color.Primary");
-            ContentButton button = new() { Variant = ButtonVariant.Primary, VerticalOptions = LayoutOptions.Center, Content = face };
-            SemanticProperties.SetDescription(button, RunSentences.RetryFromHere);
-            DesignId.SetId(button, $"button:{RunSentences.RetryFromHere}");
-            return button;
         }
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)

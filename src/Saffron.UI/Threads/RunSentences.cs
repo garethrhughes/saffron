@@ -36,7 +36,7 @@ public static class RunSentences
     };
 
     /// <summary>True when the way out of <paramref name="block"/> is on the Providers page.</summary>
-    public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy);
+    public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval);
 
     /// <summary>The sentence of an error row in a thread.</summary>
     public static string ForError(RunErrorKind kind, DateTimeOffset? retryAfter, ProviderWords words, TimeZoneInfo zone) => kind switch
@@ -115,8 +115,40 @@ public static class RunSentences
         ToolCallStatus.Failed => "failed",
         ToolCallStatus.Denied => "denied",
         ToolCallStatus.Interrupted => "interrupted",
+        ToolCallStatus.WaitingForYou => "waiting for you",
         _ => string.Empty,
     };
+
+    /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
+    public const string ApprovalTitle = "The agent wants to run a command";
+
+    public const string AllowOnce = "Allow once";
+    public const string Deny = "Deny";
+    public const string AlwaysAllowLead = "Always allow ";
+    public const string AlwaysAllowTrail = " in this thread";
+
+    /// <summary>Always allow for a command that gets an exact rule (section 4.3, DQ-37).</summary>
+    public const string AlwaysAllowExact = "Always allow this exact command in this thread";
+
+    /// <summary>The filler at the end of the card's buttons (the frame's "The developer is paused").</summary>
+    public const string AgentPaused = "The agent is paused";
+
+    /// <summary>What a screen reader is told once when the card appears (section 6.3).</summary>
+    public const string AgentWaiting = "The agent is waiting for you";
+
+    /// <summary>The composer's placeholder while a request waits: sending is a Deny with the text as its note.</summary>
+    public const string ApprovalNotePlaceholder = "Or tell the agent to do it another way";
+
+    /// <summary>The command box's accessible name: "Command: " and the command (section 6.3).</summary>
+    public static string CommandName(string command) => $"Command: {command}";
+
+    /// <summary>The card's paragraph: the agent's own words when it gave any, then which rule caught the call.</summary>
+    public static string ApprovalBody(string? reason, string ruleSentence) =>
+        string.IsNullOrWhiteSpace(reason) ? ruleSentence : $"{reason.Trim()} {ruleSentence}";
+
+    /// <summary>PLACEHOLDER (DQ-38): the requests queued behind the one shown, under the buttons; empty when none.</summary>
+    public static string MoreWaiting(int count) =>
+        count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 
     /// <summary>A tool row's accessible name, "{tool} {target}, {status}". A success, which draws no word, is named "succeeded".</summary>
     public static string ToolRowName(string tool, string target, ToolCallStatus status) =>
