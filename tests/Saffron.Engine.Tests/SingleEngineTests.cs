@@ -79,7 +79,10 @@ public sealed class SingleEngineTests : IAsyncDisposable
     /// <summary>
     /// The lock belongs to the process that took it. Another process holding it is refused to; when that process
     /// is killed, with no chance to let go, the operating system lets go for it. The other process here is the
-    /// <c>flock</c> tool holding the same file the way the engine does.
+    /// <c>flock</c> tool holding the same file the way the engine does. <c>--close</c> keeps the lock with
+    /// <c>flock</c> alone: without it the command it forks inherits the locked descriptor, so the lock outlived
+    /// <c>flock</c> until that child was gone too, and a check made as soon as <c>flock</c> had exited could still
+    /// find it held. That race failed the test once under load (2026-12-01).
     /// </summary>
     [Fact]
     public async Task Another_process_holding_the_lock_is_respected_and_its_death_frees_it()
@@ -93,7 +96,7 @@ public sealed class SingleEngineTests : IAsyncDisposable
         string lockFile = Path.Combine(_fixture.Paths.DataDirectory, DataFolderLock.FileName);
         string ready = Path.Combine(_fixture.Root, "holder-ready");
         ProcessStartInfo start = new("/usr/bin/flock") { UseShellExecute = false };
-        foreach (string argument in (string[])["--exclusive", "--nonblock", lockFile, "/bin/sh", "-c", "touch \"$0\"; exec sleep 300", ready])
+        foreach (string argument in (string[])["--exclusive", "--nonblock", "--close", lockFile, "/bin/sh", "-c", "touch \"$0\"; exec sleep 300", ready])
         {
             start.ArgumentList.Add(argument);
         }
