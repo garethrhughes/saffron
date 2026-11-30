@@ -36,6 +36,7 @@ public sealed class RealProcessTests : IDisposable
 
             // The stand-in is pinned as it is; its identity is set by hand, because a script is never pinned for real.
             _files.Folder(_bin);
+            _files.Ancestors(_bin);
             Saffron.Core.Diagnostics.FileIdentity identity = _files.File(script);
             _pin = new RuntimePin(script, script, identity.Device, identity.Inode, identity.Size, identity.ModifiedUnixMs, "0.0.0", 0, identity.ChangedUnixMs);
         }

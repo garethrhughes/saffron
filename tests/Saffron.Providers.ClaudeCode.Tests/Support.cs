@@ -303,6 +303,18 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         Links[path] = target;
     }
 
+    /// <summary>Every folder above <paramref name="path"/> up to the root, owned by root with mode 0755, where none is set yet.</summary>
+    public void Ancestors(string path)
+    {
+        for (string? folder = Path.GetDirectoryName(path); folder is not null; folder = Path.GetDirectoryName(folder))
+        {
+            if (!Identities.ContainsKey(folder))
+            {
+                Folder(folder, owner: 0, group: 0);
+            }
+        }
+    }
+
     /// <summary>Replaces one field of an existing identity.</summary>
     public void Change(string path, Func<FileIdentity, FileIdentity> change) => Identities[path] = change(Identities[path]);
 }

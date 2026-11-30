@@ -19,7 +19,11 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
     private const UnixFileMode Mode755 = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
         | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
 
-    private readonly string _root = Directory.CreateTempSubdirectory("saffron-pin-").FullName;
+    /// <summary>
+    /// Under the test's own output folder, not the temp folder: every folder above the chain is checked (infosec F8),
+    /// and the temp folder is writable by everyone.
+    /// </summary>
+    private readonly string _root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "saffron-pin-" + Guid.NewGuid().ToString("N"))).FullName;
     private readonly string _bin;
     private readonly string _versions;
     private readonly string _found;
@@ -52,6 +56,16 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
     {
         RuntimePin pin = Pin();
         File.SetUnixFileMode(_versions, Mode755 | UnixFileMode.OtherWrite);
+
+        Provider().CheckRuntime(pin).ShouldBe("refused_mode");
+    }
+
+    /// <summary>Infosec F8: a folder above the chain that others can write is refused, on real folders.</summary>
+    [Fact]
+    public void Other_write_on_a_folder_above_the_chain_is_refused()
+    {
+        RuntimePin pin = Pin();
+        File.SetUnixFileMode(_root, Mode755 | UnixFileMode.OtherWrite);
 
         Provider().CheckRuntime(pin).ShouldBe("refused_mode");
     }

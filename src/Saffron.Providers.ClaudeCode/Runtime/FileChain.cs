@@ -11,7 +11,8 @@ internal sealed record ChainWalk(string? Refusal, string? TargetPath, FileIdenti
 
 /// <summary>
 /// Walks a program's chain from where it was found on PATH to its final target (feature 0002, section 2.2, step
-/// 2): each link, and the target, and the folder that holds each. Refused when any of them is owned by anyone but
+/// 2): each link, and the target, and the folder that holds each, and every folder above that up to the root
+/// (infosec F8). Refused when any of them is owned by anyone but
 /// the user or root, or (not a link) has other-write, or group-write unless the group is the user's private group
 /// (departure X-4). A link's own mode bits are not read: Linux gives every link 0777 and never consults them.
 /// </summary>
@@ -55,7 +56,7 @@ internal static class FileChain
                 return new ChainWalk(RefusedNotFile, null, null, hops);
             }
 
-            if ((Refusal(holder, reader) ?? Refusal(file, reader)) is string refused)
+            if ((Refusal(holder, reader) ?? AncestorRefusal(folder, reader) ?? Refusal(file, reader)) is string refused)
             {
                 return new ChainWalk(refused, current, file.IsLink ? null : file, hops);
             }
@@ -82,6 +83,29 @@ internal static class FileChain
     public static bool SameFile(FileIdentity left, FileIdentity right) =>
         left.Device == right.Device && left.Inode == right.Inode && left.Size == right.Size && left.ModifiedUnixMs == right.ModifiedUnixMs
         && left.ChangedUnixMs == right.ChangedUnixMs;
+
+    /// <summary>
+    /// Infosec F8: whoever can write a folder above the chain can rename the chain away and put another in its
+    /// place, so every folder from the holder's parent up to the root is held to the same rules. One that cannot be
+    /// read is treated as missing.
+    /// </summary>
+    private static string? AncestorRefusal(string folder, IFileIdentityReader reader)
+    {
+        for (string? above = Path.GetDirectoryName(folder); above is not null; above = Path.GetDirectoryName(above))
+        {
+            if (reader.Read(above) is not FileIdentity identity)
+            {
+                return Missing;
+            }
+
+            if (Refusal(identity, reader) is string refused)
+            {
+                return refused;
+            }
+        }
+
+        return null;
+    }
 
     private static string? Refusal(FileIdentity identity, IFileIdentityReader reader)
     {

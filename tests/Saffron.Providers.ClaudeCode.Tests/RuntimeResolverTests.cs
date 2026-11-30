@@ -146,6 +146,41 @@ public sealed class RuntimeResolverTests : IDisposable
         _fixture.Provider.CheckRuntime(_fixture.Pin()).ShouldBe("refused_mode");
     }
 
+    public static TheoryData<string, string, uint?, uint?> AncestorRefusals => new()
+    {
+        { "/opt", "refused_mode", null, 0x1FF /* 0777 */ },
+        { "/", "refused_mode", null, 0x3FF /* 01777 sticky and other-write */ },
+        { "/opt/saffron-fixture", "refused_owner", FakeFileIdentityReader.OtherUser, null },
+        { "/opt", "refused_mode", null, 0x1FD /* 0775, group not private */ },
+    };
+
+    /// <summary>
+    /// Infosec F8: whoever can write a folder above the chain can rename the chain away and put another in its
+    /// place, so every folder up to the root is held to the same owner and mode rules (X-4's private group kept).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AncestorRefusals))]
+    public async Task A_folder_above_the_chain_that_someone_else_can_write_is_refused(string folder, string code, uint? owner, uint? mode)
+    {
+        _fixture.Files.Change(folder, identity => identity with
+        {
+            OwnerId = owner ?? identity.OwnerId,
+            Mode = mode ?? identity.Mode,
+            GroupId = FakeFileIdentityReader.UsersGroup,
+        });
+
+        await ShouldBeRefusedAsync(code);
+    }
+
+    [Fact]
+    public async Task A_folder_above_the_chain_writable_by_the_users_private_group_is_accepted()
+    {
+        _fixture.Files.Change("/opt/saffron-fixture", identity => identity with { OwnerId = FakeFileIdentityReader.User, GroupId = FakeFileIdentityReader.User, Mode = 0x1FD });
+        _fixture.Launcher.Enqueue("2.1.332 (Claude Code)");
+
+        (await ResolveAsync()).Pin.ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task A_link_mode_is_not_read()
     {

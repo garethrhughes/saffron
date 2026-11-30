@@ -33,6 +33,7 @@ public sealed class AdapterFixture : IDisposable
         Files.Link(Found, Executable);
         Files.Folder(VersionsFolder, mode: 0x1FD /* 0775 */);
         Files.File(Executable);
+        Files.Ancestors(BinFolder);
         Options = new ClaudeCodeOptions
         {
             PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/opt/saffron-fixture/bin:/usr/bin", ["HOME"] = "/home/someone", ["LANG"] = "en_AU.UTF-8" },
