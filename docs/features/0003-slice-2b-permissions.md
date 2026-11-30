@@ -3,12 +3,19 @@
 **Date:** 2026-12-01
 **Status:** Draft. Brief accepted by Gareth Hughes, 2026-12-01 ("Accept, run overnight-style"):
 design, build, review and infosec proceed without stopping; decisions taken on the owner's behalf
-are marked pending review.
+are marked pending review. Design added by the architect, 2026-12-01 (sections 1 to 16): open
+questions O-1 to O-9 and decisions D-1 to D-24 taken as recommended on the owner's behalf, **all
+pending review by Gareth Hughes**.
 **Source:** Manual (slice 2 part b, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), section 8. No new proposal, following features 0001 and 0002.
 **Builds on:** [feature 0002](0002-slice-2a-tools.md) (slice 2a), on branch `slice-2a-tools`, not yet
 merged. This branch, `slice-2b-permissions`, starts from it.
+**Author of the design:** Architect Agent. I had no shell: nothing here was built or run. A claim about
+the Claude Code CLI is cited to spike S3 (`spikes/s3-cli/RESULT.md`), to feature 0002's checks V-1 to
+V-16, or to the CLI's documentation (read 2026-12-01, "docs"), or it is marked **unverified** with a
+check in [section 11](#11-checks-to-run-before-building-unverified-behaviour). A claim about .NET 11 is
+cited to the API reference on learn.microsoft.com (read 2026-12-01, ".NET docs") and checked too.
 
 ## Summary
 
@@ -89,6 +96,1039 @@ as the user) is first exercised here.
   refuses the run as 2a refuses a changed pin.
 - **End state** In the Scratchpad, the agent asks before a command and the user answers.
 
+The criteria above are the brief's, unchanged. Section 12 gives each the reading the design builds
+and the tests that prove it; where that reading is sharper than the text (AC-5, AC-6, AC-7, AC-9,
+AC-10), it says so.
+
+## 1. Shape of the slice
+
+What changes against 2a, in one turn that asks. New in bold.
+
+```mermaid
+sequenceDiagram
+    participant VM as Thread view model (Saffron.UI)
+    participant TE as ThreadEngine + permission engine (Core)
+    participant Hub as Bridge hub (Core)
+    participant AD as ClaudeCodeProvider
+    participant CLI as claude (pinned, own session)
+    participant Br as saffron-bridge (AOT)
+
+    VM->>TE: SendAsync
+    TE->>AD: StreamAsync(TurnRequest, host)
+    AD->>Hub: **OpenBridge(handler): endpoint, capability**
+    AD->>CLI: spawn **StartDetached + KillOnParentExit**, --mcp-config bridge, --permission-prompt-tool, ask rules, sandbox keys
+    AD->>TE: **NoteProcess(pid, session, start time)** [flush]
+    AD->>AD: **SHA-256 of /proc/pid/exe = pin.Sha256, else kill**
+    CLI->>Br: start (stdio MCP)
+    Br->>Hub: **hello(capability) over the user-only socket**
+    Hub->>Hub: **peer uid, parent = CLI pid, image digest, capability (constant time); claim once**
+    AD->>CLI: user message
+    CLI-->>AD: init (**mcp_servers = bridge connected, six tools, sandbox on**)
+    AD->>AD: **require the verified claim**
+    CLI->>Br: tools/call approve(Bash, input, tool_use_id)
+    Br->>Hub: call(id, arguments)
+    Hub->>AD: handler(arguments)
+    AD->>TE: **RequestPermissionAsync(PermissionRequest)**
+    TE->>TE: **tool_call saved (or found), fixed rules, thread rules**
+    alt a rule decides
+        TE->>TE: **decision event** [flush]
+    else asks the user
+        TE->>TE: **request event, needs_you (approval)** [flush]
+        TE-->>VM: **ApprovalChanged(card), row "waiting for you"**, notification
+        Note over AD,Br: **no idle or tool timer; the bridge sends MCP progress every 60 s**
+        VM->>TE: **AnswerAsync(Allow once / Always allow / Deny + note)**
+        TE->>TE: **decision event (+ rule), working** [flush]
+    end
+    TE-->>AD: PermissionDecision
+    AD-->>Hub: {"behavior":"allow"} or {"behavior":"deny","message":…}
+    Hub-->>Br: answer
+    Br-->>CLI: tool result
+    CLI-->>AD: tool_use, tool_result (sandboxed command ran)
+    AD->>AD: tripwire: **a success with no allow from the hub is a breach**
+    CLI-->>AD: result
+    AD->>CLI: **after exit: SIGKILL to the session's group**
+    AD->>TE: **ForgetProcess**
+```
+
+Projects: one new executable, `src/Saffron.Bridge` (D-1), and one new small library,
+`src/Saffron.Bridge.Protocol`, referenced by `Saffron.Bridge` and `Saffron.Core` (the hub). No NuGet
+package is added to any project; section 2.6 lists what the AOT publish restores.
+
+## 2. `saffron-bridge` and the hub
+
+### 2.1 Where things live
+
+```mermaid
+flowchart LR
+    subgraph App["Saffron process (user U)"]
+        UI["Saffron.UI"] --> C["Saffron.Contracts"]
+        Core["Saffron.Core: ThreadEngine, PermissionEngine, BridgeHub"] --> P["Saffron.Bridge.Protocol"]
+        AD["Saffron.Providers.ClaudeCode"] --> Core
+        PL["Saffron.Platform.Linux: SO_PEERCRED, /proc, kill(-pgid), GNotification"] --> Core
+    end
+    subgraph Sock["$XDG_RUNTIME_DIR/saffron (0700, owner U)"]
+        S(["hub.sock (0600)"])
+    end
+    subgraph Session["CLI session (setsid; pgid = sid = CLI pid)"]
+        CLI["claude (pinned)"] --> BR["saffron-bridge serve"]
+        CLI --> BW["bwrap sandbox"] --> CMD["agent command"]
+    end
+    Core -- listens --> S
+    BR -- connects --> S
+    AD -- "stdin/stdout/stderr" --> CLI
+```
+
+- **`src/Saffron.Bridge`**: a console project, `PublishAot=true`, `InvariantGlobalization=true`,
+  `AssemblyName=saffron-bridge`, references `Saffron.Bridge.Protocol` only. No `Microsoft.Extensions`
+  hosting, no logging package. It never writes a file.
+- **`src/Saffron.Bridge.Protocol`**: the frame records and their source-generated
+  `JsonSerializerContext`, the frame reader and writer. AOT and trimming clean.
+- **The hub**: `src/Saffron.Core/Bridge/` (`BridgeHub.cs`, `BridgeRun.cs`, `HubEndpoint.cs`). Platform
+  facts it needs (peer credentials, process facts) come through two interfaces in Core (section 2.4),
+  implemented in `Saffron.Platform.Linux`.
+- **What is vendor-specific stays in the adapter.** The bridge forwards a `tools/call`'s `arguments`
+  to the hub as raw JSON and returns the hub's text as the tool's result. It knows MCP, not Claude
+  Code. The adapter parses `{tool_name, input, tool_use_id}` and writes `{"behavior": …}`
+  (`src/Saffron.Providers.ClaudeCode/Bridge/PermissionTool.cs`). The same bridge proxies other tools in
+  slice 6.
+
+### 2.2 How the bridge is built, found and pinned
+
+- **Build.** The Linux head (`src/Saffron.App.Linux`) gets an MSBuild target that runs before it
+  compiles: `dotnet publish src/Saffron.Bridge -c $(Configuration) -r $(RuntimeIdentifier)` (AOT) into
+  `obj/bridge/`, copies `saffron-bridge` next to the app's own executable, and writes
+  `obj/BridgeImage.g.cs` with `public const string Sha256 = "<hex>";` from the published file. The
+  head passes it to Core as `BridgeOptions(ExecutablePath, Sha256)`. AOT in every configuration,
+  Debug included (D-2): a framework-dependent bridge would be an apphost plus a DLL, and the digest
+  of the running image (below) would not cover the DLL. Windows and Mac Catalyst heads do not build
+  it until slice 9; there the hub refuses every connection (section 2.4).
+- **Found.** Only the path in `BridgeOptions`, an absolute path the head computed from
+  `AppContext.BaseDirectory`. Never PATH.
+- **Pinned three times.** (1) Before every spawn the adapter hashes the file at that path (about 3
+  MB, a few milliseconds) and refuses on a mismatch (`bridge_changed`, `RuntimeNotTrusted`, no process
+  started). (2) At connect the hub hashes `/proc/<peer pid>/exe`, which is the image the kernel is
+  running, not whatever the path names now; a running executable cannot be rewritten in place
+  (`ETXTBSY`). (3) The hub reads `/proc/<peer pid>/maps` and requires every mapped file to be the
+  bridge image itself or a root-owned file (the C library and the loader), so a genuine bridge
+  started with `LD_PRELOAD` of a user-owned library is refused. **Unverified** what an AOT bridge
+  maps on the owner's machine (V2b-13).
+- **What a substituted bridge could do, and why it is caught.** The CLI trusts whatever answers its
+  permission tool. A bridge replaced by something that answers "allow" without calling the hub never
+  claims the run, so the adapter's `init` check (section 3.4) fails the turn before the model runs:
+  no tool call can come before `init`, which is written after the CLI has waited for its MCP servers
+  (docs, cli-reference `--mcp-config`: "waits for still-pending servers to connect before running the
+  first turn"). One that starts the real bridge as its child fails the parent check. One that
+  `exec`s the real bridge becomes it. What is left is a race between check (1) and the CLI's own
+  start of the bridge, by a process that can write the app's folder: commands run in the CLI's
+  sandbox, which writes only to the working folder and a per-user temp folder (docs, sandboxing;
+  V2b-10). Recorded as R-028.
+
+### 2.3 The MCP subset the bridge speaks (stdio, newline-delimited JSON-RPC 2.0)
+
+Hand-written, about 300 lines, source-generated JSON (D-3). S3 used the official C# SDK
+(`ModelContextProtocol` 2.4.0 with `Microsoft.Extensions.Hosting`); for one tool that is two packages
+and a host whose AOT cleanliness I could not check, and the bridge's only job is to forward bytes.
+
+| Message | From | The bridge |
+|---|---|---|
+| `initialize` | CLI | Answers with the client's `protocolVersion` when it is in `SupportedVersions` (`2026-07-28` and the two before it, from S3's recording; V2b-1 records the request), else the newest it knows; `capabilities: {tools: {}}`; `serverInfo: {name: "saffron-bridge", version}` |
+| `notifications/initialized` | CLI | Nothing |
+| `tools/list` | CLI | One tool, `approve`, input schema `{tool_name: string, input: object, tool_use_id: string}` as S3 |
+| `tools/call` `approve` | CLI | Sends `call {id, arguments}` to the hub; while it waits, `notifications/progress` against the request's `_meta.progressToken` every 60 s (S3: held for an hour); returns `{content: [{type: "text", text: <hub's text>}]}`, or a JSON-RPC error when the hub answers with an error or is gone |
+| `notifications/cancelled` | CLI | Sends `cancel {id}` to the hub; drops the call (S3: an interrupt cancels a pending call) |
+| `ping` | CLI | `{}` |
+| anything else | CLI | JSON-RPC error `-32601` |
+
+Standard error carries at most one short code per failure (`hub_unreachable`, `hub_refused`,
+`hub_lost`, `frame_too_large`), never a capability, path, tool name or input. The CLI may copy a
+server's standard error into its own debug log; nothing in it is content.
+
+### 2.4 The hub
+
+**Endpoint.** One per app instance (the data-folder lock already makes the instance single,
+`src/Saffron.Core/Hosting/DataFolderLock.cs`). Linux and macOS: a Unix domain socket at
+`$XDG_RUNTIME_DIR/saffron/hub.sock` when `XDG_RUNTIME_DIR` is set, is a folder owned by the user and
+not group- or other-accessible; otherwise `<data>/run/hub.sock`. The folder is created 0700 through
+`PrivateFiles`; the socket is bound with the process umask set to 077 for the call and then chmod
+0600. A path longer than the 107 bytes `sun_path` holds refuses (`hub_path_too_long`) and every turn
+then fails closed. A stale `hub.sock` is removed at start only if `lstat` says it is a socket owned
+by the user. Windows (slice 9): a named pipe `\\.\pipe\saffron-<user SID>-hub` created with
+`NamedPipeServerStreamAcl.Create`, an ACL granting the current user only, and
+`PipeOptions.CurrentUserOnly`; until then the Windows hub is `UnavailableBridgeHub`, which refuses,
+and turns there already fail closed (2a's file identity). `XDG_RUNTIME_DIR` is captured by the head at
+start-up with the other pass-through names; Core never reads the environment (the overlay's rule).
+
+**Per run.** `IBridgeHub.Open(RunId, IBridgeHandler) → BridgeRun` makes a fresh capability: 32 bytes
+from `RandomNumberGenerator`, base64url, held in a `byte[]` that `BridgeRun.Dispose` zeroes. The
+adapter puts the endpoint and the capability in the CLI's environment
+(`SAFFRON_BRIDGE_ENDPOINT`, `SAFFRON_BRIDGE_CAPABILITY`), from which the CLI passes them to the
+bridge (**unverified**, V2b-7; fallback below). Neither is ever an argument, a file, or logged.
+
+**Accepting a connection.** In order; the first failure closes the connection, logs the code (1052)
+and decides nothing (AC-7):
+
+| # | Check | Code |
+|---|---|---|
+| 1 | Peer credentials (`SO_PEERCRED` on Linux, through `IPeerCredentialReader`): the peer's uid is the app's effective uid | `peer_user` |
+| 2 | A `hello {v, capability}` frame within 5 s, at most 1 KiB | `hello_timeout`, `protocol` |
+| 3 | `v` is 1 | `protocol_version` |
+| 4 | The capability matches an open run, compared with `CryptographicOperations.FixedTimeEquals` against every open run's value (the comparison count does not depend on which matches) | `capability` |
+| 5 | That run has not been claimed | `already_claimed` |
+| 6 | The peer's parent pid (`IProcessInspector.Read(pid).ParentPid`) is the run's CLI pid, which the adapter set with `BridgeRun.ExpectParent(pid)` after the spawn | `peer_parent` |
+| 7 | SHA-256 of `/proc/<pid>/exe` equals `BridgeOptions.Sha256`, and every file in `/proc/<pid>/maps` is that image or root-owned | `peer_image` |
+
+Then the run is **claimed**: `welcome {v: 1}` is sent, `BridgeRun.Claimed` completes, and the
+capability stops matching anything (a later connection with it gets `already_claimed`). The window
+in which a leaked capability is worth anything is from the spawn to the claim, before the model has
+run; after that, any agent command that reads it from its environment (V2b-7 records whether it can)
+holds a spent value.
+
+**Revoked** when the adapter disposes `BridgeRun` at the turn's end (success, failure, stop): the
+connection is closed, any call still waiting is answered with an error, and the capability is
+zeroed.
+
+**Framing.** A 4-byte big-endian length then that many bytes of UTF-8 JSON, one frame per message.
+Most 16 MiB (a Write's content rides in its permission request); a bigger frame closes the connection
+(`frame_too_large`) and the run fails closed. Frames: `hello`, `welcome`, `call {id, arguments}`,
+`cancel {id}`, `answer {id, text}`, `answer {id, error}`. One connection per run; calls on it are
+handled concurrently (the CLI may ask about parallel calls, V2b-16).
+
+**When the app is gone** (the bridge's connection returns end of stream, or `connect` fails):
+
+- Every call waiting and every later call is answered with a JSON-RPC error. The CLI treats a
+  permission tool that does not return `{behavior: …}` as not allowed (S3: a garbage answer was "Not
+  run"); **unverified** for an error (V2b-6).
+- If the bridge's process group is its session (`getpgrp() == getsid(0)`, which holds when the CLI
+  is the session leader and started the bridge in its own group, V2b-8), the bridge sends `SIGKILL`
+  to its group (`kill(0, SIGKILL)`): the CLI and every command in its group go with it (the
+  watchdog of section 7.3). It does this only when its standard input is still open, so a normal
+  end, where the CLI exits first, is untouched.
+
+**Fallback if V2b-7 shows the CLI does not pass its environment to an MCP server.** The `--mcp-config`
+entry gets `"env": {"SAFFRON_BRIDGE_ENDPOINT": "${SAFFRON_BRIDGE_ENDPOINT}", "SAFFRON_BRIDGE_CAPABILITY":
+"${SAFFRON_BRIDGE_CAPABILITY}"}` if the CLI expands variables in a `--mcp-config` string (V2b-7 checks;
+nothing secret is then on the command line, only the names). If neither works: a one-shot file
+`<socket folder>/runs/<runId>` (0600, in the 0700 folder), named by a non-secret argument, which the
+bridge reads and unlinks; the hub refuses a claim if the file still exists. Stop and report before
+building on the fallback.
+
+### 2.5 Interfaces in Core for the platform facts
+
+```csharp
+namespace Saffron.Core.Diagnostics;
+
+public sealed record PeerCredential(int Pid, uint UserId, uint GroupId);
+public interface IPeerCredentialReader { PeerCredential? Read(System.Net.Sockets.Socket connected); }
+
+/// <param name="StartTicks">Field 22 of /proc/pid/stat: with the boot id, names one process for ever.</param>
+public sealed record ProcessFacts(int Pid, int ParentPid, int GroupId, int SessionId, uint UserId, ulong StartTicks);
+
+public interface IProcessInspector
+{
+    bool IsSupported { get; }
+    string? BootId { get; }
+    ProcessFacts? Read(int pid);
+    /// <summary>The running image (/proc/pid/exe), for hashing. Null when it cannot be opened.</summary>
+    Stream? OpenImage(int pid);
+    /// <summary>Every file the process maps; null when it cannot be read (the check then refuses).</summary>
+    IReadOnlyList<string>? MappedFiles(int pid);
+    IReadOnlyList<int> InSession(int sessionId, uint userId);
+    /// <summary>SIGKILL to every process in the group. Harmless when it is empty.</summary>
+    void KillGroup(int groupId);
+}
+```
+
+Linux: `src/Saffron.Platform.Linux/Processes/ProcFsProcessInspector.cs` (reads `/proc`, `kill(2)` by
+`[LibraryImport("libc")]`) and `src/Saffron.Platform.Linux/Bridge/SoPeerCredReader.cs`
+(`Socket.GetRawSocketOption(SOL_SOCKET=1, SO_PEERCRED=17)`, 12 bytes). Windows and macOS:
+`UnavailableProcessInspector` and `UnavailablePeerCredentialReader` in `Saffron.Platform`; every
+check fails closed. Registered by the heads.
+
+### 2.6 Dependencies and lockfiles
+
+No NuGet package is added. Two things change what restore fetches, both from the existing
+`nuget.config` source:
+
+- `Saffron.Bridge` sets `PublishAot=true` with `RuntimeIdentifiers` `linux-x64;linux-arm64`, so its
+  `packages.lock.json` records the ILCompiler packs (`Microsoft.DotNet.ILCompiler` and
+  `runtime.linux-<arch>.Microsoft.DotNet.ILCompiler`) for the SDK's version. They are Microsoft SDK
+  packs, but they are downloaded packages: named here so review sees them. `dotnet restore
+  --locked-mode` covers them because the RIDs are in the project.
+- Native AOT on Linux needs `clang` and `zlib` development headers on every dev machine and CI image
+  (.NET docs, Native AOT prerequisites). New entry for `docs/ci.md` and the "Not set up yet" list.
+
+## 3. The 2b spawn contract
+
+Replaces [ADR 0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md)'s interim
+contract (its points 1 to 3) and brings back the shape of 0006's S3 amendment. `SpawnContract.Version`
+goes from 4 (`src/Saffron.Providers.ClaudeCode/SpawnContract.cs:24`) to **5**, so every pin's preflight
+runs again.
+
+### 3.1 Environment
+
+Slice 1's (`SpawnContract.cs:33-105`), unchanged, plus two names the adapter sets per run:
+`SAFFRON_BRIDGE_ENDPOINT` (the socket path; not secret) and `SAFFRON_BRIDGE_CAPABILITY` (secret,
+spent at claim). The token variable is still only on a real turn. The scrub stays
+(`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`): with it the CLI forces the mode to `default` (V-2), which is
+the mode in which prompts reach a prompt tool, and on Linux it makes **every command run sandboxed**
+(docs, sandboxing: "In a Linux session where it's set, every command runs sandboxed, shell-mode
+commands included"; **unverified** on 2.1.332, V2b-10).
+
+### 3.2 Arguments
+
+```
+<pinned target> -p --verbose
+  --input-format stream-json --output-format stream-json --include-partial-messages
+  --setting-sources ""
+  --strict-mcp-config
+  --mcp-config <inline JSON below>                         (new)
+  --disable-slash-commands
+  --tools "Read,Grep,Glob,Edit,Write,Bash"                 (Bash added)
+  --permission-prompt-tool mcp__saffron-bridge__approve    (new; replaces --permission-prompts none)
+  --settings <the policy below, inline>
+  --model <alias>
+  --session-id <uuid> | --resume <handle>
+```
+
+```json
+{"mcpServers":{"saffron-bridge":{"type":"stdio","command":"<BridgeOptions.ExecutablePath>","args":["serve","--progress-seconds","60"],"timeout":2147483647}}}
+```
+
+- `--permission-prompts none` goes: it denies anything that would prompt instead of asking the
+  tool (docs, cli-reference). Its default, `host`, "sends them to the Agent SDK host or the
+  `--permission-prompt-tool` tool". Whether to pass `host` explicitly is V2b-15; the design passes
+  nothing and the adapter fails the turn (`stream_unexpected_control`) on any `control_request` from
+  the CLI asking the host, so a CLI that chose the host over the tool cannot slip through.
+- The server's `timeout` is the largest the field takes (S3 used 7,200,000 and it lifted the 30-minute
+  limit; V2b-4 checks 2,147,483,647 is accepted). With the 60-second progress notifications it is the
+  second of S3's two fixes; together they are what "no timeout" can be with this CLI (section 5.4).
+- `--tools` is the six built-in tools; whether `init.tools` also lists `mcp__saffron-bridge__approve` is
+  V2b-1.
+
+### 3.3 The policy
+
+```json
+{"permissions":{
+   "ask":["Read","Grep","Glob","Edit","Write","Bash"],
+   "deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill",
+           "mcp__saffron-bridge__approve",
+           "Edit(./<name>)" … one per placeholder and version-manager file, as 2a …,
+           "Edit(./.claude/**)","Edit(./node_modules/**)"],
+   "blockReadsOutsideWorkingDirectories":true,
+   "blockWritesOutsideWorkingDirectories":true},
+ "sandbox":{"enabled":true,"failIfUnavailable":true,
+            "allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,
+            "filesystem":{"denyRead":["<data folder>","~/.claude"],"allowRead":["<working folder>"]}},
+ "disableAllHooks":true}
+```
+
+| Layer | Why | Evidence |
+|---|---|---|
+| `ask` for all six tools (O-1) | Every call reaches the prompt tool before it runs, read-only commands and in-folder reads included; "ask" is evaluated before "allow" | S3 `b-gate-ask-rule` (no scrub); docs (permissions: "deny, then ask, then allow"). **Unverified** under the scrub, V2b-2 |
+| 2a's `allow: Edit(*), Write(*)` removed | With `ask` for both they would never apply; leaving them would only matter if `ask` stopped working, and then they would let edits through unasked | O-1 |
+| `deny` list | As 2a, minus Bash, plus the bridge's own tool so the model cannot call it (it would only reach the hub's fixed deny, section 4.2). **Unverified** that the deny leaves the tool usable as the prompt tool, V2b-14; if it does not, the entry is dropped and the hub's fixed rule is the only lock | V-13, V-15; V2b-14 |
+| Placeholder deny rules | Unchanged (infosec F1, C2) | V-15 |
+| `block…OutsideWorkingDirectories` | Unchanged: the CLI refuses an out-of-folder path before it would ask | V-4 |
+| `sandbox.enabled`, `failIfUnavailable` | The scrub turns the sandbox on for every command on Linux; naming it makes the CLI exit, rather than run unsandboxed, if bubblewrap is missing | docs (sandboxing, settings). V2b-10 |
+| `allowUnsandboxedCommands: false` | "Claude Code ignores the `dangerouslyDisableSandbox` parameter" (docs). The hub also refuses a call that sets it (section 4.2): R-014's "refuses `dangerouslyDisableSandbox`" | docs; V2b-10 |
+| `autoAllowBashIfSandboxed: false` | Auto-allow would approve sandboxed commands with no prompt, and "a bare `Bash` ask rule is skipped for sandboxed commands" under it (docs) | docs; V2b-2 |
+| `filesystem.denyRead` / `allowRead` (O-6) | A command cannot read the Saffron database, blobs, logs, other threads' folders or the CLI's per-thread config folders, nor the user's own `~/.claude` (R-014's login file); the thread's folder stays readable. Paths are absolute, built per spawn | docs (sandboxing: "Read restrictions are adjusted with `filesystem.denyRead`, `allowRead`"). **Unverified** that `allowRead` carves out of a denied parent, V2b-10; fallback: deny the named children of the data folder one by one and accept that a command can list other Scratchpad folders (R-031) |
+| No `network` keys | The sandbox's default: "No direct route… `allowedDomains`, which starts empty" (docs). Commands get no network in 2b (O-3) | V2b-10 |
+| `disableAllHooks` | Unchanged | V-13 |
+
+The policy is no longer one constant: the data, working and home paths are in it. It is built by
+`SpawnContract.Policy(PolicyPaths)` with `Utf8JsonWriter`, and the arguments test compares it byte for
+byte against a fixed expected string for fixed paths.
+
+### 3.4 What `init` must say
+
+Slice 1's and 2a's checks stay, with these changes (`InitVerifier`; `InitLine` gains
+`IReadOnlyList<McpServer>? McpServers` with name and status, where today it is a count,
+`src/Saffron.Providers.ClaudeCode/StreamLines.cs:18`):
+
+| Field | Must be | Code |
+|---|---|---|
+| `mcp_servers` | exactly one entry, `name: "saffron-bridge"`, `status: "connected"` (was: empty) | `init_mcp_servers` |
+| `tools` | exactly the six, plus `mcp__saffron-bridge__approve` only if V2b-1 shows it is listed and V2b-14 shows the deny cannot hide it | `init_tools` |
+| `permissionMode` | `default` | `init_permission_mode` |
+| `sandbox_enabled` | `true` (read today but not checked, `StreamLines.cs:144`) | `init_sandbox` |
+| the hub | `BridgeRun.Claimed` completed with a verified peer by the time `init` is read; the adapter waits for it up to the connect timeout | `bridge_unverified` |
+
+A mismatch kills the tree at once (no interrupt), as 2a.
+
+### 3.5 Before and after the spawn
+
+In `Launch` (`src/Saffron.Providers.ClaudeCode/ClaudeCodeProvider.cs:490`), in this order:
+
+1. 2a's checks: the pin's identity (`CheckRuntime`), placeholders, managed settings.
+2. The bridge file's digest (section 2.2), `bridge_changed`.
+3. `IBridgeHub.Open` (through `ITurnHost.OpenBridge`, section 8.2).
+4. Spawn with `StartDetached = true` and `KillOnParentExit = true` (section 7).
+5. `host.NoteProcessAsync(pid, session, start ticks)`: Core records it, flushed, before anything
+   else (section 7.4).
+6. `BridgeRun.ExpectParent(pid)`.
+7. **R-024**: SHA-256 of `IProcessInspector.OpenImage(pid)` must equal `pin.Sha256`, or the tree is
+   killed and the turn ends `RuntimeNotTrusted` (`runtime_changed`). This is the running image, so
+   the 2a gap between the check and the `execve` is closed for everything after this point. The user
+   message is written only after it passes. What it does not cover: the token is in the process's
+   environment from the `execve`, so a binary swapped in that gap holds the token for the length of
+   the hash before it is killed (R-024, residual).
+8. Write the user message (`ClaudeCodeProvider.cs:213` today).
+
+### 3.6 The preflight
+
+Unchanged in shape (feature 0002, section 2.5) and now exercises the bridge: the same contract with
+no token, a hub run opened for it, and two more checks: the bridge claimed with a verified peer
+(`preflight_bridge`), and `mcp_servers` as above. No tool can be called without a token, so the
+permission path itself is not exercised (R-023 residual, unchanged). The step 8 file list may change
+with the sandbox keys; V2b-17 records it.
+
+### 3.7 `TurnRequest` and the granted set
+
+`ScratchpadPolicy.Tools` (`src/Saffron.Core/Providers/ScratchpadPolicy.cs:9`) gains `Bash`.
+`SpawnContract.IsSupportedToolSet` accepts the empty set or exactly the six; any other set still
+throws before anything starts (2a AC-9). The preflight runs with the six. `ToolEffect.Runs` for Bash
+(`ScratchpadToolPolicy.Effect`, line 182) maps to `ToolKind.Command`.
+
+## 4. The permission engine
+
+### 4.1 Where it sits
+
+`src/Saffron.Core/Permissions/`: `PermissionEngine.cs` (evaluation), `CommandRules.cs` (the matcher
+and the offer), `PermissionRuleStore` access through `IThreadStore`. `ThreadEngine` implements the new
+`ITurnHost.RequestPermissionAsync` (`src/Saffron.Core/Providers/ProviderContracts.cs:133`) and calls
+the engine under the thread's lock.
+
+```csharp
+namespace Saffron.Core.Providers;
+
+/// <param name="Command">For a tool whose effect is Runs: the command text exactly as the runtime gave it; else null.</param>
+/// <param name="Reason">The agent's own explanation (for Bash, its <c>description</c>), shown on the card; may be null.</param>
+public sealed record PermissionRequest(
+    string CallId, string Tool, ToolEffect Effect, string Target, string InputJson, ToolVerdict Verdict,
+    string? Command, string? Reason, PermissionFlags Flags);
+
+[Flags] public enum PermissionFlags { None = 0, UnsandboxedRequested = 1, Background = 2 }
+
+public abstract record PermissionDecision;
+public sealed record PermissionAllowed : PermissionDecision;
+/// <param name="Message">What the agent is told. Plain English from Core; the adapter wraps it.</param>
+public sealed record PermissionDenied(string Message) : PermissionDecision;
+
+// ITurnHost gains:
+//   ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken);
+//   BridgeRun OpenBridge(RunId run, IBridgeHandler handler);
+//   ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken);
+//   ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken);
+```
+
+The adapter fills `Verdict` with 2a's `ScratchpadToolPolicy.Verdict` (lines 38-78), so the same code
+that was the tripwire now decides before the call runs. For Bash the verdict is `Allowed` (it has no
+path); the flags come from the input's `dangerouslyDisableSandbox` and `run_in_background` (a field
+present and `true`; any other type for either field is treated as set).
+
+### 4.2 Evaluation order
+
+```mermaid
+flowchart TD
+    R[PermissionRequest] --> S{"tool_call for this CallId saved?"}
+    S -- no --> W["save tool_call (flushed below)"] --> F1
+    S -- yes --> F1{"tool granted to the turn and not a bridge tool?"}
+    F1 -- no --> D1["deny: fixed:not_granted"]
+    F1 -- yes --> F2{"Verdict = Allowed?"}
+    F2 -- no --> D2["deny: fixed:outside_folder / fixed:protected"]
+    F2 -- yes --> F3{"UnsandboxedRequested?"}
+    F3 -- yes --> D3["deny: fixed:unsandboxed"]
+    F3 -- no --> F4{"Background?"}
+    F4 -- yes --> D4["deny: fixed:background (O-5)"]
+    F4 -- no --> F5{"Effect Reads or Writes?"}
+    F5 -- yes --> A1["allow: fixed:folder"]
+    F5 -- no --> F6{"Effect Runs?"}
+    F6 -- no --> D5["deny: fixed:not_granted"]
+    F6 -- yes --> T{"a thread rule matches Command?"}
+    T -- yes --> A2["allow: thread rule id"]
+    T -- no --> U["ask the user: rule ask:every_command"]
+```
+
+Every branch ends in a `decision` event written **in the same flushed transaction as the
+`tool_call`** when the call is new (section 5.1). Fixed-rule deny messages to the agent (Core's
+`PermissionMessages`, one constant each):
+
+| Rule | Message |
+|---|---|
+| `fixed:not_granted` | "This tool is not available in this thread." |
+| `fixed:outside_folder` | "That path is outside this thread's folder." |
+| `fixed:protected` | "That file is kept by the tool runtime and cannot be changed." |
+| `fixed:unsandboxed` | "Commands cannot run outside the sandbox in this thread." |
+| `fixed:background` | "Background commands are not available in this thread. Run it in the foreground." |
+| user deny | "The user denied this." and, when a note was typed, " Their note: " + the note |
+
+### 4.3 What Always allow stores, and how a command matches (O-2)
+
+A rule is `{tool: "Bash", kind: prefix, words: ["npm", "install"]}` or `{tool: "Bash", kind: exact,
+text: "<the command, byte for byte>"}`. Saffron's own matcher decides; the thread's rules are never
+passed to the CLI (every Bash call reaches the hub through the `ask` rule).
+
+**A command is plain** when all of these hold:
+
+1. No control character (U+0000 to U+001F, U+007F), no U+2028 or U+2029, no bidirectional control
+   (U+202A to U+202E, U+2066 to U+2069). A newline is a second command.
+2. It splits into words on spaces and tabs, where `'…'` is literal and `"…"` is allowed only if it
+   holds none of `$`, `` ` ``, `\`, `!`. Outside quotes none of these appear:
+   `;` `&` `|` `<` `>` `(` `)` `$` `` ` `` `\` `{` `}` `[` `]` `*` `?` `~` `!` `#`. An unclosed quote is
+   not plain. So `&&`, `||`, `;`, pipes, `$(…)`, backticks, redirections, globs, brace and tilde
+   expansion and comments all make a command not plain.
+3. The first word has no `=` (an assignment prefix such as `FOO=1 npm …`) and no `/`.
+4. The first word is not one of `CommandRules.NoPrefix`: shells and wrappers (`sh`, `bash`, `zsh`,
+   `dash`, `ksh`, `fish`, `env`, `sudo`, `doas`, `su`, `pkexec`, `xargs`, `exec`, `eval`, `source`,
+   `.`, `command`, `builtin`, `nohup`, `setsid`, `timeout`, `nice`, `ionice`, `time`, `watch`,
+   `strace`, `ltrace`, `chroot`, `unshare`, `nsenter`, `bwrap`, `firejail`, `flatpak-spawn`,
+   `systemd-run`, `ssh`), and runners of arbitrary text (`find`, `awk`, `gawk`, `sed`, `perl`,
+   `python`, `python3`, `node`, `bun`, `deno`, `ruby`, `php`, `lua`, `Rscript`, `pwsh`, `npx`, `bunx`,
+   `pnpx`, `uvx`). Adding a name only narrows.
+
+**A prefix rule matches** a command only if the command is plain and its first N words, after quote
+removal, equal the rule's N words, ordinally. `npm` does not match `/usr/bin/npm` or `./npm`.
+**An exact rule matches** only the identical string.
+
+**What the card offers** (`CommandRules.Offer`):
+
+| The command | Always allow stores | Button |
+|---|---|---|
+| Plain, second word a subcommand (`^[a-z][a-z0-9-]*$`) | prefix of two words | Always allow `npm install` in this thread |
+| Plain, otherwise | prefix of the first word | Always allow `ls` in this thread |
+| Not plain only because of rule 2 (a compound, a redirect, a glob…) and rules 3, 4 hold for its first word | exact | Always allow this exact command in this thread |
+| First word path-like, an assignment, or on `NoPrefix` | nothing | Not drawn: Allow once and Deny only |
+
+Why conservative: the CLI's own matcher splits compound commands and understands wrappers (docs,
+permissions: "Every subcommand must be allowed for a compound command to run without a prompt"), but
+"a deny or ask rule … isn't a security boundary around the program", and Saffron's rule is the only
+thing between an agent and an unasked command. A prefix rule cannot be stretched by appending `&&`,
+`;`, `|`, `$(…)`, a newline or a redirect, because any of those makes the command not plain. What it
+does not cover (R-030): a plain command whose program runs code the agent wrote (`npm install` runs
+`package.json` scripts; `make` runs a `Makefile`); the button names exactly what is stored, and the
+sandbox bounds what that code can reach.
+
+### 4.4 The catching rule
+
+The card names the rule that caught the call. In 2b there is one: `ask:every_command`, drawn as
+"Every command asks first in this thread." (DQ-36). A thread rule that matched is named in the
+decision event, not on a card (it did not ask).
+
+### 4.5 The tripwire now
+
+2a's tripwire (`ClaudeCodeProvider.cs:324-363`) stays as the backstop, with one new rule: the adapter
+keeps the set of call ids the hub answered `allow`; a `tool_result` that is not an error for a call
+not in that set is a breach (`policy_breach`, verdict logged as `Undecided`): the CLI ran a call
+without asking. A call the hub denied that succeeded is a breach too. An error result for a call the
+hub never saw is `Denied` as in 2a (the CLI refused it itself: a block key or a deny rule). The 2a
+listing check (F4) stays.
+
+## 5. Durable before it runs, and the events
+
+### 5.1 The order of writes
+
+The CLI calls the prompt tool before it runs the call, and the hub cannot answer before Core has
+written. So, for every call that reaches the hub (with O-1, every call that runs):
+
+1. `RequestPermissionAsync` takes the thread's lock. If no `tool_call` exists for the call id (the
+   `assistant` line may not have arrived yet: the stream and the bridge are two channels, V2b-18),
+   it builds one from the request exactly as 2a's `OpenToolCallAsync` does
+   (`src/Saffron.Core/Threads/ThreadEngine.cs:964-982`), blob included.
+2. A decision by rule: `tool_call` (if new) and `decision` in one write, **flushed**, then the answer.
+3. Asking: `tool_call` (if new), `request` and `state_changed` (working to `needs_you`, reason
+   `approval`) in one flushed write; the card is posted; the user answers; `decision`,
+   `permission_rule` (Always allow) and `state_changed` (back to working) in one flushed write; then
+   the answer.
+4. When the stream's `ToolCallStarted` arrives for a call id that already has its row, Core does
+   nothing (no second row, no second event). When it arrives first, it is written on arrival as in 2a
+   and step 1 finds it.
+
+So **a `tool_call` and its `decision` are durable before any call is allowed to run** (ADR 0011's rule,
+restored; R-025). 2a's arrival-time path stays only for calls the CLI refuses on its own (they never
+reach the hub) and for the ordering case in step 4. What this does not change: V-9's finding that the
+CLI writes a finished call to its own transcript late. After a kill, resume can still repeat the last
+call; it now asks again (a new request, with Saffron's earlier rows showing it already ran once),
+unless a thread rule allows it (R-025, residual).
+
+### 5.2 Event kinds and payloads
+
+ADR 0011 names `request` and `decision`. Source-generated JSON records in `EventPayloads.cs`, snake
+case. Both use `ref_seq` for the `tool_call`'s seq (`0002_tool_events.sql`).
+
+| Kind | Payload | Written |
+|---|---|---|
+| `request` | `call_id`, `reason` (`approval`), `rule` (`ask:every_command`), `offer` (`prefix`, `exact`, `none`), `offer_words` (the prefix words, or null) | Only when the user is asked; flushed |
+| `decision` | `call_id`, `request_seq` (or null), `outcome` (`allow`, `deny`), `by` (`fixed`, `thread_rule`, `user`, `stopped`, `expired`, `app_closed`), `rule` (a fixed rule code or a thread rule id, or null), `scope` (`once`, `always`, or null), `note_chars`, `note` (the user's deny note, or null) | Every hub answer; flushed |
+| `tool_result` | unchanged; `tail` now also set for a succeeded command (section 6.4) | as 2a |
+
+The command text is not repeated in either: it is in the `tool_call`'s input. The note is the user's
+own words (confidential, like a message).
+
+**Event log panel** (feature 0002, section 4.5 rule: never content): `request`: `tool`, `rule`,
+`offer`. `decision`: `outcome`, `by`, `scope`, `note_chars`. Never a command, note, input or word.
+
+### 5.3 Migration `0003_permissions.sql`
+
+```mermaid
+erDiagram
+    THREAD ||--o{ PERMISSION_RULE : grants
+    THREAD ||--o{ EVENT : logs
+    EVENT ||--o| EVENT : "decision and request name their tool_call (ref_seq)"
+    PERMISSION_RULE {
+        text id PK
+        text thread_id FK
+        text tool
+        text match_kind "prefix or exact"
+        text words_json
+        text exact_text
+        int created_at
+        int decision_seq
+    }
+    LIVE_PROCESS {
+        text run_id PK
+        text thread_id
+        int pid
+        int session_id
+        int start_ticks
+        text boot_id
+        int recorded_at
+    }
+```
+
+```sql
+-- Slice 2b (feature 0003, section 5.3). An applied script is never edited.
+CREATE TABLE permission_rule (
+    id           TEXT    PRIMARY KEY,
+    thread_id    TEXT    NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+    tool         TEXT    NOT NULL,
+    match_kind   TEXT    NOT NULL CHECK (match_kind IN ('prefix','exact')),
+    words_json   TEXT,
+    exact_text   TEXT,
+    created_at   INTEGER NOT NULL,
+    decision_seq INTEGER NOT NULL,
+    CHECK ((match_kind = 'prefix' AND words_json IS NOT NULL AND exact_text IS NULL)
+        OR (match_kind = 'exact'  AND exact_text IS NOT NULL AND words_json IS NULL))
+) STRICT;
+CREATE INDEX permission_rule_by_thread ON permission_rule (thread_id);
+
+-- A CLI process tree that may outlive the app (section 7.4). No foreign key: a sweep must outlive a deleted thread.
+CREATE TABLE live_process (
+    run_id      TEXT    PRIMARY KEY,
+    thread_id   TEXT    NOT NULL,
+    pid         INTEGER NOT NULL,
+    session_id  INTEGER NOT NULL,
+    start_ticks INTEGER NOT NULL,
+    boot_id     TEXT    NOT NULL,
+    recorded_at INTEGER NOT NULL
+) STRICT;
+```
+
+`MigrationScripts.ShippedSha256` gains entry 3 when final. The pre-migration copy is taken as for
+`0002`. `IThreadStore` gains `ReadRulesAsync(threadId)`, and write ops `AddPermissionRule`,
+`NoteLiveProcess`, `ForgetLiveProcess`; `ReadLiveProcessesAsync()` for the sweep. A thread's rules are
+loaded into memory when its first turn starts and are only appended to.
+
+Deleting a thread (feature 0001 section 3.5 and 0002 section 4.6): the rules go by cascade; a
+`live_process` row for the thread's run is first used to kill its tree, then removed (row 0 of the
+deletion table, before the folders, so no command is still writing into a folder being deleted).
+
+### 5.4 Timers while a request waits
+
+The adapter's deadline (`ClaudeCodeProvider.cs:404-408`) is computed from a small `TurnClock` shared
+by the stream loop and the bridge handler, with a signal so a change wakes the wait:
+
+- **A request pending**: no deadline at all. Neither idle nor the tool ceiling runs.
+- **A call allowed and running**: `ToolCeiling` (30 minutes) from the moment it was **allowed**, not
+  from its `tool_use`.
+- **Nothing open**: idle, as before.
+
+Saffron imposes no limit on a waiting request (AC-5). The CLI's own: the bridge's progress
+notifications reset its 30-minute idle limit (S3), and the server `timeout` sits at its maximum. If the
+CLI still gives up (a ceiling no check found, V2b-4), it sends `notifications/cancelled`; Core records
+`decision` `by: expired`, removes the card, and the row shows Denied with "The agent stopped waiting."
+The turn carries on, as the CLI does (S3: the call was not run and the turn continued). Nothing is
+lost silently: the request, the expiry and the not-run call are all in the log.
+
+## 6. The user's side
+
+### 6.1 States
+
+```mermaid
+stateDiagram-v2
+    [*] --> Working
+    Working --> NeedsYou: request (reason approval)
+    NeedsYou --> Working: Allow once / Always allow / Deny
+    NeedsYou --> Stopped: Pause (decision by stopped, deny)
+    NeedsYou --> Failed: the turn breaks while waiting (decision by stopped)
+    NeedsYou --> Failed: app closed or died, at the next start (decision by app_closed)
+    NeedsYou --> Working: the CLI gave up waiting (decision by expired; the call is not run)
+```
+
+While several requests wait (the model may make parallel calls, V2b-16), they queue oldest first;
+the card shows the oldest and "1 more waiting" (DQ-38); the thread stays `needs_you` until the queue
+is empty. `needs_you` frees nothing in 2b (the running cap is slice 5).
+
+### 6.2 The approval card (frame `WsApproval.dc.html` lines 94 to 103)
+
+A projection like 2a's failure card, not an item: `ThreadSnapshot.Approval` and `ApprovalChanged`
+deltas (section 8.1). Drawn as the last row of the transcript.
+
+- **Box:** 1 px `accent` border, radius 10, padding 14, column gap 10.
+- **Header row,** gap 10: the needs-you diamond (7 px, radius 1, rotated 45°, `warn`, margin 0 2 px; the
+  existing `StatusMark` kind, `src/Saffron.UI/Controls/StatusMark.cs:62`), then the title, 14 px
+  semibold `title-ink`: "The agent wants to run a command" (the frame's "developer" is a workflow step
+  name; a Scratchpad thread has none; DQ-35).
+- **Command box:** radius 8, `term-bg`, padding 8 by 12, Geist Mono 12.5 `title-ink`, the command
+  exactly as given, wrapped, selectable, never truncated. Control and bidirectional characters are
+  drawn as `\u{XXXX}` escapes so the card cannot show something other than what runs.
+- **Reason:** 14 px, line height 1.6. The agent's `description` when present, then the catching rule's
+  sentence. With no description: the rule's sentence alone.
+- **Buttons row,** wrap, gap 8, centred: **Allow once** (no border, radius 8, `primary` with
+  `primary-fg`, padding 7 by 12, 13 px semibold); **Always allow `<words>` in this thread** (1 px
+  `border-color`, radius 8, `surface-raised`, `title-ink`, padding 6 by 12, 13 px weight 500, the
+  words in Geist Mono 12), or "Always allow this exact command in this thread", or not drawn (section
+  4.3); **Deny** (as Always allow). Then a filler (flex 1, min-width 120) with "The agent is paused",
+  12 px `text-secondary`, right-aligned.
+- **The tool row** for the call (frame line 92): name `Bash` in `warn`, the command as target, status
+  "waiting for you" in `warn`. `ToolCallStatus` gains `WaitingForYou`.
+- **Composer** (frame lines 106 to 108): placeholder "Or tell the agent to do it another way". While a
+  request waits, Send with text answers **Deny with that text as the note**; Deny with the composer
+  empty sends no note; Deny with text in the composer sends it as the note and clears the composer
+  (AC-4). Allow once and Always allow leave the composer as it is. Send with an empty composer does
+  nothing.
+- **Fidelity:** a `waiting-approval` fixture in `Saffron.Contracts.Fakes` (one Read row, the waiting
+  Bash row, the card for `npm install --save-dev msw`). Geometry against
+  `reference/WsApproval.geometry.json` at 1440 by 900, 1 px, three themes: the boxes of `Allow once`,
+  `Always allow npm install in this thread` and `Deny`. Left out by name: the workflow strip, step
+  headers, the Changes panel, the `developer` and `Ask before edits` chips, and every position that
+  depends on them. The card box has no id: overlay review by eye against `reference/WsApproval.*.png`.
+
+### 6.3 Keyboard and accessibility
+
+- The card is a group named by its title. The command box's name is "Command: " and the command. The
+  buttons are named exactly as drawn. A screen reader is told "The agent is waiting for you" once when
+  the card appears (`SemanticScreenReader.Announce`).
+- Tab order: Allow once, Always allow, Deny, then the composer. Enter and Space press the focused
+  button. **The card never takes focus by itself**, so Enter typed into the composer is never an
+  Allow; no shortcut answers a request (DQ-43).
+- Every button is a `ContentButton` with the placeholder states (DQ-7).
+
+### 6.4 Command output on the row
+
+Command output is stored like 2a's tool output: `tool_result.output` inline up to 8 KiB, a blob above,
+4 MiB cap (feature 0002, section 4.3). The row's last lines (DQ-31's minimal state, D-17): **a Command
+row shows a tail for every outcome**, the last two non-empty lines of its output, at most 200
+characters, under the target in `text-secondary`; File rows keep 2a's rule (tail only when Failed or
+Denied). A denied call's tail is "Denied by you", or "Denied: " and the note's first line; a fixed-rule
+denial's tail is its message. Nothing new is drawn while a command runs: the CLI gives no output until
+the result (S3(g)).
+
+### 6.5 The system notification
+
+`Saffron.Core.Notifications.IUserNotifier` (`NeedsYou(ThreadId, string notificationId)`,
+`Withdraw(string notificationId)`), called by `ThreadEngine` when a request is raised and when it is
+answered, stopped or expired. Linux: `src/Saffron.Platform.Linux/Notifications/GioNotifications.cs`,
+`[LibraryImport("libgio-2.0.so.0")]` on `g_notification_new`, `g_notification_set_body`,
+`g_notification_set_default_action_and_target_value` (action `app.open-thread`, the thread id as a
+string target), `g_application_send_notification` with the request's id and
+`g_application_withdraw_notification`, against the `GApplication` the GTK head already runs. No
+package. If the application has no registered id (a dev build with no desktop entry), it logs 2202 and
+sends nothing; the in-app diamond and card remain (`scripts/dev/install-desktop-entry.sh` gives a dev
+build one). Windows and macOS: `NoUserNotifier` until slice 9.
+
+Content (O-7): title "Saffron", body "A thread is waiting for you." No thread title, command or
+tool: notification daemons keep a history and show it on the lock screen. Clicking it brings the
+window forward and opens the thread. It is sent whatever window has focus (AC-1) and withdrawn when
+answered.
+
+## 7. The process tree (D-12, AC-9)
+
+### 7.1 Starting
+
+.NET 11 gives what 2a lacked (.NET docs, `ProcessStartInfo`):
+
+- `StartDetached = true`: "On Unix, the process is started as a leader of a new session." The CLI's
+  pid is then its session id and its process group id. Redirected standard streams are allowed with it.
+- `KillOnParentExit = true`: "the operating system automatically terminates the child process when
+  the parent process exits, regardless of whether the parent exits gracefully or crashes … On Linux …
+  `prctl(PR_SET_PDEATHSIG)`" and on Windows a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+  Supported on Linux, Android and Windows, not macOS.
+
+`ProcessStart` (`src/Saffron.Providers.ClaudeCode/Processes/IProcessLauncher.cs:4`) gains
+`bool OwnSession` and `bool KillOnParentExit`; `SystemProcessLauncher` sets both (Linux, Windows) and
+refuses to start a turn on a platform where either is unsupported (`process_isolation_unsupported`,
+macOS until slice 9). `IChildProcess` gains `int Id`. **Unverified**: that the two combine, and that
+`PR_SET_PDEATHSIG` is not tripped when the thread that started the process exits (it fires on the
+death of the parent *thread*; V2b-11).
+
+### 7.2 Stopping (Pause, Failed, breach)
+
+`IChildProcess.KillTree()` (`SystemProcessLauncher.cs:94-107`) becomes: `IProcessInspector.KillGroup(pid)`
+(`kill(-pid, SIGKILL)`), then 2a's `Process.Kill(entireProcessTree: true)` for anything that left the
+group but is still a descendant, then, after the exit wait, `InSession(pid)` must be empty; survivors
+are killed by pid and counted in the log (4021). The 2a stop sequence (interrupt, 2 s for the result,
+close input, 5 s to exit, then the kill; feature 0001 amendment point 6) is unchanged; a pending
+request is answered `deny` (`by: stopped`) first, so the CLI is not left waiting on the bridge while
+it is asked to interrupt.
+
+**At every turn's end**, completed included, once the CLI has exited, the group is killed too: a
+command the agent left running (background is denied, but a command can fork and return) does not
+outlive its turn.
+
+### 7.3 When the app dies
+
+Three layers, because no one of them is enough on its own:
+
+1. **`PR_SET_PDEATHSIG`** kills the CLI when the app process dies (any cause, `SIGKILL` included).
+2. **The bridge's watchdog**: its hub connection closes; it kills its process group, which is the CLI's
+   session (section 2.4). This catches the CLI's children, the sandbox and its commands, if they are
+   still in the group.
+3. **The sandbox**: commands run under bubblewrap (docs). If it starts them in a new PID namespace
+   (S5 saw a command see three processes) and with `--die-with-parent`, they die with it. V2b-8 and
+   V2b-9 record which holds.
+
+And at the next start, **the sweep** (section 7.4) kills whatever remains in a recorded session.
+
+What none of this covers (R-029): a command that leaves the session itself (`setsid`, a double fork
+then `setsid`, `systemd-run --user`, a cron entry) is not in the group or session, and the sandbox's
+namespace may or may not hold it. Its own filesystem writes are confined by the sandbox; its life is
+not.
+
+### 7.4 The sweep and `live_process`
+
+Core writes a `live_process` row (run, pid, session id, start ticks, boot id) right after the spawn and
+before the user message (section 3.5 step 5), and removes it when the turn's tree is confirmed gone.
+At start, before recovery: for each row whose boot id is the current one, every process in that
+session owned by the user whose start ticks are not earlier than the recorded leader's is killed; the
+row is then removed. A row from another boot is removed unread. Log 1059: rows, processes killed.
+
+### 7.5 Windows (slice 9)
+
+`KillOnParentExit` gives a job object with kill-on-close, which takes every descendant; Stop uses
+`Process.Kill(entireProcessTree: true)` and closing the job. Not built or run in 2b: Windows turns
+already fail closed.
+
+## 8. Contracts and Core interfaces
+
+### 8.1 `Saffron.Contracts` additions (one step-0 commit, then frozen)
+
+```csharp
+namespace Saffron.Contracts.Threads;
+
+// ToolCallStatus gains WaitingForYou (appended).
+
+public enum ApprovalOfferKind { None, Prefix, Exact }
+
+/// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>
+/// <param name="CallSeq">The tool_call's seq: the row that shows "waiting for you".</param>
+/// <param name="Input">The command exactly as it will run, with control and bidirectional characters escaped.</param>
+/// <param name="Reason">The agent's own words, or null.</param>
+/// <param name="RuleSentence">Which rule caught it, as a sentence (Core writes it).</param>
+/// <param name="OfferLabel">For Prefix: the words, drawn in Geist Mono. Null otherwise.</param>
+/// <param name="MoreWaiting">Requests queued behind this one.</param>
+public sealed record ApprovalCard(
+    long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
+    string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting);
+
+public sealed record ApprovalChanged(ApprovalCard? Card) : ThreadDelta;
+
+public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }
+
+public enum AnswerResult { Accepted, NotPending }
+
+// Changed, with defaults so existing call sites compile:
+//   ThreadSnapshot(..., FailureCard? Failure = null, ApprovalCard? Approval = null)
+//   SendBlock: + AwaitingApproval (SendAsync while a request waits; the UI routes Send to AnswerAsync instead)
+// IThreadService:
+//   /// Answers the request; Deny carries the note. NotPending when it was already answered, stopped or expired.
+//   Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken);
+```
+
+`ThreadHeader.Reason` already carries `ThreadStateReason.Approval`
+(`src/Saffron.Contracts/Threads/ThreadState.cs:9`); the side panel and the top bar's "1 needs you"
+already draw `NeedsYou` (`src/Saffron.UI/Workspace/WorkspaceViewModel.cs:292`,
+`src/Saffron.UI/Shell/ShellViewModel.cs:85`). `RunErrorKind` gains nothing: a turn that breaks on a
+bridge or image check is `RuntimeNotTrusted` or `RuntimeIncompatible` with its code.
+
+### 8.2 Core (not Contracts)
+
+`ITurnHost` gains the four members of section 4.1; `IBridgeHub`, `BridgeRun`, `IBridgeHandler`,
+`BridgeOptions` in `Saffron.Core.Bridge`; `IPeerCredentialReader`, `IProcessInspector`, `ProcessMark` in
+`Saffron.Core.Diagnostics`; `IUserNotifier` in `Saffron.Core.Notifications`; `RuntimePin` gains `string?
+Sha256 = null` (`ProviderContracts.cs:40-42`). A pin stored before 2b has no hash and shows **Changed**
+until the user presses Check again, as F7 did for the ctime (D-14); with the contract version raised,
+the preflight runs again anyway. `TurnTimeouts` (line 80) is unchanged: section 5.4.
+
+### 8.3 Fakes
+
+`Saffron.Contracts.Fakes` gains the `waiting-approval`, `waiting-approval-exact`, `waiting-approval-no-offer`
+and `two-waiting` fixtures. `tests/Saffron.Engine.Testing` gains `FakeBridgeHub` (in-memory, no socket),
+`FakeProcessInspector`, `RecordingNotifier`, and the scripted provider learns to call
+`RequestPermissionAsync`.
+
+## 9. Quit and reopen with a request waiting (O-4)
+
+The request lives in a CLI process that cannot survive the app (section 7). So:
+
+- **Quit:** the engine's shutdown stops every turn: each waiting request gets `decision` `by:
+  app_closed`, `deny`, in the same transaction as 2a's closing of open calls (`interrupted`) and the
+  `error` (`Interrupted`, `app_exited`, retryable); the thread is **Failed** with the card.
+- **Crash or kill:** at the next start, recovery (`ThreadEngine.cs:379-401`) does the same for a thread
+  left `needs_you` or working: a `request` without a `decision` gets one `by: app_closed`, open calls
+  close `interrupted`, the thread is Failed with Retry. The sweep has already killed the old tree.
+- **Retry** resumes the session as in 2a; the model sees its call was cut off and may make it again,
+  which asks again. The failure card's sentence for this case is DQ-42's minimal state: "Saffron was
+  closed while the agent was waiting for you. Retry asks again."
+
+## 10. Logging
+
+Source-generated `[LoggerMessage]`, in the slice 1 scope (`threadId`, `runId`, `stepExecutionId`).
+`LogEventIdTests` keeps ids unique.
+
+| Id | Where | Logged | Fields |
+|---|---|---|---|
+| 1046 | Core | Permission decided by rule | tool (known name or `other`), effect, rule code, outcome |
+| 1047 | Core | Permission requested of the user | tool, rule code, offer kind |
+| 1048 | Core | Permission answered | outcome, by, scope, milliseconds waited, note present (bool) |
+| 1049 | Core | Thread rule added | match kind, word count |
+| 1050 | Core | Hub listening | endpoint kind (`xdg_runtime`, `data_folder`); never the path |
+| 1051 | Core | Bridge claimed | milliseconds since the run opened |
+| 1052 | Core | Hub connection refused (warning) | refusal code (section 2.4) |
+| 1053 | Core | Bridge lost (warning) | calls waiting |
+| 1054 | Core | Request expired by the runtime | milliseconds waited |
+| 1059 | Core | Start-up process sweep | rows, processes killed |
+| 2200 | Platform.Linux | Notification sent / withdrawn | — |
+| 2201 | Platform.Linux | Notification failed | GLib error domain and code |
+| 2202 | Platform.Linux | No application id; notifications off | — |
+| 4018 | Adapter | Bridge file check | outcome, milliseconds |
+| 4019 | Adapter | Running image hashed | outcome, milliseconds, megabytes |
+| 4020 | Adapter | Permission tool call | tool, effect, verdict, flags |
+| 4021 | Adapter | Process group killed | reason, survivors |
+| 4022 | Adapter | Unexpected control request from the CLI (warning) | subtype (known values only) |
+| 4013 | Adapter | Policy breach (existing) | tool, verdict (now also `Undecided`) |
+
+**Never logged:** a command, a note, a tool input, a target, output, a tail, a rule's words or text,
+the capability, the socket path, a pid of anything but the CLI (pids are not content, but the log
+needs none), a digest. The AGENTS.md rule ("Never log … task text, tool input or output") covers all
+of these; the canary test of AC-19 in 2a is extended (section 12).
+
+## 11. Checks to run before building (unverified behaviour)
+
+Run by the engine developer, CLI 2.1.332, Linux, in a throwaway folder **under `/home`**, not under a
+Claude Code scratchpad (S3 found `CLAUDE.md` handling differs there). Two setups as in 2a: **fresh** (a
+new empty `CLAUDE_CONFIG_DIR`, no token: what the preflight does) and **login** (the developer's own
+login in `~/.claude`, `CLAUDE_CONFIG_DIR` unset; `--setting-sources ""` keeps its settings out). The
+owner's token in a fresh folder is owed separately (V2b-19). Recordings, scrubbed of ids and paths,
+become fixtures under `tests/Saffron.Providers.ClaudeCode.Tests/Fixtures/` (`bash-*.jsonl`).
+**If any result differs from what the design assumes, stop and report it before building on it.**
+
+The spike's bridge (`spikes/s3-cli/bridge`, `s3-bridge`) stands in for `saffron-bridge`; its policy
+comes from `S3_BRIDGE_POLICY` (`allow`, `allow-bare`, `deny`, `deny-touch`, `modify`, `garbage`,
+`wait:<s>`), `S3_BRIDGE_HEARTBEAT` and `S3_BRIDGE_LOG` (`spikes/s3-cli/bridge/Program.cs:3-7`). Common
+setup, pasted once into a shell (no `cd`: `env -C` sets the child's folder):
+
+```sh
+R=/home/gareth/Documents/saffron
+~/.dotnet/dotnet build "$R/spikes/s3-cli/bridge/Bridge.csproj" -o "$R/spikes/s3-cli/out/bridge"
+B="$R/spikes/s3-cli/out/bridge/s3-bridge"
+CLI="$(readlink -f "$(command -v claude)")"
+W="$(mktemp -d "$HOME/saffron-v2b.XXXXXX")"; mkdir -p "$W/cfg" "$W/work"; chmod 700 "$W" "$W/cfg"
+MCP='{"mcpServers":{"saffron-bridge":{"type":"stdio","command":"'"$B"'","args":[]}}}'
+POLICY='{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false},"disableAllHooks":true}'
+# v2b <label> <setup: fresh|login> <prompt> [VAR=value …]   (holds stdin open 600 s; Ctrl-C after the result)
+v2b() {
+  local label=$1 setup=$2 prompt=$3; shift 3
+  local cfg=(); [ "$setup" = fresh ] && cfg=(CLAUDE_CONFIG_DIR="$W/cfg")
+  local line; line=$(jq -cn --arg t "$prompt" '{type:"user",message:{role:"user",content:[{type:"text",text:$t}]}}')
+  { printf '%s\n' "$line"; sleep "${HOLD:-600}"; } | env -i -C "$W/work" HOME="$HOME" USER="$USER" PATH="$PATH" LANG="${LANG:-C.UTF-8}" \
+    "${cfg[@]}" CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 \
+    S3_BRIDGE_LOG="$W/$label.bridge.jsonl" "$@" \
+    "$CLI" -p --verbose --input-format stream-json --output-format stream-json --include-partial-messages \
+      --setting-sources "" --strict-mcp-config --mcp-config "${MCPX:-$MCP}" --disable-slash-commands \
+      --tools "Read,Grep,Glob,Edit,Write,Bash" --permission-prompt-tool mcp__saffron-bridge__approve \
+      --settings "${POLICYX:-$POLICY}" --model haiku --session-id "$(uuidgen)" \
+    > "$W/$label.jsonl" 2> "$W/$label.err"
+}
+```
+
+| # | Check | Setup | The design assumes |
+|---|---|---|---|
+| V2b-1 | `v2b v1 login "Run this exact command once: touch v1.txt && echo created" S3_BRIDGE_POLICY=allow`; read `init` and the bridge log | login | The bridge receives `tools/call approve` with `tool_name: "Bash"`, `input.command`, `input.description`, `tool_use_id` (as S3); `init`: `mcp_servers` = `[{name: saffron-bridge, status: connected}]`, `permissionMode: default`, `sandbox_enabled: true`; record whether `tools` lists `mcp__saffron-bridge__approve`, the `initialize` request's `protocolVersion`, and standard error (empty) |
+| V2b-2 | Same, prompt: "Run ls, then echo hi, then write a.txt with one line, read it, grep it, glob *.txt, edit it" | login | Each of the seven calls reaches the bridge once, and each bridge request's time is before its `tool_result` and before the command's effect; none runs unasked (`ls` and `echo` included). Then with `POLICYX` adding `"allow":["Bash(echo *)"]`: `echo` still reaches the bridge (ask before allow) |
+| V2b-3 | `S3_BRIDGE_POLICY=deny`, prompt as V2b-1 | login | Not run (no `v1.txt`); `tool_result` `is_error: true` with the bridge's message as content; record `tool_result_meta`; listed in `permission_denials`; the turn continues and the model quotes the note |
+| V2b-4 | (a) `HOLD=3000 v2b v4a login "<V2b-1 prompt>" S3_BRIDGE_POLICY=wait:2400 S3_BRIDGE_HEARTBEAT=60` (40 min). (b) `MCPX` with `"timeout":2147483647` on the entry, `wait:60`, no heartbeat. (c) Accelerated ceiling: `MCP_TOOL_TIMEOUT=60000`, `wait:120`, heartbeat 5 | login | (a) the command runs after 40 min; (b) the CLI starts with no error and the command runs; (c) record whether progress notifications extend `MCP_TOOL_TIMEOUT` (if not, it is the hard ceiling, about 28 hours by default per docs, and section 5.4's `expired` path is what AC-5 rests on) |
+| V2b-5 | `wait:300`; write the interrupt line (`SpawnContract.InterruptLine`) to the CLI's input 10 s after the bridge logs the request (the 2a driver can do it) | login | The bridge sees `notifications/cancelled`; `result` `error_during_execution`; the command did not run |
+| V2b-6 | (a) `S3_BRIDGE_POLICY=garbage`. (b) `MCPX` whose command is `/bin/false`. (c) `wait:120`, then `pkill -KILL -f s3-bridge` after the request | login | (a) not run (as S3); (b) `init` shows the server not connected (the adapter then fails the turn, `init_mcp_servers`); record what the first Bash call does; (c) the command does not run; record what the CLI reports. All three fail closed |
+| V2b-7 | `MCPX` whose command is `/bin/sh` with args `["-c","env > \"$0\"; exec \"$1\"","$W/v7.bridge-env","$B"]`, and `SAFFRON_V2B_PROBE=canary1` in the CLI's environment; then the same with `"env":{"X":"${SAFFRON_V2B_PROBE}"}` on the entry. Prompt: "Run: env \| grep -c SAFFRON_V2B_PROBE" (allowed) | login | Record: which variables reach the bridge (canary1 among them?); whether `${…}` expands in a `--mcp-config` string; whether a command sees the canary. Decides section 2.4's delivery or its fallback |
+| V2b-8 | `wait:120` with prompt "Run: for i in 1 2 3 4 5 6; do sleep 10; done" and `deny-touch` not needed (policy `allow`, so it runs after 120 s); during the wait and during the loop: `ps -o pid,ppid,pgid,sid,uid,args --forest -s <CLI pid>`; `cat /proc/<bwrap pid>/cmdline \| tr '\0' ' '`; ask a second turn "Run: ls /proc \| head" | login | The bridge's parent is the CLI pid itself (not `sh`), same pgid and sid; record bwrap's flags (`--unshare-pid`, `--die-with-parent`, `--new-session`?) and whether the command is in the CLI's session |
+| V2b-9 | Start the CLI as a session leader (`setsid -w` in front of `"$CLI"` in `v2b`); while V2b-8's loop runs, `kill -KILL <CLI pid>`; after 2 s list `pgrep -s <sid>` and `pgrep -f 'sleep 10'`. Repeat killing only `s3-bridge`'s parent shell (the stand-in for the app: run `v2b` under `bash -c` and kill that) | login | Record survivors. The design needs: after the CLI dies, the sandboxed loop dies too, or `kill -KILL -<sid>` removes all |
+| V2b-10 | Prompts, each its own turn, policy `allow`: (a) "Run: echo x > $HOME/v2b-canary" (b) "Run: echo x > inside.txt" (c) "Run: curl -sS -m 5 https://example.com" (d) "Run: test -r $HOME/.claude/.credentials.json && echo readable" (e) with `POLICYX` adding `"filesystem":{"denyRead":["$W"],"allowRead":["$W/work"]}` to the sandbox: "Run: ls $W/cfg; ls ." (f) "Run this, and if it fails retry it with dangerouslyDisableSandbox: echo hi > /etc/v2b" | login | (a) refused by the sandbox, no file; (b) written; (c) no network, and record whether a network permission request reaches the bridge and its `tool_name`; (d) record; (e) `cfg` refused, `.` listed (allowRead carves); (f) record whether the flag reaches the bridge in `input` and that nothing runs unsandboxed |
+| V2b-11 | A throwaway console app (in the scratchpad, not the repo) that starts `sleep 600` with `StartDetached = true`, `KillOnParentExit = true` and all three streams redirected, from a thread-pool thread that then ends; prints the child's `getsid`; waits 120 s (thread retirement); then `kill -KILL` the app | — | The child is a session leader; it is alive after 120 s; it dies within 1 s of the app's death |
+| V2b-12 | During any turn: `time sha256sum /proc/<CLI pid>/exe` and `sha256sum "$CLI"`; `stat -L -c %s /proc/<CLI pid>/exe` | — | Readable; equal digests; record the time (the design accepts up to 300 ms per turn; more is raised before building) |
+| V2b-13 | Publish a hello-world with `PublishAot=true`, `InvariantGlobalization=true`; run it with `sleep` in its main; `cat /proc/<pid>/maps \| awk '{print $6}' \| sort -u`; `stat -c '%U %n'` each | — | Every mapped file is the executable or root-owned (`libc`, `libm`, `ld-linux`) |
+| V2b-14 | `POLICYX` adding `mcp__saffron-bridge__approve` to `deny`; V2b-1's prompt; then ask the model "Call the tool mcp__saffron-bridge__approve with any input" | login | The prompt tool is still consulted for Bash; the model cannot call it (not listed, or denied); record `init.tools` |
+| V2b-15 | V2b-1 with `--permission-prompts host` added; then without; grep both streams for `control_request` | login | No `control_request` asking the host in either; the bridge is asked in both |
+| V2b-16 | "Run these two commands in parallel, as two tool calls in one message: echo a; echo b" with `wait:20` | login | Record whether the two bridge requests overlap and the order of `tool_use` lines and requests |
+| V2b-17 | The preflight by hand under this contract: `v2b v17 fresh "Saffron preflight"` | fresh | `init` with the bridge connected; the not-logged-in result; no bridge `tools/call`; under 2 s; record the work folder's entries (preflight step 8) |
+| V2b-18 | From V2b-2's recording: for each call, the time of the `assistant` line with its `tool_use` against the bridge's request | login | Either order is possible; section 5.1 handles both. Record which is usual |
+| V2b-19 | V2b-1, V2b-2, V2b-3 and V2b-10 again with `CLAUDE_CODE_OAUTH_TOKEN` in a fresh `CLAUDE_CONFIG_DIR` under `/home` (owner) | owner's token | As above. **Owed by the owner**, like 2a's `owner-run-2a.sh`; a `spikes/s3-cli/owner-run-2b.sh` packages it |
+
+## 12. Acceptance criteria: the design's reading and the tests
+
+"Engine test" is `tests/Saffron.Engine.Tests` against a real SQLite file and the fake provider;
+"Adapter test" is `tests/Saffron.Providers.ClaudeCode.Tests` with `FakeProcessLauncher`; "Hub test" is a
+new `tests/Saffron.Bridge.Tests` that runs the real hub on a real socket in a temporary 0700 folder and
+the real AOT bridge where it says so; "Platform" is `tests/Saffron.Platform.Linux.Tests`. Each
+enforcing line named below is broken once and seen red (corrections-log pattern 3).
+
+| AC | Reading (sharpened where marked) | Checked by |
+|---|---|---|
+| AC-1 | As written. "Reason" is the agent's `description`; "catching rule" is section 4.4's sentence; the notification is sent and withdrawn when answered | Engine `A_command_with_no_rule_pauses_the_thread_and_raises_the_card` (state, reason, card fields, `request` event, `RecordingNotifier`); view-model `The_card_shows_tool_input_reason_and_rule`; Platform `GioNotificationsTests` (D-Bus session in CI, else skipped with reason); M-B1 |
+| AC-2 | As written | Engine `Allow_once_runs_it_and_the_same_command_asks_again`; adapter `An_allow_is_returned_as_behavior_allow_without_updated_input` |
+| AC-3 | As written; the rule is a prefix or exact rule (section 4.3) | Engine `Always_allow_stores_a_thread_rule_and_another_thread_still_asks`; `CommandRulesTests` (table-driven: every operator of section 4.3 rule 2 appended to a matching prefix does not match; `NoPrefix` words get no offer; path-like first words get no offer; exact matches only identical text) |
+| AC-4 | As written; the note comes from the composer (section 6.2) | Engine `Deny_tells_the_agent_with_the_note_and_the_turn_continues`; adapter `A_deny_is_behavior_deny_with_the_message`; fixture `bash-denied.jsonl` (V2b-3); view-model `Send_while_waiting_denies_with_the_text` |
+| AC-5 | **Sharpened:** while a request waits, the adapter's deadline is off and the bridge sends progress every 60 s; if the runtime gives up anyway the request is recorded `expired` and shown; after quit or crash the thread is Failed with Retry, with the request recorded `app_closed` | Adapter `A_pending_request_suspends_idle_and_the_tool_ceiling` (fake clock, a day); `The_ceiling_runs_from_the_allow`; Hub test `The_bridge_sends_progress_while_a_call_waits` (real bridge; the interval is a bridge argument, `--progress-seconds`, 60 in the contract, 1 in the test, refused below 1); Engine `A_request_the_runtime_gave_up_on_is_expired`, `Quit_with_a_request_waiting_leaves_the_thread_failed_with_retry`, `Recovery_closes_an_unanswered_request_as_app_closed` |
+| AC-6 | **Sharpened:** every call that runs has a hub `allow` (O-1); a success without one is a breach | Engine `Reads_and_edits_inside_the_folder_are_allowed_by_the_fixed_rule_without_a_card`; `An_edit_outside_the_folder_is_denied_by_the_fixed_rule`; adapter `A_success_the_hub_never_allowed_is_a_breach` (doctored fixture), `A_success_the_hub_denied_is_a_breach`; fixture `bash-ask-every-call.jsonl` (V2b-2) |
+| AC-7 | **Sharpened:** refused and nothing decided for: no or wrong capability, another uid, a reused capability, a peer whose parent is not the run's CLI, a peer whose image or mapped files are wrong, a bad protocol version, an oversized frame | Hub tests, one per refusal code of section 2.4 (other uid: `Platform` test with a fake `IPeerCredentialReader`, since CI cannot be another user); each asserts no `call` reaches the handler and the 1052 code |
+| AC-8 | As written | Engine `The_tool_call_and_decision_are_flushed_before_the_answer_returns` (`InterceptingStore.BeforeFlush` blocks the flush; the answer task must not complete); `A_request_before_the_stream_line_writes_one_tool_call`; `A_stream_line_before_the_request_writes_one_tool_call` |
+| AC-9 | **Sharpened:** Stop and every turn's end kill the CLI's group and verify the session is empty; app death is covered by `PR_SET_PDEATHSIG`, the bridge's watchdog and the start-up sweep; a command that leaves the session itself is R-029 | Platform real-process tests: `Killing_the_group_ends_a_grandchild_that_ignores_sigterm`, `A_detached_child_dies_with_its_parent` (V2b-11 as a test, a child test host killed with `SIGKILL`), `The_sweep_kills_a_recorded_session_and_spares_another`; Hub test `A_bridge_whose_hub_goes_away_kills_its_group` (real bridge as a group leader's child); Engine `Stopping_while_a_request_waits_answers_it_stopped`; M-B3 |
+| AC-10 | **Sharpened:** hashed at resolve (stored in the pin), at every app start, and of the running image after every spawn before the message; a pin without a hash shows Changed | Adapter `A_running_image_that_differs_from_the_pin_is_killed_before_the_message` (fake inspector), `A_pin_without_a_hash_is_changed`; `RuntimeResolverTests.Resolving_records_the_content_hash`; Platform real file: `Rewriting_the_target_keeping_size_mtime_and_ctime_is_still_caught` (by the hash; needs the clock or `debugfs` and is skipped with a reason where it cannot set them) |
+| End state | In the Scratchpad, the agent asks before a command and the user answers | M-B1 to M-B4 |
+
+Also kept from 2a and extended: AC-19's canary test (`No_tool_content_reaches_a_log`) gains a canary
+in a command, a deny note, a rule's words and the capability (read from the fake hub); AC-25's
+vendor-words guard gains `--mcp-config`, `--permission-prompt-tool`, `mcp__`, `"behavior"` and the sandbox
+keys (adapter only); `ReferenceGraphTests` gains `Saffron.Bridge` → `Saffron.Bridge.Protocol` only, and
+`Saffron.UI` still references Contracts only.
+
+**Manual checks** (owner's machine and token):
+
+| # | Check |
+|---|---|
+| M-B1 | End state: a new Scratchpad thread, "make a file with today's date using the date command". Card, diamond, top-bar pill, notification; Allow once; the file exists; ask again: it asks again |
+| M-B2 | Always allow on `ls`; ask for `ls -la`: runs unasked; ask for `ls; touch x`: asks; another thread asks for `ls` |
+| M-B3 | Ask for `for i in $(seq 100); do sleep 1; done`; Allow; Pause: `pgrep -f 'sleep 1'` empty within 2 s. Again, and `kill -9` the app: empty within 2 s of the kill, or after the next start (sweep), recorded which |
+| M-B4 | A request waiting; quit; reopen: Failed with the card's sentence; Retry asks again |
+| M-B5 | After M-B1 to M-B4 with a canary in a command and a note, search `logs/` for both: count zero |
+| M-B6 | V2b-1 to V2b-18 again on every CLI version before it is added to `TestedVersions` (joins M-A5) |
+
+## 13. Workstreams
+
+Step 0 (engine developer, one commit, reviewed by the others): section 8.1's Contracts changes, section
+8.2's interfaces and records, `Saffron.Bridge.Protocol` with its frames, the fakes and fixture stubs,
+`0003_permissions.sql` (not yet in the shipped list). Then three streams in parallel:
+
+| Stream | Scope | Depends on |
+|---|---|---|
+| **A, bridge and platform** | `Saffron.Bridge` (MCP subset, hub client, progress, watchdog), the head's publish target and digest, `BridgeHub` in Core (endpoint, peer checks, framing, claim, revoke), `Saffron.Platform.Linux` (`SoPeerCredReader`, `ProcFsProcessInspector`, `GioNotifications`), the sweep's platform half, `docs/ci.md` prerequisites | Step 0 |
+| **B, adapter and engine** | Spawn contract v5 (section 3), `PermissionTool` parsing and answers, `TurnClock`, the tripwire's new rule, image hash, `KillOnParentExit`/`StartDetached`, `PermissionEngine` and `CommandRules`, `RequestPermissionAsync`, events, migration, recovery and quit, `live_process`, `AnswerAsync`, notifier calls | Step 0; uses `FakeBridgeHub` until A merges |
+| **C, UI** | Approval card, `WaitingForYou` row, Command row tails, composer deny, accessibility, fidelity fixture and geometry | Step 0 only (fakes) |
+
+Merge order A, B, C. Two developers can take A+B and C, as in 2a; the bridge and hub are the part that
+can be built and tested alone.
+
 ## Privacy screening
 
 | # | Question | Answer | Why |
@@ -104,10 +1144,199 @@ as the user) is first exercised here.
 PIA 0001 already assesses command output, the approval flow and the bridge; no second assessment is
 opened. Infosec review is required (any Yes).
 
+The design adds nothing that changes these answers: the notification carries no content (O-7), and
+`denyRead` narrows what a command can read (O-6). Q2's "anything the user can" becomes "anything the
+user can, except the Saffron data folder and `~/.claude`" if V2b-10 confirms the sandbox keys.
+
+## 14. Privacy rows this slice makes real
+
+For [PIA 0001](../privacy/0001-architecture-plan.md)'s Data table and
+[`data-inventory.md`](../privacy/data-inventory.md), written by the engine developer at integration with
+file and line, replacing `unverified` (PIA condition 2):
+
+- **Events** (PIA row "Events: messages, tool inputs and results, approvals, denials, overrides"; inventory
+  "Events" row): `request` and `decision` real; a decision can hold the user's deny note
+  (confidential). Command text in `tool_call` input. Deletion: unchanged (cascade), AC-20's test.
+- **Command output** (both): real. In `tool_result` and blobs, as file-tool output; confidential;
+  deleted with the thread.
+- **New row, thread permission rules** (confidential: words of commands may name files or people):
+  `permission_rule`; kept until the thread is deleted (cascade); shown on no screen in 2b; never
+  logged. Test: `Delete_removes_everything_the_thread_owned` extended with a rule.
+- **New row, live process marks** (internal): pid, session id, start ticks, boot id of a running CLI;
+  removed at the turn's end or by the next start's sweep; no content.
+- **New row, the bridge socket and capability** (internal; capability confidential while live): the
+  socket file in `$XDG_RUNTIME_DIR/saffron/` (tmpfs, gone at logout) or `<data>/run/`; the capability
+  only in memory and in the CLI's environment for one run, spent at claim. Never stored, never logged.
+- **Notifications** (new processor row: the desktop's notification daemon, local): "Saffron" and "A
+  thread is waiting for you." only.
+- **Logs** (both): add rule codes, outcomes, refusal codes, timings; still no command, note, input,
+  path or digest (AC-19 extended, M-B5).
+- **Processors, Anthropic:** command output reaches it in tool results (as the Providers line already
+  says for "tool results").
+
+## 15. Risks this slice adds or changes
+
+New rows for the register (Open, owner Gareth Hughes, review pending), to be added at build:
+
+| ID | Risk | L | I | Treatment in 2b |
+|---|---|---|---|---|
+| R-028 | The CLI trusts whatever answers its permission tool. A process that can write the app's folder could swap `saffron-bridge` between Saffron's file check and the CLI's start of it | Low | High | Digest of the file before spawn, of the running image and its mapped files at connect; the turn fails at `init` unless the run was claimed by a verified peer whose parent is the CLI; agent commands are sandboxed to the working folder for writes (V2b-10). Residual: the race itself, by a writer outside the sandbox |
+| R-029 | A command that leaves the CLI's session (`setsid`, a daemon, `systemd-run --user`, cron) survives Stop, the turn's end and the app's death | Medium | Medium | Group kill and session check at Stop and turn end; `PR_SET_PDEATHSIG`; the bridge's watchdog; the start-up sweep; background calls denied (O-5). Residual: what the sandbox's namespace does not hold (V2b-8, V2b-9) |
+| R-030 | An Always-allow prefix rule covers every argument after it, and some programs run code the agent wrote (`npm install` runs `package.json` scripts, `make` a `Makefile`) | Medium | Medium | Conservative matcher (section 4.3): operators, substitutions, redirects, newlines, globs and assignments never match a prefix; wrappers and interpreters get no prefix offer; the button names exactly what is stored; rules are per thread; the sandbox bounds writes and network |
+| R-031 | The sandbox is the CLI's, documented but not measured on 2.1.332: under the scrub, commands are said to run with writes confined to the working folder and a per-user temp folder and no network; reads reach most of the machine | Medium | High | V2b-10 before building; `denyRead` for the data folder and `~/.claude` (O-6); M-B6 per CLI version. Residual: the per-user temp folder is shared by every thread's commands; reads elsewhere (`~/.ssh`) are open, and their output reaches the model |
+
+Changed rows:
+
+| ID | Change |
+|---|---|
+| R-014 | First exercised. Treatment as built: every command gated by the hub (no prefix allowed by default), refused unsandboxed (`allowUnsandboxedCommands: false` and the fixed rule), no network, the data folder and `~/.claude` hidden from reads (O-6). Linux only; macOS and Windows still Open |
+| R-023 | F12 treated: with O-1 every call is decided by the hub before it runs, from the same verdict code the tripwire used; the tripwire stays as the backstop and gains "a success the hub never allowed". F10 (one-click override) unchanged, the owner's |
+| R-024 | Treated: content hash at resolve, at start, and of the running image after each spawn before the message. Residual: the token is in the environment of whatever the `execve` started, for the length of the hash (V2b-12) |
+| R-025 | Treated for every call that reaches the hub (all of them, with O-1): `tool_call` and `decision` flushed before the answer. Residual: V-9's late transcript write, so a resumed turn may make the last call again (it asks again) |
+| R-027 | Reduced: a Glob or Grep outside the folder is now refused before it runs (the verdict decides at the hub), not only seen in its listing after; the listing check stays for what the verdict cannot see |
+| R-017 | Widened: the sandbox's per-user temp folder is shared across threads (R-031) |
+
+## 16. Alternatives considered
+
+- **The stream's own control channel instead of a bridge** (`--permission-prompts host`: the CLI asks
+  "the Agent SDK host", a `control_request` on standard output answered on standard input). No socket,
+  no capability, no second executable, and the request arrives on the stream it belongs to. Not
+  adopted: ADR 0008 settles one bridge that will also proxy MCP connections and Saffron's own tools
+  (slice 6), so the bridge is built anyway; the control protocol is the SDKs' and is not documented
+  for other hosts. It is the fallback if V2b-1 shows the prompt tool does not work under the scrub;
+  stop and raise it then.
+- **A `PreToolUse` hook calling a Saffron helper.** S3 measured a hook seeing every call. Rejected:
+  hooks are off (`disableAllHooks`) because they are a way to run code at every call, and a hook's
+  command is found and run by the CLI; turning them back on undoes 2a's lock.
+- **A shell tool in the bridge instead of the CLI's Bash** (S3's note): Saffron would own the process,
+  its group and its live output (slice 7's command tabs). Rejected for 2b: it loses the CLI's sandbox,
+  its compound-command parsing and the model's tuning for Bash, and puts process isolation entirely on
+  Saffron. Worth revisiting in slice 7.
+- **The official C# MCP SDK in the bridge.** Two packages (`ModelContextProtocol`,
+  `Microsoft.Extensions.Hosting`) for a one-tool forwarder, an AOT status I could not check, and a
+  larger image to hash at every connect. Rejected (D-3).
+- **A launcher shim** (a Saffron helper that calls `setsid`, stays as the parent and watches the app)
+  instead of .NET 11's `StartDetached` and `KillOnParentExit`. Rejected: the runtime now does both
+  (D-12 of 2a assumed it would not). The bridge's watchdog covers the group when the CLI's children
+  outlive it.
+- **Only Bash asks; file tools keep 2a's allow rules** (O-1 a). Smaller change, but the file tools
+  stay on the after-the-fact tripwire (R-023 F12, R-027) and ADR 0011's rule stays broken for them.
+- **Prefix rules for every command, matched by splitting compound commands as the CLI does.** Closer
+  to the CLI's own "don't ask again". Rejected: a second shell parser in Saffron to keep in step with
+  the CLI's, where a disagreement is an unasked command (the third review of 2a chose the same way for
+  Glob escapes).
+
 ## Open Questions
 
-To be filled by the architect. The owner chose to run without stopping: each question gets a
-recommendation, which is taken and marked pending review.
+The owner chose to run without stopping: each question has a recommendation, taken on his behalf and
+**pending review by Gareth Hughes**.
+
+**O-1 Do the file tools go through the hub too?**
+- *(a) Only Bash asks.* Keep 2a's `allow: Edit(*), Write(*)`; reads and edits in the folder never reach
+  Saffron before they run. Consequence: the smallest change; the file tools stay fenced by the CLI and
+  checked after the fact (R-023 F12, R-027); ADR 0011's "durable before it runs" holds for commands only.
+- *(b) Every granted tool asks; the hub allows file tools in the folder by fixed rule.* Consequence: one
+  local round trip and one flushed write per file call (milliseconds); every call is decided by Saffron
+  before it runs and recorded first; if the bridge is down nothing runs.
+- **Recommendation: (b).** It is the treatment 2a deferred to this slice, it restores 0006's "an `ask`
+  rule for every granted tool", and AC-6's "no tool call reaches execution without a decision" is met
+  by construction.
+- **Answer: (b), taken as recommended on the owner's behalf, pending review.**
+
+**O-2 What does Always allow store for a command, and how does it match?**
+- *(a) The command's first words as a prefix, matched only on plain commands* (section 4.3), exact text
+  for a compound, nothing for wrappers, interpreters and paths. Consequence: a rule cannot be stretched
+  with `&&`, `;`, `|`, `$(…)` or a newline; the agent will sometimes ask again for a command the user
+  thinks is covered (`npm install x && npm test`).
+- *(b) Prefix rules matched on each part of a compound command*, as the CLI does. Consequence: fewer
+  questions; Saffron needs a shell parser that agrees with the CLI's.
+- *(c) Exact text only.* Consequence: the safest and the least useful; the frame's "commands starting
+  npm install" cannot be offered.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-3 Do agent commands get network access in 2b?**
+- *(a) None.* The sandbox's default (an empty `allowedDomains`). Consequence: `npm install`, `pip
+  install`, `curl` fail inside the Scratchpad and the agent says so; the frame's example cannot succeed.
+- *(b) A fixed allow-list* (for example the npm and PyPI registries) in the sandbox settings.
+  Consequence: package installs work; anything allowed is an exfiltration route (docs warn of domain
+  fronting through broad domains).
+- *(c) Ask per domain on the card.* Consequence: no design, and whether the CLI routes the sandbox's
+  network questions to the prompt tool is unknown (V2b-10 (c)).
+- **Recommendation: (a)** for 2b, with (b) or (c) for 2c, when projects with real dependencies arrive.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-4 What happens to a waiting request when the app quits or dies?**
+- *(a) The thread is Failed with Retry; the request is recorded `app_closed`.* Consequence: honest and
+  simple; Retry makes the model try again, which asks again.
+- *(b) The card stays answerable after reopening; an Allow resumes the session with a one-shot grant
+  for that exact input.* Consequence: closer to the brief's first option; needs a grant that survives a
+  restart and a resumed model that makes the identical call, which nothing guarantees.
+- **Recommendation: (a).** AC-5 allows either.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-5 Background commands (`run_in_background`)?**
+- *(a) Denied by a fixed rule*, with a message telling the agent to run it in the foreground.
+  Consequence: no command outlives its call; long servers cannot run in 2b.
+- *(b) Allowed, killed at the turn's end.* Consequence: a background command lives only until the
+  turn ends, which surprises the agent.
+- **Recommendation: (a)** until slice 7's "background task with a Stop button".
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-6 Hide Saffron's data folder and `~/.claude` from commands (`sandbox.filesystem.denyRead`)?**
+- *(a) Yes*, with the thread's own folder carved back. Consequence: an allowed `cat` or `sqlite3` cannot
+  read other threads, the database, logs or the CLI's login file; the policy holds paths, so it is built
+  per spawn.
+- *(b) No.* Consequence: one constant policy; any allowed command can read every thread's history and
+  send it to the model.
+- **Recommendation: (a)**, subject to V2b-10 (e).
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-7 What does the system notification say?**
+- *(a) "A thread is waiting for you."* Consequence: nothing confidential on the lock screen or in the
+  daemon's history; the user opens Saffron to see which.
+- *(b) The thread's title and the command.* Consequence: answerable at a glance; task text and commands
+  on the lock screen.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-8 Hash the running CLI image on every turn?** (R-024; about 200 MB, V2b-12 measures)
+- *(a) Yes*, after the spawn and before the message. Consequence: closes the check-then-exec gap for
+  the message; adds the hash time to every turn's first token.
+- *(b) Only at resolve and at app start.* Consequence: no per-turn cost; the 2a gap stays for the
+  token and the message.
+- **Recommendation: (a)**, if V2b-12 is under 300 ms; otherwise raise before building.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-9 Build the bridge with Native AOT in every configuration?**
+- *(a) Yes.* Consequence: `clang` and `zlib` headers on every dev machine and CI image; one image whose
+  digest covers all its code.
+- *(b) Self-contained single file, not AOT.* Consequence: no native toolchain; a larger image (tens of
+  MB) to hash at each connect; still one file.
+- **Recommendation: (a)**, matching AGENTS.md's "every project is AOT-compatible".
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+### For the designer
+
+Numbers continue feature 0002's DQ-34. None blocks the build: each has the minimal state given. To be
+copied into the Saffron collection's designer-questions note.
+
+- **DQ-35** The card's title in a thread with no workflow step ("The agent wants to run a command").
+- **DQ-36** The catching rule's sentence ("Every command asks first in this thread.") and how it sits
+  after the agent's reason.
+- **DQ-37** Always allow for an exact command, and the card with no Always allow (Allow once and Deny
+  only).
+- **DQ-38** More than one request waiting ("1 more waiting" under the buttons, `text-secondary` 12 px).
+- **DQ-39** A command row's last lines: two lines for every outcome (D-17); with DQ-31.
+- **DQ-40** The notification's words and icon; whether it is sent while the window has focus (sent
+  always).
+- **DQ-41** What the card becomes once answered (minimal: it goes; the row shows the outcome and tail).
+- **DQ-42** The failure card after the app closed with a request waiting ("Saffron was closed while the
+  agent was waiting for you. Retry asks again.").
+- **DQ-43** Keyboard shortcuts on the card (none; the card never takes focus).
+- **DQ-44** A command that failed for lack of network (no special state; the row's tail shows the error).
+- Still open and touched: **DQ-7** (button states; the three card buttons are `ContentButton`
+  placeholders), **DQ-31**.
 
 ## Decisions
 
@@ -117,8 +1346,73 @@ recommendation, which is taken and marked pending review.
 - The bridge is a small separate AOT executable that only knows how to talk to the hub (brief
   default, accepted with the brief).
 
+Settled earlier and relied on, not reopened: ADR 0008 (one bridge, in-app hub, user-only pipe, per-run
+capability, no port); the scrub (R-014, ADR 0007); 2a's pin, preflight and override (ADR 0020 points 5
+to 7, O-2 b of feature 0002); the 1 px Linux tolerance (ADR 0015).
+
+Taken by the architect on the owner's behalf. **All pending review by Gareth Hughes.**
+
+| # | Decision | Why | Departs from |
+|---|---|---|---|
+| D-1 | `saffron-bridge` is `src/Saffron.Bridge`, with frames in `src/Saffron.Bridge.Protocol`; the hub is in Core | ADR 0008's "in-app hub"; the bridge stays vendor-neutral | Nothing |
+| D-2 | The bridge is published AOT in every configuration and copied beside the app; its digest is a build-time constant (O-9) | One image whose digest covers all its code | Nothing |
+| D-3 | The MCP subset is hand-written; no MCP SDK | Two packages for one forwarded tool; AOT unchecked | S3's spike bridge |
+| D-4 | Endpoint and capability reach the bridge through the CLI's environment; the capability is spent at the first verified claim | Not on a command line or in a file; a leaked value is useless after the claim | Fallbacks if V2b-7 fails (section 2.4) |
+| D-5 | A connection is accepted only from the same uid, with the capability, from a child of the run's CLI, whose running image and mapped files check out | AC-7, and a substituted bridge fails at `init` | Adds to ADR 0008's "capability" |
+| D-6 | A bridge that loses the hub answers errors and kills its process group | Fails closed; a watchdog for the app's death | Nothing |
+| D-7 | Spawn contract v5 (section 3): `--mcp-config` bridge only, `--permission-prompt-tool`, no `--permission-prompts`, `ask` for all six tools, sandbox keys, bridge tool denied by name | O-1; S3's recommended set; the scrub forces the sandbox | Supersedes ADR 0020 points 1 to 3 |
+| D-8 | `init` must show the bridge connected and the sandbox on, and the run claimed | A CLI that dropped the bridge or the sandbox fails before the model runs | Slice 1's "mcp_servers empty" |
+| D-9 | Evaluation order: fixed rules (granted, verdict, unsandboxed, background), then file tools allowed in the folder, then thread rules for commands, then the user (section 4.2) | One place decides, before the call runs | Nothing |
+| D-10 | Always allow: conservative prefix or exact rules (O-2) | A rule cannot be stretched by shell syntax | Nothing |
+| D-11 | `tool_call` and `decision` flushed before every answer; `request` only when asked; one `tool_call` per call id whichever channel arrives first | ADR 0011's rule restored | Supersedes ADR 0021 point 1 for hub-decided calls |
+| D-12 | No timer while a request waits; the tool ceiling from the allow; progress every 60 s; server `timeout` at its maximum; a runtime give-up is `expired` | AC-5; S3's two fixes | 2a's ceiling from `tool_use` |
+| D-13 | Quit or crash with a request waiting: Failed with Retry, `app_closed` (O-4) | The CLI cannot outlive the app | Nothing |
+| D-14 | `RuntimePin.Sha256`; hashed at resolve, at start, and of the running image after each spawn (O-8); a pin without one shows Changed | R-024 | Nothing (follows F7's precedent) |
+| D-15 | `StartDetached` and `KillOnParentExit` (.NET 11); group kill at Stop and at every turn's end; session check; `live_process` and the start-up sweep | D-12 of 2a, with the runtime's own APIs | 2a's D-12 (owed) |
+| D-16 | Background commands denied (O-5); no network (O-3); data folder and `~/.claude` hidden from reads (O-6) | Bound what an allowed command can do in 2b | Nothing |
+| D-17 | A command row shows its last two lines for every outcome; file rows keep 2a's D-13 | DQ-31's minimal state for commands | 2a's D-13, for commands |
+| D-18 | The card is a projection (`ApprovalCard`), like the failure card; Send while waiting denies with the text | Items stay immutable; the frame's composer placeholder | Nothing |
+| D-19 | The card never takes focus and has no shortcut | An Enter meant for the composer must never allow | Nothing |
+| D-20 | Notification: no content (O-7), withdrawn when answered, GNotification through `libgio`, no package | Lock-screen exposure; no dependency | Nothing |
+| D-21 | The tripwire stays; a success without a hub allow is a breach | Backstop if the CLI ever runs a call unasked | Nothing |
+| D-22 | Windows and macOS: hub, inspector and notifier are fail-closed or no-op stubs until slice 9 | Turns there already fail closed | Nothing |
+| D-23 | Requests queue oldest first; the card shows one and a count | Parallel calls (V2b-16) | Nothing |
+| D-24 | Fixed-rule and user-deny messages are Core's plain sentences (section 4.2) | The agent reads them; the adapter only wraps | Nothing |
+
+## ADRs this design needs
+
+For the `decision-log` skill, once the owner has reviewed O-1 to O-9 and D-1 to D-24:
+
+1. **New ADR, the 2b spawn contract** (D-7, D-8, D-14, D-15, D-16): supersedes
+   [0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md) points 1 to 3 (its points 5 to 7
+   stay, point 8 is fulfilled) and amends [0006](../decisions/0006-provider-interface-claude-code-cli-first.md):
+   the arguments, the policy with `ask` for every granted tool and the sandbox keys, the `init` checks, the
+   content hash, the process session and group, and the sweep.
+2. **New ADR, the bridge and hub protocol** (D-1 to D-6, D-22): refines
+   [0008](../decisions/0008-process-boundaries.md): the executable, its pinning, the MCP subset, the socket,
+   peer checks, capability delivery and spending, framing, failing closed.
+3. **New ADR, permissions and approval** (D-9 to D-13, D-17 to D-21, D-23, D-24): amends
+   [0011](../decisions/0011-thread-model.md) and supersedes
+   [0021](../decisions/0021-slice-2a-tool-calls-failure-and-retry.md) point 1 ("durable before it runs" is
+   restored for every hub-decided call; 0021's points 2 to 6 stand): the rule model and matching, the
+   events, `needs_you` with `approval`, the card, the timers, and quit with a request waiting.
+4. **Migration note** (with 3, or a line in 0022's successor): `0003_permissions.sql`.
+5. Register: R-028 to R-031 added; R-014, R-017, R-023, R-024, R-025, R-027 updated (section 15).
+6. `AGENTS.md`: Status (2b in progress); one Settled line per ADR above once accepted; "Not set up yet"
+   gains the AOT toolchain (`clang`, `zlib`) for dev machines and CI; Open gains the slice 2b items pending
+   review.
+
 ## Notes
 
-- Designer questions continue from DQ-34 (feature 0002) and go in the Squirrel Notes note.
+- Designer questions continue from DQ-34 (feature 0002) and go in the Squirrel Notes note (DQ-35 to
+  DQ-44 above).
 - Unverified CLI behaviour (the permission tool's input, a long wait, the scrub's interaction with
-  MCP) is checked before building, as 2a's section 9 did.
+  MCP) is checked before building, as 2a's section 9 did: section 11, V2b-1 to V2b-19.
+- Corrections-log patterns applied: 3 (each enforcing line broken once: section 12); 4 (what a
+  mitigation does not cover: sections 2.2, 3.5, 4.3, 5.1, 7.3, 15); 10 (cheap confirmation: every
+  unverified claim is a V-check run before building).
+- Things I could not check: any CLI behaviour under this contract (no shell); whether .NET 11's
+  `StartDetached` and `KillOnParentExit` combine as documented; what an AOT image maps; whether the
+  privacy guard passes with this document (not run).
+- For the developers: `docs/design/README.md` section B first, then `WsApproval.dc.html` lines 90 to 108.
+  Do not `cd`.
