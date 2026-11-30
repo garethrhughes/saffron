@@ -35,6 +35,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string ErrorTagPrefix = "[claude-code:";
     private const string FolderPlaceholderUnsafe = "folder_placeholder_unsafe";
     private const string PolicyBreachReason = "policy_breach";
+    private const string ManagedSettings = "managed_settings";
 
     private readonly ClaudeCodeOptions _options;
     private readonly IProcessLauncher _launcher;
@@ -441,6 +442,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
         if (CheckRuntime(pin) is string refusal)
         {
             return (null, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, refusal));
+        }
+
+        // Infosec F11: managed settings can add hooks init does not report, and can appear after the preflight.
+        if (ManagedSettingsPresent())
+        {
+            return (null, new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, ManagedSettings));
         }
 
         // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.

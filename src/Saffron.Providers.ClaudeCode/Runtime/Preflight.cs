@@ -49,7 +49,7 @@ public sealed partial class ClaudeCodeProvider
         }
 
         // Step 9, taken first (D-7): managed settings can add hooks, and a hook would run during the preflight itself.
-        if (_options.ManagedSettingsPaths.Any(path => File.Exists(path) || Directory.Exists(path)))
+        if (ManagedSettingsPresent())
         {
             return new PreflightResult(false, PreflightManagedSettings);
         }
@@ -95,6 +95,13 @@ public sealed partial class ClaudeCodeProvider
             }
         }
     }
+
+    /// <summary>
+    /// Any of the CLI's managed-settings paths on this machine (V-14). Checked by the preflight and before every
+    /// spawn (infosec F11). What it cannot see: settings the CLI fetches from a server for an organisation's account
+    /// (risk R-021).
+    /// </summary>
+    private bool ManagedSettingsPresent() => _options.ManagedSettingsPaths.Any(path => File.Exists(path) || Directory.Exists(path));
 
     /// <summary>Steps 3 to 7: null when the CLI said what an unauthenticated CLI under the contract says, and nothing else.</summary>
     private async Task<string?> RunPreflightProcessAsync(RuntimePin pin, string config, string work, CancellationToken cancellationToken)

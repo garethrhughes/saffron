@@ -215,6 +215,34 @@ public sealed class SpawnContractTests : IDisposable
         _fixture.Launcher.Starts.ShouldHaveSingleItem();
     }
 
+    /// <summary>
+    /// Infosec F11: managed settings can add hooks that init does not report. The preflight refuses them, but they
+    /// can appear after it, so every spawn looks again.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Managed_settings_that_appeared_after_the_preflight_start_nothing(int which)
+    {
+        string path = _fixture.Options.ManagedSettingsPaths[which];
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (which == 0)
+        {
+            File.WriteAllText(path, "{}");
+        }
+        else
+        {
+            Directory.CreateDirectory(path);
+        }
+
+        _fixture.Launcher.Enqueue(Recorded.Lines("tools"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeNotTrusted, Retryable: false, RetryAfter: null, "managed_settings")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_turn_with_nothing_pinned_starts_nothing()
     {
