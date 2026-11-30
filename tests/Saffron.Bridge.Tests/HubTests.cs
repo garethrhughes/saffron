@@ -221,6 +221,45 @@ public sealed class HubTests : IAsyncLifetime
         await run.Lost.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Review fixes C (reviewer 6, infosec F4): a command that read the spent capability and connects is not the runtime's
+    /// bridge (its parent is not the runtime), so it is refused by check 6 and cannot end the run.
+    /// </summary>
+    [Fact]
+    public async Task A_second_hello_from_a_peer_that_is_not_the_runtimes_child_is_refused_and_the_run_is_not_lost()
+    {
+        using BridgeRun run = OpenRun();
+        string capability = run.FormatCapability();
+        await using TestBridgeConnection first = await ClaimAsync(run);
+        const int CommandPid = 5002;
+        _processes.Add(new ProcessFacts(CommandPid, CommandPid - 100, CommandPid, CommandPid, User, 200), Image, [ImagePath]);
+        _peers.Peer = new PeerCredential(CommandPid, User, User);
+
+        await using TestBridgeConnection second = await HelloAsync(capability);
+
+        (await second.ReadAsync()).ShouldBeNull();
+        (await _log.WaitForAsync(1052)).ShouldContain("peer_parent");
+        run.Lost.IsCompleted.ShouldBeFalse();
+    }
+
+    /// <summary>Review fixes C: a peer that is the runtime's child but not the bridge's image cannot end the run either.</summary>
+    [Fact]
+    public async Task A_second_hello_from_a_child_whose_image_is_not_the_bridge_is_refused_and_the_run_is_not_lost()
+    {
+        using BridgeRun run = OpenRun();
+        string capability = run.FormatCapability();
+        await using TestBridgeConnection first = await ClaimAsync(run);
+        const int OtherChild = 5003;
+        _processes.Add(new ProcessFacts(OtherChild, CliPid, CliPid, CliPid, User, 300), Encoding.UTF8.GetBytes("another image"), [ImagePath]);
+        _peers.Peer = new PeerCredential(OtherChild, User, User);
+
+        await using TestBridgeConnection second = await HelloAsync(capability);
+
+        (await second.ReadAsync()).ShouldBeNull();
+        (await _log.WaitForAsync(1052)).ShouldContain("peer_image");
+        run.Lost.IsCompleted.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task A_peer_whose_parent_is_not_the_runs_runtime_is_refused()
     {

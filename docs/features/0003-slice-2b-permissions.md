@@ -281,6 +281,10 @@ and decides nothing (AC-7):
 | 6 | The peer's parent pid (`IProcessInspector.Read(pid).ParentPid`) is the run's CLI pid, which the adapter set with `BridgeRun.ExpectParent(pid)` after the spawn | `peer_parent` |
 | 7 | SHA-256 of `/proc/<pid>/exe` equals `BridgeOptions.Sha256`, and every file in `/proc/<pid>/maps` is that image or root-owned | `peer_image` |
 
+As built after the review (review fixes C): checks 6 and 7 run before check 5, so only a verified second bridge for a
+claimed run raises Lost (Y-4); a process that merely holds the spent capability is refused `peer_parent` or `peer_image`
+and the run goes on.
+
 Then the run is **claimed**: `welcome {v: 1}` is sent, `BridgeRun.Claimed` completes, and the
 capability stops matching anything (a later connection with it gets `already_claimed`). The window
 in which a leaked capability is worth anything is from the spawn to the claim, before the model has
@@ -1412,6 +1416,7 @@ change broken once and seen red (mutation check), all pending review by Gareth H
 |---|---|---|
 | A. Reviewer 1, 2, 10, 11; infosec F1: builtins, `$` in single quotes and command-naming options made a "plain" command that ran other code | Section 4.3 amended A1 to A5: `$`/backtick anywhere is not plain; no prefix for bash builtins and reserved words (exact only), interpreter families by normalised name (nothing), or `ExactOnly` programs (exact only); one-word prefix only for one-word commands, two words only for a known subcommand, checked again at match; a first word cut by syntax gets nothing. The CLI's shell is `/bin/bash -c` (A5). R-030 widened | `CommandRulesTests`: every example of the finding in the offer tables, `A_prefix_rule_never_matches_a_command_holding_a_dollar_or_a_backtick`, `A_prefix_rule_for_a_builtin_an_interpreter_or_a_command_naming_program_never_matches`, `A_two_word_prefix_rule_whose_second_word_is_not_a_known_subcommand_never_matches`, `The_builtin_list_is_what_bash_itself_lists` (against `bash -c 'compgen -b -k'`). 78 red on the old matcher. Mutations, each red: single-quote `$` (5), builtins (7), interpreter list (22), ends-in-`sh` (1), `ExactOnly` (4), one-word (8), rule shape at match (1), cut first word (5) |
 | B. Reviewer 5, infosec F6: `AnswerAsync` removed the request, then awaited its write; a failed write left `pending.Answer` unset and the adapter waiting for ever | On a failed write the call is answered deny ("Saffron could not record your answer, so nothing ran.", `PermissionMessages.NotRecorded`), the notification withdrawn, and the failure rethrown to the caller | Engine `An_answer_whose_decision_cannot_be_written_denies_the_call_instead_of_leaving_it_waiting` (`InterceptingStore.FailWrite`). Red before the fix: the test never ended (the wait the finding describes) |
+| C. Reviewer 6, infosec F4: any process holding the capability could send a second hello and end a claimed run (`RaiseLost` before checks 6 and 7) | Checks 6 (parent is the runtime) and 7 (image and maps) run before the claimed check; only a verified second bridge raises Lost | Bridge `A_second_hello_from_a_peer_that_is_not_the_runtimes_child_is_refused_and_the_run_is_not_lost`, `A_second_hello_from_a_child_whose_image_is_not_the_bridge_is_refused_and_the_run_is_not_lost`; `A_second_hello_for_a_claimed_run_is_refused_and_the_run_is_lost` still green. Both new tests red on the old order |
 | (Found while gating A) `HubTests.Another_users_connection_is_refused_and_nothing_is_decided` failed once under the full suite | The test's hello write now tolerates the hub having closed first (the peer check refuses before the hello is read); the close is then seen by the read, as the test asserts | Full suite, twice |
 
 ## 13. Workstreams

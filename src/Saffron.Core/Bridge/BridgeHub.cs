@@ -341,14 +341,8 @@ public sealed partial class BridgeHub : IBridgeHub, IAsyncDisposable
             return (null, HubRefusals.Capability);
         }
 
-        // 5. Not claimed yet. A second bridge for a claimed run means the first is gone (Y-4).
-        if (match.IsClaimed)
-        {
-            match.RaiseLost();
-            return (null, HubRefusals.AlreadyClaimed);
-        }
-
-        // 6. The peer's parent is the run's runtime.
+        // 6. The peer's parent is the run's runtime. Review fixes C (reviewer 6, F4): checked before check 5, so a peer
+        // that only holds the capability (a command can read it from its environment, Y-5) cannot end a claimed run.
         if (match.ExpectedParent is not int parent || _processes.Read(peer.Pid)?.ParentPid != parent)
         {
             return (null, HubRefusals.PeerParent);
@@ -358,6 +352,13 @@ public sealed partial class BridgeHub : IBridgeHub, IAsyncDisposable
         if (!ImageIsTheBridge(peer.Pid))
         {
             return (null, HubRefusals.PeerImage);
+        }
+
+        // 5. Not claimed yet. A second verified bridge for a claimed run means the runtime restarted it: the first is gone (Y-4).
+        if (match.IsClaimed)
+        {
+            match.RaiseLost();
+            return (null, HubRefusals.AlreadyClaimed);
         }
 
         return match.TryClaim() ? (match, null) : (null, HubRefusals.AlreadyClaimed);
