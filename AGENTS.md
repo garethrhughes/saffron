@@ -201,6 +201,9 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
   ([0015](docs/decisions/0015-design-fidelity.md)) are not built.
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and
   Windows only.
+- Native AOT needs clang (or gcc) and zlib headers.
+- Commands run in the CLI's bubblewrap sandbox; on Ubuntu with the AppArmor user-namespace
+  restriction it needs the owner's one-time fix (feature 0003, Y-1).
 
 ## Where code goes
 

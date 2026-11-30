@@ -65,6 +65,11 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
 11. The action commits pinned in the workflow are the tags named beside them (read with `git ls-remote` on 2026-11-30).
 12. Line endings: `.editorconfig` asks for LF and there is no `.gitattributes`. If a Windows checkout converts to CRLF, the generated-token test and `dotnet format` may fail there; add `* text=auto eol=lf` then.
 
+## Machine prerequisites (Linux)
+
+- Native AOT (the `saffron-bridge` executable, slice 2b) needs clang (or gcc) and zlib headers.
+- Commands run in the CLI's bubblewrap sandbox; on Ubuntu with the AppArmor user-namespace restriction it needs the owner's one-time fix (feature 0003, Y-1).
+
 ## Not in CI yet
 
 - Launching the Windows and macOS heads (the plan asks for it from slice 1).

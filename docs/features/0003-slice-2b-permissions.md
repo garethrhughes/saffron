@@ -5,7 +5,8 @@
 design, build, review and infosec proceed without stopping; decisions taken on the owner's behalf
 are marked pending review. Design added by the architect, 2026-12-01 (sections 1 to 16): open
 questions O-1 to O-9 and decisions D-1 to D-24 taken as recommended on the owner's behalf, **all
-pending review by Gareth Hughes**.
+pending review by Gareth Hughes**. Pre-build checks run (section 11.1); departures Y-1 to Y-7 adopted as
+proposed, pending review.
 **Source:** Manual (slice 2 part b, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), section 8. No new proposal, following features 0001 and 0002.
@@ -220,8 +221,8 @@ flowchart LR
   first turn"). One that starts the real bridge as its child fails the parent check. One that
   `exec`s the real bridge becomes it. What is left is a race between check (1) and the CLI's own
   start of the bridge, by a process that can write the app's folder: commands run in the CLI's
-  sandbox, which writes only to the working folder and a per-user temp folder (docs, sandboxing;
-  V2b-10). Recorded as R-028.
+  sandbox, which hides the home folder except the working folder (writable) and binds `/tmp`,
+  `/var`, `/opt`, `/run`, `/mnt` writable (V2b-10, read from the options; Y-7). Recorded as R-028.
 
 ### 2.3 The MCP subset the bridge speaks (stdio, newline-delimited JSON-RPC 2.0)
 
@@ -231,7 +232,8 @@ and a host whose AOT cleanliness I could not check, and the bridge's only job is
 
 | Message | From | The bridge |
 |---|---|---|
-| `initialize` | CLI | Answers with the client's `protocolVersion` when it is in `SupportedVersions` (`2026-07-28` and the two before it, from S3's recording; V2b-1 records the request), else the newest it knows; `capabilities: {tools: {}}`; `serverInfo: {name: "saffron-bridge", version}` |
+| `server/discover` (Y-2) | CLI | `{supportedVersions: ["2026-07-28"], capabilities: {tools: {}}, resultType: "complete", _meta: {"io.modelcontextprotocol/serverInfo": {name: "saffron-bridge", version}}}`, the shape recorded in `bash-mcp-exchange.jsonl`. CLI 2.1.332 sends this and never `initialize`; the protocol version and client info ride in every request's `_meta` |
+| `initialize` | CLI | Kept for a CLI that still sends it. Answers with the client's `protocolVersion` when it is in `SupportedVersions` (`2026-07-28` and the two before it, from S3's recording; V2b-1 records the request), else the newest it knows; `capabilities: {tools: {}}`; `serverInfo: {name: "saffron-bridge", version}` |
 | `notifications/initialized` | CLI | Nothing |
 | `tools/list` | CLI | One tool, `approve`, input schema `{tool_name: string, input: object, tool_use_id: string}` as S3 |
 | `tools/call` `approve` | CLI | Sends `call {id, arguments}` to the hub; while it waits, `notifications/progress` against the request's `_meta.progressToken` every 60 s (S3: held for an hour); returns `{content: [{type: "text", text: <hub's text>}]}`, or a JSON-RPC error when the hub answers with an error or is gone |
@@ -292,6 +294,11 @@ Most 16 MiB (a Write's content rides in its permission request); a bigger frame 
 (`frame_too_large`) and the run fails closed. Frames: `hello`, `welcome`, `call {id, arguments}`,
 `cancel {id}`, `answer {id, text}`, `answer {id, error}`. One connection per run; calls on it are
 handled concurrently (the CLI may ask about parallel calls, V2b-16).
+
+**A second bridge (Y-4).** The CLI restarts a stdio server that died and sends the next call to the new
+one (V2b-6 (c)). The new bridge's `hello` for the claimed run is refused `already_claimed`, so it answers
+every call with an error; the hub reports the run's first connection lost, and the adapter fails the turn
+`bridge_lost` (1053) at once rather than letting later calls error one by one.
 
 **When the app is gone** (the bridge's connection returns end of stream, or `connect` fails):
 
@@ -354,8 +361,9 @@ No NuGet package is added. Two things change what restore fetches, both from the
   `runtime.linux-<arch>.Microsoft.DotNet.ILCompiler`) for the SDK's version. They are Microsoft SDK
   packs, but they are downloaded packages: named here so review sees them. `dotnet restore
   --locked-mode` covers them because the RIDs are in the project.
-- Native AOT on Linux needs `clang` and `zlib` development headers on every dev machine and CI image
-  (.NET docs, Native AOT prerequisites). New entry for `docs/ci.md` and the "Not set up yet" list.
+- Native AOT on Linux needs `clang` (or `gcc`, which the ILCompiler falls back to on its own, Y-6) and
+  `zlib` development headers on every dev machine and CI image (.NET docs, Native AOT prerequisites;
+  V2b-13). New entry for `docs/ci.md` and the "Not set up yet" list.
 
 ## 3. The 2b spawn contract
 
@@ -435,6 +443,21 @@ commands included"; **unverified** on 2.1.332, V2b-10).
 | `filesystem.denyRead` / `allowRead` (O-6) | A command cannot read the Saffron database, blobs, logs, other threads' folders or the CLI's per-thread config folders, nor the user's own `~/.claude` (R-014's login file); the thread's folder stays readable. Paths are absolute, built per spawn | docs (sandboxing: "Read restrictions are adjusted with `filesystem.denyRead`, `allowRead`"). **Unverified** that `allowRead` carves out of a denied parent, V2b-10; fallback: deny the named children of the data folder one by one and accept that a command can list other Scratchpad folders (R-031) |
 | No `network` keys | The sandbox's default: "No direct route… `allowedDomains`, which starts empty" (docs). Commands get no network in 2b (O-3) | V2b-10 |
 | `disableAllHooks` | Unchanged | V-13 |
+
+**What the sandbox is, as read (V2b-10, Y-7).** `/` read-only; the home folder a tmpfs except the
+working folder (writable) and a few read-only binds, so the data folder and `~/.claude` are hidden
+without `denyRead` (kept as a guard if the CLI changes its default); writable: `/tmp`, `/var`, `/opt`,
+`/run`, `/mnt`, `/root`, `/home` (Unix permissions still apply), so `/tmp` and `/var/tmp` are shared by
+every thread's commands and the rest of the user's session (R-017, R-031). On a session's first Bash
+call the CLI runs `bash -c -l` **outside the sandbox** to snapshot `~/.bashrc`, which every command
+then sources (R-014). All read from the options the CLI passed; measured once Y-1 is fixed.
+
+**When the sandbox cannot start a command (Y-1).** On Ubuntu with the AppArmor user-namespace
+restriction, every command fails in the CLI's `apply-seccomp` helper before it starts, while `init`
+still says `sandbox_enabled: true`. The adapter ends the turn `RuntimeIncompatible`
+(`sandbox_unavailable`) on a Bash `tool_result` whose content starts `Exit code 1\napply-seccomp:`, and
+the failure card points at the one-time machine fix (`docs/ci.md`), instead of letting the agent retry.
+The fix needs root and is the owner's; Saffron neither needs root nor changes a system setting.
 
 The policy is no longer one constant: the data, working and home paths are in it. It is built by
 `SpawnContract.Policy(PolicyPaths)` with `Utf8JsonWriter`, and the arguments test compares it byte for
@@ -865,9 +888,12 @@ death of the parent *thread*; V2b-11).
 ### 7.2 Stopping (Pause, Failed, breach)
 
 `IChildProcess.KillTree()` (`SystemProcessLauncher.cs:94-107`) becomes: `IProcessInspector.KillGroup(pid)`
-(`kill(-pid, SIGKILL)`), then 2a's `Process.Kill(entireProcessTree: true)` for anything that left the
-group but is still a descendant, then, after the exit wait, `InSession(pid)` must be empty; survivors
-are killed by pid and counted in the log (4021). The 2a stop sequence (interrupt, 2 s for the result,
+(`kill(-pid, SIGKILL)`), then, before the CLI is reaped, a walk of the CLI's descendants by parent pid
+(as 2a's `Process.Kill(entireProcessTree: true)` does) that kills every session a descendant leads
+(`kill(-sid, SIGKILL)`) and the descendant itself, then, after the exit wait, **no descendant may be
+left** and `InSession(pid)` must be empty; survivors are killed by pid and counted in the log (4021).
+The descendant walk is there because a command is in neither the CLI's group nor its session: the
+CLI's per-command `sh` calls `setsid()` and `bwrap` adds `--new-session` (V2b-8, Y-3). The 2a stop sequence (interrupt, 2 s for the result,
 close input, 5 s to exit, then the kill; feature 0001 amendment point 6) is unchanged; a pending
 request is answered `deny` (`by: stopped`) first, so the CLI is not left waiting on the bridge while
 it is asked to interrupt.
@@ -882,11 +908,13 @@ Three layers, because no one of them is enough on its own:
 
 1. **`PR_SET_PDEATHSIG`** kills the CLI when the app process dies (any cause, `SIGKILL` included).
 2. **The bridge's watchdog**: its hub connection closes; it kills its process group, which is the CLI's
-   session (section 2.4). This catches the CLI's children, the sandbox and its commands, if they are
-   still in the group.
-3. **The sandbox**: commands run under bubblewrap (docs). If it starts them in a new PID namespace
-   (S5 saw a command see three processes) and with `--die-with-parent`, they die with it. V2b-8 and
-   V2b-9 record which holds.
+   session (section 2.4). This catches what stays in the group (the bridge, the CLI's `socat` proxy),
+   **not a command**, which has its own session (V2b-8, Y-3).
+3. **The CLI's own chain, for a command** (V2b-8, read from `strace`): the per-command wrapper holds a
+   pipe from the CLI (fd 7) and kills itself on end of file; `bwrap` runs with `--die-with-parent` and
+   `--unshare-pid`, so the command's tree ends with the wrapper. When the CLI dies by
+   `PR_SET_PDEATHSIG`, the pipe closes and the chain runs. To be measured once Y-1 is fixed (V2b-9's
+   loop part, M-B3).
 
 And at the next start, **the sweep** (section 7.4) kills whatever remains in a recorded session.
 
@@ -902,6 +930,8 @@ before the user message (section 3.5 step 5), and removes it when the turn's tre
 At start, before recovery: for each row whose boot id is the current one, every process in that
 session owned by the user whose start ticks are not earlier than the recorded leader's is killed; the
 row is then removed. A row from another boot is removed unread. Log 1059: rows, processes killed.
+The row records nothing more (Y-3): the sweep takes what is left in the CLI's session (the bridge,
+`socat`); a command, in its own session, relies on the CLI's chain of section 7.3.
 
 ### 7.5 Windows (slice 9)
 
@@ -1128,7 +1158,7 @@ from the `bwrap` options the CLI passed (`strace -f -e execve`), not measured by
 | V2b-18 | login | **Recorded: the `assistant` line comes first** | In every call of V2b-2 (7) and V2b-16 (4): `content_block_start` for the `tool_use`, then the `assistant` line with the whole input, then the bridge's request 5 to 23 ms later. Section 5.1's "request first" case did not occur but stays handled (two pipes, no ordering promise) |
 | V2b-19 | owner's token | **Owed by the owner** | `spikes/s3-cli/owner-run-2b.sh` (needs `CLAUDE_CODE_OAUTH_TOKEN`; it checks for the `apply-seccomp` failure and says when V2b-10 can only record the bridge side) |
 
-#### Proposed departures (not built; for the owner's review before building on them)
+#### Proposed departures (adopted as proposed, pending review by Gareth Hughes: see [Decisions](#decisions), Y-1 to Y-7)
 
 | # | Difference from the design | Smallest change proposed |
 |---|---|---|
@@ -1158,7 +1188,7 @@ enforcing line named below is broken once and seen red (corrections-log pattern 
 | AC-6 | **Sharpened:** every call that runs has a hub `allow` (O-1); a success without one is a breach | Engine `Reads_and_edits_inside_the_folder_are_allowed_by_the_fixed_rule_without_a_card`; `An_edit_outside_the_folder_is_denied_by_the_fixed_rule`; adapter `A_success_the_hub_never_allowed_is_a_breach` (doctored fixture), `A_success_the_hub_denied_is_a_breach`; fixture `bash-ask-every-call.jsonl` (V2b-2) |
 | AC-7 | **Sharpened:** refused and nothing decided for: no or wrong capability, another uid, a reused capability, a peer whose parent is not the run's CLI, a peer whose image or mapped files are wrong, a bad protocol version, an oversized frame | Hub tests, one per refusal code of section 2.4 (other uid: `Platform` test with a fake `IPeerCredentialReader`, since CI cannot be another user); each asserts no `call` reaches the handler and the 1052 code |
 | AC-8 | As written | Engine `The_tool_call_and_decision_are_flushed_before_the_answer_returns` (`InterceptingStore.BeforeFlush` blocks the flush; the answer task must not complete); `A_request_before_the_stream_line_writes_one_tool_call`; `A_stream_line_before_the_request_writes_one_tool_call` |
-| AC-9 | **Sharpened:** Stop and every turn's end kill the CLI's group and verify the session is empty; app death is covered by `PR_SET_PDEATHSIG`, the bridge's watchdog and the start-up sweep; a command that leaves the session itself is R-029 | Platform real-process tests: `Killing_the_group_ends_a_grandchild_that_ignores_sigterm`, `A_detached_child_dies_with_its_parent` (V2b-11 as a test, a child test host killed with `SIGKILL`), `The_sweep_kills_a_recorded_session_and_spares_another`; Hub test `A_bridge_whose_hub_goes_away_kills_its_group` (real bridge as a group leader's child); Engine `Stopping_while_a_request_waits_answers_it_stopped`; M-B3 |
+| AC-9 | **Sharpened:** Stop and every turn's end kill the CLI's group and each descendant's session, and verify no descendant is left (Y-3); app death is covered by `PR_SET_PDEATHSIG`, the bridge's watchdog and the start-up sweep; a command that leaves the session itself is R-029 | Platform real-process tests: `Killing_the_group_ends_a_grandchild_that_ignores_sigterm`, `A_detached_child_dies_with_its_parent` (V2b-11 as a test, a child test host killed with `SIGKILL`), `The_sweep_kills_a_recorded_session_and_spares_another`; Hub test `A_bridge_whose_hub_goes_away_kills_its_group` (real bridge as a group leader's child); Engine `Stopping_while_a_request_waits_answers_it_stopped`; M-B3 |
 | AC-10 | **Sharpened:** hashed at resolve (stored in the pin), at every app start, and of the running image after every spawn before the message; a pin without a hash shows Changed | Adapter `A_running_image_that_differs_from_the_pin_is_killed_before_the_message` (fake inspector), `A_pin_without_a_hash_is_changed`; `RuntimeResolverTests.Resolving_records_the_content_hash`; Platform real file: `Rewriting_the_target_keeping_size_mtime_and_ctime_is_still_caught` (by the hash; needs the clock or `debugfs` and is skipped with a reason where it cannot set them) |
 | End state | In the Scratchpad, the agent asks before a command and the user answers | M-B1 to M-B4 |
 
@@ -1246,20 +1276,20 @@ New rows for the register (Open, owner Gareth Hughes, review pending), to be add
 | ID | Risk | L | I | Treatment in 2b |
 |---|---|---|---|---|
 | R-028 | The CLI trusts whatever answers its permission tool. A process that can write the app's folder could swap `saffron-bridge` between Saffron's file check and the CLI's start of it | Low | High | Digest of the file before spawn, of the running image and its mapped files at connect; the turn fails at `init` unless the run was claimed by a verified peer whose parent is the CLI; agent commands are sandboxed to the working folder for writes (V2b-10). Residual: the race itself, by a writer outside the sandbox |
-| R-029 | A command that leaves the CLI's session (`setsid`, a daemon, `systemd-run --user`, cron) survives Stop, the turn's end and the app's death | Medium | Medium | Group kill and session check at Stop and turn end; `PR_SET_PDEATHSIG`; the bridge's watchdog; the start-up sweep; background calls denied (O-5). Residual: what the sandbox's namespace does not hold (V2b-8, V2b-9) |
+| R-029 | A command that leaves the CLI's session (`setsid`, a daemon, `systemd-run --user`, cron) survives Stop, the turn's end and the app's death. Every command does so by default: the CLI's wrapper calls `setsid()` and `bwrap` adds `--new-session` (V2b-8, Y-3) | Medium | Medium | Group kill, then each descendant's session killed and "no descendant left" checked at Stop and turn end (Y-3); `PR_SET_PDEATHSIG`; for app death a command relies on the CLI's chain (fd-7 pipe, `--die-with-parent`, PID namespace), which the bridge's watchdog and the sweep (by session) do not reach; background calls denied (O-5). Residual: a command that escapes the PID namespace or the chain; measured by M-B3 and V2b-9 once Y-1 is fixed |
 | R-030 | An Always-allow prefix rule covers every argument after it, and some programs run code the agent wrote (`npm install` runs `package.json` scripts, `make` a `Makefile`) | Medium | Medium | Conservative matcher (section 4.3): operators, substitutions, redirects, newlines, globs and assignments never match a prefix; wrappers and interpreters get no prefix offer; the button names exactly what is stored; rules are per thread; the sandbox bounds writes and network |
-| R-031 | The sandbox is the CLI's, documented but not measured on 2.1.332: under the scrub, commands are said to run with writes confined to the working folder and a per-user temp folder and no network; reads reach most of the machine | Medium | High | V2b-10 before building; `denyRead` for the data folder and `~/.claude` (O-6); M-B6 per CLI version. Residual: the per-user temp folder is shared by every thread's commands; reads elsewhere (`~/.ssh`) are open, and their output reaches the model |
+| R-031 | The sandbox is the CLI's, read from its options on 2.1.332 but not measured (Y-1): the home folder is hidden except the working folder; `/tmp`, `/var`, `/opt`, `/run`, `/mnt`, `/root`, `/home` are bound writable (Y-7); no network; reads reach most of the machine outside `~` | Medium | High | V2b-10 (options read); `denyRead` for the data folder and `~/.claude` kept as a guard (O-6); M-B6 per CLI version; measured once Y-1 is fixed. Residual: `/tmp` and `/var/tmp` are shared by every thread's commands and the rest of the user's session; reads outside `~` are open, and their output reaches the model |
 
 Changed rows:
 
 | ID | Change |
 |---|---|
-| R-014 | First exercised. Treatment as built: every command gated by the hub (no prefix allowed by default), refused unsandboxed (`allowUnsandboxedCommands: false` and the fixed rule), no network, the data folder and `~/.claude` hidden from reads (O-6). Linux only; macOS and Windows still Open |
+| R-014 | First exercised. Treatment as built: every command gated by the hub (no prefix allowed by default), refused unsandboxed (`allowUnsandboxedCommands: false` and the fixed rule), no network, the data folder and `~/.claude` hidden from reads (O-6). Linux only; macOS and Windows still Open. Added (Y-7): the CLI runs the user's `~/.bashrc` unsandboxed once per session (the shell snapshot), so the write-then-run-later route lands outside the sandbox at the next session |
 | R-023 | F12 treated: with O-1 every call is decided by the hub before it runs, from the same verdict code the tripwire used; the tripwire stays as the backstop and gains "a success the hub never allowed". F10 (one-click override) unchanged, the owner's |
 | R-024 | Treated: content hash at resolve, at start, and of the running image after each spawn before the message. Residual: the token is in the environment of whatever the `execve` started, for the length of the hash (V2b-12) |
 | R-025 | Treated for every call that reaches the hub (all of them, with O-1): `tool_call` and `decision` flushed before the answer. Residual: V-9's late transcript write, so a resumed turn may make the last call again (it asks again) |
 | R-027 | Reduced: a Glob or Grep outside the folder is now refused before it runs (the verdict decides at the hub), not only seen in its listing after; the listing check stays for what the verdict cannot see |
-| R-017 | Widened: the sandbox's per-user temp folder is shared across threads (R-031) |
+| R-017 | Widened: `/tmp` and `/var/tmp` are writable by every thread's commands and shared with the rest of the user's session (Y-7, R-031), so residue is not only under `/tmp/claude-<uid>/` |
 
 ## 16. Alternatives considered
 
@@ -1443,6 +1473,21 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-22 | Windows and macOS: hub, inspector and notifier are fail-closed or no-op stubs until slice 9 | Turns there already fail closed | Nothing |
 | D-23 | Requests queue oldest first; the card shows one and a count | Parallel calls (V2b-16) | Nothing |
 | D-24 | Fixed-rule and user-deny messages are Core's plain sentences (section 4.2) | The agent reads them; the adapter only wraps | Nothing |
+
+### Departures (from the pre-build checks, section 11.1; adopted as proposed, all pending review by Gareth Hughes)
+
+The owner chose to run the cycle without stopping (2026-12-01): Y-1 to Y-7 are adopted as proposed in
+section 11.1 and written into the sections they touch.
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| Y-1 | Bubblewrap working on the owner's machine is a prerequisite, like the AOT toolchain (`docs/ci.md`, AGENTS.md "Not set up yet"). The adapter ends a turn `RuntimeIncompatible` (`sandbox_unavailable`) on a Bash `tool_result` whose content starts `Exit code 1\napply-seccomp:`, with a card sentence pointing at the prerequisite (section 3.3). Saffron never needs root and never changes a system setting. Not adopted: `enableWeakerNestedSandbox`, `allowNestedUserNamespaces` | Commands run sandboxed with nothing more (section 3.3) | V2b-1 to V2b-10: every allowed command failed in `apply-seccomp` (setgroups write denied); `init` and `failIfUnavailable` do not show it. The machine is Ubuntu with `kernel.apparmor_restrict_unprivileged_userns = 1`, and its stock `/etc/apparmor.d/bwrap-userns-restrict` already defines `profile bwrap /usr/bin/bwrap` and moves bwrap's children into `unpriv_bwrap`, which denies capabilities: the likely reason the setgroups write fails. The CLI's sandboxing docs give two fixes: an `/etc/apparmor.d/bwrap` profile with `flags=(unconfined)` and `userns`, or `sysctl kernel.apparmor_restrict_unprivileged_userns=0`. The docs profile uses the same profile name and attachment as the stock one, so whether it works alongside it is **unverified**. The fix is owed by the owner (root, once); V2b-8 to V2b-10 and V2b-19 run again after it |
+| Y-2 | The bridge answers `server/discover` (section 2.3) and keeps `initialize` | `initialize` and `notifications/initialized` only | V2b-1: CLI 2.1.332 sends `server/discover` (protocol `2026-07-28`), never `initialize`; protocol and client info ride in every request's `_meta` (`bash-mcp-exchange.jsonl`) |
+| Y-3 | Stop and every turn's end kill the CLI's group, then every session a descendant of the CLI leads, and check that no descendant is left (section 7.2); the bridge's watchdog and the sweep stay by session and do not reach a command, which relies on the CLI's own chain (section 7.3) | Group kill and "the session is empty" (sections 7.2 to 7.4) | V2b-8: the CLI's per-command `sh` calls `setsid()` and `bwrap` adds `--new-session`, so a command is in neither the CLI's group nor its session |
+| Y-4 | A second bridge for a claimed run is refused `already_claimed`, and the hub reports the run's bridge lost: the adapter fails the turn `bridge_lost` (1053) (section 2.4) | One connection per run, assumed to last the run | V2b-6 (c): the CLI restarts a dead stdio server and sends the next call to the new one |
+| Y-5 | No change | — | V2b-7: the capability reaches every command's environment (spent at claim, and the socket's folder is a tmpfs inside the sandbox); V2b-4: the per-call ceiling is the entry's `timeout`, not lifted by progress, so section 5.4's `expired` path is what AC-5 rests on |
+| Y-6 | The prerequisite reads "clang (or gcc) and zlib headers"; clang stays the default (section 2.6) | clang only | V2b-13: the ILCompiler falls back to gcc on its own when clang is missing |
+| Y-7 | `denyRead`/`allowRead` kept. The wider writable set and the unsandboxed `~/.bashrc` snapshot are recorded (section 3.3; R-014, R-017, R-031) | "Writes only to the working folder and a per-user temp folder" (sections 2.2, 3.3, 15) | V2b-10, read from the `bwrap` options: `/tmp`, `/var`, `/opt`, `/run`, `/mnt`, `/root` and `/home` (with `~` hidden by a tmpfs) are bound writable; on a session's first Bash call the CLI runs `bash -c -l` outside the sandbox to snapshot `~/.bashrc`. To be measured once Y-1 is fixed |
 
 ## ADRs this design needs
 
