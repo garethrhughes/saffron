@@ -165,6 +165,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
         Task<string?>? read = null;
         bool resultSeen = false;
         string killReason = "failure";
+
+        // The calls the CLI has started and not answered, oldest first (section 5.1). While any is open the
+        // idle deadline is replaced by the tool ceiling, measured from the oldest. Kept outside the loop so the
+        // lines read while the CLI answers an interrupt are checked against them too.
+        List<OpenCall> open = [];
         try
         {
             // The connect time runs from the spawn, not from when the message was written.
@@ -181,10 +186,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
             DateTimeOffset? limitResetsAt = null;
             LimitState limit = LimitState.Allowed;
             TurnFailed? failure = null;
-
-            // The calls the CLI has started and not answered, oldest first (section 5.1). While any is open the
-            // idle deadline is replaced by the tool ceiling, measured from the oldest.
-            List<OpenCall> open = [];
 
             while (failure is null)
             {
@@ -387,7 +388,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 killReason = "stopped";
             }
 
-            await StopAsync(process, read, resultSeen, interrupt: cancellationToken.IsCancellationRequested && !resultSeen, killReason, spawnedAt).ConfigureAwait(false);
+            bool interrupt = cancellationToken.IsCancellationRequested && !resultSeen;
+            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory)).ConfigureAwait(false))
+            {
+                killReason = PolicyBreachReason;
+            }
+
             await AfterStopAsync(process, errors).ConfigureAwait(false);
             if (killReason == PolicyBreachReason)
             {
@@ -480,17 +486,27 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// result, then the same. A process that broke the contract or stopped answering is not asked anything.
     /// Whatever is still alive at the end is killed with its tree.
     /// </summary>
-    private async Task StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt)
+    /// <returns>True when a line read while the CLI answered the interrupt showed a call that ran outside the policy.</returns>
+    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null)
     {
         // Each wait's end is fixed before the act it follows, so the wait is measured from the act.
         bool graceful = resultSeen;
+        bool breach = false;
         if (interrupt && !process.HasExited)
         {
             long interruptEnds = Deadline.In(_time, _options.InterruptWait);
             try
             {
                 await process.WriteLineAsync(SpawnContract.InterruptLine("saffron-stop"), CancellationToken.None).ConfigureAwait(false);
-                graceful = await ResultWithinAsync(process, read, interruptEnds).ConfigureAwait(false);
+                (graceful, breach) = await ResultWithinAsync(process, read, interruptEnds, calls).ConfigureAwait(false);
+                if (breach)
+                {
+                    // A call ran outside the policy: killed at once, not left to exit.
+                    graceful = false;
+                    killReason = PolicyBreachReason;
+                    process.KillTree();
+                    TreeKilled(_logger, killReason);
+                }
             }
             catch (IOException)
             {
@@ -517,10 +533,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         long alive = (long)Stopwatch.GetElapsedTime(spawnedAt).TotalMilliseconds;
         ProcessExited(_logger, exited ? exitCode : -1, alive);
+        return breach;
     }
 
-    /// <summary>Reads on until the CLI's result for the interrupted turn, the end of its output, or the deadline.</summary>
-    private async Task<bool> ResultWithinAsync(IChildProcess process, Task<string?>? read, long deadline)
+    /// <summary>
+    /// Reads on until the CLI's result for the interrupted turn, the end of its output, or the deadline. A tool
+    /// result read on the way goes through the tripwire (the review): a breach ends the wait at once.
+    /// </summary>
+    private async Task<(bool Graceful, bool Breach)> ResultWithinAsync(IChildProcess process, Task<string?>? read, long deadline, OpenCalls? calls)
     {
         while (true)
         {
@@ -528,16 +548,47 @@ public sealed partial class ClaudeCodeProvider : IProvider
             (bool arrived, string? line) = await WithinAsync(read, deadline, CancellationToken.None).ConfigureAwait(false);
             if (!arrived)
             {
-                return false;
+                return (false, false);
             }
 
-            if (line is null || StreamLineParser.Parse(line) is ResultLine)
+            if (line is null)
             {
-                return true;
+                return (true, false);
+            }
+
+            switch (StreamLineParser.Parse(line))
+            {
+                case ResultLine:
+                    return (true, false);
+                case ToolResultLine results when calls is not null && BreachIn(results, calls):
+                    return (false, true);
+                default:
+                    break;
             }
 
             read = null;
         }
+    }
+
+    /// <summary>A result in <paramref name="results"/> for an open call that ran outside the policy; logged as a breach.</summary>
+    private bool BreachIn(ToolResultLine results, OpenCalls calls)
+    {
+        foreach (ToolResultBlock block in results.Results)
+        {
+            if (calls.Open.Find(call => call.Id == block.ToolUseId) is not OpenCall call)
+            {
+                continue;
+            }
+
+            bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, calls.WorkingDirectory);
+            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside)
+            {
+                PolicyBreach(_logger, call.LoggedName, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Standard error is counted, never kept: only a leading tag such as <c>[claude-code:unrecognized_model]</c> is logged (section 4.6).</summary>
@@ -639,6 +690,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     /// <summary>A tool call the CLI started and has not answered. <paramref name="OpenedAt"/> is a timestamp on the adapter's clock.</summary>
     /// <param name="ListsPaths">Its result is a list of paths, checked against the folder (infosec F4).</param>
+    /// <summary>The calls still open when a turn is being stopped, and the folder they were checked against.</summary>
+    private sealed record OpenCalls(List<OpenCall> Open, string WorkingDirectory);
+
     /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>
     private sealed record OpenCall(string Id, string LoggedName, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
 }

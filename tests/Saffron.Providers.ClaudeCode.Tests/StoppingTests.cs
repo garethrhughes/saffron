@@ -59,6 +59,30 @@ public sealed class StoppingTests : IDisposable
         _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process exited with code 137", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The review: lines the CLI writes while it answers the interrupt are checked by the tripwire too. A call that
+    /// ran outside the policy is logged as a breach, the tree is killed, and the thread's CLI folders are deleted
+    /// (infosec F2), so the next turn cannot resume that transcript.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task A_breach_seen_while_the_cli_answers_the_interrupt_is_logged_and_its_session_folders_deleted()
+    {
+        string[] tools = Recorded.Lines("tools");
+        string bash = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{"command":"ls"}}]}}""";
+        string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","content":"somehost"}]}}""";
+        FakeChildProcess process = _fixture.Launcher.Enqueue(tools[0], bash);
+        process.AnswerToInterrupt = [ran, .. Recorded.Lines("interrupted")];
+        Task<List<ProviderEvent>> turn = await StreamUntilAsync(typeof(ToolCallStarted), _fixture.ToolRequest());
+
+        await _stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("4013 Warning Tool policy breach: Bash succeeded with verdict NotGranted", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: policy_breach", StringComparison.Ordinal));
+        Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Cancelling_before_the_turn_has_started_starts_nothing()
     {
@@ -76,13 +100,13 @@ public sealed class StoppingTests : IDisposable
     }
 
     /// <summary>Consumes the turn, on the stop token, and returns once an event of <paramref name="until"/> has been seen and the next has been asked for.</summary>
-    private async Task<Task<List<ProviderEvent>>> StreamUntilAsync(Type until)
+    private async Task<Task<List<ProviderEvent>>> StreamUntilAsync(Type until, TurnRequest? request = null)
     {
         TaskCompletionSource seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<List<ProviderEvent>> turn = Task.Run(async () =>
         {
             List<ProviderEvent> events = [];
-            await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(_fixture.Request(), _fixture.Host, _stop.Token))
+            await foreach (ProviderEvent providerEvent in _fixture.Provider.StreamAsync(request ?? _fixture.Request(), _fixture.Host, _stop.Token))
             {
                 events.Add(providerEvent);
                 if (providerEvent.GetType() == until)
