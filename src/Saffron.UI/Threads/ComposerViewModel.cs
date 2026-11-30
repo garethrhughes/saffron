@@ -48,7 +48,21 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// PLACEHOLDER: the frames' placeholders name files, skills and steps, none of which exist in slice 1. The
     /// new-thread form keeps the frame's first sentence; the reply form uses the frame's label.
     /// </summary>
-    public string Placeholder => IsNewThreadForm ? "Ask for anything." : "Message this thread";
+    public string Placeholder => IsNewThreadForm ? "Ask for anything." : IsRetryNote ? RunSentences.RetryNotePlaceholder : "Message this thread";
+
+    /// <summary>
+    /// True while a failure card offers Retry: the text is a note for when the run resumes, and submitting it
+    /// is a Retry (feature 0002, section 5.2). The owner decides what submitting does; this only changes the words.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Placeholder))]
+    public partial bool IsRetryNote { get; set; }
+
+    /// <summary>True while a usage limit has not reset: the note cannot be sent yet, as Retry cannot be pressed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial bool IsHeld { get; set; }
 
     /// <summary>The send button's accessible name, as the frames label it.</summary>
     public string SubmitLabel => IsNewThreadForm ? "Start thread" : "Send";
@@ -84,7 +98,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool IsPlaceholderVisible => Text.Length == 0;
 
-    public bool CanSubmit => Block == SendBlock.None && !IsSubmitting && !string.IsNullOrWhiteSpace(Text);
+    public bool CanSubmit => Block == SendBlock.None && !IsSubmitting && !IsHeld && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>The one line above a blocked composer, or empty.</summary>
     public string BlockSentence => RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;

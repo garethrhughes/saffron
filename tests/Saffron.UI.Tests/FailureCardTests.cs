@@ -1,0 +1,261 @@
+using Saffron.Contracts.Threads;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>The failure card, Retry and Stop the thread (feature 0002, sections 5.2 and 5.3). AC-16 and AC-17's view-model parts.</summary>
+public sealed class FailureCardTests : IDisposable
+{
+    private static readonly ThreadId Id = new("t1");
+    private static readonly ComposerState Free = new(SendBlock.None, []);
+    private static readonly ThreadHeader Failed = new(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Failed, ThreadStateReason.None, CanPause: false);
+
+    private readonly Harness _harness = new();
+
+    public FailureCardTests() => _harness.World.Threads.AddThread(Failed, [new UserMessageItem(1, "Tidy my notes")], Free);
+
+    public void Dispose() => _harness.Dispose();
+
+    private static ThreadDeltaBatch Batch(params ThreadDelta[] deltas) => new(deltas);
+
+    private static FailureCard Card(RunErrorKind kind = RunErrorKind.ProcessExited, bool canRetry = true, int finished = 2, DateTimeOffset? retryAfter = null) =>
+        new(kind, canRetry, retryAfter, finished);
+
+    private ThreadViewModel Shown(FailureCard? card, params ThreadItem[] items)
+    {
+        ThreadViewModel thread = new(_harness.Services, Id);
+        ThreadItem[] all = items.Length > 0 ? items : [new UserMessageItem(1, "Tidy my notes"), new ToolCallItem(2, "Edit", ToolKind.File, "notes.md", ToolCallStatus.Succeeded, null), new RunErrorItem(3, card?.Kind ?? RunErrorKind.ProcessExited, card?.CanRetry ?? true, card?.RetryAfter)];
+        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Failed, all, all[0].Seq, HasOlder: false, Free, card))));
+        return thread;
+    }
+
+    private static FailureCardRow CardRow(ThreadViewModel thread) => thread.Rows.Rows.OfType<FailureCardRow>().Single();
+
+    [Fact]
+    public void The_card_is_the_last_row_after_the_errors_own_row()
+    {
+        ThreadViewModel thread = Shown(Card());
+
+        thread.Rows[^1].ShouldBeOfType<FailureCardRow>();
+        thread.Rows[^2].ShouldBeOfType<RunErrorRow>();
+        CardRow(thread).Title.ShouldBe("The run stopped part-way through");
+    }
+
+    [Fact]
+    public void Without_a_card_there_is_no_card_row()
+    {
+        Shown(null).Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_body_is_the_kinds_sentence_then_how_many_calls_finished()
+    {
+        FailureCardRow card = CardRow(Shown(Card(finished: 2)));
+
+        card.Body.ShouldBe("The run stopped unexpectedly. Send a message to continue. 2 tool calls finished before it stopped and are saved. Retry continues from there.");
+    }
+
+    [Fact]
+    public void With_one_call_finished_the_count_is_singular()
+    {
+        CardRow(Shown(Card(finished: 1))).Body.ShouldEndWith("1 tool call finished before it stopped and is saved. Retry continues from there.");
+    }
+
+    [Fact]
+    public void With_nothing_finished_retry_starts_the_turn_again()
+    {
+        CardRow(Shown(Card(RunErrorKind.TimedOut, finished: 0))).Body.ShouldBe("The run stopped responding. Nothing had finished. Retry starts the turn again.");
+    }
+
+    [Fact]
+    public void A_retryable_card_offers_retry_and_stop_and_never_switch_provider()
+    {
+        FailureCardRow card = CardRow(Shown(Card()));
+
+        card.OffersRetry.ShouldBeTrue();
+        card.IsRetryEnabled.ShouldBeTrue();
+        card.OffersProviders.ShouldBeFalse();
+        card.ButtonLabels.ShouldBe(["Retry from here", "Stop the thread"]);
+        card.ButtonLabels.ShouldNotContain("Switch provider");
+    }
+
+    [Theory]
+    [InlineData(RunErrorKind.CredentialRejected)]
+    [InlineData(RunErrorKind.RuntimeIncompatible)]
+    [InlineData(RunErrorKind.RuntimeNotTrusted)]
+    [InlineData(RunErrorKind.ModelUnavailable)]
+    public void A_card_that_cannot_be_retried_offers_open_providers_in_retrys_place(RunErrorKind kind)
+    {
+        FailureCardRow card = CardRow(Shown(Card(kind, canRetry: false)));
+
+        card.OffersRetry.ShouldBeFalse();
+        card.OffersProviders.ShouldBeTrue();
+        card.ButtonLabels.ShouldBe(["Open Providers", "Stop the thread"]);
+        card.Body.ShouldNotContain("Retry");
+    }
+
+    [Fact]
+    public void Open_providers_on_the_card_opens_the_providers_page()
+    {
+        FailureCardRow card = CardRow(Shown(Card(RunErrorKind.CredentialRejected, canRetry: false)));
+
+        card.OpenProvidersCommand.Execute(null);
+
+        _harness.ProvidersOpened.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_usage_limit_holds_retry_until_it_resets()
+    {
+        DateTimeOffset resets = _harness.Time.GetUtcNow().AddMinutes(30);
+        ThreadViewModel thread = Shown(Card(RunErrorKind.UsageLimit, retryAfter: resets));
+        FailureCardRow card = CardRow(thread);
+
+        card.OffersRetry.ShouldBeTrue();
+        card.IsRetryEnabled.ShouldBeFalse();
+        card.RetryCommand.CanExecute(null).ShouldBeFalse();
+        thread.Composer.Text = "Go on";
+        thread.Composer.CanSubmit.ShouldBeFalse();
+
+        _harness.Time.Advance(TimeSpan.FromMinutes(29));
+        card.IsRetryEnabled.ShouldBeFalse();
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+
+        card.IsRetryEnabled.ShouldBeTrue();
+        card.RetryCommand.CanExecute(null).ShouldBeTrue();
+        thread.Composer.CanSubmit.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_usage_limit_already_past_its_reset_can_be_retried_at_once()
+    {
+        FailureCardRow card = CardRow(Shown(Card(RunErrorKind.UsageLimit, retryAfter: _harness.Time.GetUtcNow().AddMinutes(-1))));
+
+        card.IsRetryEnabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Retry_from_here_retries_with_no_note()
+    {
+        FailureCardRow card = CardRow(Shown(Card()));
+
+        await card.RetryCommand.ExecuteAsync(null);
+
+        _harness.World.Threads.Retries.ShouldBe([(Id, (string?)null)]);
+        _harness.World.Threads.Sends.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Stop_the_thread_stops_it()
+    {
+        FailureCardRow card = CardRow(Shown(Card()));
+
+        await card.StopCommand.ExecuteAsync(null);
+
+        _harness.World.Threads.Stops.ShouldBe([Id]);
+        _harness.World.Threads.Retries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task While_the_card_shows_the_composer_takes_a_note_and_sending_it_is_a_retry()
+    {
+        ThreadViewModel thread = Shown(Card());
+
+        thread.Composer.Placeholder.ShouldBe("Add a note for when it resumes");
+        thread.Composer.Text = "Skip the archive folder";
+        await thread.Composer.SubmitAsync();
+
+        _harness.World.Threads.Retries.ShouldBe([(Id, (string?)"Skip the archive folder")]);
+        _harness.World.Threads.Sends.ShouldBeEmpty();
+        thread.Composer.Text.ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public async Task A_card_that_cannot_be_retried_leaves_the_composer_sending_messages()
+    {
+        ThreadViewModel thread = Shown(Card(RunErrorKind.ModelUnavailable, canRetry: false));
+
+        thread.Composer.Placeholder.ShouldBe("Message this thread");
+        thread.Composer.Text = "Use another model";
+        await thread.Composer.SubmitAsync();
+
+        _harness.World.Threads.Sends.Select(send => send.Text).ShouldBe(["Use another model"]);
+        _harness.World.Threads.Retries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refused_retry_says_why_above_the_composer()
+    {
+        ThreadViewModel thread = Shown(Card());
+        _harness.World.Threads.RetryResult = SendBlock.RuntimeNotTrusted;
+
+        await CardRow(thread).RetryCommand.ExecuteAsync(null);
+
+        thread.Composer.Block.ShouldBe(SendBlock.RuntimeNotTrusted);
+        thread.Composer.OffersProviders.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_card_arrives_and_goes_with_failure_changed()
+    {
+        ThreadViewModel thread = Shown(null);
+
+        thread.Apply(Batch(new FailureChanged(Card())));
+        thread.Rows[^1].ShouldBeOfType<FailureCardRow>();
+        thread.Composer.Placeholder.ShouldBe("Add a note for when it resumes");
+
+        thread.Apply(Batch(new FailureChanged(null)));
+        thread.Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty();
+        thread.Composer.Placeholder.ShouldBe("Message this thread");
+    }
+
+    [Fact]
+    public void A_changed_card_replaces_the_old_one()
+    {
+        ThreadViewModel thread = Shown(Card(finished: 1));
+
+        thread.Apply(Batch(new FailureChanged(Card(finished: 3))));
+
+        thread.Rows.Rows.OfType<FailureCardRow>().Single().Body.ShouldContain("3 tool calls finished");
+    }
+
+    [Fact]
+    public void Items_that_arrive_while_the_card_shows_go_above_it()
+    {
+        ThreadViewModel thread = Shown(Card());
+
+        thread.Apply(Batch(new ItemsAppended([new UserMessageItem(4, "Continue from where you stopped.", IsRetry: true)]), new FailureChanged(null)));
+        thread.Rows[^1].ShouldBeOfType<RetriedRow>();
+
+        thread.Apply(Batch(new FailureChanged(Card())));
+        thread.Apply(Batch(new ItemsAppended([new ToolCallItem(5, "Read", ToolKind.File, "notes.md", ToolCallStatus.Running, null)])));
+        thread.Rows[^1].ShouldBeOfType<FailureCardRow>();
+        thread.Rows[^2].ShouldBeOfType<ToolCallRow>();
+    }
+
+    [Fact]
+    public async Task Stop_the_thread_then_the_engines_batch_removes_the_card_and_keeps_the_error_row()
+    {
+        _harness.World.Threads.AddThread(Failed, [new UserMessageItem(1, "Tidy my notes"), new RunErrorItem(2, RunErrorKind.TimedOut, true, null)], Free, failure: Card(RunErrorKind.TimedOut));
+        ThreadViewModel thread = new(_harness.Services, Id);
+        thread.Activate();
+        await _harness.Ui.Until(() => thread.Rows.Count > 0);
+        CardRow(thread).ShouldNotBeNull();
+
+        await CardRow(thread).StopCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => thread.State == ThreadState.Stopped);
+
+        thread.Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty();
+        thread.Rows.Rows.OfType<RunErrorRow>().Count().ShouldBe(1);
+        thread.Dispose();
+    }
+
+    [Fact]
+    public void The_cards_name_for_assistive_technology_is_its_title()
+    {
+        CardRow(Shown(Card())).AccessibleName.ShouldBe("The run stopped part-way through");
+    }
+}

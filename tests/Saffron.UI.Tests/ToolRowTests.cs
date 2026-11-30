@@ -1,0 +1,224 @@
+using Saffron.Contracts.Threads;
+using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Tool rows (feature 0002, section 6.2): grouping, heights, status words, tails, names. AC-13's view-model part.</summary>
+public sealed class ToolRowTests : IDisposable
+{
+    private static readonly ThreadId Id = new("t1");
+    private static readonly ComposerState Free = new(SendBlock.None, []);
+
+    private readonly Harness _harness = new();
+
+    public void Dispose() => _harness.Dispose();
+
+    private static ThreadDeltaBatch Batch(params ThreadDelta[] deltas) => new(deltas);
+
+    private static ThreadDeltaBatch Reset(params ThreadItem[] items) => Batch(new ThreadReset(new ThreadSnapshot(
+        new ThreadHeader(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Working, ThreadStateReason.None, CanPause: true),
+        items, items.Length == 0 ? 0 : items[0].Seq, HasOlder: false, Free)));
+
+    private static ToolCallItem Call(long seq, string tool = "Read", ToolCallStatus status = ToolCallStatus.Succeeded, string target = "notes/todo.md", string? tail = null, ToolKind kind = ToolKind.File) =>
+        new(seq, tool, kind, target, status, tail);
+
+    private static AgentMessageItem Text(long seq) =>
+        new(seq, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Reading the notes.")])], IsStreaming: false, WasInterrupted: false);
+
+    private ThreadViewModel Create() => new(_harness.Services, Id);
+
+    private static ToolCallRow[] ToolRows(ThreadViewModel thread) => [.. thread.Rows.Rows.OfType<ToolCallRow>()];
+
+    [Fact]
+    public void A_tool_call_is_one_tool_row_with_its_name_target_and_kind()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Reset(new UserMessageItem(1, "Tidy my notes"), Text(2), Call(3, "Edit", target: "notes.md")));
+
+        ToolCallRow row = thread.Rows[2].ShouldBeOfType<ToolCallRow>();
+        row.Seq.ShouldBe(3);
+        row.Tool.ShouldBe("Edit");
+        row.Target.ShouldBe("notes.md");
+        row.Kind.ShouldBe(ToolKind.File);
+    }
+
+    [Fact]
+    public void Consecutive_calls_share_one_box_and_text_between_them_starts_a_new_one()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Reset(Text(1), Call(2), Call(3), Call(4), Text(5), Call(6)));
+
+        ToolRows(thread).Select(row => row.Position).ShouldBe([GroupPosition.First, GroupPosition.Middle, GroupPosition.Last, GroupPosition.Only]);
+    }
+
+    [Fact]
+    public void A_row_is_twenty_a_line_plus_the_boxs_edge_at_the_top_of_the_first_and_the_bottom_of_the_last()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Reset(Call(1), Call(2), Call(3), Text(4), Call(5)));
+
+        // Border 1 + padding 10 at the box's top and bottom; 3 between rows; the transcript's 14 under the box.
+        ToolRows(thread).Select(row => row.Height).ShouldBe([11 + 20 + 3, 20 + 3, 20 + 11 + 14, 11 + 20 + 11 + 14]);
+        ToolRows(thread)[0].Height.ShouldBe(Metrics.ToolBox.Inset + Metrics.ToolBox.LineHeight + Metrics.ToolBox.Gap);
+    }
+
+    [Fact]
+    public void Appending_a_call_after_the_last_row_turns_it_middle_and_measures_only_that_row_again()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Text(1), Call(2), Call(3)));
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        thread.Apply(Batch(new ItemsAppended([Call(4)])));
+
+        ToolRows(thread).Select(row => row.Position).ShouldBe([GroupPosition.First, GroupPosition.Middle, GroupPosition.Last]);
+        invalidated.ShouldBe([2]);
+    }
+
+    [Fact]
+    public void Appending_text_after_a_box_changes_no_tool_row()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Call(1), Call(2)));
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        thread.Apply(Batch(new ItemsAppended([Text(3)])));
+
+        ToolRows(thread).Select(row => row.Position).ShouldBe([GroupPosition.First, GroupPosition.Last]);
+        invalidated.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Older_calls_paged_in_above_a_box_join_it()
+    {
+        ThreadHeader header = new(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false);
+        _harness.World.Threads.AddThread(header, [Text(3), Call(4), Call(5), Call(6)], Free);
+        ThreadViewModel thread = Create();
+        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(header, [Call(5), Call(6)], 5, HasOlder: true, Free))));
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        await thread.LoadOlderAsync();
+
+        ToolRows(thread).Select(row => row.Position).ShouldBe([GroupPosition.First, GroupPosition.Middle, GroupPosition.Last]);
+        invalidated.ShouldBe([2]);
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Succeeded, "", null)]
+    [InlineData(ToolCallStatus.Running, "running", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Failed, "failed", "Color.Danger")]
+    [InlineData(ToolCallStatus.Denied, "denied", "Color.Danger")]
+    [InlineData(ToolCallStatus.Interrupted, "interrupted", "Color.TextSecondary")]
+    public void The_status_at_the_right_is_a_word_in_its_colour_and_nothing_for_a_success(ToolCallStatus status, string text, string? role)
+    {
+        ToolCallRow row = new(Call(1, status: status), GroupPosition.Only);
+
+        row.StatusText.ShouldBe(text);
+        row.StatusColourRole.ShouldBe(role);
+    }
+
+    [Theory]
+    [InlineData(ToolKind.File, "Color.Ok")]
+    [InlineData(ToolKind.Command, "Color.Warn")]
+    [InlineData(ToolKind.Other, "Color.TextSecondary")]
+    public void The_names_colour_comes_from_the_kind_never_the_name(ToolKind kind, string role)
+    {
+        new ToolCallRow(Call(1, "Bash", kind: kind), GroupPosition.Only).NameColourRole.ShouldBe(role);
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Failed)]
+    [InlineData(ToolCallStatus.Denied)]
+    public void A_failed_or_denied_row_shows_its_tail_as_one_more_line(ToolCallStatus status)
+    {
+        ToolCallRow row = new(Call(1, status: status, tail: "Path is outside the thread's folder.\nNothing was read."), GroupPosition.Only);
+
+        row.HasTail.ShouldBeTrue();
+        row.TailText.ShouldBe("Path is outside the thread's folder. Nothing was read.");
+        row.Height.ShouldBe(11 + 20 + 20 + 11 + 14);
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Succeeded)]
+    [InlineData(ToolCallStatus.Running)]
+    [InlineData(ToolCallStatus.Interrupted)]
+    public void Only_failed_and_denied_rows_show_a_tail(ToolCallStatus status)
+    {
+        ToolCallRow row = new(Call(1, status: status, tail: "something"), GroupPosition.Only);
+
+        row.HasTail.ShouldBeFalse();
+        row.Height.ShouldBe(11 + 20 + 11 + 14);
+    }
+
+    [Fact]
+    public void A_replaced_call_updates_its_row_in_place()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Call(1, status: ToolCallStatus.Running), Call(2, status: ToolCallStatus.Running)));
+        ToolCallRow first = (ToolCallRow)thread.Rows[0];
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+        int removed = 0;
+        thread.Rows.Removed += (_, _) => removed++;
+
+        thread.Apply(Batch(new ItemReplaced(Call(1, status: ToolCallStatus.Succeeded))));
+
+        thread.Rows[0].ShouldBeSameAs(first);
+        first.Status.ShouldBe(ToolCallStatus.Succeeded);
+        first.StatusText.ShouldBe(string.Empty);
+        removed.ShouldBe(0);
+        invalidated.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_call_that_is_denied_gains_its_tail_and_is_measured_again()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Call(1), Call(2, "Edit", ToolCallStatus.Running, "../x")));
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        thread.Apply(Batch(new ItemReplaced(Call(2, "Edit", ToolCallStatus.Denied, "../x", "Path is outside the thread's folder."))));
+
+        ToolCallRow row = (ToolCallRow)thread.Rows[1];
+        row.Status.ShouldBe(ToolCallStatus.Denied);
+        row.StatusText.ShouldBe("denied");
+        row.TailText.ShouldBe("Path is outside the thread's folder.");
+        row.Position.ShouldBe(GroupPosition.Last);
+        invalidated.ShouldBe([1]);
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Denied, "Edit notes.md, denied")]
+    [InlineData(ToolCallStatus.Running, "Edit notes.md, running")]
+    [InlineData(ToolCallStatus.Failed, "Edit notes.md, failed")]
+    [InlineData(ToolCallStatus.Interrupted, "Edit notes.md, interrupted")]
+    [InlineData(ToolCallStatus.Succeeded, "Edit notes.md, succeeded")]
+    public void A_rows_accessible_name_is_the_tool_the_target_and_the_status(ToolCallStatus status, string name)
+    {
+        new ToolCallRow(Call(1, "Edit", status, "notes.md"), GroupPosition.Only).AccessibleName.ShouldBe(name);
+    }
+
+    [Fact]
+    public void A_retry_message_is_a_compact_retried_row_not_a_bubble()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Reset(new UserMessageItem(1, "Tidy my notes"), new UserMessageItem(2, "Skip the archive folder", IsRetry: true)));
+
+        thread.Rows[0].ShouldBeOfType<UserMessageRow>();
+        RetriedRow retried = thread.Rows[1].ShouldBeOfType<RetriedRow>();
+        retried.Label.ShouldBe("Retried");
+        retried.Note.ShouldBe("Skip the archive folder");
+    }
+}

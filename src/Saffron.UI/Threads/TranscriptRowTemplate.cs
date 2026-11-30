@@ -12,7 +12,7 @@ namespace Saffron.UI.Threads;
 /// The transcript's row views, built in code and bound by hand: a row view is pooled and re-bound as the
 /// list scrolls, and the tail block's label is the only thing a streamed token touches.
 /// </summary>
-public sealed class TranscriptRowTemplate : IVirtualRowTemplate
+public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 {
     public static TranscriptRowTemplate Instance { get; } = new();
 
@@ -27,6 +27,9 @@ public sealed class TranscriptRowTemplate : IVirtualRowTemplate
         TextBlockKind kind => new BlockRowView(kind),
         Type type when type == typeof(UserMessageRow) => new UserRowView(),
         Type type when type == typeof(RunErrorRow) => new ErrorRowView(),
+        Type type when type == typeof(ToolCallRow) => new ToolRowView(),
+        Type type when type == typeof(RetriedRow) => new RetriedRowView(),
+        Type type when type == typeof(FailureCardRow) => new FailureCardView(),
         _ => new InterruptedRowView(),
     };
 
