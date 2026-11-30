@@ -25,7 +25,20 @@ public sealed class HubEndpointTests : IDisposable
         HubEndpoint endpoint = HubEndpoint.Choose(_folder.Path, "/data", Files);
 
         endpoint.Kind.ShouldBe(HubEndpointKind.XdgRuntime);
-        endpoint.SocketPath.ShouldBe(Path.Combine(_folder.Path, "saffron", "hub.sock"));
+        Path.GetDirectoryName(endpoint.SocketPath).ShouldBe(Path.Combine(_folder.Path, "saffron"));
+        Path.GetFileName(endpoint.SocketPath).ShouldMatch("^hub-[0-9a-f]{8}\\.sock$");
+    }
+
+    /// <summary>Review fixes E (reviewer 8): two Saffrons on two data folders get two sockets in the one runtime folder.</summary>
+    [Fact]
+    public void Two_data_folders_get_two_sockets_in_the_runtime_folder()
+    {
+        HubEndpoint first = HubEndpoint.Choose(_folder.Path, "/data/one", Files);
+        HubEndpoint second = HubEndpoint.Choose(_folder.Path, "/data/two", Files);
+
+        (first.Kind, second.Kind).ShouldBe((HubEndpointKind.XdgRuntime, HubEndpointKind.XdgRuntime));
+        first.SocketPath.ShouldNotBe(second.SocketPath);
+        HubEndpoint.Choose(_folder.Path, "/data/one", Files).SocketPath.ShouldBe(first.SocketPath);
     }
 
     [Fact]
