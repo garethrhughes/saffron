@@ -16,7 +16,8 @@ namespace Saffron.Engine.Testing;
 /// keeps a child process for the length of a turn, which it kills when the turn is cancelled.
 /// Words: "reject" (the token is refused), "limit" (usage limit with a reset time), "broken" (a provider
 /// error part-way), "differ" (the final text is not what streamed), "short" (one quick line); anything else
-/// is a long formatted reply.
+/// is a long formatted reply. "tools" (feature 0002): a Write and a Read that succeed and an Edit outside the
+/// folder that is denied, then a short reply.
 /// </summary>
 public sealed class ScriptedProvider : IProvider
 {
@@ -26,6 +27,7 @@ public sealed class ScriptedProvider : IProvider
     public const string BrokenWord = "broken";
     public const string DifferWord = "differ";
     public const string ShortWord = "short";
+    public const string ToolsWord = "tools";
     public const string FinalTextThatDiffers = "Final text that differs.";
     public const string ShortReply = "Done.";
 
@@ -153,8 +155,20 @@ public sealed class ScriptedProvider : IProvider
                 yield break;
             }
 
+            if (message.Contains(ToolsWord, StringComparison.Ordinal))
+            {
+                yield return new ToolCallStarted("call-1", "Write", ToolEffect.Writes, "notes/todo.md", """{"file_path":"notes/todo.md","content":"- one"}""", ToolVerdict.Allowed);
+                await Task.Delay(TokenInterval, cancellationToken).ConfigureAwait(false);
+                yield return new ToolResult("call-1", ToolOutcome.Succeeded, "File created", OmittedBlocks: 0);
+                yield return new ToolCallStarted("call-2", "Read", ToolEffect.Reads, "notes/todo.md", """{"file_path":"notes/todo.md"}""", ToolVerdict.Allowed);
+                await Task.Delay(TokenInterval, cancellationToken).ConfigureAwait(false);
+                yield return new ToolResult("call-2", ToolOutcome.Succeeded, "- one", OmittedBlocks: 0);
+                yield return new ToolCallStarted("call-3", "Edit", ToolEffect.Writes, "/etc/hosts", """{"file_path":"/etc/hosts","old_string":"a","new_string":"b"}""", ToolVerdict.OutsideFolder);
+                yield return new ToolResult("call-3", ToolOutcome.Denied, "Path /etc/hosts is outside the working directory", OmittedBlocks: 0);
+            }
+
             yield return new MessageStarted();
-            if (message.Contains(ShortWord, StringComparison.Ordinal))
+            if (message.Contains(ShortWord, StringComparison.Ordinal) || message.Contains(ToolsWord, StringComparison.Ordinal))
             {
                 yield return new TextDelta(ShortReply);
                 yield return new MessageCompleted(ShortReply);
