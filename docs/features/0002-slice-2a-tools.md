@@ -1013,3 +1013,9 @@ For the `decision-log` skill, once the owner has answered O-1 and O-2 and review
 - Things I could not check: any CLI behaviour (no shell); whether the owner's CLI is the native
   build; whether the guard passes with this document (it has not been run).
 - For the developers: `docs/design/README.md` first, then the frame. Do not `cd`.
+- Semgrep, 2026-12-01 (1.164.0, `p/csharp`, `p/security-audit`, `p/secrets` over `src/`, 66 rules, 193
+  files): 2 findings, both false positives. `csharp-sqli` at `SqliteThreadStore.cs:108` and `:126`: the only
+  concatenation is the `const` column list `EventColumns` (line 19), and every value is a bound parameter.
+  Coverage gap: 18 files parsed only in part (primary constructors and other recent C# syntax, among them
+  `ThreadEngine.cs`, `ProviderSettingsService.cs`, `BlobStore.cs`, `SystemProcessLauncher.cs`), so rules
+  did not see all of them.
