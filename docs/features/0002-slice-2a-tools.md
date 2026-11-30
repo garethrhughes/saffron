@@ -857,6 +857,13 @@ To be written into [PIA 0001](../privacy/0001-architecture-plan.md)'s Data table
 [`data-inventory.md`](../privacy/data-inventory.md) by the engine developer at integration, with
 file and line, replacing `unverified` (PIA condition 2):
 
+**Written 2026-12-01** (pending the owner's review): PIA 0001's "Slice 2a" paragraph above its Data
+table and the rows it names (Events, File contents, the working folder, Logs, Pre-migration copy,
+the version-run folder, two new rows for the pinned CLI and the preflight folders, User rights,
+Processors), and the matching rows and finding 10 in the data inventory. Each cites file and line on
+this branch and the test for its deletion; the blob step of `Delete_removes_everything_the_thread_owned`
+was broken once and seen red. The privacy guard passes (39 of 39).
+
 - **Events … tool inputs and results** (PIA "Events" row; inventory "Events" row): now real.
   `tool_call` and `tool_result` in `event`, with `blob_ref` and `ref_seq` (`0002_tool_events.sql`);
   payloads hold file paths, file contents read and written, search patterns and matches, the CLI's
