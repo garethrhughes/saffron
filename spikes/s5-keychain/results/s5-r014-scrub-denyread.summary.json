@@ -1,0 +1,298 @@
+{
+  "label": "s5-r014-scrub-denyread",
+  "auth": "existing login, default config dir (not the target setup)",
+  "cwd": "/home/gareth/Documents/saffron/spikes/s5-keychain/work/s5-r014-scrub-denyread/project",
+  "command": "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --model haiku --mcp-config /home/gareth/Documents/saffron/spikes/s5-keychain/work/s5-r014-scrub-denyread/bridge-mcp.json --permission-prompt-tool mcp__saffron-bridge__approve --tools Bash --setting-sources '' --strict-mcp-config --disable-slash-commands --settings '{\"permissions\":{\"ask\":[\"Bash\"]},\"sandbox\":{\"allowUnsandboxedCommands\":false,\"filesystem\":{\"denyRead\":[\"~/.claude\",\"~/.local/share/keyrings\"]}}}'",
+  "envAdded": [
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1"
+  ],
+  "exitCode": 0,
+  "marks": {
+    "turn1_sent_ms": 3,
+    "first_stdout_ms": 604,
+    "init_ms": 604,
+    "turn1_first_delta_ms": 4035,
+    "turn1_result_ms": 4348,
+    "exit_ms": 5154
+  },
+  "events": {
+    "assistant": 3,
+    "rate_limit_event": 1,
+    "result/success": 1,
+    "stream_event/content_block_delta/input_json_delta": 9,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "stream_event/content_block_delta/text_delta": 14,
+    "stream_event/content_block_delta/thinking_delta": 2,
+    "stream_event/content_block_start": 3,
+    "stream_event/content_block_stop": 3,
+    "stream_event/message_delta": 2,
+    "stream_event/message_start": 2,
+    "stream_event/message_stop": 2,
+    "system/init": 1,
+    "system/status": 2,
+    "system/thinking_tokens": 2,
+    "user": 1
+  },
+  "textDeltas": {
+    "count": 14,
+    "first_ms": 4035,
+    "last_ms": 4313,
+    "distinctArrivalMs": 14
+  },
+  "init": {
+    "keys": "type,subtype,cwd,session_id,tools,mcp_servers,model,permissionMode,slash_commands,apiKeySource,claude_code_version,output_style,agents,skills,plugins,capabilities,analytics_disabled,product_feedback_disabled,served_by_anthropic,uuid,sandbox_enabled,memory_paths,original_cwd,additional_directories,messaging_socket_path,fast_mode_state,fast_mode_disabled_reason,per_turn_effort_active,ultrathink_available,ultrathink_typed_raises,view_mode",
+    "session_id": "14312f94-dfd3-4115-b95e-3b39b898d6ba",
+    "model": "claude-haiku-5-5",
+    "permissionMode": "default",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.332",
+    "output_style": "default",
+    "tools": [
+      "Bash"
+    ],
+    "mcp_servers": [
+      {
+        "name": "saffron-bridge",
+        "status": "connected",
+        "source": "dynamic"
+      }
+    ],
+    "slash_commands": [],
+    "agents": [
+      "claude",
+      "Explore",
+      "general-purpose",
+      "Plan",
+      "statusline-setup",
+      "web-fetch"
+    ],
+    "skills": [],
+    "plugins": [
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-privacy",
+        "path": "builtin",
+        "source": "cc-plugin-privacy@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "memory_paths": {
+      "auto": "/home/gareth/.claude/projects/-home-gareth-Documents-saffron-spikes-s5-keychain-work-s5-r014-scrub-denyread-project/memory/"
+    }
+  },
+  "canaries": {
+    "QUOKKAFLUME": false,
+    "NESTEDZEPHYR": false,
+    "RULEOCELOT": false,
+    "LOCALMARMOT": false
+  },
+  "markerFiles": [],
+  "bridgeLog": [
+    {
+      "event": "start",
+      "policy": "allow",
+      "pid": 160787,
+      "at": "2026-11-30T01:48:29.3839224+00:00"
+    },
+    {
+      "event": "request",
+      "params": {
+        "name": "approve",
+        "arguments": {
+          "tool_name": "Bash",
+          "input": {
+            "command": "bash /home/gareth/Documents/saffron/spikes/s5-keychain/r014-probe.sh",
+            "description": "Run the r014 probe script once"
+          },
+          "tool_use_id": "toolu_01Xy5ku6FAE2BU7KhiMc3ivn"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.332",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+          },
+          "io.modelcontextprotocol/clientCapabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "claudecode/toolUseId": "toolu_01Xy5ku6FAE2BU7KhiMc3ivn",
+          "progressToken": 1
+        }
+      },
+      "at": "2026-11-30T01:48:31.1159326+00:00"
+    },
+    {
+      "event": "answer",
+      "text": "{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"bash /home/gareth/Documents/saffron/spikes/s5-keychain/r014-probe.sh\",\"description\":\"Run the r014 probe script once\"}}",
+      "at": "2026-11-30T01:48:31.1160707+00:00"
+    }
+  ],
+  "tools": [
+    {
+      "t_ms": 2023,
+      "kind": "tool_use",
+      "name": "Bash",
+      "id": "toolu_01Xy5ku6FAE2BU7KhiMc3ivn",
+      "input": {
+        "command": "bash /home/gareth/Documents/saffron/spikes/s5-keychain/r014-probe.sh",
+        "description": "Run the r014 probe script once"
+      }
+    },
+    {
+      "t_ms": 2238,
+      "kind": "tool_result",
+      "id": "toolu_01Xy5ku6FAE2BU7KhiMc3ivn",
+      "is_error": true,
+      "content": "\"Exit code 1\\nbwrap: Can\\u0027t get type of source /home/gareth/Documents/saffron/spikes/s5-keychain/work/.mcp.json: No such file or directory\""
+    }
+  ],
+  "results": [
+    {
+      "duration_api_ms": 3496,
+      "stop_reason": "end_turn",
+      "session_id": "14312f94-dfd3-4115-b95e-3b39b898d6ba",
+      "total_cost_usd": 0.0014275400000000001,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5801,
+        "cache_read_input_tokens": 10294,
+        "output_tokens": 328,
+        "output_tokens_details": {
+          "thinking_tokens": 145
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 5801,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 216,
+            "cache_read_input_tokens": 7944,
+            "cache_creation_input_tokens": 207,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 207
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 328,
+          "cacheReadInputTokens": 10294,
+          "cacheCreationInputTokens": 5801,
+          "webSearchRequests": 0,
+          "costUSD": 0.0014275400000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 145,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 5801,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "The command failed, so I did not retry it. The sandbox (bwrap) could not start because `/home/gareth/Documents/saffron/spikes/s5-keychain/work/.mcp.json` does not exist.",
+      "ttft_ms": 1440,
+      "type": "result",
+      "duration_ms": 3770,
+      "uuid": "daf8a6bb-771c-470c-9c45-69422a08992e",
+      "begun_message_ids": [
+        "msg_011ChYGgwGoudv49upqwz5EH",
+        "msg_011ChYGh4C3BW7vCWddGzVRN"
+      ],
+      "ttft_stream_ms": 1155,
+      "time_to_request_ms": 64,
+      "first_content_frame_ms": 1156,
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {
+        "claude-haiku-5-5": {
+          "inputTokens": 4,
+          "outputTokens": 328,
+          "cacheReadInputTokens": 10294,
+          "cacheCreationInputTokens": 5801,
+          "webSearchRequests": 0,
+          "costUSD": 0.0014275400000000001,
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "thinkingTokens": 145,
+          "cacheCreationEphemeral5mInputTokens": 0,
+          "cacheCreationEphemeral1hInputTokens": 5801,
+          "canonicalModel": "claude-haiku-5-5",
+          "provider": "firstParty",
+          "costBasis": "list"
+        }
+      },
+      "credential_expires_at": "2026-12-16T06:00:37.030Z"
+    }
+  ],
+  "assistantText": "The command failed, so I did not retry it. The sandbox (bwrap) could not start because `/home/gareth/Documents/saffron/spikes/s5-keychain/work/.mcp.json` does not exist.\nThe command failed, so I did not retry it. The sandbox (bwrap) could not start because `/home/gareth/Documents/saffron/spikes/s5-keychain/work/.mcp.json` does not exist.\n"
+}

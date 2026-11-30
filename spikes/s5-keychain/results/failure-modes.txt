@@ -1,0 +1,69 @@
+=== 1. no D-Bus session at all
+-- libsecret get: FAILED CLEANLY after 1 ms -> Unavailable: g-io-error-quark 0: Cannot autolaunch D-Bus without X11 $DISPLAY
+-- libsecret selftest: FAILED CLEANLY after 2 ms -> Unavailable: g-io-error-quark 0: Cannot autolaunch D-Bus without X11 $DISPLAY
+-- libsecret del: FAILED CLEANLY after 1 ms -> Unavailable: g-io-error-quark 0: Cannot autolaunch D-Bus without X11 $DISPLAY
+-- secret-tool get: FAILED CLEANLY after 2 ms -> Unavailable: secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY
+-- secret-tool selftest: FAILED CLEANLY after 2 ms -> Unavailable: secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY
+-- secret-tool del: FAILED CLEANLY after 2 ms -> Unavailable: secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY
+files written under the isolated HOME and runtime dir for 'nobus':
+=== 2. a session bus with no Secret Service provider
+-- libsecret get: FAILED CLEANLY after 4 ms -> Unavailable: g-dbus-error-quark 2: The name org.freedesktop.secrets was not provided by any .service files
+-- libsecret selftest: FAILED CLEANLY after 4 ms -> Unavailable: g-dbus-error-quark 2: The name org.freedesktop.secrets was not provided by any .service files
+-- libsecret del: FAILED CLEANLY after 3 ms -> Unavailable: g-dbus-error-quark 2: The name org.freedesktop.secrets was not provided by any .service files
+-- secret-tool get: FAILED CLEANLY after 5 ms -> Unavailable: secret-tool: The name org.freedesktop.secrets was not provided by any .service files
+-- secret-tool selftest: FAILED CLEANLY after 5 ms -> Unavailable: secret-tool: The name org.freedesktop.secrets was not provided by any .service files
+-- secret-tool del: FAILED CLEANLY after 4 ms -> Unavailable: secret-tool: The name org.freedesktop.secrets was not provided by any .service files
+files written under the isolated HOME and runtime dir for 'noprov':
+=== 3. gnome-keyring, collection locked; prompter: none
+provider on this bus: Comm=gnome-keyring-d
+-- libsecret: unlocked: set
+set ok
+-- secret-tool: unlocked: set
+set ok
+locked the collection (exit 0)
+b true
+-- libsecret: LOCKED: get
+get: no such item
+-- libsecret: LOCKED: set
+FAILED CLEANLY after 8 ms -> LockedOrDismissed: secret-error 2: Cannot create an item in a locked collection
+-- libsecret: LOCKED: del
+delete returned False
+-- secret-tool: LOCKED: get
+get: no such item
+-- secret-tool: LOCKED: set
+FAILED CLEANLY after 8 ms -> LockedOrDismissed: secret-tool: Cannot create an item in a locked collection
+-- secret-tool: LOCKED: del
+delete returned False
+b true
+files written under the isolated HOME and runtime dir for 'none':
+  home-none/.local/share/keyrings/login.keyring
+  home-none/.local/share/keyrings/user.keystore
+=== 3. gnome-keyring, collection locked; prompter: dismiss
+provider on this bus: Comm=gnome-keyring-d
+-- libsecret: unlocked: set
+set ok
+-- secret-tool: unlocked: set
+set ok
+locked the collection (exit 0)
+b true
+-- libsecret: LOCKED: get
+get: no such item
+-- libsecret: LOCKED: set
+FAILED CLEANLY after 12 ms -> LockedOrDismissed: secret-error 2: Cannot create an item in a locked collection
+-- libsecret: LOCKED: del
+delete returned False
+-- secret-tool: LOCKED: get
+get: no such item
+-- secret-tool: LOCKED: set
+FAILED CLEANLY after 13 ms -> LockedOrDismissed: secret-tool: Cannot create an item in a locked collection
+-- secret-tool: LOCKED: del
+delete returned False
+b true
+prompter saw:
+      4 BeginPrompting
+      4 PerformPrompt type=password -> dismissing
+      1 prompter ready
+      4 StopPrompting
+files written under the isolated HOME and runtime dir for 'dismiss':
+  home-dismiss/.local/share/keyrings/login.keyring
+  home-dismiss/.local/share/keyrings/user.keystore

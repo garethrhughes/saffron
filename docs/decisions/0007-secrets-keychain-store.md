@@ -43,3 +43,26 @@ framework default.
 ## Related Decisions
 
 - [0006](0006-provider-interface-claude-code-cli-first.md), [0008](0008-process-boundaries.md)
+
+## Amendment, 2026-11-30: spike S5
+
+Measured in `spikes/s5-keychain/RESULT.md` on the owner's machine (KDE Plasma, where
+gnome-keyring-daemon owns the Secret Service; KWallet as the provider is untested).
+
+- **Mechanism.** `ISecretStore` on Linux is P/Invoke to `libsecret-1.so.0`: no child process,
+  works as a NativeAOT binary, 11 to 21 ms an operation. Items carry `service=saffron`, `kind`
+  and `id`.
+- **A third outcome.** The interface reports found, not found, or unavailable. A locked
+  collection makes libsecret answer "no such item" with no error, so the store checks for
+  locked matches before saying a token is absent. It checks for a session bus before calling
+  the library. No bus and no provider each fail cleanly with no file written. There is still
+  no fallback store.
+- **Reach from an agent command (R-014).** Without `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` an
+  agent's shell command reads a stored secret with one command and no prompt. With it, on
+  Linux, the command has no bus socket and cannot. That behaviour is observed on CLI 2.1.332
+  and undocumented, so the adapter requires the variable and a probe test runs against each
+  CLI version Saffron accepts. The Secret Service has no per-application access.
+- **Not closed.** The user's own `~/.claude/.credentials.json` stays readable by agent
+  commands, and an approved command can write to the home folder and run later with full
+  access. Running the CLI inside bubblewrap closed the first in a wrapper test; whether to
+  adopt it is the owner's decision, after one token run. macOS and Windows are untested (S4).

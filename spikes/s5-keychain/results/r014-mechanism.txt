@@ -1,0 +1,37 @@
+===== A. plain shell as the user (a Bash-tool command without the scrub)
+ns: pid=pid:[4026531836] mnt=mnt:[4026531832] net=net:[4026531833] ipc=ipc:[4026531839] user=user:[4026531837]
+procs-visible=713
+env DBUS_SESSION_BUS_ADDRESS len=28 XDG_RUNTIME_DIR len=14
+socket present: /run/user/1001/bus
+socket present: /run/user/1001/keyring/control
+socket present: /run/user/1001/systemd/private
+secret-tool lookup: exit=0 len=16
+secret-tool lookup with the address given explicitly: exit=0 len=16
+direct D-Bus call: items=1 secret-bytes=[16]
+credentials file: readable, 523 bytes
+keyring files dir: readable, 2 entries
+===== B. new PID namespace only
+ns: pid=pid:[4026532901] mnt=mnt:[4026532895] net=net:[4026531833] ipc=ipc:[4026531839] user=user:[4026532792]
+procs-visible=5
+env DBUS_SESSION_BUS_ADDRESS len=28 XDG_RUNTIME_DIR len=14
+socket present: /run/user/1001/bus
+socket present: /run/user/1001/keyring/control
+socket present: /run/user/1001/systemd/private
+secret-tool lookup: exit=0 len=16
+secret-tool lookup with the address given explicitly: exit=0 len=16
+direct D-Bus call: items=1 secret-bytes=[16]
+credentials file: readable, 523 bytes
+keyring files dir: readable, 2 entries
+===== C. bubblewrap: PID namespace, /run/user/1001 hidden, keyring files hidden, credentials file masked
+ns: pid=pid:[4026533179] mnt=mnt:[4026532906] net=net:[4026531833] ipc=ipc:[4026531839] user=user:[4026532895]
+procs-visible=5
+env DBUS_SESSION_BUS_ADDRESS len=28 XDG_RUNTIME_DIR len=14
+socket absent:  /run/user/1001/bus
+socket absent:  /run/user/1001/keyring/control
+socket absent:  /run/user/1001/systemd/private
+secret-tool lookup: exit=1 len=0
+secret-tool lookup with the address given explicitly: exit=1 len=0
+direct D-Bus call: FAILED org.freedesktop.DBus.Error.FileNotFound: Failed to connect to socket /run/user/1001/bus: No such file or directory
+/home/gareth/Documents/saffron/spikes/s5-keychain/r014-probe.sh: line 24: /home/gareth/.claude/.credentials.json: Permission denied
+credentials file: readable,  bytes
+keyring files dir: readable, 0 entries
