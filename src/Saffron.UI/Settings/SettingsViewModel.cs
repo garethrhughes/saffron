@@ -1,0 +1,105 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Providers;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Settings;
+
+/// <summary>One row of the Settings side panel.</summary>
+public sealed partial class SettingsSection(string name, IRelayCommand<SettingsSection> select) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public IRelayCommand<SettingsSection> SelectCommand { get; } = select;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+}
+
+/// <summary>
+/// Settings (docs/design/Providers.dc.html): six sections, of which slice 1 builds Providers. The others
+/// open the "Not built yet." page.
+/// </summary>
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    public const string ProvidersSection = "Providers";
+
+    private readonly ProviderDirectory _directory;
+
+    public SettingsViewModel(ProviderDirectory directory)
+    {
+        _directory = directory;
+        RelayCommand<SettingsSection> select = new(section => Select(section!.Name));
+        Sections = [.. new[] { "General", ProvidersSection, "Connections", "Projects", "Appearance", "Keyboard" }.Select(name => new SettingsSection(name, select))];
+        Select(ProvidersSection);
+        _directory.Changed += OnCardsChanged;
+        OnCardsChanged();
+    }
+
+    public string PanelTitle { get; } = "SETTINGS";
+
+    public string ProvidersTitle { get; } = ProvidersSection;
+
+    public string ProvidersSubtitle { get; } = "Where models come from. Agents and workflow steps pick a provider and a model from this list.";
+
+    public IReadOnlyList<SettingsSection> Sections { get; }
+
+    public ObservableCollection<ProviderCardViewModel> Cards { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProviders))]
+    public partial string SelectedSection { get; private set; } = ProvidersSection;
+
+    public bool IsProviders => SelectedSection == ProvidersSection;
+
+    public void Select(string name)
+    {
+        SelectedSection = name;
+        foreach (SettingsSection section in Sections)
+        {
+            section.IsSelected = section.Name == name;
+        }
+    }
+
+    /// <summary>Providers was opened: look again for each provider's program and keychain, without a prompt.</summary>
+    public Task RefreshAsync()
+    {
+        ProviderId[] providers = [.. Cards.Select(card => card.Id)];
+        IProviderSettings settings = _directory.Settings;
+        return Task.Run(async () =>
+        {
+            foreach (ProviderId provider in providers)
+            {
+                await settings.RefreshAsync(provider, mayPrompt: false, CancellationToken.None).ConfigureAwait(false);
+            }
+        });
+    }
+
+    public void Detach() => _directory.Changed -= OnCardsChanged;
+
+    // A card keeps its view model across updates, so what is typed in its field survives a refresh.
+    private void OnCardsChanged()
+    {
+        IReadOnlyList<ProviderCard> cards = _directory.Cards;
+        for (int index = Cards.Count - 1; index >= 0; index--)
+        {
+            if (!cards.Any(card => card.Id == Cards[index].Id))
+            {
+                Cards.RemoveAt(index);
+            }
+        }
+
+        foreach (ProviderCard card in cards)
+        {
+            if (Cards.FirstOrDefault(candidate => candidate.Id == card.Id) is { } existing)
+            {
+                existing.Update(card);
+            }
+            else
+            {
+                Cards.Add(new ProviderCardViewModel(_directory.Settings, card));
+            }
+        }
+    }
+}

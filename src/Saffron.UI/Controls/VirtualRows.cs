@@ -1,0 +1,94 @@
+namespace Saffron.UI.Controls;
+
+/// <summary>What a <see cref="VirtualList"/> draws: rows by index, and what changed.</summary>
+public interface IVirtualListSource
+{
+    int Count { get; }
+
+    object RowAt(int index);
+
+    /// <summary>Everything changed: forget every row.</summary>
+    event Action? WasReset;
+
+    /// <summary>Rows were added at an index.</summary>
+    event Action<int, int>? Inserted;
+
+    /// <summary>Rows were removed from an index.</summary>
+    event Action<int, int>? Removed;
+
+    /// <summary>One row's content changed, so its height may have: it is the only row measured again.</summary>
+    event Action<int>? Invalidated;
+}
+
+/// <summary>The rows of a virtual list. Changed on the UI thread only.</summary>
+public sealed class VirtualRows<T> : IVirtualListSource
+    where T : class
+{
+    private readonly List<T> _rows = [];
+
+    public event Action? WasReset;
+
+    public event Action<int, int>? Inserted;
+
+    public event Action<int, int>? Removed;
+
+    public event Action<int>? Invalidated;
+
+    public int Count => _rows.Count;
+
+    public T this[int index] => _rows[index];
+
+    public IReadOnlyList<T> Rows => _rows;
+
+    public object RowAt(int index) => _rows[index];
+
+    public void Reset(IEnumerable<T> rows)
+    {
+        _rows.Clear();
+        _rows.AddRange(rows);
+        WasReset?.Invoke();
+    }
+
+    public void Add(T row) => InsertRange(_rows.Count, [row]);
+
+    public void AddRange(IReadOnlyList<T> rows) => InsertRange(_rows.Count, rows);
+
+    public void InsertRange(int index, IReadOnlyList<T> rows)
+    {
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        _rows.InsertRange(index, rows);
+        Inserted?.Invoke(index, rows.Count);
+    }
+
+    public void RemoveRange(int index, int count)
+    {
+        if (count == 0)
+        {
+            return;
+        }
+
+        _rows.RemoveRange(index, count);
+        Removed?.Invoke(index, count);
+    }
+
+    /// <summary>Says that the row at <paramref name="index"/> must be measured again.</summary>
+    public void Invalidate(int index) => Invalidated?.Invoke(index);
+
+    /// <summary>The index of the last row that matches, searched from the end: the tail is where changes land.</summary>
+    public int LastIndexOf(Func<T, bool> match)
+    {
+        for (int index = _rows.Count - 1; index >= 0; index--)
+        {
+            if (match(_rows[index]))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+}

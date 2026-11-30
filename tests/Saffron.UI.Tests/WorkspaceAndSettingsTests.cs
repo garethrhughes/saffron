@@ -1,0 +1,572 @@
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
+using Saffron.UI.Infrastructure;
+using Saffron.UI.Settings;
+using Saffron.UI.Shell;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+public sealed class WorkspaceViewModelTests
+{
+    private static WorkspaceViewModel Create(Harness harness) => new(harness.World.Workspace, harness.Services);
+
+    private static WorkspaceDeltaBatch Reset(Harness harness) => new([new WorkspaceReset(harness.World.Workspace.Snapshot)]);
+
+    [Fact]
+    public void The_side_panel_lists_the_frames_sections_rows_and_marks()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(Reset(harness));
+
+        workspace.Entries.Select(entry => (entry.Kind, entry.Text)).ShouldBe(
+        [
+            (SidePanelEntryKind.SectionLabel, "SCRATCHPAD"),
+            (SidePanelEntryKind.ScratchpadThread, "Outline for the agents talk"),
+            (SidePanelEntryKind.ScratchpadThread, "Compare embedding models"),
+            (SidePanelEntryKind.SectionLabel, "PROJECTS"),
+            (SidePanelEntryKind.Project, "saffron"),
+            (SidePanelEntryKind.ProjectThread, "New thread"),
+            (SidePanelEntryKind.ProjectThread, "Model calls behind a Provider"),
+            (SidePanelEntryKind.ProjectThread, "Document the workflow file"),
+            (SidePanelEntryKind.Project, "squirrel-notes"),
+            (SidePanelEntryKind.Project, "fragile"),
+        ]);
+        workspace.Entries.Where(entry => entry.HasMark).Select(entry => (entry.Mark, entry.MarkLabel)).ShouldBe(
+            [(StatusMarkKind.Working, "Working"), (StatusMarkKind.NeedsYou, "Needs you")]);
+        workspace.Entries.Single(entry => entry.IsSelected).Text.ShouldBe("New thread");
+        workspace.Entries.Single(entry => entry.IsEmphasised).Text.ShouldBe("saffron");
+        workspace.NeedsYouCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public void With_no_project_the_projects_section_is_not_drawn()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(Reset(harness));
+
+        workspace.Entries.Select(entry => entry.Text).ShouldBe(["SCRATCHPAD", "New thread"]);
+    }
+
+    [Fact]
+    public void A_changed_row_replaces_the_row_with_its_id_at_the_index_given()
+    {
+        ThreadRow a = new(new ThreadId("a"), "A", ThreadState.Done, ThreadStateReason.None);
+        ThreadRow b = new(new ThreadId("b"), "B", ThreadState.Done, ThreadStateReason.None);
+        WorkspaceSnapshot snapshot = new([a, b], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+
+        WorkspaceSnapshot moved = WorkspaceViewModel.Reduce(snapshot, new ThreadRowChanged(b with { State = ThreadState.Working }, null, 0));
+        WorkspaceSnapshot added = WorkspaceViewModel.Reduce(moved, new ThreadRowChanged(new ThreadRow(new ThreadId("c"), "C", ThreadState.Working, ThreadStateReason.None), null, 1));
+
+        moved.Scratchpad.Select(row => row.Title).ShouldBe(["B", "A"]);
+        moved.Scratchpad[0].State.ShouldBe(ThreadState.Working);
+        added.Scratchpad.Select(row => row.Title).ShouldBe(["B", "C", "A"]);
+    }
+
+    [Fact]
+    public void A_removed_row_goes_from_whichever_list_held_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        workspace.Apply(Reset(harness));
+
+        workspace.Apply(new WorkspaceDeltaBatch([new ThreadRowRemoved(Fixtures.MainThread), new ThreadRowRemoved(Fixtures.OutlineThread)]));
+
+        workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Model calls behind a Provider");
+        workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Outline for the agents talk");
+    }
+
+    [Theory]
+    [InlineData(ProviderConnection.Connected, StatusMarkKind.Connected, "Claude token")]
+    [InlineData(ProviderConnection.NotConnected, StatusMarkKind.Waiting, "Not connected")]
+    [InlineData(ProviderConnection.SecretStoreUnavailable, StatusMarkKind.Waiting, "Not connected")]
+    [InlineData(ProviderConnection.SecretStoreLocked, StatusMarkKind.Waiting, "Not connected")]
+    public void The_footer_shows_the_provider_and_how_it_is_signed_in(ProviderConnection connection, StatusMarkKind mark, string detail)
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Anthropic", "Claude token", connection))]));
+
+        workspace.FooterName.ShouldBe("Anthropic");
+        workspace.FooterMark.ShouldBe(mark);
+        workspace.FooterDetail.ShouldBe(detail);
+    }
+
+    [Fact]
+    public void The_selection_decides_what_the_main_region_shows()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(Reset(harness));
+        workspace.IsThread.ShouldBeTrue();
+        workspace.OpenThread!.Id.ShouldBe(Fixtures.MainThread);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new NewThreadSelected(new ScratchpadSource()))]));
+        workspace.IsNewThread.ShouldBeTrue();
+        workspace.NewThread!.Source.ShouldBe(new ScratchpadSource());
+    }
+
+    [Fact]
+    public void A_batch_that_leaves_the_selection_alone_keeps_the_open_thread()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        workspace.Apply(Reset(harness));
+        ThreadViewModel open = workspace.OpenThread!;
+
+        workspace.Apply(new WorkspaceDeltaBatch([new NeedsYouCountChanged(0)]));
+
+        workspace.OpenThread.ShouldBeSameAs(open);
+    }
+
+    [Fact]
+    public async Task Clicking_a_thread_row_asks_the_service_to_select_it_and_the_new_thread_action_offers_only_the_scratchpad()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        workspace.Activate();
+        await harness.Ui.Until(() => workspace.Entries.Count > 0);
+
+        SidePanelEntry row = workspace.Entries.Single(entry => entry.Text == "Compare embedding models");
+        row.SelectCommand!.Execute(row);
+        await harness.Ui.Until(() => workspace.OpenThread?.Id == Fixtures.EmbeddingThread);
+        await workspace.NewScratchpadThreadAsync();
+        await harness.Ui.Until(() => workspace.IsNewThread);
+
+        harness.World.Workspace.Selections.ShouldBe([new ThreadSelected(Fixtures.EmbeddingThread), new NewThreadSelected(new ScratchpadSource())]);
+    }
+}
+
+public sealed class ProviderCardViewModelTests
+{
+    private static ProviderCardViewModel Card(string fixture, out FakeWorld world)
+    {
+        world = Fixtures.Create(fixture)!;
+        return new ProviderCardViewModel(world.Providers, world.Providers.Cards[0]);
+    }
+
+    [Fact]
+    public void A_connected_card_is_the_frames_card_plus_the_program_row_and_the_data_line()
+    {
+        ProviderCardViewModel card = Card(Fixtures.Providers, out _);
+
+        card.Name.ShouldBe("Anthropic");
+        card.IsDefault.ShouldBeTrue();
+        card.StatusText.ShouldBe("Connected");
+        card.StatusMark.ShouldBe(StatusMarkKind.Done);
+        card.CredentialLabel.ShouldBe("Claude token");
+        card.CredentialDetail.ShouldBe("Kept in your system keychain. Saffron never writes it to a file or a log.");
+        card.Mode.ShouldBe(CredentialRowMode.Stored);
+        card.Models.Select(model => model.Alias).ShouldBe(["opus", "sonnet", "haiku"]);
+        card.RuntimeName.ShouldBe("Claude Code");
+        card.RuntimeVersion.ShouldBe("2.1.332");
+        card.RuntimeNote.ShouldBe(string.Empty);
+        card.DataLine.ShouldBe("Running a thread sends its messages, tool results and the files the agent reads to Anthropic.");
+    }
+
+    [Fact]
+    public async Task Saving_hands_the_text_over_as_a_secret_and_leaves_the_field_empty()
+    {
+        ProviderCardViewModel card = Card(Fixtures.FirstRun, out FakeWorld world);
+        card.Mode.ShouldBe(CredentialRowMode.Entry);
+        card.EntryHint.ShouldBe("Paste the token from `claude setup-token`");
+        card.TokenText = "seeded-token-value";
+
+        await card.SaveAsync();
+        card.Update(world.Providers.Cards[0]);
+
+        SaveCredentialCall call = world.Providers.Saves.ShouldHaveSingleItem();
+        call.Value.Reveal().ShouldBe("seeded-token-value");
+        call.CredentialKind.ShouldBe("claude-token");
+        card.TokenText.ShouldBe(string.Empty);
+        card.Mode.ShouldBe(CredentialRowMode.Stored);
+        card.StatusText.ShouldBe("Connected");
+    }
+
+    [Theory]
+    [InlineData(CredentialSaveOutcome.Empty, "Paste your Claude token first.")]
+    [InlineData(CredentialSaveOutcome.Malformed, "That doesn't look like a Claude token.")]
+    public async Task A_save_that_stored_nothing_says_so_under_the_field(CredentialSaveOutcome outcome, string line)
+    {
+        ProviderCardViewModel card = Card(Fixtures.FirstRun, out FakeWorld world);
+        world.Providers.SaveResult = _ => new CredentialSaveResult(outcome);
+        card.TokenText = "x";
+
+        await card.SaveAsync();
+
+        card.EntryError.ShouldBe(line);
+        card.HasEntryError.ShouldBeTrue();
+        card.Mode.ShouldBe(CredentialRowMode.Entry);
+    }
+
+    [Fact]
+    public async Task When_the_keychain_goes_away_during_a_save_the_field_is_emptied()
+    {
+        ProviderCardViewModel card = Card(Fixtures.FirstRun, out FakeWorld world);
+        world.Providers.SaveResult = _ => new CredentialSaveResult(CredentialSaveOutcome.StoreUnavailable, SecretStoreProblem.NoProvider);
+        card.TokenText = "seeded-token-value";
+
+        await card.SaveAsync();
+
+        card.TokenText.ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public void Replace_swaps_the_buttons_for_the_field_with_a_cancel_and_cancel_empties_it()
+    {
+        ProviderCardViewModel card = Card(Fixtures.Providers, out _);
+
+        card.ReplaceCommand.Execute(null);
+        card.ShowsEntry.ShouldBeTrue();
+        card.ShowsCancel.ShouldBeTrue();
+        card.TokenText = "typed";
+        card.CancelReplaceCommand.Execute(null);
+
+        card.ShowsStoredButtons.ShouldBeTrue();
+        card.TokenText.ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public async Task Disconnect_deletes_the_stored_credential()
+    {
+        ProviderCardViewModel card = Card(Fixtures.Providers, out FakeWorld world);
+
+        await card.DisconnectAsync();
+        card.Update(world.Providers.Cards[0]);
+
+        world.Providers.Disconnects.ShouldBe([Fixtures.Provider]);
+        card.Mode.ShouldBe(CredentialRowMode.Entry);
+        card.StatusText.ShouldBe("Not connected");
+    }
+
+    [Fact]
+    public async Task An_unreachable_keychain_shows_why_with_try_again_and_no_field()
+    {
+        ProviderCardViewModel card = Card(Fixtures.KeychainUnavailable, out FakeWorld world);
+
+        card.StatusText.ShouldBe("Keychain unavailable");
+        card.StatusMark.ShouldBe(StatusMarkKind.Stopped);
+        card.CredentialDetail.ShouldStartWith("Saffron can't reach a system keychain on this computer");
+        card.ShowsEntry.ShouldBeFalse();
+        card.ShowsStoredButtons.ShouldBeFalse();
+        card.StoreButtonText.ShouldBe("Try again");
+        await card.RetryStoreAsync();
+
+        world.Providers.Refreshes.ShouldBe([new RefreshCall(Fixtures.Provider, MayPrompt: false)]);
+    }
+
+    [Fact]
+    public async Task A_locked_keychain_offers_unlock_which_may_prompt()
+    {
+        ProviderCardViewModel card = Card(Fixtures.KeychainLocked, out FakeWorld world);
+
+        card.StatusText.ShouldBe("Keychain locked");
+        card.CredentialDetail.ShouldBe("Your keychain is locked. Unlock it to use your Claude token.");
+        card.StoreButtonText.ShouldBe("Unlock");
+        await card.RetryStoreAsync();
+        card.Update(world.Providers.Cards[0]);
+
+        world.Providers.Refreshes.ShouldBe([new RefreshCall(Fixtures.Provider, MayPrompt: true)]);
+        card.StatusText.ShouldBe("Connected");
+        card.Mode.ShouldBe(CredentialRowMode.Stored);
+    }
+
+    [Fact]
+    public void A_platform_with_no_keychain_code_offers_no_button()
+    {
+        ProviderCardViewModel card = Card(Fixtures.KeychainUnavailable, out FakeWorld world);
+
+        card.Update(world.Providers.Cards[0] with { StoreProblem = SecretStoreProblem.NotSupportedOnThisPlatform });
+
+        card.ShowsStoreButton.ShouldBeFalse();
+        card.CredentialDetail.ShouldBe("Keeping a token isn't built for this operating system yet.");
+    }
+
+    [Fact]
+    public void A_rejected_token_and_a_missing_or_untested_program_are_said_on_the_card()
+    {
+        ProviderCardViewModel rejected = Card(Fixtures.TokenRejected, out _);
+        ProviderCardViewModel missing = Card(Fixtures.RuntimeMissing, out FakeWorld world);
+
+        rejected.StatusText.ShouldBe("Token rejected");
+        rejected.IsStatusDanger.ShouldBeTrue();
+        missing.StatusText.ShouldBe("Claude Code not found");
+        missing.RuntimeNote.ShouldBe("Not found on your PATH");
+        missing.HasRuntimeVersion.ShouldBeFalse();
+
+        missing.Update(world.Providers.Cards[0] with { Runtime = new RuntimeCard("Claude Code", RuntimeState.Found, "9.9.9", IsTestedVersion: false) });
+        missing.RuntimeVersion.ShouldBe("9.9.9");
+        missing.RuntimeNote.ShouldBe("not a version Saffron was tested with");
+    }
+}
+
+public sealed class SettingsAndSessionTests
+{
+    private sealed class Chrome : Saffron.Contracts.Windowing.IWindowChrome
+    {
+        public bool DrawsWindowControls => true;
+
+        public void Minimise()
+        {
+        }
+
+        public void ToggleMaximise()
+        {
+        }
+
+        public void Close()
+        {
+        }
+    }
+
+    private static (AppSession Session, ShellViewModel Shell, Func<int> Created) Create(Harness harness)
+    {
+        ShellViewModel shell = new(new Chrome(), new TestKeyboard());
+        int created = 0;
+        AppSession session = new(harness.World.Host, harness.Ui, shell, () =>
+        {
+            created++;
+            return new SessionViewModels(harness.Providers, new WorkspaceViewModel(harness.World.Workspace, harness.Services), new SettingsViewModel(harness.Providers));
+        });
+        return (session, shell, () => created);
+    }
+
+    [Fact]
+    public void Settings_lists_six_sections_and_opens_on_providers_with_a_card_per_provider()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Providers)!);
+        SettingsViewModel settings = new(harness.Providers);
+
+        settings.Sections.Select(section => section.Name).ShouldBe(["General", "Providers", "Connections", "Projects", "Appearance", "Keyboard"]);
+        settings.Sections.Single(section => section.IsSelected).Name.ShouldBe("Providers");
+        settings.Cards.ShouldHaveSingleItem().Name.ShouldBe("Anthropic");
+
+        settings.Sections[0].SelectCommand.Execute(settings.Sections[0]);
+        settings.IsProviders.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_card_keeps_its_view_model_and_its_field_when_the_list_is_sent_again()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
+        SettingsViewModel settings = new(harness.Providers);
+        ProviderCardViewModel card = settings.Cards[0];
+        card.TokenText = "half pasted";
+
+        harness.Providers.Apply([harness.World.Providers.Cards[0] with { Runtime = null }]);
+
+        settings.Cards.ShouldHaveSingleItem().ShouldBeSameAs(card);
+        card.TokenText.ShouldBe("half pasted");
+        card.HasRuntime.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Opening_providers_looks_again_for_the_program_and_the_keychain_without_a_prompt()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Providers)!);
+        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+
+        shell.OpenProviders();
+        for (int attempt = 0; attempt < 500 && harness.World.Providers.Refreshes.Count == 0; attempt++)
+        {
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+
+        shell.ShowsSettings.ShouldBeTrue();
+        harness.World.Providers.Refreshes.ShouldBe([new RefreshCall(Fixtures.Provider, MayPrompt: false)]);
+    }
+
+    [Fact]
+    public async Task A_ready_engine_shows_the_workspace_and_feeds_the_needs_you_pill()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        shell.Stage.ShouldBe(AppStage.Starting);
+
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+
+        shell.Stage.ShouldBe(AppStage.Ready);
+        shell.ShowsWorkspace.ShouldBeTrue();
+        harness.World.Host.StartCalls.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(Fixtures.MigrationFailed, "Saffron couldn't update its database, so it put the previous one back. No thread can start until this is fixed.")]
+    [InlineData(Fixtures.DatabaseNewer, "This database was written by a newer version of Saffron. Nothing in it was changed. Install the newer version to open it.")]
+    [InlineData(Fixtures.StorageUnavailable, "Saffron couldn't open its database.")]
+    public async Task An_engine_that_did_not_start_shows_the_error_with_the_log_folder_and_builds_nothing_that_calls_a_service(string fixture, string sentence)
+    {
+        using Harness harness = new(Fixtures.Create(fixture)!);
+        (AppSession session, ShellViewModel shell, Func<int> created) = Create(harness);
+
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        shell.NewThreadCommand.Execute(null);
+
+        shell.IsStartupError.ShouldBeTrue();
+        shell.StartupErrorText.ShouldBe(sentence);
+        shell.LogDirectory.ShouldBe(FakeEngineHost.FixtureLogDirectory);
+        shell.ShowsWorkspace.ShouldBeFalse();
+        shell.Workspace.ShouldBeNull();
+        created().ShouldBe(0);
+        harness.World.Workspace.Selections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Stopping_stops_the_engine()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, _, _) = Create(harness);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+
+        await session.StopAsync(TestContext.Current.CancellationToken);
+
+        harness.World.Host.StopCalls.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(RailDestination.Workflows, "Workflows")]
+    [InlineData(RailDestination.AgentsAndSkills, "Agents and skills")]
+    [InlineData(RailDestination.RunHistory, "Run history")]
+    public async Task A_destination_that_is_not_built_shows_its_name_and_not_built_yet(RailDestination destination, string title)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+
+        shell.SelectedDestination = destination;
+
+        shell.ShowsNotBuilt.ShouldBeTrue();
+        shell.NotBuiltTitle.ShouldBe(title);
+        shell.NotBuiltText.ShouldBe("Not built yet.");
+    }
+}
+
+public sealed class EventLogViewModelTests
+{
+    [Fact]
+    public async Task The_panel_lists_a_finished_turns_events_in_order_with_sizes_and_names_only()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        using EventLogViewModel log = new(harness.World.Threads, harness.Ui, Fixtures.MainThread);
+
+        log.Activate();
+        await harness.Ui.Until(() => log.Rows.Count == 7);
+
+        log.Rows.Rows.Select(row => row.Kind).ShouldBe(["message", "state_changed", "step_started", "message", "usage", "step_finished", "state_changed"]);
+        log.Rows[0].FieldsText.ShouldBe("role user  chars 104");
+        log.Rows[0].SeqText.ShouldBe("1");
+        log.Rows[0].TimeText.ShouldBe("09:14:01");
+        log.Rows[4].FieldsText.ShouldBe("input 1204  output 58  cache_read 0  cache_write 0");
+    }
+
+    [Fact]
+    public void A_later_batch_appends_and_carries_the_current_has_older()
+    {
+        using Harness harness = new();
+        using EventLogViewModel log = new(harness.World.Threads, harness.Ui, new ThreadId("t"));
+        EventLogRow Row(long seq) => new(seq, DateTimeOffset.UnixEpoch, "message", null, []);
+
+        log.Apply(new EventLogBatch(true, [Row(5)], HasOlder: true));
+        log.Apply(new EventLogBatch(false, [Row(6)], HasOlder: false));
+
+        log.Rows.Rows.Select(row => row.Seq).ShouldBe([5, 6]);
+        log.HasOlder.ShouldBeFalse();
+    }
+}
+
+public sealed class FakesTests
+{
+    private static readonly ThreadId Unknown = new("nobody");
+
+    [Fact]
+    public async Task An_unknown_thread_takes_commands_without_effect_and_reads_as_removed_or_empty()
+    {
+        FakeThreadService threads = new();
+
+        await threads.DeleteAsync(Unknown, TestContext.Current.CancellationToken);
+        await threads.PauseAsync(Unknown, TestContext.Current.CancellationToken);
+        (await threads.SendAsync(Unknown, "x", TestContext.Current.CancellationToken)).ShouldBe(SendBlock.None);
+        List<ThreadDeltaBatch> batches = [];
+        await foreach (ThreadDeltaBatch batch in threads.ObserveAsync(Unknown, 10, TestContext.Current.CancellationToken))
+        {
+            batches.Add(batch);
+        }
+
+        batches.ShouldHaveSingleItem().Deltas.ShouldHaveSingleItem().ShouldBeOfType<ThreadRemoved>();
+        (await threads.ReadOlderAsync(Unknown, 5, 10, TestContext.Current.CancellationToken)).Items.ShouldBeEmpty();
+        (await threads.ReadOlderEventsAsync(Unknown, 5, 10, TestContext.Current.CancellationToken)).Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Every_named_fixture_exists_and_an_unknown_name_or_screen_does_not()
+    {
+        foreach (string name in Fixtures.Names)
+        {
+            Fixtures.Create(name).ShouldNotBeNull(name);
+        }
+
+        Fixtures.Create("keychain-unavailable@providers")!.Screen.ShouldBe(FixtureScreen.Providers);
+        Fixtures.Create("nope").ShouldBeNull();
+        Fixtures.Create("Main@nowhere").ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_long_thread_fixture_holds_five_thousand_items()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.LongThread)!;
+
+        world.Threads.ItemsOf(Fixtures.ScriptedThread).Count.ShouldBe(Fixtures.LongThreadItems);
+    }
+
+    [Fact]
+    public async Task The_streaming_script_sends_at_most_thirty_batches_a_second_with_one_tail_append_each_and_all_the_text()
+    {
+        ManualTimeProvider time = new();
+        FakeWorld world = Fixtures.Create(Fixtures.Streaming, time)!;
+        world.Reply = null;
+        using Harness harness = new(world);
+        ScriptedBlock[] reply = [.. Enumerable.Repeat(Fixtures.ExampleReply, 5).SelectMany(blocks => blocks)];
+        StreamScript script = new(world.Threads, time, Fixtures.ScriptedThread, reply);
+        List<ThreadDeltaBatch> batches = [];
+        using Subscription subscription = Subscription.Start(token => world.Threads.ObserveAsync(Fixtures.ScriptedThread, 10, token), harness.Ui, batches.Add);
+        await harness.Ui.Until(() => batches.Count == 1);
+
+        script.Start();
+        List<int> perSecond = [];
+        for (int second = 0; second < 10; second++)
+        {
+            int before = script.BatchesPublished;
+            time.Advance(TimeSpan.FromSeconds(1));
+            perSecond.Add(script.BatchesPublished - before);
+        }
+
+        await harness.Ui.Until(() => batches.Any(batch => batch.Deltas.OfType<MessageClosed>().Any()));
+
+        perSecond[0].ShouldBe(30);
+        perSecond.ShouldAllBe(count => count <= 30);
+        batches.ShouldAllBe(batch => batch.Deltas.OfType<TailTextAppended>().Count() <= 1);
+        string streamed = string.Concat(batches.SelectMany(batch => batch.Deltas.OfType<TailTextAppended>()).Select(tail => tail.Text));
+        streamed.ShouldBe(string.Concat(reply.Select(block => block.Source)));
+        AgentMessageItem message = world.Threads.ItemsOf(Fixtures.ScriptedThread).OfType<AgentMessageItem>().Last();
+        message.Blocks.ShouldBe(reply.Select(block => block.Closed));
+        message.IsStreaming.ShouldBeFalse();
+        world.Threads.HeaderOf(Fixtures.ScriptedThread)!.State.ShouldBe(ThreadState.Done);
+    }
+}

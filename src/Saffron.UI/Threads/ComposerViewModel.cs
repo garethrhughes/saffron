@@ -1,0 +1,145 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>The composer's two forms (docs/design/WsNew.dc.html and Main.dc.html).</summary>
+public enum ComposerForm
+{
+    /// <summary>Starts a thread: a tall input, Enter inserts a line, the primary modifier with Enter starts.</summary>
+    NewThread,
+
+    /// <summary>Replies in a thread: one line that grows, Enter sends, Shift+Enter inserts a line.</summary>
+    Reply,
+}
+
+/// <summary>
+/// The composer: the text, the chips (drawn and inert in slice 1, design question DQ-20), why it cannot send,
+/// and the keys. It makes no service call itself: the owner supplies what submitting does.
+/// </summary>
+public sealed partial class ComposerViewModel : ObservableObject
+{
+    public static readonly KeyChord Enter = new(KeyModifiers.None, KeyNames.Enter);
+    public static readonly KeyChord PrimaryEnter = new(KeyModifiers.Primary, KeyNames.Enter);
+
+    private readonly ProviderDirectory _providers;
+    private readonly Func<string, Task> _submit;
+
+    public ComposerViewModel(ComposerForm form, IKeyboardService keyboard, ProviderDirectory providers, Func<string, Task> submit, Action openProviders)
+    {
+        Form = form;
+        _providers = providers;
+        _submit = submit;
+        KeyCap = form == ComposerForm.NewThread ? keyboard.Describe(PrimaryEnter) : string.Empty;
+        OpenProvidersCommand = new RelayCommand(openProviders);
+        _providers.Changed += OnProvidersChanged;
+    }
+
+    public ComposerForm Form { get; }
+
+    public bool IsNewThreadForm => Form == ComposerForm.NewThread;
+
+    /// <summary>The input's accessible name, as the frames label it.</summary>
+    public string InputLabel => IsNewThreadForm ? "Task" : "Message this thread";
+
+    /// <summary>
+    /// PLACEHOLDER: the frames' placeholders name files, skills and steps, none of which exist in slice 1. The
+    /// new-thread form keeps the frame's first sentence; the reply form uses the frame's label.
+    /// </summary>
+    public string Placeholder => IsNewThreadForm ? "Ask for anything." : "Message this thread";
+
+    /// <summary>The send button's accessible name, as the frames label it.</summary>
+    public string SubmitLabel => IsNewThreadForm ? "Start thread" : "Send";
+
+    /// <summary>The key cap beside Start thread; empty in the reply form, which draws none.</summary>
+    public string KeyCap { get; }
+
+    public bool ShowsKeyCap => KeyCap.Length > 0;
+
+    public IRelayCommand OpenProvidersCommand { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(IsPlaceholderVisible))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial string Text { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial IReadOnlyList<ComposerChip> Chips { get; private set; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(BlockSentence))]
+    [NotifyPropertyChangedFor(nameof(HasBlockSentence))]
+    [NotifyPropertyChangedFor(nameof(OffersProviders))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial SendBlock Block { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial bool IsSubmitting { get; private set; }
+
+    public bool IsPlaceholderVisible => Text.Length == 0;
+
+    public bool CanSubmit => Block == SendBlock.None && !IsSubmitting && !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>The one line above a blocked composer, or empty.</summary>
+    public string BlockSentence => RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
+
+    public bool HasBlockSentence => BlockSentence.Length > 0;
+
+    public bool OffersProviders => RunSentences.BlockLeadsToProviders(Block);
+
+    public void Apply(ComposerState state)
+    {
+        Block = state.Block;
+        Chips = state.Chips;
+    }
+
+    /// <summary>
+    /// A key pressed in the input. Returns true when the composer used it, so the input must not also type it.
+    /// </summary>
+    public bool HandleKey(KeyChord chord)
+    {
+        bool submits = IsNewThreadForm ? chord == PrimaryEnter : chord == Enter || chord == PrimaryEnter;
+        if (!submits)
+        {
+            return false;
+        }
+
+        _ = SubmitAsync();
+        return true;
+    }
+
+    /// <summary>Hands the text to the owner, off the UI thread. Does nothing while the composer cannot send.</summary>
+    [RelayCommand(CanExecute = nameof(CanSubmit))]
+    public async Task SubmitAsync()
+    {
+        if (!CanSubmit)
+        {
+            return;
+        }
+
+        string text = Text;
+        IsSubmitting = true;
+        try
+        {
+            await _submit(text).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+
+    public void Detach() => _providers.Changed -= OnProvidersChanged;
+
+    private void OnProvidersChanged()
+    {
+        OnPropertyChanged(nameof(BlockSentence));
+        OnPropertyChanged(nameof(HasBlockSentence));
+    }
+}
