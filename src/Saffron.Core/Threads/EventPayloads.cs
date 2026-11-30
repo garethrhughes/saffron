@@ -5,7 +5,7 @@ using Saffron.Core.Providers;
 
 namespace Saffron.Core.Threads;
 
-/// <summary>The event kinds slice 1 writes (ADR 0011; feature brief 0001, section 3.2).</summary>
+/// <summary>The event kinds slices 1 and 2a write (ADR 0011; feature brief 0001, section 3.2; feature 0002, section 4.2).</summary>
 public static class EventKinds
 {
     public const string Message = "message";
@@ -14,9 +14,28 @@ public static class EventKinds
     public const string Usage = "usage";
     public const string StateChanged = "state_changed";
     public const string Error = "error";
+    public const string ToolCall = "tool_call";
+
+    /// <summary>Completes a <see cref="ToolCall"/>, named by its <c>ref_seq</c>. Not an item: it sets its call's status.</summary>
+    public const string ToolResult = "tool_result";
 
     /// <summary>The kinds the thread view draws a row for.</summary>
-    public static IReadOnlyList<string> Items { get; } = [Message, Error];
+    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
+}
+
+/// <summary>A <c>tool_result</c>'s outcome. <see cref="Interrupted"/> is written by Core for a call still open when its turn ended.</summary>
+public static class ToolOutcomes
+{
+    public const string Succeeded = "succeeded";
+    public const string Failed = "failed";
+    public const string Denied = "denied";
+    public const string Interrupted = "interrupted";
+}
+
+/// <summary>Where a user <c>message</c> came from, when not typed and sent (feature 0002, section 5.3).</summary>
+public static class MessageOrigins
+{
+    public const string Retry = "retry";
 }
 
 public static class MessageRoles
@@ -33,7 +52,20 @@ public static class StepOutcomes
 }
 
 /// <param name="Interrupted">Only on an agent message that was cut off.</param>
-public sealed record MessagePayload(string Role, string Text, bool? Interrupted = null);
+/// <param name="Origin">Only on a user message a Retry sent: <c>retry</c>.</param>
+public sealed record MessagePayload(string Role, string Text, bool? Interrupted = null, string? Origin = null);
+
+/// <summary>A <c>tool_call</c> (feature 0002, section 4.2). Flushed when it arrives (D-10).</summary>
+/// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>
+/// <param name="Verdict">The adapter's own check: <c>allowed</c>, <c>not_granted</c>, <c>outside_folder</c>.</param>
+/// <param name="Input">The call's input JSON, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
+public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated);
+
+/// <summary>A <c>tool_result</c>; its event's <c>ref_seq</c> is the call's seq.</summary>
+/// <param name="Output">The result's text, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
+/// <param name="Tail">Only for failed and denied: the last two non-empty lines, at most 200 characters.</param>
+/// <param name="ExitCode">Null from an adapter that reports no exit codes.</param>
+public sealed record ToolResultPayload(string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null);
 
 public sealed record StepStartedPayload(string Agent, string Model, string RunId);
 
@@ -65,6 +97,8 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(UsagePayload))]
 [JsonSerializable(typeof(StateChangedPayload))]
 [JsonSerializable(typeof(ErrorPayload))]
+[JsonSerializable(typeof(ToolCallPayload))]
+[JsonSerializable(typeof(ToolResultPayload))]
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]

@@ -36,6 +36,9 @@ internal sealed class LiveMessage(long seq, long openedAt)
 
 internal enum StopReason { None, Pause, Delete, StorageFailed }
 
+/// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
+internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt);
+
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>
 internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
 {
@@ -117,6 +120,15 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public ActiveTurn? Turn { get; set; }
 
     public LiveMessage? Live { get; set; }
+
+    /// <summary>The turn's tool calls that have no result yet, by the runtime's call id (feature 0002, section 4.2).</summary>
+    public Dictionary<string, OpenToolCall> OpenCalls { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Calls that finished (succeeded, failed or denied) in the current or last step; the failure card counts them.</summary>
+    public int FinishedCalls { get; set; }
+
+    /// <summary>The failure card while the thread is Failed; null otherwise (section 5.2).</summary>
+    public FailureCard? Failure { get; set; }
 
     public bool Deleted { get; set; }
 

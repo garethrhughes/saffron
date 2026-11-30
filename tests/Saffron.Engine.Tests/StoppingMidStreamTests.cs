@@ -68,6 +68,34 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'error'").ShouldBe(["0"]);
     }
 
+    /// <summary>
+    /// AC-18 (feature 0002): Pause while a tool call is open waits for the provider to stop, then closes the call
+    /// as interrupted in the same transaction as the stop.
+    /// </summary>
+    [Fact]
+    public async Task Pause_during_an_open_tool_call_closes_it_as_interrupted()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.StopDelay = StopTakes;
+        TurnGate inCall = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(ToolEventTests.Write("c1")).Wait(inCall).Emit(ToolEventTests.Done("c1")).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await inCall.Reached.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+
+        await _fixture.Engine.Threads.PauseAsync(thread, TestContext.Current.CancellationToken);
+
+        _fixture.Provider.RunningTurns.ShouldBe(0);
+        _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["stopped/paused"]);
+        _fixture.Column("SELECT kind FROM event WHERE seq > (SELECT seq FROM event WHERE kind = 'tool_call') ORDER BY seq").ShouldBe(["tool_result", "step_finished", "state_changed"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.outcome') || '/' || ref_seq FROM event WHERE kind = 'tool_result'")
+            .ShouldBe([$"interrupted/{view.ToolCalls[0].Seq}"]);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        view.ToolCalls.ShouldHaveSingleItem().Status.ShouldBe(ToolCallStatus.Interrupted);
+        view.Failure.ShouldBeNull();
+    }
+
     /// <summary>A thread whose turn has just received text (so a checkpoint is owed) and is waiting for more.</summary>
     private async Task<ThreadId> StreamingThreadAsync()
     {

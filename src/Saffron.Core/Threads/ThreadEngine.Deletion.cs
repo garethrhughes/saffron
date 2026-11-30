@@ -67,6 +67,15 @@ internal sealed partial class ThreadEngine
             }
         }
 
+        // 4b: blob folders of threads that no longer exist (feature 0002, section 4.6).
+        foreach (string folder in Folders(paths.BlobRoot))
+        {
+            if (!live.Contains(Path.GetFileName(folder)))
+            {
+                Count(TryDelete(folder), ref orphans, ref failures);
+            }
+        }
+
         foreach (string providerFolder in Folders(paths.ProviderRoot))
         {
             string providerId = Path.GetFileName(providerFolder);
@@ -252,7 +261,20 @@ internal sealed partial class ThreadEngine
             scratchGone = false;
         }
 
-        return await RemoveProviderFilesAsync(threadId, providerId, session).ConfigureAwait(false) && scratchGone;
+        // 4b. Its blobs: one folder (feature 0002, section 4.6).
+        bool blobsGone;
+        try
+        {
+            PrivateFiles.DeleteDirectory(paths.BlobDirectory(threadId));
+            blobsGone = true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            FilesNotRemoved(logger, threadId, "blob folder", failure.GetType().Name);
+            blobsGone = false;
+        }
+
+        return await RemoveProviderFilesAsync(threadId, providerId, session).ConfigureAwait(false) && scratchGone && blobsGone;
     }
 
     private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session)

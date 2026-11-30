@@ -80,6 +80,7 @@ internal static class EngineCommands
     {
         ProviderCard card = await FirstAsync(engine.Providers.ObserveAsync(CancellationToken.None), cards => cards[0]);
         Console.WriteLine($"provider: {card.Name}; connection {card.Connection}; runtime {card.Runtime?.Name}: {card.Runtime?.State} {card.Runtime?.Version} tested={card.Runtime?.IsTestedVersion}");
+        Console.WriteLine($"runtime trust: {card.Runtime?.Trust} {card.Runtime?.ProblemCode}; found {card.Runtime?.FoundPath} -> {card.Runtime?.ResolvedPath ?? "(same)"}");
         return 0;
     }
 
@@ -165,6 +166,17 @@ internal static class EngineCommands
                             Console.WriteLine($"error row: {error.Kind} retryable={error.Retryable} retryAfter={error.RetryAfter:O}");
                         }
 
+                        foreach (ToolCallItem call in appended.Items.OfType<ToolCallItem>())
+                        {
+                            Console.WriteLine($"tool row {call.Seq}: {call.Tool} {call.Target} {call.Status}");
+                        }
+
+                        break;
+                    case ItemReplaced { Item: ToolCallItem call }:
+                        Console.WriteLine($"tool row {call.Seq}: {call.Tool} {call.Status}{(call.Tail is null ? string.Empty : " | " + call.Tail.Replace('\n', ' '))}");
+                        break;
+                    case FailureChanged failure:
+                        Console.WriteLine($"failure card: {failure.Card?.Kind} canRetry={failure.Card?.CanRetry} finished={failure.Card?.ToolCallsFinished}");
                         break;
                     default:
                         break;

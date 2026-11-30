@@ -54,7 +54,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         ISecretStore logged = new LoggingSecretStore(secrets, loggers.CreateLogger<LoggingSecretStore>());
         ThreadCatalog catalog = new();
         _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, loggers.CreateLogger<ProviderSettingsService>());
-        _threads = new ThreadEngine(options.Paths, store, provider, logged, _settings, catalog, _lifecycle, time, loggers.CreateLogger<ThreadEngine>());
+        BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
+        _threads = new ThreadEngine(options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, loggers.CreateLogger<ThreadEngine>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _lifecycle, time);
     }
 

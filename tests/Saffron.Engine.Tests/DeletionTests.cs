@@ -22,13 +22,18 @@ public sealed class DeletionTests : IAsyncDisposable
         await _fixture.StartAsync();
         ThreadId kept = await _fixture.RunThreadAsync("A thread that stays");
         TurnGate hold = new();
-        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("An answer about the " + Canary)).Wait(hold));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("An answer about the " + Canary))
+            .Emit(ToolEventTests.Write("c1", "notes.txt", Canary + new string('z', Saffron.Core.Storage.BlobStore.InlineLimitBytes))).Emit(ToolEventTests.Done("c1"))
+            .Wait(hold));
         ThreadId doomed = await _fixture.StartThreadAsync("A question with the " + Canary);
         await using ThreadView view = _fixture.Observe(doomed);
         await hold.Reached;
         File.WriteAllText(Path.Combine(_fixture.Paths.ScratchDirectory(doomed.Value), "left-by-a-tool.txt"), Canary);
         string scratch = _fixture.Paths.ScratchDirectory(doomed.Value);
         string state = _fixture.Paths.ProviderStateDirectory("fake", doomed.Value);
+        string blobs = _fixture.Paths.BlobDirectory(doomed.Value);
+        await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        Directory.GetFiles(blobs).ShouldHaveSingleItem();
         string session = _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>().Id.ToString();
         Directory.Exists(scratch).ShouldBeTrue();
         File.Exists(Path.Combine(state, FakeProvider.TranscriptFileName)).ShouldBeTrue();
@@ -48,8 +53,11 @@ public sealed class DeletionTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM setting WHERE key = 'workspace.selection'").ShouldBe(["0"]);
         (await WorkspaceTests.SnapshotAsync(_fixture)).Selection.ShouldBe(new NewThreadSelected(new ScratchpadSource()));
 
-        // 4. Its working directory.
+        // 4. Its working directory, with every file the agent wrote there.
         Directory.Exists(scratch).ShouldBeFalse();
+
+        // 4b. Its blobs (feature 0002, section 4.6).
+        Directory.Exists(blobs).ShouldBeFalse();
 
         // 5 and 6. What the provider's runtime wrote, in its state folder and under its temp root.
         _fixture.Provider.Deleted.ShouldHaveSingleItem().ShouldBe(new SessionDataRef(session, scratch, state, doomed.Value));
@@ -178,6 +186,7 @@ public sealed class DeletionTests : IAsyncDisposable
             Path.Combine(_fixture.Paths.ProviderStateDirectory("fake", live.Value), FakeProvider.TranscriptFileName),
             Path.Combine(_fixture.Provider.TempRoot!, "-" + live.Value + "-tasks", "task.output"),
             Path.Combine(_fixture.Paths.ProviderDirectory("fake"), "probe", "settings.json"),
+            Path.Combine(_fixture.Paths.BlobDirectory(live.Value), "0123abcd"),
         ];
         string[] orphaned =
         [
@@ -186,6 +195,8 @@ public sealed class DeletionTests : IAsyncDisposable
             Path.Combine(_fixture.Provider.TempRoot!, "-" + Orphan + "-tasks", "task.output"),
             Path.Combine(_fixture.Paths.ProviderStateDirectory("fake", OtherOrphan), FakeProvider.TranscriptFileName),
             Path.Combine(_fixture.Paths.ScratchRoot, "not-a-thread", "x"),
+            Path.Combine(_fixture.Paths.BlobDirectory(Orphan), "0123abcd"),
+            Path.Combine(_fixture.Paths.BlobRoot, "not-a-thread", "0123abcd"),
         ];
         foreach (string file in kept.Concat(orphaned))
         {
@@ -198,6 +209,7 @@ public sealed class DeletionTests : IAsyncDisposable
         orphaned.Where(File.Exists).ShouldBeEmpty();
         Directory.Exists(_fixture.Paths.ScratchDirectory(Orphan)).ShouldBeFalse();
         Directory.Exists(Path.Combine(_fixture.Paths.ScratchRoot, "not-a-thread")).ShouldBeFalse();
+        Directory.Exists(_fixture.Paths.BlobDirectory(Orphan)).ShouldBeFalse();
         kept.Where(file => !File.Exists(file)).ShouldBeEmpty();
         Directory.Exists(_fixture.Paths.ScratchDirectory(live.Value)).ShouldBeTrue();
         (await WorkspaceTests.SnapshotAsync(_fixture)).Scratchpad.Select(row => row.Id).ShouldBe([live]);
