@@ -27,7 +27,11 @@ public static class ScratchpadToolPolicy
     /// <summary>An extended-glob alternative that starts at the root or the home folder.</summary>
     private static readonly string[] GroupStarts = ["(/", "|/", "(~", "|~"];
 
-    /// <summary>The verdict at <c>tool_use</c>: not granted, a path outside the working directory, or allowed.</summary>
+    /// <summary>
+    /// The verdict at <c>tool_use</c>: not granted, a path outside the working directory, protected, or allowed.
+    /// Infosec N6 of the second round: an input that cannot be read, or a check that throws, is outside; the
+    /// tripwire never ends a turn with an exception of its own.
+    /// </summary>
     public static ToolVerdict Verdict(string name, string inputJson, string workingDirectory, IReadOnlyCollection<string> granted)
     {
         ArgumentNullException.ThrowIfNull(granted);
@@ -36,16 +40,29 @@ public static class ScratchpadToolPolicy
             return ToolVerdict.NotGranted;
         }
 
-        using JsonDocument input = Parse(inputJson);
-        JsonElement root = input.RootElement;
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            return GrantedVerdict(name, input.RootElement, workingDirectory);
+        }
+#pragma warning disable CA1031 // Fail closed: whatever the input or the file system makes a check throw, the call is outside the policy.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return ToolVerdict.OutsideFolder;
+        }
+    }
+
+    private static ToolVerdict GrantedVerdict(string name, JsonElement root, string workingDirectory)
+    {
         bool outside = name switch
         {
             // Infosec F5: a missing or non-string path names nothing that can be checked.
             "Read" or "Edit" or "Write" => Text(root, "file_path") is not string file || IsOutside(file, workingDirectory),
 
-            // An absent path means the working directory.
-            "Grep" => Text(root, "path") is string folder && IsOutside(folder, workingDirectory),
-            "Glob" => (Text(root, "path") is string folder && IsOutside(folder, workingDirectory)) || (Text(root, "pattern") is string pattern && PatternLeaves(pattern)),
+            // An absent path means the working directory; one that is there and not a string names nothing (N4).
+            "Grep" => SearchFolderOutside(root, workingDirectory),
+            "Glob" => SearchFolderOutside(root, workingDirectory) || (Text(root, "pattern") is string pattern && PatternLeaves(pattern)),
             _ => false,
         };
         if (outside)
@@ -55,6 +72,17 @@ public static class ScratchpadToolPolicy
 
         // Infosec F1: a write to a placeholder the runtime keeps in the folder.
         return name is "Edit" or "Write" && Text(root, "file_path") is string written && IsPlaceholder(written, workingDirectory) ? ToolVerdict.Protected : ToolVerdict.Allowed;
+    }
+
+    /// <summary>A search's <c>path</c>: absent is the working directory; present, it must be a string inside it.</summary>
+    private static bool SearchFolderOutside(JsonElement root, string workingDirectory)
+    {
+        if (!root.TryGetProperty("path", out JsonElement path))
+        {
+            return false;
+        }
+
+        return path.ValueKind != JsonValueKind.String || IsOutside(path.GetString()!, workingDirectory);
     }
 
     /// <summary>
@@ -87,8 +115,16 @@ public static class ScratchpadToolPolicy
             return false;
         }
 
-        using JsonDocument input = Parse(inputJson);
-        return Text(input.RootElement, "output_mode") is null or "files_with_matches" or "count";
+        try
+        {
+            using JsonDocument input = Parse(inputJson);
+            return Text(input.RootElement, "output_mode") is null or "files_with_matches" or "count";
+        }
+        catch (Exception failure) when (failure is JsonException or ArgumentException)
+        {
+            // An input that cannot be read was outside (Verdict): its listing is checked, whatever it holds.
+            return true;
+        }
     }
 
     /// <summary>
@@ -107,13 +143,26 @@ public static class ScratchpadToolPolicy
                 continue;
             }
 
-            if (IsOutside(entry, workingDirectory) && (CountSuffix(entry) is not int colon || IsOutside(entry[..colon], workingDirectory)))
+            if (EntryOutside(entry, workingDirectory))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>One listing line: outside unless it, or it with a count's <c>:N</c> taken off, is inside. A line no check can read is outside (infosec N6).</summary>
+    private static bool EntryOutside(string entry, string workingDirectory)
+    {
+        try
+        {
+            return IsOutside(entry, workingDirectory) && (CountSuffix(entry) is not int colon || IsOutside(entry[..colon], workingDirectory));
+        }
+        catch (Exception failure) when (failure is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>Where a Grep count's <c>:N</c> starts, or null.</summary>
@@ -142,6 +191,21 @@ public static class ScratchpadToolPolicy
     /// </summary>
     public static string Target(string inputJson, string workingDirectory)
     {
+        ArgumentNullException.ThrowIfNull(inputJson);
+        try
+        {
+            return Shortened(TargetOf(inputJson, workingDirectory));
+        }
+        catch (Exception failure) when (failure is JsonException or ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return Shortened(FirstLine(inputJson));
+        }
+    }
+
+    private static string Shortened(string target) => target.Length > TargetLength ? target[..TargetLength] : target;
+
+    private static string TargetOf(string inputJson, string workingDirectory)
+    {
         using JsonDocument input = Parse(inputJson);
         JsonElement root = input.RootElement;
         string target;
@@ -162,7 +226,7 @@ public static class ScratchpadToolPolicy
             target = FirstLine(FirstString(root) ?? inputJson);
         }
 
-        return target.Length > TargetLength ? target[..TargetLength] : target;
+        return target;
     }
 
     private static bool IsOutside(string path, string workingDirectory) =>

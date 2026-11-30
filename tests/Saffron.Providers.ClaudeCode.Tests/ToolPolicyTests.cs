@@ -48,6 +48,24 @@ public sealed class ToolPolicyTests
     public void A_file_tool_without_a_string_path_is_outside(string tool, string inputJson) =>
         Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
 
+    /// <summary>Infosec N4 of the second round: a Grep or Glob whose <c>path</c> is there but not a string names no folder that can be checked.</summary>
+    [Theory]
+    [InlineData("Grep", """{"pattern":"x","path":5}""")]
+    [InlineData("Grep", """{"pattern":"x","path":null}""")]
+    [InlineData("Glob", """{"pattern":"*.txt","path":["/etc"]}""")]
+    [InlineData("Glob", """{"pattern":"*.txt","path":{"p":"/etc"}}""")]
+    public void A_search_whose_path_is_not_a_string_is_outside(string tool, string inputJson) =>
+        Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
+
+    /// <summary>Infosec N6 of the second round: an input the policy cannot read is outside, never an exception out of the tripwire.</summary>
+    [Theory]
+    [InlineData("Read", "not json")]
+    [InlineData("Read", "[1,2]")]
+    [InlineData("Glob", "")]
+    [InlineData("Write", """{"file_path":"a\u0000b"}""")]
+    public void An_input_the_policy_cannot_read_is_outside(string tool, string inputJson) =>
+        Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
+
     /// <summary>
     /// Infosec F3, on real folders: the kernel follows a link before it applies the <c>..</c> after it, so
     /// <c>link/../x</c> is beside the link's target, not beside the link. Collapsing <c>..</c> first put it inside.
@@ -139,6 +157,11 @@ public sealed class ToolPolicyTests
     [InlineData("/etc/passwd:3")]
     public void A_listing_that_names_a_path_outside_the_folder_is_seen(string listing) =>
         ScratchpadToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeTrue();
+
+    /// <summary>Infosec N6 of the second round: a listing line no path check can read counts as outside, never an exception.</summary>
+    [Fact]
+    public void A_listing_line_the_check_cannot_read_is_outside() =>
+        ScratchpadToolPolicy.ListsPathOutside("a.txt\nb\0c", Folder).ShouldBeTrue();
 
     [Theory]
     [InlineData("a.txt")]
