@@ -95,6 +95,22 @@ public sealed class RunSentencesTests
         RunSentences.RunsLine(others).ShouldBe(line);
     }
 
+    [Theory]
+    [InlineData("DataFolderInUse")]
+    [InlineData("AlreadyRunning")]
+    [InlineData("DataFolderLocked")]
+    public void An_outcome_that_says_another_saffron_holds_the_data_says_so(string outcomeName)
+    {
+        RunSentences.ForStartupNamed(outcomeName).ShouldBe("Saffron is already running on this data. Use that window, or close it and start again.");
+    }
+
+    [Fact]
+    public void An_outcome_this_build_has_never_heard_of_is_the_plain_start_up_error()
+    {
+        RunSentences.ForStartup((EngineStartOutcome)9999).ShouldBe("Saffron couldn't open its database.");
+        RunSentences.ForStartupNamed("SomethingNew").ShouldBe("Saffron couldn't open its database.");
+    }
+
     [Fact]
     public void A_sentence_written_before_any_card_arrived_names_no_vendor()
     {

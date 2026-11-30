@@ -14,9 +14,14 @@
 #   c  relaunch: that thread is paused, not failed; then SIGKILL in the middle of a reply
 #   d  relaunch: that thread failed and can be retried; then delete a thread
 #   runtime  the provider's program reported missing (its own data folder)
+#   twice    a second launch on the same data, then an activation from outside: one window, one engine,
+#            and the second launch exits 0 (its own data folder)
 #   real     the REAL composition (CLI adapter, libsecret) in a private HOME on a throwaway, empty
 #            gnome-keyring: first run shows, a malformed token is refused. No thread is started and no
-#            token is used. (PARTS selects; default is all.)
+#            token is used.
+#   release  the Release build, if it is built: it has no fixture (the switch exits non-zero), its
+#            assembly holds neither the scripted provider nor the in-memory secret store, and its real
+#            composition shows the first run on a throwaway keyring. (PARTS selects; default is all.)
 # Then, on disk: the deleted thread's folders and text are gone, the quit stopped the engine, no provider
 # child process survives a quit or a SIGTERM, and nothing was written outside the out-dir.
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi) and Pillow, xwininfo, xprop, ffmpeg;
@@ -33,10 +38,12 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-PARTS="${PARTS:-a b c d runtime real}"
+PARTS="${PARTS:-a b c d runtime twice real release}"
 CANARY="canary7391"
 CHILD_MARK="sleep 86399"
 DATA="$OUT/data"
+# A fixture keeps its data in a folder of its own, never the one the real app uses.
+APPDATA="$DATA/saffron-fixtures/saffron"
 STATUS=0
 REAL_SAFFRON="${XDG_DATA_HOME:-$HOME/.local/share}/saffron"
 REAL_KEYRINGS="${XDG_DATA_HOME:-$HOME/.local/share}/keyrings"
@@ -63,23 +70,24 @@ launch() { # name, scenario, fixture or "", extra environment...
   fi
 }
 
-logged() { grep -h -o "\"@mt\":\"$2\"" -r "$1/saffron/logs" 2> /dev/null | wc -l; }
+logged() { grep -h -o "\"@mt\":\"$2\"" -r "$1/logs" 2> /dev/null | wc -l; }
 
 BEFORE_CHILDREN="$(children)"
 
 if has a; then
   launch a engine-a engine SAFFRON_DATA_HOME="$DATA"
-  [ -f "$DATA/saffron/saffron.db" ] && ok "a: the database is in the run's own data folder" || bad "a: no database in $DATA/saffron"
-  expect "a: closing the window stopped the engine" 1 "$(logged "$DATA" 'The engine stopped')"
+  [ -f "$APPDATA/saffron.db" ] && ok "a: the database is in the run's own data folder" || bad "a: no database in $APPDATA"
+  expect "a: closing the window stopped the engine" 1 "$(logged "$APPDATA" 'The engine stopped')"
   expect "a: no provider child is left after the quit" "$BEFORE_CHILDREN" "$(children)"
-  expect "a: the canary is in no log file" 0 "$(grep -r -l "$CANARY" "$DATA/saffron/logs" 2> /dev/null | wc -l)"
+  expect "a: a fixture wrote nothing to the folder the real app uses" 0 "$(find "$DATA/saffron" -type f 2> /dev/null | wc -l)"
+  expect "a: the canary is in no log file" 0 "$(grep -r -l "$CANARY" "$APPDATA/logs" 2> /dev/null | wc -l)"
   expect "a: the dummy token is in no file" 0 "$(grep -r -a -l 'sk-test-token-0123' "$DATA" 2> /dev/null | wc -l)"
-  ls "$DATA/saffron/scratch" > "$OUT/scratch-after-a.txt" 2> /dev/null
+  ls "$APPDATA/scratch" > "$OUT/scratch-after-a.txt" 2> /dev/null
 fi
 
 if has b; then
   launch b engine-b engine SAFFRON_DATA_HOME="$DATA"
-  expect "b: SIGTERM stopped the engine" 2 "$(logged "$DATA" 'The engine stopped')"
+  expect "b: SIGTERM stopped the engine" 2 "$(logged "$APPDATA" 'The engine stopped')"
   expect "b: no provider child is left after SIGTERM" "$BEFORE_CHILDREN" "$(children)"
 fi
 
@@ -91,24 +99,52 @@ if has c; then
 fi
 
 if has d; then
-  THREADS_BEFORE="$(ls "$DATA/saffron/scratch" 2> /dev/null | wc -l)"
+  THREADS_BEFORE="$(ls "$APPDATA/scratch" 2> /dev/null | wc -l)"
   launch d engine-d engine SAFFRON_DATA_HOME="$DATA"
-  expect "d: the deleted thread's working folder is gone" "$((THREADS_BEFORE - 1))" "$(ls "$DATA/saffron/scratch" 2> /dev/null | wc -l)"
-  expect "d: its provider folder is gone too" "$((THREADS_BEFORE - 1))" "$(find "$DATA/saffron/provider" -name transcript.jsonl 2> /dev/null | wc -l)"
+  expect "d: the deleted thread's working folder is gone" "$((THREADS_BEFORE - 1))" "$(ls "$APPDATA/scratch" 2> /dev/null | wc -l)"
+  expect "d: its provider folder is gone too" "$((THREADS_BEFORE - 1))" "$(find "$APPDATA/provider" -name transcript.jsonl 2> /dev/null | wc -l)"
   expect "d: the canary is in no file under the data folder" 0 "$(grep -r -a -l "$CANARY" "$DATA" 2> /dev/null | wc -l)"
-  expect "d: the quit stopped the engine" 3 "$(logged "$DATA" 'The engine stopped')"
+  expect "d: the quit stopped the engine" 3 "$(logged "$APPDATA" 'The engine stopped')"
 fi
 
 if has runtime; then
   launch runtime engine-runtime engine-runtime-missing
 fi
 
+if has twice; then
+  command -v gapplication > /dev/null || fail "gapplication is not installed"
+  launch twice twice engine
+  TWICE="$OUT/twice/data/saffron-fixtures/saffron"
+  expect "twice: one app start in the log" 1 "$(logged "$TWICE" 'Saffron {Version} started on {Platform} with theme {Theme}')"
+  expect "twice: one window created" 1 "$(logged "$TWICE" 'Main window created after {ElapsedMilliseconds} ms')"
+  expect "twice: one engine start" 1 "$(logged "$TWICE" 'Engine start: {Outcome}')"
+  expect "twice: one engine stop" 1 "$(logged "$TWICE" 'The engine stopped')"
+fi
+
 if has real; then
   for tool in gnome-keyring-daemon busctl; do command -v "$tool" > /dev/null || fail "$tool is not installed"; done
   launch real real-first "" PRIVATE_HOME=1 KEYRING=1
-  expect "real: the engine started" 1 "$(logged "$OUT/real/data" 'Engine start: {Outcome}')"
-  expect "real: closing the window stopped the engine" 1 "$(logged "$OUT/real/data" 'The engine stopped')"
+  expect "real: the engine started" 1 "$(logged "$OUT/real/data/saffron" 'Engine start: {Outcome}')"
+  expect "real: closing the window stopped the engine" 1 "$(logged "$OUT/real/data/saffron" 'The engine stopped')"
   expect "real: no thread was created" 0 "$(ls "$OUT/real/data/saffron/scratch" 2> /dev/null | wc -l)"
+fi
+
+if has release; then
+  RELEASE="$REPO/src/Saffron.App.Linux/bin/Release/net11.0"
+  if [ ! -x "$RELEASE/Saffron" ]; then
+    bad "release: $RELEASE/Saffron is not built (dotnet build Saffron.slnx -c Release)"
+  else
+    "$RELEASE/Saffron" --fidelity-fixture engine > "$OUT/release-fixture.log" 2>&1
+    expect "release: --fidelity-fixture engine is refused" 2 "$?"
+    "$RELEASE/Saffron" --fidelity-fixture Main > "$OUT/release-fixture-main.log" 2>&1
+    expect "release: --fidelity-fixture Main is refused" 2 "$?"
+    expect "release: the assembly has no scripted provider" 0 "$(grep -c -a 'ScriptedProvider' "$RELEASE/Saffron.dll")"
+    expect "release: the assembly has no in-memory secret store" 0 "$(grep -c -a 'InMemorySecretStore' "$RELEASE/Saffron.dll")"
+    expect "release: the assembly has no fake services" 0 "$(grep -c -a 'FakeThreadService' "$RELEASE/Saffron.dll")"
+    launch release real-first "" PRIVATE_HOME=1 KEYRING=1 NO_HOOKS=1 SAFFRON_APP="$RELEASE/Saffron"
+    expect "release: the engine started" 1 "$(logged "$OUT/release/data/saffron" 'Engine start: {Outcome}')"
+    expect "release: closing the window stopped the engine" 1 "$(logged "$OUT/release/data/saffron" 'The engine stopped')"
+  fi
 fi
 
 expect "nothing was written to the real Saffron data folder" 0 "$(find "$REAL_SAFFRON" -newer "$OUT/started" 2> /dev/null | wc -l)"

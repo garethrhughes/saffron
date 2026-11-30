@@ -19,9 +19,10 @@ namespace Saffron.App.Linux;
 /// <summary>
 /// Compiled only with SAFFRON_FIDELITY_HOOKS. <c>--fidelity-fixture &lt;name&gt;</c> runs the head on the
 /// in-memory fakes with that fixture's content. The names starting "engine" are different: they run the
-/// real engine on a real database in the app's data folder, with a scripted provider where the adapter is
-/// and an in-memory secret store where the keychain is, so the whole app can be driven with no model, no
-/// token and no keyring (scripts/fidelity/check-engine.sh).
+/// real engine on a real database, with a scripted provider where the adapter is and an in-memory secret
+/// store where the keychain is, so the whole app can be driven with no model, no token and no keyring
+/// (scripts/fidelity/check-engine.sh). No fixture ever opens the real data folder: every one keeps its data
+/// and logs under <see cref="FixtureDataFolder"/> (see <c>DataPaths</c>), and the window says it is a fixture.
 /// </summary>
 public static partial class MauiProgram
 {

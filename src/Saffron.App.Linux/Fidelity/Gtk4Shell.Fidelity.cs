@@ -13,6 +13,7 @@ using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Design.Generated;
 using Saffron.UI.Shell;
+using Saffron.UI.Threads;
 
 namespace Saffron.App.Linux;
 
@@ -229,15 +230,42 @@ public sealed partial class Gtk4Shell
             }
         }
 
+        // A row that is closed is frozen (AC-24): it may be measured once, when its block closes and its
+        // formatting is applied (or, for a row loaded with the thread, when it first comes into range), and
+        // never again. A row that already has its height when the stream starts has had that one measure.
+        int closingMeasures = 0;
+        int closedRowRemeasures = 0;
+        HashSet<object> frozen = new(ReferenceEqualityComparer.Instance);
+        for (int index = 0; index < (list.Source?.Count ?? 0); index++)
+        {
+            if (list.HasMeasuredHeight(index))
+            {
+                frozen.Add(list.Source!.RowAt(index));
+            }
+        }
+
         void OnMeasured(int index)
         {
-            if (list.Source is { } source && index == source.Count - 1)
+            if (list.Source is not { } source || index >= source.Count)
+            {
+                return;
+            }
+
+            object row = source.RowAt(index);
+            if (row is AgentBlockRow { IsClosed: false })
             {
                 tailMeasures++;
+                return;
+            }
+
+            otherMeasures++;
+            if (frozen.Add(row))
+            {
+                closingMeasures++;
             }
             else
             {
-                otherMeasures++;
+                closedRowRemeasures++;
             }
         }
 
@@ -268,6 +296,8 @@ public sealed partial class Gtk4Shell
         json.WriteNumber("rowsAtEnd", list.Source?.Count ?? 0);
         json.WriteNumber("tailRowMeasures", tailMeasures);
         json.WriteNumber("otherRowMeasures", otherMeasures);
+        json.WriteNumber("closingMeasures", closingMeasures);
+        json.WriteNumber("closedRowRemeasures", closedRowRemeasures);
         json.WriteNumber("rowViewsRealised", list.RealisedCount);
         json.WriteNumber("rowViewsCreated", list.PooledViews);
         json.WriteBoolean("stickToBottom", list.StickToBottom);

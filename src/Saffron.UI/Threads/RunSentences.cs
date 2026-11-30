@@ -75,6 +75,21 @@ public static class RunSentences
     {
         EngineStartOutcome.MigrationFailedAndRestored => "Saffron couldn't update its database, so it put the previous one back. No thread can start until this is fixed.",
         EngineStartOutcome.DatabaseNewerThanApp => "This database was written by a newer version of Saffron. Nothing in it was changed. Install the newer version to open it.",
-        _ => "Saffron couldn't open its database.",
+        EngineStartOutcome.StorageUnavailable => CouldNotOpen,
+        _ => ForStartupNamed(outcome.ToString()),
     };
+
+    /// <summary>
+    /// The sentence for an outcome this build has no case for, from its name. An outcome that says the data
+    /// folder is held by another running Saffron gets its own sentence (PLACEHOLDER, no frame); anything
+    /// else, known or not, is the plain "couldn't open". It is by name so that the UI needs no change when
+    /// the engine adds that outcome.
+    /// </summary>
+    public static string ForStartupNamed(string outcomeName) => HeldByAnotherWords.Any(word => outcomeName.Contains(word, StringComparison.OrdinalIgnoreCase))
+        ? "Saffron is already running on this data. Use that window, or close it and start again."
+        : CouldNotOpen;
+
+    private const string CouldNotOpen = "Saffron couldn't open its database.";
+
+    private static readonly string[] HeldByAnotherWords = ["InUse", "Running", "Locked", "Held"];
 }

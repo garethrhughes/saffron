@@ -47,7 +47,7 @@ public static partial class MauiProgram
                 handlers.AddHandler<ContentButton>(_ => new ContentButtonHandler<ContentButton>(ContentButtons));
             });
 
-        AppPaths paths = AppPaths.ForThisMachine();
+        AppPaths paths = DataPaths(options);
         builder.Logging.AddSaffronFileLogging(new LoggingOptions(), paths);
 
         builder.Services.AddSingleton(options);
@@ -70,6 +70,19 @@ public static partial class MauiProgram
 
         return builder.Build();
     }
+
+    /// <summary>The folder beside the real data folder that every fixture's data and logs go to.</summary>
+    public const string FixtureDataFolder = "saffron-fixtures";
+
+    /// <summary>
+    /// Where this launch keeps its data. A fixture never opens the real data folder: its scripted threads,
+    /// made-up session handles and settings would be found there by the real engine on the next launch.
+    /// </summary>
+    public static AppPaths DataPaths(LaunchOptions options) => options.FidelityFixture is null
+        ? AppPaths.ForThisMachine()
+        : AppPaths.Under(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), FixtureDataFolder),
+            linuxNaming: true);
 
     /// <summary>True when this build can show <paramref name="name"/>. A build without the fidelity hooks has no fixture.</summary>
     public static bool IsKnownFixture(string name)

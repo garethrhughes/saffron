@@ -59,10 +59,16 @@ if has perf; then
 import json, sys
 perf = json.load(open(sys.argv[1]))
 budget = float(sys.argv[2])
-ok = perf["frameMsP95"] <= budget and perf["atBottom"] and perf["frames"] > 0
+# AC-24: a closed row is measured once and never again. A streamed block that is still open is the tail; every
+# other measure must be a row's first: one as each streamed block closes, plus any row loaded with the thread
+# that had not been in range before.
+added = perf["rowsAtEnd"] - perf["rowsAtStart"]
+frozen = perf["closedRowRemeasures"] == 0 and perf["otherRowMeasures"] == perf["closingMeasures"] and perf["closingMeasures"] >= added and perf["tailRowMeasures"] > 0
+ok = perf["frameMsP95"] <= budget and perf["atBottom"] and perf["frames"] > 0 and frozen
 print(f"perf: {perf['frames']} frames in {perf['seconds']:g} s at {perf['tokensPerSecond']:g} tokens/s over {perf['rowsAtStart']} rows; "
       f"p50 {perf['frameMsP50']} ms, p95 {perf['frameMsP95']} ms, max {perf['frameMsMax']} ms, {perf['framesOverBudget']} over {budget} ms; "
-      f"tail row measured {perf['tailRowMeasures']} times, other rows {perf['otherRowMeasures']}; "
+      f"tail row measured {perf['tailRowMeasures']} times; {perf['closingMeasures']} first measures of closed rows ({added} rows added); "
+      f"closed rows measured again: {perf['closedRowRemeasures']}; "
       f"{perf['rowViewsCreated']} row views; at bottom: {perf['atBottom']}  {'ok' if ok else 'FAIL'}")
 sys.exit(0 if ok else 1)
 PY

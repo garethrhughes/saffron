@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Platform;
+using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Startup;
 
 namespace Saffron.App.Linux;
@@ -13,8 +14,16 @@ public sealed class Program : GtkMauiApplication
     // What a shell reports for a process a signal ended: 128 plus the signal's number.
     private const int SignalExitBase = 128;
 
+    private const string FixtureIdSuffix = ".fixture";
+    private const string StartupLockSuffix = ".startup.lock";
+    private const string RuntimeDirectoryVariable = "XDG_RUNTIME_DIR";
+
+    /// <summary>How long a launch waits for another launch that is still starting.</summary>
+    private static readonly TimeSpan StartupPatience = TimeSpan.FromSeconds(15);
+
     private static LaunchOptions _options = new();
     private static MauiApp? _app;
+    private static StartupLock? _startupLock;
 
     public static int Main(string[] args)
     {
@@ -41,6 +50,18 @@ public sealed class Program : GtkMauiApplication
         Program app = new();
         GLib.Module.Initialize();
         GLib.Functions.SetPrgname(app.ApplicationId);
+
+        // One Saffron per session: a second launch brings the first one's window forward and ends. It must
+        // never reach the first as an activation, which would build a second engine on the same database.
+        Gio.Module.Initialize();
+        string runtimeDirectory = Environment.GetEnvironmentVariable(RuntimeDirectoryVariable) is { Length: > 0 } directory ? directory : Path.GetTempPath();
+        _startupLock = StartupLock.Acquire(Path.Combine(runtimeDirectory, app.ApplicationId + StartupLockSuffix), StartupPatience, TimeProvider.System);
+        if (Gtk4SingleInstance.TryPresentRunningInstance(app.ApplicationId))
+        {
+            _startupLock?.Dispose();
+            Console.Error.WriteLine("Saffron is already running; its window was brought forward.");
+            return 0;
+        }
 
         // GTK's own argument parser rejects options it does not know, so it is given none.
         // A signal that asks the app to end (the session logging out, a kill, Ctrl+C in a terminal) is a quit
@@ -80,5 +101,22 @@ public sealed class Program : GtkMauiApplication
         _ => 15,
     };
 
-    protected override MauiApp CreateMauiApp() => _app = MauiProgram.CreateMauiApp(_options);
+    /// <summary>
+    /// A fixture runs under an application id of its own, so it can be looked at beside the real app and is
+    /// never mistaken for it by the single-instance check.
+    /// </summary>
+    protected override string ApplicationId => _options.FidelityFixture is null ? base.ApplicationId : base.ApplicationId + FixtureIdSuffix;
+
+    /// <summary>
+    /// Called by the backend on every activation. The first builds the app; by then this process is the
+    /// running instance, so the start-up lock is let go. Any later activation (one sent from outside, since a
+    /// second launch of Saffron no longer sends one) gets the same app: there is never a second container,
+    /// a second <see cref="AppLifetime"/> or a second engine in the process.
+    /// </summary>
+    protected override MauiApp CreateMauiApp()
+    {
+        _startupLock?.Dispose();
+        _startupLock = null;
+        return _app ??= MauiProgram.CreateMauiApp(_options);
+    }
 }

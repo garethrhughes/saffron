@@ -179,6 +179,21 @@
             </Border>
             </c:ContentButton>
 
+            <!-- PLACEHOLDER (no frame): a development fixture is on screen, not the user's data. It overlays the
+                 free space left of the command field, so it moves nothing the frames position. -->
+            <Border Grid.Column="2" d:DesignId.Id="span:fixture-banner" InputTransparent="True"
+                    HorizontalOptions="Start" VerticalOptions="Center" StrokeThickness="0"
+                    Padding="{x:Static d:Metrics+TopBar.PillPadding}"
+                    BackgroundColor="{DynamicResource Color.Warn}"
+                    SemanticProperties.Description="{Binding FixtureBanner}"
+                    IsVisible="{Binding IsFixture}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                </Border.StrokeShape>
+                <Label Text="{Binding FixtureBanner}" Style="{StaticResource Text.TopBarPill}"
+                       TextColor="{DynamicResource Color.Surface}" />
+            </Border>
+
             <Border Grid.Column="3" d:DesignId.Id="span:status-pill" c:WindowRegion.Kind="Interactive"
                     Padding="{x:Static d:Metrics+TopBar.PillPadding}"
                     VerticalOptions="Center" StrokeThickness="0"

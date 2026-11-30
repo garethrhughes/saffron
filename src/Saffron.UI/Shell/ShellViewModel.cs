@@ -86,6 +86,20 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool HasAvatar => AvatarInitials.Length > 0;
 
+    /// <summary>
+    /// The fixture this window is showing in place of the real engine or the real data; empty for the real
+    /// app. Set by a development build's head. While it is set the top bar says so, whatever else is on screen.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFixture))]
+    [NotifyPropertyChangedFor(nameof(FixtureBanner))]
+    public partial string FixtureName { get; set; } = string.Empty;
+
+    public bool IsFixture => FixtureName.Length > 0;
+
+    /// <summary>PLACEHOLDER: how a window that is not showing real data says so is not designed.</summary>
+    public string FixtureBanner => $"FIXTURE {FixtureName}: not your real data";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStartupError), nameof(ShowsWorkspace), nameof(ShowsSettings), nameof(ShowsNotBuilt))]
     public partial AppStage Stage { get; private set; } = AppStage.Starting;

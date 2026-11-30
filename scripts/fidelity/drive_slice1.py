@@ -615,7 +615,36 @@ def scenario_real_first():
     check("Close ends the app", close_app())
 
 
+def frames():
+    """How many top-level windows the app has."""
+    target = app()
+    return target.get_child_count() if target is not None else 0
+
+
+def scenario_twice():
+    """A second launch, and an activation from outside, must leave one window and one engine."""
+    time.sleep(1.0)
+    check("one window to begin with", frames() == 1, frames())
+    binary = os.environ["SAFFRON_APP"]
+    started = time.time()
+    second = subprocess.run([binary, "--fidelity-fixture", "engine", "--theme", "dark"], capture_output=True, text=True, timeout=30)
+    record["secondLaunch"] = {"exit": second.returncode, "seconds": round(time.time() - started, 2), "stderr": second.stderr.strip()[-200:]}
+    check("the second launch exits 0", second.returncode == 0, record["secondLaunch"])
+    check("the second launch says the app is already running", "already running" in second.stderr, record["secondLaunch"])
+    time.sleep(2.0)
+    check("still one window after the second launch", frames() == 1, frames())
+    shot("twice-after-second-launch")
+    outside = subprocess.run(["gapplication", "launch", "dev.saffron.app.fixture"], capture_output=True, text=True, timeout=30)
+    record["outsideActivation"] = {"exit": outside.returncode, "stderr": outside.stderr.strip()[-200:]}
+    time.sleep(3.0)
+    check("still one window after an activation from outside", frames() == 1, frames())
+    check("the window still works", find("Task") is not None and has_label(BLOCKED))
+    shot("twice-after-outside-activation")
+    check("Close ends the app", close_app())
+
+
 SCENARIOS = {
+    "twice": scenario_twice,
     "main": scenario_main, "minimise": scenario_minimise,
     "engine-a": scenario_engine_a, "engine-b": scenario_engine_b, "engine-c": scenario_engine_c, "engine-d": scenario_engine_d,
     "engine-runtime": scenario_engine_runtime, "real-first": scenario_real_first,
