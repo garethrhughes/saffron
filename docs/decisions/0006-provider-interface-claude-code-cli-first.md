@@ -73,7 +73,7 @@ him the same day). The adapter decision stands. The API key `--bare` control was
   command, `.mcp.json` server and every `CLAUDE.md` load, and an ancestor folder's `.mcp.json`
   too. With the flag set below none did: one MCP server (the bridge), no skills or commands, no
   canary text, no marker file, no auto-memory path, and every shell command reached the bridge.
-  The premise of D-4 does not arise; closing it is the owner's call.
+  The premise of D-4 does not arise, and it is closed: Gareth Hughes, 2026-11-30: "I'm happy to close the isolation decision".
 - **Spawn contract.** Environment built from a known list: `CLAUDE_CONFIG_DIR`,
   `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`,
   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. Arguments:

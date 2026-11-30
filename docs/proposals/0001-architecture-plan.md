@@ -1246,7 +1246,9 @@ the question asked, not as longer quotes. Answering these is not approval of the
 - **Answer (2026-11-30):** Yes. S3 still has to pass.
 
 **D-4 If S3(d) shows a subscription-token run cannot be fully stopped from loading a project's
-`.claude/` and `CLAUDE.md`, what then?** — **Open.**
+`.claude/` and `CLAUDE.md`, what then?** — **Closed, not needed.** Spike S3(d) passed on the
+owner's subscription token: with the spawn contract in ADR 0006 nothing from the project loads.
+Gareth Hughes, 2026-11-30: "I'm happy to close the isolation decision". The options below are kept as written.
 
 D-1 makes the subscription token the first path, so "do not support subscription tokens" is no
 longer on the table. The real options, which can be combined:

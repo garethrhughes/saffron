@@ -158,7 +158,7 @@ legal review needed
   readable by commands an agent runs; a project's own Claude files may reach a run; reports can be
   checked in; no thread export exists; processor region and retention are unverified. Register
   rows, written 2026-11-30: R-010 (local data not encrypted by Saffron), R-005 (token readable by
-  agent commands), R-004 (a project's Claude files reaching a run; open, D-4), R-011 (reports
+  agent commands), R-004 (a project's Claude files reaching a run; closed 2026-11-30 after spike S3(d), D-4 closed), R-011 (reports
   checked in), R-013 (no export; processor region and retention uncited), R-006 (the subscription
   path in a public build; deferred). R-001 is unrelated to personal data.
 - **Decision:** proceed with conditions
