@@ -163,8 +163,28 @@ public sealed class ToolPolicyTests
     [InlineData("{a,b")]
     [InlineData("@(..|x)/*")]
     [InlineData("@(x|/etc)/*")]
-    public void A_glob_pattern_that_could_leave_the_folder_is_outside(string pattern) =>
-        Verdict("Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldBe(ToolVerdict.OutsideFolder);
+    [InlineData(@".\./*")]
+    [InlineData(@"{x,.\.}/*")]
+    [InlineData(@"{x\},..}/*")]
+    [InlineData(@"\/etc/*")]
+    public void A_glob_pattern_that_could_leave_the_folder_is_outside(string pattern)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() && pattern.Contains('\\', StringComparison.Ordinal), "A backslash escapes the next character on Unix only.");
+        Verdict("Glob", GlobInput(pattern)).ShouldBe(ToolVerdict.OutsideFolder);
+    }
+
+    /// <summary>
+    /// The third review: a pattern past <see cref="ScratchpadToolPolicy.MostPatternCharacters"/> is not followed, so it
+    /// is outside; one at the cap is checked as usual.
+    /// </summary>
+    [Theory]
+    [InlineData(0, ToolVerdict.Allowed)]
+    [InlineData(1, ToolVerdict.OutsideFolder)]
+    public void A_glob_pattern_longer_than_the_cap_is_outside(int over, ToolVerdict verdict) =>
+        Verdict("Glob", GlobInput(new string('a', ScratchpadToolPolicy.MostPatternCharacters + over))).ShouldBe(verdict);
+
+    /// <summary>The Glob input for <paramref name="pattern"/>, its backslashes escaped so the JSON reads back as written.</summary>
+    private static string GlobInput(string pattern) => $$"""{"pattern":"{{pattern.Replace(@"\", @"\\", StringComparison.Ordinal)}}"}""";
 
     [Theory]
     [InlineData("*.txt")]

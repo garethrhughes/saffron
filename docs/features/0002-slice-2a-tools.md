@@ -396,7 +396,9 @@ for an Edit or Write of a placeholder the CLI keeps in the folder or anything un
 `file_path` is missing or not a string (F5) and for a Glob pattern one of whose expansions is rooted, starts
 with `~` or has a `..` part (F4; braces are expanded to find them, at most 1,024 expansions and 64 braces, and
 the alternatives of an extended-glob group count as parts; a pattern past those bounds, with an unclosed brace
-or with a range other than numbers is outside; corrected by the second review, which found that refusing every
+or with a range other than numbers is outside; so, after the third review, is a pattern longer than 4,096
+characters and, on Unix, any pattern with a backslash, since an escape can hide a `..` part (`.\.`), a root
+(`\/etc`) or a brace's end (`\}`); corrected by the second review, which found that refusing every
 brace made `src/**/*.{ts,tsx}` a breach); `..` is resolved after the links before it, part by
 part (F3); a Glob, or a Grep that lists files or counts, whose listing names a path outside the folder is a
 breach (F4; a Grep printing matching lines is not checked); lines read while the CLI answers an interrupt

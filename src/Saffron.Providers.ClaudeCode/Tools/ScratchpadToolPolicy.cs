@@ -21,6 +21,9 @@ public static class ScratchpadToolPolicy
     /// <summary>The most expansions a Glob pattern's braces are followed to; past it the pattern cannot be checked (the second review).</summary>
     private const int MostExpansions = 1024;
 
+    /// <summary>The most characters a Glob pattern may have to be followed; a longer one is outside (the third review).</summary>
+    public const int MostPatternCharacters = 4096;
+
     /// <summary>What separates the parts of an expansion: folders, and the alternatives of an extended-glob group.</summary>
     private static readonly char[] PartSeparators = ['/', '\\', '(', '|', ')'];
 
@@ -252,12 +255,24 @@ public static class ScratchpadToolPolicy
     /// <summary>
     /// A Glob pattern one of whose expansions is absolute, starts at the home folder, or has a <c>..</c> part
     /// (infosec F4; the second review). Braces are expanded to find them, at most <see cref="MostExpansions"/>; a
-    /// pattern past that, with unbalanced braces, or with a brace range other than numbers cannot be followed and
-    /// counts as leaving. Anything else is left to the listing check (<see cref="ListsPathOutside"/>): a pattern
-    /// that matched outside the folder lists a path outside it.
+    /// pattern past that, longer than <see cref="MostPatternCharacters"/>, with unbalanced braces, with a brace range
+    /// other than numbers, or (on Unix) with a backslash cannot be followed and counts as leaving. Anything else is
+    /// left to the listing check (<see cref="ListsPathOutside"/>): a pattern that matched outside the folder lists a
+    /// path outside it.
     /// </summary>
+    /// <remarks>
+    /// The third review: on Unix a backslash escapes the next character, so <c>.\.</c> is <c>..</c>, <c>\/etc</c> is
+    /// rooted, and <c>\}</c> does not close a brace. Following escapes would mean a second glob parser kept in step
+    /// with the CLI's; any backslash is outside instead (fail closed). A pattern that escapes a character in a file
+    /// name is a false breach until slice 2b's hub, which sees the call before it runs.
+    /// </remarks>
     private static bool PatternLeaves(string pattern)
     {
+        if (pattern.Length > MostPatternCharacters || (!OperatingSystem.IsWindows() && pattern.Contains('\\', StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
         List<string> expansions = [];
         if (!BraceExpansion.TryExpand(pattern, MostExpansions, expansions))
         {

@@ -89,7 +89,8 @@ did not survive contact with the CLI.
    input that cannot be read, and a path whose links cannot all be read or that has more links than
    the kernel follows are outside (F5, N4, N6). A Glob pattern is outside when one of its brace
    expansions (bounded) is rooted, starts with `~` or has a `..` part (F4 as corrected by the
-   second review); a Glob or a file-listing Grep whose result names a path outside the folder is a
+   second review), and when it is longer than 4,096 characters or, on Unix, holds a backslash,
+   since an escape can hide any of those (third review); a Glob or a file-listing Grep whose result names a path outside the folder is a
    breach (F4). An out-of-policy call that succeeded kills the tree and ends the turn
    `policy_breach`, not retryable; the session is forgotten and the CLI's folders for the thread
    are deleted ([0021](0021-slice-2a-tool-calls-failure-and-retry.md) point 6).
