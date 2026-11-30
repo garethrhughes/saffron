@@ -149,6 +149,9 @@ public sealed class RealProcessTests : IDisposable
             // Short, so the test does not sit through the product's two and five seconds; their lengths are not what it is about.
             InterruptWait = TimeSpan.FromMilliseconds(200),
             ExitWait = TimeSpan.FromMilliseconds(300),
+
+            // Long, and never sat through: this wait ends when the killed process is gone, however busy the machine.
+            KillWait = TimeSpan.FromSeconds(60),
         },
         new SystemProcessLauncher(), TimeProvider.System, _log);
 

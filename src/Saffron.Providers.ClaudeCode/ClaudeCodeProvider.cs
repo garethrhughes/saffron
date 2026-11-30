@@ -392,7 +392,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         if (!exited)
         {
-            long killEnds = Deadline.In(_time, _options.ExitWait);
+            long killEnds = Deadline.In(_time, _options.KillWait);
             process.KillTree();
             TreeKilled(_logger, killReason);
             (exited, exitCode) = await WithinAsync(process.WaitForExitAsync(CancellationToken.None), killEnds, CancellationToken.None).ConfigureAwait(false);

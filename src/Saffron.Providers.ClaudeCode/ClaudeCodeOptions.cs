@@ -30,6 +30,12 @@ public sealed record ClaudeCodeOptions
 
     /// <summary>How long the CLI has to exit once its standard input is closed, before its process tree is killed.</summary>
     public TimeSpan ExitWait { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long the adapter waits for a killed process to be gone before it gives up and says the exit was not
+    /// seen. This is not a grace period: the wait ends the moment the process is gone.
+    /// </summary>
+    public TimeSpan KillWait { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>Looks for a program the way a shell would, on a PATH value the head captured.</summary>
