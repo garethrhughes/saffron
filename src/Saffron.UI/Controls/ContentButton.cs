@@ -1,0 +1,98 @@
+using System.Windows.Input;
+using Microsoft.Maui.Controls;
+
+namespace Saffron.UI.Controls;
+
+/// <summary>
+/// Which button this is, for the platform's state styling (hover, pressed, focus ring). The resting look is
+/// drawn by the button's own content from <c>Metrics</c> and the colour roles.
+/// </summary>
+public enum ButtonVariant
+{
+    /// <summary>The side-panel toggle in the top bar.</summary>
+    TopBarToggle,
+
+    /// <summary>The command field in the top bar: a button, not an input.</summary>
+    CommandField,
+
+    /// <summary>Minimise, maximise and close where the app draws them.</summary>
+    WindowControl,
+
+    /// <summary>A destination on the rail.</summary>
+    Rail,
+
+    /// <summary>The rail's "new thread" tile.</summary>
+    RailAction,
+}
+
+/// <summary>
+/// A button whose face is MAUI content: an icon, a label with a key cap, a label with a chevron. MAUI's
+/// stock <see cref="Button"/> is text plus an image, so it cannot draw most buttons in the frames. Each head
+/// maps this type to a native button (on Linux a <c>Gtk.Button</c>), which keeps keyboard focus, Tab order,
+/// Space and Enter activation and the accessible role. Set <c>SemanticProperties.Description</c> on every
+/// button that has no text: it becomes the accessible name.
+/// </summary>
+public sealed class ContentButton : ContentView
+{
+    public static readonly BindableProperty CommandProperty =
+        BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(ContentButton));
+
+    public static readonly BindableProperty CommandParameterProperty =
+        BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(ContentButton));
+
+    public static readonly BindableProperty VariantProperty =
+        BindableProperty.Create(nameof(Variant), typeof(ButtonVariant), typeof(ContentButton), ButtonVariant.Rail);
+
+    public ContentButton()
+    {
+        if (ActivatesOnTap)
+        {
+            TapGestureRecognizer tap = new();
+            tap.Tapped += (_, _) => Activate();
+            GestureRecognizers.Add(tap);
+        }
+    }
+
+    /// <summary>Raised when the button is clicked or activated from the keyboard.</summary>
+    public event EventHandler? Clicked;
+
+    /// <summary>
+    /// For a head that has no native button handler for this type yet (Windows and Mac Catalyst, until their
+    /// fidelity pass): a tap on the content activates the button. Set once at startup, before any page is
+    /// built. Such a head has no keyboard activation: that is what its native handler will add.
+    /// </summary>
+    public static bool ActivatesOnTap { get; set; }
+
+    public ICommand? Command
+    {
+        get => (ICommand?)GetValue(CommandProperty);
+        set => SetValue(CommandProperty, value);
+    }
+
+    public object? CommandParameter
+    {
+        get => GetValue(CommandParameterProperty);
+        set => SetValue(CommandParameterProperty, value);
+    }
+
+    public ButtonVariant Variant
+    {
+        get => (ButtonVariant)GetValue(VariantProperty);
+        set => SetValue(VariantProperty, value);
+    }
+
+    /// <summary>What a click does. Called by the platform's native button.</summary>
+    public void Activate()
+    {
+        if (!IsEnabled)
+        {
+            return;
+        }
+
+        Clicked?.Invoke(this, EventArgs.Empty);
+        if (Command?.CanExecute(CommandParameter) == true)
+        {
+            Command.Execute(CommandParameter);
+        }
+    }
+}

@@ -1,0 +1,28 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate GtkLabel label 0x58c470473140 with width -1 and height -1
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate GtkLabel label 0x58c470490d70 with width -1 and height -1
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate GtkLabel label 0x58c47048e090 with width -1 and height -1
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate MicrosoftMauiPlatformsLinuxGtk4PlatformGtkLayoutPanel widget 0x58c4704e4e60 with width -13 and height -13
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: Trying to measure GtkEntry 0x58c47146f4f0 for width of 1, but it needs at least 48
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate GtkImage image 0x58c47046be70 with width 22 and height -1
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate GtkText text 0x58c4704108d0 with width -39 and height -1
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: GtkGizmo 0x58c47147edb0 (slider) reported min width -2, but sizes must be >= 0
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: GtkGizmo 0x58c47147d700 (slider) reported min height -2, but sizes must be >= 0
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.408: gtk_widget_size_allocate(): attempt to allocate MicrosoftMauiPlatformsLinuxGtk4PlatformGtkLayoutPanel widget 0x58c47156fe80 with width -13 and height -13
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.409: gtk_widget_size_allocate(): attempt to allocate MicrosoftMauiPlatformsLinuxGtk4PlatformGtkLayoutPanel widget 0x58c4715866d0 with width -13 and height -13
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.409: gtk_widget_size_allocate(): attempt to allocate MicrosoftMauiPlatformsLinuxGtk4PlatformGtkLayoutPanel widget 0x58c47158e5e0 with width -13 and height -13
+
+(Spike.Linux:158442): Gtk-WARNING **: 12:47:28.409: gtk_widget_size_allocate(): attempt to allocate GtkDrawingArea widget 0x58c4704fcd00 with width -13 and height -13

@@ -1,0 +1,120 @@
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Fidelity.Compare.Tests;
+
+public sealed class GeometryComparisonTests
+{
+    private static readonly ReferenceFile Reference = new("Main.dc.html",
+    [
+        new ReferenceElement("header", "Top", 0, 0, 1440, 44),
+        new ReferenceElement("header", "Thread", 304, 44, 1136, 58),
+        new ReferenceElement("span", "Running", 278, 258.5, 8, 8),
+        new ReferenceElement("span", "Running", 75, 490, 8, 8),
+        new ReferenceElement("button", "sonnet", 443, 844.5, 79, 27.5),
+    ]);
+
+    private static ComparedElement Judge(Box app, string id = "header:Top") =>
+        GeometryComparison.Compare(
+            Reference,
+            [new DumpElement(id, true, app.X, app.Y, app.W, app.H)],
+            new ExpectationFile("Main.dc.html", [new Expectation(id)])).Elements.ShouldHaveSingleItem();
+
+    [Fact]
+    public void An_exact_box_is_ok()
+    {
+        Judge(new Box(0, 0, 1440, 44)).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Theory]
+    [InlineData(1, 0, 0, 0)]
+    [InlineData(-1, 0, 0, 0)]
+    [InlineData(0, 1, 0, 0)]
+    [InlineData(0, -1, 0, 0)]
+    [InlineData(0, 0, 1, 0)]
+    [InlineData(0, 0, -1, 0)]
+    [InlineData(0, 0, 0, 1)]
+    [InlineData(0, 0, 0, -1)]
+    [InlineData(1, 1, 1, 1)]
+    public void One_pixel_on_any_edge_position_or_size_is_ok(double dx, double dy, double dw, double dh)
+    {
+        Judge(new Box(0 + dx, 0 + dy, 1440 + dw, 44 + dh)).Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Theory]
+    [InlineData(1.01, 0, 0, 0)]
+    [InlineData(-1.01, 0, 0, 0)]
+    [InlineData(0, 1.01, 0, 0)]
+    [InlineData(0, -1.01, 0, 0)]
+    [InlineData(0, 0, 1.01, 0)]
+    [InlineData(0, 0, -1.01, 0)]
+    [InlineData(0, 0, 0, 1.01)]
+    [InlineData(0, 0, 0, -1.01)]
+    public void Anything_over_one_pixel_is_a_defect(double dx, double dy, double dw, double dh)
+    {
+        Judge(new Box(0 + dx, 0 + dy, 1440 + dw, 44 + dh)).Verdict.ShouldBe(Verdict.Miss);
+    }
+
+    [Fact]
+    public void Whole_pixel_text_run_rounding_along_a_row_is_inside_the_tolerance()
+    {
+        // Spike S6: "sonnet" is 43.2 px in the browser and 44 in GTK, so the chip is 80 wide and starts 1 px late.
+        Judge(new Box(444, 844, 80, 28), id: "button:sonnet").Verdict.ShouldBe(Verdict.Ok);
+    }
+
+    [Fact]
+    public void The_second_element_with_the_same_tag_and_label_is_selected_with_a_number()
+    {
+        ComparisonResult result = GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("dot", true, 75, 490, 8, 8)],
+            new ExpectationFile("Main.dc.html", [new Expectation("dot", "span:Running#2")]));
+
+        result.Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void An_expected_element_absent_from_the_dump_fails_the_run()
+    {
+        ComparisonResult result = GeometryComparison.Compare(
+            Reference, [], new ExpectationFile("Main.dc.html", [new Expectation("header:Top")]));
+
+        result.Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
+        result.Succeeded.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_expected_element_absent_from_the_reference_fails_the_run()
+    {
+        Judge(new Box(0, 0, 1, 1), id: "header:Nowhere").Verdict.ShouldBe(Verdict.Missing);
+    }
+
+    [Fact]
+    public void An_element_that_is_not_visible_fails_even_with_the_right_box()
+    {
+        ComparisonResult result = GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Top", false, 0, 0, 1440, 44)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Top")]));
+
+        result.Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
+    }
+
+    [Fact]
+    public void Two_dump_elements_with_one_id_fail_instead_of_picking_one()
+    {
+        ComparisonResult result = GeometryComparison.Compare(
+            Reference,
+            [new DumpElement("header:Top", true, 0, 0, 1440, 44), new DumpElement("header:Top", true, 0, 0, 1440, 44)],
+            new ExpectationFile("Main.dc.html", [new Expectation("header:Top")]));
+
+        result.Elements.ShouldHaveSingleItem().Verdict.ShouldBe(Verdict.Missing);
+    }
+
+    [Fact]
+    public void A_run_that_expects_nothing_does_not_succeed()
+    {
+        GeometryComparison.Compare(Reference, [], new ExpectationFile("Main.dc.html", []))
+            .Succeeded.ShouldBeFalse();
+    }
+}

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Linux-only platform code for the GTK4 head: the correction layer for gaps in the experimental GTK4
+       backend (spike S1, spikes/s1-s2-gtk4/RESULT.md), the app's own window frame, and raw key input.
+       Kept apart from Saffron.Platform so the Windows and Mac Catalyst head never restores GTK packages.
+       May reference Saffron.Core (and, through it, Saffron.Contracts). Never references Saffron.UI. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Platform.Linux</RootNamespace>
+    <!-- The source-generated P/Invoke for the one GTK call GirCore does not wrap (Gtk4Accessibility). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Everything here calls the GTK4 backend, which is marked Linux-only (CA1416). -->
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Platforms.Linux.Gtk4" />
+  </ItemGroup>
+</Project>

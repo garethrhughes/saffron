@@ -1,0 +1,114 @@
+using Microsoft.Maui;
+using Saffron.Platform.Linux.Corrections;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Platform.Linux.Tests;
+
+public sealed class CorrectionTests
+{
+    private static readonly Dictionary<string, PangoFont> Fonts = new()
+    {
+        ["Geist600"] = new PangoFont("Geist", 600),
+        ["GeistMono400"] = new PangoFont("Geist Mono", 400),
+    };
+
+    [Theory]
+    [InlineData(LineBreakMode.TailTruncation, false, Pango.EllipsizeMode.End)]
+    [InlineData(LineBreakMode.HeadTruncation, false, Pango.EllipsizeMode.Start)]
+    [InlineData(LineBreakMode.MiddleTruncation, false, Pango.EllipsizeMode.Middle)]
+    [InlineData(LineBreakMode.NoWrap, false, Pango.EllipsizeMode.None)]
+    [InlineData(LineBreakMode.WordWrap, true, Pango.EllipsizeMode.None)]
+    [InlineData(LineBreakMode.CharacterWrap, true, Pango.EllipsizeMode.None)]
+    public void A_line_break_mode_becomes_native_wrap_and_ellipsize(LineBreakMode mode, bool wrap, Pango.EllipsizeMode ellipsize)
+    {
+        LabelIgnoresLineBreakMode.Translate(mode).ShouldBe((wrap, ellipsize));
+    }
+
+    [Fact]
+    public void A_span_names_the_real_family_and_numeric_weight_not_the_maui_alias()
+    {
+        string markup = SpanMarkupUsesAliasAndPoints.BuildMarkup([new SpanText("ok", FontAlias: "Geist600")], Fonts);
+
+        markup.ShouldBe("<span font_family=\"Geist\" weight=\"600\">ok</span>");
+    }
+
+    [Fact]
+    public void A_span_size_and_spacing_are_pixels_converted_to_pango_units()
+    {
+        // 12.5 px is 9.375 pt, 9600 Pango units; the stock markup wrote 12800 (12.5 pt, drawn at 16.7 px).
+        string markup = SpanMarkupUsesAliasAndPoints.BuildMarkup(
+            [new SpanText("x", FontAlias: "GeistMono400", FontSize: 12.5, CharacterSpacing: 1)], Fonts);
+
+        markup.ShouldBe("<span font_family=\"Geist Mono\" weight=\"400\" size=\"9600\" letter_spacing=\"768\">x</span>");
+    }
+
+    [Fact]
+    public void A_span_keeps_its_colour_and_plain_bold()
+    {
+        SpanMarkupUsesAliasAndPoints.BuildMarkup([new SpanText("a", ColorHex: "#FF0000", Bold: true)], Fonts)
+            .ShouldBe("<span foreground=\"#FF0000\" weight=\"bold\">a</span>");
+    }
+
+    [Fact]
+    public void Text_is_escaped_so_it_is_never_read_as_markup()
+    {
+        SpanMarkupUsesAliasAndPoints.BuildMarkup([new SpanText("a < b && \"c\" > 'd'")], Fonts)
+            .ShouldBe("a &lt; b &amp;&amp; &quot;c&quot; &gt; &apos;d&apos;");
+    }
+
+    [Fact]
+    public void Empty_spans_are_dropped_and_plain_spans_stay_plain()
+    {
+        SpanMarkupUsesAliasAndPoints.BuildMarkup([new SpanText(string.Empty, Bold: true), new SpanText("plain")], Fonts).ShouldBe("plain");
+    }
+
+    [Fact]
+    public void An_unknown_alias_is_passed_through_as_a_family_at_regular_weight()
+    {
+        SpanMarkupUsesAliasAndPoints.BuildMarkup([new SpanText("a", FontAlias: "Serif")], Fonts)
+            .ShouldBe("<span font_family=\"Serif\" weight=\"400\">a</span>");
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(0, false)]
+    public void A_whole_pixel_solid_stroke_needs_no_correction(double thickness, bool dashed)
+    {
+        BorderStrokeIsWholePixels.CssFor(thickness, dashed).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_fractional_stroke_gets_its_exact_width()
+    {
+        BorderStrokeIsWholePixels.CssFor(1.5, dashed: false).ShouldBe("* { border-width: 1.5px; border-style: solid; }");
+    }
+
+    [Fact]
+    public void A_dashed_stroke_is_dashed_at_any_width()
+    {
+        BorderStrokeIsWholePixels.CssFor(1, dashed: true).ShouldBe("* { border-width: 1px; border-style: dashed; }");
+    }
+
+    [Theory]
+    [InlineData(38, double.PositiveInfinity, 500, 18, 38)]
+    [InlineData(-1, double.PositiveInfinity, 500, 18, 18)]
+    [InlineData(38, double.PositiveInfinity, 30, 18, 30)]
+    [InlineData(-1, 440, 1076.5, 900, 440)]
+    [InlineData(-1, 440, 300, 900, 300)]
+    public void A_border_takes_its_requested_size_within_its_maximum_and_the_space_offered(double request, double maximum, double constraint, double measured, double expected)
+    {
+        SizedBorderHandler.Requested(request, maximum, constraint, measured).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(1.5, 1.5)]
+    [InlineData(0.5, 0.5)]
+    public void The_stroke_inset_to_undo_is_what_gtk_draws(double thickness, double inset)
+    {
+        SizedBorderHandler.NativeStrokeInset(thickness).ShouldBe(inset);
+    }
+}

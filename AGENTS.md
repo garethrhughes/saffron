@@ -18,9 +18,12 @@ do not edit them.
 ## Status
 
 The architecture plan is approved
-([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). No application
-code exists yet. Spikes S1 to S6 and S9 run before slice 1; their questions and what a
-failure changes are in the plan's section 15, and the build order is in section 16.
+([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slice 0 is built:
+the solution skeleton, the token generator, fonts, `Metrics` and `TextStyles`, the GTK4
+correction layer, logging, and a Linux window that draws the top bar and the rail. There is
+no thread, composer, store or provider yet: that is slice 1 (build order in the plan's
+section 16). The Windows and Mac Catalyst head exists but has never been built
+([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
 
@@ -106,8 +109,10 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
-- Window decorations on Linux: the frames have no title bar and no window buttons; a
-  spike is checking what the GTK4 backend allows.
+- Window frame on Linux: the app draws its own (hidden GTK title bar, the top bar's
+  buttons). Undecided by the design: whether the window has rounded corners
+  (`Metrics.Window.CornerRadius` is provisional), and every button's hover, pressed,
+  focused and disabled state.
 
 ## Rules that hold from the start
 
@@ -161,8 +166,8 @@ Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrid
 
 | Setting | Value |
 |---|---|
-| CI on pull requests | GitHub Actions; standard tests must pass (not set up yet) |
-| Commands run before a PR | `node --test scripts/__tests__/privacy-screening.test.mjs` today. Once the solution exists, also `dotnet restore --locked-mode`, `dotnet build` (warnings as errors), `dotnet test`, `dotnet format --verify-no-changes` and the fidelity suite, each with the solution path |
+| CI on pull requests | GitHub Actions, `.github/workflows/ci.yml`: written, not yet run ([docs/ci.md](docs/ci.md)). Until its first green run, a local report of the commands below is required |
+| Commands run before a PR | With `R` the repository path: `dotnet restore $R/Saffron.slnx --locked-mode`, `dotnet build $R/Saffron.slnx --no-restore` (warnings are errors), `dotnet test --solution $R/Saffron.slnx --no-build`, `dotnet format $R/Saffron.slnx --verify-no-changes --no-restore`, `node --test $R/scripts/__tests__/privacy-screening.test.mjs`, and for UI work `$R/scripts/fidelity/check-geometry.sh <empty dir>` |
 | Issue tracking | GitHub issues (no Jira) |
 | Privacy adoption point | Feature docs and proposals from 0001 |
 | Privacy and risk decisions | Gareth Hughes |
@@ -180,7 +185,22 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 
 ## Not set up yet
 
-- No solution or project files, no `.gitignore`, no CI, no app tests (only the privacy
-  guard).
+- CI has never run; the Windows and Mac Catalyst head (`src/Saffron.App`) has never been
+  built, and its two lockfiles come from the first CI run ([docs/ci.md](docs/ci.md)).
+- The fidelity suite compares element boxes only; colour sampling and the pixel diff
+  ([0015](docs/decisions/0015-design-fidelity.md)) are not built.
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and
   Windows only.
+
+## Where code goes
+
+- `src/Saffron.UI` references `Saffron.Contracts` only. Three guards hold it: a build
+  error in its project file, `BannedSymbols.txt`, and `tests/Saffron.Architecture.Tests`.
+- Colour comes only from `src/Saffron.UI/Design/Generated` (built from `tokens.css` by
+  `tools/Saffron.Tokens.Generator`), sizes only from `Metrics`, fonts only from
+  `TextStyles`. A raw colour in C# or XAML fails the build.
+- GTK4 backend workarounds live in `src/Saffron.Platform.Linux`, one named file per gap
+  ([its README](src/Saffron.Platform.Linux/README.md)); the heads are the composition
+  roots and the only projects that see both UI and platform code.
+- A button with content is a `ContentButton`. Its hover, pressed, focus and disabled
+  looks are placeholders (`PlaceholderButtonStates`) until the designer draws them.

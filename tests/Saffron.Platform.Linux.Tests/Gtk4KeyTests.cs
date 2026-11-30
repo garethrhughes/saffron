@@ -1,0 +1,105 @@
+using Saffron.Contracts.Input;
+using Saffron.Platform.Linux.Input;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Platform.Linux.Tests;
+
+public sealed class Gtk4KeyTests
+{
+    private static readonly KeyChord CtrlK = new(KeyModifiers.Primary, "K");
+
+    [Theory]
+    [InlineData(0x6bu, true, false, false, KeyModifiers.Primary, "K")]
+    [InlineData(0x4bu, true, true, false, KeyModifiers.Primary | KeyModifiers.Shift, "K")]
+    [InlineData(0xff0du, false, false, false, KeyModifiers.None, "Enter")]
+    [InlineData(0xff8du, false, true, false, KeyModifiers.Shift, "Enter")]
+    [InlineData(0xff1bu, false, false, false, KeyModifiers.None, "Escape")]
+    [InlineData(0xfe20u, false, true, false, KeyModifiers.Shift, "Tab")]
+    [InlineData(0x31u, false, false, true, KeyModifiers.Alt, "1")]
+    public void A_gdk_key_press_becomes_a_chord(uint keyValue, bool control, bool shift, bool alt, KeyModifiers modifiers, string key)
+    {
+        Gtk4KeyMap.ToChord(keyValue, control, shift, alt).ShouldBe(new KeyChord(modifiers, key));
+    }
+
+    [Theory]
+    [InlineData(0xffe3u)] // Control_L on its own
+    [InlineData(0xff51u)] // Left
+    public void A_key_saffron_has_no_name_for_is_no_chord(uint keyValue)
+    {
+        Gtk4KeyMap.ToChord(keyValue, control: true, shift: false, alt: false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Linux_key_caps_say_ctrl_with_a_space()
+    {
+        Gtk4KeyMap.Describe(CtrlK).ShouldBe("Ctrl K");
+        Gtk4KeyMap.Describe(new KeyChord(KeyModifiers.Primary | KeyModifiers.Shift, "P")).ShouldBe("Ctrl Shift P");
+        Gtk4KeyMap.Describe(new KeyChord(KeyModifiers.None, KeyNames.Enter)).ShouldBe("Enter");
+    }
+
+    [Fact]
+    public void A_registered_handler_gets_its_chord_and_can_consume_it()
+    {
+        Gtk4KeyboardService keyboard = new();
+        int calls = 0;
+        using IDisposable registration = keyboard.Register(CtrlK, () =>
+        {
+            calls++;
+            return true;
+        });
+
+        keyboard.Dispatch(CtrlK).ShouldBeTrue();
+        calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_chord_nobody_registered_or_nobody_consumed_is_left_to_the_focused_control()
+    {
+        Gtk4KeyboardService keyboard = new();
+        using IDisposable registration = keyboard.Register(CtrlK, () => false);
+
+        keyboard.Dispatch(CtrlK).ShouldBeFalse();
+        keyboard.Dispatch(new KeyChord(KeyModifiers.None, KeyNames.Enter)).ShouldBeFalse();
+        keyboard.Dispatch(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_newest_handler_is_asked_first_and_stops_the_rest_when_it_consumes()
+    {
+        Gtk4KeyboardService keyboard = new();
+        List<string> order = [];
+        using IDisposable first = keyboard.Register(CtrlK, () =>
+        {
+            order.Add("first");
+            return true;
+        });
+        using IDisposable second = keyboard.Register(CtrlK, () =>
+        {
+            order.Add("second");
+            return true;
+        });
+
+        keyboard.Dispatch(CtrlK);
+
+        order.ShouldBe(["second"]);
+    }
+
+    [Fact]
+    public void A_disposed_registration_is_no_longer_called()
+    {
+        Gtk4KeyboardService keyboard = new();
+        int calls = 0;
+        IDisposable registration = keyboard.Register(CtrlK, () =>
+        {
+            calls++;
+            return true;
+        });
+
+        registration.Dispose();
+        registration.Dispose();
+
+        keyboard.Dispatch(CtrlK).ShouldBeFalse();
+        calls.ShouldBe(0);
+    }
+}

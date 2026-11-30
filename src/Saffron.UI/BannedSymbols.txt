@@ -1,0 +1,36 @@
+T:System.IO.File;UI code never touches the filesystem. Call an application service through Saffron.Contracts.
+T:System.IO.Directory;UI code never touches the filesystem. Call an application service through Saffron.Contracts.
+T:System.IO.FileInfo;UI code never touches the filesystem. Call an application service through Saffron.Contracts.
+T:System.IO.DirectoryInfo;UI code never touches the filesystem. Call an application service through Saffron.Contracts.
+T:System.IO.FileStream;UI code never touches the filesystem. Call an application service through Saffron.Contracts.
+T:System.Diagnostics.Process;UI code never starts a process. Call an application service through Saffron.Contracts.
+T:System.Net.Http.HttpClient;UI code never touches the network. Call an application service through Saffron.Contracts.
+N:System.Net.Sockets;UI code never touches the network. Call an application service through Saffron.Contracts.
+N:Microsoft.Data.Sqlite;UI code never touches the store. Call an application service through Saffron.Contracts.
+M:System.Environment.GetEnvironmentVariable(System.String);Configuration is read once at startup by the head, never by UI code.
+M:Microsoft.Maui.Graphics.Color.FromArgb(System.String);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgb(System.Byte,System.Byte,System.Byte);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgb(System.Int32,System.Int32,System.Int32);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgb(System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgb(System.Double,System.Double,System.Double);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgba(System.Byte,System.Byte,System.Byte,System.Byte);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgba(System.Int32,System.Int32,System.Int32,System.Int32);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgba(System.Single,System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgba(System.Double,System.Double,System.Double,System.Double);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromRgba(System.String);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromHex(System.String);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromHsla(System.Single,System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromHsla(System.Double,System.Double,System.Double,System.Double);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromHsv(System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromHsva(System.Single,System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromUint(System.UInt32);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.FromInt(System.Int32);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.Parse(System.String);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Byte,System.Byte,System.Byte);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Byte,System.Byte,System.Byte,System.Byte);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Int32,System.Int32,System.Int32);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Int32,System.Int32,System.Int32,System.Int32);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+M:Microsoft.Maui.Graphics.Color.#ctor(System.Single,System.Single,System.Single,System.Single);No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).
+T:Microsoft.Maui.Graphics.Colors;No raw colour in a component: bind a generated role with DynamicResource (ADR 0015).

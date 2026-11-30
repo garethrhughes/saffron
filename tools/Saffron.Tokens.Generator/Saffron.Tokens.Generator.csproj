@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build-time generator: docs/design/tokens.css -> SaffronPalette.g.cs and one resource dictionary per theme.
+       References nothing (plan section 3). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Tokens.Generator</RootNamespace>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,157 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+
+namespace Saffron.UI.Design;
+
+/// <summary>
+/// One text style exactly as a frame draws it: font alias, size in px, the CSS line-height number and the
+/// CSS letter-spacing in em. <paramref name="SingleLine"/> styles never wrap.
+/// </summary>
+public sealed record TextStyleSpec(string Key, string FontAlias, double Size, double CssLineHeight, double TrackingEm = 0, bool SingleLine = true);
+
+/// <summary>
+/// How a platform's text engine differs from CSS. Corrections live here once, per platform, never per
+/// component (proposal 0001, section 5).
+/// </summary>
+/// <param name="LineHeightBasisEm">
+/// What the platform's line-height factor multiplies, in em of the font size. CSS multiplies the font size (1).
+/// </param>
+/// <param name="ExplicitSingleLineBox">
+/// True when the platform rounds a label's height to whole pixels, so a single-line label must be given the
+/// CSS line box (size x line-height) as an explicit height for rows to stack at the frame's fractional heights.
+/// </param>
+/// <param name="BoldAttributeForBoldWeight">
+/// True when the alias of a weight-700 static file resolves to the regular face unless bold is also asked for.
+/// </param>
+public sealed record TextRendering(double LineHeightBasisEm, bool ExplicitSingleLineBox, bool BoldAttributeForBoldWeight)
+{
+    /// <summary>
+    /// No correction: the CSS numbers are handed to MAUI as they are. Windows and Mac Catalyst use this until
+    /// their fidelity pass (slice 9) measures what DirectWrite and Core Text need.
+    /// </summary>
+    public static TextRendering Standard { get; } = new(1, ExplicitSingleLineBox: false, BoldAttributeForBoldWeight: false);
+
+    /// <summary>
+    /// The GTK4 backend (Pango), measured in spike S1. Three backend gaps, each to delete when upstream closes it:
+    /// Pango's line-height factor multiplies the font's own line height, not the font size (gap 5);
+    /// GTK allocates whole-pixel label heights (gap 3);
+    /// the alias of Geist-Bold.ttf resolves to Regular because the family is taken from name id 1 with no weight (gap 8).
+    /// </summary>
+    public static TextRendering Gtk4Pango { get; } = new(Fonts.NaturalLineHeightEm, ExplicitSingleLineBox: true, BoldAttributeForBoldWeight: true);
+}
+
+/// <summary>What a label is actually given on one platform.</summary>
+public sealed record ResolvedTextStyle(
+    string FontFamily,
+    double FontSize,
+    double LineHeight,
+    double CharacterSpacing,
+    double? HeightRequest,
+    bool Bold,
+    bool SingleLine);
+
+/// <summary>
+/// The named text styles of the shell, read from docs/design/Main.dc.html and the top-bar delta. A component
+/// refers to a style by key (<c>Style="{StaticResource Text.Body}"</c>) and never sets a font itself.
+/// Colour is not part of a text style: it is bound to a generated role where the label is used.
+/// </summary>
+public static class TextStyles
+{
+    public const string Body = "Text.Body";
+    public const string BodyMedium = "Text.BodyMedium";
+    public const string BodySemibold = "Text.BodySemibold";
+    public const string Caption = "Text.Caption";
+    public const string CaptionMedium = "Text.CaptionMedium";
+    public const string PanelTitle = "Text.PanelTitle";
+    public const string Eyebrow = "Text.Eyebrow";
+    public const string SectionLabel = "Text.SectionLabel";
+    public const string ThreadTitle = "Text.ThreadTitle";
+    public const string ThreadText = "Text.ThreadText";
+    public const string ComposerInput = "Text.ComposerInput";
+    public const string Mono11 = "Text.Mono11";
+    public const string Mono12 = "Text.Mono12";
+    public const string MonoChip = "Text.MonoChip";
+    public const string KeyCap = "Text.KeyCap";
+    public const string Avatar = "Text.Avatar";
+    public const string TopBarName = "Text.TopBarName";
+    public const string TopBarCommand = "Text.TopBarCommand";
+    public const string TopBarShortcut = "Text.TopBarShortcut";
+    public const string TopBarPill = "Text.TopBarPill";
+
+    // The frames' root sets 13px / 1.45; a style that does not set its own line-height inherits 1.45.
+    private const double InheritedLineHeight = 1.45;
+    private const double KeyCapLineHeight = 1;
+
+    public static IReadOnlyList<TextStyleSpec> All { get; } =
+    [
+        new(Body, Fonts.Geist400, 13, InheritedLineHeight),
+        new(BodyMedium, Fonts.Geist500, 13, InheritedLineHeight),
+        new(BodySemibold, Fonts.Geist600, 13, InheritedLineHeight),
+        new(Caption, Fonts.Geist400, 12, InheritedLineHeight),
+        new(CaptionMedium, Fonts.Geist500, 12, InheritedLineHeight),
+        new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
+        new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
+        new(SectionLabel, Fonts.Geist500, 11, InheritedLineHeight, TrackingEm: 0.07),
+        new(ThreadTitle, Fonts.Geist600, 17, 1.3),
+        new(ThreadText, Fonts.Geist400, 14, 1.6, SingleLine: false),
+        new(ComposerInput, Fonts.Geist400, 14, InheritedLineHeight),
+        new(Mono11, Fonts.GeistMono400, 11, InheritedLineHeight),
+        new(Mono12, Fonts.GeistMono400, 12, InheritedLineHeight),
+        new(MonoChip, Fonts.GeistMono400, 12, InheritedLineHeight),
+        new(KeyCap, Fonts.GeistMono400, 11, KeyCapLineHeight),
+        new(Avatar, Fonts.Geist600, 11, InheritedLineHeight),
+        new(TopBarName, Fonts.Geist600, 13, InheritedLineHeight, TrackingEm: -0.005),
+        new(TopBarCommand, Fonts.Geist400, 12, InheritedLineHeight),
+        new(TopBarShortcut, Fonts.GeistMono400, 11, KeyCapLineHeight),
+        new(TopBarPill, Fonts.Geist400, 12, InheritedLineHeight),
+    ];
+
+    /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>
+    public static ResolvedTextStyle Resolve(TextStyleSpec spec, TextRendering rendering) => new(
+        FontFamily: spec.FontAlias,
+        FontSize: spec.Size,
+        LineHeight: spec.CssLineHeight / rendering.LineHeightBasisEm,
+        CharacterSpacing: spec.TrackingEm * spec.Size,
+        HeightRequest: rendering.ExplicitSingleLineBox && spec.SingleLine ? spec.Size * spec.CssLineHeight : null,
+        Bold: rendering.BoldAttributeForBoldWeight && Fonts.Face(spec.FontAlias).Weight >= Fonts.BoldWeight,
+        SingleLine: spec.SingleLine);
+
+    /// <summary>Adds one <see cref="Style"/> per spec, keyed by its name, for labels.</summary>
+    public static void AddTo(ResourceDictionary resources, TextRendering rendering)
+    {
+        foreach (TextStyleSpec spec in All)
+        {
+            resources[spec.Key] = ToStyle(Resolve(spec, rendering));
+        }
+    }
+
+    private static Style ToStyle(ResolvedTextStyle text)
+    {
+        Style style = new(typeof(Label));
+        style.Setters.Add(new Setter { Property = Label.FontFamilyProperty, Value = text.FontFamily });
+        style.Setters.Add(new Setter { Property = Label.FontSizeProperty, Value = text.FontSize });
+        style.Setters.Add(new Setter { Property = Label.LineHeightProperty, Value = text.LineHeight });
+        if (text.CharacterSpacing != 0)
+        {
+            style.Setters.Add(new Setter { Property = Label.CharacterSpacingProperty, Value = text.CharacterSpacing });
+        }
+
+        if (text.SingleLine)
+        {
+            style.Setters.Add(new Setter { Property = Label.LineBreakModeProperty, Value = LineBreakMode.NoWrap });
+        }
+
+        if (text.HeightRequest is { } height)
+        {
+            style.Setters.Add(new Setter { Property = VisualElement.HeightRequestProperty, Value = height });
+            style.Setters.Add(new Setter { Property = Label.VerticalTextAlignmentProperty, Value = TextAlignment.Center });
+        }
+
+        if (text.Bold)
+        {
+            style.Setters.Add(new Setter { Property = Label.FontAttributesProperty, Value = FontAttributes.Bold });
+        }
+
+        return style;
+    }
+}

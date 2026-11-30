@@ -10,7 +10,7 @@ OUT="$(readlink -f "$1")"; shift
 mkdir -p "$OUT"; rm -f "$OUT/ready"
 export SPIKE_OUT="$OUT"
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
-export GDK_BACKEND=x11 GSK_RENDERER="${GSK_RENDERER:-cairo}" GTK_A11Y=none
+export GDK_BACKEND=x11 GSK_RENDERER="${GSK_RENDERER:-cairo}" GTK_A11Y="${GTK_A11Y:-none}"
 APP="$HERE/../Spike.Linux/bin/Release/net11.0/Spike.Linux"
 if [ "${INNER:-}" != "1" ]; then
   INNER=1 exec dbus-run-session -- xvfb-run -a -s "-screen 0 ${SCREEN_W:-1440}x${SCREEN_H:-900}x24 -dpi 96 -nolisten tcp" "$0" "$OUT" "$@" 2> "$OUT/session.log"

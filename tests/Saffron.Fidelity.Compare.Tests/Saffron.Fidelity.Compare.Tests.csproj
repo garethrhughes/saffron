@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Fidelity.Compare.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\tools\Saffron.Fidelity.Compare\Saffron.Fidelity.Compare.csproj" />
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+  </ItemGroup>
+</Project>

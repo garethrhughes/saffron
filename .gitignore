@@ -1,0 +1,33 @@
+# Build output (also covers the spikes' own bin/ and obj/)
+[Bb]in/
+[Oo]bj/
+artifacts/
+publish/
+*.binlog
+
+# Test and coverage output
+TestResults/
+*.trx
+coverage*.xml
+coverage*.json
+
+# Fidelity and spike captures made at run time
+/out/
+__pycache__/
+*.pyc
+
+# IDE and OS
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+.DS_Store
+Thumbs.db
+
+# Local configuration and secrets never belong here (secrets live in the OS keychain)
+*.env
+.env.*
+appsettings.*.local.json
+.claude/settings.local.json

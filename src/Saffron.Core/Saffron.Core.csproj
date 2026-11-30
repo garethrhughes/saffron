@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The UI-free engine. May reference Saffron.Contracts only (proposal 0001, section 3). -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
+  </ItemGroup>
+</Project>

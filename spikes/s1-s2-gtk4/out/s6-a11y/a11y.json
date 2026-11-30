@@ -1,0 +1,116 @@
+{
+ "applications": [
+  "xdg-desktop-portal-gtk",
+  "Spike.Linux"
+ ],
+ "nodes": [
+  {
+   "depth": 0,
+   "role": "application",
+   "name": "Spike.Linux",
+   "description": "Spike.Linux",
+   "focusable": false,
+   "sensitive": false,
+   "editable": false
+  },
+  {
+   "depth": 1,
+   "role": "frame",
+   "name": "Saffron spike",
+   "description": "",
+   "focusable": false,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 8,
+   "role": "button",
+   "name": "Pause",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 8,
+   "role": "button",
+   "name": "Commit",
+   "description": "",
+   "focusable": true,
+   "sensitive": false,
+   "editable": false
+  },
+  {
+   "depth": 8,
+   "role": "button",
+   "name": "Whole thread",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 8,
+   "role": "button",
+   "name": "Diff Ctrl D",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 7,
+   "role": "text",
+   "name": "",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": true
+  },
+  {
+   "depth": 10,
+   "role": "text",
+   "name": "",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": true
+  },
+  {
+   "depth": 9,
+   "role": "button",
+   "name": "developer",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 9,
+   "role": "button",
+   "name": "sonnet",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 9,
+   "role": "button",
+   "name": "Ask before edits",
+   "description": "",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  },
+  {
+   "depth": 9,
+   "role": "button",
+   "name": "Send",
+   "description": "Send",
+   "focusable": true,
+   "sensitive": true,
+   "editable": false
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+<Project>
+  <!-- The throwaway spikes under spikes/ keep their own build settings: nothing below applies to them, and
+       they are not in the solution. -->
+  <PropertyGroup>
+    <SaffronIsSpike Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/spikes/'))">true</SaffronIsSpike>
+  </PropertyGroup>
+
+  <!-- Settings every project shares. ADR 0004 (net11.0), ADR 0017 (AOT-ready from the first commit),
+       .claude/rules/dotnet.md (nullable, warnings as errors, committed lockfile). -->
+  <PropertyGroup Condition="'$(SaffronIsSpike)' != 'true'">
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+    <!-- Deterministic builds. ContinuousIntegrationBuild normalises paths in CI only, so local debugging keeps real ones. -->
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <DebugType>portable</DebugType>
+
+    <!-- The lockfile is committed and authoritative; CI restores in locked mode. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>
+
+    <Product>Saffron</Product>
+    <Authors>Gareth Hughes</Authors>
+    <Version>0.0.0</Version>
+    <NeutralLanguage>en</NeutralLanguage>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Trim and AOT analyzers run on every production project (plan section 6). Test projects are not shipped. -->
+  <PropertyGroup Condition="'$(SaffronIsSpike)' != 'true' and !$(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SaffronIsSpike)' != 'true' and $(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Test method names use underscores (CA1707); concrete-type performance hints do not matter in tests (CA1859). -->
+    <NoWarn>$(NoWarn);CA1707;CA1859</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <SaffronRepoRoot>$(MSBuildThisFileDirectory)</SaffronRepoRoot>
+  </PropertyGroup>
+</Project>

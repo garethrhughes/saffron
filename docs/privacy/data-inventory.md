@@ -49,7 +49,7 @@ No telemetry, analytics or crash reporting (`AGENTS.md`, Posture).
 
 | Record / field | Class | Where | Who can read it | Retention | Deletion path | Source |
 |---|---|---|---|---|---|---|
-| Log lines: state changes, step boundaries, exit codes, durations, sizes, thread/run/step ids, timestamps. No content, no secrets | internal | `logs/` in the data folder | the user | 14 daily files (proposed, D-11) | rolling file limit | `unverified`: proposal 0001 §12, slice 1 |
+| Log lines: state changes, step boundaries, exit codes, durations, sizes, thread/run/step ids, timestamps. No content, no secrets. As built in slice 0: app version, platform name, theme name, start-up duration, and framework warnings | internal | `logs/` in the data folder (`saffron-YYYYMMDD.log`) | the user | 14 daily files (D-11, ADR 0014), each capped at 50 MB | rolling file limit | `src/Saffron.Platform/Logging/SaffronFileLogging.cs`, `src/Saffron.Core/Diagnostics/LoggingOptions.cs`, `src/Saffron.Core/Diagnostics/AppLog.cs`; run and step lines `unverified` until slice 1 |
 | Approvals, denials, overrides and sends, as events of the thread | confidential | `saffron.db` | the user | until the thread is deleted | thread deletion | `unverified`: proposal 0001 §11, slice 2 |
 
 ## On the user's device

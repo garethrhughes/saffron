@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fidelity layer 1 (ADR 0015): compares the element boxes the app dumped with the boxes of the same
+       elements in docs/design/reference/<Frame>.geometry.json. References nothing. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Fidelity.Compare</RootNamespace>
+  </PropertyGroup>
+</Project>

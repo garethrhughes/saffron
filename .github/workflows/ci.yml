@@ -1,0 +1,171 @@
+# CI for pull requests and main (proposal 0001, section 12): restore in locked mode, build with warnings as
+# errors, tests, format check, the privacy guard, a dependency and static-analysis scan, and on Linux the
+# launch-and-geometry check of the GTK4 head under Xvfb.
+#
+# NOT YET RUN: this file was written before the repository had any CI. Its unverified assumptions are listed
+# in docs/ci.md; expect the first runs to correct some of them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: "1"
+  NUGET_XMLDOC_MODE: skip
+
+jobs:
+  linux:
+    name: Linux (GTK4 head, fidelity)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      # GTK 4 runtime for the head, and what the headless capture needs. No maui workload: Linux has none.
+      - name: Install GTK 4 and the capture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg
+
+      - name: Restore (locked)
+        run: dotnet restore Saffron.slnx --locked-mode
+
+      - name: Build (warnings are errors)
+        run: dotnet build Saffron.slnx --no-restore --configuration Debug
+
+      - name: Test
+        run: dotnet test --solution Saffron.slnx --no-build --configuration Debug
+
+      - name: Format
+        run: dotnet format Saffron.slnx --verify-no-changes --no-restore
+
+      # Release compiles different code (no fidelity hooks), so it is built too.
+      - name: Build Release (warnings are errors)
+        run: dotnet build Saffron.slnx --no-restore --configuration Release
+
+      - name: Generated tokens are committed as generated
+        run: git diff --exit-code -- src/Saffron.UI/Design/Generated
+
+      - name: Privacy guard
+        run: node --test scripts/__tests__/privacy-screening.test.mjs
+
+      - name: Vulnerable packages
+        shell: bash
+        run: |
+          dotnet list Saffron.slnx package --vulnerable --include-transitive --no-restore | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
+
+      - name: Launch the Linux head under Xvfb and compare element boxes
+        run: scripts/fidelity/check-geometry.sh out/fidelity/Main-dark Debug
+
+      - name: Keep the capture
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fidelity-linux
+          path: |
+            out/fidelity/**/screen.png
+            out/fidelity/**/geometry.json
+            out/fidelity/**/app.log
+          if-no-files-found: warn
+
+  desktop:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2025
+            platform: windows
+            workload: maui-windows
+          - name: macOS (Mac Catalyst)
+            os: macos-15
+            platform: maccatalyst
+            workload: maui-maccatalyst
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Install the MAUI workload
+        run: dotnet workload install ${{ matrix.workload }}
+
+      # src/Saffron.App restores a different target framework on each OS and so has one lockfile per OS.
+      # Until that file is committed the project restores unlocked (see Saffron.App.csproj): say so loudly
+      # and hand the generated file back, so the next commit can add it and the restore becomes locked.
+      - name: Restore (locked)
+        run: dotnet restore Saffron.Desktop.slnf --locked-mode
+
+      - name: Saffron.App lockfile for this OS
+        id: lockfile
+        shell: bash
+        run: |
+          file="src/Saffron.App/packages.${{ matrix.platform }}.lock.json"
+          if git ls-files --error-unmatch "$file" > /dev/null 2>&1; then
+            echo "committed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "committed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning file=$file::$file is not committed, so Saffron.App was restored UNLOCKED on this run. Commit the file from this run's artifacts."
+          fi
+
+      - name: Hand back the generated lockfile
+        if: steps.lockfile.outputs.committed == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: saffron-app-lockfile-${{ matrix.platform }}
+          path: src/Saffron.App/packages.${{ matrix.platform }}.lock.json
+          if-no-files-found: error
+
+      - name: Build (warnings are errors)
+        run: dotnet build Saffron.Desktop.slnf --no-restore --configuration Debug
+
+      - name: Test
+        run: dotnet test --solution Saffron.Desktop.slnf --no-build --configuration Debug
+
+  static-analysis:
+    name: Semgrep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Semgrep
+        run: pipx install semgrep==1.164.0
+
+      # The rule packs .claude/RULES.md names for this stack. Findings of ERROR severity fail the job.
+      - name: Scan
+        run: >
+          semgrep scan --metrics=off --max-target-bytes=0 --error --severity ERROR
+          --config p/owasp-top-ten --config p/secrets --config p/csharp --config p/github-actions
+          --exclude spikes --exclude docs/design

@@ -18,7 +18,7 @@ _d = _x.XOpenDisplay(None)
 if not _d:
     raise SystemExit("cannot open X display")
 
-KEYSYMS = {"Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B}
+KEYSYMS = {"Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "End": 0xFF57, "BackSpace": 0xFF08}
 
 
 def _sync():
@@ -67,7 +67,12 @@ def scroll(clicks, down=True):
         button(5 if down else 4, False)
 
 
-def key(name, modifiers=()):
+def text(string, pause=0.05):
+    for ch in string:
+        key(ch, pause=pause)
+
+
+def key(name, modifiers=(), pause=0.12):
     sym = KEYSYMS.get(name, ord(name) if len(name) == 1 else None)
     code = _x.XKeysymToKeycode(_d, sym)
     mods = [_x.XKeysymToKeycode(_d, KEYSYMS[m]) for m in modifiers]
@@ -78,7 +83,7 @@ def key(name, modifiers=()):
     for m in reversed(mods):
         _t.XTestFakeKeyEvent(_d, m, 0, 0)
     _sync()
-    time.sleep(0.12)
+    time.sleep(pause)
 
 
 def capture(path):

@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pages, views, view models, custom controls and the generated tokens.
+       May reference Saffron.Contracts only, plus MAUI and CommunityToolkit.Mvvm (proposal 0001, section 3).
+       Three guards hold that: the target below, BannedSymbols.txt, and tests/Saffron.Architecture.Tests. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.UI</RootNamespace>
+    <!-- Compiled XAML and compiled bindings only (ADR 0003). A binding without x:DataType is XC0022, an error here. -->
+    <MauiStrictXamlCompilation>true</MauiStrictXamlCompilation>
+    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
+  </ItemGroup>
+
+  <!-- Guard 1: the build fails if this project references any project but Saffron.Contracts,
+       or any package outside the allowed three. -->
+  <PropertyGroup>
+    <SaffronUiAllowedProject>Saffron.Contracts</SaffronUiAllowedProject>
+    <SaffronUiAllowedPackages>;Microsoft.Maui.Controls;CommunityToolkit.Mvvm;Microsoft.CodeAnalysis.BannedApiAnalyzers;</SaffronUiAllowedPackages>
+  </PropertyGroup>
+  <Target Name="SaffronUiReferenceGuard" BeforeTargets="ResolveProjectReferences;CoreCompile">
+    <ItemGroup>
+      <_SaffronUiForbiddenProject Include="@(ProjectReference)" Condition="'%(Filename)' != '$(SaffronUiAllowedProject)'" />
+      <_SaffronUiForbiddenPackage Include="@(PackageReference)" Condition="'%(PackageReference.IsImplicitlyDefined)' != 'true' and !$(SaffronUiAllowedPackages.Contains(';%(Identity);'))" />
+    </ItemGroup>
+    <Error Condition="'@(_SaffronUiForbiddenProject)' != ''" Code="SAFFRON1001"
+           Text="Saffron.UI may reference Saffron.Contracts only. Remove: @(_SaffronUiForbiddenProject). UI code reaches everything else through an interface in Saffron.Contracts (AGENTS.md)." />
+    <Error Condition="'@(_SaffronUiForbiddenPackage)' != ''" Code="SAFFRON1002"
+           Text="Saffron.UI may use MAUI and CommunityToolkit.Mvvm only. Remove: @(_SaffronUiForbiddenPackage), or record a decision and extend SaffronUiAllowedPackages." />
+  </Target>
+
+  <!-- Design tokens: docs/design/tokens.css is the single source of colour (ADR 0015). The generated files
+       under Design/Generated are committed, so a fresh clone builds without ordering tricks; this target
+       rewrites them when tokens.css or the generator changes, and tests fail if they are stale. -->
+  <PropertyGroup>
+    <SaffronTokensCss>$(SaffronRepoRoot)docs/design/tokens.css</SaffronTokensCss>
+    <SaffronTokensGeneratorProject>$(SaffronRepoRoot)tools/Saffron.Tokens.Generator/Saffron.Tokens.Generator.csproj</SaffronTokensGeneratorProject>
+    <SaffronTokensGeneratorDll>$(SaffronRepoRoot)tools/Saffron.Tokens.Generator/bin/$(Configuration)/net11.0/Saffron.Tokens.Generator.dll</SaffronTokensGeneratorDll>
+    <SaffronTokensOutput>$(MSBuildProjectDirectory)/Design/Generated</SaffronTokensOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <SaffronTokensInput Include="$(SaffronTokensCss)" />
+    <SaffronTokensInput Include="$(SaffronRepoRoot)tools/Saffron.Tokens.Generator/**/*.cs" Exclude="$(SaffronRepoRoot)tools/Saffron.Tokens.Generator/obj/**;$(SaffronRepoRoot)tools/Saffron.Tokens.Generator/bin/**" />
+  </ItemGroup>
+  <Target Name="SaffronGenerateTokens" BeforeTargets="BeforeBuild"
+          Inputs="@(SaffronTokensInput)" Outputs="$(SaffronTokensOutput)/SaffronPalette.g.cs">
+    <MSBuild Projects="$(SaffronTokensGeneratorProject)" Targets="Build" />
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(SaffronTokensGeneratorDll)&quot; &quot;$(SaffronTokensCss)&quot; &quot;$(SaffronTokensOutput)&quot;" />
+    <Touch Files="$(SaffronTokensOutput)/SaffronPalette.g.cs" />
+  </Target>
+</Project>

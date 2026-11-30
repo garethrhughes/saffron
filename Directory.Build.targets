@@ -1,0 +1,9 @@
+<Project>
+  <!-- No telemetry (AGENTS.md, Posture). xunit.v3 brings Microsoft.Testing.Platform, whose telemetry extension
+       registers itself in every test executable and reports to Microsoft unless an environment variable opts
+       out. Removing its registration here means a test run sends nothing, whoever runs it and wherever.
+       (Not for the throwaway spikes, which have their own empty Directory.Build.targets.) -->
+  <ItemGroup Condition="'$(SaffronIsSpike)' != 'true'">
+    <TestingPlatformBuilderHook Remove="98058041-B5B6-4A75-9834-58E6DF796A22" />
+  </ItemGroup>
+</Project>

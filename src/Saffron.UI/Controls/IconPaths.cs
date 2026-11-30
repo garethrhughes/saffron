@@ -1,0 +1,23 @@
+namespace Saffron.UI.Controls;
+
+/// <summary>
+/// Path data copied from the frames (docs/design/Main.dc.html). One string per icon; '|' separates the
+/// frame's <c>&lt;path&gt;</c> elements. All use a 24-unit view box except the window button glyphs (10).
+/// </summary>
+public static class IconPaths
+{
+    public const string SidePanelToggle = "M3 4h18v16H3z|M9 4v16";
+    public const string SaffronMark = "M3 4h18v16H3z|M12 4v16|M12 12h9";
+    public const string Search = "M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12|m15 15 6 6";
+
+    public const string NewThread = "M5 12h14|M12 5v14";
+    public const string Workspace = "M3 4h18v16H3z|M3 9h18|m7 13 2 2-2 2|M12 17h4";
+    public const string Workflows = "M3 4h6v6H3z|M15 14h6v6h-6z|M9 7h5a4 4 0 0 1 4 4v3|M15 17h-5a4 4 0 0 1-4-4v-3";
+    public const string AgentsAndSkills = "M5 8h14v11H5z|M12 8V4|M9 13h.01|M15 13h.01|M2 13v2|M22 13v2";
+    public const string RunHistory = "M12 21a9 9 0 1 0-9-9|M3 5v7h7|M12 8v4l3 2";
+    public const string Settings = "M4 7h10|M18 7h2|M4 17h2|M10 17h10|M16 5v4|M8 15v4";
+
+    public const string WindowMinimise = "M1 5h8";
+    public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
+    public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";
+}

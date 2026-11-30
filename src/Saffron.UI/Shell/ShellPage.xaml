@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The window's one page: the 44px top bar (docs/design/DELTA-2026-11-30-top-bar.md), the 56px rail, the side
+     panel and the main region (docs/design/Main.dc.html). No Shell, no navigation stack (ADR 0003).
+     Every size comes from Metrics, every colour from a generated role, every font from a TextStyles key.
+     The page itself has no background: each region paints its own. A page-wide surface under the dark bar and
+     rail would show through as a light fringe where the window's rounded corners are antialiased. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:shell="clr-namespace:Saffron.UI.Shell"
+             x:Class="Saffron.UI.Shell.ShellPage"
+             x:DataType="shell:ShellViewModel">
+    <ContentPage.Resources>
+        <Style x:Key="TopBarInk" TargetType="Label">
+            <Setter Property="TextColor" Value="{DynamicResource Color.RailIconActive}" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+
+        <Style x:Key="WindowButton" TargetType="Border">
+            <Setter Property="WidthRequest" Value="{x:Static d:Metrics+TopBar.WindowButtonSize}" />
+            <Setter Property="HeightRequest" Value="{x:Static d:Metrics+TopBar.WindowButtonSize}" />
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+            </Setter>
+            <Setter Property="BackgroundColor" Value="{DynamicResource Color.TopBarControlFill}" />
+        </Style>
+
+        <Style x:Key="WindowButtonGlyph" TargetType="Path">
+            <Setter Property="c:Icon.ViewBox" Value="{x:Static d:Metrics+TopBar.WindowButtonGlyphViewBox}" />
+            <Setter Property="c:Icon.Size" Value="{x:Static d:Metrics+TopBar.WindowButtonGlyphSize}" />
+            <Setter Property="c:Icon.StrokeWidth" Value="{x:Static d:Metrics+TopBar.WindowButtonGlyphStroke}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.RailIconActive}" />
+            <Setter Property="HorizontalOptions" Value="Center" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+
+        <DataTemplate x:Key="RailItemTemplate" x:DataType="shell:RailItem">
+            <Grid WidthRequest="{x:Static d:Metrics+Rail.Width}" HeightRequest="{x:Static d:Metrics+Rail.ButtonSize}">
+                <Border WidthRequest="{x:Static d:Metrics+Rail.IndicatorWidth}"
+                        HeightRequest="{x:Static d:Metrics+Rail.IndicatorHeight}"
+                        Margin="{x:Static d:Metrics+Rail.IndicatorMargin}"
+                        HorizontalOptions="Start" VerticalOptions="Start" StrokeThickness="0"
+                        BackgroundColor="{DynamicResource Color.RailIndicator}"
+                        IsVisible="{Binding IsSelected}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Rail.IndicatorCorners}" />
+                    </Border.StrokeShape>
+                </Border>
+                <c:ContentButton d:DesignId.Id="{Binding DesignId}"
+                                 SemanticProperties.Description="{Binding Label}"
+                                 Variant="Rail" HorizontalOptions="Center"
+                                 Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                    <Border WidthRequest="{x:Static d:Metrics+Rail.ButtonSize}"
+                            HeightRequest="{x:Static d:Metrics+Rail.ButtonSize}"
+                            StrokeThickness="0">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Rail.ButtonRadius}" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{DynamicResource Color.RailActiveBg}" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <Path c:Icon.Data="{Binding IconData}"
+                              c:Icon.Size="{x:Static d:Metrics+Rail.IconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Rail.IconStroke}"
+                              Stroke="{DynamicResource Color.RailIconRest}"
+                              HorizontalOptions="Center" VerticalOptions="Center">
+                            <Path.Triggers>
+                                <DataTrigger TargetType="Path" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="Stroke" Value="{DynamicResource Color.RailIconActive}" />
+                                </DataTrigger>
+                            </Path.Triggers>
+                        </Path>
+                    </Border>
+                </c:ContentButton>
+            </Grid>
+        </DataTemplate>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="Auto,*" RowSpacing="0" ColumnSpacing="0">
+
+        <!-- Top bar: the whole bar moves the window, except the buttons, the command field and the pill.
+             Buttons are native and keep their own clicks; the pill is marked Interactive. -->
+        <Grid Grid.Row="0" d:DesignId.Id="header:top-bar" c:WindowRegion.Kind="Drag"
+              HeightRequest="{x:Static d:Metrics+TopBar.Height}"
+              Padding="{x:Static d:Metrics+TopBar.Padding}"
+              ColumnDefinitions="Auto,Auto,*,Auto,Auto"
+              ColumnSpacing="{x:Static d:Metrics+TopBar.ItemGap}"
+              BackgroundColor="{DynamicResource Color.RailBg}">
+
+            <c:ContentButton Grid.Column="0" d:DesignId.Id="button:Toggle side panel"
+                             SemanticProperties.Description="Toggle side panel"
+                             Variant="TopBarToggle" VerticalOptions="Center"
+                             Command="{Binding ToggleSidePanelCommand}">
+                <Grid WidthRequest="{x:Static d:Metrics+TopBar.ToggleSize}"
+                      HeightRequest="{x:Static d:Metrics+TopBar.ToggleSize}">
+                    <Path c:Icon.Data="{x:Static c:IconPaths.SidePanelToggle}"
+                          c:Icon.Size="{x:Static d:Metrics+TopBar.ToggleIconSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+TopBar.ToggleIconStroke}"
+                          Opacity="{x:Static d:Metrics+TopBar.IconOpacity}"
+                          Stroke="{DynamicResource Color.RailIconActive}"
+                          HorizontalOptions="Center" VerticalOptions="Center" />
+                </Grid>
+            </c:ContentButton>
+
+            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+TopBar.MarkNameGap}" VerticalOptions="Center">
+                <Path d:DesignId.Id="svg:Saffron mark" SemanticProperties.Description="Saffron mark"
+                      c:Icon.Data="{x:Static c:IconPaths.SaffronMark}"
+                      c:Icon.Size="{x:Static d:Metrics+TopBar.MarkSize}"
+                      c:Icon.StrokeWidth="{x:Static d:Metrics+TopBar.MarkStroke}"
+                      Stroke="{DynamicResource Color.RailIndicator}" VerticalOptions="Center" />
+                <Label d:DesignId.Id="text:Saffron" Text="Saffron" Style="{StaticResource Text.TopBarName}"
+                       TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+
+            <!-- A button, not an input: it opens the command bar, which is not designed yet. -->
+            <c:ContentButton Grid.Column="2" d:DesignId.Id="button:Search threads, agents and commands"
+                             SemanticProperties.Description="Search threads, agents and commands"
+                             Variant="CommandField" VerticalOptions="Center"
+                             MaximumWidthRequest="{x:Static d:Metrics+TopBar.CommandFieldMaxWidth}">
+            <Border HeightRequest="{x:Static d:Metrics+TopBar.CommandFieldHeight}"
+                    Padding="{x:Static d:Metrics+TopBar.CommandFieldPadding}"
+                    StrokeThickness="{x:Static d:Metrics+TopBar.CommandFieldBorder}"
+                    Stroke="{DynamicResource Color.TopBarFieldBorder}"
+                    BackgroundColor="{DynamicResource Color.TopBarFieldFill}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+TopBar.CommandFieldRadius}" />
+                </Border.StrokeShape>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+TopBar.CommandFieldGap}">
+                    <Path Grid.Column="0"
+                          c:Icon.Data="{x:Static c:IconPaths.Search}"
+                          c:Icon.Size="{x:Static d:Metrics+TopBar.SearchIconSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+TopBar.SearchIconStroke}"
+                          Opacity="{x:Static d:Metrics+TopBar.IconOpacity}"
+                          Stroke="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="Search threads, agents and commands"
+                           Style="{StaticResource Text.TopBarCommand}"
+                           TextColor="{DynamicResource Color.RailIconActive}"
+                           Opacity="{x:Static d:Metrics+TopBar.CommandLabelOpacity}"
+                           LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="{Binding CommandBarShortcut}"
+                           Style="{StaticResource Text.TopBarShortcut}"
+                           TextColor="{DynamicResource Color.RailIconActive}"
+                           Opacity="{x:Static d:Metrics+TopBar.ShortcutOpacity}" VerticalOptions="Center" />
+                </Grid>
+            </Border>
+            </c:ContentButton>
+
+            <Border Grid.Column="3" d:DesignId.Id="span:status-pill" c:WindowRegion.Kind="Interactive"
+                    Padding="{x:Static d:Metrics+TopBar.PillPadding}"
+                    VerticalOptions="Center" StrokeThickness="0"
+                    BackgroundColor="{DynamicResource Color.TopBarPillFill}"
+                    IsVisible="{Binding HasThreadsNeedingYou}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                </Border.StrokeShape>
+                <HorizontalStackLayout Spacing="{x:Static d:Metrics+TopBar.PillGap}">
+                    <Rectangle WidthRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
+                               HeightRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
+                               RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
+                               RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
+                               Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
+                               Fill="{DynamicResource Color.TopBarAttention}" VerticalOptions="Center" />
+                    <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
+                           TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </Border>
+
+            <!-- Linux (GTK style): shown only where the app draws its own window frame. -->
+            <HorizontalStackLayout Grid.Column="4" d:DesignId.Id="div:Window controls"
+                                   SemanticProperties.Description="Window controls"
+                                   Spacing="{x:Static d:Metrics+TopBar.WindowButtonGap}"
+                                   Margin="{x:Static d:Metrics+TopBar.WindowControlsMargin}"
+                                   VerticalOptions="Center"
+                                   IsVisible="{Binding ShowsWindowControls}">
+                <c:ContentButton d:DesignId.Id="button:Minimise" SemanticProperties.Description="Minimise"
+                                 Variant="WindowControl" VerticalOptions="Center" Command="{Binding MinimiseWindowCommand}">
+                    <Border Style="{StaticResource WindowButton}">
+                        <Path c:Icon.Data="{x:Static c:IconPaths.WindowMinimise}" Style="{StaticResource WindowButtonGlyph}" />
+                    </Border>
+                </c:ContentButton>
+                <c:ContentButton d:DesignId.Id="button:Maximise" SemanticProperties.Description="Maximise"
+                                 Variant="WindowControl" VerticalOptions="Center" Command="{Binding ToggleMaximiseWindowCommand}">
+                    <Border Style="{StaticResource WindowButton}">
+                        <Path c:Icon.Data="{x:Static c:IconPaths.WindowMaximise}" Style="{StaticResource WindowButtonGlyph}" />
+                    </Border>
+                </c:ContentButton>
+                <c:ContentButton d:DesignId.Id="button:Close" SemanticProperties.Description="Close"
+                                 Variant="WindowControl" VerticalOptions="Center" Command="{Binding CloseWindowCommand}">
+                    <Border Style="{StaticResource WindowButton}">
+                        <Path c:Icon.Data="{x:Static c:IconPaths.WindowClose}" Style="{StaticResource WindowButtonGlyph}" />
+                    </Border>
+                </c:ContentButton>
+            </HorizontalStackLayout>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="0" RowSpacing="0">
+
+            <!-- Rail -->
+            <Grid Grid.Column="0" d:DesignId.Id="nav:Destinations" SemanticProperties.Description="Destinations"
+                  WidthRequest="{x:Static d:Metrics+Rail.Width}"
+                  Padding="{x:Static d:Metrics+Rail.Padding}"
+                  RowDefinitions="Auto,*,Auto" RowSpacing="0"
+                  BackgroundColor="{DynamicResource Color.RailBg}">
+                <VerticalStackLayout Grid.Row="0" Spacing="{x:Static d:Metrics+Rail.ItemGap}">
+                    <!-- Starting a thread arrives with slice 1; the button is drawn and inert until then. -->
+                    <c:ContentButton d:DesignId.Id="button:New thread" SemanticProperties.Description="New thread"
+                                     Variant="RailAction" HorizontalOptions="Center"
+                                     Margin="{x:Static d:Metrics+Rail.NewThreadMargin}">
+                        <Border WidthRequest="{x:Static d:Metrics+Rail.ButtonSize}"
+                                HeightRequest="{x:Static d:Metrics+Rail.ButtonSize}"
+                                StrokeThickness="0"
+                                BackgroundColor="{DynamicResource Color.RailAction}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Rail.ButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Path c:Icon.Data="{x:Static c:IconPaths.NewThread}"
+                                  c:Icon.Size="{x:Static d:Metrics+Rail.IconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+Rail.NewThreadIconStroke}"
+                                  Stroke="{DynamicResource Color.RailActionInk}"
+                                  HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                    </c:ContentButton>
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Rail.ItemGap}"
+                                         BindableLayout.ItemsSource="{Binding Destinations}"
+                                         BindableLayout.ItemTemplate="{StaticResource RailItemTemplate}" />
+                </VerticalStackLayout>
+                <VerticalStackLayout Grid.Row="2" Spacing="{x:Static d:Metrics+Rail.ItemGap}">
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Rail.ItemGap}"
+                                         BindableLayout.ItemsSource="{Binding BottomDestinations}"
+                                         BindableLayout.ItemTemplate="{StaticResource RailItemTemplate}" />
+                    <Border d:DesignId.Id="span:avatar"
+                            WidthRequest="{x:Static d:Metrics+Rail.AvatarSize}"
+                            HeightRequest="{x:Static d:Metrics+Rail.AvatarSize}"
+                            HorizontalOptions="Center" StrokeThickness="0"
+                            BackgroundColor="{DynamicResource Color.Primary}"
+                            IsVisible="{Binding HasAvatar}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding AvatarInitials}" Style="{StaticResource Text.Avatar}"
+                               TextColor="{DynamicResource Color.PrimaryFg}"
+                               HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+                </VerticalStackLayout>
+            </Grid>
+
+            <!-- Side panel: 248 wide with its 1px right border inside it. Its lists arrive with slice 1. -->
+            <Grid Grid.Column="1" d:DesignId.Id="aside:Projects and threads"
+                  SemanticProperties.Description="Projects and threads"
+                  WidthRequest="{x:Static d:Metrics+SidePanel.Width}"
+                  ColumnDefinitions="*,Auto" ColumnSpacing="0"
+                  BackgroundColor="{DynamicResource Color.PanelBg}"
+                  IsVisible="{Binding IsSidePanelVisible}">
+                <Label Grid.Column="0" d:DesignId.Id="p:Workspace" Text="WORKSPACE"
+                       Style="{StaticResource Text.PanelTitle}"
+                       Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
+                       TextColor="{DynamicResource Color.TextSecondary}"
+                       HorizontalOptions="Start" VerticalOptions="Start" />
+                <BoxView Grid.Column="1" WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                         Color="{DynamicResource Color.BorderColor}" />
+            </Grid>
+
+            <Grid Grid.Column="2" d:DesignId.Id="main" BackgroundColor="{DynamicResource Color.Surface}" />
+        </Grid>
+    </Grid>
+</ContentPage>

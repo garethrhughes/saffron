@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RestoreLockedMode">
+  <!-- The MAUI head for Windows and Mac Catalyst and their composition root (ADR 0002, ADR 0004).
+       It needs the maui workload, which exists only on Windows and macOS. On Linux this project is inert:
+       it restores nothing, compiles nothing and says so, so the one solution still builds there. The Linux
+       head is Saffron.App.Linux.
+       NOT BUILT OR RUN YET: written on Linux, where it cannot be built. The first build is CI's. -->
+  <PropertyGroup>
+    <SaffronAppPlatform Condition="$([MSBuild]::IsOSPlatform('windows'))">windows</SaffronAppPlatform>
+    <SaffronAppPlatform Condition="$([MSBuild]::IsOSPlatform('osx'))">maccatalyst</SaffronAppPlatform>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SaffronAppPlatform)' == 'windows'">
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <!-- Unpackaged: ADR 0009 ships an unpackaged installer. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SaffronAppPlatform)' == 'maccatalyst'">
+    <TargetFramework>net11.0-maccatalyst</TargetFramework>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SaffronAppPlatform)' != ''">
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>Saffron.App</RootNamespace>
+    <ApplicationTitle>Saffron</ApplicationTitle>
+    <ApplicationId>dev.saffron.app</ApplicationId>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <MauiStrictXamlCompilation>true</MauiStrictXamlCompilation>
+    <!-- Each OS restores a different target framework, so each has its own lockfile. Until one is committed
+         a locked restore cannot succeed for it: CI then restores this project unlocked, warns, and uploads
+         the generated file to be committed (see .github/workflows/ci.yml). -->
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)/packages.$(SaffronAppPlatform).lock.json</NuGetLockFilePath>
+    <RestoreLockedMode Condition="!Exists('$(NuGetLockFilePath)')">false</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(SaffronAppPlatform)' != ''">
+    <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+    <ProjectReference Include="..\Saffron.Platform\Saffron.Platform.csproj" />
+    <ProjectReference Include="..\Saffron.UI\Saffron.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SaffronAppPlatform)' != ''">
+    <!-- One copy of the fonts for both heads. The licence ships beside them. -->
+    <MauiFont Include="..\..\assets\fonts\*.ttf" />
+    <MauiAsset Include="..\..\assets\fonts\OFL.txt" LogicalName="OFL.txt" />
+    <!-- PLACEHOLDER icon: the platforms require one and the design has none yet. -->
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" />
+  </ItemGroup>
+
+  <!-- Linux: inert. -->
+  <PropertyGroup Condition="'$(SaffronAppPlatform)' == ''">
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <IsAotCompatible>false</IsAotCompatible>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+  </PropertyGroup>
+  <Target Name="SaffronAppNotBuiltHere" BeforeTargets="CoreCompile" Condition="'$(SaffronAppPlatform)' == ''">
+    <Message Importance="high" Text="Saffron.App (Windows and Mac Catalyst head) is NOT BUILT on this OS: it needs the maui workload, which Linux does not have. Nothing in it was compiled." />
+  </Target>
+</Project>

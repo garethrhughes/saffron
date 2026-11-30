@@ -1,0 +1,223 @@
+[
+  {
+    "id": "btn:raised",
+    "type": "Button",
+    "maui": {
+      "x": 328,
+      "y": 27,
+      "w": 40,
+      "h": 19
+    },
+    "gtk": {
+      "x": 328,
+      "y": 27,
+      "w": 40,
+      "h": 19
+    }
+  },
+  {
+    "id": "btn:raised-disabled",
+    "type": "Button",
+    "maui": {
+      "x": 380,
+      "y": 27,
+      "w": 50,
+      "h": 19
+    },
+    "gtk": {
+      "x": 380,
+      "y": 27,
+      "w": 50,
+      "h": 19
+    }
+  },
+  {
+    "id": "btn:ghost-text",
+    "type": "Button",
+    "maui": {
+      "x": 442,
+      "y": 27,
+      "w": 84,
+      "h": 19
+    },
+    "gtk": {
+      "x": 442,
+      "y": 27,
+      "w": 84,
+      "h": 19
+    }
+  },
+  {
+    "id": "cbtn:ghost-diff",
+    "type": "ContentButton",
+    "maui": {
+      "x": 538,
+      "y": 20,
+      "w": 96,
+      "h": 33
+    },
+    "gtk": {
+      "x": 538,
+      "y": 20,
+      "w": 96,
+      "h": 33
+    }
+  },
+  {
+    "id": "entry:field",
+    "type": "Entry",
+    "maui": {
+      "x": 328,
+      "y": 77,
+      "w": 355,
+      "h": 32
+    },
+    "gtk": {
+      "x": 328,
+      "y": 77,
+      "w": 355,
+      "h": 32
+    }
+  },
+  {
+    "id": "composer",
+    "type": "Border",
+    "maui": {
+      "x": 328,
+      "y": 795.7,
+      "w": 668,
+      "h": 88.3
+    },
+    "gtk": {
+      "x": 328,
+      "y": 795.7,
+      "w": 668,
+      "h": 88
+    }
+  },
+  {
+    "id": "input:#dr-msg",
+    "type": "ScrollView",
+    "maui": {
+      "x": 343,
+      "y": 808.7,
+      "w": 638,
+      "h": 22.3
+    },
+    "gtk": {
+      "x": 344,
+      "y": 809.7,
+      "w": 638,
+      "h": 22
+    }
+  },
+  {
+    "id": "editor:composer",
+    "type": "Editor",
+    "maui": {
+      "x": 343,
+      "y": 808.7,
+      "w": 638,
+      "h": 22.3
+    },
+    "gtk": {
+      "x": 344,
+      "y": 809.7,
+      "w": 638,
+      "h": 22
+    }
+  },
+  {
+    "id": "placeholder:composer",
+    "type": "Label",
+    "maui": {
+      "x": 345,
+      "y": 809.7,
+      "w": 636,
+      "h": 19
+    },
+    "gtk": {
+      "x": 346,
+      "y": 810.7,
+      "w": 636,
+      "h": 19
+    },
+    "label": {
+      "text": "Steer the developer, or queue a message for the next step",
+      "markup": "Steer the developer, or queue a message for the next step",
+      "layoutWidthPx": 370.037,
+      "layoutHeightPx": 18.2,
+      "lineCount": 1,
+      "ellipsizeMode": "End",
+      "isEllipsized": false,
+      "wrap": false,
+      "selectable": false,
+      "requestedFont": "Geist 14px",
+      "loadedFont": "Geist 10.5"
+    }
+  },
+  {
+    "id": "button:developer",
+    "type": "ContentButton",
+    "maui": {
+      "x": 343,
+      "y": 841,
+      "w": 86,
+      "h": 32
+    },
+    "gtk": {
+      "x": 344,
+      "y": 842,
+      "w": 86,
+      "h": 32
+    }
+  },
+  {
+    "id": "button:sonnet",
+    "type": "ContentButton",
+    "maui": {
+      "x": 437,
+      "y": 841,
+      "w": 74,
+      "h": 32
+    },
+    "gtk": {
+      "x": 438,
+      "y": 842,
+      "w": 74,
+      "h": 32
+    }
+  },
+  {
+    "id": "button:Ask before edits",
+    "type": "ContentButton",
+    "maui": {
+      "x": 519,
+      "y": 841,
+      "w": 122,
+      "h": 32
+    },
+    "gtk": {
+      "x": 520,
+      "y": 842,
+      "w": 122,
+      "h": 32
+    }
+  },
+  {
+    "id": "button:Send",
+    "type": "ContentButton",
+    "maui": {
+      "x": 953,
+      "y": 843,
+      "w": 28,
+      "h": 28
+    },
+    "gtk": {
+      "x": 954,
+      "y": 844,
+      "w": 28,
+      "h": 28
+    }
+  }
+]

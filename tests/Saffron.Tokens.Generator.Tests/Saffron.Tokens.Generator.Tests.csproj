@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Tokens.Generator.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\tools\Saffron.Tokens.Generator\Saffron.Tokens.Generator.csproj" />
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,34 @@
+<Project>
+  <!-- Central package management: every version is set here and nowhere else.
+       Adding a line here is adding a dependency: call it out in the PR (name, version, licence, why). -->
+  <PropertyGroup>
+    <!-- Not for the throwaway spikes, which pin versions in their own project files. -->
+    <ManagePackageVersionsCentrally Condition="'$(SaffronIsSpike)' != 'true'">true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled Condition="'$(SaffronIsSpike)' != 'true'">true</CentralPackageTransitivePinningEnabled>
+    <MauiVersion>11.0.10</MauiVersion>
+    <Gtk4BackendVersion>0.1.0-preview.16.26575.3</Gtk4BackendVersion>
+  </PropertyGroup>
+
+  <ItemGroup Label="UI">
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageVersion Include="Microsoft.Maui.Platforms.Linux.Gtk4" Version="$(Gtk4BackendVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Logging and options">
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+    <PackageVersion Include="Serilog" Version="4.4.1" />
+    <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.0" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Analyzers">
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="Shouldly" Version="4.3.0" />
+  </ItemGroup>
+</Project>

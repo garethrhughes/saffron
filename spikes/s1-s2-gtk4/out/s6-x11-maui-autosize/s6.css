@@ -1,0 +1,39 @@
+/* Button: every piece of theme chrome is named, because 'all: unset' would also drop the font MAUI sets. */
+button.sf {
+  min-width: 0; min-height: 0; margin: 0; padding: 6px 12px;
+  border: 1px solid #3e4451; border-radius: 8px;
+  background-image: none; background-color: #3e4451; color: #d7dce5;
+  box-shadow: none; text-shadow: none; outline: none; -gtk-icon-shadow: none;
+  transition: none;
+}
+button.sf > label { line-height: 1.11538; padding: 0; margin: 0; }
+button.sf.raised:hover { background-color: mix(#3e4451, #d7dce5, 0.08); }
+button.sf.raised:active { background-color: mix(#3e4451, #d7dce5, 0.16); }
+button.sf.ghost { background-color: transparent; padding: 5px 10px; }
+button.sf.chip { background-color: transparent; padding: 4px 9px; }
+button.sf.ghost:hover, button.sf.chip:hover { background-color: alpha(#d7dce5, 0.08); }
+button.sf.ghost:active, button.sf.chip:active { background-color: alpha(#d7dce5, 0.16); }
+button.sf.primary { border: none; padding: 0; min-width: 30px; min-height: 30px; background-color: #4874c8; color: #ffffff; }
+button.sf.primary:hover { background-color: mix(#4874c8, #ffffff, 0.10); }
+button.sf.primary:active { background-color: mix(#4874c8, #000000, 0.12); }
+button.sf:focus-visible { box-shadow: 0 0 0 2px alpha(#61afef, 0.35); outline: none; }
+button.sf:disabled { opacity: 0.5; }
+
+/* Entry */
+entry.sf {
+  min-width: 0; min-height: 0; margin: 0; padding: 8px 10px;
+  border: 1px solid #3e4451; border-radius: 8px;
+  background-image: none; background-color: #21252b; color: #d7dce5; caret-color: #61afef;
+  box-shadow: none; outline: none; transition: none;
+}
+entry.sf > text { min-height: 0; padding: 0; margin: 0; }
+entry.sf > image { min-height: 0; min-width: 0; padding: 0; margin: 0; }
+entry.sf > text > placeholder { color: #9da5b4; opacity: 1; }
+entry.sf > text > selection { background-color: alpha(#61afef, 0.28); color: #d7dce5; }
+entry.sf:focus-within { border-color: #61afef; box-shadow: 0 0 0 2px alpha(#61afef, 0.35); outline: none; }
+
+/* Editor (the composer's text area: no frame of its own) */
+textview.sf, textview.sf > text { background: none; background-color: transparent; color: #d7dce5; caret-color: #61afef; }
+textview.sf { padding: 1px 2px; line-height: 1.11538; outline: none; transition: none; }
+textview.sf > text > selection { background-color: alpha(#61afef, 0.28); color: #d7dce5; }
+scrolledwindow.sf-composer > scrollbar { background: none; border: none; }

@@ -1,6 +1,9 @@
 # Spikes S1 and S2: result
 
 Run on 2026-11-30 against `docs/proposals/0001-architecture-plan.md` section 15.
+The S1 geometry and pixel comparisons were made against the reference renders as first exported;
+the frames were re-exported later the same day with a 44 px top bar, so S1's box positions no
+longer match the current `Main.geometry.json`. S6 uses the current files.
 Throwaway code: nothing here is product code, and nothing outside this folder was changed.
 
 ## Verdicts
@@ -26,6 +29,8 @@ Spike.Linux/   GTK4 head from `dotnet new maui-linux-gtk4`, references Spike.UI
   MauiProgram.cs       fonts; the corrections (SPIKE_FIX=1 only)
   Harness.cs, GeometryDump.cs, ProbeHooks.cs, S2Harness.cs, VirtualHarness.cs
   Decorations.cs       follow-up: own window chrome (title-bar routes, drag region, window controls)
+  S6Chrome.cs, S6Harness.cs   S6: stylesheet, content-button handler, Entry and Editor fixes
+Directory.Packages.props, Directory.Build.targets   keep the spike out of the repository's central package management
 tools/         run scripts, XTest input driver, comparison and analysis scripts (Python, PIL + numpy)
 out/           every capture, dump, diff image and JSON the numbers below come from
 ```
@@ -746,6 +751,284 @@ The frames have no place for minimise, maximise and close. Decisions needed:
 6. **The window title.** There is no visible title any more; the task switcher still shows the
    window's title text, so it still needs a rule (thread name, project, app name).
 
+# S6: restyled stock controls (Button, Entry, Editor)
+
+Question (plan section 15): can stock `Button`, `Entry` and `Editor` lose their native chrome on
+GTK4 and still behave as native controls?
+
+| Control | Verdict |
+|---|---|
+| **Button** | **Pass for text buttons; stock `Button` cannot do the rest.** All GTK chrome goes with one stylesheet; hover, pressed, focused and disabled draw the expected colours (to within one level in 255); Tab, Space, Enter, role and name are kept. But most buttons in the frames are not text-only (Send is an icon, Diff has a key cap, the chips have a chevron) and stock MAUI `Button` has no content. A 45-line native-button-with-MAUI-content handler covers them with the same behaviour. **No composed fallback is needed.** |
+| **Entry** | **Pass, with two small additions.** Border, radius, padding, placeholder, caret, selection and the 2 px focus ring all draw as specified. `Completed` needs one line of wiring. GTK's built-in compose input works. |
+| **Editor** | **Pass, with a platform helper.** Chrome removed, Enter / Shift+Enter / Ctrl+Enter and the clipboard and undo chords work, it grows a line at a time to a maximum and then scrolls. Three things had to be fixed natively: Tab was trapped, auto-size missed pastes, and the view stayed scrolled after growing. The placeholder is a composed overlay. |
+| **Geometry** | **5 of 7 within tolerance.** The two misses are 1 px, both from GTK rounding each text run up to a whole pixel of width. |
+
+## How it was tested
+
+- **Only in the isolated setup**: Xvfb + `kwin_x11` on a private D-Bus session, synthetic input
+  through XTest (`tools/drive_s6.py`). **No real window was opened and no input of any kind went
+  to the owner's desktop.**
+- Colours: pixels sampled from captures and compared with the value computed from the roles.
+- Behaviour: the app logs clicks, focus, text, `Completed`, sends and sizes; the driver reads the log.
+- Accessibility: the AT-SPI tree read with `gi.repository.Atspi` inside the same isolated session
+  (`tools/a11y_dump.py`, run with `GTK_A11Y=atspi`).
+- Page: `Spike.UI/S6Page.cs`. Chrome: `Spike.Linux/S6Chrome.cs` (stylesheet as loaded:
+  `out/s6-x11/s6.css`). Results: `out/s6-x11/s6.json`, `out/s6-a11y/a11y.json`, captures beside them.
+- The frames define **no hover, pressed, focused or disabled states**. The spike used placeholders
+  built from the roles (hover: 8% of `title-ink` mixed in; pressed: 16%; disabled: 50% opacity;
+  focus: the plan's `FocusRing`, 2 px of `accent` at 35%). They prove the mechanism, not the design.
+
+```bash
+SPIKE_PAGE=s6 SPIKE_FIX=1 SCREEN_W=1700 SCREEN_H=1100 WM=kwin_x11 \
+  $S/tools/run-headless.sh $S/out/s6-x11 python3 $S/tools/drive_s6.py $S/out/s6-x11
+GTK_A11Y=atspi SPIKE_PAGE=s6 SPIKE_FIX=1 $S/tools/run-headless.sh $S/out/s6-a11y python3 $S/tools/a11y_dump.py $S/out/s6-a11y
+python3 $S/tools/compare_s6.py /home/gareth/Documents/saffron/docs/design/reference $S/out/s6-x11/geometry.json
+```
+
+## 1. Button
+
+**Chrome removal: complete.** With the stylesheet, `Gtk.Button` measures exactly the design's
+box: Pause 64 x 33, Send 30 x 30, chips 28 high. Without it the same buttons are 40 x 19 with the
+theme's look. `all: unset` is not usable: it also drops the font MAUI sets on the widget, so each
+property is named.
+
+| Variant (frame) | Rest | Hover: measured / expected | Pressed: measured / expected | Click |
+|---|---|---|---|---|
+| Raised, "Pause" (stock `Button`) | `#3e4451` | `#4a505d` / `#4a505d` | `#565c69` / `#565c69` | fires |
+| Ghost, text only (stock `Button`) | `#282c34` | `#363a42` / `#363a42` | `#444850` / `#444850` | fires |
+| Chip, "developer" + chevron (content button) | `#21252b` | `#2f333a` / `#30343a` | `#3e4248` / `#3e4249` | fires |
+| Primary, Send icon (content button) | `#4874c8` | `#5a82ce` / `#5a82ce` | `#3f66b0` / `#3f66b0` | fires |
+| Raised, disabled | `#333843` (50% over surface: `#333842`) | unchanged | - | does not fire |
+
+- **The 200 ms transition is gone**: the hover colour is already final 50 ms after the pointer
+  enters (`transition: none` in the stylesheet beats the backend's per-widget rule).
+- **Focus ring**: after Tab, the two pixels outside the button's edge are `#3c5a75`, which is
+  `accent` at 35% over the surface exactly; the third pixel is background. Drawn with
+  `box-shadow: 0 0 0 2px`, on `:focus-visible` (keyboard focus only).
+- **Tab order** follows the tree and wraps: entry, composer, developer, sonnet, Ask before edits,
+  Send, Pause, Whole thread, Diff, entry. The disabled button is skipped. Shift+Tab goes back.
+- **Space and Enter** both raise `Clicked` on a focused stock button; Space on the focused Send
+  (content button) too.
+- **Accessibility** (AT-SPI): every button has role `button` and is focusable; the disabled one is
+  not sensitive. Names come from the text: "Pause", "Commit", "Whole thread", "developer",
+  "sonnet", "Ask before edits", and "Diff Ctrl D" for the content button with a key cap.
+  **The icon-only Send had no name**: the backend maps `SemanticProperties.Description` to the
+  accessible *description*. After setting GTK's accessible `label` from it, Send reads
+  name "Send".
+
+**What stock `Button` cannot do.** MAUI's `Button` is text plus an image, and the GTK4 handler
+does not wire the image. Of the frames' buttons only Pause, Commit, Open PR and the two segment
+buttons are text-only. The rest need content. The spike's `ContentButton` (a `ContentView` with a
+`Clicked` event, mapped to a `Gtk.Button` whose child is the content's native widget) kept every
+behaviour above: same stylesheet classes, same states, Tab, Space, role, name.
+
+```csharp
+public sealed class ContentButtonHandler : GtkViewHandler<ContentButton, Gtk.Button>
+{
+    protected override Gtk.Button CreatePlatformView() => Gtk.Button.New();
+
+    static void MapContent(ContentButtonHandler handler, ContentButton view)
+    {
+        var child = (Gtk.Widget)((IView)view.Content).ToPlatform(handler.MauiContext!);
+        child.SetHalign(Gtk.Align.Center);          // GTK centres the face inside padding and min-size
+        child.SetValign(Gtk.Align.Center);
+        handler.PlatformView.SetChild(child);
+    }
+
+    public override Size GetDesiredSize(double w, double h)
+    {   // size the child to the MAUI content; GTK adds CSS padding, border and min-size
+        var size = ((IView)VirtualView.Content).Measure(double.PositiveInfinity, double.PositiveInfinity);
+        PlatformView.GetChild()!.SetSizeRequest((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height));
+        return base.GetDesiredSize(w, h);
+    }
+}
+```
+
+```css
+button.sf {                       /* class added by a mapper from an attached property */
+  min-width: 0; min-height: 0; margin: 0; padding: 6px 12px;
+  border: 1px solid BORDER; border-radius: 8px;
+  background-image: none; background-color: RAISED; color: INK;
+  box-shadow: none; text-shadow: none; outline: none; -gtk-icon-shadow: none;
+  transition: none;
+}
+button.sf > label { line-height: 1.11538; }         /* 1.45 / 1.3, as in S1 */
+button.sf.raised:hover { background-color: mix(RAISED, INK, 0.08); }
+button.sf.primary { border: none; padding: 0; min-width: 30px; min-height: 30px; background-color: PRIMARY; }
+button.sf:focus-visible { box-shadow: 0 0 0 2px alpha(ACCENT, 0.35); }
+button.sf:disabled { opacity: 0.5; }
+```
+
+## 2. Entry
+
+The bordered field from the Providers and Connections frames (Geist Mono 12, padding 8 10,
+radius 8, `surface-alt`). Capture: `out/s6-x11/s6-entry-selection.png`.
+
+| Item | Result | Evidence |
+|---|---|---|
+| No native frame; design border, radius, padding | **Yes** | Box 355 x 34, the reference's exact size (40 high until the hidden icon slot's minimum size was zeroed) |
+| Placeholder colour | **Yes** | Brightest placeholder pixel `#9da5b4` = `text-secondary` |
+| Caret colour | Set with `caret-color`; not sampled | - |
+| Selection colour (`SelectionBg`, accent 28%) | **Yes** | Fill `#334c62` = accent at 28% over `surface-alt`, exactly |
+| Focus ring, 2 px accent at 35% | **Yes** | Border pixel `#61afef`; two pixels outside `#3c5a75`; third is background |
+| Typing | **Yes** | "abc" arrives in `Entry.Text` |
+| Compose input | **Yes, GTK's built-in method** | Ctrl+Shift+U, `e9`, space gave "abcé". A real input method (IBus, Fcitx) was **not** tested |
+| `Completed` on Enter | **No, stock. Yes, with one line** | The handler never connects `GtkEntry::activate`. After connecting it: `completed entry:field text=abcé` |
+| `CursorPosition` / `SelectionLength` | **Not reported back** | With everything selected MAUI still reads 0 and 0 |
+| Accessible name | **None** | Role `text`, editable, focusable, name empty: the placeholder is not used as a name |
+
+```csharp
+EntryHandler.Mapper.AppendToMapping("Completed", (handler, _) =>
+    handler.PlatformView.OnActivate += (_, _) => handler.VirtualView?.Completed());   // once per widget
+```
+
+```css
+entry.sf { min-width: 0; min-height: 0; padding: 8px 10px; border: 1px solid BORDER; border-radius: 8px;
+           background-image: none; background-color: SURFACE_ALT; color: INK; caret-color: ACCENT;
+           box-shadow: none; outline: none; transition: none; }
+entry.sf > text { min-height: 0; padding: 0; margin: 0; }
+entry.sf > image { min-height: 0; min-width: 0; padding: 0; margin: 0; }   /* the empty icon slot is 22 px tall */
+entry.sf > text > placeholder { color: SECONDARY; opacity: 1; }
+entry.sf > text > selection { background-color: alpha(ACCENT, 0.28); color: INK; }
+entry.sf:focus-within { border-color: ACCENT; box-shadow: 0 0 0 2px alpha(ACCENT, 0.35); }
+```
+
+## 3. Editor: the composer
+
+A `ScrollView` holding the `Editor`, a placeholder `Label` over it, the chips and Send below, in
+a `Border` placed where the Main frame has the composer. Captures:
+`out/s6-x11/crop-composer-two-lines.png`, `crop-composer-pasted.png`, `crop-composer-at-max.png`.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Chrome removed | **Yes** | Transparent text view, no frame; selection `#334c62` as specified |
+| Placeholder | **Composed overlay** | The backend has none. A `Label` in the same grid cell, input-transparent, shown while the text is empty: visible at rest, hidden after the first character |
+| Enter sends | **Yes** | `SEND text=a`; the text is unchanged (no newline) |
+| Shift+Enter inserts a newline | **Yes** | Text `ab\nc` |
+| Ctrl+Enter | **Seen, with the modifier** | `SEND (Ctrl+Enter)`; what it does is the app's choice |
+| Ctrl+A, Ctrl+C, Ctrl+V | **Yes** | "hello" became "hellohello" |
+| Ctrl+X, then Ctrl+V | **Yes** | Empty, then "hellohello" again |
+| Ctrl+Z, Ctrl+Shift+Z | **Work, coarsely** | One Ctrl+Z removed the paste *and* the typing before it ("hellohello" to empty); redo restored both. Not investigated |
+| Paste of three lines | **Yes** | Text has both newlines; box grew to three lines, shown from the top |
+| Tab leaves the composer | **No, stock. Yes after `SetAcceptsTab(false)`** | Stock: every Tab press typed a tab character and focus never left the composer |
+
+**Auto-size, precisely.** Line pitch is 20 px (the frame's is 20.3: GTK uses whole pixels).
+
+| Lines | ScrollView height | Composer box height | Scroll value / extent / page |
+|---|---|---|---|
+| 1 | 22 | 86.3 | 0 / 20 / 20 |
+| 2 | 42 | 106 | 0 / 40 / 40 |
+| 3 | 62 | 126 | 0 / 60 / 60 |
+| 4 | 82 | 146 | 0 / 80 / 80 |
+| 5 | 102 | 166 | 0 / 100 / 100 |
+| 6 | 122 | 186 | 0 / 120 / 120 |
+| 7 | 123 (the maximum, 123.8) | 187.8 | 18 / 140 / 120 |
+| 8 | 123 | 187.8 | 38 / 160 / 121 |
+| 9 | 123 | 187.8 | 58 / 180 / 121 |
+
+- **The row does re-measure as the text grows**: the composer box grows by one line per line and
+  the thread area above gives up the space, up to six lines; from the seventh the box stays and
+  the text scrolls with the caret in view. After the text is cleared it returns to one line.
+- **Cost per keystroke** (Xvfb, software rendering): the resize handler takes 0.01 ms p50,
+  0.03 ms p95 (max 0.18); the frame that follows takes 1.0 to 1.1 ms p50, 1.4 to 1.7 ms p95
+  (max 9.9); key press to end of paint is 7 to 9 ms p50, 13 to 17 ms p95, which is the wait for
+  the next 60 Hz frame. Same figures at 44 characters on one line and at 540 characters over 12
+  lines. The larger maxima in the JSON (280 to 920 ms) are the driver's pauses between phases.
+- **What it took to get there.** Three stock behaviours were wrong and are in
+  `out/s6-x11-maui-autosize/` (the MAUI-only attempt) for comparison:
+  1. MAUI's `ScrollView` does not size to its content on GTK4, and `Editor.AutoSize` alone does
+     nothing useful, so something has to set the height.
+  2. Measuring the `Editor` inside `TextChanged` works for typing but **misses a multi-line
+     paste** (the text view lays it out later): the box stayed one line high with three lines in it.
+  3. When a newline is typed, GTK scrolls to the caret *before* the box grows, and stays there:
+     **two lines showed as one line with the first scrolled away** and an empty line below.
+
+  The working version measures in `TextChanged`, again on each of the next three frames, and
+  resets the scroll position to the top whenever everything fits. It is about 25 lines and it
+  needs the native scroll adjustment, so it belongs in `Saffron.Platform`.
+- The scroll bar that appears at the maximum is the theme's light thumb; it needs styling.
+
+```csharp
+// Editor fixes, once per widget (Saffron.Platform, Linux)
+textView.SetAcceptsTab(false);                       // Tab moves focus
+textView.SetValign(Gtk.Align.Fill);                  // stock handler's valign=start ignores the arranged height
+var keys = Gtk.EventControllerKey.New();
+keys.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+keys.OnKeyPressed += (_, e) =>
+{
+    bool enter = e.Keyval is 0xff0d or 0xff8d;
+    if (enter && !e.State.HasFlag(Gdk.ModifierType.ShiftMask)) { Send(); return true; }   // swallow: no newline
+    return false;
+};
+textView.AddController(keys);
+```
+
+## 4. Geometry against the current reference
+
+Against `docs/design/reference/Main.geometry.json` and `Providers.geometry.json` as they are now
+(after the top-bar re-export). Tolerance 0.5 px, and 1 px on height. The composer is laid out at
+the frame's position, so position is compared for its parts; Pause and the field are compared by
+size. Table: `out/s6-x11/geometry-compare.md`.
+
+| control | reference x, y, w, h | app (GTK) x, y, w, h | delta | verdict |
+|---|---|---|---|---|
+| Composer text input | 343, 810.5, 638, 22.5 | 343, 810.7, 638, 22 | +0, +0.2, +0, -0.5 | ok |
+| Chip: developer | 343, 844.5, 92, 27.5 | 343, 844, 92, 28 | +0, -0.5, +0, +0.5 | ok |
+| Chip: sonnet (mono) | 443, 844.5, 79, 27.5 | 443, 844, 80, 28 | +0, -0.5, +1, +0.5 | FAIL |
+| Chip: Ask before edits | 530, 844.5, 127.5, 27.5 | 531, 844, 128, 28 | +1, -0.5, +0.5, +0.5 | FAIL |
+| Primary: Send | 951, 843, 30, 30 | 951, 843, 30, 30 | +0, +0, +0, +0 | ok |
+| Raised: Pause (size only) | -, -, 63.5, 33 | -, -, 64, 33 | -, -, +0.5, +0 | ok |
+| Field: bordered input (size only) | -, -, 355, 34 | -, -, 355, 34 | -, -, +0, +0 | ok |
+
+- The two failures are one cause: GTK reports each text run's width rounded up to a whole pixel.
+  "sonnet" is 43.2 px in the browser and 44 here, so that chip is 80 wide, not 79.2, and the chip
+  after it starts 1 px later. Up to 1 px per text run accumulates along a row of buttons.
+- **A backend bug found here affects S1 as well**: in a `Border` with a stroke, the content sits
+  one stroke width too far right and down (MAUI insets by stroke + padding, then GTK's CSS border
+  insets again). Before the fix the composer's content was at 344, 811.7 and Send at 952; after,
+  343, 810.7 and 951. The fix is five lines in the `Border` handler subclass
+  (`SizedBorderHandler.PlatformArrange`). S1's bordered elements (Pause, Diff, Terminal, key caps)
+  had their text 1 px off for this reason; it did not show in S1's tables.
+
+## 5. Where the fallback would be needed, and what it would cost
+
+The plan's fallback for S6 is "composed controls and a GTK key controller in `Saffron.Platform`".
+
+- **The key controller is needed and is cheap**: about 15 lines, shown above. MAUI has no key API
+  and `Editor.Completed` / `Entry.Completed` do not fire on GTK4.
+- **Composed controls are not needed on GTK4.** Nothing here failed in a way that a `Border` +
+  `Label` button would fix. The content button is a native `Gtk.Button`, not a composed one.
+- For scale, had it been needed: a composed button gets none of focusability, the focus ring,
+  Space/Enter activation, the pressed state, the disabled state, or the accessible role and name
+  for free. Each is a few lines on GTK, and each has to be redone and tested on Windows and macOS.
+  That is six behaviours per control per platform, against one stylesheet and one handler here.
+- The placeholder overlay for `Editor` is the one composed piece, and it is three lines of XAML.
+
+## What the production correction layer needs (Linux)
+
+1. **One application stylesheet** generated from the tokens (`out/s6-x11/s6.css` is the
+   shape), loaded for the display at application priority or above, with `transition: none`.
+   Control variants as CSS classes, set by a mapper from an attached property. No per-widget CSS.
+2. **`ContentButton` and its handler**, for every button that is not text-only.
+3. **Entry**: connect `activate` to `Completed`; zero the icon slot's minimum size; an accessible
+   name; read the selection natively if the app needs it.
+4. **Editor**: `SetAcceptsTab(false)`, `valign` fill, the key controller, the auto-size helper,
+   the placeholder overlay, an accessible name, scroll-bar styling.
+5. **Accessible names**: map `SemanticProperties.Description` to GTK's accessible `label` for
+   controls without text. The spike calls `gtk_accessible_update_property` directly; GirCore 0.8.1
+   has no public wrapper and the backend itself uses reflection for it.
+6. **The `Border` stroke offset fix**, which the S1 correction layer being ported does not have.
+7. Text styles on native labels: line height by the same 1.45 / 1.3 factor, in the stylesheet.
+
+## Not tested
+
+- A real input method (IBus, Fcitx); right-to-left text; the caret colour by pixel.
+- Wayland: everything here ran on GTK's X11 backend. GTK's CSS and widgets are the same on both;
+  clipboard and input-method plumbing differ.
+- Light and flexoki themes (the stylesheet is built from roles, so only the values change).
+- Windows and Mac Catalyst: S6's question is "on all three"; this answers GTK4 only.
+- Screen-reader behaviour beyond the AT-SPI tree's roles, names and states.
+
 # Backend bugs and missing handlers hit
 
 Against `Microsoft.Maui.Platforms.Linux.Gtk4` 0.1.0-preview.16.26575.3. "Measured" means seen in
@@ -774,6 +1057,12 @@ this spike; the cause column is from reading the source at `8f53402`.
 | 19 | Entry | `Completed` did not fire on Enter | Not investigated | Native key controller |
 | 20 | Window | No way to configure the `Gtk.Window` before it is shown, other than a mapper addition | `OnWindowCreated` is raised after `Show()` | `WindowHandler.Mapper.AppendToMapping` |
 | 21 | Input | A controller on the header's native widget received a press made outside the header's box | Not investigated | Bounds check |
+| 22 | Border | With a stroke, content is one stroke width too far right and down | MAUI insets by the stroke and GTK's CSS border insets again | Arrange the content at minus the stroke |
+| 23 | Button | No content, and `ImageSource` is not wired: only text buttons | `MapImageSource` is empty | `ContentButton` handler |
+| 24 | Entry | `Completed` never fires; `CursorPosition`/`SelectionLength` are not reported back; an empty icon slot adds 6 px of height | `activate` is not connected | One line; CSS |
+| 25 | Editor | Tab types a tab and traps focus; a multi-line paste is not measured in `TextChanged`; the view stays scrolled after it grows | GTK defaults; lazy text layout | `SetAcceptsTab(false)`; re-measure over the next frames; reset the scroll |
+| 26 | Accessibility | `SemanticProperties.Description` becomes the accessible description, not the name; Entry and Editor have no name | `MapSemantics` | Set GTK's accessible `label` |
+| 27 | ScrollView | Does not size to its content | `GetDesiredSize` reports at most 50 px | Set the height in code |
 
 None of these was reported upstream.
 
@@ -819,5 +1108,9 @@ Not S2's question, but measured on the way. All before any product code exists.
    empty app. The 16.7 ms frame budget assumes 60 Hz and this display runs faster.
 6. **Own window chrome is feasible** (section "Window decorations"). It needs a two-minute manual
    check of the pointer gestures on the Wayland desktop, and six decisions from the designer.
-7. **R-001** stays open but is not escalated by S1: the experimental backend can draw the shell,
+7. **S6 passes on GTK4 with native controls** (section "S6"). Needs from the owner or designer:
+   hover, pressed, focused and disabled states for buttons and fields (the frames have none);
+   whether a 1 px **width** tolerance per text run is acceptable on Linux, as for height; and
+   what Ctrl+Enter does in the composer.
+8. **R-001** stays open but is not escalated by S1: the experimental backend can draw the shell,
    with the caveats above.

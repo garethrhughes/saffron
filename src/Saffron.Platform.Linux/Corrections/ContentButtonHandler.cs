@@ -1,0 +1,202 @@
+using System.Runtime.InteropServices;
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
+
+namespace Saffron.Platform.Linux.Corrections;
+
+/// <summary>
+/// What the handler needs to know about the UI's content-button type, supplied by the head so this project
+/// never references Saffron.UI.
+/// </summary>
+/// <param name="Activate">Called when the native button is clicked, or activated with Space or Enter.</param>
+/// <param name="CssClass">The stylesheet class of the button's variant (see <see cref="Gtk4Stylesheet"/>).</param>
+/// <param name="MappedProperties">Names of the view's properties that change the class or the name.</param>
+public sealed record ContentButtonAdapter<TButton>(Action<TButton> Activate, Func<TButton, string> CssClass, IReadOnlyList<string> MappedProperties)
+    where TButton : ContentView;
+
+/// <summary>
+/// Stock MAUI <c>Button</c> is text plus an image and the GTK4 handler does not wire the image, so it only
+/// covers text-only buttons (spike S6). Most buttons in the frames have content: an icon, a key cap, a
+/// chevron. This maps a MAUI content view to a native <c>Gtk.Button</c> whose child is the content's native
+/// widget, which keeps keyboard focus, Tab order, Space and Enter activation and the accessible role.
+/// It also sets GTK's accessible label from <c>SemanticProperties.Description</c>: the backend maps that to
+/// the accessible description, which leaves an icon-only button with no name.
+/// </summary>
+public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButton, Gtk.Button>
+    where TButton : ContentView
+{
+    private const string AccessibleNameKey = "AccessibleName";
+    private const string CssClassKey = "CssClass";
+
+    private readonly ContentButtonAdapter<TButton> _adapter;
+    private string? _appliedClass;
+
+    public ContentButtonHandler(ContentButtonAdapter<TButton> adapter)
+        : base(CreateMapper(adapter))
+    {
+        _adapter = adapter;
+    }
+
+    public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
+    {
+        // Size the native child to the MAUI content; the stylesheet gives the button no padding, border or
+        // minimum size of its own, so the button is exactly its content.
+        if (VirtualView?.Content is IView content && PlatformView.GetChild() is { } child)
+        {
+            Size size = content.Measure(widthConstraint, heightConstraint);
+            child.SetSizeRequest((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height));
+            return size;
+        }
+
+        return base.GetDesiredSize(widthConstraint, heightConstraint);
+    }
+
+    public override void PlatformArrange(Rect rect)
+    {
+        base.PlatformArrange(rect);
+        if (VirtualView?.Content is IView content)
+        {
+            content.Arrange(new Rect(0, 0, rect.Width, rect.Height));
+        }
+    }
+
+    protected override Gtk.Button CreatePlatformView()
+    {
+        Gtk.Button button = Gtk.Button.New();
+        button.AddCssClass(Gtk4Stylesheet.ButtonClass);
+        return button;
+    }
+
+    protected override void ConnectHandler(Gtk.Button platformView)
+    {
+        base.ConnectHandler(platformView);
+        platformView.OnClicked += OnClicked;
+    }
+
+    protected override void DisconnectHandler(Gtk.Button platformView)
+    {
+        platformView.OnClicked -= OnClicked;
+        base.DisconnectHandler(platformView);
+    }
+
+    private static PropertyMapper<TButton, ContentButtonHandler<TButton>> CreateMapper(ContentButtonAdapter<TButton> adapter)
+    {
+        PropertyMapper<TButton, ContentButtonHandler<TButton>> mapper = new(ViewMapper)
+        {
+            [nameof(ContentView.Content)] = MapContent,
+            [CssClassKey] = MapCssClass,
+            [AccessibleNameKey] = MapAccessibleName,
+            [SemanticProperties.DescriptionProperty.PropertyName] = MapAccessibleName,
+        };
+        foreach (string property in adapter.MappedProperties)
+        {
+            mapper[property] = MapCssClass;
+        }
+
+        return mapper;
+    }
+
+    private static void MapContent(ContentButtonHandler<TButton> handler, TButton view)
+    {
+        if (view.Content is not IView content || handler.MauiContext is not { } context)
+        {
+            handler.PlatformView.SetChild(null);
+            return;
+        }
+
+        Gtk.Widget child = (Gtk.Widget)content.ToPlatform(context);
+        child.SetHalign(Gtk.Align.Fill);
+        child.SetValign(Gtk.Align.Fill);
+        handler.PlatformView.SetChild(child);
+    }
+
+    private static void MapCssClass(ContentButtonHandler<TButton> handler, TButton view)
+    {
+        string cssClass = handler._adapter.CssClass(view);
+        if (handler._appliedClass == cssClass)
+        {
+            return;
+        }
+
+        if (handler._appliedClass is { } previous)
+        {
+            handler.PlatformView.RemoveCssClass(previous);
+        }
+
+        handler.PlatformView.AddCssClass(cssClass);
+        handler._appliedClass = cssClass;
+    }
+
+    private static void MapAccessibleName(ContentButtonHandler<TButton> handler, TButton view)
+    {
+        if (SemanticProperties.GetDescription(view) is { Length: > 0 } name)
+        {
+            Gtk4Accessibility.SetLabel(handler.PlatformView, name);
+        }
+    }
+
+    private void OnClicked(Gtk.Button sender, EventArgs args)
+    {
+        if (VirtualView is { } view)
+        {
+            _adapter.Activate(view);
+        }
+    }
+}
+
+/// <summary>
+/// GirCore 0.8.1 has no public wrapper for setting an accessible property, and the backend reaches it by
+/// reflection. This calls GTK's array form directly (the variadic form is not safe to call from managed code).
+/// </summary>
+public static partial class Gtk4Accessibility
+{
+    private const string GtkLibrary = "libgtk-4.so.1";
+    private const string GObjectLibrary = "libgobject-2.0.so.0";
+
+    // GTK_ACCESSIBLE_PROPERTY_LABEL in gtkenums.h.
+    private const int AccessiblePropertyLabel = 4;
+
+    // G_TYPE_STRING: fundamental type 16, shifted by G_TYPE_FUNDAMENTAL_SHIFT (2).
+    private static readonly nuint StringType = 16 << 2;
+
+    /// <summary>Sets the accessible name of <paramref name="widget"/>, as a screen reader announces it.</summary>
+    public static void SetLabel(Gtk.Widget widget, string label)
+    {
+        GValue value = default;
+        g_value_init(ref value, StringType);
+        try
+        {
+            g_value_set_string(ref value, label);
+            int property = AccessiblePropertyLabel;
+            gtk_accessible_update_property_value(widget.Handle.DangerousGetHandle(), 1, ref property, ref value);
+        }
+        finally
+        {
+            g_value_unset(ref value);
+        }
+    }
+
+    [LibraryImport(GtkLibrary)]
+    private static partial void gtk_accessible_update_property_value(nint self, int count, ref int properties, ref GValue values);
+
+    [LibraryImport(GObjectLibrary)]
+    private static partial nint g_value_init(ref GValue value, nuint type);
+
+    [LibraryImport(GObjectLibrary, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial void g_value_set_string(ref GValue value, string text);
+
+    [LibraryImport(GObjectLibrary)]
+    private static partial void g_value_unset(ref GValue value);
+
+    /// <summary>GValue: a GType followed by two 64-bit data slots (gobject/gvalue.h).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GValue
+    {
+        public nuint Type;
+        public ulong Data0;
+        public ulong Data1;
+    }
+}

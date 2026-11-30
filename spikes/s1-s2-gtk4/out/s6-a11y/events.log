@@ -1,0 +1,15 @@
+737.6 create page s6 theme=dark corrected=True
+807.3 deco mode=ssd applied before show (realized=False)
+879.3 page handler connected
+2419.4 native btn:raised: type=Button classes=[text-button,sf,raised] focusable=True canFocus=True sensitive=True role=Button min=64x33 natural=64x33 allocated=38x19
+2419.5 native btn:raised-disabled: type=Button classes=[text-button,sf,raised] focusable=True canFocus=True sensitive=False role=Button min=74x33 natural=74x33 allocated=48x19
+2419.5 native btn:ghost-text: type=Button classes=[text-button,sf,ghost] focusable=True canFocus=True sensitive=True role=Button min=104x31 natural=104x31 allocated=82x19
+2419.5 native cbtn:ghost-diff: type=Button classes=[sf,ghost] focusable=True canFocus=True sensitive=True role=Button min=104x31 natural=104x31 allocated=82x19
+2419.6 native entry:field: type=Entry classes=[sf,field] focusable=False canFocus=True sensitive=True role=TextBox min=46x34 natural=188x34 allocated=333x16
+2419.7 native editor:composer: type=TextView classes=[view,sf,composer] focusable=True canFocus=True sensitive=True role=TextBox min=638x22 natural=638x22 allocated=634x20
+2419.7 native button:Send: type=Button classes=[sf,primary] focusable=True canFocus=True sensitive=True role=Button min=30x30 natural=30x30 allocated=30x30
+2419.7 native button:developer: type=Button classes=[sf,chip] focusable=True canFocus=True sensitive=True role=Button min=92x28 natural=92x28 allocated=72x18
+2419.8 native button:sonnet: type=Button classes=[sf,chip] focusable=True canFocus=True sensitive=True role=Button min=80x28 natural=80x28 allocated=60x18
+2419.8 native button:Ask before edits: type=Button classes=[sf,chip] focusable=True canFocus=True sensitive=True role=Button min=128x28 natural=128x28 allocated=108x18
+2421.8 dump written
+2463.0 status focus=btn:raised composerText= composerBox=86.30 scrollH=22 textViewH=20 vadj=0/20/20 placeholder=True entryText= entrySel=0+0

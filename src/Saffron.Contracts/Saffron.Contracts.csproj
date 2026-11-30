@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Records and interfaces UI code may call. References nothing (proposal 0001, section 3). -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

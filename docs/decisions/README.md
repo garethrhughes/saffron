@@ -19,3 +19,4 @@
 | [0015](0015-design-fidelity.md) | Design fidelity: generated tokens, committed references, visual regression | Accepted | 2026-11-30 |
 | [0016](0016-schedules-replace-no-inbox-watching.md) | Schedules replace "no inbox watching"; the handoff's newer decisions are settled | Accepted | 2026-11-30 |
 | [0017](0017-performance-budgets.md) | Performance budgets are targets, fixed after spike S2 | Accepted | 2026-11-30 |
+| [0018](0018-slice-0-departures-from-the-plan.md) | Slice 0: where the skeleton departs from the plan | Proposed, pending review | 2026-11-30 |

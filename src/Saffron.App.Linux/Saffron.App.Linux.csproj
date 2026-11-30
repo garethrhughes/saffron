@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The GTK4 head and its composition root (ADR 0002, ADR 0004). Linux is its own head project, not a TFM:
+       the maui workload is not supported on Linux, and this builds without it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.App.Linux</RootNamespace>
+    <AssemblyName>Saffron</AssemblyName>
+    <ApplicationId>dev.saffron.app</ApplicationId>
+    <ApplicationTitle>Saffron</ApplicationTitle>
+    <!-- The element-box dump and fixtures the fidelity check drives (ADR 0015). Debug builds have them;
+         pass -p:SaffronFidelityHooks=true to add them to another configuration. Release builds do not. -->
+    <SaffronFidelityHooks Condition="'$(SaffronFidelityHooks)' == '' and '$(Configuration)' == 'Debug'">true</SaffronFidelityHooks>
+    <DefineConstants Condition="'$(SaffronFidelityHooks)' == 'true'">$(DefineConstants);SAFFRON_FIDELITY_HOOKS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Platforms.Linux.Gtk4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+    <ProjectReference Include="..\Saffron.Platform\Saffron.Platform.csproj" />
+    <ProjectReference Include="..\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+    <ProjectReference Include="..\Saffron.UI\Saffron.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One copy of the fonts for both heads. The licence ships beside them. -->
+    <MauiFont Include="..\..\assets\fonts\*.ttf" Link="Resources\Fonts\%(Filename)%(Extension)" />
+    <Content Include="..\..\assets\fonts\OFL.txt" Link="OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SaffronFidelityHooks)' != 'true'">
+    <Compile Remove="Fidelity\**" />
+  </ItemGroup>
+</Project>

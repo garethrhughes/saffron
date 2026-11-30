@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Architecture.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+    <!-- Built first so their assemblies can be read; not referenced, so this project does not compile against them. -->
+    <ProjectReference Include="..\..\src\Saffron.UI\Saffron.UI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Saffron.Platform\Saffron.Platform.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

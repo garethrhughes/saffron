@@ -33,6 +33,8 @@ public static class MauiProgram
         builder.AddLinuxGtk4Essentials();
         SpikeOptions.OwnDecorations = Decorations.Mode != "ssd";
         Decorations.Configure(builder);
+        S6Chrome.Configure(builder);
+        S6Page.NativeAutoSize = Env.Get("SPIKE_S6_AUTOSIZE", "native") == "native";
 
         if (SpikeOptions.Corrected)
         {
@@ -66,6 +68,22 @@ public sealed class SizedBorderHandler : BorderHandler
         double width = element.WidthRequest >= 0 ? Math.Min(element.WidthRequest, widthConstraint) : measured.Width;
         double height = element.HeightRequest >= 0 ? Math.Min(element.HeightRequest, heightConstraint) : measured.Height;
         return new Microsoft.Maui.Graphics.Size(width, height);
+    }
+
+    /// <summary>
+    /// Found in S6: with a stroke, the content lands one stroke width too far right and down. MAUI insets the content
+    /// by stroke + padding, and GTK's CSS border insets the widget's content box by the stroke again.
+    /// </summary>
+    public override void PlatformArrange(Microsoft.Maui.Graphics.Rect rect)
+    {
+        base.PlatformArrange(rect);
+        if (Env.Get("SPIKE_BORDER_OFFSET_FIX", "1") != "1")
+            return;
+        if (VirtualView is Microsoft.Maui.IBorderView { Stroke: not null, StrokeThickness: > 0 } border && VirtualView is Microsoft.Maui.ICrossPlatformLayout layout)
+        {
+            double stroke = Math.Max(1, (int)border.StrokeThickness);
+            layout.CrossPlatformArrange(new Microsoft.Maui.Graphics.Rect(-stroke, -stroke, rect.Width, rect.Height));
+        }
     }
 }
 

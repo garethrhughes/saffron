@@ -1,0 +1,25 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Saffron.Contracts/Saffron.Contracts.csproj" />
+    <Project Path="src/Saffron.Core/Saffron.Core.csproj" />
+    <Project Path="src/Saffron.Platform/Saffron.Platform.csproj" />
+    <Project Path="src/Saffron.Platform.Linux/Saffron.Platform.Linux.csproj" />
+    <Project Path="src/Saffron.UI/Saffron.UI.csproj" />
+    <Project Path="src/Saffron.App/Saffron.App.csproj" />
+    <Project Path="src/Saffron.App.Linux/Saffron.App.Linux.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Saffron.Tokens.Generator/Saffron.Tokens.Generator.csproj" />
+    <Project Path="tools/Saffron.Fidelity.Compare/Saffron.Fidelity.Compare.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Saffron.Testing/Saffron.Testing.csproj" />
+    <Project Path="tests/Saffron.Architecture.Tests/Saffron.Architecture.Tests.csproj" />
+    <Project Path="tests/Saffron.Core.Tests/Saffron.Core.Tests.csproj" />
+    <Project Path="tests/Saffron.Platform.Tests/Saffron.Platform.Tests.csproj" />
+    <Project Path="tests/Saffron.Platform.Linux.Tests/Saffron.Platform.Linux.Tests.csproj" />
+    <Project Path="tests/Saffron.UI.Tests/Saffron.UI.Tests.csproj" />
+    <Project Path="tests/Saffron.Tokens.Generator.Tests/Saffron.Tokens.Generator.Tests.csproj" />
+    <Project Path="tests/Saffron.Fidelity.Compare.Tests/Saffron.Fidelity.Compare.Tests.csproj" />
+  </Folder>
+</Solution>

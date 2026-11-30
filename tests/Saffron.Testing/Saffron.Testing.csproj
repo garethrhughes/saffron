@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared by the test projects only: finds the repository root and reads tokens.css without the generator's parser. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Testing</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,127 @@
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Architecture.Tests;
+
+/// <summary>
+/// Guard 3 (proposal 0001, section 3): the reference graph is one way, <c>UI -> Contracts &lt;- Core &lt;- adapters</c>,
+/// and only the two heads see everything.
+/// </summary>
+public sealed class ReferenceGraphTests
+{
+    /// <summary>Every production project and exactly what it may reference. A new project must be added here.</summary>
+    private static readonly Dictionary<string, string[]> AllowedProjectReferences = new()
+    {
+        ["Saffron.Contracts"] = [],
+        ["Saffron.Core"] = ["Saffron.Contracts"],
+        ["Saffron.Platform"] = ["Saffron.Core"],
+        ["Saffron.Platform.Linux"] = ["Saffron.Core"],
+        ["Saffron.UI"] = ["Saffron.Contracts"],
+        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.UI"],
+        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Platform", "Saffron.UI"],
+        ["Saffron.Tokens.Generator"] = [],
+        ["Saffron.Fidelity.Compare"] = [],
+    };
+
+    private static readonly string[] UiPackages = ["CommunityToolkit.Mvvm", "Microsoft.CodeAnalysis.BannedApiAnalyzers", "Microsoft.Maui.Controls"];
+
+    private static IEnumerable<ProjectFile> Production => ProjectFile.All.Where(project => !project.Path.Contains("/tests/", StringComparison.Ordinal) && !project.Path.Contains("\\tests\\", StringComparison.Ordinal));
+
+    public static TheoryData<string> ProductionProjects => [.. AllowedProjectReferences.Keys];
+
+    [Fact]
+    public void Every_production_project_is_listed_here_and_every_listed_project_exists()
+    {
+        Production.Select(project => project.Name).Order(StringComparer.Ordinal)
+            .ShouldBe(AllowedProjectReferences.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(ProductionProjects))]
+    public void A_project_references_only_the_projects_it_is_allowed(string name)
+    {
+        ProjectFile.Named(name).ProjectReferences.Order(StringComparer.Ordinal)
+            .ShouldBe(AllowedProjectReferences[name].Order(StringComparer.Ordinal), name);
+    }
+
+    [Fact]
+    public void Saffron_UI_references_Saffron_Contracts_and_nothing_else()
+    {
+        ProjectFile.Named("Saffron.UI").ProjectReferences.ShouldBe(["Saffron.Contracts"]);
+    }
+
+    [Fact]
+    public void Saffron_UI_uses_only_maui_the_mvvm_toolkit_and_the_banned_api_analyzer()
+    {
+        ProjectFile.Named("Saffron.UI").PackageReferences.Order(StringComparer.Ordinal).ShouldBe(UiPackages);
+    }
+
+    [Fact]
+    public void Contracts_and_the_tools_use_no_package_at_all()
+    {
+        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
+        {
+            ProjectFile.Named(name).PackageReferences.ShouldBeEmpty(name);
+        }
+    }
+
+    [Fact]
+    public void No_project_but_a_head_references_Saffron_UI()
+    {
+        string[] referrers = [.. Production.Where(project => project.ProjectReferences.Contains("Saffron.UI")).Select(project => project.Name).Order(StringComparer.Ordinal)];
+
+        referrers.ShouldBe(["Saffron.App", "Saffron.App.Linux"]);
+    }
+
+    [Fact]
+    public void Gtk_packages_stay_out_of_everything_the_windows_and_mac_head_builds()
+    {
+        HashSet<string> reachable = Reachable("Saffron.App");
+
+        foreach (string name in reachable)
+        {
+            ProjectFile.Named(name).PackageReferences.ShouldNotContain(package => package.Contains("Gtk4", StringComparison.Ordinal), name);
+        }
+
+        reachable.ShouldNotContain("Saffron.Platform.Linux");
+    }
+
+    [Fact]
+    public void The_graph_has_no_cycle()
+    {
+        foreach (string name in AllowedProjectReferences.Keys)
+        {
+            Reachable(name).ShouldNotContain(name);
+        }
+    }
+
+    [Fact]
+    public void Saffron_UI_bans_the_apis_the_plan_lists()
+    {
+        string banned = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ProjectFile.Named("Saffron.UI").Path)!, "BannedSymbols.txt"));
+
+        foreach (string symbol in (string[])["T:System.IO.File;", "T:System.IO.Directory;", "T:System.Diagnostics.Process;", "T:System.Net.Http.HttpClient;", "N:System.Net.Sockets;", "N:Microsoft.Data.Sqlite;", "M:Microsoft.Maui.Graphics.Color.FromArgb(System.String);", "T:Microsoft.Maui.Graphics.Colors;"])
+        {
+            banned.ShouldContain(symbol);
+        }
+    }
+
+    /// <summary>Every project reachable from <paramref name="name"/> by project references, not counting itself unless there is a cycle.</summary>
+    private static HashSet<string> Reachable(string name)
+    {
+        HashSet<string> seen = [];
+        Stack<string> pending = new(ProjectFile.Named(name).ProjectReferences);
+        while (pending.TryPop(out string? next))
+        {
+            if (seen.Add(next))
+            {
+                foreach (string reference in ProjectFile.Named(next).ProjectReferences)
+                {
+                    pending.Push(reference);
+                }
+            }
+        }
+
+        return seen;
+    }
+}

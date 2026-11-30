@@ -37,6 +37,7 @@ public static class Harness
             "shell" => new ShellPage(),
             "probes" => new ProbesPage(),
             "s2" => new S2Page(),
+            "s6" => new S6Page(),
             "s2-virtual" => new VirtualListPage(),
             _ => throw new ArgumentException(PageName),
         };
@@ -49,6 +50,8 @@ public static class Harness
             if (page.Handler?.PlatformView is not Gtk.Widget widget)
                 return;
             Log("page handler connected");
+            if (page is S6Page && Env.Get("SPIKE_S6_CSS", "1") == "1")
+                S6Chrome.LoadStylesheet();
             int tick = 0;
             Gdk.FrameClock? clock = null;
             widget.AddTickCallback((w, c) =>
@@ -89,6 +92,8 @@ public static class Harness
             GeometryDump.Write(page, Path.Combine(OutDir, "geometry.json"));
             if (page is ShellPage)
                 Decorations.Attach(page);
+            if (page is S6Page s6)
+                S6Harness.Attach(s6);
             if (page is ProbesPage probes)
                 ProbeHooks.Attach(probes);
             Log("dump written");

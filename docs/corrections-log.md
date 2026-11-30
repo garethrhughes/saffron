@@ -78,3 +78,6 @@ Append, do not rewrite. File a recurrence under its pattern.
 
 | # | What was claimed or done, and what was true | Pattern | The check that would have caught it |
 |---|---|---|---|
+| 1 | Slice 0 (developer agent, 2026-11-30): two early shell commands used `cd` although the rule had been read. No harm came of it (one listed NuGet versions, one created the solution file) | 11 | Read the command back for `cd` before sending it; every later command used absolute paths |
+| 2 | Slice 0: after capturing the window with the corner fix switched off, the source file was restored but the head was not rebuilt, so the next three captures (2x, a probe, maximised and tiled) silently ran the unfixed binary. The tiled capture showing the old corners exposed it | 13 | After restoring a mutated file, rebuild and confirm the binary is the restored one before the next run |
+| 3 | Slice 0: every `dotnet test` run until late in the slice used test executables with Microsoft.Testing.Platform's telemetry extension registered, on a project whose posture is "no telemetry". It arrives transitively with xunit.v3 and is on unless an environment variable opts out | 15 | List the resolved transitive packages (the lockfile) when adding a test framework, and read what each registers; the registration is now removed in `Directory.Build.targets` |

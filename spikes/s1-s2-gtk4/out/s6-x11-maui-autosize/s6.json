@@ -1,0 +1,267 @@
+{
+ "rest": {
+  "btn:raised": {
+   "fill": "#3e4451"
+  },
+  "btn:raised-disabled": {
+   "fill": "#333843"
+  },
+  "btn:ghost-text": {
+   "fill": "#282c34"
+  },
+  "button:developer": {
+   "fill": "#21252b"
+  },
+  "button:Send": {
+   "fill": "#4874c8"
+  },
+  "entry:field": {
+   "fill": "#21252b"
+  },
+  "expected": {
+   "btn:raised": "#3e4451",
+   "btn:raised-disabled": "#333842",
+   "btn:ghost-text": "#282c34",
+   "button:developer": "#21252b",
+   "button:Send": "#4874c8",
+   "entry:field": "#21252b"
+  }
+ },
+ "buttonStates": {
+  "btn:raised": {
+   "hover 50 ms after entering": "#4a505d",
+   "hover settled": "#4a505d",
+   "hover expected": "#4a505d",
+   "pressed": "#565c69",
+   "pressed expected": "#565c69",
+   "clicked": [
+    "clicked btn:raised"
+   ]
+  },
+  "btn:ghost-text": {
+   "hover 50 ms after entering": "#363a42",
+   "hover settled": "#363a42",
+   "hover expected": "#363a42",
+   "pressed": "#444850",
+   "pressed expected": "#444850",
+   "clicked": [
+    "clicked btn:ghost-text"
+   ]
+  },
+  "button:developer": {
+   "hover 50 ms after entering": "#2f333a",
+   "hover settled": "#2f333a",
+   "hover expected": "#30343a",
+   "pressed": "#3e4248",
+   "pressed expected": "#3e4249",
+   "clicked": [
+    "clicked button:developer"
+   ]
+  },
+  "button:Send": {
+   "hover 50 ms after entering": "#5a82ce",
+   "hover settled": "#5a82ce",
+   "hover expected": "#5a82ce",
+   "pressed": "#3f66b0",
+   "pressed expected": "#3f66b0",
+   "clicked": [
+    "clicked button:Send"
+   ]
+  },
+  "btn:raised-disabled": {
+   "hover": "#333843",
+   "rest": "#333843",
+   "clicked": []
+  }
+ },
+ "tabOrder (starting in the entry, 9 x Tab)": [
+  "entry:field",
+  "editor:composer",
+  "button:developer",
+  "button:sonnet",
+  "button:Ask before edits",
+  "button:Send",
+  "btn:raised",
+  "btn:ghost-text",
+  "cbtn:ghost-diff",
+  "entry:field"
+ ],
+ "afterShiftTab": "cbtn:ghost-diff",
+ "shiftTabFromEntry": [
+  "cbtn:ghost-diff",
+  "btn:ghost-text",
+  "btn:raised"
+ ],
+ "focusRingButton": {
+  "focus": "btn:raised",
+  "pixel 1 px outside the left edge": "#3c5a75",
+  "pixel 2 px outside": "#3c5a75",
+  "pixel 3 px outside": "#282c34",
+  "expected ring": "#3c5a75",
+  "background": "#282c34"
+ },
+ "keyboardActivation": {
+  "Space": [
+   "clicked btn:raised"
+  ],
+  "Enter": [
+   "clicked btn:raised"
+  ],
+  "tab from composer": [
+   "button:developer",
+   "button:sonnet",
+   "button:Ask before edits",
+   "button:Send"
+  ],
+  "Space on Send (content button)": [
+   "clicked button:Send"
+  ]
+ },
+ "composerTextAfterTabs": "",
+ "entry": {
+  "placeholder brightest ink": "#9da5b4",
+  "placeholder role (text-secondary)": "#9da5b4",
+  "focus ring": {
+   "border pixel": "#61afef",
+   "border expected (accent)": "#61afef",
+   "1 px outside": "#3c5a75",
+   "2 px outside": "#3c5a75",
+   "3 px outside": "#282c34",
+   "expected ring": "#3c5a75"
+  },
+  "text after typing abc and composing U+00E9": "abcé",
+  "selection fill": "#334c62",
+  "selection expected (accent 28% over surface-alt)": "#334c62",
+  "selection reported by MAUI (cursor+length)": "0+0",
+  "Completed on Enter": [
+   "completed entry:field text=abcé"
+  ]
+ },
+ "editor": {
+  "placeholder visible when empty": "True",
+  "rest": {
+   "scrollH": "22",
+   "composerBox": "86.30"
+  },
+  "placeholder visible after typing": "False",
+  "Enter": {
+   "log": [
+    "SEND text=a"
+   ],
+   "text": "a"
+  },
+  "Shift+Enter": {
+   "text": "ab\\nc",
+   "scrollH": "42",
+   "composerBox": "106.00"
+  },
+  "Ctrl+Enter": {
+   "log": [
+    "SEND (Ctrl+Enter) text=ab\\nc"
+   ],
+   "text": "ab\\nc"
+  },
+  "Ctrl+A, Ctrl+C, End, Ctrl+V": "hellohello",
+  "then Ctrl+Z": "",
+  "then Ctrl+Shift+Z": "hellohello",
+  "selection fill": "#334c62",
+  "selection expected": "#334c62",
+  "Ctrl+A, Ctrl+X": "",
+  "Ctrl+V": "hellohello",
+  "paste of three lines": {
+   "text": "first pasted line\\nsecond pasted line\\nthird pasted line",
+   "scrollH": "22",
+   "textViewH": "20",
+   "composerBox": "86.30",
+   "vadj value/upper/page": "39/60/20"
+  },
+  "growth": [
+   {
+    "lines": 1,
+    "scrollH": "22",
+    "textViewH": "20",
+    "composerBox": "86.30",
+    "vadj value/upper/page": "0/20/20"
+   },
+   {
+    "lines": 2,
+    "scrollH": "42",
+    "textViewH": "40",
+    "composerBox": "106.00",
+    "vadj value/upper/page": "19/40/20"
+   },
+   {
+    "lines": 3,
+    "scrollH": "62",
+    "textViewH": "60",
+    "composerBox": "126.00",
+    "vadj value/upper/page": "0/60/60"
+   },
+   {
+    "lines": 4,
+    "scrollH": "82",
+    "textViewH": "80",
+    "composerBox": "146.00",
+    "vadj value/upper/page": "19/80/60"
+   },
+   {
+    "lines": 5,
+    "scrollH": "102",
+    "textViewH": "100",
+    "composerBox": "166.00",
+    "vadj value/upper/page": "0/100/100"
+   },
+   {
+    "lines": 6,
+    "scrollH": "122",
+    "textViewH": "120",
+    "composerBox": "186.00",
+    "vadj value/upper/page": "19/120/100"
+   },
+   {
+    "lines": 7,
+    "scrollH": "123",
+    "textViewH": "121",
+    "composerBox": "187.80",
+    "vadj value/upper/page": "19/140/121"
+   },
+   {
+    "lines": 8,
+    "scrollH": "123",
+    "textViewH": "121",
+    "composerBox": "187.80",
+    "vadj value/upper/page": "38/160/121"
+   },
+   {
+    "lines": 9,
+    "scrollH": "123",
+    "textViewH": "121",
+    "composerBox": "187.80",
+    "vadj value/upper/page": "58/180/121"
+   }
+  ],
+  "cost per keystroke, 44 characters on one line": [
+   "command: costs autosizeHandlerMs=n=88,p50=0.01,p95=0.03,max=0.08 frameMs=n=45,p50=0.98,p95=1.23,max=1.41 keyToPaintMs=n=45,p50=9.02,p95=16.20,max=232.41"
+  ],
+  "cost per keystroke, 540 characters over 12 lines (scrolling)": [
+   "command: costs autosizeHandlerMs=n=1080,p50=0.01,p95=0.03,max=0.14 frameMs=n=413,p50=1.02,p95=1.40,max=7.53 keyToPaintMs=n=413,p50=7.06,p95=12.99,max=876.95"
+  ],
+  "final": {
+   "scrollH": "123",
+   "vadj value/upper/page": "138/260/121"
+  }
+ },
+ "native": [
+  "btn:raised: type=Button classes=[text-button,sf,raised] focusable=True canFocus=True sensitive=True role=Button min=64x33 natural=64x33 allocated=38x19",
+  "btn:raised-disabled: type=Button classes=[text-button,sf,raised] focusable=True canFocus=True sensitive=False role=Button min=74x33 natural=74x33 allocated=48x19",
+  "btn:ghost-text: type=Button classes=[text-button,sf,ghost] focusable=True canFocus=True sensitive=True role=Button min=104x31 natural=104x31 allocated=82x19",
+  "cbtn:ghost-diff: type=Button classes=[sf,ghost] focusable=True canFocus=True sensitive=True role=Button min=104x31 natural=104x31 allocated=82x19",
+  "entry:field: type=Entry classes=[sf,field] focusable=False canFocus=True sensitive=True role=TextBox min=46x34 natural=188x34 allocated=333x16",
+  "editor:composer: type=TextView classes=[view,sf,composer] focusable=True canFocus=True sensitive=True role=TextBox min=638x22 natural=638x22 allocated=634x20",
+  "button:Send: type=Button classes=[sf,primary] focusable=True canFocus=True sensitive=True role=Button min=30x30 natural=30x30 allocated=30x30",
+  "button:developer: type=Button classes=[sf,chip] focusable=True canFocus=True sensitive=True role=Button min=92x28 natural=92x28 allocated=72x18",
+  "button:sonnet: type=Button classes=[sf,chip] focusable=True canFocus=True sensitive=True role=Button min=80x28 natural=80x28 allocated=60x18",
+  "button:Ask before edits: type=Button classes=[sf,chip] focusable=True canFocus=True sensitive=True role=Button min=128x28 natural=128x28 allocated=108x18"
+ ],
+ "cssErrors": []
+}

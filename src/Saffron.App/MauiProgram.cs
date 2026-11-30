@@ -1,0 +1,56 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Controls.Hosting;
+using Microsoft.Maui.Hosting;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Windowing;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Input;
+using Saffron.Platform;
+using Saffron.Platform.Input;
+using Saffron.Platform.Logging;
+using Saffron.Platform.Startup;
+using Saffron.Platform.Windowing;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Shell;
+
+namespace Saffron.App;
+
+/// <summary>
+/// The Windows and Mac Catalyst composition root. Types are registered explicitly: no assembly scanning
+/// (proposal 0001, section 6). Slice 0 gives these platforms the shared shell with no platform work:
+/// the operating system draws the window frame and buttons, there is no key hook, text styles carry no
+/// correction, and buttons activate by tap. Their own pass is slice 9.
+/// </summary>
+public static class MauiProgram
+{
+    public static MauiApp CreateMauiApp()
+    {
+        // Until native button handlers exist here, a tap on a button's content activates it.
+        ContentButton.ActivatesOnTap = true;
+
+        MauiAppBuilder builder = MauiApp.CreateBuilder();
+        builder
+            .UseMauiApp<SaffronApp>()
+            .ConfigureFonts(fonts =>
+            {
+                foreach (FontFace face in Fonts.All)
+                {
+                    fonts.AddFont(face.FileName, face.Alias);
+                }
+            });
+
+        AppPaths paths = AppPaths.ForThisMachine();
+        builder.Logging.AddSaffronFileLogging(new LoggingOptions(), paths);
+
+        KeyCapStyle keyCaps = OperatingSystem.IsMacCatalyst() ? KeyCapStyle.AppleSymbols : KeyCapStyle.Words;
+        builder.Services.AddSingleton(new LaunchOptions());
+        builder.Services.AddSingleton<IAppPaths>(paths);
+        builder.Services.AddSingleton<IWindowChrome, SystemWindowChrome>();
+        builder.Services.AddSingleton<IKeyboardService>(new PassiveKeyboardService(keyCaps));
+        builder.Services.AddSingleton<ShellViewModel>();
+        builder.Services.AddSingleton<ShellPage>();
+
+        return builder.Build();
+    }
+}
