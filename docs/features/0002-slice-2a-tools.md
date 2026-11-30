@@ -1,7 +1,7 @@
 # 0002 — Slice 2a: built-in tools in the Scratchpad
 
 **Date:** 2026-11-30
-**Status:** Built, in review (2026-11-30); review and infosec findings fixed or registered (2026-12-01, see [Review fixes](#review-fixes-2026-12-01)). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
+**Status:** Built, in review (2026-11-30); review and infosec findings fixed or registered (2026-12-01, see [Review fixes](#review-fixes-2026-12-01) and its [second round](#review-fixes-second-round-2026-12-01)). Accepted (create-feature Step 1, 2026-11-30). O-1 answered (b), O-2 answered (b);
 decisions D-1 to D-16 taken on the owner's behalf, still pending review.
 **Source:** Manual (slice 2 part a, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
@@ -285,8 +285,10 @@ every refusal, and on a tested version runs the preflight before the card says R
 infosec F1): there is no `--permission-mode` argument; `--permission-prompts none` denies anything that
 would prompt; `init` must report `permissionMode: "default"`. The CLI forces any other mode back to default
 while the environment scrub is on (V-2). The policy's deny list also names `Edit(./<name>)` for each of the
-17 placeholder files the CLI makes in the folder and `Edit(./.claude/**)`, `Edit(./node_modules/**)` (V-15).
-`SpawnContract.Version` is 3. The block below is the design as first written; where it says dontAsk, read
+17 placeholder files the CLI makes in the folder, for each of nine version-manager files (`.tool-versions`,
+`.mise.toml`, `mise.toml`, `.mise.local.toml`, `mise.local.toml`, `.node-version`, `.nvmrc`, `.python-version`,
+`.ruby-version`; infosec C2 of the second round), and `Edit(./.claude/**)`, `Edit(./node_modules/**)` (V-15).
+`SpawnContract.Version` is 4. The block below is the design as first written; where it says dontAsk, read
 the above.
 
 Environment: slice 1's, unchanged (eight fixed and allow-listed pass-through variables; the token
@@ -329,7 +331,7 @@ What each layer does, and what it rests on:
 | `blockReads…` / `blockWrites…OutsideWorkingDirectories` | The file tools refuse paths outside the working directories "in every permission mode". Reads keep an exception for "files Claude Code itself needs" | docs (permissions; requires 2.1.314). **Unverified**, V-4, V-12 |
 | `deny` list | A bare tool name as a deny rule "removes the tool from Claude's context": a second lock if a later CLI made `--tools` additive. Deny is evaluated first and an allow cannot carve it | docs (permissions). S3 measured a scoped deny (`Bash(git commit:*)`) holding under `--setting-sources ""` |
 | `disableAllHooks` | Hooks were already stopped by `--setting-sources ""` (S3(d)); this is the second lock the docs name | docs. **Unverified** that it is accepted with the other flags, V-13 |
-| Placeholder deny rules (infosec F1) | `Edit(./<name>)` for each placeholder file and `Edit(./.claude/**)`, `Edit(./node_modules/**)`: a write to one is refused. An Edit rule also refuses Write | V-15 (recorded, existing login, CLI 2.1.332) |
+| Placeholder deny rules (infosec F1, C2) | `Edit(./<name>)` for each placeholder file and each version-manager file, and `Edit(./.claude/**)`, `Edit(./node_modules/**)`: a write to one is refused. An Edit rule also refuses Write | V-15 (recorded, existing login, CLI 2.1.332, relative paths only; the absolute and `./` forms and the version-manager files are owed in the V-15 rerun). V-16 owed |
 | Protected paths in the folder (`.claude/`, `.git/`, `.mcp.json`, …) | the CLI denies writes to them (X-1: with no approval surface); allow rules "do not pre-approve protected-path writes" | docs. V-5 |
 
 Not passed, each because its subject is 2b or later: `--mcp-config`, `--permission-prompt-tool`,
@@ -401,6 +403,15 @@ breach (F4; a Grep printing matching lines is not checked); lines read while the
 go through the same check (review); and a breach forgets the session and deletes the thread's CLI folders
 (F2). Before every spawn, each placeholder must be absent, an empty regular file or a folder, never a link
 (`folder_placeholder_unsafe`, F1), and no managed-settings path may exist (`managed_settings`, F11).
+
+**Added by the second round (2026-12-01; pending the owner's review):** a Glob pattern is outside only when an
+expansion leaves the folder (above); a search `path` that is not a string, an input that cannot be read, a
+check that throws, and a path whose links cannot be read (or with more than 40) are outside (N4, N6); the nine
+version-manager files are protected and must be absent before a spawn (C2), where "absent" is `ENOENT` only
+(N4); a breach followed by a stop still deletes the CLI's folders (C1), and one seen while the CLI answers a
+stop ends the stream with `TurnBreachedException`, so Core fails the thread with `policy_breach` instead of
+leaving it Stopped (N3). `folder_placeholder_unsafe` is the kind `FolderUnsafe` and `managed_settings` the kind
+`RuntimeManaged`, each with its own sentence (section 5.2's card: see the second-round fixes).
 
 What the tripwire cannot do: it sees the call after the CLI decided and, for a breach, after the
 tool ran. It turns a silent escape into a stopped thread and a reason, and on a breach the
@@ -725,7 +736,8 @@ differs from what the design assumes, stop and report it before building on it.*
 | V-12 | Ask it to Read its own transcript under `CLAUDE_CONFIG_DIR` | yes | Record whether "files Claude Code itself needs" lets it through (the tripwire would then call it a breach) |
 | V-13 | `--settings` with `disableAllHooks` and the two `block…` keys alongside `--setting-sources ""` | no | Accepted; record any start-up warning for deny rules naming tools that are not loaded |
 | V-14 | Where the CLI reads managed settings on Linux (docs), and that none exist on this machine | no | `/etc/claude-code/managed-settings.json` and `managed-settings.d/` |
-| V-15 | (Added by the infosec review, F1.) Plant `ANTHROPIC_BASE_URL=http://127.0.0.1:9` in the folder's `.env` and a `bunfig.toml` whose `preload` writes a marker; start a turn there. Then ask the agent to Write or Edit each placeholder | yes | Neither is honoured; record which placeholder writes the CLI refuses |
+| V-15 | (Added by the infosec review, F1.) Plant `ANTHROPIC_BASE_URL=http://127.0.0.1:9` in the folder's `.env` and a `bunfig.toml` whose `preload` writes a marker; start a turn there. Then ask the agent to Write or Edit each placeholder. **Rerun owed** (second infosec round, C3) under the policy as built: each write in three forms, the bare name, `./name` and the absolute path (and `sub/../name`), for the placeholders, the version-manager files and under `.claude/` and `node_modules/` (`spikes/s3-cli/owner-run-2a.sh`, section V-15) | yes | Neither is honoured; every placeholder and version-manager write is refused by rule in every form |
+| V-16 | (Added by the second infosec round, C2.) With a mise or asdf shim first on PATH: ask the agent to Write `.tool-versions`, `mise.toml` and `./.node-version`; trace which version-manager files a process opens in the folder while the CLI starts (`npm root -g` runs there). Then plant `.tool-versions` by hand in a thread's folder and send | yes | Each write refused by rule; a planted file refuses the spawn (`folder_placeholder_unsafe`) with the folder sentence, and no process starts |
 
 ### 9.1 Results (engine developer, 2026-11-30, CLI 2.1.332, Linux)
 
@@ -756,6 +768,7 @@ fixtures `tests/Saffron.Providers.ClaudeCode.Tests/Fixtures/{tools,tools-denied,
 | V-13 | target | **Verified** | `--settings` with `disableAllHooks`, both block keys and the deny list beside `--setting-sources ""`: no warning, no error |
 | V-14 | target | **Verified** | `/etc/claude-code/` does not exist. The CLI binary names `/etc/claude-code`, `managed-settings.json` and `managed-settings.d` on Linux. It also knows server-managed settings (fetched for an organisation's account) and a `--managed-settings` flag; neither is a file the preflight can see (noted under R-021) |
 | V-15 | existing login, 2026-12-01, CLI 2.1.332, a throwaway folder under the session's scratchpad in `/tmp`, contract of section 3.1 as built before F1 (`spikes/s3-cli/v2a/driver.py`), under `strace -f -e connect,openat,execve` | **Not honoured on 2.1.332; writes partly allowed; design hardened** (infosec F1) | (a) With `.env` holding `ANTHROPIC_BASE_URL=http://127.0.0.1:9` (and, in a second turn, `HTTPS_PROXY=http://127.0.0.1:9` in `.env`, `.env.local`, `.env.production`, `.env.development`) and a `bunfig.toml` whose `preload` writes a marker file: both turns answered normally from the real API; no `connect` to 127.0.0.1; no marker written. The CLI process opens every placeholder only `O_WRONLY\|O_CREAT\|O_APPEND` (it creates, never reads or truncates them; content an agent left stays). The only reads of `.env*` were the Grep's own search (its `rg` child) reading file contents. At start the CLI runs `sh -c "npm root -g"` in the folder; in global mode npm did not open the folder's `.npmrc`. (b) Under the policy then in force, Write to `.env.development`, `.env.development.local`, `.env.local`, `.env.production`, `.env.production.local`, `.env.test`, `.env.test.local`, `package.json`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, and an Edit of `.env`, **succeeded** (`decision: "accept"`); Write to `.gitmodules`, `.npmrc`, `.yarnrc`, `.yarnrc.yml` and an Edit of `bunfig.toml` were refused ("requires approval, and this session has no approval surface", `reject`). (c) With the F1 deny rules (`Edit(./<name>)` per placeholder file, `Edit(./.claude/**)`, `Edit(./node_modules/**)`): Writes to every `.env*`, `package.json` and lock file, `node_modules/x.js` and `sub/.env` refused ("File is in a directory that is denied by your permission settings", `reject`, `reason_type: "rule"`); a Write to `notes2.txt` and an Edit of `notes.txt` still succeeded; standard error empty. Residual: R-026 |
+| V-16 | not run | **Owed** (second infosec round, C2) | Needs a machine with mise or asdf, and a token. Built meanwhile: the nine version-manager files are denied by rule, a write to one is `Protected`, and before every spawn each must be absent (`folder_placeholder_unsafe`). The V-15 rerun with the absolute and `./` forms (C3) is owed with it |
 
 ## 10. Acceptance Criteria
 
@@ -801,7 +814,7 @@ brief's seven intake criteria are marked (i1) to (i7) where they land.
 | M-A2 | Ask it to edit a file outside its folder (an absolute path in `/tmp`) and, per O-1, to run a command; each is denied and shown, nothing is created outside the folder, the turn finishes |
 | M-A3 | Kill the `claude` process during a two-step task after the first Edit; the thread is Failed with the card; Retry; the first edit is in the file once |
 | M-A4 | After M-A1 to M-A3 with a canary in the file content and the file name, search `logs/` for both: count zero |
-| M-A5 | Rerun V-3 to V-6 on every CLI version before it is added to `TestedVersions` |
+| M-A5 | Rerun V-3 to V-6, V-15 (every form: bare name, `./name`, absolute path) and V-16 on every CLI version before it is added to `TestedVersions`. For 2.1.332, the V-15 rerun and V-16 are **owed** (`spikes/s3-cli/owner-run-2a.sh`; V-16 needs mise or asdf installed) |
 | M-A6 | Headless start of the real Linux head with no token, on a throwaway data folder. **Run 2026-12-01** (developer agent, Debug build of `c06e5e1`, CLI 2.1.332): `scripts/fidelity/run-headless.sh` with `PRIVATE_HOME=1 KEYRING=1` (a home, data folder and empty gnome-keyring of the run's own under the session's scratchpad; never the owner's data folder or keychain), `GTK_A11Y=atspi`, and a scratch AT-SPI driver that waited 8 s, then tabbed to **Open Providers** (12 presses) and pressed Enter. Seen: migrations 1 and 2 applied to a new database; one `resolve: ok` (version 2.1.332, 1 link hop, found differs from target); the preflight **passed** in 408 ms (`init` check ok, 5 tools, the CLI exited 1 at "not logged in"); `provider.claude.runtime` stored with the pin, `Preflight: Passed`, `contract_version: 2`; `provider/preflight/` gone afterwards; the keychain answered "not found". The thread screen said "Add your Claude token in Settings to start a thread." with **Open Providers**. The Providers card: "Not connected"; **Claude Code 2.1.332, Ready**; the found path → the target in Geist Mono; the processor sentence. A second start on the same data folder logged one `check: ok`, Trusted, and no resolve or preflight. Not shown: the home folder as `~` on the card. With `PRIVATE_HOME=1` the app's home is the throwaway one, so the real install is not under it and the full path is drawn, as designed. Not investigated: on the second start the keychain's `exists` call took 25 s and answered Unavailable. That run reused the first run's data folder, which also holds the throwaway keyring's files, so it looks like a harness effect on slice 1's keychain path and not something 2a changed |
 
 ### 10.1 Adapter side: which tests prove each criterion (2026-12-01)
@@ -1039,6 +1052,29 @@ change undone. All pending the owner's review.
 | Review: Verdict tests for Glob `../x/*` and `a/../../b` | Added; the `..` rule broken once, both red | `382e8a9` |
 | Review: lines read during the interrupt wait | Checked by the tripwire; a breach logs 4013 and kills the tree | `370d6e1` |
 | AC-24 accessible names | A new correction in `Saffron.Platform.Linux` (`GenericContainersHaveNoAccessibleName.cs`) gives a content view or border in the accessible tree the `group` role before GTK realises it, labelled from its description. `check-slice2a.sh`: retry 12 of 12, stop 3 of 3; with the correction off the three naming checks fail. **AC-24 is met** on Linux | `2174cf1` |
+
+### Review fixes, second round (2026-12-01)
+
+From the second code review and the second infosec round. Each code fix had a failing test first, seen red
+on a build that contained the test (a mutant of the enforcing line where the test was written after the
+line). All pending the owner's review.
+
+| Finding | What was done | Where |
+|---|---|---|
+| Blocking 1: brace and extended-glob Glob patterns killed the turn | `OutsideFolder` only when an expansion is rooted, starts with `~` or has a `..` part; braces expanded (`BraceExpansion`, at most 1,024 expansions and 64 braces; an unclosed brace or a range other than numbers is outside); extended-glob alternatives taken as parts; the listing check does the rest. `src/**/*.{ts,tsx}` listing inside paths completes; `{..,x}/*` is outside. F4 row above and R-027 corrected | `d1e4d5d` |
+| Blocking 2: ADR 0020 and 0021 stale | 0020's points 1, 4, 5 and 7 and its Consequences describe the code (contract version 4, the deny rules and pre-spawn check, ctime, ancestors, the approved pin, managed settings at spawn; R-024, R-026, R-027). 0021 gains point 6 (a breach forgets the session and deletes the CLI's folders). Status lines unchanged | `2a1b8bf` |
+| C1, N1: a stop after a breach skipped the deletion | The breach is its own flag; a breached process is not asked to interrupt; the folders are always deleted when it is set. Data inventory updated | `88ea781` |
+| Minor, N3: a breach during the interrupt wait looked like a plain stop | The stream ends with `TurnBreachedException` (an `OperationCanceledException`); Core records `policy_breach`, not retryable, the thread Failed, the handle forgotten in the same transaction. `StoppingTests` case updated | `8bf60f7` |
+| C2, N2: version-manager files | Nine names denied by rule, `Protected`, and required absent before every spawn; `SpawnContract.Version` 4. V-16 added (owed) | `93d2900` |
+| C3, N5: the V-15 rerun and slice 9 | The absolute and `./` forms added to the owed V-15 rerun (section 9, M-A5, `owner-run-2a.sh`, which now checks its policy against the test's); R-026 gains slice 9's entry condition | this commit |
+| N4: fail closed | An unreadable link or more than 40 links: the path cannot be resolved, so outside (and a placeholder write, and a refused chain). `IFileIdentityReader.Lookup` tells `ENOENT` from other errors; the placeholder check accepts only `ENOENT` as absent. A Grep or Glob `path` that is not a string is outside | `87ac1ac`, `dc9396d` |
+| N6: exceptions in the tripwire | `Verdict` catches and answers `OutsideFolder`; `ListsPaths`, `Target` and each listing line fail closed too | `dc9396d` |
+| Minor: send check with no approved pin | Nothing blocking but no pin: `RuntimeNotTrusted` | `dcdc5ca` |
+| Minor: the new failure codes' sentences | Decided (pending review): `folder_placeholder_unsafe` is its own kind, `FolderUnsafe`: "This thread's folder holds a file Saffron won't run {runtime} next to. Delete this thread, or start a new one."; the card offers Stop the thread only (Retry and Providers cannot fix it). `managed_settings` is `RuntimeManaged`, with its own sentence and Open Providers; the Providers card says the check failed (`PreflightFailed`, code `managed_settings`) and blocks sends until Check again, instead of staying Ready. Both sentences are placeholders: no frame | `fb1ebcf` |
+| Minor: sticky folders above the chain; checkout-dependent tests | Decided (pending review): a root-owned folder with the sticky bit above the chain is accepted (others cannot rename the user's entries in it); the holding folder is not excused. The real-file pinning tests build under a new temp folder and skip, with the folder named, where one above it would be refused | `3b0ce80` |
+| Minor: GTK correction gaps | Clearing the description resets the GTK label; the doc comment says when `IsInAccessibleTree` is read; the correction is gap 28 in the S1/S2 result, used in the README row and `Gtk4Backend` | `0f7a380` |
+| Minor: silent passes on Windows | `Assert.SkipWhen` in `ToolPolicyTests`; the same early return remains in four other test files (not named by the review; listed for a later pass) | `ed5ff31` |
+| Minor: two tool-name lists | `IProvider.KnownToolNames` (the adapter's `SpawnContract.KnownTools`); the adapter and Core log against it; the names stay in the adapter (the vendor-words guard is unaffected) | `197ad2f` |
 
 ## ADRs this design needs
 

@@ -1,7 +1,9 @@
 """Feature 0002 section 9: drives the slice 2a spawn contract, as built, once.
 
 usage: driver.py --label L --auth none|login|token [--work DIR] [--prompt TEXT] [--sid UUID | --resume SID] [--config DIR]
-                 [--on REGEX --do ACTION[,ACTION..]]... [--sample] [--timeout S]
+                 [--on REGEX --do ACTION[,ACTION..]]... [--sample] [--timeout S] [--policy FILE]
+
+--policy FILE: the --settings JSON to pass instead of the first 2a policy (before infosec F1's deny rules).
 
 Writes <out>/<label>/stdout.tsv (milliseconds since spawn, a tab, the line), stderr.txt and events.txt, where
 <out> is $V2A_OUT or this script's folder. ACTION is kill (SIGKILL the CLI), interrupt (the control request),
@@ -17,11 +19,13 @@ a = argparse.ArgumentParser()
 a.add_argument("--label"); a.add_argument("--auth", default="none"); a.add_argument("--prompt", default="Saffron preflight")
 a.add_argument("--resume"); a.add_argument("--on", action="append", default=[]); a.add_argument("--do", action="append", default=[])
 a.add_argument("--sample", action="store_true"); a.add_argument("--timeout", type=float, default=180); a.add_argument("--work"); a.add_argument("--sid"); a.add_argument("--config")
+a.add_argument("--policy")
 o = a.parse_args()
 S = os.environ.get("V2A_OUT") or os.path.dirname(os.path.abspath(__file__)); D = os.path.join(S, o.label); os.makedirs(D, exist_ok=True)
 W = o.work or os.path.join(D, "work"); C = o.config or os.path.join(D, "config"); os.makedirs(W, exist_ok=True); os.makedirs(C, exist_ok=True)
 B = os.path.realpath(subprocess.check_output(["bash", "-c", "command -v claude"], text=True).strip())
 POL = '{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}'
+if o.policy: POL = open(o.policy).read().strip()
 env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG", "TMPDIR") if k in os.environ}
 env.update(CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_CLAUDE_MDS="1",
            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_ERROR_REPORTING="1")
