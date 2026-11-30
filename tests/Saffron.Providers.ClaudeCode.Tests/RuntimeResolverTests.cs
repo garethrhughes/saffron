@@ -149,10 +149,28 @@ public sealed class RuntimeResolverTests : IDisposable
     public static TheoryData<string, string, uint?, uint?> AncestorRefusals => new()
     {
         { "/opt", "refused_mode", null, 0x1FF /* 0777 */ },
-        { "/", "refused_mode", null, 0x3FF /* 01777 sticky and other-write */ },
         { "/opt/saffron-fixture", "refused_owner", FakeFileIdentityReader.OtherUser, null },
         { "/opt", "refused_mode", null, 0x1FD /* 0775, group not private */ },
+        { "/opt", "refused_mode", FakeFileIdentityReader.User, 0x3FF /* 01777, sticky but not root's */ },
+        { "/opt/saffron-fixture/bin", "refused_mode", 0u, 0x3FF /* the holder is not excused by the sticky bit */ },
     };
+
+    /// <summary>
+    /// The second review (pending the owner's review): a root-owned folder above the chain with the sticky bit, as
+    /// <c>/tmp</c> is, lets others add entries but not rename or remove the user's, so it cannot be used to put
+    /// another chain in place of this one. It is accepted whatever its write bits.
+    /// </summary>
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/opt")]
+    [InlineData("/opt/saffron-fixture")]
+    public async Task A_root_owned_sticky_folder_above_the_chain_is_accepted(string folder)
+    {
+        _fixture.Files.Change(folder, identity => identity with { OwnerId = 0, GroupId = FakeFileIdentityReader.UsersGroup, Mode = 0x3FF /* 01777 */ });
+        _fixture.Launcher.Enqueue("2.1.332 (Claude Code)");
+
+        (await ResolveAsync()).Pin.ShouldNotBeNull();
+    }
 
     /// <summary>
     /// Infosec F8: whoever can write a folder above the chain can rename the chain away and put another in its

@@ -26,6 +26,7 @@ internal static class FileChain
     private const int MostHops = 40;
     private const uint GroupWrite = 0x10;
     private const uint OtherWrite = 0x2;
+    private const uint Sticky = 0x200;
     private const uint RootUser = 0;
 
     /// <param name="readLink">A link's target as written in it, or null when it is not a link.</param>
@@ -92,7 +93,9 @@ internal static class FileChain
     /// <summary>
     /// Infosec F8: whoever can write a folder above the chain can rename the chain away and put another in its
     /// place, so every folder from the holder's parent up to the root is held to the same rules. One that cannot be
-    /// read is treated as missing.
+    /// read is treated as missing. The second review (pending the owner's review): a root-owned folder with the
+    /// sticky bit (<c>/tmp</c>) is accepted, because others can add entries to it but cannot rename or remove the
+    /// entry the walk goes through, which the next folder down is checked to be the user's or root's.
     /// </summary>
     private static string? AncestorRefusal(string folder, IFileIdentityReader reader)
     {
@@ -101,6 +104,11 @@ internal static class FileChain
             if (reader.Read(above) is not FileIdentity identity)
             {
                 return Missing;
+            }
+
+            if (identity is { IsDirectory: true, IsLink: false, OwnerId: RootUser } && (identity.Mode & Sticky) != 0)
+            {
+                continue;
             }
 
             if (Refusal(identity, reader) is string refused)
@@ -124,7 +132,7 @@ internal static class FileChain
             return null;
         }
 
-        // Sticky folders are not excused: the bit stops others deleting a file, not adding one beside it.
+        // A sticky holder is not excused: the bit stops others deleting a file, not adding one beside it.
         if ((identity.Mode & OtherWrite) != 0 || ((identity.Mode & GroupWrite) != 0 && !reader.IsPrivateGroup(identity.GroupId)))
         {
             return RefusedMode;

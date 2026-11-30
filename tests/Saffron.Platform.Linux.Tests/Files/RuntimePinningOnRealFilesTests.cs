@@ -19,11 +19,17 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
     private const UnixFileMode Mode755 = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
         | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
 
+    private const uint Sticky = 0x200;
+    private const uint GroupWrite = 0x10;
+    private const uint OtherWrite = 0x2;
+
     /// <summary>
-    /// Under the test's own output folder, not the temp folder: every folder above the chain is checked (infosec F8),
-    /// and the temp folder is writable by everyone.
+    /// Under a new folder of the temp folder, not the checkout: every folder above the chain is checked (infosec F8),
+    /// so a checkout under a folder others can write made every case fail (the second review). The temp folder is
+    /// root's with the sticky bit, which the check accepts above the chain; a machine whose temp folder has some
+    /// other folder above it that the check would refuse skips these cases, saying why (<see cref="SkipUnlessTheTempFolderPasses"/>).
     /// </summary>
-    private readonly string _root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "saffron-pin-" + Guid.NewGuid().ToString("N"))).FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("saffron-pin-").FullName;
     private readonly string _bin;
     private readonly string _versions;
     private readonly string _found;
@@ -32,6 +38,7 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
 
     public RuntimePinningOnRealFilesTests()
     {
+        SkipUnlessTheTempFolderPasses();
         _bin = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
         _versions = Directory.CreateDirectory(Path.Combine(_root, "versions")).FullName;
         File.SetUnixFileMode(_bin, Mode755);
@@ -150,6 +157,27 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
         RuntimeResolution resolution = await Provider().ResolveRuntimeAsync(TestContext.Current.CancellationToken);
 
         resolution.ShouldBe(new RuntimeResolution(null, "refused_script", _found, _target, null));
+    }
+
+    /// <summary>
+    /// What the walk would refuse above <see cref="_root"/> is the machine's, not this code's: each folder above it
+    /// must be the user's or root's and not writable by others (group only by the user's private group), unless it is
+    /// root's with the sticky bit. Read with the same statx reader.
+    /// </summary>
+    private void SkipUnlessTheTempFolderPasses()
+    {
+        for (string? folder = Path.GetDirectoryName(_root); folder is not null; folder = Path.GetDirectoryName(folder))
+        {
+            FileIdentity? identity = _reader.Read(folder);
+            bool rootSticky = identity is { OwnerId: 0 } && (identity.Mode & Sticky) != 0;
+            bool passes = identity is not null && !identity.IsLink && (rootSticky || ((identity.OwnerId == 0 || identity.OwnerId == _reader.CurrentUserId)
+                && (identity.Mode & OtherWrite) == 0 && ((identity.Mode & GroupWrite) == 0 || _reader.IsPrivateGroup(identity.GroupId))));
+            if (!passes)
+            {
+                Directory.Delete(_root, recursive: true);
+                Assert.Skip($"A folder above the temp folder ({folder}) is one the pinning check refuses on this machine.");
+            }
+        }
     }
 
     private RuntimePin Pin()
