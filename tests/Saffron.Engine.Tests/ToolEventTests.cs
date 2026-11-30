@@ -245,6 +245,28 @@ public sealed class ToolEventTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Infosec F6: a tool name is runtime data. Only a name Core knows is logged; any other is logged as
+    /// <c>other</c> with its length, on the call and on its result.
+    /// </summary>
+    [Fact]
+    public async Task A_tool_name_core_does_not_know_is_logged_as_other_and_its_length()
+    {
+        const string Unknown = "canary-tool-name-wombat";
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session()
+            .Emit(new ToolCallStarted("c1", Unknown, ToolEffect.Other, "x", "{}", ToolVerdict.NotGranted)).Emit(new ToolResult("c1", ToolOutcome.Denied, "no", 0))
+            .Emit(new TurnCompleted()));
+
+        await _fixture.RunThreadAsync("Go");
+        await _fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "wombat").ShouldBeEmpty();
+        string log = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain("\"Tool\":\"other (23 characters)\",\"Effect\"");
+        log.ShouldContain("\"Tool\":\"other (23 characters)\",\"Outcome\"");
+    }
+
+    /// <summary>
     /// AC-19: the real log files, after calls whose content, names and messages carry canaries: none of them is
     /// in any log, while the calls themselves were logged.
     /// </summary>

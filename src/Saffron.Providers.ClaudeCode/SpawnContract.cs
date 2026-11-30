@@ -106,6 +106,12 @@ public static class SpawnContract
     /// <summary>The five built-in tools a Scratchpad thread may use in slice 2a (O-1 b: no Bash), in the order they are passed.</summary>
     public static IReadOnlyList<string> FileTools { get; } = ["Read", "Grep", "Glob", "Edit", "Write"];
 
+    /// <summary>The built-in tools the policy denies by name, which removes them from the model's context (section 3.1).</summary>
+    public static IReadOnlyList<string> DeniedTools { get; } = ["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"];
+
+    /// <summary>The tool names the adapter knows and logs as they are; any other is logged as <c>other</c> (infosec F6).</summary>
+    public static IReadOnlyList<string> KnownTools { get; } = [.. FileTools, .. DeniedTools];
+
     /// <summary>
     /// The fixed policy passed inline with <c>--settings</c> (feature 0002, section 3.1): Edit and Write
     /// pre-approved inside the working directory, every other tool denied by name, every write to a placeholder
@@ -242,7 +248,7 @@ public static class SpawnContract
             writer.WriteStringValue("Write(*)");
             writer.WriteEndArray();
             writer.WriteStartArray("deny");
-            foreach (string tool in (string[])["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"])
+            foreach (string tool in DeniedTools)
             {
                 writer.WriteStringValue(tool);
             }

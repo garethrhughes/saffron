@@ -267,8 +267,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             ToolVerdict verdict = ScratchpadToolPolicy.Verdict(use.Name, use.InputJson, request.WorkingDirectory, request.GrantedTools);
                             ToolEffect effect = ScratchpadToolPolicy.Effect(use.Name);
-                            open.Add(new OpenCall(use.Id, use.Name, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
-                            ToolCallSeen(_logger, use.Name, effect, verdict, use.InputJson.Length);
+                            string loggedName = ToolNames.ForLog(use.Name, SpawnContract.KnownTools);
+                            open.Add(new OpenCall(use.Id, loggedName, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
+                            ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
                             yield return new ToolCallStarted(use.Id, use.Name, effect, ScratchpadToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
                         }
 
@@ -295,8 +296,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
                                 process.KillTree();
                                 killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
-                                PolicyBreach(_logger, call.Name, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
-                                ToolResultSeen(_logger, call.Name, ToolOutcome.Failed, 0, 0, openMilliseconds);
+                                PolicyBreach(_logger, call.LoggedName, listedOutside ? ToolVerdict.OutsideFolder : call.Verdict);
+                                ToolResultSeen(_logger, call.LoggedName, ToolOutcome.Failed, 0, 0, openMilliseconds);
 
                                 // Its output is not passed on: it is what the policy should have kept out.
                                 yield return new ToolResult(call.Id, ToolOutcome.Failed, string.Empty, 0);
@@ -309,7 +310,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             }
 
                             ToolOutcome outcome = ScratchpadToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
-                            ToolResultSeen(_logger, call.Name, outcome, block.Text.Length, block.OmittedBlocks, openMilliseconds);
+                            ToolResultSeen(_logger, call.LoggedName, outcome, block.Text.Length, block.OmittedBlocks, openMilliseconds);
                             yield return new ToolResult(call.Id, outcome, block.Text, block.OmittedBlocks);
                         }
 
@@ -622,5 +623,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     /// <summary>A tool call the CLI started and has not answered. <paramref name="OpenedAt"/> is a timestamp on the adapter's clock.</summary>
     /// <param name="ListsPaths">Its result is a list of paths, checked against the folder (infosec F4).</param>
-    private sealed record OpenCall(string Id, string Name, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
+    /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>
+    private sealed record OpenCall(string Id, string LoggedName, ToolVerdict Verdict, bool ListsPaths, long OpenedAt);
 }

@@ -195,6 +195,28 @@ public sealed class ToolTurnTests : IDisposable
         _fixture.Launcher.Processes.ShouldHaveSingleItem().WasKilled.ShouldBeTrue();
     }
 
+    /// <summary>Infosec F6: a tool name the adapter does not know is runtime data; it is logged as <c>other</c> with its length.</summary>
+    [Fact]
+    public async Task A_tool_name_the_adapter_does_not_know_is_logged_as_other_and_its_length()
+    {
+        string[] lines = Recorded.Lines("tools");
+        string call = """{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","id":"toolu_odd","name":"canary-tool-name-wombat","input":{}}]}}""";
+        string refused = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_odd","is_error":true,"content":"no"}]}}""";
+        string ran = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_odd","content":"yes"}]}}""";
+        _fixture.Launcher.Enqueue([lines[0], call, refused, .. lines[1..]]);
+        _fixture.Launcher.Enqueue([lines[0], call, ran, .. lines[1..]]);
+
+        await _fixture.RunAsync(_fixture.ToolRequest());
+        await _fixture.RunAsync(_fixture.ToolRequest());
+
+        string log = string.Join('\n', _fixture.Log.Lines);
+        log.ShouldNotContain("wombat");
+        log.ShouldContain("Tool call: other (23 characters), effect Other, verdict NotGranted");
+        log.ShouldContain("Tool result: other (23 characters), Denied");
+        log.ShouldContain("Tool policy breach: other (23 characters) succeeded");
+        log.ShouldContain("Tool call: Write, effect Writes");
+    }
+
     [Fact]
     public async Task A_tool_that_was_not_granted_is_denied_when_refused_and_a_breach_when_it_ran()
     {

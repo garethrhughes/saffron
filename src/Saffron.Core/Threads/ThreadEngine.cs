@@ -966,7 +966,8 @@ internal sealed partial class ThreadEngine(
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: true, entry.Id));
         }
 
-        ToolCalled(logger, call.Name, call.Effect, call.Verdict, call.InputJson.Length, blob is not null);
+        string loggedName = ToolNames.ForLog(call.Name, ScratchpadPolicy.Tools);
+        ToolCalled(logger, loggedName, call.Effect, call.Verdict, call.InputJson.Length, blob is not null);
         await written.ConfigureAwait(false);
     }
 
@@ -1000,7 +1001,8 @@ internal sealed partial class ThreadEngine(
         }
 
         long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
-        ToolFinished(logger, open.Tool, outcome, result.Text.Length, result.OmittedBlocks, openFor);
+        string loggedName = ToolNames.ForLog(open.Tool, ScratchpadPolicy.Tools);
+        ToolFinished(logger, loggedName, outcome, result.Text.Length, result.OmittedBlocks, openFor);
         await written.ConfigureAwait(false);
     }
 
@@ -1013,7 +1015,8 @@ internal sealed partial class ThreadEngine(
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
             Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null)));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
-            ToolFinished(logger, open.Tool, ToolOutcomes.Interrupted, 0, 0, openFor);
+            string loggedName = ToolNames.ForLog(open.Tool, ScratchpadPolicy.Tools);
+            ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);
         }
 
         entry.OpenCalls.Clear();
