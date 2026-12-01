@@ -1727,7 +1727,16 @@ section 11.1 and written into the sections they touch.
 
 ## ADRs this design needs
 
-For the `decision-log` skill, once the owner has reviewed O-1 to O-9 and D-1 to D-24:
+For the `decision-log` skill, once the owner has reviewed O-1 to O-9 and D-1 to D-24.
+
+**Written 2026-12-01, all Proposed, pending review by Gareth Hughes:** item 1 is
+[0023](../decisions/0023-slice-2b-spawn-contract.md); item 2 is
+[0024](../decisions/0024-bridge-and-hub-protocol.md); items 3 and 4 are
+[0025](../decisions/0025-slice-2b-permissions-and-approval.md) (the migration is its point 6); infosec's
+APPROVED WITH EXCEPTION for R-030 is [0026](../decisions/0026-exception-r-030-exact-always-allow.md).
+Item 5: R-024, R-025 and R-027 updated and R-030 linked to 0026 in the register. Item 6: Status and Open
+updated in `AGENTS.md`; the "Not set up yet" line for the AOT toolchain and the AppArmor fix is in
+`docs/ci.md` only.
 
 1. **New ADR, the 2b spawn contract** (D-7, D-8, D-14, D-15, D-16): supersedes
    [0020](../decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md) points 1 to 3 (its points 5 to 7

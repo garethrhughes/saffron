@@ -24,3 +24,7 @@
 | [0020](0020-slice-2a-spawn-contract-pin-and-preflight.md) | Slice 2a: the CLI spawn contract, the pinned binary and the preflight | Partly accepted (O-1, O-2); rest proposed, pending review | 2026-12-01 |
 | [0021](0021-slice-2a-tool-calls-failure-and-retry.md) | Slice 2a: tool calls recorded on arrival, the Failed card and Retry | Proposed, pending review | 2026-12-01 |
 | [0022](0022-blobs-per-thread.md) | Blobs are kept per thread, at `blobs/<threadId>/<sha256>` | Proposed, pending review | 2026-12-01 |
+| [0023](0023-slice-2b-spawn-contract.md) | Slice 2b: the spawn contract with the bridge, `ask` rules and the sandbox | Proposed, pending review | 2026-12-01 |
+| [0024](0024-bridge-and-hub-protocol.md) | The bridge and hub protocol: AOT `saffron-bridge`, a per-user socket, a single-use capability | Proposed, pending review | 2026-12-01 |
+| [0025](0025-slice-2b-permissions-and-approval.md) | Slice 2b: the permission engine, exact Always allow, durable before it runs, the approval card | Proposed, pending review | 2026-12-01 |
+| [0026](0026-exception-r-030-exact-always-allow.md) | Security exception: an exact Always-allow rule can act differently later (R-030) | Proposed, pending review | 2026-12-01 |

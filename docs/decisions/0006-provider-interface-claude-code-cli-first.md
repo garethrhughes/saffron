@@ -10,7 +10,9 @@ it's mostly for personal use". "Approved" (proposal 0001).
 settled lines "works with a Claude token first" and "every model call behind a provider
 interface".
 **Amended by:** [0020](0020-slice-2a-spawn-contract-pin-and-preflight.md) (slice 2a's interim
-spawn contract, the pinned binary and the preflight; partly pending review)
+spawn contract, the pinned binary and the preflight; partly pending review);
+[0023](0023-slice-2b-spawn-contract.md) (slice 2b: the bridge contract back, `ask` for every
+granted tool, the sandbox keys, the content hash; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-002, R-004, R-005,
 R-006
 **Proposal:** [0001 §8](../proposals/0001-architecture-plan.md#8-how-an-agent-run-is-driven)

@@ -5,6 +5,9 @@
 **Decided by:** Gareth Hughes, 2026-11-30: "Approved" (proposal 0001).
 **Amends / Supersedes:** settles the "Process boundaries" open decision. Gives the `AGENTS.md`
 rule "UI code never touches the filesystem, git, child processes or the network" its mechanism.
+**Amended by:** [0024](0024-bridge-and-hub-protocol.md) (refines the bridge and hub: AOT bridge,
+per-user socket per data folder, peer checks, a capability spent at claim, failing closed; pending
+review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-005, R-009
 **Proposal:** [0001 §3](../proposals/0001-architecture-plan.md#3-system-shape),
 [§8](../proposals/0001-architecture-plan.md#8-how-an-agent-run-is-driven)

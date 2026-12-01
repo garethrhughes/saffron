@@ -8,7 +8,9 @@ DQ-4).
 **Amends / Supersedes:** settles three proposed items in `AGENTS.md`: the cap with a Queued
 state, the thread's copy of its workflow, and the states and event kinds on the reference frame.
 **Amended by:** [0021](0021-slice-2a-tool-calls-failure-and-retry.md) ("durable before it runs"
-deferred to slice 2b; the Failed card and Retry; pending review)
+deferred to slice 2b; the Failed card and Retry; pending review);
+[0025](0025-slice-2b-permissions-and-approval.md) ("durable before it runs" restored for every
+hub-decided call; `request` and `decision` payloads; `needs_you` for approval; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** none raised
 **Proposal:** [0001 §11](../proposals/0001-architecture-plan.md#11-workflows-and-running-create-feature),
 [§7](../proposals/0001-architecture-plan.md#7-app-data)

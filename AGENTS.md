@@ -22,7 +22,9 @@ The architecture plan is approved
 are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
 Slice 2 is built in four parts ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a,
 built-in file tools in the Scratchpad ([feature 0002](docs/features/0002-slice-2a-tools.md)),
-is built on branch `slice-2a-tools`, in review, not merged. The Windows and Mac Catalyst head
+is built on branch `slice-2a-tools`, in review, not merged. 2b, the agent asks before a command
+([feature 0003](docs/features/0003-slice-2b-permissions.md)), is built on branch
+`slice-2b-permissions`, based on the unmerged `slice-2a-tools`, in review. The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
@@ -116,6 +118,10 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   0006); tool calls recorded on arrival, the Failed card and Retry
   ([0021](docs/decisions/0021-slice-2a-tool-calls-failure-and-retry.md), amends 0011);
   blobs per thread ([0022](docs/decisions/0022-blobs-per-thread.md), amends 0005).
+- Slice 2b, pending the owner's review: the spawn contract ([0023](docs/decisions/0023-slice-2b-spawn-contract.md),
+  supersedes 0020 points 1 to 3), the bridge and hub ([0024](docs/decisions/0024-bridge-and-hub-protocol.md),
+  refines 0008), permissions and exact Always allow ([0025](docs/decisions/0025-slice-2b-permissions-and-approval.md),
+  amends 0011, supersedes 0021 point 1), and the R-030 exception ([0026](docs/decisions/0026-exception-r-030-exact-always-allow.md)).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.

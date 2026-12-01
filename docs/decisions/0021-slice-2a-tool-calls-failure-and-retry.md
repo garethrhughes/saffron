@@ -8,6 +8,9 @@ slice 2a (D-10, D-11, X-5) and **pending review by Gareth Hughes**. Nothing here
 tool call is durable before it runs, so a retry never repeats a finished one", does not hold in
 slice 2a and is restored by 2b. Adds the `tool_result` outcomes and the Failed state's card and
 Retry, which 0011 does not describe.
+**Superseded in part by:** [0025](0025-slice-2b-permissions-and-approval.md) (point 1, for every
+call the hub decides: `tool_call` and `decision` flushed before the answer; points 2 to 6 stand;
+pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (Events row: tool inputs and results
 now real) · **Risks:** R-025 raised, Open
 **Revised:** 2026-12-01: point 6 (what a breach does to the session) added after the infosec review

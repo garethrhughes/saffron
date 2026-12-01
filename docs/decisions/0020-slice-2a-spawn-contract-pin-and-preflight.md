@@ -11,6 +11,9 @@ amendment's spawn contract ("`--permission-prompt-tool`, and `--settings` carryi
 for every granted tool") is replaced, for slice 2a only, by the interim contract below, and its
 slice 1 amendment point 3 ("preventing it needs a start with no message, checked first") is met by
 the preflight.
+**Superseded in part by:** [0023](0023-slice-2b-spawn-contract.md) (points 1 to 3, by slice 2b's
+contract, version 5; point 8 fulfilled there; points 4 to 7 stand, point 5 gaining the content hash;
+pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (the pinned CLI identity and the
 preflight folders are new rows there) · **Risks:** R-014, R-020 and R-021 treated (pending the
 owner); R-023, R-024, R-026 and R-027 raised, Open
