@@ -75,6 +75,198 @@ public sealed class AwkwardTreeTests : IDisposable
         _sandbox.PathsOf(place, capture.Tree).ShouldBe(["README.md", "b.txt", "new-0.txt", "new-1.txt", "new-2.txt", "new-3.txt", "src/a.txt"]);
     }
 
+    private static readonly string[] EightPaths = ["README.md", "b.txt", "clean-0.txt", "clean-1.txt", "clean-2.txt", "clean-3.txt", "clean-4.txt", "src/a.txt"];
+
+    /// <summary>A checkout of eight committed files, nothing changed: more than the bound of five the tests below set.</summary>
+    private string CleanCheckoutOfEight(string name)
+    {
+        string repository = Checkout(name);
+        for (int index = 0; index < 5; index++)
+        {
+            File.WriteAllText(Path.Combine(repository, $"clean-{index}.txt"), $"clean {index}\n");
+        }
+
+        _sandbox.Commit(repository, "eight");
+        return repository;
+    }
+
+    [Fact]
+    public async Task A_split_index_checkout_with_more_clean_files_than_the_bound_is_captured_every_time()
+    {
+        // Review R1: a split index cannot be read from the store, so the seed is HEAD's tree, which gives the private
+        // index no stat data: every tracked file is then listed as changed. The bounds are on new or changed content.
+        string repository = CleanCheckoutOfEight("split-bound");
+        _sandbox.Git(repository, "update-index", "--split-index");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { MostSnapshotPaths = 5 });
+        SnapshotPlace place = _sandbox.Place(repository);
+
+        (TreeCapture first, string commit) = await GitSandbox.SnapshotAsync(tool, place, 0);
+        TreeCapture second = await tool.CaptureTreeAsync(place, Token);
+        File.WriteAllText(Path.Combine(repository, "b.txt"), "edited\n");
+        TreeCapture third = await tool.CaptureTreeAsync(place, Token);
+
+        first.Seed.ShouldBe(SnapshotSeeds.HeadTree);
+        _sandbox.PathsOf(place, commit).ShouldBe(EightPaths);
+        second.Tree.ShouldBe(first.Tree);
+        _sandbox.TreeOf(place, third.Tree).ShouldContain("100644 " + _sandbox.BlobIdOf(Path.Combine(repository, "b.txt")) + " b.txt");
+    }
+
+    [Fact]
+    public async Task A_private_index_git_cannot_read_is_seeded_again_and_later_captures_go_on()
+    {
+        // Review R1: one git_failed must not turn recording off for the life of the thread. The byte bound too: the
+        // eight files hold more than 60 bytes between them.
+        string repository = CleanCheckoutOfEight("reseed-bound");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { MostSnapshotPaths = 5, MostSnapshotBytes = 60 });
+        SnapshotPlace place = _sandbox.Place(repository);
+        (TreeCapture first, string commit) = await GitSandbox.SnapshotAsync(tool, place, 0);
+        first.Seed.ShouldBe(SnapshotSeeds.CheckoutIndex);
+
+        File.WriteAllText(place.IndexFile, "not an index");
+        TreeCapture reseeded = await tool.CaptureTreeAsync(place, Token);
+        File.WriteAllText(Path.Combine(repository, "src", "a.txt"), "one\ntwo\nthree\n");
+        TreeCapture later = await tool.CaptureTreeAsync(place, Token);
+
+        reseeded.Seed.ShouldBe(SnapshotSeeds.HeadTree);
+        reseeded.Tree.ShouldBe(first.Tree);
+        later.Seed.ShouldBe(SnapshotSeeds.Kept);
+        _sandbox.PathsOf(place, commit).ShouldBe(EightPaths);
+        _sandbox.TreeOf(place, later.Tree).ShouldContain("100644 " + _sandbox.BlobIdOf(Path.Combine(repository, "src", "a.txt")) + " src/a.txt");
+    }
+
+    [Fact]
+    public async Task A_private_index_left_with_no_stat_data_does_not_fail_every_later_capture()
+    {
+        // The state a capture that failed part way can leave: the index seeded from a tree and never updated.
+        string repository = CleanCheckoutOfEight("no-stat");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { MostSnapshotPaths = 5 });
+        SnapshotPlace place = _sandbox.Place(repository);
+        TreeCapture first = await tool.CaptureTreeAsync(place, Token);
+        _sandbox.PlainGitWith(
+            new Dictionary<string, string> { ["GIT_INDEX_FILE"] = place.IndexFile }, _sandbox.Root, "--git-dir=" + place.StoreDirectory, "read-tree", first.Tree).Exit.ShouldBe(0);
+
+        TreeCapture second = await tool.CaptureTreeAsync(place, Token);
+        TreeCapture third = await tool.CaptureTreeAsync(place, Token);
+
+        second.Seed.ShouldBe(SnapshotSeeds.Kept);
+        second.Tree.ShouldBe(first.Tree);
+        third.Tree.ShouldBe(first.Tree);
+    }
+
+    [Fact]
+    public async Task More_changed_files_than_the_bound_still_fails_once_the_index_is_refreshed()
+    {
+        // The refresh must not hide a real excess: six tracked files really changed, the bound is five.
+        string repository = CleanCheckoutOfEight("really-changed");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { MostSnapshotPaths = 5 });
+        SnapshotPlace place = _sandbox.Place(repository);
+        await tool.CaptureTreeAsync(place, Token);
+        foreach (string path in EightPaths.Take(6))
+        {
+            File.WriteAllText(Path.Combine(repository, path), "changed " + path + "\n");
+        }
+
+        (await Should.ThrowAsync<GitOperationException>(() => tool.CaptureTreeAsync(place, Token))).Code.ShouldBe(SnapshotCodes.TooManyFiles);
+    }
+
+    [Theory]
+    [InlineData("GIT~1/a")]
+    [InlineData("git~1")]
+    [InlineData(".git./a")]
+    [InlineData(".git /a")]
+    [InlineData(".GIT. ./a")]
+    [InlineData("sub/.git.../a")]
+    [InlineData(".git:stream")]
+    [InlineData("x\\.git")]
+    [InlineData("x\\.git\\y")]
+    [InlineData("sub\\git~1")]
+    [InlineData("sub/deep\\GiT~1 .")]
+    public async Task A_name_git_passes_over_as_a_git_folder_on_another_file_system_is_counted_and_not_recorded(string name)
+    {
+        // Infosec F-1, V2d-17: with core.protectNTFS on (the default everywhere) command 8 prints "Ignoring path" for
+        // such a name and exits 0. The file is in no snapshot, so it must be counted: the panel then says so.
+        string repository = Checkout();
+        string file = Path.Combine(repository, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "left out\n");
+        File.WriteAllText(Path.Combine(repository, "beside.txt"), "recorded\n");
+        GitTool tool = await _sandbox.ToolAsync();
+        SnapshotPlace place = _sandbox.Place(repository);
+
+        (TreeCapture capture, string commit) = await GitSandbox.SnapshotAsync(tool, place, 0);
+
+        capture.Skips.ShouldBe(new SnapshotSkips(TooLarge: 0, Nested: 0, Other: 1));
+        _sandbox.PathsOf(place, commit).ShouldBe(["README.md", "b.txt", "beside.txt", "src/a.txt"]);
+    }
+
+    [Theory]
+    [InlineData("git~2")]
+    [InlineData(".gitx")]
+    [InlineData("x\\y")]
+    [InlineData(".gitmodules ")]
+    [InlineData("GITMOD~1")]
+    [InlineData("a.git")]
+    [InlineData("git~10")]
+    [InlineData(".git.x/a")]
+    public async Task A_name_that_only_looks_like_one_is_recorded(string name)
+    {
+        string repository = Checkout();
+        string file = Path.Combine(repository, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "kept\n");
+        GitTool tool = await _sandbox.ToolAsync();
+        SnapshotPlace place = _sandbox.Place(repository);
+
+        (TreeCapture capture, string commit) = await GitSandbox.SnapshotAsync(tool, place, 0);
+
+        capture.Skips.ShouldBe(SnapshotSkips.None);
+        _sandbox.PathsOf(place, commit).ShouldContain(name);
+    }
+
+    [Theory]
+    [InlineData(".gitmodules")]
+    [InlineData(".gitmodules ")]
+    [InlineData("gitmod~1")]
+    public async Task A_path_git_passes_over_for_a_reason_saffron_does_not_know_is_counted_from_what_git_says(string name)
+    {
+        // Git also refuses a link named as the submodule file, in its other file systems' spellings too. Saffron's own
+        // predicate does not know those: whatever command 8 says it ignored is counted, never taken as recorded.
+        string repository = Checkout();
+        File.CreateSymbolicLink(Path.Combine(repository, name), "b.txt");
+        File.WriteAllText(Path.Combine(repository, "beside.txt"), "recorded\n");
+        GitTool tool = await _sandbox.ToolAsync();
+        SnapshotPlace place = _sandbox.Place(repository);
+
+        (TreeCapture capture, string commit) = await GitSandbox.SnapshotAsync(tool, place, 0);
+
+        capture.Skips.ShouldBe(new SnapshotSkips(TooLarge: 0, Nested: 0, Other: 1));
+        _sandbox.PathsOf(place, commit).ShouldBe(["README.md", "b.txt", "beside.txt", "src/a.txt"]);
+    }
+
+    [Fact]
+    public async Task Reading_a_diff_sweeps_nothing_and_the_next_capture_does()
+    {
+        // Review R10: the sweep of what a dead git left walks the whole store; it belongs before a capture only.
+        string repository = Checkout();
+        GitTool tool = await _sandbox.ToolAsync();
+        SnapshotPlace place = _sandbox.Place(repository);
+        (_, string first) = await GitSandbox.SnapshotAsync(tool, place, 0);
+        File.WriteAllText(Path.Combine(repository, "b.txt"), "changed\n");
+        (_, string second) = await GitSandbox.SnapshotAsync(tool, place, 1, first);
+        string left = Path.Combine(place.StoreDirectory, "objects", "ab", "tmp_obj_AbCdEf");
+        Directory.CreateDirectory(Path.GetDirectoryName(left)!);
+        File.WriteAllText(left, string.Empty);
+
+        ChangeList list = await tool.ListChangesAsync(place, first, second, 10, Token);
+        await tool.ReadPatchAsync(place, first, second, list.Entries.Single(), new DiffLimits(1 << 20, 1000, 1 << 20), Token);
+        await tool.PruneSnapshotRefsAsync(place, new HashSet<int> { 0, 1 }, Token);
+        bool afterDiff = File.Exists(left);
+        await tool.CaptureTreeAsync(place, Token);
+
+        afterDiff.ShouldBeTrue();
+        File.Exists(left).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task A_tracked_path_that_is_no_longer_a_file_leaves_the_snapshot()
     {

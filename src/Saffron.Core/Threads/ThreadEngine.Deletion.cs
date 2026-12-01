@@ -222,18 +222,25 @@ internal sealed partial class ThreadEngine
         }
 
         await snapshots.CancelAsync().ConfigureAwait(false);
-        await entry.SnapshotGate.WaitAsync().ConfigureAwait(false);
+
+        // Infosec F-2: the wait has a bound. Whatever still holds the gate past it (a git that will not end) may be in
+        // the store, so the folders are not touched now: the rows go, and the record written with them carries the
+        // folders to the next start, when nothing of the old process is left.
+        bool held = await entry.SnapshotGate.WaitAsync(changes.DeletionGateWait).ConfigureAwait(false);
         try
         {
-            await DeleteRowsAndFilesAsync(entry, removal).ConfigureAwait(false);
+            await DeleteRowsAndFilesAsync(entry, removal, removeFiles: held).ConfigureAwait(false);
         }
         finally
         {
-            entry.SnapshotGate.Release();
+            if (held)
+            {
+                entry.SnapshotGate.Release();
+            }
         }
     }
 
-    private async Task DeleteRowsAndFilesAsync(ThreadEntry entry, WorkspaceRemoval removal)
+    private async Task DeleteRowsAndFilesAsync(ThreadEntry entry, WorkspaceRemoval removal, bool removeFiles)
     {
         // 2 and 3. The rows (the foreign keys cascade), the selection if it names the thread, and in the same
         // transaction the record that its folders are still to be removed.
@@ -291,6 +298,12 @@ internal sealed partial class ThreadEngine
 
         entry.LogRows.CompleteAll();
         entry.ChangeTicks.CompleteAll();
+
+        if (!removeFiles)
+        {
+            FilesLeftForNextStart(logger, entry.Id);
+            return;
+        }
 
         // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
         if (await RemoveFilesAsync(entry.Id, pending).ConfigureAwait(false))

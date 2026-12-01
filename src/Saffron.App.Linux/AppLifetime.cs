@@ -41,6 +41,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         IUiDispatcher ui = new MauiUiDispatcher(dispatcher);
         WrapDispatcher(ref ui);
         Subscription.Faulted = exception => StreamFailed(logger, exception.GetType().Name);
+        Saffron.Platform.Linux.Processes.CoreFileLimit.Report(Program.CoreFileLimitSet, logger);
         if (services.GetService<IEngineHost>() is not { } host)
         {
             // A head built without an engine (before the engine workstream lands) can only say so.

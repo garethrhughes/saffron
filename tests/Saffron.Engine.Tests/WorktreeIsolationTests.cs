@@ -122,6 +122,29 @@ public sealed class WorktreeIsolationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_caller_that_asks_again_the_moment_it_is_answered_gets_a_preflight_of_its_own()
+    {
+        // Feature 0005, X2d-I1; review R7. A preflight's callers are told only once the run is off the service, and they
+        // are told on the thread that ended it. So the second start below, made from the first one's continuation, is
+        // made at the very moment the first is answered: it must not be judged on the run that has just ended.
+        _fixture.Provider.PreflightResult = PassedWithoutWorktree;
+        await StartWithRepositoryAsync();
+        TaskCompletionSource<StartThreadResult> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<StartThreadResult> first = Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), CancellationToken.None);
+        _ = first.ContinueWith(
+            _ => Threads.StartAsync(new ProjectSource(_projectId), "Hello again", new Placement(WorkspaceKind.Worktree, "main"), CancellationToken.None)
+                .ContinueWith(asked => second.TrySetResult(asked.Result), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default),
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        (await first.WaitAsync(TimeSpan.FromSeconds(20), Token)).ShouldBe(new ThreadRefused(SendBlock.IsolationNotChecked));
+        (await second.Task.WaitAsync(TimeSpan.FromSeconds(20), Token)).ShouldBe(new ThreadRefused(SendBlock.IsolationNotChecked));
+
+        // One at start, one for each of the two starts.
+        _fixture.Provider.Preflights.Count.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task Git_is_found_before_the_first_preflight_so_its_canary_can_make_a_worktree()
     {
         bool gitResolvedFirst = false;

@@ -23,6 +23,12 @@ public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool 
 
     /// <summary>The repository's <c>extensions.objectformat</c>: <c>sha1</c> (also when unset) or <c>sha256</c>; anything else as written.</summary>
     public string ObjectFormat { get; init; } = Sha1;
+
+    /// <summary>
+    /// The user's <c>core.excludesFile</c> from their global configuration or the system's (the later one wins, as git
+    /// reads them), as written; null when neither sets it. Never from the repository's own scopes (feature 0005, F-4).
+    /// </summary>
+    public string? UserExcludesFile { get; init; }
 }
 
 /// <summary>
@@ -41,7 +47,10 @@ public static class GitConfigScan
     private const string IncludePrefix = "include.";
     private const string IncludeIfPrefix = "includeif.";
 
+    private const string ExcludesFileKey = "core.excludesfile";
+
     private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
+    private static readonly HashSet<string> UserScopes = new(StringComparer.Ordinal) { "system", "global" };
 
     public static ConfigFacts Parse(ReadOnlySpan<byte> output)
     {
@@ -53,6 +62,7 @@ public static class GitConfigScan
         bool coreWorktree = false;
         bool includes = false;
         string? hooksPath = null;
+        string? excludesFile = null;
         for (int index = 0; index + 1 < parts.Length; index += 2)
         {
             string scope = parts[index];
@@ -97,9 +107,13 @@ public static class GitConfigScan
             {
                 hooksPath = value;
             }
+            else if (UserScopes.Contains(scope) && string.Equals(key, ExcludesFileKey, StringComparison.OrdinalIgnoreCase))
+            {
+                excludesFile = value;
+            }
         }
 
-        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes) { AllFilterDrivers = everyDriver, ObjectFormat = objectFormat };
+        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes) { AllFilterDrivers = everyDriver, ObjectFormat = objectFormat, UserExcludesFile = excludesFile };
     }
 
     /// <summary>

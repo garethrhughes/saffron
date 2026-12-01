@@ -145,6 +145,16 @@ internal sealed partial class ChangesService(
 
                 if (version != look.Version)
                 {
+                    if (version is null && look.Recording == RecordingState.Recording && look.Rows.Length > 0)
+                    {
+                        // Review R9: a snapshot holds the thread's gate, and the list would wait behind it with the panel
+                        // blank. What is known without git is said first: nothing is listed yet, and a snapshot is
+                        // being taken. The list follows when the gate is free.
+                        ChangesSnapshot waiting = new(
+                            listed, ChangesEmpty.None, [], MoreFiles: 0, NoNotes, look.Recording, look.Working, SharedFolder: entry.Workspace is { Kind: WorkspaceKind.Checkout });
+                        await writer.WriteAsync(new ChangesBatch([new ChangesReset(waiting)]), cancellationToken).ConfigureAwait(false);
+                    }
+
                     using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, look.Stop);
                     ChangesSnapshot snapshot = await BuildAsync(entry, listed, look, either.Token).ConfigureAwait(false);
                     await writer.WriteAsync(new ChangesBatch([new ChangesReset(snapshot)]), cancellationToken).ConfigureAwait(false);

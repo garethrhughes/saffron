@@ -98,6 +98,10 @@ public sealed partial class GitArgumentsTests
         limit.ShouldBeGreaterThan(main);
         string between = program[main..limit];
         between.Count(character => character == ';').ShouldBe(0, "no statement runs in Main before the limit is set");
+
+        // Infosec F-8: what the call answered is kept, and said in the log once there is one.
+        program.ShouldContain("CoreFileLimitSet = CoreFileLimit.SetToZero();");
+        File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App.Linux", "AppLifetime.cs")).ShouldContain("CoreFileLimit.Report(Program.CoreFileLimitSet, logger);");
     }
 
     private static IEnumerable<string> SourceFiles(string project) => SourcePatterns

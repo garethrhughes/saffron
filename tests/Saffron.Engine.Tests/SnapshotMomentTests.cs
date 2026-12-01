@@ -17,6 +17,8 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class SnapshotMomentTests : IAsyncDisposable
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
     private readonly SnapshotWorld _world = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -240,6 +242,42 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_catch_up_that_throws_for_one_thread_still_frees_every_thread_after_it()
+    {
+        // Review R8: an exception that is not a cancellation left the loop, and the threads after it kept a tail nobody
+        // would ever complete: their next turn waited for ever. Three threads, the middle one's catch-up throws.
+        await _world.StartAsync();
+        List<ThreadId> threads = [];
+        for (int index = 0; index < 3; index++)
+        {
+            TurnGate hold = new();
+            Fixture.Provider.Enqueue(_world.Acting(folder => SnapshotWorld.Write(folder, "notes.txt", "written before the app died\n")).Wait(hold));
+            ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
+            await hold.Reached.WaitAsync(Patience, Token);
+            await _world.AttemptsAsync(thread, 1);
+            threads.Add(thread);
+        }
+
+        Fixture.Paths.UnnameableThread = threads[1].Value;
+        await Fixture.StartAfterAKillAsync();
+
+        (await _world.RowsAsync(threads[0], attempts: 2)).Count.ShouldBe(2);
+        (await _world.RowsAsync(threads[2], attempts: 2)).Count.ShouldBe(2);
+
+        // Every thread's next turn is let through, the one whose catch-up threw too: its change is taken by the marker before the turn.
+        Fixture.Paths.UnnameableThread = null;
+        foreach (ThreadId thread in threads)
+        {
+            await using ThreadView view = Fixture.Observe(thread);
+            Fixture.Provider.Enqueue(FakeTurn.Reply("ok"));
+            (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+            await view.WaitForTurnAsync(2, ThreadState.Done);
+        }
+
+        (await _world.AttemptsAsync(threads[1], 3)).Select(attempt => attempt.Kind).ShouldBe([SnapshotKinds.Baseline, SnapshotKinds.BeforeTurn, SnapshotKinds.AfterTurn]);
+    }
+
+    [Fact]
     public async Task A_tidy_up_that_throws_does_not_stop_the_caught_up_snapshot()
     {
         await _world.StartAsync();
@@ -431,29 +469,42 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_next_turn_waits_for_the_snapshot_of_the_turn_before()
+    public async Task The_next_turn_waits_for_a_snapshot_of_the_turn_before_that_is_running_and_holds_the_gate()
     {
+        // This test holds the capture, so the snapshot of the first turn's end holds the thread's gate: the next turn
+        // waits on the gate alone, and the test stays green without SnapshotTail (review R3; stream B's B-2). The tail
+        // covers the moment before that snapshot has the gate, which
+        // SnapshotWriteFailureTests.A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot guards.
         await _world.StartAsync();
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Fixture.Provider.Enqueue(_world.Editing(_ => _world.Git.CaptureWaitsFor = hold.Task));
-        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Count(call => call == "capture") == 2, "the capture of the turn's end");
-        await using ThreadView view = Fixture.Observe(thread);
+        try
+        {
+            Fixture.Provider.Enqueue(_world.Editing(_ => _world.Git.CaptureWaitsFor = hold.Task));
+            ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+            await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Count(call => call == "capture") == 2, "the capture of the turn's end");
+            await using ThreadView view = Fixture.Observe(thread);
 
-        // A Send during the snapshot is accepted at once and the thread shows Working (section 6.3).
-        (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
-        await view.WaitForTurnAsync(2, ThreadState.Working);
-        Fixture.Provider.Requests.Count.ShouldBe(1);
-        _world.SnapshotEvents(thread).Count.ShouldBe(1);
+            // A Send during the snapshot is accepted at once and the thread shows Working (section 6.3).
+            (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+            await view.WaitForTurnAsync(2, ThreadState.Working);
+            int requestsWhileHeld = Fixture.Provider.Requests.Count;
+            int eventsWhileHeld = _world.SnapshotEvents(thread).Count;
 
-        hold.SetResult();
-        await view.WaitForTurnAsync(2, ThreadState.Done);
-        IReadOnlyList<SnapshotRecord> rows = await _world.RowsAsync(thread, attempts: 3);
+            hold.SetResult();
+            await view.WaitForTurnAsync(2, ThreadState.Done);
+            IReadOnlyList<SnapshotRecord> rows = await _world.RowsAsync(thread, attempts: 3);
 
-        Fixture.Provider.Requests.Count.ShouldBe(2);
-        rows.Select(row => row.Kind).ShouldBe([SnapshotKinds.Baseline, SnapshotKinds.AfterTurn, SnapshotKinds.AfterTurn]);
-        string[] steps = [.. Fixture.Column($"SELECT step_execution_id FROM event WHERE kind = 'step_started' AND thread_id = '{thread.Value}' ORDER BY seq")];
-        rows.Select(row => row.StepExecutionId).ShouldBe([steps[0], steps[0], steps[1]]);
+            requestsWhileHeld.ShouldBe(1);
+            eventsWhileHeld.ShouldBe(1);
+            Fixture.Provider.Requests.Count.ShouldBe(2);
+            rows.Select(row => row.Kind).ShouldBe([SnapshotKinds.Baseline, SnapshotKinds.AfterTurn, SnapshotKinds.AfterTurn]);
+            string[] steps = [.. Fixture.Column($"SELECT step_execution_id FROM event WHERE kind = 'step_started' AND thread_id = '{thread.Value}' ORDER BY seq")];
+            rows.Select(row => row.StepExecutionId).ShouldBe([steps[0], steps[0], steps[1]]);
+        }
+        finally
+        {
+            hold.TrySetResult();
+        }
     }
 
     [Fact]

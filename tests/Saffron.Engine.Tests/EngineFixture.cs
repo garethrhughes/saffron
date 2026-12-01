@@ -35,6 +35,9 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public TimeProvider Time { get; }
 
+    /// <summary>How long an engine is given to stop when a test ends. A clean stop takes milliseconds.</summary>
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(15);
+
     public TestAppPaths Paths { get; }
 
     public FakeProvider Provider { get; }
@@ -60,8 +63,12 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Real file identities in place of <see cref="Files"/>, for the integrated tests.</summary>
     public IFileIdentityReader? RealFiles { get; init; }
 
-    /// <summary>The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is made.</summary>
-    public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new();
+    /// <summary>
+    /// The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is
+    /// made. A deletion's wait for the thread's gate is 3 s here, not the app's 30: in a sound engine the gate is free in
+    /// milliseconds, and a break that keeps it held must not cost every deleting test half a minute (review R3).
+    /// </summary>
+    public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new() { DeletionGateWait = TimeSpan.FromSeconds(3) };
 
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
@@ -196,13 +203,29 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Stops every engine and closes the log files, so what is on disk is everything that was written.</summary>
     public async Task CloseAsync()
     {
+        // Corrections-log pattern 3, review R3 of slice 2d: a test that fails while it holds something the engine waits on
+        // (a write, a capture, a tail nothing completes) must end red, never hang in its own clean-up.
+        bool stuck = false;
         foreach ((SaffronEngine engine, ILoggerFactory loggers) in _engines)
         {
-            await engine.StopAsync(CancellationToken.None);
+            using CancellationTokenSource limit = new(StopLimit);
+            try
+            {
+                await engine.StopAsync(limit.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                stuck = true;
+            }
+
             loggers.Dispose();
         }
 
         _engines.Clear();
+        if (stuck)
+        {
+            throw new TimeoutException($"An engine did not stop within {StopLimit.TotalSeconds:0} s: a test left something held, or the engine waits on something nothing ends.");
+        }
     }
 
     /// <summary>Every file under <paramref name="folder"/> whose bytes contain <paramref name="needle"/> as UTF-8.</summary>
@@ -214,7 +237,13 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await CloseAsync();
-        Directory.Delete(Root, recursive: true);
+        try
+        {
+            await CloseAsync();
+        }
+        finally
+        {
+            Directory.Delete(Root, recursive: true);
+        }
     }
 }

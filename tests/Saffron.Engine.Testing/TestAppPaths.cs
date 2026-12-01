@@ -17,7 +17,15 @@ public sealed class TestAppPaths(string dataDirectory) : IAppPaths
 
     public string ProviderDirectory(string providerId) => Path.Combine(ProviderRoot, providerId);
 
-    public string ProviderStateDirectory(string providerId, string threadId) => Path.Combine(ProviderDirectory(providerId), "threads", threadId);
+    /// <summary>
+    /// A thread whose provider folder cannot be named: asking for it throws, as the real layout does for a provider id
+    /// that cannot be a folder's name. Null: every thread's can.
+    /// </summary>
+    public string? UnnameableThread { get; set; }
+
+    public string ProviderStateDirectory(string providerId, string threadId) => threadId == UnnameableThread
+        ? throw new ArgumentException("The test made this thread's provider folder unnameable.", nameof(threadId))
+        : Path.Combine(ProviderDirectory(providerId), "threads", threadId);
 
     public string BlobRoot => Path.Combine(DataDirectory, "blobs");
 

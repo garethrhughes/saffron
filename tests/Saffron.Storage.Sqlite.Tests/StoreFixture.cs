@@ -21,17 +21,6 @@ public sealed class StoreFixture : IAsyncDisposable
 
     public SqliteStoreOptions Options(IReadOnlyList<MigrationScript>? scripts = null) => new() { DatabaseFile = DatabaseFile, Scripts = scripts ?? MigrationScripts.Embedded };
 
-    /// <summary>
-    /// The scripts the app is built with, then any still in <c>Migrations/Pending/</c> (feature 0005, step 0): a database
-    /// made with these has the tables the newest store code reads. The same list as <see cref="MigrationScripts.Embedded"/>
-    /// once nothing is pending.
-    /// </summary>
-    public static IReadOnlyList<MigrationScript> ScriptsWithPending { get; } =
-    [
-        .. MigrationScripts.Embedded,
-        .. PendingMigrations.Scripts.Where(pending => pending.Version > MigrationScripts.Embedded[^1].Version).Select(pending => new MigrationScript(pending.Version, pending.Name, pending.Sql)),
-    ];
-
     public SqliteThreadStore Create(IReadOnlyList<MigrationScript>? scripts = null, TimeProvider? time = null)
     {
         SqliteThreadStore store = new(Options(scripts), time ?? Time, NullLogger<SqliteThreadStore>.Instance);

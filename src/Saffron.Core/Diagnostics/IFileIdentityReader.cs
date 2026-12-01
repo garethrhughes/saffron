@@ -37,4 +37,29 @@ public interface IFileIdentityReader
     /// the user, with no other members listed (feature 0002, departure X-4). Group write is tolerated only then.
     /// </summary>
     bool IsPrivateGroup(uint groupId);
+
+    /// <summary>
+    /// The bytes of a small file that is not Saffron's own (feature 0005, infosec F-2), only when the path is a regular
+    /// file, not a link, of at most <paramref name="most"/> bytes. Null for anything else: nothing there, a link, a
+    /// folder, a FIFO, a device, a larger file, or a file that cannot be read. The Linux implementation opens without
+    /// following a link and without blocking, then checks the open file itself, so nothing swapped in between the look and
+    /// the open is read or waited on. This default looks first and then reads, for a platform or a fake without that.
+    /// </summary>
+    byte[]? ReadSmallRegularFile(string path, long most)
+    {
+        if (Read(path) is not { IsRegularFile: true, IsLink: false } identity || identity.Size > most)
+        {
+            return null;
+        }
+
+        try
+        {
+            byte[] content = File.ReadAllBytes(path);
+            return content.LongLength <= most ? content : null;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 }

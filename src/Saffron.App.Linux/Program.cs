@@ -26,11 +26,14 @@ public sealed class Program : GtkMauiApplication
     private static MauiApp? _app;
     private static StartupLock? _startupLock;
 
+    /// <summary>Whether the core-file limit was set when the process started. Said in the log once there is one (infosec F-8).</summary>
+    internal static bool CoreFileLimitSet { get; private set; }
+
     public static int Main(string[] args)
     {
         // Before anything else, so every child inherits it: no core file of Saffron or of the git it runs (feature 0005,
         // Z2d-2). Git can die with SIGBUS under a snapshot, and a dump of it would hold file paths and content.
-        CoreFileLimit.SetToZero();
+        CoreFileLimitSet = CoreFileLimit.SetToZero();
 
         if (LaunchOptions.Parse(args, out string? error) is not { } options)
         {

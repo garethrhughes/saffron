@@ -30,9 +30,13 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     /// <summary>PLACEHOLDER (DQ-66): the frame gives the list no height limit. Built: this many rows, then it scrolls.</summary>
     public const int MostFileRowsShown = 8;
 
+    /// <summary>How long a list may take before the panel says it is being read: a list that arrives sooner never shows the sentence.</summary>
+    public const int ReadingDelayMilliseconds = 300;
+
     private Subscription? _list;
     private Subscription? _file;
     private ITimer? _rest;
+    private ITimer? _reading;
     private ChangesSnapshot? _snapshot;
     private bool _isOpen;
 
@@ -206,11 +210,29 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     {
         ChangesScope scope = Scope;
         _list = Subscription.Start(token => PrepareAsync(changes.ObserveAsync(thread, scope, token), token), ui, Apply);
+
+        // Review R9: a list that waits (a snapshot holds the thread's gate, or git is slow) is said to be on its way.
+        _reading = time.CreateTimer(_ => ui.Post(SayReading), null, TimeSpan.FromMilliseconds(ReadingDelayMilliseconds), Timeout.InfiniteTimeSpan);
+    }
+
+    private void SayReading()
+    {
+        if (_isOpen && !IsLoaded && _reading is not null)
+        {
+            EmptyText = ChangesSentences.Reading;
+        }
+    }
+
+    private void StopReading()
+    {
+        _reading?.Dispose();
+        _reading = null;
     }
 
     private void LetGo()
     {
         StopRest();
+        StopReading();
         _list?.Dispose();
         _list = null;
         _file?.Dispose();
@@ -246,8 +268,33 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     /// </summary>
     private async IAsyncEnumerable<ListPart[]> PrepareAsync(IAsyncEnumerable<ChangesBatch> batches, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (ChangesBatch batch in batches.WithCancellation(cancellationToken).ConfigureAwait(false))
+        bool failed = false;
+        await using IAsyncEnumerator<ChangesBatch> stream = batches.GetAsyncEnumerator(cancellationToken);
+        while (true)
         {
+            // Review R9: a stream that ends with an exception is reported as every other is, and the panel says the
+            // changes cannot be read instead of staying as it was.
+            try
+            {
+                if (!await stream.MoveNextAsync().ConfigureAwait(false))
+                {
+                    break;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+#pragma warning disable CA1031 // Whatever the service throws, the window outlives it: reported, said, and the stream ends.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                Subscription.Faulted?.Invoke(failure);
+                failed = true;
+                break;
+            }
+
+            ChangesBatch batch = stream.Current;
             List<ListPart> parts = [];
             foreach (ChangesDelta delta in batch.Deltas)
             {
@@ -272,6 +319,11 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
             yield return [.. parts];
         }
+
+        if (failed)
+        {
+            yield return [new ListPart(null, [], null, Failed: true)];
+        }
     }
 
     /// <summary>Applies one batch, in order.</summary>
@@ -279,7 +331,11 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     {
         foreach (ListPart part in batch)
         {
-            if (part.Snapshot is { } snapshot)
+            if (part.Failed)
+            {
+                ShowList(new ChangesSnapshot(Scope, ChangesEmpty.Unreadable, [], 0, NoNotes, RecordingState.Idle, ThreadIsWorking: false, SharedFolder: false), []);
+            }
+            else if (part.Snapshot is { } snapshot)
             {
                 ShowList(snapshot, part.Rows);
             }
@@ -293,6 +349,7 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
     private void ShowList(ChangesSnapshot snapshot, ChangedFileRow[] rows)
     {
+        StopReading();
         _snapshot = snapshot;
         Files.Reset(rows);
         HasFiles = rows.Length > 0;
@@ -382,8 +439,31 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     private static async IAsyncEnumerable<FilePart> PrepareAsync(IAsyncEnumerable<FileDiffBatch> batches, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         bool pastFirstHunk = false;
-        await foreach (FileDiffBatch batch in batches.WithCancellation(cancellationToken).ConfigureAwait(false))
+        bool failed = false;
+        await using IAsyncEnumerator<FileDiffBatch> stream = batches.GetAsyncEnumerator(cancellationToken);
+        while (true)
         {
+            try
+            {
+                if (!await stream.MoveNextAsync().ConfigureAwait(false))
+                {
+                    break;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+#pragma warning disable CA1031 // As for the list: reported, said under the file's name, and the stream ends.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                Subscription.Faulted?.Invoke(failure);
+                failed = true;
+                break;
+            }
+
+            FileDiffBatch batch = stream.Current;
             List<DiffLineRow> rows = [];
             bool isLast = false;
             foreach (FileDiffDelta delta in batch.Deltas)
@@ -421,9 +501,17 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
                 yield return new FilePart(rows, isLast);
             }
         }
+
+        if (failed)
+        {
+            yield return new FilePart([DiffLineRow.Note(ChangesSentences.Unreadable)], IsLast: true);
+        }
     }
 
     private sealed record FilePart(IReadOnlyList<DiffLineRow> Rows, bool IsLast);
 
-    private sealed record ListPart(ChangesSnapshot? Snapshot, ChangedFileRow[] Rows, RecordingChanged? Recording);
+    /// <param name="Failed">The list's stream ended with an exception: there is nothing to list and the panel says so.</param>
+    private sealed record ListPart(ChangesSnapshot? Snapshot, ChangedFileRow[] Rows, RecordingChanged? Recording, bool Failed = false);
+
+    private static readonly ChangesNotes NoNotes = new(RecordedFrom: null, OutsideChanges: false, Gap: false, SkippedLarge: 0, SkippedNested: 0, SkippedOther: 0);
 }

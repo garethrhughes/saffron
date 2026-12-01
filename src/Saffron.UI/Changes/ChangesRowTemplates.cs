@@ -67,8 +67,8 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
 }
 
 /// <summary>
-/// One row of the file list (Main.dc.html lines 198 to 200): a 12px mark in weight 600, 8px, then the path cut at its
-/// end; radius 7, padding 5 8; the selected row on surface-active in the title ink. A in ok; D in danger (PLACEHOLDER,
+/// One row of the file list (Main.dc.html lines 198 to 200): a 12px mark in weight 600, 8px, then the path, cut in its
+/// middle when it is longer than the row (the frame cuts its end: DQ-78, built pending the designer); radius 7, padding 5 8; the selected row on surface-active in the title ink. A in ok; D in danger (PLACEHOLDER,
 /// DQ-65); M in the row's own ink. The last row of a cut list is a count and not a button.
 /// </summary>
 public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
@@ -82,9 +82,9 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
 
     public View Create(object key) => ReferenceEquals(key, More) ? new MoreView() : new FileView();
 
-    private static Label Cell(string style, string inkRole)
+    private static Label Cell(string style, string inkRole, LineBreakMode cut = LineBreakMode.TailTruncation)
     {
-        Label label = new() { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
+        Label label = new() { VerticalOptions = LayoutOptions.Center, LineBreakMode = cut };
         label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, inkRole);
         return label;
@@ -104,7 +104,9 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
         };
 
         private readonly Label _mark = Cell(TextStyles.DiffMark, "Color.TextPrimary");
-        private readonly Label _path = Cell(TextStyles.Mono12, "Color.TextPrimary");
+        // Cut in its middle, so a long folder path does not hide which file the row is (infosec F-7). PLACEHOLDER: the
+        // frame cuts the end (DQ-78).
+        private readonly Label _path = Cell(TextStyles.Mono12, "Color.TextPrimary", LineBreakMode.MiddleTruncation);
         private ChangedFileRow? _row;
 
         public FileView()

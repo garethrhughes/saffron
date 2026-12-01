@@ -17,6 +17,7 @@ internal sealed record VettedPaths(IReadOnlyList<string> Add, IReadOnlyList<stri
 internal sealed class PathVetting(IFileIdentityReader files, string workTree, long mostFileBytes, bool ownedFilesOnly = false)
 {
     private const string GitEntry = ".git";
+    private const string ShortGitEntry = "git~1";
     private const uint OwnerRead = 0x100;
     private const uint OthersRead = 0x24;
 
@@ -139,7 +140,7 @@ internal sealed class PathVetting(IFileIdentityReader files, string workTree, lo
     {
         size = 0;
         string[] parts = relative.Split('/');
-        if (parts.Any(part => part.Length == 0 || part is "." or ".." || string.Equals(part, GitEntry, StringComparison.OrdinalIgnoreCase)) || relative.Contains('\0', StringComparison.Ordinal))
+        if (parts.Any(part => part.Length == 0 || part is "." or ".." || GitRefuses(part)) || relative.Contains('\0', StringComparison.Ordinal))
         {
             return Found.NotAllowed;
         }
@@ -189,6 +190,60 @@ internal sealed class PathVetting(IFileIdentityReader files, string workTree, lo
 
         size = identity.Size;
         return Found.RegularFile;
+    }
+
+    /// <summary>
+    /// Git's own rule for a path it will not put in an index (<c>verify_path</c>, with <c>core.protectNTFS</c>, which is
+    /// on by default on every platform; V2d-17): a part that is <c>.git</c>, or that another file system would read as
+    /// it. That is <c>.git</c> or <c>git~1</c> in any case, followed by nothing but spaces and dots, or by a colon; and
+    /// the same after a backslash, which is a separator there. Handed such a path, command 8 prints "Ignoring path" and
+    /// exits 0, so the file would be in no snapshot and in no count (infosec F-1).
+    /// </summary>
+    internal static bool GitRefuses(string part)
+    {
+        int start = 0;
+        while (true)
+        {
+            if (IsGitFolderName(part.AsSpan(start)))
+            {
+                return true;
+            }
+
+            int backslash = part.IndexOf('\\', start);
+            if (backslash < 0)
+            {
+                return false;
+            }
+
+            start = backslash + 1;
+        }
+    }
+
+    /// <summary><c>is_ntfs_dotgit</c>: the name at the start of <paramref name="text"/>, up to its end, a backslash or a colon.</summary>
+    private static bool IsGitFolderName(ReadOnlySpan<char> text)
+    {
+        int length = text.StartsWith(GitEntry, StringComparison.OrdinalIgnoreCase) ? GitEntry.Length
+            : text.StartsWith(ShortGitEntry, StringComparison.OrdinalIgnoreCase) ? ShortGitEntry.Length
+            : -1;
+        if (length < 0)
+        {
+            return false;
+        }
+
+        foreach (char character in text[length..])
+        {
+            if (character is '\\' or ':')
+            {
+                return true;
+            }
+
+            if (character is not ('.' or ' '))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private Found Folder(string path)

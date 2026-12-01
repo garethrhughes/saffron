@@ -10,7 +10,7 @@ namespace Saffron.Storage.Sqlite.Tests;
 
 /// <summary>
 /// Slice 2d's script and the store's snapshot rows (feature 0005, section 7.1). Stream A shipped the script: it is the
-/// fifth the app is built with, its hash is in the shipped list, and nothing is left in <c>Migrations/Pending/</c>.
+/// fifth the app is built with and its hash is in the shipped list.
 /// </summary>
 public sealed class SnapshotsMigrationTests : IAsyncDisposable
 {
@@ -24,12 +24,10 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void The_script_is_the_fifth_its_hash_is_in_the_shipped_list_and_nothing_is_pending()
+    public void The_script_is_the_fifth_and_its_hash_is_in_the_shipped_list()
     {
         MigrationScripts.Embedded[4].Name.ShouldBe(ScriptName);
         MigrationScripts.ShippedSha256[5].ShouldBe(MigrationScripts.Embedded[4].Sha256);
-        PendingMigrations.Scripts.ShouldBeEmpty();
-        StoreFixture.ScriptsWithPending.ShouldBe(MigrationScripts.Embedded);
     }
 
     [Fact]

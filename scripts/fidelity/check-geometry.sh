@@ -6,7 +6,8 @@
 #     Providers; for WsNew tests/fidelity/WsNew.slice2c.json on the new-thread-project fixture, with the project,
 #     New worktree and main chips; for Main tests/fidelity/Main.slice2d.json on the thread-with-changes fixture, with
 #     Open folder and the Changes panel open; for MainMinimum the same fixture against
-#     tests/fidelity/MainMinimum.reference.json, which is the rule of feature 0005, section 10.5 written as boxes;
+#     tests/fidelity/MainMinimum.reference.json, which is the rule of feature 0005, section 10.5 written as boxes: a
+#     regression guard from the design's own rule, not a designer frame, and its lines are labelled so;
 #     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture; for WsApproval
 #     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture, lists the elements;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
@@ -71,6 +72,15 @@ reference_of() {
   return 0
 }
 
+# Said on every line of a frame no designer drew, so a pass is never read as agreement with a designer frame.
+judge_of() {
+  case "$1" in
+    MainMinimum) echo " (REGRESSION GUARD written from the design's own rule, feature 0005 section 10.5; not a designer frame)" ;;
+    *) echo "" ;;
+  esac
+  return 0
+}
+
 for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
@@ -91,7 +101,7 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval}; do
 
     "$DOTNET" "$COMPARE" "$REFERENCE" "$RUN/geometry.json" "$EXPECTATIONS" > "$RUN/geometry.md"
     COMPARED=$?
-    echo "$FRAME $THEME geometry: $(tail -n 1 "$RUN/geometry.md")"
+    echo "$FRAME $THEME geometry$(judge_of "$FRAME"): $(tail -n 1 "$RUN/geometry.md")"
     if [ "$COMPARED" -gt 1 ]; then
       grep -E '^error' "$RUN/geometry.md"
       STATUS=1

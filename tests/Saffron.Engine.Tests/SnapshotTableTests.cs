@@ -9,8 +9,8 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// What step 0 of slice 2d gives the engine stream to build on (feature 0005, section 15): the fixture's database already
-/// has <c>git_snapshot</c>, from the script still in <c>Migrations/Pending/</c>, and a thread with no snapshot runs as before.
+/// The <c>git_snapshot</c> table as the engine meets it (feature 0005, section 7.1): a thread that takes no snapshot runs as
+/// before, and a row written with its event is read back after a restart.
 /// </summary>
 public sealed class SnapshotTableTests : IAsyncDisposable
 {

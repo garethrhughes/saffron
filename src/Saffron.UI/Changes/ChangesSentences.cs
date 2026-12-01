@@ -24,6 +24,9 @@ public static class ChangesSentences
     public const string Recording = "Recording changes…";
     public const string NotRecorded = "Changes from the last turn could not be recorded.";
     public const string Unreadable = "These changes can no longer be read.";
+
+    /// <summary>PLACEHOLDER (DQ-85): a list that is slow to arrive. Section 10.2 proposes no sentence for it.</summary>
+    public const string Reading = "Reading changes\u2026";
     public const string SymbolicLink = "Symbolic link";
 
     private const long Kibibyte = 1024;
