@@ -111,7 +111,6 @@ public sealed class FolderPolicyTests
     [InlineData(".mcp.json")]
     [InlineData(".vscode/tasks.json")]
     [InlineData(".idea/workspace.xml")]
-    [InlineData(".husky/pre-commit")]
     public void A_write_to_a_project_protected_name_is_protected(string path)
     {
         Verdict(InCheckout, "Write", FilePath(path)).ShouldBe(ToolVerdict.Protected);
@@ -119,11 +118,23 @@ public sealed class FolderPolicyTests
     }
 
     [Fact]
-    public void A_checkout_turn_protects_the_hooks_folder_named_by_core_hooksPath_for_writes_but_not_reads()
+    public void A_checkout_turn_protects_the_hooks_folder_named_by_core_hooksPath()
     {
-        Verdict(InCheckout, "Write", FilePath(".husky/pre-commit")).ShouldBe(ToolVerdict.Protected);
-        Verdict(InCheckout, "Read", FilePath(".husky/pre-commit")).ShouldBe(ToolVerdict.Allowed);
+        // Section 5.1: a write-protected folder is out of every file tool's reach, reads included.
+        Verdict(InCheckout, "Write", FilePath(".husky/pre-commit")).ShouldBe(ToolVerdict.Repository);
+        Verdict(InCheckout, "Read", FilePath(".husky/pre-commit")).ShouldBe(ToolVerdict.Repository);
+        Verdict(InCheckout, "Grep", """{"pattern":"x","path":".husky"}""").ShouldBe(ToolVerdict.Repository);
+
+        // A worktree's hooks folder is on the thread's branch, not write-protected (section 5.4).
         Verdict(InWorktree, "Write", FilePath(".husky/pre-commit")).ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Fact]
+    public void A_git_folder_kept_inside_the_tree_under_another_name_is_refused_as_repository()
+    {
+        FolderPolicy separate = new(Checkout, FolderKind.Checkout, [Checkout + "/gitdata"]);
+
+        Verdict(separate, "Read", FilePath("gitdata/config")).ShouldBe(ToolVerdict.Repository);
     }
 
     [Theory]
@@ -159,7 +170,7 @@ public sealed class FolderPolicyTests
     [InlineData("src/a.cs\n.gitignore")]
     [InlineData(".github/workflows/ci.yml")]
     [InlineData("No files found")]
-    [InlineData(".husky/pre-commit")]
+    [InlineData(".huskyx/pre-commit")]
     public void A_listing_without_a_git_folder_path_is_not(string listing)
     {
         FolderToolPolicy.ListsGitPath(listing, InCheckout).ShouldBeFalse();

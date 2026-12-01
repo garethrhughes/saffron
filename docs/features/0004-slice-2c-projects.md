@@ -1315,6 +1315,42 @@ Also kept and extended: AC-19's log canary (section 10); AC-25's vendor-words gu
 | M-C5 | Per tested CLI version: V2c-3 and V2c-4 (positive control and contract, with a token), recorded before the version joins `TestedVersions` (joins M-B6) |
 | M-C6 | After M-C1 to M-C4, search `logs/` for the project's path, its name and the branch: count zero |
 
+### 12.1 Stream B as built (developer B, 2026-12-01, branch `stream-2c-b`)
+
+Adapter, folder policy, isolation canary and git guard, built against step 0's interfaces and fakes; stream A's
+`LeftoverTidy` (X2c-A4) copied byte-identical so the merge is clean. **Every departure below is pending review by Gareth
+Hughes.**
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2c-B1 | The guard's mentions and refused set include the forge CLIs `hub` and `glab` with `gh` | `gh` only | `hub` wraps git (`hub push`) and `glab mr create` is GitLab's `gh pr`; a folder named `hub` read as an argument is a false refusal (`unsure`) |
+| X2c-B2 | Rule 5's subcommand list is a **positive list** of 54 read-mostly built-ins that go on to the user; every other built-in is `unsure`. The refused set adds the plumbing and bridges that commit or push by another name: `send-pack`, `http-push`, `fast-import`, `replay`, `imap-send`, `quiltimport`, `archimport`, `cvsimport`, `cvsexportcommit`, `svn`, `p4` | "any built-in outside the refused set asks" | 2b's lesson: denylists leak. `submodule foreach`, `bisect run`, `difftool -x`, `hook run`, `worktree`, and `fetch`/`ls-remote`/`archive` (`--upload-pack`, `--exec`) run programs named in their arguments. A test checks the asked list against the installed git's `--list-cmds=main` |
+| X2c-B3 | Withdrawn in review of its own mutation check: a tree hooks folder is `Repository` for reads too, as section 5.1 says | (was: writes only) | A git folder kept inside the tree under another name cannot be told from a hooks folder by name |
+| X2c-B4 | Z-1's pending record is a file in the thread's provider state folder (`leftovers.pending.json`, 0600), tidied before **the thread's next turn** | Tidied at the next app start | The adapter has no start-up hook; a thread never run again keeps its leftovers until it is deleted |
+| X2c-B5 | The before-spawn workspace checks of section 5.6 run for Worktree and Checkout only | "All" kinds | Core makes the Scratchpad folder just before the turn; 2a's placeholder check stays there |
+| X2c-B6 | `GitArgumentsTests` exempts `Saffron.Core/Permissions/GitGuard.cs` by name, and checks it starts no process | The guard spelling options so the search misses them | The guard lists git's global options (`--no-pager`, `--git-dir`) to recognise them in an agent's command |
+| X2c-B7 | The canary's git is a delegate on `ClaudeCodeOptions.MakeCanaryRepository(repository, worktree, branch, ct)` that the head wires to stream A's `IGitTool.MakeCanaryRepositoryAsync` then `AddWorktreeAsync` | The adapter calling `IGitTool` | Step 0's `IGitTool` had no canary member; the delegate keeps the merge mechanical. Without it the preflight passes runs 0 and A and records `WorktreeIsolationChecked = false` |
+| X2c-B8 | Repository verdict applies in every kind, the Scratchpad included; a listing naming a git path is a **breach** (the turn is killed, as for a path outside) | Project kinds only | `.git` can exist in a Scratchpad after `git init`; the listing check reuses 2a's breach path. Residual: `Glob **/*` in a repository ends the turn |
+| X2c-B9 | The canary's files are C# constants in `Runtime/Canary/CanaryProject.cs`; the exclude block is a constant in `CliLeftovers`, recorded from CLI 2.1.333 on this machine (276 bytes) | Resource files | AOT and one place to review |
+
+**Not built in stream B, for integration:** `SendBlock.IsolationNotChecked` for a New worktree thread whose stored preflight
+has `WorktreeIsolationChecked = false` (section 7.4): the check needs the thread's placement, which is stream A's
+`ThreadEngine.Workspaces.cs`; Core stores the flag (`ProviderSettingsService`) and the adapter reports it. The engine wiring
+of the workspace into turns is stream A's (`TurnRequest.Folder`, `WriteProtectedDirectories`, `SessionDataRef.WorkingDirectoryShared`).
+
+AC mapping (stream B's share):
+
+| AC | Tests |
+|---|---|
+| AC-2 | Adapter `SpawnContractTests.A_worktree_turn_starts_in_the_worktree_with_its_git_dirs_write_denied` (policy byte for byte), `FolderPolicyTests.A_path_in_the_common_dir_is_outside`, `A_read_of_dot_git_config_by_absolute_path_is_refused_as_repository`, `ProjectTurnTests` (before-spawn checks) |
+| AC-3 | `FolderPolicyTests.A_checkout_turn_protects_the_hooks_folder_named_by_core_hooksPath`, `In_a_project_package_json_and_dot_env_can_be_edited`; `ProjectTurnTests.A_command_failing_on_config_lock_ends_the_turn_as_sandbox_checkout_git` (Z-3); `CliLeftoversTests.The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty`, `The_exclude_block_is_stripped_only_when_byte_identical` (Z-1) |
+| AC-4 | `PreflightCanaryTests` (one per signal: hook, mcp from the recorded control, skill, command, agent, env and env unreadable, runtime_files, instructions, wrote_files; with and without git), `InotifyOpenWatchTests`, `ProcFsProcessInspectorTests.A_childs_environment_names_are_read_without_their_values`, `HubTests` (`PeerPid`), Engine `RuntimePinTests.Whether_the_preflight_checked_worktree_isolation_is_stored_with_its_result` |
+| AC-5 | Core `GitGuardTests` (section 6.3's table and every form of the brief), `PermissionEngineTests.A_git_commit_is_refused_before_an_exact_thread_rule`; Engine `PermissionTests.A_refused_git_command_raises_no_card_and_the_turn_continues`; Adapter `SpawnContractTests.The_policy_denies_git_commit_push_and_gh_pr_in_every_kind` |
+
+Mutation checks (each enforcing line broken once, seen red): guard G1 to G17, folder policy P1 to P9, contract C1 to C4,
+workspace checks W1 to W6, Z-3, Z-1 (three), Z-5 (two), canary K1 to K15. Two survived first and gained tests (G9 `git
+$'status'`, G17 a comment holding a quote); P5 survived and changed the design back (X2c-B3).
+
 ## 13. Workstreams
 
 **Step 0** (engine developer, one commit, reviewed by the others): section 8.1's Contracts; section 8.2's Core

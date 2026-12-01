@@ -143,10 +143,9 @@ public static class FolderToolPolicy
             return true;
         }
 
-        IReadOnlyList<string> hooks = folder.HooksFolders();
-        return folder.WriteProtected
-            .Where(protectedFolder => !hooks.Contains(FolderPolicy.RelativeInside(protectedFolder, folder.WorkingDirectory) ?? string.Empty, StringComparer.Ordinal))
-            .Any(protectedFolder => FolderPaths.IsInside(full, protectedFolder));
+        // Every write-protected folder, a tree hooks folder included (section 5.1): a git folder kept somewhere else, or
+        // inside the tree under another name, cannot be told from a hooks folder by its name.
+        return folder.WriteProtected.Any(protectedFolder => FolderPaths.IsInside(full, protectedFolder));
     }
 
     /// <summary>A '/'-separated relative path with a part that is <c>.git</c>, in any case.</summary>
@@ -193,7 +192,7 @@ public static class FolderToolPolicy
         }
     }
 
-    /// <summary>A write in a project to a name the project kinds protect, or in a tree hooks folder (section 5.4).</summary>
+    /// <summary>A write in a project to a name the project kinds protect. A tree hooks folder is refused before, as Repository.</summary>
     private static bool IsProjectProtected(string path, FolderPolicy folder)
     {
         if (FolderPaths.Resolved(folder.WorkingDirectory) is not string resolvedFolder || FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is not string full)
@@ -207,7 +206,7 @@ public static class FolderToolPolicy
             return false;
         }
 
-        IEnumerable<string> folders = ProjectProtectedFolders.Concat(folder.HooksFolders());
+        IEnumerable<string> folders = ProjectProtectedFolders;
         return ProjectProtectedFiles.Contains(relative, StringComparer.Ordinal)
             || folders.Any(kept => string.Equals(relative, kept, StringComparison.Ordinal) || relative.StartsWith(kept + "/", StringComparison.Ordinal));
     }

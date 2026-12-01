@@ -258,6 +258,20 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task A_glob_that_lists_a_path_in_the_git_folder_is_a_breach()
+    {
+        // Z-4, recorded (V2c-15): Glob **/config, allowed at the hub, listed .git/config.
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-glob-lists-git-config", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.OfType<ToolResult>().ShouldHaveSingleItem().ShouldBe(new ToolResult("toolu_fixture", ToolOutcome.Failed, string.Empty, 0));
+        events[^1].ShouldBe(Refused(RunErrorKind.RuntimeIncompatible, "policy_breach"));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("verdict Repository", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_scratchpad_turn_keeps_the_placeholder_check()
     {
         _fixture.Files.File(Path.Combine(Recorded.WorkingDirectory, ".env"), size: 12);

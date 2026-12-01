@@ -8,9 +8,8 @@ namespace Saffron.Providers.ClaudeCode.Tools;
 /// </summary>
 /// <param name="Kind">Scratchpad, Worktree or Checkout: which protected set applies.</param>
 /// <param name="WriteProtected">
-/// Absolute folders commands may not write: the git dir, the common dir, a hooks folder. A file tool in one that is a git
-/// folder (outside the working folder, or with a <c>.git</c> part) is refused as <see cref="ToolVerdict.Repository"/>,
-/// reads included; one inside the working folder with no <c>.git</c> part is a hooks folder, protected for writes only.
+/// Absolute folders commands may not write: the git dir, the common dir, a hooks folder. A file tool in any of them is
+/// refused as <see cref="ToolVerdict.Repository"/>, reads included (section 5.1).
 /// </param>
 public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected)
 {
