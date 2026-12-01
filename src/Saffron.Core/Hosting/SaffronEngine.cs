@@ -55,6 +55,8 @@ internal sealed class NoProcessInspector : IProcessInspector
 
     public IReadOnlyList<string>? MappedFiles(int pid) => null;
 
+    public IReadOnlyList<string>? EnvironmentNames(int pid) => null;
+
     public IReadOnlyList<int> InSession(int sessionId, uint userId) => [];
 
     public IReadOnlyList<ProcessFacts> Descendants(int pid) => [];

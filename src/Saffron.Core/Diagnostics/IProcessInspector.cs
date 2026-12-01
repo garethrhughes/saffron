@@ -37,6 +37,12 @@ public interface IProcessInspector
     /// <summary>Every file the process maps, without the kernel's pseudo-entries (<c>[heap]</c>, <c>[vdso]</c>, …; V2b-13); null when it cannot be read (the check then refuses).</summary>
     IReadOnlyList<string>? MappedFiles(int pid);
 
+    /// <summary>
+    /// The names of the process's environment variables, never their values (feature 0004, section 7.3: the canary's
+    /// <c>env</c> signal reads the bridge's). Null when it cannot be read.
+    /// </summary>
+    IReadOnlyList<string>? EnvironmentNames(int pid);
+
     /// <summary>Every process of <paramref name="userId"/> in session <paramref name="sessionId"/>.</summary>
     IReadOnlyList<int> InSession(int sessionId, uint userId);
 

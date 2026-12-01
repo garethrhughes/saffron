@@ -46,6 +46,36 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
+    public void A_childs_environment_names_are_read_without_their_values()
+    {
+        ProcessStartInfo start = new("/bin/sleep") { ArgumentList = { "30" }, UseShellExecute = false };
+        start.Environment.Clear();
+        start.Environment["SAFFRON_CANARY_SETTINGS_ENV"] = "value-canary-5b1e";
+        start.Environment["PATH"] = "/usr/bin:/bin";
+        Process child = Process.Start(start)!;
+        _started.Add(child);
+
+        // Between the fork and the exec the child still has this process's environment: wait for the exec.
+        Stopwatch waited = Stopwatch.StartNew();
+        IReadOnlyList<string> names = _inspector.EnvironmentNames(child.Id).ShouldNotBeNull();
+        while (names.Count != 2 && waited.Elapsed < Patience)
+        {
+            Thread.Sleep(10);
+            names = _inspector.EnvironmentNames(child.Id).ShouldNotBeNull();
+        }
+
+        names.Order(StringComparer.Ordinal).ShouldBe(["PATH", "SAFFRON_CANARY_SETTINGS_ENV"]);
+        names.ShouldNotContain(name => name.Contains("value-canary", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_environment_of_no_process_is_none()
+    {
+        _inspector.EnvironmentNames(0).ShouldBeNull();
+        _inspector.EnvironmentNames(int.MaxValue).ShouldBeNull();
+    }
+
+    [Fact]
     public void A_child_is_read_with_this_process_as_its_parent_and_its_own_session()
     {
         Process child = StartDetached("/bin/sleep", "30");

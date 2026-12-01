@@ -361,7 +361,7 @@ public sealed partial class BridgeHub : IBridgeHub, IAsyncDisposable
             return (null, HubRefusals.AlreadyClaimed);
         }
 
-        return match.TryClaim() ? (match, null) : (null, HubRefusals.AlreadyClaimed);
+        return match.TryClaim(peer.Pid) ? (match, null) : (null, HubRefusals.AlreadyClaimed);
     }
 
     private SocketBridgeRun? Match(string capability)
