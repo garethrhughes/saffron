@@ -39,6 +39,10 @@ a.add_argument("--setsid", action="store_true"); a.add_argument("--strace", help
 a.add_argument("--on", action="append", default=[]); a.add_argument("--do", action="append", default=[])
 a.add_argument("--on-bridge", action="append", default=[]); a.add_argument("--do-bridge", action="append", default=[])
 a.add_argument("--timeout", type=float, default=300); a.add_argument("--hold", type=float, default=0)
+a.add_argument("--unset", action="append", default=[], help="feature 0004 V2c-3: drop a variable the driver sets (positive control)")
+a.add_argument("--allow-slash", action="store_true", help="feature 0004 V2c-3: drop --disable-slash-commands too (positive control for skills and commands)")
+a.add_argument("--noiso", action="store_true", help="feature 0004 V2c-3: drop --setting-sources and --strict-mcp-config (positive control)")
+a.add_argument("--strace-trace", default="execve,setsid,setpgid,clone3,prctl", help="feature 0004: strace -e trace= value (add openat for file opens)")
 o = a.parse_args()
 
 OUT = os.environ["V2B_OUT"]; D = os.path.join(OUT, o.label); os.makedirs(D, exist_ok=True)
@@ -58,12 +62,13 @@ if o.auth in ("none", "token"): env["CLAUDE_CONFIG_DIR"] = C
 if o.auth == "token": env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
 for kv in o.env:
     k, v = kv.split("=", 1); env[k] = v
+for k in o.unset: env.pop(k, None)
 sid = str(uuid.uuid4())
 args = [CLI, "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-        "--setting-sources", "", "--strict-mcp-config", "--mcp-config", MCP, "--disable-slash-commands",
+        ] + ([] if o.noiso else ["--setting-sources", "", "--strict-mcp-config"]) + ["--mcp-config", MCP] + ([] if o.allow_slash else ["--disable-slash-commands"]) + [
         "--tools", "Read,Grep,Glob,Edit,Write,Bash", "--permission-prompt-tool", "mcp__saffron-bridge__approve",
         "--settings", POL, "--model", "haiku", "--session-id", sid] + o.arg
-if o.strace: args = ["strace", "-f", "-qq", "-v", "-e", "trace=execve,setsid,setpgid,clone3,prctl", "-s", "4000", "-o", os.path.join(D, "strace.txt")] + args
+if o.strace: args = ["strace", "-f", "-qq", "-v", "-e", "trace=" + o.strace_trace, "-s", "4000", "-o", os.path.join(D, "strace.txt")] + args
 
 wall0 = time.time(); t0 = time.monotonic(); ms = lambda: int((time.monotonic() - t0) * 1000)
 p = subprocess.Popen(args, cwd=W, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -107,6 +112,14 @@ def act(acts):
             sid0 = SID[0]
             note(f"session {sid0} after the kill:\n" + subprocess.run(["ps", "-o", "pid,ppid,pgid,sid,args", "-s", str(sid0)], capture_output=True, text=True).stdout
                  + "s3-bridge or socat anywhere:\n" + subprocess.run(["bash", "-c", "ps -e -o pid,ppid,sid,args | grep -E 's3-bridge|socat UNIX-LISTEN:/tmp/claude-http' | grep -v grep"], capture_output=True, text=True).stdout)
+        elif x == "bridgeenv":
+            # Feature 0004 V2c-3 (c): variable NAMES only (never values) in each s3-bridge child's environment.
+            for r in children(p.pid):
+                if int(r[0]) != p.pid and os.path.basename(r[2].split()[0]) == "s3-bridge":
+                    try:
+                        with open(f"/proc/{r[0]}/environ", "rb") as f: names = sorted({e.split(b"=", 1)[0].decode() for e in f.read().split(b"\0") if e})
+                    except OSError as e: names = [f"<{e.__class__.__name__}>"]
+                    note(f"bridgeenv {r[0]} names {len(names)} canary {[n for n in names if n.startswith('SAFFRON_CANARY')]} all {names}")
         elif x == "bwrap":
             for r in children(p.pid):
                 if os.path.basename(r[2].split()[0]) == "bwrap":
