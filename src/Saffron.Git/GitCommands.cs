@@ -36,7 +36,7 @@ public static class GitCommands
             : [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-scope", "-z"];
 
     public static IReadOnlyList<string> Bases(string commonDirectory) =>
-        [NoPager, GitDir + commonDirectory, "for-each-ref", "--sort=-committerdate", $"--count={MostBases}", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/remotes"];
+        [NoPager, GitDir + commonDirectory, "for-each-ref", "--sort=-committerdate", $"--count={MostBases}", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)", "refs/heads", "refs/remotes"];
 
     public static IReadOnlyList<string> BaseCommit(string commonDirectory, string baseRef) =>
         [NoPager, GitDir + commonDirectory, "rev-parse", "--verify", EndOfOptions, baseRef + "^{commit}"];

@@ -43,9 +43,10 @@ public sealed record RuntimeCard(
 public sealed record ModelChip(string Alias, bool IsDefault);
 
 /// <param name="ModelFamily">What a reply's model line names the models by (DQ-17). It comes from the adapter; null: the provider's name.</param>
+/// <param name="AccountName">What the user has an account with, as the adapter writes it ("Connect … to start", DQ-15); null when it is <paramref name="Name"/>.</param>
 public sealed record ProviderCard(
     ProviderId Id, string Name, bool IsDefault, ProviderConnection Connection, SecretStoreProblem StoreProblem,
-    CredentialCard Credential, RuntimeCard? Runtime, IReadOnlyList<ModelChip> Models, string? ModelFamily = null);
+    CredentialCard Credential, RuntimeCard? Runtime, IReadOnlyList<ModelChip> Models, string? ModelFamily = null, string? AccountName = null);
 
 public enum CredentialSaveOutcome { Saved, Empty, Malformed, StoreUnavailable }
 

@@ -38,6 +38,12 @@ public sealed partial class FakeGitTool : IGitTool
     /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
     public string? AddFailure { get; set; }
 
+    /// <summary>When set, completed as an add begins (DQ-54: the test cancels while git works).</summary>
+    public TaskCompletionSource? AddStarted { get; set; }
+
+    /// <summary>When set, an add makes its worktree only once this completes, whatever its token says, as git is not stopped half way.</summary>
+    public Task? AddWaitsFor { get; set; }
+
     /// <summary>
     /// Every call, by verb: <c>resolve</c>, <c>probe</c>, <c>bases</c>, <c>add</c>, <c>inspect</c>, <c>unlock</c>, <c>remove</c>, and for
     /// snapshots (feature 0005) <c>capture</c>, <c>snapshot</c>, <c>prune</c>, <c>changes</c>, <c>patch</c>.
@@ -104,9 +110,20 @@ public sealed partial class FakeGitTool : IGitTool
         }
     }
 
-    public Task<WorktreeRecord> AddWorktreeAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef, CancellationToken cancellationToken)
+    public async Task<WorktreeRecord> AddWorktreeAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef, CancellationToken cancellationToken)
     {
         Record("add");
+        AddStarted?.TrySetResult();
+        if (AddWaitsFor is { } wait)
+        {
+            await wait.ConfigureAwait(false);
+        }
+
+        return await AddNowAsync(repository, threadId, path, branch, baseRef).ConfigureAwait(false);
+    }
+
+    private Task<WorktreeRecord> AddNowAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef)
+    {
         lock (_gate)
         {
             // As Saffron's git (review C): a base by its full ref only, local or remote-tracking.

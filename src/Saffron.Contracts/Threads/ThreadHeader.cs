@@ -4,6 +4,25 @@ namespace Saffron.Contracts.Threads;
 /// <param name="HasMenu">Draws the chevron. No menu opens in slice 1.</param>
 public sealed record ComposerChip(string Id, string Label, bool IsLiteral, bool HasMenu);
 
+/// <summary>The ids of the chips the engine sends, so the UI can word them (DQ-20).</summary>
+public static class ComposerChipIds
+{
+    /// <summary>The agent, or the workflow: with no workflow to choose it reads "Single agent".</summary>
+    public const string Agent = "agent";
+
+    public const string Model = "model";
+
+    /// <summary>What the agent asks before; its label is a <see cref="PermissionModes"/> code.</summary>
+    public const string Permissions = "permissions";
+}
+
+/// <summary>The permission modes a thread can run in, as codes; the UI writes the words.</summary>
+public static class PermissionModes
+{
+    /// <summary>Every command asks first (feature 0003, section 6).</summary>
+    public const string AskBeforeCommands = "ask-before-commands";
+}
+
 public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> Chips)
 {
     public bool CanSend => Block == SendBlock.None;

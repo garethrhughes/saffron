@@ -92,8 +92,26 @@ internal sealed partial class ThreadEngine
             workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot);
     }
 
+    /// <summary>
+    /// DQ-54: a start cancelled before its thread is written returns <see cref="ThreadStartCancelled"/>, with nothing
+    /// made: a worktree git finished making is removed again.
+    /// </summary>
+    private async Task<StartThreadResult> StartProjectOrCancelAsync(ProjectSource source, string text, Placement? placement, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await StartProjectAsync(source, text, placement, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            StartCancelled(logger);
+            return new ThreadStartCancelled();
+        }
+    }
+
     private async Task<StartThreadResult> StartProjectAsync(ProjectSource source, string text, Placement? placement, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (projects.Find(source.ProjectId) is not ProjectRecord project || !projects.IsAvailable(project))
         {
             return new ThreadRefused(SendBlock.ProjectMissing);
@@ -114,6 +132,7 @@ internal sealed partial class ThreadEngine
         {
             RepositoryFacts? facts = (probe as Repository)?.Facts;
             WorkspaceRecord checkout = new(id, WorkspaceKind.Checkout, project.Path, facts?.TopLevel, facts?.GitDirectory, facts?.CommonDirectory, null, null, null, now);
+            cancellationToken.ThrowIfCancellationRequested();
             StartThreadResult started = await CreateThreadAsync(new NewThread(source, text, approval, id, now, project.Id, checkout, []), () => Task.CompletedTask).ConfigureAwait(false);
             WorkspaceMade(logger, WorkspaceKind.Checkout, watch.ElapsedMilliseconds);
             return started;
@@ -141,11 +160,12 @@ internal sealed partial class ThreadEngine
             return new ThreadRefused(SendBlock.BaseBranchGone);
         }
 
-        return await StartWorktreeAsync(new NewThread(source, text, approval, id, now, project.Id, null, []), project, repository, chosen, watch).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await StartWorktreeAsync(new NewThread(source, text, approval, id, now, project.Id, null, []), project, repository, chosen, watch, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Section 4.1's order of writes: the pending record, the worktree, then the thread with its workspace and the record cleared.</summary>
-    private async Task<StartThreadResult> StartWorktreeAsync(NewThread made, ProjectRecord project, RepositoryFacts repository, BaseBranch chosen, Stopwatch watch)
+    private async Task<StartThreadResult> StartWorktreeAsync(NewThread made, ProjectRecord project, RepositoryFacts repository, BaseBranch chosen, Stopwatch watch, CancellationToken cancellationToken)
     {
         string baseRef = chosen.Name;
         string fullRef = (chosen.IsRemote ? "refs/remotes/" : "refs/heads/") + chosen.Name;
@@ -170,6 +190,19 @@ internal sealed partial class ThreadEngine
             await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
             WorkspaceNotMade(logger, failure.Code);
             return new ThreadRefused(failure.Code == "base_gone" ? SendBlock.BaseBranchGone : SendBlock.WorktreeFailed);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            // DQ-54: cancelled while git worked. The worktree and its branch go, then the record, as when the thread could not be written.
+            GitOutcome removed = await git.RemoveAsync(worktree, deleteBranch: true, CancellationToken.None).ConfigureAwait(false);
+            if (removed.WorktreeRemoved)
+            {
+                await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            }
+
+            StartCancelled(logger);
+            return new ThreadStartCancelled();
         }
 
         string folder = repository.RelativeFolder.Length == 0 ? path : Path.Combine(path, repository.RelativeFolder);
@@ -272,6 +305,9 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1063, Level = LogLevel.Information, Message = "Workspace made: {Kind} in {ElapsedMilliseconds} ms")]
     private static partial void WorkspaceMade(ILogger logger, WorkspaceKind kind, long elapsedMilliseconds);
+
+    [LoggerMessage(EventId = 1080, Level = LogLevel.Information, Message = "Thread start cancelled before the thread was written")]
+    private static partial void StartCancelled(ILogger logger);
 
     [LoggerMessage(EventId = 1067, Level = LogLevel.Warning, Message = "Worktree not made: {Code}")]
     private static partial void WorkspaceNotMade(ILogger logger, string code);

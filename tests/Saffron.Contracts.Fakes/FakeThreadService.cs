@@ -191,7 +191,15 @@ public sealed class FakeThreadService : IThreadService
 
         if (PlacedStartsWaitFor is { } wait)
         {
-            await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // As the engine (DQ-54): a start cancelled before its thread is written makes nothing.
+                return new ThreadStartCancelled();
+            }
         }
 
         return await StartAsync(source, text, cancellationToken).ConfigureAwait(false);

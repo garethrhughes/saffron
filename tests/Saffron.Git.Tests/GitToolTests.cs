@@ -111,8 +111,22 @@ public sealed class GitToolTests : IDisposable
         IReadOnlyList<BaseBranch> bases = await tool.ListBasesAsync(facts, Token);
 
         bases.Where(listed => !listed.IsRemote).Select(listed => listed.Name).Order(StringComparer.Ordinal).ShouldBe(["feature", "main"]);
-        bases.Where(listed => listed.IsRemote).ShouldBe([new BaseBranch("origin/main", IsRemote: true)]);
+        bases.Where(listed => listed.IsRemote).Select(listed => listed.Name).ShouldBe(["origin/main"]);
         bases.TakeWhile(listed => !listed.IsRemote).Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Each_base_carries_when_its_tip_was_committed()
+    {
+        // DQ-48: the base list shows each branch's age.
+        string repository = _sandbox.Repository();
+        long committed = long.Parse(_sandbox.Git(repository, "log", "-1", "--format=%ct").Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = ((Repository)await tool.ProbeAsync(repository, Token)).Facts;
+
+        IReadOnlyList<BaseBranch> bases = await tool.ListBasesAsync(facts, Token);
+
+        bases.ShouldHaveSingleItem().CommittedAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(committed));
     }
 
     [Fact]

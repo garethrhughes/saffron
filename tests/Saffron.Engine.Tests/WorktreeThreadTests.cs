@@ -184,6 +184,45 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_start_cancelled_while_its_worktree_is_made_removes_the_worktree_and_makes_no_thread()
+    {
+        // DQ-54: Cancel while "Making a worktree…". git is not stopped half way; what it made goes again.
+        await StartWithRepositoryAsync();
+        await _fixture.Engine.Workspace.SaveDraftAsync(new ProjectSource(_projectId), "Hello", Token);
+        TaskCompletionSource adding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Git.AddStarted = adding;
+        _fixture.Git.AddWaitsFor = release.Task;
+        using CancellationTokenSource cancel = new();
+
+        Task<StartThreadResult> starting = Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), cancel.Token);
+        await adding.Task.WaitAsync(Token);
+        await cancel.CancelAsync();
+        release.SetResult();
+
+        (await starting.WaitAsync(Token)).ShouldBe(new ThreadStartCancelled());
+        await _fixture.Store.FlushAsync(Token);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Git.Branches.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+        _fixture.Column("SELECT text FROM draft WHERE scope = 'project:" + _projectId + "'").ShouldBe(["Hello"]);
+    }
+
+    [Fact]
+    public async Task A_start_cancelled_before_git_runs_makes_nothing()
+    {
+        await StartWithRepositoryAsync();
+        using CancellationTokenSource cancel = new();
+        await cancel.CancelAsync();
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), cancel.Token)).ShouldBe(new ThreadStartCancelled());
+
+        _fixture.Git.Calls.ShouldNotContain("add");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+    }
+
+    [Fact]
     public async Task A_base_that_is_gone_is_refused_before_anything_is_made()
     {
         await StartWithRepositoryAsync();

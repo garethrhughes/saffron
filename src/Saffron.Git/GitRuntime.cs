@@ -27,7 +27,7 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
     public const string RefusedUnreadable = "refused_unreadable";
 
     /// <summary>The first release with <c>safe.directory</c> ownership checks (section 3.1).</summary>
-    public static readonly Version Floor = new(2, 35, 2);
+    public static readonly Version Floor = Version.Parse(Contracts.Workspace.GitRequirements.Floor);
 
     private static readonly byte[] ElfMagic = [0x7F, (byte)'E', (byte)'L', (byte)'F'];
 
