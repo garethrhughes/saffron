@@ -58,6 +58,10 @@ public sealed class IntegratedChangesTests : IAsyncDisposable
         // Assumption 12: the row keeps the time to the millisecond, the commit to the second.
         _world.StoreGit(thread, "cat-file", "-p", rows[1].CommitId).ShouldContain($"committer Saffron <saffron@localhost> {rows[1].CreatedAt.ToUnixTimeSeconds()} +0000");
 
+        // Section 7.3: the thread's folder, and the folder that holds every thread's, are the owner's alone (X2d-I5).
+        File.GetUnixFileMode(_world.SnapshotFolder(thread)).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.GetUnixFileMode(Fixture.Paths.SnapshotRoot).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
         // AC-2: every snapshot has its event, with the number and the commit.
         List<SnapshotPayload> events = await _world.AttemptsAsync(thread, 2);
         events.Select(payload => (payload.Outcome, payload.N, payload.Commit)).ShouldBe([("written", 0, rows[0].CommitId), ("written", 1, rows[1].CommitId)]);

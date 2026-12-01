@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Storage;
 
@@ -24,7 +25,8 @@ internal sealed record SnapshotFailed(string Kind, string Code) : SnapshotAttemp
 /// <see cref="SnapshotAttempt"/>: a snapshot never changes a turn (AC-7). Only the caller's own cancellation is thrown.
 /// The caller holds the thread's gate, and writes the row and the event.
 /// </summary>
-internal sealed partial class SnapshotRecorder(IGitTool git, TimeProvider time, ChangesOptions options, ILogger<SnapshotRecorder> logger)
+/// <param name="snapshotRoot">The folder that holds every thread's snapshot folder, in the data folder.</param>
+internal sealed partial class SnapshotRecorder(IGitTool git, TimeProvider time, ChangesOptions options, string snapshotRoot, ILogger<SnapshotRecorder> logger)
 {
     /// <summary>The codes a failed <c>snapshot</c> event may carry (section 6.3). Anything else git fails with is <c>git_failed</c>.</summary>
     private static readonly HashSet<string> EventCodes = new(StringComparer.Ordinal)
@@ -45,6 +47,9 @@ internal sealed partial class SnapshotRecorder(IGitTool git, TimeProvider time, 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
+            // The owner's alone, as the worktrees' folder is: the git tool makes a thread's own folder so, and would leave
+            // the folder above it to the umask (X2d-I5). A failure here is a failed store, as any other.
+            PrivateFiles.CreateDirectory(snapshotRoot);
             TreeCapture capture = await CaptureAsync(place, either.Token).ConfigureAwait(false);
             SnapshotRecord? newest = rows.Count == 0 ? null : rows[^1];
 

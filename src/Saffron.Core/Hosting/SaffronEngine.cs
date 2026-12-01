@@ -153,7 +153,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _projects = new Projects.ProjectService(
             store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
         options.Changes.Validate();
-        Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, loggers.CreateLogger<Changes.SnapshotRecorder>());
+        Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, options.Paths.SnapshotRoot, loggers.CreateLogger<Changes.SnapshotRecorder>());
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
