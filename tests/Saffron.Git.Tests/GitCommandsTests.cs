@@ -32,6 +32,12 @@ public sealed class GitCommandsTests
         { "commits ahead", [.. GitCommands.CommitsAhead(Top, Sha, "saffron/x-000000")], ["--no-pager", "-C", Top, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
         { "unlock", [.. GitCommands.Unlock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "unlock", Worktree] },
         { "remove", [.. GitCommands.Remove(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", "--force", Worktree] },
+        { "init", [.. GitCommands.Init(Top)], ["--no-pager", "-C", Top, "init", "-q", "-b", "main"] },
+        { "add all", [.. GitCommands.AddAll(Top)], ["--no-pager", "-C", Top, "add", "-A"] },
+        {
+            "canary commit", [.. GitCommands.CanaryCommit(Top)],
+            ["--no-pager", "-c", "user.name=Saffron", "-c", "user.email=saffron@localhost", "-C", Top, "commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "saffron canary"]
+        },
         { "delete branch", [.. GitCommands.DeleteBranch(Common, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "branch", "-D", "--end-of-options", "saffron/x-000000"] },
     };
 

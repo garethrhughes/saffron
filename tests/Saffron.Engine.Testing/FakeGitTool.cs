@@ -133,6 +133,21 @@ public sealed class FakeGitTool : IGitTool
         }
     }
 
+    /// <summary>Makes <paramref name="folder"/> a repository with one base, <c>main</c>.</summary>
+    public Task<RepositoryFacts> MakeCanaryRepositoryAsync(string folder, CancellationToken cancellationToken)
+    {
+        Record("canary");
+        if (!Available)
+        {
+            return Task.FromException<RepositoryFacts>(new GitOperationException(MissingCode));
+        }
+
+        string common = Path.Combine(folder, ".git");
+        RepositoryFacts facts = new(folder, common, common, string.Empty, "main", null);
+        AddRepository(folder, facts, [new BaseBranch("main", IsRemote: false)]);
+        return Task.FromResult(facts);
+    }
+
     /// <summary>Worktrees unlocked and kept (Keep).</summary>
     public IReadOnlyList<string> Unlocked => Locked(() => (IReadOnlyList<string>)[.. _unlocked]);
 

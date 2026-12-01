@@ -25,6 +25,9 @@ public sealed class UnavailableGitTool : IGitTool
     public Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken) =>
         Task.FromResult(new WorktreeFacts(Present: false, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: false));
 
+    public Task<RepositoryFacts> MakeCanaryRepositoryAsync(string folder, CancellationToken cancellationToken) =>
+        Task.FromException<RepositoryFacts>(new GitOperationException(Code));
+
     public Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken) =>
         Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, Code));
 

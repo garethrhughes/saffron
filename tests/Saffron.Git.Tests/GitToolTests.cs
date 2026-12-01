@@ -244,6 +244,27 @@ public sealed class GitToolTests : IDisposable
     }
 
     [Fact]
+    public async Task The_canary_repository_is_one_commit_of_everything_in_its_folder_and_takes_a_worktree()
+    {
+        string folder = _sandbox.Combine("canary");
+        Directory.CreateDirectory(Path.Combine(folder, "nested"));
+        File.WriteAllText(Path.Combine(folder, "CLAUDE.md"), "canary\n");
+        File.WriteAllText(Path.Combine(folder, "nested", "file.txt"), "x\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        RepositoryFacts facts = await tool.MakeCanaryRepositoryAsync(folder, Token);
+
+        facts.TopLevel.ShouldBe(folder);
+        facts.CurrentBranch.ShouldBe("main");
+        _sandbox.Git(folder, "log", "--format=%an <%ae>").Trim().ShouldBe("Saffron <saffron@localhost>");
+        _sandbox.Git(folder, "ls-files").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["CLAUDE.md", "nested/file.txt"]);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("canary-wt"), "saffron/canary-000000", "main", Token);
+        File.Exists(Path.Combine(made.Path, "CLAUDE.md")).ShouldBeTrue();
+        (await tool.RemoveAsync(made, deleteBranch: true, Token)).Code.ShouldBeNull();
+        await Should.ThrowAsync<GitOperationException>(() => tool.MakeCanaryRepositoryAsync(folder, Token));
+    }
+
+    [Fact]
     public async Task The_inherited_environment_never_reaches_git()
     {
         string mine = _sandbox.Repository("mine");

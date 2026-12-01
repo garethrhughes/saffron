@@ -50,4 +50,17 @@ public static class GitCommands
 
     public static IReadOnlyList<string> DeleteBranch(string commonDirectory, string branch) =>
         [NoPager, GitDir + commonDirectory, "branch", "-D", EndOfOptions, branch];
+
+    /// <summary>The identity of the one commit Saffron makes in 2c: the preflight canary's, in its own throwaway repository (section 3.3).</summary>
+    public const string CanaryName = "user.name=Saffron";
+    public const string CanaryEmail = "user.email=saffron@localhost";
+
+    /// <summary>A new repository on <c>main</c> in Saffron's canary folder (section 7.1).</summary>
+    public static IReadOnlyList<string> Init(string folder) => [NoPager, In, folder, "init", "-q", "-b", "main"];
+
+    public static IReadOnlyList<string> AddAll(string folder) => [NoPager, In, folder, "add", "-A"];
+
+    /// <summary>The canary's commit: a fixed identity, no hooks run (<c>--no-verify</c>), never signed.</summary>
+    public static IReadOnlyList<string> CanaryCommit(string folder) =>
+        [NoPager, "-c", CanaryName, "-c", CanaryEmail, In, folder, "commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "saffron canary"];
 }

@@ -63,6 +63,15 @@ public interface IGitTool
     Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Makes <paramref name="folder"/> (Saffron's own, already holding the preflight canary's files) a repository with one
+    /// commit of everything in it, and returns its facts (feature 0004, sections 3.3 and 7.1). The only commit Saffron makes
+    /// in 2c, never in a user's repository. Departure X2c-A3: the canary repository helper is this member, so the adapter
+    /// reaches it through Core.
+    /// </summary>
+    /// <exception cref="GitOperationException">With a fixed code when any step fails.</exception>
+    Task<RepositoryFacts> MakeCanaryRepositoryAsync(string folder, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Unlocks the worktree and leaves it and its branch: what Keep does when a thread is deleted (section 4.5). Departure
     /// X2c-A1: step 0's interface had no way to unlock without removing.
     /// </summary>

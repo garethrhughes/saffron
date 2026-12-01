@@ -168,6 +168,31 @@ public sealed partial class GitTool : IGitTool
         return new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, sha);
     }
 
+    public async Task<RepositoryFacts> MakeCanaryRepositoryAsync(string folder, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(folder);
+        if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder) || Directory.Exists(Path.Combine(folder, ".git")))
+        {
+            throw Fail("canary", FailedCode);
+        }
+
+        string git = Git();
+        foreach ((string verb, IReadOnlyList<string> arguments) in new[]
+        {
+            ("canary_init", GitCommands.Init(folder)), ("canary_add", GitCommands.AddAll(folder)), ("canary_commit", GitCommands.CanaryCommit(folder)),
+        })
+        {
+            // The new repository's configuration is git's own default: no driver of its own to neutralise.
+            GitRun run = await _runner.RunAsync(git, verb, arguments, readOnly: false, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+            if (!run.Succeeded)
+            {
+                throw Fail(verb, Code(run));
+            }
+        }
+
+        return await ProbeAsync(folder, cancellationToken).ConfigureAwait(false) is Repository { Facts: RepositoryFacts facts } ? facts : throw Fail("canary", FailedCode);
+    }
+
     public async Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(worktree);
