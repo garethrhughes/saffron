@@ -16,7 +16,26 @@ relative to `src/`.
 - Saffron.UI has **no dialog, popover or context-menu infrastructure**. DQ-23, DQ-50/62, DQ-52, DQ-48/61 and DQ-24 all
   need it, so it is built once.
 
-## Done on the branch
+## Status (2026-12-02)
+
+The streams below are built and merged on the branch; ADR [0037](../decisions/0037-applying-the-2026-12-01-design-answers.md)
+records what changed outside the UI. Build, 3603 tests, format, privacy guard, the geometry check (every frame, three
+themes) and every drive script (slices 1 to 2d, engine parts a to release) pass. The one geometry miss is a recorded
+design defect (WsFailed's Stop the thread, 31 or 33 px).
+
+Left, from the streams:
+
+- DQ-31/39: opening a tool row to show its whole output (needs a read of a call's full output and a row that grows).
+- DQ-34: the working dot and needs-you diamond in tool rows (asked of the designer).
+- DQ-51: an existing thread of a missing project offers no Remove project (asked of the designer).
+- DQ-24: the newer-data page has no version and no Download (an owner decision).
+- Fixture banner: it sits before the needs-you pill, not after it.
+- DQ-23: the side-panel row's context menu has GTK's native look.
+- The "Later" list at the end of this document: DQ-9, DQ-22, DQ-26, DQ-52, item 6.
+- The Windows and Mac Catalyst head (`src/Saffron.App`) has not been updated for the window title, the clipboard or the
+  dialog's focus capture. It has never been built.
+
+## Done first, before the streams
 
 | Answer | What changed |
 |---|---|

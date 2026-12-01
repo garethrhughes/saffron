@@ -83,7 +83,7 @@ unset DISPLAY
 # Runs a snippet inside the nested KWin: the only way to change a window's state without sending input.
 kwin_script() {
   local file="$OUT/$1.js" id
-  printf 'const w = workspace.windowList().find(c => c.caption === "Saffron");\n%s\n' "$2" > "$file"
+  printf 'const w = workspace.windowList().find(c => (c.caption === "Saffron" || c.caption.endsWith(" — Saffron")));\n%s\n' "$2" > "$file"
   id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$file" "saffron-$1-$RANDOM") || return 1
   qdbus6 org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script.run > /dev/null || return 1
   sleep 1.2
