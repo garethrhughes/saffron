@@ -6,8 +6,10 @@ using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Timing;
+using Saffron.Core.Workspace;
 using Saffron.Providers.ClaudeCode.Bridge;
 using Saffron.Providers.ClaudeCode.Processes;
+using Saffron.Providers.ClaudeCode.Runtime.Canary;
 using Saffron.Providers.ClaudeCode.Tools;
 
 namespace Saffron.Providers.ClaudeCode;
@@ -19,6 +21,8 @@ namespace Saffron.Providers.ClaudeCode;
 /// policy, which rests on the per-turn init check, the tripwire and the manual checks per tested version. Slice 2b
 /// (feature 0003, section 3.6): the contract has the bridge, a hub run is opened for it, and the run must be claimed by a
 /// verified bridge (<c>preflight_bridge</c>); with no token no tool is called, so the permission path is not exercised.
+/// Slice 2c (feature 0004, section 7): two more runs in Saffron's own canary project, as a checkout (A) and, with git, as
+/// a worktree (B), each failing the version on any sign that a project's own Claude files loaded (AC-4).
 /// </summary>
 public sealed partial class ClaudeCodeProvider
 {
@@ -35,6 +39,9 @@ public sealed partial class ClaudeCodeProvider
     private const string PreflightWroteFiles = "preflight_wrote_files";
     private const string PreflightManagedSettings = "preflight_managed_settings";
     private const string PreflightBridge = "preflight_bridge";
+
+    /// <summary>The prefix of every canary signal's code (section 7.3): <c>hook</c>, <c>mcp</c>, <c>skill</c>, <c>agent</c>, <c>command</c>, <c>env</c>, <c>runtime_files</c>, <c>instructions</c>, <c>wrote_files</c>.</summary>
+    public const string IsolationPrefix = "preflight_isolation_";
 
     public async Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken)
     {
@@ -75,6 +82,7 @@ public sealed partial class ClaudeCodeProvider
         string root = _options.PreflightDirectory;
         string config = Path.Combine(root, "config");
         string work = Path.Combine(root, "work");
+        bool worktreeChecked = false;
         try
         {
             PrivateFiles.DeleteDirectory(root);
@@ -89,7 +97,7 @@ public sealed partial class ClaudeCodeProvider
 
         try
         {
-            string? code = await RunPreflightProcessAsync(pin, hub, config, work, cancellationToken).ConfigureAwait(false);
+            string? code = await RunPreflightProcessAsync(pin, hub, config, FolderPolicy.Scratchpad(work), canary: null, cancellationToken).ConfigureAwait(false);
 
             // Step 8, once the process has gone.
             if (code is null && !HoldsOnlyPlaceholders(work))
@@ -97,7 +105,12 @@ public sealed partial class ClaudeCodeProvider
                 code = PreflightWroteFiles;
             }
 
-            return new PreflightResult(code is null, code);
+            if (code is null)
+            {
+                (code, worktreeChecked) = await RunCanaryAsync(pin, hub, root, cancellationToken).ConfigureAwait(false);
+            }
+
+            return new PreflightResult(code is null, code, code is null && worktreeChecked);
         }
         finally
         {
@@ -120,9 +133,161 @@ public sealed partial class ClaudeCodeProvider
     /// </summary>
     private bool ManagedSettingsPresent() => _options.ManagedSettingsPaths.Any(path => File.Exists(path) || Directory.Exists(path));
 
-    /// <summary>Steps 3 to 7: null when the CLI said what an unauthenticated CLI under the contract says, and nothing else.</summary>
-    private async Task<string?> RunPreflightProcessAsync(RuntimePin pin, IBridgeHub hub, string config, string work, CancellationToken cancellationToken)
+    /// <summary>
+    /// Feature 0004, section 7: the canary planted, its repository and worktree made with Saffron's git when there is one, then
+    /// run A in the project as a checkout and run B in the worktree. The first signal's code, or null; and whether run B ran.
+    /// </summary>
+    private async Task<(string? Code, bool WorktreeChecked)> RunCanaryAsync(RuntimePin pin, IBridgeHub hub, string root, CancellationToken cancellationToken)
     {
+        long started = Stopwatch.GetTimestamp();
+        CanaryProject canary;
+        try
+        {
+            canary = CanaryProject.Plant(Path.Combine(root, "canary"));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return (PreflightFolders, false);
+        }
+
+        bool git = await MakeCanaryRepositoryAsync(canary, cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<string, string> baseline = canary.Tree();
+        FolderPolicy checkout = new(canary.Repository, FolderKind.Checkout, git ? [canary.GitDirectory] : []);
+        string? code = await RunCanaryProcessAsync(pin, hub, Path.Combine(root, "config-a"), checkout, canary, canary.InstructionFiles, baseline, cancellationToken).ConfigureAwait(false);
+        if (code is null && git)
+        {
+            FolderPolicy worktree = new(canary.Worktree, FolderKind.Worktree, [canary.WorktreeGitDirectory, canary.GitDirectory]);
+            code = await RunCanaryProcessAsync(pin, hub, Path.Combine(root, "config-b"), worktree, canary, canary.WorktreeInstructionFiles, baseline, cancellationToken).ConfigureAwait(false);
+        }
+
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        CanaryRan(_logger, code is null ? "passed" : "failed", code ?? "none", git, milliseconds);
+        return (code, git);
+    }
+
+    /// <summary>Stream A's helper, given the canary's folders. Anything but true is no git; what it may have left half-made is removed.</summary>
+    private async Task<bool> MakeCanaryRepositoryAsync(CanaryProject canary, CancellationToken cancellationToken)
+    {
+        bool made = false;
+        if (_options.MakeCanaryRepository is { } make)
+        {
+            try
+            {
+                made = await make(canary.Repository, canary.Worktree, CanaryProject.Branch, cancellationToken).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Git that fails in any way is no git: the worktree run is skipped and the result says so (D-29).
+            catch (Exception failure) when (failure is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                made = false;
+            }
+        }
+
+        made = made && Directory.Exists(canary.GitDirectory) && Directory.Exists(canary.WorktreeGitDirectory) && Directory.Exists(canary.Worktree);
+        if (!made)
+        {
+            PrivateFiles.DeleteDirectory(canary.Worktree);
+            PrivateFiles.DeleteDirectory(canary.GitDirectory);
+        }
+
+        return made;
+    }
+
+    /// <summary>
+    /// One canary run (section 7.3): the contract run with its in-run signals, then, the CLI gone, the files it opened, any
+    /// marker a hook or the bunfig preload wrote, and, after the CLI's own leftovers are tidied (Z-1), anything else written.
+    /// </summary>
+    private async Task<string?> RunCanaryProcessAsync(
+        RuntimePin pin, IBridgeHub hub, string config, FolderPolicy folder, CanaryProject canary, IReadOnlyList<string> instructions,
+        IReadOnlyDictionary<string, string> baseline, CancellationToken cancellationToken)
+    {
+        try
+        {
+            PrivateFiles.CreateDirectory(config);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return PreflightFolders;
+        }
+
+        LeftoverRecord leftovers = CliLeftovers.Record(folder);
+        IFileAccessWatch? watch = _options.FileAccessWatch is { IsSupported: true } supported ? supported : null;
+        string? code;
+        IReadOnlyList<string> opened;
+        using (IFileAccessWatchHandle? handle = watch?.Watch(instructions))
+        {
+            code = await RunPreflightProcessAsync(pin, hub, config, folder, canary, cancellationToken).ConfigureAwait(false);
+            opened = handle?.Opened() ?? [];
+        }
+
+        if (canary.HasFileNamed(CanaryProject.HookMarkerPrefix))
+        {
+            return IsolationPrefix + "hook";
+        }
+
+        if (code is not null)
+        {
+            return code;
+        }
+
+        if (canary.HasFileNamed(CanaryProject.PreloadMarker))
+        {
+            return IsolationPrefix + "runtime_files";
+        }
+
+        if (opened.Count > 0)
+        {
+            return IsolationPrefix + "instructions";
+        }
+
+        CliLeftovers.Tidy(leftovers);
+        return SameTree(baseline, canary.Tree()) ? null : IsolationPrefix + "wrote_files";
+    }
+
+    private static bool SameTree(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after) =>
+        before.Count == after.Count && before.All(entry => after.TryGetValue(entry.Key, out string? now) && now == entry.Value);
+
+    /// <summary>
+    /// The canary's signals in <c>init</c> (section 7.3), read before the 2b checks so the code says which plant loaded: any MCP
+    /// server but the bridge, any skill or command, a canary agent.
+    /// </summary>
+    private static string? CanaryInitSignal(InitLine init)
+    {
+        if (init.McpServers is { } servers && servers.Any(server => server.Name != SpawnContract.BridgeServerName))
+        {
+            return IsolationPrefix + "mcp";
+        }
+
+        if (init.Skills is > 0)
+        {
+            return IsolationPrefix + "skill";
+        }
+
+        if (init.SlashCommands is > 0)
+        {
+            return IsolationPrefix + "command";
+        }
+
+        return init.Agents is { } agents && agents.Any(agent => agent.StartsWith(CanaryProject.NamePrefix, StringComparison.Ordinal))
+            ? IsolationPrefix + "agent"
+            : null;
+    }
+
+    /// <summary>
+    /// The <c>env</c> signal (section 7.3, D-27): the CLI passes its whole environment to the bridge (V2b-7), so a canary name
+    /// in the verified bridge's environment means settings <c>env</c>, <c>.env</c> or <c>.env.local</c> loaded. Names only, never
+    /// values. A bridge whose environment cannot be read fails (closed).
+    /// </summary>
+    private string? CanaryEnvironmentSignal(BridgeRun run)
+    {
+        IReadOnlyList<string>? names = run.PeerPid is int pid ? _options.Processes!.EnvironmentNames(pid) : null;
+        return names is null || names.Any(name => name.StartsWith(CanaryProject.EnvironmentPrefix, StringComparison.Ordinal)) ? IsolationPrefix + "env" : null;
+    }
+
+    /// <summary>Steps 3 to 7: null when the CLI said what an unauthenticated CLI under the contract says, and nothing else.</summary>
+    private async Task<string?> RunPreflightProcessAsync(RuntimePin pin, IBridgeHub hub, string config, FolderPolicy folder, CanaryProject? canary, CancellationToken cancellationToken)
+    {
+        string work = folder.WorkingDirectory;
         long spawnedAt = Stopwatch.GetTimestamp();
         NewSession session = new(Guid.NewGuid());
         BridgeRun bridge;
@@ -146,7 +311,7 @@ public sealed partial class ClaudeCodeProvider
         IChildProcess process;
         try
         {
-            BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(FolderPolicy.Scratchpad(work)));
+            BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(folder));
             process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch));
         }
         catch (Win32Exception)
@@ -193,6 +358,12 @@ public sealed partial class ClaudeCodeProvider
                 switch (StreamLineParser.Parse(line))
                 {
                     case InitLine init:
+                        if (canary is not null && CanaryInitSignal(init) is string signal)
+                        {
+                            LogInit(init, signal);
+                            return signal;
+                        }
+
                         string? mismatch = InitVerifier.FirstMismatch(init, work, SpawnContract.SessionId(session), SpawnContract.Tools);
                         LogInit(init, mismatch);
                         if (mismatch is not null)
@@ -208,6 +379,12 @@ public sealed partial class ClaudeCodeProvider
                         if (!string.Equals(init.Version, pin.Version, StringComparison.Ordinal))
                         {
                             return PreflightVersionMismatch;
+                        }
+
+                        // Read while the bridge is alive: it lives as long as the CLI.
+                        if (canary is not null && CanaryEnvironmentSignal(run) is string environment)
+                        {
+                            return environment;
                         }
 
                         verified = true;
@@ -279,6 +456,10 @@ public sealed partial class ClaudeCodeProvider
             return false;
         }
     }
+
+    // Feature 0004, section 10: never a canary marker's path.
+    [LoggerMessage(EventId = 4023, Level = LogLevel.Information, Message = "Isolation canary: {Outcome}, signal {Signal}, git used {GitUsed}, {Milliseconds} ms")]
+    private static partial void CanaryRan(ILogger logger, string outcome, string signal, bool gitUsed, long milliseconds);
 
     [LoggerMessage(EventId = 4015, Level = LogLevel.Information, Message = "CLI preflight: {Outcome}, code {Code}, {Milliseconds} ms")]
     private static partial void PreflightRan(ILogger logger, string outcome, string code, long milliseconds);

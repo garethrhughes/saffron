@@ -49,6 +49,18 @@ public sealed record ClaudeCodeOptions
     /// <summary>The first bytes of a file (up to four), or null when it cannot be read. Replaced in tests.</summary>
     public Func<string, byte[]?> ReadFirstBytes { get; init; } = FileStart.Read;
 
+    /// <summary>
+    /// Makes the isolation canary's repository and worktree with Saffron's own git (feature 0004, section 7.1; stream A's
+    /// helper in <c>Saffron.Git</c>, wired by the head): in the first folder, <c>init</c>, <c>.claude/settings.local.json</c>
+    /// excluded, <c>add -A</c>, a commit with a fixed identity; then <c>worktree add</c> of the second folder on the branch
+    /// named third. True when both exist. Null, false or a throw: no git, so the worktree run is skipped and the result
+    /// says the worktree was not checked (D-29).
+    /// </summary>
+    public Func<string, string, string, CancellationToken, Task<bool>>? MakeCanaryRepository { get; init; }
+
+    /// <summary>The <c>IN_OPEN</c> watch for the canary's <c>instructions</c> signal (Z-2). Null or unsupported: that signal is the manual M-C5.</summary>
+    public IFileAccessWatch? FileAccessWatch { get; init; }
+
     /// <summary>Reads a worktree's <c>.git</c> file before a spawn (feature 0004, section 5.6): its text, at most 4 KiB, or null.</summary>
     public Func<string, string?> ReadWorktreeLink { get; init; } = FileStart.ReadSmallText;
 

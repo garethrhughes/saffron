@@ -130,6 +130,12 @@ public static class SpawnContract
         "https_proxy", "http_proxy", "all_proxy", "no_proxy",
     ];
 
+    /// <summary>
+    /// The CLI's own login folder under <paramref name="home"/>. The head passes it to Core, which refuses it and anything
+    /// under it as a project (feature 0004, section 2.2, <c>TooBroad</c>), so the name stays in the adapter.
+    /// </summary>
+    public static string LoginDirectory(string home) => Path.Combine(home, ".claude");
+
     /// <summary>The pass-through variables that are set, read once through <paramref name="read"/>. The head calls this at start-up with the process environment.</summary>
     public static IReadOnlyDictionary<string, string> CapturePassThrough(Func<string, string?> read)
     {

@@ -237,7 +237,7 @@ public sealed class ProjectTurnTests : IDisposable
         Directory.Exists(Path.Combine(_common, "branches")).ShouldBeFalse();
         File.ReadAllText(exclude).ShouldBe("# git's own\n");
         File.Exists(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json")).ShouldBeFalse();
-        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI leftovers tidied: 2 entries removed, info/exclude stripped", StringComparison.Ordinal));
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI leftovers tidied: 2 entries removed, info/exclude Stripped", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class ProjectTurnTests : IDisposable
     {
         // The pending record of a turn whose app died: what was absent then, and is now an empty CLI entry, goes.
         string env = Path.Combine(_checkout, ".env");
-        Tools.LeftoverSnapshot earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common]));
+        Core.Workspace.LeftoverRecord earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common]));
         Directory.CreateDirectory(_fixture.StateDirectory);
         Tools.CliLeftovers.WritePending(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json"), earlier);
         File.WriteAllBytes(env, []);

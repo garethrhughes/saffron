@@ -12,7 +12,12 @@ namespace Saffron.Providers.ClaudeCode.Tests;
 /// </summary>
 public sealed class PreflightTests : IDisposable
 {
+    /// <summary>The pid the stand-in bridge claims the run as; its environment holds no canary name.</summary>
+    private const int BridgePid = 7001;
+
     private readonly AdapterFixture _fixture = new();
+
+    public PreflightTests() => _fixture.Processes.Environments[BridgePid] = ["PATH", "HOME", "SAFFRON_BRIDGE_ENDPOINT"];
 
     public void Dispose() => _fixture.Dispose();
 
@@ -28,7 +33,10 @@ public sealed class PreflightTests : IDisposable
         PreflightResult result = await PreflightAsync();
 
         result.ShouldBe(new PreflightResult(true, null));
-        ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+
+        // Run 0 in the empty folder, then the canary's checkout run (feature 0004, section 7.2); no git here, so no worktree run.
+        _fixture.Launcher.Starts.Count.ShouldBe(2);
+        ProcessStart start = _fixture.Launcher.Starts[0];
         start.FileName.ShouldBe(AdapterFixture.Executable);
         List<string> arguments = [.. start.Arguments];
         BridgeLaunch bridge = new(AdapterFixture.BridgeExecutable, Saffron.Engine.Testing.FakeBridgeHub.Endpoint, "capability", new PolicyPaths(AdapterFixture.DataDirectory, "/home/someone/.claude", Work));
@@ -43,7 +51,7 @@ public sealed class PreflightTests : IDisposable
         start.Environment.Keys.ShouldNotContain(name => name.Contains("TOKEN", StringComparison.Ordinal) || (name.Contains("KEY", StringComparison.Ordinal) && !name.StartsWith("GIT_CONFIG_KEY_", StringComparison.Ordinal)));
         start.Environment.Keys.Order(StringComparer.Ordinal).ShouldBe(SpawnContract.Environment(_fixture.Options.PassThroughEnvironment, Config, token: null, bridge).Keys.Order(StringComparer.Ordinal));
         _fixture.Host.Reads.ShouldBe(0);
-        FakeChildProcess process = _fixture.Launcher.Processes.ShouldHaveSingleItem();
+        FakeChildProcess process = _fixture.Launcher.Processes[0];
         process.Input.ShouldHaveSingleItem().ShouldBe(SpawnContract.UserLine("Saffron preflight"));
         process.WasKilled.ShouldBeFalse();
         Directory.Exists(_fixture.Options.PreflightDirectory).ShouldBeFalse();
@@ -60,6 +68,11 @@ public sealed class PreflightTests : IDisposable
         string[]? seen = null;
         _fixture.Launcher.OnStart = _ =>
         {
+            if (seen is not null)
+            {
+                return;
+            }
+
             seen = [.. Directory.EnumerateFileSystemEntries(_fixture.Options.PreflightDirectory, "*", SearchOption.AllDirectories)];
             if (OperatingSystem.IsWindows())
             {
@@ -278,7 +291,8 @@ public sealed class PreflightTests : IDisposable
         EnqueueRecorded(Recorded.Lines("bash-preflight-no-token"));
 
         (await PreflightAsync()).ShouldBe(new PreflightResult(true, null));
-        _fixture.Hub.Runs.ShouldHaveSingleItem().IsRevoked.ShouldBeTrue();
+        _fixture.Hub.Runs.Count.ShouldBe(2);
+        _fixture.Hub.Runs.ShouldAllBe(run => run.IsRevoked);
         _fixture.Hub.Runs[0].ExpectedParent.ShouldBe(_fixture.Launcher.Processes[0].Id);
     }
 
@@ -324,6 +338,7 @@ public sealed class PreflightTests : IDisposable
     private Task<PreflightResult> PreflightAsync() => _fixture.Provider.PreflightAsync(_fixture.Pin(), TestContext.Current.CancellationToken);
 
     /// <summary>The next start answers with <paramref name="lines"/> (the recording by default) for its own session and folder, having made the CLI's 22 placeholders as V-10 saw.</summary>
+    /// <remarks>Feature 0004: the canary's runs that follow answer with the recording, as an isolated CLI would, placeholders made.</remarks>
     private void EnqueueRecorded(IEnumerable<string>? lines = null, bool placeholders = true, Action<string>? afterPlaceholders = null)
     {
         string[] output = [.. lines ?? Recording()];
@@ -337,6 +352,14 @@ public sealed class PreflightTests : IDisposable
             afterPlaceholders?.Invoke(start.WorkingDirectory);
             return Fill(start, output);
         });
+        for (int run = 0; run < 2; run++)
+        {
+            _fixture.Launcher.EnqueueFor(start =>
+            {
+                MakePlaceholders(start.WorkingDirectory);
+                return Fill(start, Recording());
+            });
+        }
     }
 
     /// <summary>Fills the recording's holes with the session and working folder the process was started with.</summary>
@@ -345,14 +368,15 @@ public sealed class PreflightTests : IDisposable
         // A verified bridge claims the preflight's run as the CLI starts it (feature 0003, section 3.6).
         if (ClaimsTheRun)
         {
-            _fixture.Hub.Runs[^1].Claim();
+            _fixture.Hub.Runs[^1].Claim(BridgePid);
         }
 
         string session = start.Arguments[^1];
         return lines.Select(line => line.Replace(Recorded.Session, session, StringComparison.Ordinal).Replace(Recorded.WorkingDirectory, start.WorkingDirectory, StringComparison.Ordinal));
     }
 
-    private static void MakePlaceholders(string work)
+    /// <summary>The CLI makes only the absent ones (V2c-2): a project's own <c>.env</c> is left as it is.</summary>
+    internal static void MakePlaceholders(string work)
     {
         foreach (string folder in (string[])[".claude/agents", ".claude/commands", "node_modules/.bin"])
         {
@@ -365,7 +389,10 @@ public sealed class PreflightTests : IDisposable
             ".gitmodules", ".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
         ])
         {
-            File.WriteAllText(Path.Combine(work, file), string.Empty);
+            if (!File.Exists(Path.Combine(work, file)))
+            {
+                File.WriteAllText(Path.Combine(work, file), string.Empty);
+            }
         }
     }
 }

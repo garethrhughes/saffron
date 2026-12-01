@@ -464,6 +464,7 @@ internal sealed partial class ProviderSettingsService(
                 {
                     Preflight = result.Passed ? PreflightOutcome.Passed : PreflightOutcome.Failed,
                     PreflightCode = result.Passed ? null : result.Code,
+                    WorktreeIsolationChecked = result.Passed && result.WorktreeIsolationChecked,
                     ContractVersion = provider.RuntimeContractVersion,
                     PreflightAt = time.GetUtcNow().ToUnixTimeMilliseconds(),
                 };

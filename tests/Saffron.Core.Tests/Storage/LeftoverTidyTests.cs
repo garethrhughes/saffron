@@ -1,0 +1,166 @@
+using System.Text;
+using Saffron.Core.Workspace;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Storage;
+
+/// <summary>
+/// Feature 0004, section 5.2 point 3 and departure Z-1 (AC-3's <c>The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty</c>
+/// and <c>The_exclude_block_is_stripped_only_when_byte_identical</c>), on real folders. The entry names here are the test's own; the
+/// adapter owns the real list.
+/// </summary>
+public sealed class LeftoverTidyTests : IDisposable
+{
+    private static readonly byte[] Block = Encoding.UTF8.GetBytes("# stubs\n/a.txt\n/b.txt\n");
+
+    private readonly string _root = Directory.CreateTempSubdirectory("saffron-tidy-").FullName;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Folder => Path.Combine(_root, "work");
+
+    private string GitDir => Path.Combine(_root, "git");
+
+    private string Exclude => Path.Combine(GitDir, "info", "exclude");
+
+    [Fact]
+    public void The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty()
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(Path.Combine(Folder, "kept.txt"), string.Empty);
+        LeftoverRecord record = LeftoverTidy.Record([Place()], excludeFile: null);
+        File.WriteAllText(Path.Combine(Folder, "a.txt"), string.Empty);
+        File.WriteAllText(Path.Combine(Folder, "b.txt"), "the agent wrote this");
+        Directory.CreateDirectory(Path.Combine(Folder, "tools", "bin"));
+        File.WriteAllText(Path.Combine(Folder, "unlisted.txt"), string.Empty);
+
+        TidyResult result = LeftoverTidy.Tidy(record, Block);
+
+        result.ShouldBe(new TidyResult(Removed: 3, ExcludeOutcome.Unchanged));
+        File.Exists(Path.Combine(Folder, "a.txt")).ShouldBeFalse();
+        File.ReadAllText(Path.Combine(Folder, "b.txt")).ShouldBe("the agent wrote this");
+        Directory.Exists(Path.Combine(Folder, "tools")).ShouldBeFalse();
+        File.Exists(Path.Combine(Folder, "kept.txt")).ShouldBeTrue();
+        File.Exists(Path.Combine(Folder, "unlisted.txt")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_folder_with_something_in_it_stays()
+    {
+        Directory.CreateDirectory(Folder);
+        LeftoverRecord record = LeftoverTidy.Record([Place()], excludeFile: null);
+        Directory.CreateDirectory(Path.Combine(Folder, "tools", "bin"));
+        File.WriteAllText(Path.Combine(Folder, "tools", "bin", "x"), "x");
+
+        LeftoverTidy.Tidy(record, Block).Removed.ShouldBe(0);
+
+        File.Exists(Path.Combine(Folder, "tools", "bin", "x")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_link_or_a_path_through_a_link_is_never_removed()
+    {
+        Directory.CreateDirectory(Folder);
+        string elsewhere = Path.Combine(_root, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(elsewhere, "bin"));
+        File.WriteAllText(Path.Combine(_root, "target.txt"), string.Empty);
+        LeftoverRecord record = LeftoverTidy.Record([Place()], excludeFile: null);
+        Directory.CreateSymbolicLink(Path.Combine(Folder, "tools"), elsewhere);
+        File.CreateSymbolicLink(Path.Combine(Folder, "a.txt"), Path.Combine(_root, "target.txt"));
+
+        LeftoverTidy.Tidy(record, Block).Removed.ShouldBe(0);
+
+        Directory.Exists(Path.Combine(elsewhere, "bin")).ShouldBeTrue();
+        File.Exists(Path.Combine(_root, "target.txt")).ShouldBeTrue();
+        new FileInfo(Path.Combine(Folder, "a.txt")).LinkTarget.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void A_commondir_holding_exactly_a_dot_is_removed_and_one_holding_more_stays()
+    {
+        Directory.CreateDirectory(GitDir);
+        LeftoverPlace place = new(GitDir, ["commondir", "modules"]);
+        LeftoverRecord record = LeftoverTidy.Record([place], excludeFile: null);
+        File.WriteAllText(Path.Combine(GitDir, "commondir"), ".");
+        LeftoverTidy.Tidy(record, Block).Removed.ShouldBe(1);
+
+        File.WriteAllText(Path.Combine(GitDir, "commondir"), "../..");
+        LeftoverTidy.Tidy(record, Block).Removed.ShouldBe(0);
+        File.Exists(Path.Combine(GitDir, "commondir")).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void The_exclude_block_is_stripped_only_when_byte_identical(int copies)
+    {
+        byte[] before = Encoding.UTF8.GetBytes("# user's own\n*.log\n");
+        WriteExclude(before);
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+        WriteExclude([.. before, .. Enumerable.Repeat(Block, copies).SelectMany(block => block)]);
+
+        LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.Stripped);
+
+        File.ReadAllBytes(Exclude).ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData("# stubs\n/a.txt\n/b.txt\n/c.txt\n")]
+    [InlineData("# stubs\n/a.txt\n/B.txt\n")]
+    [InlineData("# stubs\n/a.txt\n")]
+    public void An_exclude_that_differs_from_the_block_by_a_byte_is_left(string appended)
+    {
+        byte[] before = Encoding.UTF8.GetBytes("*.log\n");
+        WriteExclude(before);
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+        byte[] after = [.. before, .. Encoding.UTF8.GetBytes(appended)];
+        WriteExclude(after);
+
+        LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.ExcludeChanged);
+
+        File.ReadAllBytes(Exclude).ShouldBe(after);
+    }
+
+    [Fact]
+    public void An_exclude_whose_recorded_part_changed_is_left()
+    {
+        WriteExclude(Encoding.UTF8.GetBytes("*.log\n"));
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+        byte[] after = [.. Encoding.UTF8.GetBytes("*.tmp\n"), .. Block];
+        WriteExclude(after);
+
+        LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.ExcludeChanged);
+
+        File.ReadAllBytes(Exclude).ShouldBe(after);
+    }
+
+    [Fact]
+    public void An_exclude_made_of_blocks_only_where_there_was_none_is_removed()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Exclude)!);
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+        WriteExclude(Block);
+
+        LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.Stripped);
+
+        File.Exists(Exclude).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_unchanged_exclude_is_unchanged()
+    {
+        WriteExclude(Encoding.UTF8.GetBytes("*.log\n"));
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+
+        LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.Unchanged);
+    }
+
+    private LeftoverPlace Place() => new(Folder, ["a.txt", "b.txt", "kept.txt", "tools/bin", "tools"]);
+
+    private void WriteExclude(byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Exclude)!);
+        File.WriteAllBytes(Exclude, bytes);
+    }
+}

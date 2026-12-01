@@ -11,6 +11,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Core.Timing;
+using Saffron.Core.Workspace;
 using Saffron.Providers.ClaudeCode.Bridge;
 using Saffron.Providers.ClaudeCode.Processes;
 using Saffron.Providers.ClaudeCode.Tools;
@@ -226,7 +227,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         bool bridged = request.GrantedTools.Count > 0;
         TurnClock clock = new(_time);
         PermissionTool? tool = bridged ? new PermissionTool(host, request, clock, _logger, cancellationToken) : null;
-        LeftoverSnapshot? leftovers = RecordLeftovers(request);
+        LeftoverRecord? leftovers = RecordLeftovers(request);
         (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool);
         if (process is null)
         {
@@ -570,7 +571,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Z-1, before a project turn's spawn: a turn cut short is tidied first from its pending record, then what is absent now
     /// is recorded and written as the new pending record. Null for the Scratchpad, whose folder is Saffron's.
     /// </summary>
-    private LeftoverSnapshot? RecordLeftovers(TurnRequest request)
+    private LeftoverRecord? RecordLeftovers(TurnRequest request)
     {
         if (request.Folder == FolderKind.Scratchpad)
         {
@@ -581,33 +582,33 @@ public sealed partial class ClaudeCodeProvider : IProvider
         try
         {
             PrivateFiles.CreateDirectory(request.ProviderStateDirectory);
-            if (CliLeftovers.ReadPending(pending) is LeftoverSnapshot earlier)
+            if (CliLeftovers.ReadPending(pending) is LeftoverRecord earlier)
             {
-                LeftoverTidy tidied = CliLeftovers.Tidy(earlier);
+                TidyResult tidied = CliLeftovers.Tidy(earlier);
                 LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
             }
 
-            LeftoverSnapshot snapshot = CliLeftovers.Record(FolderPolicy.For(request));
+            LeftoverRecord snapshot = CliLeftovers.Record(FolderPolicy.For(request));
             CliLeftovers.WritePending(pending, snapshot);
             return snapshot;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             // Without a pending record a turn cut short is not tidied later; this turn's own tidy-up still runs.
-            LeftoversTidied(_logger, -1, "pending_unwritten");
+            LeftoversTidied(_logger, -1, ExcludeOutcome.Unchanged);
             return CliLeftovers.Record(FolderPolicy.For(request));
         }
     }
 
     /// <summary>Z-1, after the turn: the tidy-up, logged with its count and the exclude outcome; then the pending record goes.</summary>
-    private void TidyLeftovers(TurnRequest request, LeftoverSnapshot? snapshot)
+    private void TidyLeftovers(TurnRequest request, LeftoverRecord? snapshot)
     {
         if (snapshot is null)
         {
             return;
         }
 
-        LeftoverTidy tidied = CliLeftovers.Tidy(snapshot);
+        TidyResult tidied = CliLeftovers.Tidy(snapshot);
         LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
         try
         {
@@ -778,7 +779,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private PolicyPaths PathsFor(FolderPolicy folder)
     {
         string home = _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.HomeVariable) is { Length: > 0 } set ? set : "~";
-        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : Path.Combine(home, ".claude"), folder.WorkingDirectory, folder.Kind, folder.WriteProtected);
+        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : SpawnContract.LoginDirectory(home), folder.WorkingDirectory, folder.Kind, folder.WriteProtected);
     }
 
     /// <summary>
@@ -1119,7 +1120,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     // Feature 0004, section 10: counts and codes only, never a path or a name.
     [LoggerMessage(EventId = 4024, Level = LogLevel.Information, Message = "CLI leftovers tidied: {Count} entries removed, info/exclude {Outcome}")]
-    private static partial void LeftoversTidied(ILogger logger, int count, string outcome);
+    private static partial void LeftoversTidied(ILogger logger, int count, ExcludeOutcome outcome);
 
     [LoggerMessage(EventId = 4025, Level = LogLevel.Warning, Message = "Workspace check before spawn failed: {Code}")]
     private static partial void WorkspaceCheckFailed(ILogger logger, string code);

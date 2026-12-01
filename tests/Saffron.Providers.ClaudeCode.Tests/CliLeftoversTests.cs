@@ -1,5 +1,6 @@
 using System.Text;
 using Saffron.Core.Providers;
+using Saffron.Core.Workspace;
 using Saffron.Providers.ClaudeCode.Tools;
 using Shouldly;
 using Xunit;
@@ -63,7 +64,7 @@ public sealed class CliLeftoversTests : IDisposable
     [Fact]
     public void The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty()
     {
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
         PlantWhatTheCliMakes();
 
         // What the agent or the user made meanwhile: not on the list, with content, inside a listed folder, or a link.
@@ -74,7 +75,7 @@ public sealed class CliLeftoversTests : IDisposable
         File.CreateSymbolicLink(In(".yarnrc"), Path.Combine(_root, "elsewhere"));
         File.WriteAllText(In(".claude", "commands", "mine.md"), "kept");
 
-        LeftoverTidy tidy = CliLeftovers.Tidy(before);
+        TidyResult tidy = CliLeftovers.Tidy(before);
 
         Directory.Exists(In(".claude", "agents")).ShouldBeFalse();
         Directory.Exists(In("node_modules")).ShouldBeFalse();
@@ -103,7 +104,7 @@ public sealed class CliLeftoversTests : IDisposable
     {
         File.WriteAllBytes(In(".env"), []);
         Directory.CreateDirectory(In(".git", "branches"));
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
 
         CliLeftovers.Tidy(before);
 
@@ -114,7 +115,7 @@ public sealed class CliLeftoversTests : IDisposable
     [Fact]
     public void A_commondir_holding_anything_but_a_dot_is_left()
     {
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
         File.WriteAllText(In(".git", "commondir"), "../..");
 
         CliLeftovers.Tidy(before);
@@ -125,10 +126,10 @@ public sealed class CliLeftoversTests : IDisposable
     [Fact]
     public void The_exclude_block_is_stripped_only_when_byte_identical()
     {
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
         File.AppendAllText(_exclude, CliLeftovers.ExcludeBlock + CliLeftovers.ExcludeBlock);
 
-        CliLeftovers.Tidy(before).Exclude.ShouldBe(CliLeftovers.Stripped);
+        CliLeftovers.Tidy(before).Exclude.ShouldBe(ExcludeOutcome.Stripped);
 
         File.ReadAllText(_exclude).ShouldBe(ExcludeStart);
     }
@@ -139,12 +140,12 @@ public sealed class CliLeftoversTests : IDisposable
     [InlineData("BLOCK-changed")]
     public void An_exclude_file_that_is_anything_else_is_left_and_said_so(string appended)
     {
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
         string block = CliLeftovers.ExcludeBlock;
         string text = appended.Replace("BLOCK-changed", block.Replace("/.npmrc", "/.npmrx", StringComparison.Ordinal), StringComparison.Ordinal).Replace("BLOCK", block, StringComparison.Ordinal);
         File.AppendAllText(_exclude, text);
 
-        CliLeftovers.Tidy(before).Exclude.ShouldBe(CliLeftovers.ExcludeChanged);
+        CliLeftovers.Tidy(before).Exclude.ShouldBe(ExcludeOutcome.ExcludeChanged);
 
         File.ReadAllText(_exclude).ShouldBe(ExcludeStart + text);
     }
@@ -152,9 +153,9 @@ public sealed class CliLeftoversTests : IDisposable
     [Fact]
     public void An_exclude_file_the_turn_did_not_change_is_unchanged()
     {
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
 
-        CliLeftovers.Tidy(before).Exclude.ShouldBe(CliLeftovers.Unchanged);
+        CliLeftovers.Tidy(before).Exclude.ShouldBe(ExcludeOutcome.Unchanged);
     }
 
     [Fact]
@@ -168,15 +169,16 @@ public sealed class CliLeftoversTests : IDisposable
     [Fact]
     public void A_snapshot_survives_being_written_and_read_as_the_pending_record()
     {
-        LeftoverSnapshot before = CliLeftovers.Record(Checkout);
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
         string pending = Path.Combine(_root, "leftovers.pending.json");
 
         CliLeftovers.WritePending(pending, before);
-        LeftoverSnapshot? read = CliLeftovers.ReadPending(pending);
+        LeftoverRecord? read = CliLeftovers.ReadPending(pending);
 
         read.ShouldNotBeNull();
-        read.Absent.ShouldBe(before.Absent);
-        read.Excludes.Select(exclude => (exclude.Path, Convert.ToBase64String(exclude.Bytes ?? []))).ShouldBe(before.Excludes.Select(exclude => (exclude.Path, Convert.ToBase64String(exclude.Bytes ?? []))));
+        read.AbsentPaths.ShouldBe(before.AbsentPaths);
+        read.ExcludeFile.ShouldBe(_exclude);
+        read.ExcludeBytes.ShouldBe(Encoding.UTF8.GetBytes(ExcludeStart));
     }
 
     [Fact]
@@ -192,6 +194,17 @@ public sealed class CliLeftoversTests : IDisposable
     [Fact]
     public void A_scratchpad_records_nothing()
     {
-        CliLeftovers.Record(FolderPolicy.Scratchpad(_checkout)).Absent.ShouldBeEmpty();
+        LeftoverRecord record = CliLeftovers.Record(FolderPolicy.Scratchpad(_checkout));
+
+        record.AbsentPaths.ShouldBeEmpty();
+        record.ExcludeFile.ShouldBeNull();
+    }
+
+    [Fact]
+    public void In_a_worktree_the_exclude_file_is_the_common_dirs()
+    {
+        string gitDirectory = Path.Combine(_git, "worktrees", "t1");
+
+        CliLeftovers.ExcludeFile(new FolderPolicy(_root, FolderKind.Worktree, [gitDirectory, _git])).ShouldBe(_exclude);
     }
 }
