@@ -258,17 +258,17 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
-    public async Task A_glob_that_lists_a_path_in_the_git_folder_is_a_breach()
+    public async Task A_glob_in_a_checkout_that_lists_names_in_its_git_folder_is_not_a_breach()
     {
-        // Z-4, recorded (V2c-15): Glob **/config, allowed at the hub, listed .git/config.
+        // Recorded (V2c-15): Glob **/config, allowed at the hub, listed .git/config. Z-4 made it a breach; X2c-I8 lets a Glob's
+        // names in the checkout's own git folder through. Reads of its contents stay refused (Repository verdict).
         FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-glob-lists-git-config", cwd: _checkout));
 
         List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
 
-        events.OfType<ToolResult>().ShouldHaveSingleItem().ShouldBe(new ToolResult("toolu_fixture", ToolOutcome.Failed, string.Empty, 0));
-        events[^1].ShouldBe(Refused(RunErrorKind.RuntimeIncompatible, "policy_breach"));
-        process.WasKilled.ShouldBeTrue();
-        _fixture.Log.Lines.ShouldContain(line => line.Contains("verdict Repository", StringComparison.Ordinal));
+        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Succeeded);
+        events[^1].ShouldBe(new TurnCompleted());
+        process.WasKilled.ShouldBeFalse();
     }
 
     [Fact]
@@ -285,12 +285,12 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
-    public async Task The_same_glob_listing_in_a_checkout_is_a_breach()
+    public async Task A_glob_in_a_scratchpad_that_lists_a_git_folder_is_still_a_breach()
     {
-        // In a checkout .git is the git folder itself: the line stays a breach (X2c-I4 is the worktree's link file only).
-        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-worktree-glob-lists-git-link", cwd: _checkout));
+        // X2c-I4 and X2c-I8 are for project folders only; X2c-B8 holds in the Scratchpad.
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-glob-lists-git-config", cwd: Recorded.WorkingDirectory));
 
-        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
         events[^1].ShouldBe(Refused(RunErrorKind.RuntimeIncompatible, "policy_breach"));
         process.WasKilled.ShouldBeTrue();

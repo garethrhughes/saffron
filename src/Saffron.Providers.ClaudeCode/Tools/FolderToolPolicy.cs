@@ -295,9 +295,10 @@ public static class FolderToolPolicy
     /// <see cref="ToolVerdict.Allowed"/>.
     /// </summary>
     /// <param name="tool">
-    /// The tool whose result this is. A Glob's lines are names only, so in a worktree the line naming the worktree's own
-    /// <c>.git</c> link file is left out of the git-folder check (X2c-I4): <c>Glob **/*</c> lists it, and it says nothing of
-    /// any content. Every other line, and every other tool's, is checked as before.
+    /// The tool whose result this is. A Glob's lines are names only, so in a project folder the lines naming its own
+    /// <c>.git</c> are left out of the git-folder check: a worktree's link file (X2c-I4) and, in a checkout, the git folder
+    /// and the names under it (X2c-I8). <c>Glob **/*</c> lists them; reads of their contents stay refused (the
+    /// <c>Repository</c> verdict, the tripwire). Every other line, every other tool's, and the Scratchpad are checked as before.
     /// </param>
     public static ToolVerdict ListingVerdict(string text, FolderPolicy folder, string tool)
     {
@@ -308,25 +309,34 @@ public static class FolderToolPolicy
             return ToolVerdict.OutsideFolder;
         }
 
-        string checkedText = tool == "Glob" && folder.Kind == FolderKind.Worktree && WorktreeLinkFile(folder) is string link
-            ? string.Join('\n', text.Split('\n').Where(line => !NamesExactly(line.TrimEnd('\r'), link, folder.WorkingDirectory)))
+        string checkedText = tool == "Glob" && OwnGitEntry(folder) is (string own, bool isFolder)
+            ? string.Join('\n', text.Split('\n').Where(line => !NamesOwnGitEntry(line.TrimEnd('\r'), own, isFolder, folder.WorkingDirectory)))
             : text;
         return ListsGitPath(checkedText, folder) ? ToolVerdict.Repository : ToolVerdict.Allowed;
     }
 
-    /// <summary>As the three-argument form, for a listing of no named tool: every line is checked.</summary>
-    public static ToolVerdict ListingVerdict(string text, FolderPolicy folder) => ListingVerdict(text, folder, tool: string.Empty);
-
-    /// <summary>The worktree's <c>.git</c> as git makes it: a regular file at the working folder's root, not a link. Else null.</summary>
-    private static string? WorktreeLinkFile(FolderPolicy folder)
+    /// <summary>
+    /// The project folder's own <c>.git</c> as git makes it, not a link: a worktree's link file (X2c-I4), or a checkout's git
+    /// folder (X2c-I8). Null for the Scratchpad (X2c-B8 holds there) or anything else at that name.
+    /// </summary>
+    private static (string Path, bool IsFolder)? OwnGitEntry(FolderPolicy folder)
     {
-        string link = Path.Combine(folder.WorkingDirectory, GitFolder);
-        FileInfo file = new(link);
-        return file.Exists && file.LinkTarget is null && (file.Attributes & FileAttributes.ReparsePoint) == 0 ? link : null;
+        string own = Path.Combine(folder.WorkingDirectory, GitFolder);
+        FileSystemInfo entry = folder.Kind == FolderKind.Checkout ? new DirectoryInfo(own) : new FileInfo(own);
+        bool real = entry.Exists && entry.LinkTarget is null && (entry.Attributes & FileAttributes.ReparsePoint) == 0;
+        return (folder.Kind, real) switch
+        {
+            (FolderKind.Worktree, true) => (own, false),
+            (FolderKind.Checkout, true) => (own, true),
+            _ => null,
+        };
     }
 
-    /// <summary>A listing line that is the path <paramref name="link"/> itself, relative to the folder or absolute, read without links.</summary>
-    private static bool NamesExactly(string line, string link, string workingDirectory)
+    /// <summary>
+    /// A listing line, relative to the folder or absolute and read without links, that is the own <c>.git</c> entry, or for a
+    /// git folder a path under it. A line with a count (<c>:N</c>) is never one.
+    /// </summary>
+    private static bool NamesOwnGitEntry(string line, string own, bool isFolder, string workingDirectory)
     {
         if (line.Length == 0 || line.Contains(':', StringComparison.Ordinal))
         {
@@ -335,7 +345,9 @@ public static class FolderToolPolicy
 
         try
         {
-            return string.Equals(Path.GetFullPath(Unresolved(line, workingDirectory)), link, StringComparison.Ordinal);
+            string full = Path.GetFullPath(Unresolved(line, workingDirectory));
+            return string.Equals(full, own, StringComparison.Ordinal)
+                || (isFolder && full.StartsWith(own + Path.DirectorySeparatorChar, StringComparison.Ordinal));
         }
         catch (Exception failure) when (failure is ArgumentException or NotSupportedException or PathTooLongException)
         {

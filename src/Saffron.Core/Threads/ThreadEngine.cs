@@ -505,6 +505,10 @@ internal sealed partial class ThreadEngine(
         if (workspace is not null)
         {
             ops.Add(new InsertWorkspace(workspace));
+            WorkspacePayload payload = workspace.Kind == WorkspaceKind.Worktree
+                ? new WorkspacePayload("worktree", workspace.Branch, workspace.BaseRef, workspace.BaseCommit)
+                : new WorkspacePayload("checkout");
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Workspace, JsonSerializer.Serialize(payload, EventJson.Default.WorkspacePayload), stepExecutionId: null)));
         }
 
         ops.AddRange(made.ExtraOps);

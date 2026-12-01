@@ -25,6 +25,12 @@ public static class EventKinds
     /// <summary>A call was decided, by a rule or the user (section 5.2). Names its <c>tool_call</c> by <c>ref_seq</c>.</summary>
     public const string Decision = "decision";
 
+    /// <summary>
+    /// Where a project thread runs, written with the thread (feature 0004, sections 9.3 and 14; X2c-I9): its kind, and for a
+    /// worktree the branch, base ref and base commit. No path. The event log shows its kind alone.
+    /// </summary>
+    public const string Workspace = "workspace";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -100,6 +106,9 @@ public sealed record StateChangedPayload(string From, string To, string? Reason 
 /// <param name="RetryAfter">Unix milliseconds, when the provider said when to try again.</param>
 public sealed record ErrorPayload(string Kind, bool Retryable, long? RetryAfter, string Code);
 
+/// <param name="Kind"><c>worktree</c> or <c>checkout</c>.</param>
+public sealed record WorkspacePayload(string Kind, string? Branch = null, string? BaseRef = null, string? BaseCommit = null);
+
 /// <summary>The value of the <c>workspace.selection</c> setting.</summary>
 public sealed record SelectionSetting(string Kind, string? ThreadId = null, string? ProjectId = null);
 
@@ -135,6 +144,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(ToolResultPayload))]
 [JsonSerializable(typeof(RequestPayload))]
 [JsonSerializable(typeof(DecisionPayload))]
+[JsonSerializable(typeof(WorkspacePayload))]
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]

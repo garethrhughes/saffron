@@ -65,13 +65,47 @@ public sealed class WorktreeLinkListingTests : IDisposable
         FolderToolPolicy.ListingVerdict(".git", InWorktree, "Grep").ShouldBe(ToolVerdict.Repository);
     }
 
-    [Fact]
-    public void In_a_checkout_a_glob_listing_that_names_dot_git_is_still_repository()
-    {
-        string checkout = Path.Combine(_root, "repo");
-        FolderPolicy inCheckout = new(checkout, FolderKind.Checkout, [_common]);
+    private FolderPolicy InCheckout => new(Path.Combine(_root, "repo"), FolderKind.Checkout, [_common]);
 
-        FolderToolPolicy.ListingVerdict(".git", inCheckout, "Glob").ShouldBe(ToolVerdict.Repository);
+    [Theory]
+    [InlineData("README.md\n.git/config\n.git/refs/heads/main\n.git/hooks/pre-commit.sample")]
+    [InlineData(".git")]
+    [InlineData("./.git/HEAD")]
+    public void In_a_checkout_a_glob_listing_of_names_in_its_own_git_folder_is_allowed(string listing)
+    {
+        // X2c-I8: the 2c integrated run saw Glob **/* in My checkout list the whole .git folder and end the turn.
+        FolderToolPolicy.ListingVerdict(listing, InCheckout, "Glob").ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Theory]
+    [InlineData("vendor/lib/.git/config")]
+    [InlineData(".git/config:2")]
+    public void In_a_checkout_another_git_folder_or_a_count_is_still_repository(string listing)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "repo", "vendor", "lib", ".git"));
+
+        FolderToolPolicy.ListingVerdict(listing, InCheckout, "Glob").ShouldBe(ToolVerdict.Repository);
+    }
+
+    [Fact]
+    public void In_a_checkout_a_grep_listing_in_its_git_folder_is_still_repository()
+    {
+        FolderToolPolicy.ListingVerdict(".git/config", InCheckout, "Grep").ShouldBe(ToolVerdict.Repository);
+    }
+
+    [Fact]
+    public void In_a_checkout_whose_git_folder_is_a_link_a_glob_listing_in_it_is_still_a_breach()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string checkout = Path.Combine(_root, "linked");
+        Directory.CreateDirectory(checkout);
+        Directory.CreateSymbolicLink(Path.Combine(checkout, ".git"), _common);
+
+        FolderToolPolicy.ListingVerdict(".git/config", new FolderPolicy(checkout, FolderKind.Checkout, [_common]), "Glob").ShouldNotBe(ToolVerdict.Allowed);
     }
 
     [Fact]

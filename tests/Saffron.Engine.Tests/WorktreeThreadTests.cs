@@ -50,6 +50,52 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_worktree_thread_starts_with_a_workspace_event_naming_its_branch_and_base()
+    {
+        // X2c-I9 (sections 9.3 and 14, AC-2): kind, branch, base ref and commit; no path.
+        await StartWithRepositoryAsync();
+
+        ThreadId thread = await RunAsync("Tidy the notes", new Placement(WorkspaceKind.Worktree, "develop"));
+
+        string branch = "saffron/tidy-the-notes-" + thread.Value[^6..];
+        _fixture.Column("SELECT seq || '|' || kind || '|' || payload_json FROM event WHERE kind = 'workspace'")
+            .ShouldBe([$"1|workspace|{{\"kind\":\"worktree\",\"branch\":\"{branch}\",\"base_ref\":\"develop\",\"base_commit\":\"{FakeGitTool.CommitOf("develop")}\"}}"]);
+    }
+
+    [Fact]
+    public async Task A_checkout_thread_starts_with_a_workspace_event_of_its_kind_only()
+    {
+        await StartWithRepositoryAsync();
+
+        await RunAsync("Hello", new Placement(WorkspaceKind.Checkout, null));
+
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'workspace'").ShouldBe(["{\"kind\":\"checkout\"}"]);
+    }
+
+    [Fact]
+    public async Task A_scratchpad_thread_has_no_workspace_event()
+    {
+        await _fixture.StartAsync();
+
+        StartThreadResult started = await Threads.StartAsync(new ScratchpadSource(), "Hello", Token);
+        await using ThreadView view = _fixture.Observe(started.ShouldBeOfType<ThreadStarted>().Id);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'workspace'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task The_event_log_shows_the_workspace_event_by_its_kind_alone()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+
+        EventLogBatch log = await TurnTests.FirstAsync(_fixture.Engine.Threads.ObserveEventLogAsync(thread, 50, Token));
+
+        log.Rows.Single(row => row.Kind == "workspace").Fields.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_header_shows_the_branch_and_names_the_base()
     {
         await StartWithRepositoryAsync();
