@@ -50,6 +50,35 @@ public sealed class FolderPolicyTests
         }
     }
 
+    [Theory]
+    [InlineData("?git/config")]
+    [InlineData("*git/config")]
+    [InlineData("[.]git/config")]
+    [InlineData("**/?git/HEAD")]
+    [InlineData("{src,?git}/config")]
+    [InlineData(".g*/HEAD")]
+    [InlineData("?GIT/config")]
+    [InlineData("*/[.]git/**")]
+    [InlineData("*.*")]
+    public void A_glob_pattern_any_part_of_which_matches_dot_git_is_refused_as_repository(string pattern)
+    {
+        // Review D (reviewer 6): X2c-I8 lets a Glob's names through, so the pattern itself must not name the git folder.
+        foreach (string kind in (string[])["Worktree", "Checkout"])
+        {
+            Verdict(Kind(kind), "Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldBe(ToolVerdict.Repository, kind);
+        }
+    }
+
+    [Theory]
+    [InlineData("**/*")]
+    [InlineData("**/*.cs")]
+    [InlineData("src/**")]
+    [InlineData("*")]
+    public void A_glob_pattern_of_bare_wildcards_or_other_names_is_not(string pattern)
+    {
+        Verdict(InCheckout, "Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldNotBe(ToolVerdict.Repository);
+    }
+
     [Fact]
     public void A_read_of_dot_git_config_by_absolute_path_is_refused_as_repository()
     {
@@ -96,7 +125,6 @@ public sealed class FolderPolicyTests
     [InlineData("Glob", """{"pattern":"**/config"}""")]
     [InlineData("Glob", """{"pattern":"**/*.cs"}""")]
     [InlineData("Glob", """{"pattern":".github/**"}""")]
-    [InlineData("Glob", """{"pattern":"*.*"}""")]
     [InlineData("Grep", """{"pattern":"\\.git","path":"src"}""")]
     [InlineData("Grep", """{"pattern":"token","glob":"*.gitignore"}""")]
     public void A_search_that_does_not_name_a_git_folder_is_left_to_the_listing_check(string tool, string inputJson)

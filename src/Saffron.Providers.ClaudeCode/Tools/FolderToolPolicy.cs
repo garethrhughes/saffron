@@ -154,8 +154,9 @@ public static class FolderToolPolicy
 
     /// <summary>
     /// A pattern one of whose brace expansions has a part, or an extended-glob alternative, that names <c>.git</c>: the
-    /// name itself, or a part starting with a dot that matches it as a glob (<c>.g*</c>, <c>.gi?</c>). A pattern that
-    /// cannot be expanded names one (fail closed). Wider wildcards (<c>**</c>, <c>*</c>) are left to the listing check.
+    /// name itself, or any part that matches it as a glob (<c>.g*</c>, <c>?git</c>, <c>*git</c>, <c>[.]git</c>; review D).
+    /// A pattern that cannot be expanded names one (fail closed). A part of bare stars (<c>**</c>, <c>*</c>) is left to
+    /// the listing check.
     /// </summary>
     private static bool PatternNamesGitFolder(string pattern)
     {
@@ -165,8 +166,10 @@ public static class FolderToolPolicy
             return true;
         }
 
+        // Review D: any part that matches the name, wildcard or class included (?git, *git, [.]git), except a part of bare
+        // stars (*, **), which the listing check covers (X2c-I4, X2c-I8: names only).
         return expansions.SelectMany(expansion => expansion.Split(PartSeparators)).Any(part =>
-            string.Equals(part, GitFolder, StringComparison.OrdinalIgnoreCase) || (part.StartsWith('.') && GlobMatches(part, GitFolder)));
+            string.Equals(part, GitFolder, StringComparison.OrdinalIgnoreCase) || (part.Length > 0 && part.Any(c => c != '*') && GlobMatches(part, GitFolder)));
     }
 
     /// <summary>Whether a glob part (<c>*</c>, <c>?</c>, <c>[…]</c>) matches <paramref name="name"/>, ignoring case.</summary>
