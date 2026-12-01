@@ -67,6 +67,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     private const string SandboxCheckoutGit = "sandbox_checkout_git";
 
+    /// <summary>Z-1's pending record, in the thread's state folder: what was absent before a project turn that has not been tidied yet.</summary>
+    private const string PendingLeftoversFile = "leftovers.pending.json";
+
     /// <summary>The control requests the CLI is known to send; any other subtype is logged as <c>other</c>.</summary>
     private static readonly HashSet<string> KnownControlSubtypes = new(StringComparer.Ordinal) { "can_use_tool", "interrupt", "initialize", "set_permission_mode", "mcp_message", "hook_callback" };
 
@@ -221,9 +224,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
         bool bridged = request.GrantedTools.Count > 0;
         TurnClock clock = new(_time);
         PermissionTool? tool = bridged ? new PermissionTool(host, request, clock, _logger, cancellationToken) : null;
+        LeftoverSnapshot? leftovers = RecordLeftovers(request);
         (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool);
         if (process is null)
         {
+            TidyLeftovers(request, leftovers);
             TurnFailedWith(_logger, refused!.Kind, refused.Code, apiErrorStatus: 0, exitCode: -1);
             yield return refused;
             yield break;
@@ -549,10 +554,66 @@ public sealed partial class ClaudeCodeProvider : IProvider
             await EndTreeAsync(request, host, tree, killReason).ConfigureAwait(false);
             bridge?.Dispose();
             await AfterStopAsync(process, errors).ConfigureAwait(false);
+
+            // Z-1: once the CLI has gone, what it left in the project.
+            TidyLeftovers(request, leftovers);
             if (breached)
             {
                 ForgetBreachedSession(request);
             }
+        }
+    }
+
+    /// <summary>
+    /// Z-1, before a project turn's spawn: a turn cut short is tidied first from its pending record, then what is absent now
+    /// is recorded and written as the new pending record. Null for the Scratchpad, whose folder is Saffron's.
+    /// </summary>
+    private LeftoverSnapshot? RecordLeftovers(TurnRequest request)
+    {
+        if (request.Folder == FolderKind.Scratchpad)
+        {
+            return null;
+        }
+
+        string pending = Path.Combine(request.ProviderStateDirectory, PendingLeftoversFile);
+        try
+        {
+            PrivateFiles.CreateDirectory(request.ProviderStateDirectory);
+            if (CliLeftovers.ReadPending(pending) is LeftoverSnapshot earlier)
+            {
+                LeftoverTidy tidied = CliLeftovers.Tidy(earlier);
+                LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
+            }
+
+            LeftoverSnapshot snapshot = CliLeftovers.Record(FolderPolicy.For(request));
+            CliLeftovers.WritePending(pending, snapshot);
+            return snapshot;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Without a pending record a turn cut short is not tidied later; this turn's own tidy-up still runs.
+            LeftoversTidied(_logger, -1, "pending_unwritten");
+            return CliLeftovers.Record(FolderPolicy.For(request));
+        }
+    }
+
+    /// <summary>Z-1, after the turn: the tidy-up, logged with its count and the exclude outcome; then the pending record goes.</summary>
+    private void TidyLeftovers(TurnRequest request, LeftoverSnapshot? snapshot)
+    {
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        LeftoverTidy tidied = CliLeftovers.Tidy(snapshot);
+        LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
+        try
+        {
+            File.Delete(Path.Combine(request.ProviderStateDirectory, PendingLeftoversFile));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Tidied again before the thread's next turn: removing only what is still empty and listed is safe to repeat.
         }
     }
 
@@ -1054,7 +1115,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
     [LoggerMessage(EventId = 4022, Level = LogLevel.Warning, Message = "Unexpected control request from the CLI: {Subtype}; the turn is stopped")]
     private static partial void UnexpectedControlRequest(ILogger logger, string subtype);
 
-    // Feature 0004, section 10: a code only, never the folder.
+    // Feature 0004, section 10: counts and codes only, never a path or a name.
+    [LoggerMessage(EventId = 4024, Level = LogLevel.Information, Message = "CLI leftovers tidied: {Count} entries removed, info/exclude {Outcome}")]
+    private static partial void LeftoversTidied(ILogger logger, int count, string outcome);
+
     [LoggerMessage(EventId = 4025, Level = LogLevel.Warning, Message = "Workspace check before spawn failed: {Code}")]
     private static partial void WorkspaceCheckFailed(ILogger logger, string code);
 

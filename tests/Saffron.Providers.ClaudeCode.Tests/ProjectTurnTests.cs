@@ -1,5 +1,6 @@
 using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
+using Saffron.Providers.ClaudeCode.Processes;
 using Shouldly;
 using Xunit;
 
@@ -210,6 +211,50 @@ public sealed class ProjectTurnTests : IDisposable
         events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Failed);
         events[^1].ShouldBe(Refused(RunErrorKind.SandboxCheckoutGit, "sandbox_checkout_git"));
         events.OfType<UsageReported>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_the_cli_leaves_in_a_checkout_is_tidied_after_the_turn()
+    {
+        // Z-1 (V2c-2), done by the stand-in CLI as it starts: an empty placeholder, a git-dir entry and the exclude block.
+        Directory.CreateDirectory(Path.Combine(_common, "info"));
+        string exclude = Path.Combine(_common, "info", "exclude");
+        File.WriteAllText(exclude, "# git's own\n");
+        Action<FakeChildProcess, ProcessStart>? started = _fixture.Launcher.Started;
+        _fixture.Launcher.Started = (process, start) =>
+        {
+            started?.Invoke(process, start);
+            File.WriteAllBytes(Path.Combine(_checkout, ".env"), []);
+            Directory.CreateDirectory(Path.Combine(_common, "branches"));
+            File.AppendAllText(exclude, Tools.CliLeftovers.ExcludeBlock);
+        };
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events[^1].ShouldBe(new TurnCompleted());
+        File.Exists(Path.Combine(_checkout, ".env")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(_common, "branches")).ShouldBeFalse();
+        File.ReadAllText(exclude).ShouldBe("# git's own\n");
+        File.Exists(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json")).ShouldBeFalse();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI leftovers tidied: 2 entries removed, info/exclude stripped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_turn_cut_short_is_tidied_before_the_threads_next_turn()
+    {
+        // The pending record of a turn whose app died: what was absent then, and is now an empty CLI entry, goes.
+        string env = Path.Combine(_checkout, ".env");
+        Tools.LeftoverSnapshot earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common]));
+        Directory.CreateDirectory(_fixture.StateDirectory);
+        Tools.CliLeftovers.WritePending(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json"), earlier);
+        File.WriteAllBytes(env, []);
+        _fixture.Files.File(env, size: 0);
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        await _fixture.RunAsync(CheckoutRequest());
+
+        File.Exists(env).ShouldBeFalse();
     }
 
     [Fact]
