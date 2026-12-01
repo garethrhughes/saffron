@@ -76,6 +76,9 @@ public sealed class UserConfigurationTests : IDisposable
         _sandbox.TreeOf(place, second.Tree).ShouldContain("100644 " + _sandbox.BlobIdOf(Path.Combine(repository, "a.txt")) + " a.txt");
     }
 
+    // A guard for another git, not a proof of the fix (review round 2, N7): on git 2.53.0 this passes with the user's
+    // configuration read too (V2d-18: the status-change time moves and the new mode is recorded either way), so today
+    // it cannot fail. Kept because the key is one that could lose a change on a git that reads it differently.
     [Fact]
     public async Task A_file_made_executable_is_recorded_when_the_user_tells_git_to_ignore_modes()
     {
@@ -90,6 +93,7 @@ public sealed class UserConfigurationTests : IDisposable
         _sandbox.TreeOf(place, second.Tree).ShouldContain("100755 " + _sandbox.BlobIdOf(Path.Combine(repository, "b.txt")) + " b.txt");
     }
 
+    // As the test above: it passes on git 2.53.0 before the fix as after, so today it cannot fail (N7). A guard only.
     [Fact]
     public async Task A_file_replaced_by_a_link_is_recorded_as_a_link_when_the_user_tells_git_there_are_no_links()
     {

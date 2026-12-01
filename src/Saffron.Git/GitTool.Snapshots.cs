@@ -302,7 +302,12 @@ public sealed partial class GitTool
         {
             // Review R10: the sweep walks the whole store, so it runs before a capture only. A diff writes nothing, and
             // a snapshot's commit and ref follow a capture that has just swept.
-            SnapshotStoreFiles.CopyExclude(place, _files, _options.MostExcludeBytes);
+            if (!SnapshotStoreFiles.CopyExclude(place, _files, _options.MostExcludeBytes))
+            {
+                // X2d-R4, review round 2: fail-open, and said. The thread's id and nothing of the file.
+                ExcludeNotHonoured(_logger, place.ThreadId);
+            }
+
             SnapshotStoreFiles.Sweep(place);
         }
 
@@ -573,6 +578,9 @@ public sealed partial class GitTool
 
     [LoggerMessage(EventId = 6009, Level = LogLevel.Warning, Message = "Git snapshot: {Count} paths git passed over, counted as not recorded")]
     private static partial void PathsIgnored(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 6010, Level = LogLevel.Warning, Message = "Git snapshot of thread {SnapshotThreadId}: the user's exclude file is there but is not a regular file within the bound, so it is not honoured and what it ignores is recorded")]
+    private static partial void ExcludeNotHonoured(ILogger logger, string snapshotThreadId);
 
     [LoggerMessage(EventId = 6008, Level = LogLevel.Debug, Message = "Git snapshot paths: {ToAdd} to add, {ToRemove} to remove, {TooLarge} too large, {Nested} nested, {Other} other")]
     private static partial void SnapshotPaths(ILogger logger, int toAdd, int toRemove, int tooLarge, int nested, int other);

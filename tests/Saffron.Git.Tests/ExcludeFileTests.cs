@@ -98,6 +98,38 @@ public sealed class ExcludeFileTests : IDisposable
         device.Tree.ShouldBe(over.Tree);
     }
 
+    [Fact]
+    public async Task An_exclude_file_that_is_there_and_not_honoured_is_said_in_the_log_by_the_threads_id_alone()
+    {
+        // Review round 2, G-3: X2d-R4 was silent. One fixed warning a capture, with the thread's id and nothing of the file.
+        string repository = Checkout();
+        string exclude = Path.Combine(repository, ".git", "info", "exclude");
+        string elsewhere = _sandbox.Combine("canary-shared-ignore");
+        File.WriteAllText(elsewhere, "*.private\n");
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { MostExcludeBytes = 64 });
+        SnapshotPlace place = _sandbox.Place(repository, thread: "thread-7");
+        int Said() => _sandbox.Logger.Lines.Count(line => line.Id.Id == 6010);
+
+        File.WriteAllText(exclude, "*.private\n");
+        await tool.CaptureTreeAsync(place, TestContext.Current.CancellationToken);
+        int honoured = Said();
+        File.Delete(exclude);
+        await tool.CaptureTreeAsync(place, TestContext.Current.CancellationToken);
+        int absent = Said();
+        File.CreateSymbolicLink(exclude, elsewhere);
+        await tool.CaptureTreeAsync(place, TestContext.Current.CancellationToken);
+        int linked = Said();
+        File.Delete(exclude);
+        File.WriteAllText(exclude, new string('#', 65));
+        await tool.CaptureTreeAsync(place, TestContext.Current.CancellationToken);
+        int oversize = Said();
+
+        (honoured, absent, linked, oversize).ShouldBe((0, 0, 1, 2));
+        string[] said = [.. _sandbox.Logger.Lines.Where(line => line.Id.Id == 6010).Select(line => line.Text)];
+        said.ShouldAllBe(text => text.Contains("thread-7", StringComparison.Ordinal));
+        _sandbox.Logger.Lines.ShouldAllBe(line => !line.Text.Contains("canary-shared-ignore", StringComparison.Ordinal) && !line.Text.Contains(exclude, StringComparison.Ordinal));
+    }
+
     private static void Run(string program, params string[] arguments)
     {
         ProcessStartInfo start = new(program) { UseShellExecute = false };
