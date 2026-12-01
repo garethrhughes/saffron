@@ -49,6 +49,9 @@ public static class EngineServices
                     PassThroughEnvironment = passThrough,
                     ProbeStateDirectory = Path.Combine(paths.ProviderRoot, "probe"),
                     PreflightDirectory = Path.Combine(paths.ProviderRoot, "preflight"),
+
+                    // The no-repository git pin (contract 8) lives in the data folder; without it every turn is refused.
+                    DataDirectory = paths.DataDirectory,
                 },
                 new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());

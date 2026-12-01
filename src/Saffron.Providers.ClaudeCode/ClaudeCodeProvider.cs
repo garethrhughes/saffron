@@ -203,6 +203,15 @@ public sealed partial class ClaudeCodeProvider : IProvider
             yield break;
         }
 
+        if (_options.DataDirectory is null)
+        {
+            // Review, last Minor: the no-repository git pin (contract 8) is a folder in the data folder; without one, no turn.
+            TurnFailed noData = new(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "data_folder_missing");
+            TurnFailedWith(_logger, noData.Kind, noData.Code, apiErrorStatus: 0, exitCode: -1);
+            yield return noData;
+            yield break;
+        }
+
         if (!IsTestedVersion(pin.Version) && !request.RuntimeUntestedAllowed)
         {
             // Infosec F9: an untested version runs only with the user's allowance, which Core gives after its preflight passed (O-2 b).
@@ -744,7 +753,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         try
         {
-            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory)), run, null);
+            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."))), run, null);
         }
         catch (Win32Exception)
         {

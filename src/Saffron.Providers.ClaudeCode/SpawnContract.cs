@@ -291,16 +291,17 @@ public static class SpawnContract
     /// A turn: the pinned target, the turn's tools, the thread's folders and the token; with tools, the bridge. Started
     /// as a session leader that the operating system ends with the app (section 7.1).
     /// </summary>
-    /// <param name="dataDirectory">Saffron's data folder: a turn with no repository of its own is pinned to <see cref="NoRepository"/> in it.</param>
-    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge = null, string? dataDirectory = null)
+    /// <param name="dataDirectory">Saffron's data folder: a turn with no repository of its own is pinned to <see cref="NoRepository"/> in it. Required (the adapter refuses a turn without one).</param>
+    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge, string dataDirectory)
     {
+        ArgumentNullException.ThrowIfNull(dataDirectory);
         ArgumentNullException.ThrowIfNull(pin);
         ArgumentNullException.ThrowIfNull(request);
         bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
             pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge),
             Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
-                : dataDirectory is null ? null : NoRepository(dataDirectory, request.WorkingDirectory)),
+                : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
     }
 

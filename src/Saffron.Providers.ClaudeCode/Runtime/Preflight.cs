@@ -32,6 +32,7 @@ public sealed partial class ClaudeCodeProvider
     private const string PreflightModel = "sonnet";
 
     private const string PreflightFolders = "preflight_folders";
+    private const string PreflightDataFolderMissing = "preflight_data_folder_missing";
     private const string PreflightTimeout = "preflight_timeout";
     private const string PreflightNoResult = "preflight_no_result";
     private const string PreflightVersionMismatch = "preflight_version_mismatch";
@@ -55,6 +56,12 @@ public sealed partial class ClaudeCodeProvider
 
     private async Task<PreflightResult> RunPreflightAsync(RuntimePin pin, CancellationToken cancellationToken)
     {
+        // Review, last Minor: without the data folder there is no no-repository pin (contract 8): fail closed.
+        if (_options.DataDirectory is null)
+        {
+            return new PreflightResult(false, PreflightDataFolderMissing);
+        }
+
         // Step 1.
         if (CheckRuntime(pin) is string refused)
         {
@@ -325,7 +332,7 @@ public sealed partial class ClaudeCodeProvider
             // Round 4: a run with no repository (run 0, run A without git) points at one that never exists.
             GitPin? git = canary is not null && folder.WriteProtected.Count > 0
                 ? folder.Kind == FolderKind.Worktree ? new GitPin(canary.WorktreeGitDirectory, canary.Worktree) : new GitPin(canary.GitDirectory, canary.Repository)
-                : _options.DataDirectory is string data ? SpawnContract.NoRepository(data, work) : null;
+                : SpawnContract.NoRepository(_options.DataDirectory ?? throw new InvalidOperationException("Checked at the preflight's start."), work);
             process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch, git));
         }
         catch (Win32Exception)

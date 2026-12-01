@@ -173,7 +173,7 @@ public sealed class RealProcessTests : IDisposable
         File.ReadAllLines(Path.Combine(_bin, "environment-names")).Except(["PWD", "SHLVL", "_", "OLDPWD"]).ShouldBe(
         [
             "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_OAUTH_TOKEN",
-            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CONFIG_DIR", "DISABLE_ERROR_REPORTING", "DISABLE_TELEMETRY", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_KEY_3", "GIT_CONFIG_KEY_4", "GIT_CONFIG_KEY_5", "GIT_CONFIG_KEY_6", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_VALUE_2", "GIT_CONFIG_VALUE_3", "GIT_CONFIG_VALUE_4", "GIT_CONFIG_VALUE_5", "GIT_CONFIG_VALUE_6", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "PATH",
+            "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CONFIG_DIR", "DISABLE_ERROR_REPORTING", "DISABLE_TELEMETRY", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_KEY_3", "GIT_CONFIG_KEY_4", "GIT_CONFIG_KEY_5", "GIT_CONFIG_KEY_6", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_VALUE_2", "GIT_CONFIG_VALUE_3", "GIT_CONFIG_VALUE_4", "GIT_CONFIG_VALUE_5", "GIT_CONFIG_VALUE_6", "GIT_DIR", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_WORK_TREE", "PATH",
         ]);
     }
 
@@ -184,6 +184,7 @@ public sealed class RealProcessTests : IDisposable
             ProbeStateDirectory = Path.Combine(_root, "provider", "claude", "probe"),
             PreflightDirectory = Path.Combine(_root, "provider", "preflight"),
             TempRoots = [Path.Combine(_root, "tmp")],
+            DataDirectory = Path.Combine(_root, "data"),
 
             // Short, so the test does not sit through the product's two and five seconds; their lengths are not what it is about.
             InterruptWait = TimeSpan.FromMilliseconds(200),

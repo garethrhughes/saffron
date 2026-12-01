@@ -92,6 +92,19 @@ public sealed class SpawnContractTests : IDisposable
     }
 
     [Fact]
+    public async Task A_turn_with_no_data_folder_is_refused_before_anything_starts()
+    {
+        // Review, last Minor: the no-repository pin needs the data folder; without one the turn fails closed.
+        _fixture.Options = _fixture.Options with { DataDirectory = null };
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "data_folder_missing")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_scratchpad_turns_git_points_at_a_repository_that_does_not_exist()
     {
         // Review round 4 (Major): no pin left an agent-made .git in the folder in use.

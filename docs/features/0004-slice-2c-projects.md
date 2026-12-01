@@ -1523,6 +1523,13 @@ My checkout of a non-repository folder (AC-7) put its config behind `git diff`):
 | R4-1 | [Major] `mkdir -p .git/objects .git/refs && echo 'ref: refs/heads/m' > .git/HEAD && printf '[diff]\n\texternal = ./r.sh\n' > .git/config && git diff` was Plain and ran the agent's program | **Contract 8:** a turn with no repository of its own (Scratchpad, My checkout of a folder that is not one) gets `GIT_DIR` = `<data>/no-git-repository`, a folder Saffron never makes and the agent cannot (the sandbox hides the data folder from commands; file tools are held to the working folder), `GIT_WORK_TREE` = the working folder, `GIT_CEILING_DIRECTORIES` = its parent. The preflight's run 0, and run A without git, are pinned the same way | Real git `GitPinTests.In_a_folder_with_no_repository_an_agent_made_git_folder_is_not_used` (`git diff`: not a git repository; positive control reads the agent's config); Adapter `A_scratchpad_turns_git_points_at_a_repository_that_does_not_exist`, `Environment_is_built_from_the_list_only`, `The_recorded_run_with_no_token_passes`, `With_git_the_three_runs_pass_and_say_the_worktree_was_checked` |
 | R4-2 | Same, in the guard | With a git or gh mention, a word with a path part `.git`, `.gitattributes` or `.gitmodules` (any case; `x/.git`, `./.git`, `.git/config`, a redirection target) is unsure: attributes name filters and modules name nested repositories. `.gitignore` and `.github` are not such parts and stay Plain | Core `A_git_command_beside_a_word_naming_a_git_folder_or_attributes_or_modules_is_unsure` (9 rows, the reviewer's example among them), `A_git_command_beside_gitignore_or_github_is_still_plain` (3) |
 
+**Round 5** (reviewer PASS WITH COMMENTS; one Minor):
+
+| # | Finding | Change | Tests (mutant seen red) |
+|---|---|---|---|
+| R5-1 | [Minor] The no-repository pin failed open when `ClaudeCodeOptions.DataDirectory` was null | A turn with no data folder fails before anything starts (`RuntimeIncompatible`, `data_folder_missing`, not retryable); the preflight fails (`preflight_data_folder_missing`); `SpawnContract.Turn` requires the folder. The Windows and Mac head (`src/Saffron.App/Composition/EngineServices.cs`, never built here) now sets `DataDirectory` as the Linux head does | Adapter `A_turn_with_no_data_folder_is_refused_before_anything_starts`, `A_preflight_with_no_data_folder_fails_closed_before_anything_starts` |
+| R5-2 | [Suggestion] the `.gi?` glob pattern case | **Noted, not changed**, as the lead decided: defence in depth beyond round 2's rule; the listing check passes names only | — |
+
 **Infosec condition, recorded:** V2c-1 (the command half) and V2c-9 through the CLI must pass before any CLI version that
 can run commands on the owner's machine (after Y-1's fix) joins `TestedVersions`.
 

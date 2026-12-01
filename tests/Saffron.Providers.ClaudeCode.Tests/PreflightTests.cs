@@ -26,6 +26,18 @@ public sealed class PreflightTests : IDisposable
     private string Work => Path.Combine(_fixture.Options.PreflightDirectory, "work");
 
     [Fact]
+    public async Task A_preflight_with_no_data_folder_fails_closed_before_anything_starts()
+    {
+        // Review, last Minor: no data folder, no no-repository pin: the preflight does not run the CLI.
+        _fixture.Options = _fixture.Options with { DataDirectory = null };
+
+        PreflightResult result = await _fixture.Provider.PreflightAsync(_fixture.Pin(), TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new PreflightResult(false, "preflight_data_folder_missing"));
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_recorded_run_with_no_token_passes()
     {
         EnqueueRecorded();
