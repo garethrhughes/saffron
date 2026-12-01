@@ -12,6 +12,9 @@ point is pending review.
 the override, the preflight), with point 5 gaining the content hash below. Amends
 [0006](0006-provider-interface-claude-code-cli-first.md): its S3 amendment's bridge contract comes
 back, with every granted tool asking.
+**Superseded in part by:** [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) (contract
+version 8; points 1 and 3 gain the git environment, the git pin, the project policy, `denyWrite` and
+the git deny rules; points 2 and 4 to 10 stand; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (the policy's `denyRead` narrows what a
 command can read) · **Risks:** R-024 treated, R-014 first exercised, R-031 raised, R-017 widened;
 all pending the owner

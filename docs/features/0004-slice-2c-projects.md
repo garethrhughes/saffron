@@ -1928,7 +1928,7 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-23 | `GitGuard` in the permission engine, before thread rules, in every thread, with section 6.2's definition of "unsure" | AC-5, precisely | Nothing |
 | D-24 | The refused set: commit-making and publishing subcommands and every `gh` (6.2 step 3) | ADR 0012: agents never commit or push | Nothing |
 | D-25 | Also refused as unsure: an unreadable command word and `eval` | They hide the program | Nothing |
-| D-26 | Isolation preflight: three token-free runs, the signals of 7.3, failure blocks the version and its override (O-4) | AC-4, 0019 | Adds to 0020 point 5 |
+| D-26 | Isolation preflight: three token-free runs, the signals of 7.3, failure blocks the version and its override (O-4) | AC-4, 0019 | Adds to 0020 point 7 |
 | D-27 | The canary's `.env` and settings `env` read through the bridge's `/proc/<pid>/environ` (names only) | The CLI passes its environment to the bridge (V2b-7) | Nothing |
 | D-28 | `CLAUDE.md`'s signal chosen by V2c-3's tiers; manual per tested version otherwise | No token in the preflight | Nothing |
 | D-29 | A preflight without git passes without the worktree run and records it; a worktree thread waits for one with git | Scratchpad users need no git | Nothing |
@@ -1967,7 +1967,12 @@ they touch. Z-1 and Z-3 were stop conditions.
 
 ## ADRs this design needs
 
-For the `decision-log` skill, once the owner has reviewed O-1 to O-15 and D-1 to D-34. None written here.
+For the `decision-log` skill, once the owner has reviewed O-1 to O-15 and D-1 to D-34. Written 2026-12-01 as
+Proposed, pending review by Gareth Hughes: items 1 and 5 are [0027](../decisions/0027-projects-and-worktrees.md),
+2 is [0028](../decisions/0028-saffron-runs-git-against-untrusted-repositories.md) (with review fixes A1 to A3),
+3 is [0029](../decisions/0029-slice-2c-spawn-contract-and-isolation-canary.md) (contract 8, Z-1 to Z-5, the canary,
+infosec's conditions), 4 is [0030](../decisions/0030-git-guard-refuses-commit-and-publish.md) (the positive list of
+review rounds 1 to 4). Items 6 and 7 were done at build and review (risk register R-032 to R-042; `AGENTS.md`).
 
 1. **New ADR, projects and workspaces** (D-1 to D-5, D-9 to D-16, D-30, D-31): amends
    [0005](../decisions/0005-app-data-sqlite-and-saffron-files.md) (the data folder's `worktrees/`, the `project` and

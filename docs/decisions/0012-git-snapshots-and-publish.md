@@ -7,6 +7,10 @@ commit, push and open a PR" (D-5), and "Approved" (proposal 0001). An `auto` set
 asked and is not approved.
 **Amends / Supersedes:** settles and amends the proposed item "The app runs git itself;
 finishing a workflow never commits".
+**Amended by:** [0028](0028-saffron-runs-git-against-untrusted-repositories.md) (which git the app
+runs and how: `Saffron.Git`, a light pin, the repository's config overridden, no hooks in 2c);
+[0030](0030-git-guard-refuses-commit-and-publish.md) (the "deny by rule" made a guard that refuses
+when unsure, with read-only git folders and no network as the lock); both pending review
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-003
 **Proposal:** [0001 §11](../proposals/0001-architecture-plan.md#11-workflows-and-running-create-feature), D-5
 

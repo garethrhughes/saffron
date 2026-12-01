@@ -28,3 +28,7 @@
 | [0024](0024-bridge-and-hub-protocol.md) | The bridge and hub protocol: AOT `saffron-bridge`, a per-user socket, a single-use capability | Proposed, pending review | 2026-12-01 |
 | [0025](0025-slice-2b-permissions-and-approval.md) | Slice 2b: the permission engine, exact Always allow, durable before it runs, the approval card | Proposed, pending review | 2026-12-01 |
 | [0026](0026-exception-r-030-exact-always-allow.md) | Security exception: an exact Always-allow rule can act differently later (R-030) | Proposed, pending review | 2026-12-01 |
+| [0027](0027-projects-and-worktrees.md) | Projects and workspaces: a new worktree, the user's checkout, or the Scratchpad | Proposed, pending review | 2026-12-01 |
+| [0028](0028-saffron-runs-git-against-untrusted-repositories.md) | Saffron runs git itself against repositories it does not trust | Proposed, pending review | 2026-12-01 |
+| [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) | Slice 2c: the spawn contract in a project, read-only and pinned git for agents, the isolation canary | Proposed, pending review | 2026-12-01 |
+| [0030](0030-git-guard-refuses-commit-and-publish.md) | The git guard: commits, pushes and pull requests refused, and anything Saffron cannot read | Proposed, pending review | 2026-12-01 |

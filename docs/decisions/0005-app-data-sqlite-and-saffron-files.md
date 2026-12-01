@@ -8,7 +8,9 @@ to git-ignore them: confirmed by Gareth Hughes, 2026-11-30 ("Confirming the abov
 **Amends / Supersedes:** supersedes the settled `AGENTS.md` line "Agents, skills, workflows and
 connections live inside the app". Settles the "Where app data lives" open decision.
 **Amended by:** [0022](0022-blobs-per-thread.md) (blobs per thread at
-`blobs/<threadId>/<sha256>`; pending review)
+`blobs/<threadId>/<sha256>`; pending review); [0027](0027-projects-and-worktrees.md) (the data
+folder's `worktrees/<project>/<thread>/`; the `project` and `thread_workspace` tables in place of
+`thread.workspace_json`; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-010, R-011
 **Proposal:** [0001 §7](../proposals/0001-architecture-plan.md#7-app-data)
 

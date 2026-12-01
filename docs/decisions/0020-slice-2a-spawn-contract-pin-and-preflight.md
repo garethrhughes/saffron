@@ -14,6 +14,9 @@ the preflight.
 **Superseded in part by:** [0023](0023-slice-2b-spawn-contract.md) (points 1 to 3, by slice 2b's
 contract, version 5; point 8 fulfilled there; points 4 to 7 stand, point 5 gaining the content hash;
 pending review)
+**Amended by:** [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) (point 1's placeholder
+rules and check for the Scratchpad only; point 4 gains the `Repository` verdict; point 7 gains the
+isolation canary, and point 6's override waits for it; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (the pinned CLI identity and the
 preflight folders are new rows there) · **Risks:** R-014, R-020 and R-021 treated (pending the
 owner); R-023, R-024, R-026 and R-027 raised, Open

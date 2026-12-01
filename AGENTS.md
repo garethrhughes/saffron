@@ -25,7 +25,8 @@ built-in file tools in the Scratchpad ([feature 0002](docs/features/0002-slice-2
 is built on branch `slice-2a-tools`, in review, not merged. 2b, the agent asks before a command
 ([feature 0003](docs/features/0003-slice-2b-permissions.md)), is built on branch
 `slice-2b-permissions`, based on the unmerged `slice-2a-tools`, in review. 2c, a thread in a real project
-([feature 0004](docs/features/0004-slice-2c-projects.md)), is designed; step 0 is built on `slice-2c-projects`.
+([feature 0004](docs/features/0004-slice-2c-projects.md)), is built on branch `slice-2c-projects`,
+based on `slice-2b-permissions`, in review. None of 2a, 2b and 2c is merged.
 The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
@@ -124,6 +125,11 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   supersedes 0020 points 1 to 3), the bridge and hub ([0024](docs/decisions/0024-bridge-and-hub-protocol.md),
   refines 0008), permissions and exact Always allow ([0025](docs/decisions/0025-slice-2b-permissions-and-approval.md),
   amends 0011, supersedes 0021 point 1), and the R-030 exception ([0026](docs/decisions/0026-exception-r-030-exact-always-allow.md)).
+- Slice 2c, pending the owner's review: projects and worktrees ([0027](docs/decisions/0027-projects-and-worktrees.md),
+  amends 0005, 0011), Saffron's git ([0028](docs/decisions/0028-saffron-runs-git-against-untrusted-repositories.md),
+  refines 0012), contract 8 and the canary ([0029](docs/decisions/0029-slice-2c-spawn-contract-and-isolation-canary.md),
+  supersedes 0023 in part, amends 0020), the git guard ([0030](docs/decisions/0030-git-guard-refuses-commit-and-publish.md),
+  amends 0025); owner items Z-1, Z-3, R-042, V2c-18, V2c-19.
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.

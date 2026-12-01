@@ -13,6 +13,8 @@ it runs" for every call the hub decides, gives `request` and `decision` their pa
 `needs_you` its `approval` behaviour. Supersedes [0021](0021-slice-2a-tool-calls-failure-and-retry.md)
 point 1 for every hub-decided call (on arrival stays only for calls the CLI refuses itself); its
 points 2 to 6 stand.
+**Amended by:** [0030](0030-git-guard-refuses-commit-and-publish.md) (point 1: the git guard's fixed
+rules run before thread rules in every thread; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (approvals, denials and the deny note
 real; new inventory rows `permission_rule` and `live_process`; the notification daemon a local
 processor) · **Risks:** R-025 and R-023 F12 treated, R-027 reduced, R-029 and R-030 raised (R-030
