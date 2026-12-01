@@ -580,7 +580,7 @@ def scenario_engine_runtime():
     time.sleep(1.0)
     check("with no token the token comes first", has_label(BLOCKED))
     press("Open Providers")
-    check("the card's program row says not found", wait_for(lambda: has_label("Not found on your PATH"), 4))
+    check("the card's program row says not found", wait_for(lambda: has_label("Not found") and has_label("Looked in your PATH"), 4))
     tab_to("Claude token")
     xinput.text(TOKEN)
     xinput.key("Return")
