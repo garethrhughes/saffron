@@ -9,11 +9,11 @@ Run through run-headless.sh on a 2d fixture, never directly:
 
 The fidelity hooks draw a Changes fixture with the panel open, so each scenario starts from an open panel.
 Scenarios (the fixture each needs is in check-slice2d.sh):
-  toggle        the Diff button is a button with its key cap; the panel is a region named Changes; Ctrl+D closes it
+  toggle        the Diff button is a button with its key cap; the panel is a region named Changes; Ctrl+Shift+D closes it
                 and opens it again; the button does the same from the keyboard
   keys          the scope group, the file list and the diff are three stops, in that order; Right and Left choose
                 Whole thread and This round; Down, End and Home move the selection and the diff follows; a row is
-                named with its kind; Escape puts focus in the composer and leaves the panel open; Ctrl+D from
+                named with its kind; Escape puts focus in the composer and leaves the panel open; Ctrl+Shift+D from
                 inside the panel closes it and focus is in the composer
   long          changes-20000-lines: End, Home, Page Down and the arrows move the diff
   not-recorded  changes-not-recorded: the panel says so; with the panel closed the Diff button's name says so
@@ -22,7 +22,7 @@ Scenarios (the fixture each needs is in check-slice2d.sh):
   open-whole-thread, open-second-file, open-focus   leave a state for check-slice2d.sh's capture
   real          no fixture: the real composition on a data folder that holds a thread with real snapshots (section
                 14.1; check-slice2d.sh's REAL_* variables say which). The thread is opened from the side panel, the
-                panel is closed at start, Ctrl+D opens it on This round, the scope switch lists Whole thread, a file
+                panel is closed at start, Ctrl+Shift+D opens it on This round, the scope switch lists Whole thread, a file
                 is opened from the keyboard and its lines are git's. Two captures: real-this-round.png and
                 real-whole-thread.png
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
@@ -181,16 +181,16 @@ def scenario_toggle():
     check("This round is pressed and says so; Whole thread is not", button("This round, selected") is not None and button("Whole thread") is not None, names(BUTTONS))
     entry = button("Diff")
     check("Diff is a button with that name", entry is not None and entry["sensitive"], names(BUTTONS))
-    check("its key cap says Ctrl D", "Ctrl D" in labels(), labels())
+    check("its key cap says Ctrl Shift D", "Ctrl Shift D" in labels(), labels())
     check("three files are listed, each named with its kind", file_rows() == [
         "Modified, src/core/session.ts", "Modified, src/providers/provider.ts", "Added, test/providers/contract.cancel.test.ts"], file_rows())
     check("the first file's lines are named with their kind first", group("Added: provider: Provider,") is not None and group("Changes in src/core/session.ts") is not None,
           [name for name in names(GROUPS) if ":" in name][:6])
-    xinput.key("d", ("Control",))
-    check("Ctrl+D closes the panel", wait_for(lambda: not panel_open()))
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D closes the panel", wait_for(lambda: not panel_open()))
     check("the region is gone with it", group("Diff scope") is None and not file_rows(), names(GROUPS))
-    xinput.key("d", ("Control",))
-    check("Ctrl+D opens it again, with its files", wait_for(lambda: panel_open() and len(file_rows()) == 3), file_rows())
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D opens it again, with its files", wait_for(lambda: panel_open() and len(file_rows()) == 3), file_rows())
     check("Tab reaches the Diff button", tab_to("Diff") >= 0, focused_name())
     xinput.key("Return")
     check("Enter on the button closes the panel", wait_for(lambda: not panel_open()))
@@ -239,11 +239,11 @@ def scenario_keys():
     check("and leaves the panel open", panel_open())
 
     check("Tab reaches the file list again", tab_to("Changed files") >= 0, focused_name())
-    xinput.key("d", ("Control",))
-    check("Ctrl+D from inside the panel closes it", wait_for(lambda: not panel_open()))
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D from inside the panel closes it", wait_for(lambda: not panel_open()))
     check("and focus is in the composer", wait_for(lambda: focused_name() == COMPOSER), focused_name())
-    xinput.key("d", ("Control",))
-    check("Ctrl+D opens it again and focus stays in the composer", wait_for(panel_open) and focused_name() == COMPOSER, focused_name())
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D opens it again and focus stays in the composer", wait_for(panel_open) and focused_name() == COMPOSER, focused_name())
 
 
 def back_to(name, presses):
@@ -289,8 +289,8 @@ def scenario_not_recorded():
     check("the panel says the last turn's changes could not be recorded", NOT_RECORDED in labels(), labels())
     check("the last round that was recorded is still listed", len(file_rows()) == 3, file_rows())
     check("the Diff button's name says so", button("Diff, changes could not be recorded") is not None, names(BUTTONS))
-    xinput.key("d", ("Control",))
-    check("Ctrl+D closes the panel", wait_for(lambda: not panel_open()))
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D closes the panel", wait_for(lambda: not panel_open()))
     check("with the panel closed the button still says so", button("Diff, changes could not be recorded") is not None, names(BUTTONS))
 
 
@@ -367,8 +367,8 @@ def scenario_real():
     check("and opens from it", click_button_starting(title))
     check("the thread has the Diff button", wait_for(lambda: button("Diff") is not None, 10), names(BUTTONS)[:20])
     check("the panel is closed at start (O-12)", not panel_open() and not file_rows(), file_rows())
-    xinput.key("d", ("Control",))
-    check("Ctrl+D opens the panel on This round", wait_for(lambda: button("This round, selected") is not None, 10), names(BUTTONS)[:20])
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D opens the panel on This round", wait_for(lambda: button("This round, selected") is not None, 10), names(BUTTONS)[:20])
     check("This round lists what the last turn changed, from the thread's real snapshots", wait_for(lambda: rows_as_drawn() == this_round, 10), rows_as_drawn())
     first = this_round[0].split(", ", 1)[1]
     check("the first file is open and its lines are git's", wait_for(lambda: group("Changes in " + first) is not None and group(line) is not None, 10),
@@ -391,9 +391,9 @@ def scenario_real():
     record["wholeThreadLines"] = [name for name in names(GROUPS) if ": " in name][:40]
     time.sleep(0.5)
     xinput.capture(os.path.join(OUT, "real-whole-thread.png"))
-    xinput.key("d", ("Control",))
-    check("Ctrl+D closes the panel", wait_for(lambda: not panel_open()))
-    xinput.key("d", ("Control",))
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D closes the panel", wait_for(lambda: not panel_open()))
+    xinput.key("d", ("Control", "Shift"))
     check("and opens it again where it was: Whole thread", wait_for(lambda: button("Whole thread, selected") is not None and rows_as_drawn() == whole, 10), rows_as_drawn())
 
 

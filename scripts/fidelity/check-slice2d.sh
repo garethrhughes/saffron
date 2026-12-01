@@ -19,7 +19,7 @@
 #   real/           only with PARTS=real: the REAL composition (no fixture: the real engine, Saffron's git, the CLI
 #                   adapter, libsecret on a throwaway keyring in a private HOME) on a data folder that already holds a
 #                   thread with real snapshots, made with saffron-harness (feature 0005, section 14.1). The thread is
-#                   opened, Ctrl+D, the scope switch and a file from the keyboard, read back over AT-SPI. No turn is
+#                   opened, Ctrl+Shift+D, the scope switch and a file from the keyboard, read back over AT-SPI. No turn is
 #                   started and no token is used. Needs REAL_DATA (the folder given to the harness as --data),
 #                   REAL_THREAD (how the thread's title starts), REAL_ROUND and REAL_WHOLE (the rows expected, as
 #                   "Modified, README.md|Added, notes/new.txt"), REAL_LINE (one diff line's name, "Added: ...").
