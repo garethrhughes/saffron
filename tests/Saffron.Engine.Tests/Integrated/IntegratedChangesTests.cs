@@ -469,6 +469,36 @@ public sealed class IntegratedChangesTests : IAsyncDisposable
         (await _world.ListAsync(thread, ChangesScope.WholeThread)).Files.Select(file => (file.Kind, file.Path)).ShouldBe([(ChangeKind.Modified, "README.md")]);
     }
 
+    [Theory]
+    [InlineData(WorkspaceKind.Worktree)]
+    [InlineData(WorkspaceKind.Checkout)]
+    public async Task A_project_opened_at_a_folder_under_the_repositorys_top_records_only_that_folder(WorkspaceKind kind)
+    {
+        // O-6: the engine's scope for the thread and git's reading of it as a literal pathspec, together.
+        _world.MakeRepository();
+        await _world.StartAsync(Path.Combine(_world.Repository, "src"));
+        string top = string.Empty;
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            // The agent's folder is src; a file beside it changes too (the user's hand, or another thread's).
+            Path.GetFileName(folder).ShouldBe("src");
+            top = Path.GetDirectoryName(folder)!;
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "one\ntwo\nthree\n");
+            File.WriteAllText(Path.Combine(folder, "new.txt"), "new\n");
+            File.WriteAllText(Path.Combine(top, "README.md"), "changed outside the working folder\n");
+            File.WriteAllText(Path.Combine(top, "outside.txt"), "made outside the working folder\n");
+        }));
+
+        ThreadId thread = await _world.RunAsync(new Placement(kind, kind == WorkspaceKind.Worktree ? "main" : null));
+        IReadOnlyList<SnapshotRecord> rows = await _world.RowsAsync(thread, attempts: 2);
+
+        (await _world.ListAsync(thread, ChangesScope.WholeThread)).Files.Select(file => (file.Kind, file.Path)).ShouldBe([(ChangeKind.Modified, "src/a.txt"), (ChangeKind.Added, "src/new.txt")]);
+        string[] tree = _world.StoreGit(thread, "ls-tree", "-r", "--name-only", rows[1].CommitId).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        tree.ShouldContain("src/new.txt");
+        tree.ShouldNotContain("outside.txt");
+        _world.StoreGit(thread, "show", rows[1].CommitId + ":README.md").ShouldBe("hello\n");
+    }
+
     [Fact]
     public async Task A_ref_left_without_its_row_is_pruned_by_real_git_and_its_number_used_again()
     {
