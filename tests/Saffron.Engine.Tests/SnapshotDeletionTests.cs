@@ -155,6 +155,25 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Deleting_waits_for_a_git_that_is_slow_to_die_before_anything_is_removed()
+    {
+        await _world.StartAsync();
+        ThreadId thread = await RecordedThreadAsync();
+        ChangedFile file = (await _world.ListAsync(thread, ChangesScope.ThisRound)).Files.ShouldHaveSingleItem();
+        _world.Git.PatchWaitsFor = new TaskCompletionSource().Task;
+        _world.Git.PatchStopDelay = TimeSpan.FromMilliseconds(200);
+        await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, Token).GetAsyncEnumerator(Token);
+        ValueTask<bool> reading = lines.MoveNextAsync();
+        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
+
+        await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+
+        // The gate is held from the cancelling to the last folder (section 11.1): the git in the store had ended first.
+        _world.Git.DyingAtSettle.ShouldBe([0]);
+        (await reading).ShouldBeFalse();
+    }
+
+    [Fact]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task A_snapshot_folder_that_could_not_be_removed_is_said_in_the_log_and_removed_at_the_next_start()
     {

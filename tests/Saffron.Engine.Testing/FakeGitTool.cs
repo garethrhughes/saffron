@@ -185,6 +185,11 @@ public sealed partial class FakeGitTool : IGitTool
     private Task<GitOutcome> UnlockNowAsync(WorktreeRecord worktree)
     {
         Record("unlock");
+        lock (_gate)
+        {
+            DyingAtSettle.Add(Dying);
+        }
+
         if (RemoveThrows is Exception thrown)
         {
             return Task.FromException<GitOutcome>(thrown);
@@ -211,6 +216,11 @@ public sealed partial class FakeGitTool : IGitTool
     public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken)
     {
         Record("remove");
+        lock (_gate)
+        {
+            DyingAtSettle.Add(Dying);
+        }
+
         if (RemoveThrows is Exception thrown)
         {
             return Task.FromException<GitOutcome>(thrown);

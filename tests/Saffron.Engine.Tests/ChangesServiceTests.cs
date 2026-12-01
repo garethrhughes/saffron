@@ -255,16 +255,16 @@ public sealed class ChangesServiceTests : IAsyncDisposable
     public async Task A_files_text_and_path_are_made_safe_to_draw()
     {
         await _world.StartAsync();
-        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "evil‮txt.exe", "\tif (admin‮) ​return;\n")));
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "evil\u202Etxt.exe", "\tif (admin\u202E) \u200Breturn;\n")));
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
         await _world.AttemptsAsync(thread, 2);
 
         ChangedFile file = (await _world.ListAsync(thread, ChangesScope.WholeThread)).Files.ShouldHaveSingleItem();
         List<FileDiffDelta> deltas = [.. (await _world.OpenAsync(thread, ChangesScope.WholeThread, file.Id)).SelectMany(batch => batch.Deltas)];
 
-        file.Path.ShouldBe("evil�txt.exe");
-        ((FileDiffOpened)deltas[0]).Header.Path.ShouldBe("evil�txt.exe");
-        ((DiffLinesAppended)deltas[1]).Lines[1].ShouldBe(new DiffLine(DiffLineKind.Added, "        if (admin�) �return;", null, 1));
+        file.Path.ShouldBe("evil\uFFFDtxt.exe");
+        ((FileDiffOpened)deltas[0]).Header.Path.ShouldBe("evil\uFFFDtxt.exe");
+        ((DiffLinesAppended)deltas[1]).Lines[1].ShouldBe(new DiffLine(DiffLineKind.Added, "        if (admin\uFFFD) \uFFFDreturn;", null, 1));
     }
 
     [Fact]
@@ -416,6 +416,9 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         round.Notes.ShouldBe(new ChangesNotes(null, OutsideChanges: false, Gap: false, 2, 1, 3));
         round.Recording.ShouldBe(RecordingState.Idle);
         whole.Files.Select(file => file.Path).ShouldBe(["a.txt", "b.txt"]);
+
+        // That marker holds the thread's own unrecorded turn: it is not said to be anyone else's change.
+        whole.Notes.OutsideChanges.ShouldBeFalse();
     }
 
     [Fact]
@@ -470,6 +473,26 @@ public sealed class ChangesServiceTests : IAsyncDisposable
 
         (tooLarge.Empty, tooLarge.Files.Count, tooLarge.MoreFiles).ShouldBe((ChangesEmpty.TooLargeToList, 0, 0));
         unreadable.Empty.ShouldBe(ChangesEmpty.Unreadable);
+    }
+
+    [Theory]
+    [InlineData(SnapshotCodes.StoreChanged, ChangesEmpty.Unreadable)]
+    [InlineData(SnapshotCodes.TimedOut, ChangesEmpty.Unreadable)]
+    [InlineData(SnapshotCodes.GitFailed, ChangesEmpty.Unreadable)]
+    [InlineData(SnapshotCodes.GitChanged, ChangesEmpty.GitUnavailable)]
+    [InlineData(SnapshotCodes.GitMissing, ChangesEmpty.GitUnavailable)]
+    public async Task A_list_that_fails_says_why_by_its_code(string code, ChangesEmpty said)
+    {
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "a.txt", "one\n")));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        await _world.AttemptsAsync(thread, 2);
+        _world.Git.FailNextList(code);
+
+        (await _world.ListAsync(thread, ChangesScope.WholeThread)).Empty.ShouldBe(said);
+
+        // The failure was that call's: the gate was let go of, and the list is there when asked again.
+        (await _world.ListAsync(thread, ChangesScope.WholeThread)).Files.Count.ShouldBe(1);
     }
 
     [Fact]

@@ -31,12 +31,26 @@ public sealed partial class FakeGitTool
     private readonly Queue<Exception> _captureFailures = new();
     private int _capturesCancelled;
     private int _patchesCancelled;
+    private int _dying;
+    private string? _listFailure;
 
     /// <summary>How long every capture takes before it answers. Cancelling ends the wait, as killing git does.</summary>
     public TimeSpan CaptureDelay { get; set; }
 
     /// <summary>When set, the next capture waits for it before it answers; then it is cleared.</summary>
     public Task? CaptureWaitsFor { get; set; }
+
+    /// <summary>How long a cancelled patch takes to end, as a git that is slow to die.</summary>
+    public TimeSpan PatchStopDelay { get; set; }
+
+    /// <summary>Snapshot or diff calls that were cancelled and have not ended yet. Nothing may remove the store while one is.</summary>
+    public int Dying => Volatile.Read(ref _dying);
+
+    /// <summary>For each unlock or removal of a worktree, how many cancelled calls had not ended when it was made.</summary>
+    public List<int> DyingAtSettle { get; } = [];
+
+    /// <summary>The next <see cref="ListChangesAsync"/> fails with <paramref name="code"/>.</summary>
+    public void FailNextList(string code) => Locked(() => _listFailure = code);
 
     /// <summary>True: every list answers that its raw output passed the bound (section 8.3).</summary>
     public bool ListsTooLarge { get; set; }
@@ -238,6 +252,12 @@ public sealed partial class FakeGitTool
                 return Task.FromException<ChangeList>(new GitOperationException(MissingCode));
             }
 
+            if (_listFailure is string failing)
+            {
+                _listFailure = null;
+                return Task.FromException<ChangeList>(new GitOperationException(failing));
+            }
+
             if (StoreOf(place) is not FakeStore store || TreeOf(store, fromCommit) is not { } from || TreeOf(store, toCommit) is not { } to)
             {
                 // A commit that is no longer there: what a diff against a store that vanished says (section 6.3).
@@ -281,6 +301,14 @@ public sealed partial class FakeGitTool
             catch (OperationCanceledException)
             {
                 Interlocked.Increment(ref _patchesCancelled);
+                if (PatchStopDelay > TimeSpan.Zero)
+                {
+                    // A real git does not die the moment it is told to: the call is still in the store meanwhile.
+                    Interlocked.Increment(ref _dying);
+                    await Task.Delay(PatchStopDelay, CancellationToken.None).ConfigureAwait(false);
+                    Interlocked.Decrement(ref _dying);
+                }
+
                 throw;
             }
         }

@@ -28,7 +28,7 @@ public sealed class DiffTextTests
     [InlineData(0x85)]
     [InlineData(0x9F)]
     public void A_control_character_is_drawn_as_the_replacement_mark(int control) =>
-        DiffText.Line($"a{(char)control}b", Most).Text.ShouldBe("a�b");
+        DiffText.Line($"a{(char)control}b", Most).Text.ShouldBe("a\uFFFDb");
 
     [Theory]
     [InlineData(0x202A)]
@@ -47,15 +47,15 @@ public sealed class DiffTextTests
     [InlineData(0x200F)]
     [InlineData(0xFEFF)]
     public void A_direction_or_zero_width_mark_is_drawn_as_the_replacement_mark(int mark) =>
-        DiffText.Line($"if (admin{(char)mark}) return;", Most).Text.ShouldBe("if (admin�) return;");
+        DiffText.Line($"if (admin{(char)mark}) return;", Most).Text.ShouldBe("if (admin\uFFFD) return;");
 
     [Fact]
     public void A_lone_surrogate_is_drawn_as_the_replacement_mark() =>
-        DiffText.Line("a\uD83Db", Most).Text.ShouldBe("a�b");
+        DiffText.Line("a\uD83Db", Most).Text.ShouldBe("a\uFFFDb");
 
     [Fact]
     public void Text_outside_the_basic_plane_is_kept() =>
-        DiffText.Line("a\U0001F600b é 中", Most).Text.ShouldBe("a\U0001F600b é 中");
+        DiffText.Line("a\U0001F600b \u00E9 \u4E2D", Most).Text.ShouldBe("a\U0001F600b \u00E9 \u4E2D");
 
     [Fact]
     public void A_carriage_return_at_the_end_is_dropped_and_said()
@@ -66,7 +66,7 @@ public sealed class DiffTextTests
 
     [Fact]
     public void A_carriage_return_inside_a_line_is_a_control_character() =>
-        DiffText.Line("a\rb", Most).ShouldBe(("a�b", false));
+        DiffText.Line("a\rb", Most).ShouldBe(("a\uFFFDb", false));
 
     [Fact]
     public void A_line_over_the_bound_is_cut_with_an_ellipsis()
@@ -75,7 +75,7 @@ public sealed class DiffTextTests
 
         string cut = DiffText.Line(new string('x', Most + 1), Most).Text;
 
-        cut.ShouldBe(new string('x', Most) + "…");
+        cut.ShouldBe(new string('x', Most) + "\u2026");
     }
 
     [Fact]
@@ -83,26 +83,26 @@ public sealed class DiffTextTests
     {
         string cut = DiffText.Line(new string('x', 9) + "\U0001F600" + "yy", 10).Text;
 
-        cut.ShouldBe(new string('x', 9) + "…");
+        cut.ShouldBe(new string('x', 9) + "\u2026");
     }
 
     [Fact]
     public void The_bound_is_on_what_is_drawn_so_tabs_cannot_pass_it() =>
-        DiffText.Line(new string('\t', 300), Most).Text.ShouldBe(new string(' ', Most) + "…");
+        DiffText.Line(new string('\t', 300), Most).Text.ShouldBe(new string(' ', Most) + "\u2026");
 
     [Fact]
     public void A_path_is_decoded_as_utf8_and_made_safe()
     {
-        DiffText.Path(Encoding.UTF8.GetBytes("src/café/a.txt"), Most).ShouldBe("src/café/a.txt");
-        DiffText.Path(Encoding.UTF8.GetBytes("evil‮txt.exe"), Most).ShouldBe("evil�txt.exe");
-        DiffText.Path(Encoding.UTF8.GetBytes("two\nlines"), Most).ShouldBe("two�lines");
+        DiffText.Path(Encoding.UTF8.GetBytes("src/caf\u00E9/a.txt"), Most).ShouldBe("src/caf\u00E9/a.txt");
+        DiffText.Path(Encoding.UTF8.GetBytes("evil\u202Etxt.exe"), Most).ShouldBe("evil\uFFFDtxt.exe");
+        DiffText.Path(Encoding.UTF8.GetBytes("two\nlines"), Most).ShouldBe("two\uFFFDlines");
     }
 
     [Fact]
     public void A_paths_bytes_that_are_not_utf8_become_the_replacement_mark() =>
-        DiffText.Path([(byte)'a', 0xFF, (byte)'b'], Most).ShouldBe("a�b");
+        DiffText.Path([(byte)'a', 0xFF, (byte)'b'], Most).ShouldBe("a\uFFFDb");
 
     [Fact]
     public void A_carriage_return_at_a_paths_end_is_part_of_its_name_and_is_marked() =>
-        DiffText.Path(Encoding.UTF8.GetBytes("name\r"), Most).ShouldBe("name�");
+        DiffText.Path(Encoding.UTF8.GetBytes("name\r"), Most).ShouldBe("name\uFFFD");
 }

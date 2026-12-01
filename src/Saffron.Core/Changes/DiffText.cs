@@ -11,8 +11,8 @@ namespace Saffron.Core.Changes;
 internal static class DiffText
 {
     public const int TabWidth = 8;
-    public const char Replacement = '�';
-    public const char Ellipsis = '…';
+    public const char Replacement = '\uFFFD';
+    public const char Ellipsis = '\u2026';
 
     private const char CarriageReturn = '\r';
     private const char Tab = '\t';
