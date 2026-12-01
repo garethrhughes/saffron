@@ -13,7 +13,7 @@ namespace Saffron.Contracts.Fakes;
 /// <c>@workspace</c> or <c>@providers</c> to choose the screen it opens on.
 /// The vendor's names appear here because this is example content; production UI code never writes them.
 /// </summary>
-public static class Fixtures
+public static partial class Fixtures
 {
     public const string WsNew = "WsNew";
     public const string Main = "Main";
@@ -81,6 +81,7 @@ public static class Fixtures
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalExact, WaitingApprovalNoOffer, TwoWaiting,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
+        ThreadWithChanges, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -117,6 +118,15 @@ public static class Fixtures
             ThreadInWorktree => InWorktree(time),
             ProjectMissing => MissingProject(time),
             DeleteWorktreeThread => DeletingWorktree(time),
+            ThreadWithChanges => WithChanges(time),
+            ChangesScratchpad => ScratchpadChanges(time),
+            ChangesNothingYet => NothingRecordedYet(time),
+            ChangesNoChanges => NoChanges(time),
+            ChangesNotRecorded => NotRecorded(time),
+            ChangesBinary => NotRendered(time),
+            ChangesCut => Cut(time),
+            ChangesNotes => WithEveryNote(time),
+            Changes20000Lines => LongDiff(time),
             _ => null,
         };
         if (world is not null && parts.Length == 2)

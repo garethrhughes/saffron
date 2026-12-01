@@ -18,6 +18,7 @@ public sealed class AppPaths : IAppPaths
     private const string ThreadsFolderName = "threads";
     private const string BlobsFolderName = "blobs";
     private const string WorktreesFolderName = "worktrees";
+    private const string SnapshotsFolderName = "snapshots";
 
     private AppPaths(string dataDirectory) => DataDirectory = dataDirectory;
 
@@ -62,6 +63,10 @@ public sealed class AppPaths : IAppPaths
     public string WorktreeRoot => Path.Combine(DataDirectory, WorktreesFolderName);
 
     public string WorktreeDirectory(string projectId, string threadId) => Path.Combine(WorktreeRoot, FolderNameFrom(projectId), FolderNameFrom(threadId));
+
+    public string SnapshotRoot => Path.Combine(DataDirectory, SnapshotsFolderName);
+
+    public string SnapshotDirectory(string threadId) => Path.Combine(SnapshotRoot, FolderNameFrom(threadId));
 
     /// <summary>
     /// An id used as one folder name. Ids are made by Saffron (a thread id is 32 hex characters), so anything

@@ -492,6 +492,9 @@ public sealed class FakeThreadService : IThreadService
         /// <summary>Every request still waiting, oldest first; the head is the card shown.</summary>
         public List<ApprovalCard> Waiting { get; } = [];
 
+        /// <summary>Set by a <see cref="ChangesRecordingChanged"/> (feature 0005).</summary>
+        public bool ChangesNotRecorded { get; private set; }
+
         public Feed<ThreadDeltaBatch> Deltas { get; } = new(gate);
 
         public Feed<EventLogBatch> EventFeed { get; } = new(gate);
@@ -501,7 +504,7 @@ public sealed class FakeThreadService : IThreadService
         public ThreadSnapshot Snapshot(int newestItems)
         {
             ThreadItem[] newest = [.. Items.TakeLast(newestItems)];
-            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure, Approval);
+            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure, Approval, ChangesNotRecorded);
         }
 
         public void Apply(ThreadDelta delta)
@@ -515,6 +518,10 @@ public sealed class FakeThreadService : IThreadService
                     Items.AddRange(reset.Snapshot.Items);
                     Failure = reset.Snapshot.Failure;
                     Approval = reset.Snapshot.Approval;
+                    ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
+                    break;
+                case ChangesRecordingChanged changed:
+                    ChangesNotRecorded = changed.NotRecorded;
                     break;
                 case FailureChanged changed:
                     Failure = changed.Card;

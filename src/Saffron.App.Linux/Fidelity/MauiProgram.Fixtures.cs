@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Changes;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
@@ -65,6 +66,7 @@ public static partial class MauiProgram
         services.AddSingleton<IThreadService>(world.Threads);
         services.AddSingleton<IWorkspaceService>(world.Workspace);
         services.AddSingleton<IProviderSettings>(world.Providers);
+        services.AddSingleton<IChangesService>(world.Changes);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
         added = true;
     }
@@ -89,5 +91,6 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Threads);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Workspace);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Providers);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Changes);
     }
 }

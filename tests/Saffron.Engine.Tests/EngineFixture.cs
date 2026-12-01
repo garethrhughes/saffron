@@ -73,7 +73,7 @@ public sealed class EngineFixture : IAsyncDisposable
     public SaffronEngine Create()
     {
         ILoggerFactory loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Debug }, Paths));
-        Store = new SqliteThreadStore(new SqliteStoreOptions { DatabaseFile = Paths.DatabaseFile }, Time, loggers.CreateLogger<SqliteThreadStore>());
+        Store = new SqliteThreadStore(new SqliteStoreOptions { DatabaseFile = Paths.DatabaseFile, Scripts = TestScripts.All }, Time, loggers.CreateLogger<SqliteThreadStore>());
         EngineOptions options = new(Paths, LogDirectory)
         {
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.

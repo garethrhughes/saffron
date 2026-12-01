@@ -87,6 +87,36 @@ public interface IGitTool
 
     /// <summary>Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees.</summary>
     Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Brings the thread's private index up to the working folder and writes its tree into the thread's store, making the
+    /// store first when it is not there (feature 0005, section 3.4, steps 1 to 8). Writes no commit and no ref, and nothing
+    /// in the user's repository or work tree. One thread's calls never overlap: the engine holds the thread's gate.
+    /// </summary>
+    /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
+    Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes the snapshot commit of <paramref name="tree"/> and its ref <c>refs/saffron/threads/&lt;thread&gt;/&lt;number&gt;</c>
+    /// in the thread's store, and returns the commit's id (section 3.4, steps 9 and 10). The same tree, parent, number,
+    /// kind and time give the same id.
+    /// </summary>
+    /// <param name="kind">One of <see cref="SnapshotKinds"/>.</param>
+    /// <param name="parent">The thread's previous snapshot commit; null for the first.</param>
+    /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>; <see cref="SnapshotCodes.RefExists"/> when the ref is already there.</exception>
+    Task<string> WriteSnapshotAsync(SnapshotPlace place, int number, string kind, string tree, string? parent, DateTimeOffset at, CancellationToken cancellationToken);
+
+    /// <summary>Deletes every snapshot ref of the thread whose number is not in <paramref name="keep"/>, and returns how many went (section 6.3).</summary>
+    /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
+    Task<int> PruneSnapshotRefsAsync(SnapshotPlace place, IReadOnlySet<int> keep, CancellationToken cancellationToken);
+
+    /// <summary>The files that differ between two snapshot commits, within the place's scope; at most <paramref name="mostFiles"/> entries, and the count of all (section 8.1).</summary>
+    /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
+    Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken);
+
+    /// <summary>One listed file's patch between the same two commits, within <paramref name="limits"/> (sections 8.2 and 8.3).</summary>
+    /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
+    Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken);
 }
 
 /// <summary>A git operation failed. <see cref="Code"/> is fixed; git's own words are never carried.</summary>

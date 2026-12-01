@@ -41,4 +41,24 @@ public sealed class UnavailableGitToolTests
 
         outcome.ShouldBe(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, "git_missing"));
     }
+
+    [Fact]
+    public async Task A_snapshot_and_a_diff_each_fail_with_git_missing()
+    {
+        SnapshotPlace place = new("t1", "/data/snapshots/t1/store.git", "/data/snapshots/t1/index", "/w", "/r/.git", "/r/.git", string.Empty);
+        ChangedEntry entry = new(RawChange.Modified, "100644", "100644", "a", "b", "f.txt"u8.ToArray());
+        Func<Task>[] calls =
+        [
+            () => _git.CaptureTreeAsync(place, Token),
+            () => _git.WriteSnapshotAsync(place, 0, SnapshotKinds.Baseline, "tree", null, DateTimeOffset.UnixEpoch, Token),
+            () => _git.PruneSnapshotRefsAsync(place, new HashSet<int>(), Token),
+            () => _git.ListChangesAsync(place, "a", "b", 10, Token),
+            () => _git.ReadPatchAsync(place, "a", "b", entry, new DiffLimits(1, 1, 1), Token),
+        ];
+
+        foreach (Func<Task> call in calls)
+        {
+            (await Should.ThrowAsync<GitOperationException>(call)).Code.ShouldBe(SnapshotCodes.GitMissing);
+        }
+    }
 }

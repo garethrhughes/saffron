@@ -1,4 +1,5 @@
 using Saffron.Contracts.Threads;
+using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 
 namespace Saffron.Core.Storage;
@@ -83,6 +84,24 @@ public sealed record DeleteProject(string ProjectId) : WriteOp;
 
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>; goes with the thread (cascade).</summary>
 public sealed record InsertWorkspace(WorkspaceRecord Workspace) : WriteOp;
+
+/// <summary>
+/// A row of <c>git_snapshot</c>: one snapshot of a thread's files (feature 0005, section 7.1). Ids, times and counts only;
+/// no path. Goes with its thread (cascade).
+/// </summary>
+/// <param name="N">The snapshot's number in its thread, from 0: the <c>&lt;n&gt;</c> of its ref.</param>
+/// <param name="Kind">One of <see cref="SnapshotKinds"/>.</param>
+/// <param name="CommitId">The snapshot commit in the thread's store: 40 or 64 hex characters.</param>
+/// <param name="HeadCommit">The checkout's HEAD when it was taken, or null.</param>
+/// <param name="StepExecutionId">The turn it brackets, or null.</param>
+/// <param name="EventSeq">The seq of its <c>snapshot</c> event, written in the same command.</param>
+/// <param name="Gap">An attempt failed since the snapshot before this one.</param>
+public sealed record SnapshotRecord(
+    string ThreadId, int N, string Kind, string CommitId, string TreeId, string? HeadCommit, string? StepExecutionId, long EventSeq,
+    bool Gap, SnapshotSkips Skips, DateTimeOffset CreatedAt);
+
+/// <summary>Written in the same flushed command as its <c>snapshot</c> event (section 6.3).</summary>
+public sealed record InsertSnapshot(SnapshotRecord Snapshot) : WriteOp;
 
 /// <param name="Flush">Commit at once; the write completes after the commit (feature brief 0001, section 3.3).</param>
 /// <param name="ThreadId">The thread whose run is stopped if this cannot be written. Null when no run depends on it.</param>
@@ -176,4 +195,7 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>Where the thread runs, or null for a Scratchpad thread (feature 0004, section 2.1).</summary>
     Task<WorkspaceRecord?> ReadWorkspaceAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>A thread's snapshots, in <c>n</c> order (feature 0005, section 7.1). Empty for a thread with none.</summary>
+    Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken);
 }

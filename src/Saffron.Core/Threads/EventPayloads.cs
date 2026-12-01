@@ -31,6 +31,12 @@ public static class EventKinds
     /// </summary>
     public const string Workspace = "workspace";
 
+    /// <summary>
+    /// A snapshot of the thread's files was written, or could not be (feature 0005, section 7.2). Not an item: the thread view
+    /// draws no row for it. No path, no file name and no count of files.
+    /// </summary>
+    public const string Snapshot = "snapshot";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -109,6 +115,25 @@ public sealed record ErrorPayload(string Kind, bool Retryable, long? RetryAfter,
 /// <param name="Kind"><c>worktree</c> or <c>checkout</c>.</param>
 public sealed record WorkspacePayload(string Kind, string? Branch = null, string? BaseRef = null, string? BaseCommit = null);
 
+/// <summary>A <c>snapshot</c> (feature 0005, section 7.2). Its event's <c>step_execution_id</c> is the turn's.</summary>
+/// <param name="Kind">One of <see cref="Git.SnapshotKinds"/>: <c>baseline</c>, <c>late_baseline</c>, <c>before_turn</c> or <c>after_turn</c>.</param>
+/// <param name="Outcome">One of <see cref="SnapshotOutcomes"/>: <c>written</c> or <c>failed</c>.</param>
+/// <param name="N">The snapshot's number; null when it failed.</param>
+/// <param name="Commit">The snapshot commit in the thread's store; null when it failed.</param>
+/// <param name="Changed">The tree differs from the snapshot before it.</param>
+/// <param name="Code">Why it failed: one of <see cref="Git.SnapshotCodes"/>. Null when written.</param>
+/// <param name="Gap">An attempt failed since the snapshot before this one.</param>
+public sealed record SnapshotPayload(
+    string Kind, string Outcome, int? N = null, string? Commit = null, bool? Changed = null, string? Code = null,
+    bool? Gap = null, int? SkippedLarge = null, int? SkippedNested = null, int? SkippedOther = null);
+
+/// <summary>A <c>snapshot</c> event's outcome.</summary>
+public static class SnapshotOutcomes
+{
+    public const string Written = "written";
+    public const string Failed = "failed";
+}
+
 /// <summary>The value of the <c>workspace.selection</c> setting.</summary>
 public sealed record SelectionSetting(string Kind, string? ThreadId = null, string? ProjectId = null);
 
@@ -145,6 +170,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(RequestPayload))]
 [JsonSerializable(typeof(DecisionPayload))]
 [JsonSerializable(typeof(WorkspacePayload))]
+[JsonSerializable(typeof(SnapshotPayload))]
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]

@@ -10,7 +10,7 @@ namespace Saffron.Engine.Testing;
 /// worktrees and branches made, and every call by verb. It fails with git's fixed codes where the engine relies on
 /// them (<c>base_gone</c>, <c>branch_exists</c>); <see cref="AddFailure"/> makes the next add fail with any code.
 /// </summary>
-public sealed class FakeGitTool : IGitTool
+public sealed partial class FakeGitTool : IGitTool
 {
     private const string MissingCode = "git_missing";
 
@@ -38,7 +38,10 @@ public sealed class FakeGitTool : IGitTool
     /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
     public string? AddFailure { get; set; }
 
-    /// <summary>Every call, by verb: <c>resolve</c>, <c>probe</c>, <c>bases</c>, <c>add</c>, <c>inspect</c>, <c>unlock</c>, <c>remove</c>.</summary>
+    /// <summary>
+    /// Every call, by verb: <c>resolve</c>, <c>probe</c>, <c>bases</c>, <c>add</c>, <c>inspect</c>, <c>unlock</c>, <c>remove</c>, and for
+    /// snapshots (feature 0005) <c>capture</c>, <c>snapshot</c>, <c>prune</c>, <c>changes</c>, <c>patch</c>.
+    /// </summary>
     public IReadOnlyList<string> Calls => Locked(() => (IReadOnlyList<string>)[.. _calls]);
 
     public IReadOnlyList<WorktreeRecord> Worktrees => Locked(() => (IReadOnlyList<WorktreeRecord>)[.. _worktrees]);

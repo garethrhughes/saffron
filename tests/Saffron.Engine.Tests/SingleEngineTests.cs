@@ -126,7 +126,7 @@ public sealed class SingleEngineTests : IAsyncDisposable
     /// <summary>An engine of its own on the fixture's folder, with the real lock.</summary>
     private SaffronEngine Another()
     {
-        SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = _fixture.Paths.DatabaseFile }, TimeProvider.System, NullLogger<SqliteThreadStore>.Instance);
+        SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = _fixture.Paths.DatabaseFile, Scripts = TestScripts.All }, TimeProvider.System, NullLogger<SqliteThreadStore>.Instance);
         SaffronEngine engine = new(new EngineOptions(_fixture.Paths, _fixture.LogDirectory), store, _fixture.Provider, _fixture.Secrets, TimeProvider.System, NullLoggerFactory.Instance);
         _others.Add(engine);
         return engine;

@@ -26,4 +26,8 @@ public sealed class TestAppPaths(string dataDirectory) : IAppPaths
     public string WorktreeRoot => Path.Combine(DataDirectory, "worktrees");
 
     public string WorktreeDirectory(string projectId, string threadId) => Path.Combine(WorktreeRoot, projectId, threadId);
+
+    public string SnapshotRoot => Path.Combine(DataDirectory, "snapshots");
+
+    public string SnapshotDirectory(string threadId) => Path.Combine(SnapshotRoot, threadId);
 }

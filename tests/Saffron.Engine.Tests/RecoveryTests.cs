@@ -214,6 +214,8 @@ public sealed class RecoveryTests : IAsyncDisposable
 
         public Task<WorkspaceRecord?> ReadWorkspaceAsync(string threadId, CancellationToken cancellationToken) => inner.ReadWorkspaceAsync(threadId, cancellationToken);
 
+        public Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadSnapshotsAsync(threadId, cancellationToken);
+
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

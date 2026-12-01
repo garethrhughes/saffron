@@ -333,5 +333,12 @@ public interface IProvider
     /// <summary>Removes every file the adapter's runtime wrote for a thread, inside and outside the state directory.</summary>
     Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Runs now whatever tidy-up a cut-short turn of this thread left for "before its next turn" (feature 0004, X2c-B4), so
+    /// the runtime's leftovers are gone before a catch-up snapshot records the folder (feature 0005, section 6.2, D-12).
+    /// Does nothing when nothing is pending, which is all an adapter with no leftovers needs.
+    /// </summary>
+    Task TidyAsync(SessionDataRef data, CancellationToken cancellationToken) => Task.CompletedTask;
+
     // Slice 5 adds CompleteAsync (a call with no tools, for the commit message draft).
 }

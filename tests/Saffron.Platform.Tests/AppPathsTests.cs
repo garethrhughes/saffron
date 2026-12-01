@@ -72,6 +72,7 @@ public sealed class AppPathsTests
         Should.Throw<ArgumentException>(() => paths.BlobDirectory(id));
         Should.Throw<ArgumentException>(() => paths.WorktreeDirectory(id, "0193a6f0c0de7000a000000000000001"));
         Should.Throw<ArgumentException>(() => paths.WorktreeDirectory("0193a6f0c0de7000a000000000000002", id));
+        Should.Throw<ArgumentException>(() => paths.SnapshotDirectory(id));
     }
 
     [Fact]
@@ -84,5 +85,16 @@ public sealed class AppPathsTests
 
         paths.WorktreeRoot.ShouldBe(Path.Combine(data, "worktrees"));
         paths.WorktreeDirectory(Project, Thread).ShouldBe(Path.Combine(data, "worktrees", Project, Thread));
+    }
+
+    [Fact]
+    public void A_threads_snapshots_are_one_folder_under_the_data_folder_named_after_the_thread()
+    {
+        const string Thread = "0193a6f0c0de7000a000000000000001";
+        AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
+        string data = Path.Combine(Root, "share", "saffron");
+
+        paths.SnapshotRoot.ShouldBe(Path.Combine(data, "snapshots"));
+        paths.SnapshotDirectory(Thread).ShouldBe(Path.Combine(data, "snapshots", Thread));
     }
 }

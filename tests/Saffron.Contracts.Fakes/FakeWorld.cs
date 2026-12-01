@@ -12,7 +12,7 @@ public enum FixtureScreen
 }
 
 /// <summary>
-/// The four fakes joined the way the engine joins its services: a started thread gets a side-panel row and
+/// The fakes joined the way the engine joins its services: a started thread gets a side-panel row and
 /// becomes the selection, a changed header changes its row, a deleted thread loses its row and the selection
 /// falls back to a new Scratchpad thread, and an accepted turn plays the fixture's reply.
 /// </summary>
@@ -37,6 +37,9 @@ public sealed class FakeWorld
     public FakeWorkspaceService Workspace { get; private set; } = new();
 
     public FakeProviderSettings Providers { get; private set; } = new();
+
+    /// <summary>What each thread changed (feature 0005). Not joined to the others: a fixture or a test sets what it lists.</summary>
+    public FakeChangesService Changes { get; } = new();
 
     public FixtureScreen Screen { get; set; } = FixtureScreen.Workspace;
 

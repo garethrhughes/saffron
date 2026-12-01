@@ -5,7 +5,7 @@ namespace Saffron.Core.Git;
 /// <summary>No git of Saffron's own: every probe says git is missing, so every project is My checkout only (feature 0004, section 8.2).</summary>
 public sealed class UnavailableGitTool : IGitTool
 {
-    private const string Code = "git_missing";
+    private const string Code = SnapshotCodes.GitMissing;
 
     private static readonly GitAvailability Missing = new(GitStatus.Missing, null, Code);
 
@@ -35,4 +35,19 @@ public sealed class UnavailableGitTool : IGitTool
 
     public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken) =>
         Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, Code));
+
+    public Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken) =>
+        Task.FromException<TreeCapture>(new GitOperationException(Code));
+
+    public Task<string> WriteSnapshotAsync(SnapshotPlace place, int number, string kind, string tree, string? parent, DateTimeOffset at, CancellationToken cancellationToken) =>
+        Task.FromException<string>(new GitOperationException(Code));
+
+    public Task<int> PruneSnapshotRefsAsync(SnapshotPlace place, IReadOnlySet<int> keep, CancellationToken cancellationToken) =>
+        Task.FromException<int>(new GitOperationException(Code));
+
+    public Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken) =>
+        Task.FromException<ChangeList>(new GitOperationException(Code));
+
+    public Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken) =>
+        Task.FromException<FilePatch>(new GitOperationException(Code));
 }

@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Storage;
 using Saffron.Core.Timing;
@@ -582,6 +583,26 @@ public sealed partial class SqliteThreadStore : IThreadStore
         return superseded;
     }
 
+    public Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken) => Read<IReadOnlyList<SnapshotRecord>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at FROM git_snapshot WHERE thread_id = $thread ORDER BY n";
+            command.Parameters.AddWithValue("$thread", threadId);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<SnapshotRecord> snapshots = [];
+            while (reader.Read())
+            {
+                snapshots.Add(new SnapshotRecord(
+                    threadId, reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), NullableString(reader, 4), NullableString(reader, 5),
+                    reader.GetInt64(6), reader.GetInt64(7) != 0, new SnapshotSkips(reader.GetInt32(8), reader.GetInt32(9), reader.GetInt32(10)),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11))));
+            }
+
+            return snapshots;
+        },
+        cancellationToken);
+
     private void Apply(WriteCommand command, SqliteTransaction transaction, HashSet<WriteOp> superseded)
     {
         foreach (WriteOp op in command.Ops)
@@ -681,6 +702,13 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     workspace.ThreadId, workspace.Kind == WorkspaceKind.Worktree ? KindWorktree : workspace.Kind == WorkspaceKind.Checkout ? KindCheckout : workspace.Kind.ToString(),
                     workspace.WorkingDirectory, workspace.RepositoryRoot, workspace.GitDirectory, workspace.CommonDirectory, workspace.Branch, workspace.BaseRef, workspace.BaseCommit,
                     workspace.CreatedAt.ToUnixTimeMilliseconds());
+                break;
+            case InsertSnapshot { Snapshot: var snapshot }:
+                Execute(
+                    transaction,
+                    "INSERT INTO git_snapshot (thread_id, n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m)",
+                    snapshot.ThreadId, snapshot.N, snapshot.Kind, snapshot.CommitId, snapshot.TreeId, snapshot.HeadCommit, snapshot.StepExecutionId, snapshot.EventSeq,
+                    snapshot.Gap ? 1 : 0, snapshot.Skips.TooLarge, snapshot.Skips.Nested, snapshot.Skips.Other, snapshot.CreatedAt.ToUnixTimeMilliseconds());
                 break;
             case ForgetLiveProcess forget:
                 Execute(transaction, "DELETE FROM live_process WHERE run_id = $a", forget.RunId);

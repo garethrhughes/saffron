@@ -38,4 +38,13 @@ public interface IAppPaths
 
     /// <summary>Where the worktree of <paramref name="threadId"/> in <paramref name="projectId"/> is made. Git makes the folder itself.</summary>
     string WorktreeDirectory(string projectId, string threadId);
+
+    /// <summary>The folder that holds one snapshot folder per thread (feature 0005, section 7.3).</summary>
+    string SnapshotRoot { get; }
+
+    /// <summary>
+    /// A thread's snapshot store and private index, so deleting the thread's snapshots is deleting this folder. Confidential:
+    /// it holds file contents and the path of every tracked file.
+    /// </summary>
+    string SnapshotDirectory(string threadId);
 }

@@ -64,6 +64,9 @@ public enum AnswerResult { Accepted, NotPending }
 /// <param name="OldestLoadedSeq">The lowest Seq in <paramref name="Items"/>; pass it to ReadOlderAsync.</param>
 /// <param name="Failure">The failure card while the thread is Failed; null otherwise.</param>
 /// <param name="Approval">The approval card while a call waits for the user; null otherwise.</param>
-public sealed record ThreadSnapshot(ThreadHeader Header, IReadOnlyList<ThreadItem> Items, long OldestLoadedSeq, bool HasOlder, ComposerState Composer, FailureCard? Failure = null, ApprovalCard? Approval = null);
+/// <param name="ChangesNotRecorded">The thread's last snapshot could not be written (feature 0005, section 6.3): the Diff button says so.</param>
+public sealed record ThreadSnapshot(
+    ThreadHeader Header, IReadOnlyList<ThreadItem> Items, long OldestLoadedSeq, bool HasOlder, ComposerState Composer, FailureCard? Failure = null,
+    ApprovalCard? Approval = null, bool ChangesNotRecorded = false);
 
 public sealed record ThreadPage(IReadOnlyList<ThreadItem> Items, bool HasOlder);

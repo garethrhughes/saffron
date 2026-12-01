@@ -16,6 +16,9 @@ Gareth Hughes.**
 V2d-1 to V2d-15 ran on git 2.53.0; no stop condition was hit and O-1's store works as designed. Eight departures,
 Z2d-1 to Z2d-8, are adopted and written into the sections they touch, **pending review by Gareth Hughes**. Still
 owed: V2d-16 (needs the panel: stream C), the floor git 2.35.2, cold-cache timings.
+**Step 0 built** by the engine developer, 2026-12-01 ([section 15](#15-workstreams), "Step 0 as built"): the Contracts
+additions (frozen), the Core interfaces with placeholders, the store members, the pending migration and the fakes.
+Five departures, X2d-0-1 to X2d-0-5, **pending review by Gareth Hughes**; section 9 is corrected to match the code.
 **Source:** Manual (slice 2 part d, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), sections 8 and 11 ("Git inside a workflow"). No new proposal, following features 0001 to 0004.
@@ -789,7 +792,8 @@ proposal 0001, section 4).
    sends another whenever a snapshot is written for the thread, and a `RecordingChanged` when one starts or fails.
 2. `ObserveFileAsync(thread, scope, fileId)` sends `FileDiffOpened` (the header), then `DiffLinesAppended`: the
    first batch holds at most 500 lines and is sent as soon as they are parsed, the rest at most 2,000 lines a batch
-   and at most 30 batches a second, then `FileDiffCompleted` with the counts. 20,000 lines are 11 batches.
+   and at most 30 batches a second, then `FileDiffCompleted` with the counts, after which the stream ends (X2d-0-1).
+   20,000 lines are 11 batches.
 3. The view model appends each batch to a `VirtualRows<DiffLineRow>` in one dispatcher post
    (`src/Saffron.UI/Controls/VirtualRows.cs:54`). The list is a `VirtualList` with `FixedRowHeight`, as the event
    log's is (`src/Saffron.UI/Threads/ThreadView.xaml:116-119`): no row is ever measured, and only the rows in view
@@ -809,6 +813,10 @@ on it.
 ## 9. Contracts and Core interfaces
 
 ### 9.1 `Saffron.Contracts` additions (one step-0 commit, then frozen)
+
+As built by step 0 in `src/Saffron.Contracts/Changes/` (`ChangesState.cs`, `FileDiff.cs`, `IChangesService.cs`) and
+**frozen**. The code's comments are the contract; the three rules the first draft of this section left open are
+X2d-0-1 and X2d-0-2 ([section 15](#15-workstreams)).
 
 ```csharp
 namespace Saffron.Contracts.Changes;
@@ -844,7 +852,12 @@ public sealed record ChangesReset(ChangesSnapshot Snapshot) : ChangesDelta;
 public sealed record RecordingChanged(RecordingState Recording, bool ThreadIsWorking) : ChangesDelta;
 public sealed record ChangesBatch(IReadOnlyList<ChangesDelta> Deltas);
 
+/// <summary>Text: its lines follow. Every other kind: no line follows, and the panel says what the file is from the header alone (X2d-0-2).</summary>
 public enum FileDiffKind { Text, Binary, TooLarge, ModeOnly, NestedRepository, Empty, Unreadable }
+/// <summary>
+/// Hunk: a hunk's header as git printed it, sent for every hunk, the first included; the panel draws "@@ path" in place
+/// of a file's first. Note: a sentence the service writes about the line before it (a missing final newline) (X2d-0-2).
+/// </summary>
 public enum DiffLineKind { Hunk, Context, Added, Removed, Note }
 
 /// <param name="Text">Without its marker; safe to draw.</param>
@@ -861,11 +874,15 @@ public sealed record DiffLinesAppended(IReadOnlyList<DiffLine> Lines) : FileDiff
 public sealed record FileDiffCompleted(int ShownLines, int OmittedLines, bool OmittedAtLeast, bool LineEndingsOnly) : FileDiffDelta;
 public sealed record FileDiffBatch(IReadOnlyList<FileDiffDelta> Deltas);
 
-/// <summary>What a thread changed, from its snapshots (feature 0005). Both streams end when cancelled or the thread is removed.</summary>
+/// <summary>
+/// What a thread changed, from its snapshots (feature 0005). Both streams end when cancelled or the thread is removed; a
+/// file's stream also ends once it has sent the whole file (X2d-0-1).
+/// </summary>
 public interface IChangesService
 {
     IAsyncEnumerable<ChangesBatch> ObserveAsync(ThreadId thread, ChangesScope scope, CancellationToken cancellationToken);
 
+    /// <summary>A FileDiffOpened, the lines in batches (none for a file that is not rendered), then a FileDiffCompleted, and the stream ends.</summary>
     IAsyncEnumerable<FileDiffBatch> ObserveFileAsync(ThreadId thread, ChangesScope scope, string fileId, CancellationToken cancellationToken);
 }
 ```
@@ -894,7 +911,7 @@ namespace Saffron.Core.Git;
 public sealed record SnapshotPlace(
     string ThreadId, string StoreDirectory, string IndexFile, string WorkTree, string SourceGitDirectory, string CommonDirectory, string Scope);
 
-public sealed record SnapshotSkips(int TooLarge, int Nested, int Other);
+public sealed record SnapshotSkips(int TooLarge, int Nested, int Other);   // and SnapshotSkips.None
 
 /// <param name="Seed"><c>kept</c>, <c>checkout_index</c>, <c>head_tree</c> or <c>empty</c>: for the log.</param>
 public sealed record TreeCapture(string Tree, string? Head, SnapshotSkips Skips, string Seed, bool StoreMade);
@@ -911,7 +928,16 @@ public sealed record DiffLimits(long MostBlobBytes, int MostLines, int MostOutpu
 /// <param name="Lines">Marker removed, decoded as UTF-8; not yet made safe to draw.</param>
 public sealed record FilePatch(bool Binary, long? OldBytes, long? NewBytes, bool TooLarge, IReadOnlyList<PatchLine> Lines, int TotalLines, bool TotalIsAtLeast);
 
+/// <param name="Marker">One of PatchMarkers.</param>
+/// <param name="Text">Without its marker. A hunk header: the whole line as git printed it. A note: git's words without the backslash and the space.</param>
 public sealed record PatchLine(char Marker, string Text, int? OldNumber, int? NewNumber);
+
+// Added by step 0 so that streams A and B write the same strings (X2d-0-3):
+public static class PatchMarkers { Context = ' ', Added = '+', Removed = '-', Hunk = '@', Note = '\\' }
+public static class SnapshotKinds { Baseline, LateBaseline, BeforeTurn, AfterTurn }          // "baseline", "late_baseline", …
+public static class SnapshotSeeds { Kept, CheckoutIndex, HeadTree, Empty }                   // "kept", "checkout_index", …
+public static class SnapshotCodes { GitMissing, GitChanged, TimedOut, StoreFailed, StoreChanged, RepositoryUnreachable,
+    WorkspaceMissing, TooManyFiles, TooMuchData, TooManyFilters, TreeChanging, GitFailed, StoreWriteFailed, RefExists }  // section 6.3's codes
 
 // IGitTool gains:
 //   Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken);
@@ -921,28 +947,46 @@ public sealed record PatchLine(char Marker, string Text, int? OldNumber, int? Ne
 //   Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken);
 ```
 
-Each throws `GitOperationException` with one of section 6.3's codes; git's standard error is never carried.
-`UnavailableGitTool` throws `git_missing`.
+Each throws `GitOperationException` with one of section 6.3's codes (`SnapshotCodes`); git's standard error is never
+carried. `WriteSnapshotAsync` alone also throws `ref_exists` (`SnapshotCodes.RefExists`; section 3.4, step 10), which
+is never written to an event. `UnavailableGitTool` throws `git_missing`. `FilePatch.TotalLines` counts every line after
+the patch's header, hunk headers and notes included; `Lines` holds the first `DiffLimits.MostLines` of them. As built
+by step 0 in `src/Saffron.Core/Git/Snapshots.cs` and `GitTool.cs`; `Saffron.Git.GitTool` throws
+`NotSupportedException` from `GitTool.Snapshots.cs` and `GitTool.Diff.cs` until stream A.
 
 - `Saffron.Core.Changes` (new): `SnapshotRecorder` (the moments of section 6, the gate, the row and event),
   `SnapshotPairs`, `ChangesService` (implements `IChangesService`), `DiffText`, `ChangesOptions`.
-- `Saffron.Core.Storage`: `SnapshotRecord(ThreadId, N, Kind, CommitId, TreeId, HeadCommit, StepExecutionId, EventSeq,
-  Gap, Skips, CreatedAt)`; `InsertSnapshot : WriteOp`; `IThreadStore.ReadSnapshotsAsync`.
-- `Saffron.Core.Threads`: `EventKinds.Snapshot`, `SnapshotPayload` (and its `EventJson` entry);
-  `ThreadEntry.Snapshots`, `SnapshotGate`, `ChangesNotRecorded`.
+- `Saffron.Core.Storage`: `SnapshotRecord(string ThreadId, int N, string Kind, string CommitId, string TreeId,
+  string? HeadCommit, string? StepExecutionId, long EventSeq, bool Gap, SnapshotSkips Skips, DateTimeOffset CreatedAt)`;
+  `InsertSnapshot : WriteOp`; `IThreadStore.ReadSnapshotsAsync`. Step 0 built them with their SQLite code.
+- `Saffron.Core.Threads`: `EventKinds.Snapshot`, `SnapshotPayload` (and its `EventJson` entry), `SnapshotOutcomes`
+  (`written`, `failed`): step 0. `ThreadEntry.Snapshots`, `SnapshotGate`, `ChangesNotRecorded`: stream B.
 - `Saffron.Core.Providers`: `IProvider.TidyAsync(SessionDataRef, CancellationToken)` (section 6.2).
 - `IAppPaths`: `SnapshotRoot`, `SnapshotDirectory(threadId)`.
-- `SaffronEngine` exposes `IChangesService`; the heads register it.
+- `SaffronEngine` exposes `IChangesService` as `SaffronEngine.Changes`; the heads register it. Step 0 did both, with
+  `Saffron.Core.Changes.UnrecordedChangesService` behind the property until stream B puts `ChangesService` there
+  (X2d-0-4).
 
 ### 9.3 Fakes
 
-- `tests/Saffron.Engine.Testing/FakeGitTool`: the five members in memory. A capture hashes the files under the
-  place's work tree and scope (a real folder in the test's temporary directory) into a tree id; `FailNextCapture(code)`,
-  `CaptureDelay` and a call log let the engine's ordering and failure tests run with no git.
-- `tests/Saffron.Contracts.Fakes/FakeChangesService`, and fixtures: `thread-with-changes` (the Main frame: three
-  files, the fifteen lines of `Main.dc.html:203-217`, This round), `changes-scratchpad`, `changes-nothing-yet`,
-  `changes-no-changes`, `changes-not-recorded`, `changes-binary`, `changes-cut`, `changes-notes` (every note line at
-  once) and `changes-20000-lines`.
+- `tests/Saffron.Engine.Testing/FakeGitTool` (`FakeGitTool.Snapshots.cs`): the five members in memory. A capture
+  hashes the files under the place's work tree and scope (a real folder in the test's temporary directory) into a tree
+  id; `FailNextCapture(code)`, `CaptureDelay`, `CaptureWaitsFor` and the call log (`capture`, `snapshot`, `prune`,
+  `changes`, `patch`) let the engine's ordering and failure tests run with no git. As built: the store is the place's
+  store folder, made on disk and left empty, so a deleted folder is a store that vanished (`StoreMade` again, old
+  commits `git_failed`); `SnapshotRefs(place)` reads the refs; `HeadCommit` sets what a capture reports. It is not git:
+  nothing is ignored, a `.git` entry is never read, a link is never followed, and a patch is one hunk (the lines both
+  sides start and end with are context, everything between is removed then added).
+- `tests/Saffron.Engine.Testing/PendingMigrations`: the scripts in the store's `Migrations/Pending/`, built in by a
+  glob. `tests/Saffron.Engine.Tests/TestScripts.All` and `StoreFixture.ScriptsWithPending` add them to the scripts the
+  app is built with, so `EngineFixture`'s database has `git_snapshot` (X2d-0-5).
+- `tests/Saffron.Contracts.Fakes/FakeChangesService` (`Set`, `SetRecording`, `SetFile`, `Remove`, `OpenWaitsFor`,
+  `Observed`, `Opened`; a file's lines are sent as section 8.4 says, unpaced), `FakeWorld.Changes`, and fixtures in
+  `Fixtures.Changes.cs`: `thread-with-changes` (the Main frame: three files, the fifteen lines of
+  `Main.dc.html:203-217`, This round; Whole thread lists a fourth), `changes-scratchpad`, `changes-nothing-yet`,
+  `changes-no-changes`, `changes-not-recorded`, `changes-binary` (every kind that is not rendered, a link and a deleted
+  file), `changes-cut`, `changes-notes` (every note line at once) and `changes-20000-lines`. `FakeThreadService`
+  applies `ChangesRecordingChanged` to its snapshot.
 - `tests/Saffron.Git.Tests` keeps using real git in temporary folders (`GitSandbox`).
 
 ## 10. The panel
@@ -1308,6 +1352,56 @@ as 2c's step 0 did, applied by the test fixtures so streams B and C have a table
 fixture names of section 9.3 as stubs. If the fixtures cannot apply a pending script, step 0 embeds it and stream A
 adds only its hash.
 
+**Step 0 as built** (engine developer, 2026-12-01). Contracts: section 9.1 in full, in `src/Saffron.Contracts/Changes/`,
+plus `ThreadSnapshot.ChangesNotRecorded` and `ChangesRecordingChanged`; **frozen** from here. No UI sentence was needed
+for them to compile. Core: `Saffron.Core.Git` gains section 9.2's records and the five `IGitTool` members, with
+`PatchMarkers`, `SnapshotKinds`, `SnapshotSeeds` and `SnapshotCodes`; `UnavailableGitTool` throws `git_missing` and
+`Saffron.Git.GitTool` throws `NotSupportedException` (`GitTool.Snapshots.cs`, `GitTool.Diff.cs`: the files stream A
+writes). `EventKinds.Snapshot`, `SnapshotPayload` and `SnapshotOutcomes`; `IProvider.TidyAsync` with a default that does
+nothing; `IAppPaths.SnapshotRoot` and `SnapshotDirectory` in `AppPaths`, `TestAppPaths` and the logging test's own
+paths. Store: `SnapshotRecord`, `InsertSnapshot` and `IThreadStore.ReadSnapshotsAsync` **with their SQLite code**. The
+migration is `Migrations/Pending/0005_git_snapshots.sql`, section 7.1's script unchanged, outside the embedded
+scripts and the shipped list, tested against a 2c database; the test fixtures apply it (X2d-0-5). The engine exposes
+`SaffronEngine.Changes` and both heads register it, with a placeholder behind it (X2d-0-4). Fakes: `FakeGitTool`'s five
+members, `PendingMigrations`, `FakeChangesService`, `FakeWorld.Changes`, the nine fixtures (section 9.3 as built). No
+git argument, no log line, no package and no project was added; `GitCommands` is untouched. **The records and the five
+members in `Saffron.Core.Git`, the store members and `SnapshotPayload` are not Contracts, but all three streams build
+on them: a stream that needs one changed says so to the lead before changing it.**
+
+**Left to the stream that builds the behaviour:** every git command, `GitOptions`' bounds, the runner, moving the
+script up with its hash, and the `setrlimit` of Z2d-2 (A); `ThreadEntry.Snapshots`, `SnapshotGate` and
+`ChangesNotRecorded`, `SnapshotRecorder`, `SnapshotPairs`, `ChangesService`, `DiffText`, `ChangesOptions`, the event
+log's fields for `snapshot`, the adapter's `TidyAsync`, logs 1068 to 1073 (B); every view, view model and sentence,
+`Metrics.DiffPanel`, the colour roles, V2d-16 (C). Each is used by one stream only.
+
+| Stream | What it calls, as named in the code | What it replaces or fills |
+|---|---|---|
+| **A** | Implements `IGitTool.CaptureTreeAsync`, `WriteSnapshotAsync`, `PruneSnapshotRefsAsync`, `ListChangesAsync`, `ReadPatchAsync` over `SnapshotPlace`, returning `TreeCapture` (`SnapshotSkips`, a `SnapshotSeeds` value), `ChangeList` of `ChangedEntry` (`RawChange`), `FilePatch` of `PatchLine` (`PatchMarkers`) within `DiffLimits`; throws `GitOperationException` with a `SnapshotCodes` value | The two placeholder files in `src/Saffron.Git/`; moves `Migrations/Pending/0005_git_snapshots.sql` up, adds `MigrationScripts.ShippedSha256[5]`, rewrites `SnapshotsMigrationTests.The_script_is_pending_…` (the other tests there stay) |
+| **B** | Calls the five `IGitTool` members (through `FakeGitTool`: `FailNextCapture`, `CaptureDelay`, `CaptureWaitsFor`, `HeadCommit`, `SnapshotRefs`, `Calls`); `IAppPaths.SnapshotDirectory`; writes `InsertSnapshot(SnapshotRecord)` with `AppendEvent` of `EventKinds.Snapshot` carrying `SnapshotPayload` (`SnapshotKinds`, `SnapshotOutcomes`, `SnapshotCodes`) in one flushed `WriteCommand`; reads `IThreadStore.ReadSnapshotsAsync`; calls `IProvider.TidyAsync`; sends `ChangesRecordingChanged` and sets `ThreadSnapshot.ChangesNotRecorded`; implements `IChangesService` | `SaffronEngine.Changes` (deletes `UnrecordedChangesService` and its test); overrides `TidyAsync` in the adapter. `EngineFixture`'s database already has `git_snapshot` |
+| **C** | Takes `IChangesService` by constructor: `ObserveAsync(thread, scope)` giving `ChangesBatch` of `ChangesReset(ChangesSnapshot)` and `RecordingChanged`; `ObserveFileAsync(thread, scope, ChangedFile.Id)` giving `FileDiffBatch` of `FileDiffOpened(FileDiffHeader)`, `DiffLinesAppended`, `FileDiffCompleted`; reads `ThreadSnapshot.ChangesNotRecorded` and `ChangesRecordingChanged` | Builds on `FakeWorld.Changes` (`FakeChangesService.Set`, `SetRecording`, `SetFile`, `Remove`, `OpenWaitsFor`, `Observed`, `Opened`) and the fixtures `Fixtures.ThreadWithChanges` to `Fixtures.Changes20000Lines`, which it may change; resolves `IChangesService` in `AppLifetime.cs` and `SaffronApp.cs` |
+
+Departures from sections 9 and 15, **all pending review by Gareth Hughes**; section 9 is corrected to match:
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2d-0-1 | A file's stream ends after its `FileDiffCompleted`, which every opened file sends last, rendered or not; a file that can no longer be read opens as `Unreadable` | "Both streams end when cancelled or the thread is removed" | A file's id names two commits, so nothing can follow its last line. Left open, B could hold the stream and C wait for its end, or the reverse |
+| X2d-0-2 | Two rules written into the Contracts comments. A `Hunk` line is sent for every hunk, the first included, with git's own text; the panel draws `@@ <path>` in its place for a file's first. For a file that is not `Text` no line follows: the panel writes its sentence (binary, too large, mode only, nested, empty) from the header's sizes, modes and `IsLink`; a `Note` line is only a sentence the service writes about the line before it (a missing final newline) | Section 9.1 silent on both; section 8.3's "shows one note line" | Otherwise the first hunk's line is drawn twice or not at all, and the sentences of section 10.2 are written in two places. Sentences about a file stay in the UI, as every other sentence is |
+| X2d-0-3 | `PatchMarkers`, `SnapshotKinds`, `SnapshotSeeds`, `SnapshotCodes` (section 6.3's thirteen codes and `ref_exists`), `SnapshotOutcomes`, `SnapshotSkips.None` in Core; `PatchLine.Text` and `FilePatch.TotalLines` defined in their comments (section 9.2) | Strings and a `char` with no stated values | A writes these and B reads them; a marker or a code spelt two ways would compile and fail only at integration |
+| X2d-0-4 | Step 0 exposes `SaffronEngine.Changes` and registers `IChangesService` in both heads' `EngineServices`, in the scripted-engine fixture and in the fakes' fixture branch (`MauiProgram.Fixtures.cs`). Behind the property is `UnrecordedChangesService`: one `ChangesReset` saying `NothingRecorded`, and `NotSupportedException` for a file | The wiring as stream B's | With it left to B, B and C would both edit `MauiProgram.Fixtures.cs` (the engine fixture and the fakes), and C's panel could not be resolved in a head until B merged. B now changes `SaffronEngine.cs` and no head for it |
+| X2d-0-5 | The pending script reaches the fixtures as an embedded resource of `Saffron.Engine.Testing` (a glob over `Migrations/Pending/*.sql`; `PendingMigrations.Scripts`), added to the embedded scripts by `TestScripts.All` (engine tests) and `StoreFixture.ScriptsWithPending` (storage tests). **The app itself, the head's `engine` fixture and `Saffron.Engine.Harness` have no `git_snapshot` table until stream A ships the script:** there `ReadSnapshotsAsync` throws and an `InsertSnapshot` is a failed write | "Applied by the test fixtures", with no mechanism given | The app must not apply a script that can still change. When A moves the file the glob is empty and no fixture needs an edit. Until A merges, B runs the engine through `EngineFixture`, not through a head |
+
+**Files two streams could meet in, and who has them.** `src/Saffron.App.Linux/AppLifetime.cs`,
+`src/Saffron.App/SaffronApp.cs`, `src/Saffron.App.Linux/Gtk4Shell.cs`, `Fidelity/Gtk4Shell.Fidelity.cs` and
+`src/Saffron.Platform.Linux/Input/**` (the panel's keys) are named by no stream above: **C** has them, so "C touches
+no head" is not so. `src/Saffron.App.Linux/Fidelity/MauiProgram.Fixtures.cs` is done and needs no stream.
+`Composition/EngineServices.cs` (both heads) stays **B**'s. Z2d-2's `setrlimit` at the Linux head's start is **A**'s:
+a new file in `src/Saffron.Platform.Linux/` and one call in `src/Saffron.App.Linux/Program.cs`, which no other stream
+edits. `src/Saffron.Core/Git/**`, `src/Saffron.Core/Storage/IThreadStore.cs`, `SqliteThreadStore.cs` and
+`EventPayloads.cs` are finished by step 0 and edited by no stream without the lead. `tests/Saffron.Engine.Testing/`:
+`FakeGitTool*.cs` is **B**'s, `PendingMigrations.cs` nobody's. No stream adds a project reference (the lockfiles
+would meet). `docs/risk-register.md`, `docs/privacy/**`, `CHANGELOG.md`, `AGENTS.md` and this document's other
+sections are written at integration, not by a stream; each stream writes only under its own heading below.
+
 | Stream | Scope | Owns | Depends on |
 |---|---|---|---|
 | **A, git and store** | Every command of section 3.3; the runner's standard input, per-call output cap and extra variables; `StorePairs` and the index variable in `GitEnvironment`; `ConfigFacts.AllFilterDrivers` and the object format; the store, the seed, the vetting, capture and write; prune; the raw and patch parsers and the diff bounds; moving the migration up, its shipped hash and the storage tests | `src/Saffron.Git/**` (new: `GitTool.Snapshots.cs`, `GitTool.Diff.cs`, `SnapshotStoreFiles.cs`, `PathVetting.cs`, `RawDiffParser.cs`, `PatchParser.cs`); `src/Saffron.Storage.Sqlite/Migrations/**`; `tests/Saffron.Git.Tests/**`; `tests/Saffron.Storage.Sqlite.Tests/**`; `tests/Saffron.Architecture.Tests/GitArgumentsTests` | Step 0; V2d-1 to V2d-15 |
@@ -1321,6 +1415,12 @@ exposes `IChangesService` from the engine and registers it in both heads, and C 
 
 Merge order A, B, C. V2d-1 to V2d-15 run before A starts; V2d-16 before C builds the lists. Integration then
 runs M-D1 to M-D6 and writes the "as built" tables with every departure, as feature 0004's sections 12.2 and 13 did.
+
+**Stream A as built.** Not built yet: stream A writes here, and nowhere else in this document.
+
+**Stream B as built.** Not built yet: stream B writes here, and nowhere else in this document.
+
+**Stream C as built.** Not built yet: stream C writes here, and nowhere else in this document.
 
 ## Privacy screening
 

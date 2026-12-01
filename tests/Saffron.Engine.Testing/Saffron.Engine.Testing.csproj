@@ -9,4 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Scripts the app is not built with yet (PendingMigrations.cs). A glob: when a script moves up and ships, nothing
+         here changes. -->
+    <EmbeddedResource Include="..\..\src\Saffron.Storage.Sqlite\Migrations\Pending\*.sql" LogicalName="pending/%(Filename)%(Extension)" Link="Pending\%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

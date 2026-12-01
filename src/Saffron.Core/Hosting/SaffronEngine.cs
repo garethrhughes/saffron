@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Changes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
@@ -157,6 +158,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     public IWorkspaceService Workspace => _workspace;
 
     public IProviderSettings Providers => _settings;
+
+    /// <summary>What a thread changed (feature 0005). Until slice 2d's engine stream builds it, a service that says nothing is recorded.</summary>
+    public IChangesService Changes { get; } = new Changes.UnrecordedChangesService();
 
     public async Task<EngineStart> StartAsync(CancellationToken cancellationToken)
     {
