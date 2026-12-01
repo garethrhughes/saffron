@@ -61,6 +61,9 @@ public static class PlaceholderButtonStates
         new(ButtonVariant.Chip, "chip", Metrics.Composer.ChipRadius, ButtonInk.Title),
         new(ButtonVariant.Primary, "primary", Metrics.Composer.SendButtonRadius, ButtonInk.PrimaryFg),
         new(ButtonVariant.Raised, "raised", Metrics.ApprovalCard.RaisedRadius, ButtonInk.Title),
+        new(ButtonVariant.HeaderToggle, "header-toggle", Metrics.ThreadHeader.ButtonRadius, ButtonInk.Title),
+        new(ButtonVariant.Segment, "segment", Metrics.DiffPanel.ScopeButtonRadius, ButtonInk.Title),
+        new(ButtonVariant.FileRow, "file-row", Metrics.DiffPanel.FileRowRadius, ButtonInk.Title),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>

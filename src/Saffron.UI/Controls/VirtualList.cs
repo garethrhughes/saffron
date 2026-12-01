@@ -93,6 +93,12 @@ public sealed class VirtualList : ScrollView
     /// <summary>Empty space above the first row.</summary>
     public double TopInset { get; set; }
 
+    /// <summary>Empty space under the last row.</summary>
+    public double BottomInset { get; set; }
+
+    /// <summary>False for a list read from its top (a diff, a file list): it starts there and rows added below never move it.</summary>
+    public bool FollowsTail { get; set; } = true;
+
     /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
     public bool TakesPagingKeys { get; set; }
 
@@ -103,7 +109,10 @@ public sealed class VirtualList : ScrollView
     public int PooledViews => _pool.Values.Sum(stack => stack.Count) + _realised.Count;
 
     /// <summary>The scroll extent the panel asks for.</summary>
-    public double Extent => _layout.Total + TopInset;
+    public double Extent => _layout.Total + TopInset + BottomInset;
+
+    /// <summary>The height rows are seen through: the view's, less the empty space above the first and under the last.</summary>
+    private double Viewport => Height - TopInset - BottomInset;
 
     /// <summary>True once the row at <paramref name="index"/> has a measured height that is still good.</summary>
     public bool HasMeasuredHeight(int index) => index >= 0 && index < _layout.Count && !_layout.IsDirty(index);
@@ -117,10 +126,30 @@ public sealed class VirtualList : ScrollView
         }
 
         double target = _layout.OffsetAfter(key, ScrollY, Height);
-        _layout.UserScrolledTo(target, Height - TopInset);
+        _layout.UserScrolledTo(target, Viewport);
         _restore = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, target - TopInset));
         PostScroll();
         return true;
+    }
+
+    /// <summary>Scrolls no further than it must to bring the row at <paramref name="index"/> wholly into view (a selection moved by a key).</summary>
+    public void BringIntoView(int index)
+    {
+        if (index < 0 || index >= _layout.Count || Height <= 0)
+        {
+            return;
+        }
+
+        double offset = Math.Max(0, ScrollY - TopInset);
+        double target = _layout.OffsetShowing(index, offset, Height - TopInset);
+        if (Math.Abs(target - offset) <= ScrollTolerance)
+        {
+            return;
+        }
+
+        _layout.UserScrolledTo(target + TopInset, Viewport);
+        _restore = _layout.StickToBottom ? null : _layout.AnchorAt(target);
+        PostScroll();
     }
 
     protected override void OnPropertyChanged(string? propertyName = null)
@@ -162,10 +191,17 @@ public sealed class VirtualList : ScrollView
 
     private void OnReset()
     {
-        _layout = new VirtualListLayout(RowEstimate, Overscan) { FixedRowHeight = FixedRowHeight > 0 ? FixedRowHeight : null };
+        _layout = new VirtualListLayout(RowEstimate, Overscan) { FixedRowHeight = FixedRowHeight > 0 ? FixedRowHeight : null, FollowsTail = FollowsTail };
         _layout.Reset(Source?.Count ?? 0);
         ReleaseAll();
         _restore = null;
+        if (!FollowsTail && ScrollY > 0)
+        {
+            // Other rows altogether (another file's lines): they are read from their top.
+            _lastScrollY = 0;
+            _ = ScrollToAsync(0, 0, false);
+        }
+
         Refresh();
     }
 
@@ -194,7 +230,7 @@ public sealed class VirtualList : ScrollView
     {
         // A move down that stops short of the bottom is a programmatic scroll the platform clamped (spike S2),
         // not the user leaving the bottom; only a move up clears the flag.
-        _layout.Moved(_lastScrollY, args.ScrollY, Height - TopInset);
+        _layout.Moved(_lastScrollY, args.ScrollY, Viewport);
         _lastScrollY = args.ScrollY;
 
         // Whether this was the restore landing or the user moving on, the anchor has done its work.
@@ -221,6 +257,13 @@ public sealed class VirtualList : ScrollView
             {
                 // Wrapping depends on the width: every height is stale.
                 _measuredWidth = Width;
+                if (FixedRowHeight > 0)
+                {
+                    foreach (View view in _realised.Values)
+                    {
+                        ((IView)view).Measure(Width, FixedRowHeight);
+                    }
+                }
                 for (int index = 0; index < _layout.Count; index++)
                 {
                     _layout.Invalidate(index);
@@ -231,7 +274,7 @@ public sealed class VirtualList : ScrollView
             RowAnchor anchor = _restore ?? _layout.AnchorAt(offset);
             for (int pass = 0; pass < SettlePasses; pass++)
             {
-                double at = _layout.StickToBottom ? _layout.BottomOffset(Height - TopInset) : _layout.OffsetOf(anchor);
+                double at = _layout.StickToBottom ? _layout.BottomOffset(Viewport) : _layout.OffsetOf(anchor);
                 RowRange range = _layout.Range(at, Height);
                 bool measured = Realise(source, range);
                 _range = range;
@@ -320,6 +363,13 @@ public sealed class VirtualList : ScrollView
         {
             view = RowTemplate.Create(key);
             _canvas.Add(view);
+            if (FixedRowHeight > 0)
+            {
+                // No row of a fixed-height list is measured, but a view that was never measured has no desired size
+                // and its centred content is arranged at nothing: each pooled view is measured once, when it is made.
+                view.BindingContext = row;
+                ((IView)view).Measure(Width, FixedRowHeight);
+            }
         }
 
         view.BindingContext = row;
@@ -435,7 +485,18 @@ public sealed class VirtualList : ScrollView
                     {
                         if (list._realised.TryGetValue(source.RowAt(index), out View? view))
                         {
-                            ((IView)view).Arrange(new Rect(0, list.TopInset + list._layout.TopOf(index), bounds.Width, list._layout.HeightOf(index)));
+                            double top = list.TopInset + list._layout.TopOf(index);
+                            double bottom = top + list._layout.HeightOf(index);
+                            if (list.FixedRowHeight > 0)
+                            {
+                                // Rows of a fractional height (a 20.4px diff line) are placed edge to edge on whole pixels:
+                                // the backend cuts an arranged size down to whole pixels (gap 3), which would leave a
+                                // line of the background between two filled rows. No edge moves by more than half a pixel.
+                                top = Math.Round(top, MidpointRounding.AwayFromZero);
+                                bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
+                            }
+
+                            ((IView)view).Arrange(new Rect(0, top, bounds.Width, bottom - top));
                         }
                     }
                 }

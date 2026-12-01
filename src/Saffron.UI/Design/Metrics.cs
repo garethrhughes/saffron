@@ -191,6 +191,9 @@ public static class Metrics
         /// <summary>PLACEHOLDER (DQ-62): the delete confirmation's band under the header's row, aligned with the title.</summary>
         public static readonly Thickness ConfirmPadding = new(PaddingHorizontal, 0, PaddingHorizontal, PaddingVertical);
         public static readonly Thickness KeyCapPadding = new(KeyCapPaddingHorizontal, KeyCapPaddingVertical);
+
+        /// <summary>Diff and Terminal (Main.dc.html lines 107 and 108): padding 5 10 inside a 1px border.</summary>
+        public static readonly Thickness ToggleButtonPadding = new(ToggleButtonPaddingHorizontal, ToggleButtonPaddingVertical);
     }
 
     public static class Composer
@@ -406,6 +409,82 @@ public static class Metrics
         public const double BorderWidth = 1;
 
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, 0);
+    }
+
+    /// <summary>
+    /// The Changes panel beside a thread (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10.1).
+    /// </summary>
+    public static class DiffPanel
+    {
+        /// <summary>The panel's width, its 1px left border included (line 189: box-sizing border-box).</summary>
+        public const double Width = 420;
+        public const double BorderWidth = 1;
+
+        /// <summary>
+        /// PROVISIONAL (DQ-71): the frame draws the panel at 1440 wide only. In a narrower window it gives way before
+        /// the thread does: never narrower than this, and the thread column keeps <see cref="ThreadMinimumWidth"/>.
+        /// </summary>
+        public const double MinimumWidth = 300;
+        public const double ThreadMinimumWidth = 356;
+
+        public const double HeaderPaddingVertical = 12;
+        public const double HeaderPaddingHorizontal = 16;
+        public const double HeaderGap = 10;
+
+        public const double ScopeGap = 2;
+        public const double ScopeRadius = 8;
+        public const double ScopePaddingAll = 2;
+        public const double ScopeButtonRadius = 6;
+        public const double ScopeButtonPaddingVertical = 3;
+        public const double ScopeButtonPaddingHorizontal = 9;
+
+        public const double FileListPaddingHorizontal = 8;
+        public const double FileListPaddingBottom = 10;
+        public const double FileGap = 2;
+        public const double FileRowRadius = 7;
+        public const double FileRowPaddingVertical = 5;
+        public const double FileRowPaddingHorizontal = 8;
+        public const double FileRowGap = 8;
+        public const double FileMarkWidth = 12;
+
+        /// <summary>A row is its 12px text at the inherited 1.45 line height and its padding: 27.4.</summary>
+        public const double FileRowHeight = (12 * 1.45) + (2 * FileRowPaddingVertical);
+
+        /// <summary>What a row takes in the list: itself and the gap under it.</summary>
+        public const double FileRowSlot = FileRowHeight + FileGap;
+
+        public const double DiffPaddingVertical = 10;
+        public const double DiffLinePaddingHorizontal = 16;
+
+        /// <summary>A diff line: 12px at line height 1.7 (line 202). 20.4, not rounded.</summary>
+        public const double DiffLineHeight = 12 * 1.7;
+
+        /// <summary>PLACEHOLDER (DQ-67, DQ-73): a state sentence in the diff area, and the lines above and under the file list.</summary>
+        public const double SentencePaddingVertical = 10;
+        public const double SentencePaddingHorizontal = 16;
+        public const double NoteGap = 2;
+
+        public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingVertical);
+        public static readonly Thickness ScopePadding = new(ScopePaddingAll);
+        public static readonly Thickness ScopeButtonPadding = new(ScopeButtonPaddingHorizontal, ScopeButtonPaddingVertical);
+
+        /// <summary>The list's side padding. Its 10px foot is under the last row's gap, so the margin there is 8.</summary>
+        public static readonly Thickness FileListMargin = new(FileListPaddingHorizontal, 0, FileListPaddingHorizontal, FileListPaddingBottom - FileGap);
+        public static readonly Thickness FileRowPadding = new(FileRowPaddingHorizontal, FileRowPaddingVertical);
+        public static readonly Thickness FileRowMargin = new(0, 0, 0, FileGap);
+        public static readonly Thickness DiffLinePadding = new(DiffLinePaddingHorizontal, 0);
+        public static readonly Thickness SentencePadding = new(SentencePaddingHorizontal, SentencePaddingVertical);
+        public static readonly Thickness StatusPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);
+        public static readonly Thickness NotesPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);
+
+        /// <summary>
+        /// The panel's width beside a thread column that is <paramref name="mainWidth"/> wide with it (section 10.5):
+        /// the frame's 420 wherever the thread keeps its minimum, narrowing to 300 at the minimum window.
+        /// </summary>
+        public static double WidthFor(double mainWidth) => Math.Clamp(mainWidth - ThreadMinimumWidth, MinimumWidth, Width);
+
+        /// <summary>The file list's height for <paramref name="rows"/> rows in view.</summary>
+        public static double FileListHeight(int rows) => rows * FileRowSlot;
     }
 
     /// <summary>Settings: providers (docs/design/Providers.dc.html).</summary>

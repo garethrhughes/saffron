@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Saffron.Contracts.Changes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
@@ -87,7 +88,8 @@ public sealed class SaffronApp : Application
                 _services.GetRequiredService<IKeyboardService>(),
                 providers,
                 TimeProvider.System,
-                shell.OpenProviders);
+                shell.OpenProviders,
+                _services.GetRequiredService<IChangesService>());
             return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
         });
         _ = session.StartAsync(CancellationToken.None);

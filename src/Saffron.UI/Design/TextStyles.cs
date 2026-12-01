@@ -93,6 +93,12 @@ public static class TextStyles
     /// <summary>The approval card's command (WsApproval line 96): Geist Mono 12.5 at the inherited line height, wrapped.</summary>
     public const string CommandBox = "Text.CommandBox";
 
+    /// <summary>A diff line (Main.dc.html line 202): Geist Mono 12 at line height 1.7, never wrapped.</summary>
+    public const string DiffLine = "Text.DiffLine";
+
+    /// <summary>A file row's A, M or D (Main.dc.html lines 198 to 200): Geist Mono 12, weight 600.</summary>
+    public const string DiffMark = "Text.DiffMark";
+
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
     public const string Field = "Control.Field";
@@ -106,6 +112,7 @@ public static class TextStyles
     // The frames' root sets 13px / 1.45; a style that does not set its own line-height inherits 1.45.
     private const double InheritedLineHeight = 1.45;
     private const double KeyCapLineHeight = 1;
+    private const double DiffLineHeight = 1.7;
 
     public static IReadOnlyList<TextStyleSpec> All { get; } =
     [
@@ -142,6 +149,8 @@ public static class TextStyles
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
+        new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
+        new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>

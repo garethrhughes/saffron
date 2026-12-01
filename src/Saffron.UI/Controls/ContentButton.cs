@@ -35,6 +35,15 @@ public enum ButtonVariant
 
     /// <summary>A bordered button on the raised surface whose face is more than text: the approval card's Always allow and Deny.</summary>
     Raised,
+
+    /// <summary>A bordered toggle in the thread header with a key cap: Diff (Main.dc.html line 107).</summary>
+    HeaderToggle,
+
+    /// <summary>One of the buttons of a segmented group: This round, Whole thread (Main.dc.html lines 193 and 194).</summary>
+    Segment,
+
+    /// <summary>A row of the Changes panel's file list (Main.dc.html lines 198 to 200).</summary>
+    FileRow,
 }
 
 /// <summary>

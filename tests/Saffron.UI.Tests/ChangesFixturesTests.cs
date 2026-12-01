@@ -159,6 +159,27 @@ public sealed class ChangesFixturesTests
     }
 
     [Fact]
+    public async Task The_long_fixture_also_holds_one_line_of_5000_characters_and_lists_2000_files_in_the_whole_thread()
+    {
+        // What V2d-16 measures beside the 20,000 rows: a line far longer than the panel, and a file list at its bound.
+        FakeWorld world = Fixtures.Create(Fixtures.Changes20000Lines)!;
+
+        List<FileDiffDelta> diff = await ReadFileAsync(world.Changes, Fixtures.MainThread, Fixtures.SessionFileId);
+        ChangesSnapshot round = await FirstListAsync(world.Changes, Fixtures.MainThread, ChangesScope.ThisRound);
+        ChangesSnapshot whole = await FirstListAsync(world.Changes, Fixtures.MainThread, ChangesScope.WholeThread);
+
+        DiffLine[] lines = [.. diff.OfType<DiffLinesAppended>().SelectMany(appended => appended.Lines)];
+        lines[Fixtures.LongLineIndex].Text.Length.ShouldBe(Fixtures.LongLineCharacters);
+        lines.Count(line => line.Text.Length > 200).ShouldBe(1);
+        (Fixtures.LongLineIndex, Fixtures.LongLineCharacters).ShouldBe((3, 5000));
+        round.Files.Count.ShouldBe(1);
+        whole.Files.Count.ShouldBe(Fixtures.MostFilesListed);
+        Fixtures.MostFilesListed.ShouldBe(2000);
+        whole.Files[0].ShouldBe(round.Files[0]);
+        whole.Files.Select(file => file.Id).Distinct().Count().ShouldBe(2000);
+    }
+
+    [Fact]
     public async Task A_thread_nobody_set_a_list_for_has_nothing_recorded_and_a_new_list_reaches_its_observer()
     {
         FakeChangesService changes = new();

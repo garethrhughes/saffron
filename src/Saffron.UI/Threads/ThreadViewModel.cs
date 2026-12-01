@@ -1,17 +1,21 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Changes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Changes;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Threads;
 
 /// <summary>What a thread view model is built from. One per window.</summary>
-public sealed record ThreadServices(IThreadService Threads, IUiDispatcher Ui, IKeyboardService Keyboard, ProviderDirectory Providers, TimeProvider Time, Action OpenProviders);
+/// <param name="Changes">What a thread changed, for its Changes panel (feature 0005).</param>
+public sealed record ThreadServices(
+    IThreadService Threads, IUiDispatcher Ui, IKeyboardService Keyboard, ProviderDirectory Providers, TimeProvider Time, Action OpenProviders, IChangesService Changes);
 
 /// <summary>
-/// One open thread: its header, its transcript rows, its composer and its event log. Every change arrives as
+/// One open thread: its header, its transcript rows, its composer, its event log and its Changes panel. Every change arrives as
 /// a <see cref="ThreadDeltaBatch"/> and is applied in one post to the UI thread; commands are sent off the UI
 /// thread and what they cause comes back as a batch (feature brief 0001, section 6.3).
 /// </summary>
@@ -20,21 +24,31 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Opening reads the newest 200 items; scrolling to the top pages 200 older ones.</summary>
     public const int PageSize = 200;
 
+    /// <summary>Opens and closes the Changes panel from anywhere in the window while a thread is shown (feature 0005, section 10.3; DQ-76).</summary>
+    public static readonly KeyChord DiffChord = new(KeyModifiers.Primary, "D");
+
     private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
 
     private readonly ThreadServices _services;
     private Subscription? _subscription;
     private IDisposable? _deleteEscape;
+    private IDisposable? _diffKey;
+    private bool _isShown;
     private long _oldestLoadedSeq;
     private bool _isLoadingOlder;
     private FailureCardRow? _card;
     private ApprovalCardRow? _approval;
     private ITimer? _retryHold;
 
-    public ThreadViewModel(ThreadServices services, ThreadId id)
+    /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
+    public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
     {
         _services = services;
         Id = id;
+        ChangesPanel = changesPanel ?? new ChangesPanelState();
+        Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
+        Changes.Announced += OnChangesAnnounced;
+        DiffKeyCap = services.Keyboard.Describe(DiffChord);
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Keyboard, services.Providers, SendAsync, services.OpenProviders);
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
@@ -44,7 +58,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Raised on the UI thread when the thread was deleted.</summary>
     public event Action? Removed;
 
-    /// <summary>Raised on the UI thread with a sentence for the screen reader: once when the approval card appears (feature 0003, section 6.3).</summary>
+    /// <summary>
+    /// Raised on the UI thread with a sentence for the screen reader: once when the approval card appears (feature 0003,
+    /// section 6.3), and when a sentence replaces the Changes panel's list (feature 0005, section 10.4).
+    /// </summary>
     public event Action<string>? Announced;
 
     public ThreadId Id { get; }
@@ -54,6 +71,25 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public ComposerViewModel Composer { get; }
 
     public EventLogViewModel EventLog { get; }
+
+    /// <summary>The Changes panel's content. It asks for nothing until the panel is open and this thread is shown.</summary>
+    public ChangesViewModel Changes { get; }
+
+    public ChangesPanelState ChangesPanel { get; }
+
+    public bool IsChangesOpen => ChangesPanel.IsOpen;
+
+    /// <summary>The Diff button's key cap as this platform writes it: "Ctrl D", or "⌘D" on macOS.</summary>
+    public string DiffKeyCap { get; }
+
+    public string DiffButtonText { get; } = ChangesSentences.DiffButton;
+
+    /// <summary>The thread's last snapshot could not be written: the Diff button's name says so with the panel closed (O-11, AC-7).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DiffButtonName))]
+    public partial bool ChangesNotRecorded { get; private set; }
+
+    public string DiffButtonName => ChangesNotRecorded ? ChangesSentences.DiffButtonNotRecorded : ChangesSentences.DiffButton;
 
     public IRelayCommand OpenProvidersCommand { get; }
 
@@ -124,8 +160,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowsBranchIcon { get; private set; }
 
-    public void Activate() =>
+    /// <summary>The thread is shown: it follows the engine, listens for the Diff chord, and opens its panel if the window's is open.</summary>
+    public void Activate()
+    {
         _subscription ??= Subscription.Start(token => _services.Threads.ObserveAsync(Id, PageSize, token), _services.Ui, Apply);
+        if (_isShown)
+        {
+            return;
+        }
+
+        _isShown = true;
+        _diffKey = _services.Keyboard.Register(DiffChord, () =>
+        {
+            ToggleChanges();
+            return true;
+        });
+        ChangesPanel.PropertyChanged += OnChangesPanelChanged;
+        FollowChangesPanel();
+    }
 
     /// <summary>Applies one batch, in order. A delta of a kind this build does not know is ignored.</summary>
     public void Apply(ThreadDeltaBatch batch)
@@ -145,6 +197,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     ShowApproval(reset.Snapshot.Approval);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
+                    ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
+                    break;
+                case ChangesRecordingChanged recording:
+                    ChangesNotRecorded = recording.NotRecorded;
                     break;
                 case HeaderChanged changed:
                     ApplyHeader(changed.Header);
@@ -208,6 +264,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
     public Task StopThreadAsync() => Task.Run(() => _services.Threads.StopAsync(Id, CancellationToken.None));
+
+    /// <summary>The Diff button and its chord: one flag for the window (O-12).</summary>
+    [RelayCommand]
+    private void ToggleChanges() => ChangesPanel.IsOpen = !ChangesPanel.IsOpen;
+
+    private void OnChangesPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => FollowChangesPanel();
+
+    private void FollowChangesPanel()
+    {
+        OnPropertyChanged(nameof(IsChangesOpen));
+        if (ChangesPanel.IsOpen)
+        {
+            Changes.Open();
+        }
+        else
+        {
+            Changes.Close();
+        }
+    }
+
+    private void OnChangesAnnounced(string sentence) => Announced?.Invoke(sentence);
 
     [RelayCommand]
     private void ToggleEventLog()
@@ -313,6 +390,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services.Providers.Changed -= OnProvidersChanged;
         _deleteEscape?.Dispose();
+        _diffKey?.Dispose();
+        _diffKey = null;
+        if (_isShown)
+        {
+            _isShown = false;
+            ChangesPanel.PropertyChanged -= OnChangesPanelChanged;
+        }
+
+        Changes.Announced -= OnChangesAnnounced;
+        Changes.Dispose();
         _subscription?.Dispose();
         _retryHold?.Dispose();
         EventLog.Dispose();

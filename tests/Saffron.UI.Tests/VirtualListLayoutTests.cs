@@ -261,6 +261,43 @@ public sealed class VirtualListLayoutTests
     }
 
     [Fact]
+    public void A_list_that_does_not_follow_its_tail_starts_at_the_top_and_reaching_the_bottom_does_not_make_it_stick()
+    {
+        VirtualListLayout layout = new(Estimate, Overscan) { FollowsTail = false };
+        layout.Reset(100);
+        layout.StickToBottom.ShouldBeFalse();
+
+        layout.Moved(0, layout.BottomOffset(Viewport), Viewport);
+        layout.StickToBottom.ShouldBeFalse();
+        layout.UserScrolledTo(layout.BottomOffset(Viewport), Viewport);
+        layout.StickToBottom.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_list_that_follows_its_tail_sticks_when_it_reaches_the_bottom()
+    {
+        VirtualListLayout layout = Create(100);
+        layout.UserScrolledTo(0, Viewport);
+        layout.StickToBottom.ShouldBeFalse();
+
+        layout.Moved(0, layout.BottomOffset(Viewport), Viewport);
+
+        layout.StickToBottom.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(10, 0, 500, 160)]
+    [InlineData(10, 300, 500, 300)]
+    [InlineData(2, 300, 500, 120)]
+    [InlineData(20, 300, 500, 760)]
+    [InlineData(13, 300, 500, 340)]
+    public void Bringing_a_row_into_view_moves_no_further_than_it_must(int row, double offset, double viewport, double expected)
+    {
+        // Rows of 60: row 10 spans 600 to 660. A row already in view moves nothing; one above comes to the top edge; one below to the bottom edge.
+        Create(100).OffsetShowing(row, offset, viewport).ShouldBe(expected);
+    }
+
+    [Fact]
     public void Fixed_height_rows_are_never_dirty()
     {
         VirtualListLayout layout = new(Estimate, Overscan) { FixedRowHeight = 28 };

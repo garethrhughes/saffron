@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Threads;
@@ -29,6 +31,28 @@ public sealed partial class ThreadView : ContentView
             _thread.Announced += OnAnnounced;
             Delete.IsVisible = !_thread.IsConfirmingDelete;
         }
+
+        ShowChangesPanel();
+    }
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        ShowChangesPanel();
+    }
+
+    // The panel's column is the frame's 420 wherever the thread column keeps its minimum beside it, and 300 at the
+    // minimum window (feature 0005, section 10.5; DQ-71). XAML cannot say that, nor a column that is 0 while hidden.
+    private void ShowChangesPanel()
+    {
+        bool open = _thread is { IsChangesOpen: true };
+        double width = open && Width > 0 ? Metrics.DiffPanel.WidthFor(Width) : 0;
+        if (ChangesColumn.Width.Value != width)
+        {
+            ChangesColumn.Width = new GridLength(width);
+        }
+
+        ChangesPanel.IsVisible = open;
     }
 
     // "The agent is waiting for you", once when the approval card appears. The card itself never takes focus (D-19).
@@ -47,6 +71,11 @@ public sealed partial class ThreadView : ContentView
             }
 
             Delete.IsVisible = !confirming;
+        }
+
+        if (args.PropertyName == nameof(ThreadViewModel.IsChangesOpen))
+        {
+            ShowChangesPanel();
         }
     }
 }

@@ -88,7 +88,31 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.CommandBox]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark]);
+    }
+
+    [Fact]
+    public void A_diff_line_is_twenty_point_four_pixels_on_gtk_and_is_not_rounded()
+    {
+        ResolvedTextStyle line = TextStyles.Resolve(Spec(TextStyles.DiffLine), TextRendering.Gtk4Pango);
+
+        // Main.dc.html line 202: 12px at line height 1.7.
+        (line.FontFamily, line.FontSize, line.SingleLine).ShouldBe(("GeistMono400", 12, true));
+        line.HeightRequest!.Value.ShouldBe(20.4, Tolerance);
+        Metrics.DiffPanel.DiffLineHeight.ShouldBe(20.4, Tolerance);
+        Metrics.DiffPanel.FileRowHeight.ShouldBe(27.4, Tolerance);
+    }
+
+    [Theory]
+    [InlineData(1136, 420)]
+    [InlineData(776, 420)]
+    [InlineData(700, 344)]
+    [InlineData(656, 300)]
+    [InlineData(500, 300)]
+    public void The_changes_panel_is_the_frames_width_until_the_thread_would_lose_its_minimum(double mainWidth, double panel)
+    {
+        // Section 10.5: 1136 is the frame; 656 is the minimum window with the side panel shown.
+        Metrics.DiffPanel.WidthFor(mainWidth).ShouldBe(panel);
     }
 
     [Fact]

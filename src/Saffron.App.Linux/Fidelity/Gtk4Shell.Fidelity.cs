@@ -33,6 +33,7 @@ public sealed partial class Gtk4Shell
     private const string ReadyFileName = "ready";
     private const int BoxDecimals = 3;
     private const double FrameBudgetMilliseconds = 16.7;
+    private const string ChangesFixturePrefix = "changes-";
 
     // Layout and font loading finish within a few frames; the spike measured content laid out about 1 s after start.
     private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(1500);
@@ -81,6 +82,12 @@ public sealed partial class Gtk4Shell
                 shell.OpenProviders();
             }
 
+            // The Changes panel is closed at start (feature 0005, O-12); its fixtures are drawn with it open.
+            if (world is not null && options.FidelityFixture is { } fixture && OpensChangesPanel(fixture) && shell.Workspace is { } workspace)
+            {
+                workspace.ChangesPanel.IsOpen = true;
+            }
+
             if (options.FidelityOutputDirectory is not { } directory)
             {
                 world?.Start();
@@ -90,6 +97,9 @@ public sealed partial class Gtk4Shell
             page.Dispatcher.DispatchDelayed(SettleTime, () => _ = DumpAsync(page, window, world, directory));
         });
     }
+
+    private static bool OpensChangesPanel(string fixture) =>
+        fixture == Fixtures.ThreadWithChanges || fixture.StartsWith(ChangesFixturePrefix, StringComparison.Ordinal);
 
     private static void WhenStarted(ShellViewModel shell, Action action)
     {
@@ -116,7 +126,12 @@ public sealed partial class Gtk4Shell
         try
         {
             Directory.CreateDirectory(directory);
-            if (world is not null && options.FidelityMeasureSeconds is { } seconds && FindTranscript(page) is { } list)
+            if (world is not null && options.FidelityMeasureSeconds is { } changesSeconds && MeasuresChanges(options.FidelityFixture) && page.BindingContext is ShellViewModel shell)
+            {
+                world.Start();
+                await MeasureChangesAsync(page, shell, TimeSpan.FromSeconds(changesSeconds), Path.Combine(directory, PerfFileName));
+            }
+            else if (world is not null && options.FidelityMeasureSeconds is { } seconds && FindTranscript(page) is { } list)
             {
                 await MeasureAsync(list, world, TimeSpan.FromSeconds(seconds), Path.Combine(directory, PerfFileName));
             }

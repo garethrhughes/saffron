@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Changes panel (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10): the header row with the
+     scope switch, the file list, the diff of the open file. Three parts later slices reuse (section 10.7): the frame
+     and header row, the file list, the diff list. The Commit bar (lines 219 to 223) is slice 5's and is left out.
+     Every sentence but the title and the two scope names is PLACEHOLDER copy (DQ-67, DQ-68, DQ-73). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:g="clr-namespace:Saffron.UI.Changes"
+             x:Class="Saffron.UI.Changes.ChangesView"
+             x:DataType="g:ChangesViewModel"
+             d:DesignId.Id="aside:Changes"
+             AutomationProperties.IsInAccessibleTree="True"
+             SemanticProperties.Description="{x:Static g:ChangesSentences.Title}"
+             BackgroundColor="{DynamicResource Color.Surface}">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
+        <BoxView Grid.Column="0" WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
+                 Color="{DynamicResource Color.BorderColor}" />
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="0">
+
+            <!-- Line 190: the title and the scope group. -->
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
+                  ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
+                <Label Grid.Column="0" d:DesignId.Id="h2:Changes" Text="{x:Static g:ChangesSentences.Title}"
+                       Style="{StaticResource Text.BodySemibold}"
+                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                <Border Grid.Column="1" x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
+                        VerticalOptions="Center"
+                        Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"
+                        BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                        AutomationProperties.IsInAccessibleTree="True"
+                        SemanticProperties.Description="{x:Static g:ChangesSentences.ScopeGroup}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeRadius}" />
+                    </Border.StrokeShape>
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+DiffPanel.ScopeGap}">
+                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:This round"
+                                         SemanticProperties.Description="{Binding ThisRoundName}"
+                                         Clicked="OnThisRound">
+                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsThisRound}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{x:Static g:ChangesSentences.ThisRound}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TitleInk}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsThisRound}" Value="True">
+                                            <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </c:ContentButton>
+                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:Whole thread"
+                                         SemanticProperties.Description="{Binding WholeThreadName}"
+                                         Clicked="OnWholeThread">
+                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsWholeThread}" Value="True">
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{x:Static g:ChangesSentences.WholeThread}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TitleInk}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsWholeThread}" Value="True">
+                                            <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </c:ContentButton>
+                    </HorizontalStackLayout>
+                </Border>
+            </Grid>
+
+            <!-- PLACEHOLDER (DQ-73): the round still running, a snapshot being taken, or one that failed (in danger). -->
+            <Label Grid.Row="1" x:Name="Status" Text="{Binding StatusText}" Style="{StaticResource Text.CaptionWrap}"
+                   TextColor="{DynamicResource Color.TextSecondary}"
+                   Padding="{x:Static d:Metrics+DiffPanel.StatusPadding}"
+                   IsVisible="{Binding HasStatus}">
+                <Label.Triggers>
+                    <DataTrigger TargetType="Label" Binding="{Binding StatusIsDanger}" Value="True">
+                        <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                    </DataTrigger>
+                </Label.Triggers>
+            </Label>
+
+            <!-- Lines 197 to 200. The frame gives the list no height limit: at most eight rows, then it scrolls (DQ-66). -->
+            <c:VirtualList Grid.Row="2" x:Name="FileList"
+                           SemanticProperties.Description="{x:Static g:ChangesSentences.FileList}"
+                           Margin="{x:Static d:Metrics+DiffPanel.FileListMargin}"
+                           Source="{Binding Files}"
+                           RowTemplate="{x:Static g:ChangedFileRowTemplate.Instance}"
+                           FixedRowHeight="{x:Static d:Metrics+DiffPanel.FileRowSlot}"
+                           FollowsTail="False"
+                           VerticalScrollBarVisibility="Never"
+                           IsVisible="{Binding HasFiles}" />
+
+            <!-- PLACEHOLDER (DQ-73): one line per note, My checkout's last. -->
+            <VerticalStackLayout Grid.Row="3" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
+                                 Padding="{x:Static d:Metrics+DiffPanel.NotesPadding}"
+                                 BindableLayout.ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <Label Text="{Binding .}" Style="{StaticResource Text.CaptionWrap}"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <BoxView Grid.Row="4" HeightRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+
+            <!-- Line 202: the diff area, on term-bg, to the panel's foot. -->
+            <Grid Grid.Row="5" BackgroundColor="{DynamicResource Color.TermBg}">
+                <c:VirtualList x:Name="DiffList"
+                               SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
+                               Source="{Binding Lines}"
+                               RowTemplate="{x:Static g:DiffLineRowTemplate.Instance}"
+                               FixedRowHeight="{x:Static d:Metrics+DiffPanel.DiffLineHeight}"
+                               TopInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
+                               BottomInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
+                               FollowsTail="False"
+                               IsVisible="{Binding HasFiles}" />
+                <!-- PLACEHOLDER (DQ-67): why there is nothing to list. -->
+                <Label x:Name="Empty" Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionWrap}"
+                       TextColor="{DynamicResource Color.TextSecondary}"
+                       Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"
+                       VerticalOptions="Start" IsVisible="{Binding HasEmptyText}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</ContentView>

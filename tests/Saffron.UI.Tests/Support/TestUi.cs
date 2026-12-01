@@ -18,11 +18,23 @@ public sealed class TestDispatcher : IUiDispatcher
 
     public int Posts { get; private set; }
 
+    /// <summary>True while a posted action runs: what a view model changes then, it changes on the UI thread.</summary>
+    public bool IsPosting { get; private set; }
+
     public void Post(Action action)
     {
         lock (_gate)
         {
-            action();
+            IsPosting = true;
+            try
+            {
+                action();
+            }
+            finally
+            {
+                IsPosting = false;
+            }
+
             Posts++;
             foreach ((Func<bool> condition, TaskCompletionSource done) in _waiters.ToArray())
             {
@@ -209,7 +221,7 @@ public sealed class Harness : IDisposable
         World = world ?? new FakeWorld(Time);
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
-        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++);
+        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes);
     }
 
     public TestKeyboard Keyboard { get; } = new();

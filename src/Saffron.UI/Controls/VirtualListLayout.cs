@@ -50,8 +50,20 @@ public sealed class VirtualListLayout(double estimate, double overscan)
     /// <summary>The height of every row together: the scroll extent.</summary>
     public double Total { get; private set; }
 
-    /// <summary>Cleared when the user scrolls up, set again at the bottom. The view scrolls to the bottom after a layout pass while it is set.</summary>
-    public bool StickToBottom { get; set; } = true;
+    private bool _stickToBottom = true;
+
+    /// <summary>
+    /// Cleared when the user scrolls up, set again at the bottom. The view scrolls to the bottom after a layout pass while
+    /// it is set. Never set for a list that does not follow its tail.
+    /// </summary>
+    public bool StickToBottom
+    {
+        get => _stickToBottom && FollowsTail;
+        set => _stickToBottom = value;
+    }
+
+    /// <summary>False for a list read from its top (a diff, a file list): it starts there and rows added below never move it.</summary>
+    public bool FollowsTail { get; init; } = true;
 
     /// <summary>Set for a list whose rows are all one height (the event log): no row is ever measured.</summary>
     public double? FixedRowHeight { get; init; }
@@ -190,6 +202,16 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         ListKey.Home => 0,
         _ => BottomOffset(viewport),
     };
+
+    /// <summary>The offset nearest <paramref name="offset"/> at which the row at <paramref name="index"/> is wholly in view.</summary>
+    public double OffsetShowing(int index, double offset, double viewport)
+    {
+        double top = TopOf(index);
+        double bottom = top + _heights[index];
+        return top < offset ? top
+            : bottom > offset + viewport ? bottom - viewport
+            : offset;
+    }
 
     /// <summary>True within one viewport of the top: time to page older rows in.</summary>
     public static bool IsNearTop(double offset, double viewport) => offset <= viewport;
