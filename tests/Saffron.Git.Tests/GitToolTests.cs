@@ -253,7 +253,9 @@ public sealed class GitToolTests : IDisposable
         Environment.SetEnvironmentVariable("GIT_DIR", Path.Combine(other, ".git"));
         try
         {
-            (await tool.ProbeAsync(mine, Token)).ShouldBeOfType<Repository>().Facts.TopLevel.ShouldBe(mine);
+            RepositoryFacts facts = (await tool.ProbeAsync(mine, Token)).ShouldBeOfType<Repository>().Facts;
+            facts.GitDirectory.ShouldBe(Path.Combine(mine, ".git"));
+            facts.CommonDirectory.ShouldBe(Path.Combine(mine, ".git"));
         }
         finally
         {
