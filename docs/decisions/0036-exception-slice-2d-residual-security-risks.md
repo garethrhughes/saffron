@@ -5,7 +5,9 @@
 findings F-1 to F-10 were treated in review round 1 (feature 0005 section 14.2). The re-audit at
 `89f3ece` is APPROVED WITH EXCEPTION: it confirmed the three exceptions below (E-1, E-2, E-3) on
 the terms written here, conditional on the decision records being corrected to match the code. This
-text is that correction; a confirmation pass is to follow and has not been made. Accepting each
+text is that correction, and infosec's confirmation pass at `eb02c9f` confirmed the three exceptions.
+If a later slice makes a turn or a publish step depend on a snapshot succeeding, the FIFO residual
+below must be rated again. Accepting each
 risk is the owner's and is **pending review by Gareth Hughes**. Nothing here is the owner's
 acceptance.
 **Decided by:** the infosec agent names the residuals and their terms; the lead recorded them here
@@ -63,8 +65,8 @@ git reads tracked files Saffron has not looked at.
 ## Decision
 
 > Slice 2d ships with three residual risks accepted as exceptions, each with its closing condition,
-> on the terms the re-audit confirmed, once the confirmation pass has been made and if the owner
-> accepts them.
+> on the terms the re-audit and its confirmation pass at `eb02c9f` confirmed, if the owner accepts
+> them.
 
 1. **(a), E-1: proven on git 2.53.0 only, with no version gate (R-051).** Snapshot and diff safety
    (no filter, hook or driver runs; content is byte-exact; nested repositories and links are not
@@ -103,7 +105,8 @@ git reads tracked files Saffron has not looked at.
    fails open, which is tolerable only while the content goes to the user alone. The reviewer's
    diff (slices 3 and 4) and any restore are bound by both.
 
-**Seen by the re-audit, by shell on git 2.53.0, and left as residuals of R-046.** A FIFO named
+**Raised by the re-audit from reading, measured by shell on git 2.53.0 (V2d-26, V2d-19), and left
+as residuals of R-046.** A FIFO named
 `.gitignore` in the work tree blocks git's untracked listing until its 60 s timeout, so an agent
 can make a capture end `timed_out`; a FIFO named `.gitattributes` blocks the same way wherever
 git has to hash or compare a file (the add command when a file is added; the index commands for a
@@ -143,11 +146,10 @@ provider's hands it is a disclosure.
 - **Risks:** R-051: an untested git at or above the floor; review at CI's first green run with the
   floor git, and before any build goes to anyone else. R-052: the deny rules unproven live; review
   when Y-1 is fixed, before slice 3. R-046 (amended): the `lstat` then `open` race, the refresh's
-  unvetted read, a FIFO named `.gitignore`, the journal's record of a crash; review before any
+  unvetted read, a FIFO named `.gitignore` (60 s) or `.gitattributes` (up to 120 s), the journal's record of a
+  crash; review before any
   slice hands diff or snapshot content to an agent or a provider. All three as exceptions,
-  confirmed by the re-audit subject to its confirmation pass, pending the owner. The register's
-  rows do not yet carry (a)'s backstop, (b)'s three routes or (c)'s second condition; they are to
-  be brought in line with this record.
+  confirmed by the re-audit and its confirmation pass, pending the owner.
 
 ## Related Decisions
 
