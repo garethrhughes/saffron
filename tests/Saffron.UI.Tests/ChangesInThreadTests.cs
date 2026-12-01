@@ -119,11 +119,15 @@ public sealed class ChangesInThreadTests
         ThreadViewModel gone = Shown(harness, panel: panel);
         gone.Dispose();
         using ThreadViewModel shown = Shown(harness, Fixtures.EmbeddingThread, panel);
+        List<string?> heardByGone = [];
+        gone.PropertyChanged += (_, args) => heardByGone.Add(args.PropertyName);
 
         panel.IsOpen = true;
         await harness.Ui.Until(() => shown.Changes.IsLoaded);
 
-        harness.World.Changes.Observed.ShouldBe([new ObserveChangesCall(Fixtures.EmbeddingThread, ChangesScope.ThisRound)]);
+        // The thread that was left hears nothing of the flag, so it cannot ask for its list.
+        heardByGone.ShouldBeEmpty();
+        harness.World.Changes.Observed.ShouldContain(new ObserveChangesCall(Fixtures.EmbeddingThread, ChangesScope.ThisRound));
     }
 
     [Fact]

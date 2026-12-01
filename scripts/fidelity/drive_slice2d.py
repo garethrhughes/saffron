@@ -147,6 +147,20 @@ def top_of(name):
     return None
 
 
+def boxes(prefixes, roles):
+    """Name and box in the window of every drawn node of those roles whose name starts with one of the prefixes."""
+    found = []
+    for node in walk():
+        try:
+            name = node.get_name() or ""
+            if node.get_role_name() in roles and name.startswith(prefixes) and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                box = node.get_extents(Atspi.CoordType.WINDOW)
+                found.append({"name": name, "x": box.x, "y": box.y, "w": box.width, "h": box.height})
+        except Exception:  # noqa: BLE001
+            continue
+    return found
+
+
 def panel_open():
     return button("This round, selected") is not None or button("Whole thread, selected") is not None
 
@@ -300,6 +314,7 @@ def open_whole_thread():
     tab_to("Diff scope")
     xinput.key("Right")
     check("Whole thread is shown", wait_for(lambda: button("Whole thread, selected") is not None and len(file_rows()) == 4))
+    time.sleep(1.0)
 
 
 def open_second_file():
@@ -325,6 +340,7 @@ if SCENARIO not in SCENARIOS:
 if not wait_for(lambda: app() is not None, 15):
     sys.exit("drive_slice2d: the app is not on the accessibility bus")
 SCENARIOS[SCENARIO]()
+record["fileRows"] = boxes(("Modified, ", "Added, ", "Deleted, "), BUTTONS)
 record["buttons"] = names(BUTTONS)
 record["groups"] = names(GROUPS)[:60]
 with open(os.path.join(OUT, "drive.json"), "w", encoding="utf-8") as handle:

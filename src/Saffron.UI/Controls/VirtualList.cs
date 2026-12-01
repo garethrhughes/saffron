@@ -39,6 +39,7 @@ public sealed class VirtualList : ScrollView
     private readonly Dictionary<object, View> _realised = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Stack<View>> _pool = [];
     private readonly HashSet<object> _keep = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<View> _unmeasured = [];
     private VirtualListLayout _layout;
     private RowRange _range = RowRange.Empty;
     private double _measuredWidth = -1;
@@ -366,9 +367,9 @@ public sealed class VirtualList : ScrollView
             if (FixedRowHeight > 0)
             {
                 // No row of a fixed-height list is measured, but a view that was never measured has no desired size
-                // and its centred content is arranged at nothing: each pooled view is measured once, when it is made.
-                view.BindingContext = row;
-                ((IView)view).Measure(Width, FixedRowHeight);
+                // and its centred content is arranged at nothing: each pooled view is measured once, in the layout
+                // pass that first places it. Not now: a view just added may have no size to give yet.
+                _unmeasured.Add(view);
             }
         }
 
@@ -494,6 +495,11 @@ public sealed class VirtualList : ScrollView
                                 // line of the background between two filled rows. No edge moves by more than half a pixel.
                                 top = Math.Round(top, MidpointRounding.AwayFromZero);
                                 bottom = Math.Round(bottom, MidpointRounding.AwayFromZero);
+                            }
+
+                            if (list._unmeasured.Remove(view))
+                            {
+                                ((IView)view).Measure(bounds.Width, list.FixedRowHeight);
                             }
 
                             ((IView)view).Arrange(new Rect(0, top, bounds.Width, bottom - top));

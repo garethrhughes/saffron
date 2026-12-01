@@ -472,7 +472,11 @@ public static class Metrics
         public static readonly Thickness FileListMargin = new(FileListPaddingHorizontal, 0, FileListPaddingHorizontal, FileListPaddingBottom - FileGap);
         public static readonly Thickness FileRowPadding = new(FileRowPaddingHorizontal, FileRowPaddingVertical);
         public static readonly Thickness FileRowMargin = new(0, 0, 0, FileGap);
-        public static readonly Thickness DiffLinePadding = new(DiffLinePaddingHorizontal, 0);
+        /// <summary>
+        /// A line's 16px padding (line 203). Only the left is space: the frame's overflow cuts a long line at the row's
+        /// edge, through the right padding, so the text is given the row's width from the left padding on.
+        /// </summary>
+        public static readonly Thickness DiffLineInset = new(DiffLinePaddingHorizontal, 0, 0, 0);
         public static readonly Thickness SentencePadding = new(SentencePaddingHorizontal, SentencePaddingVertical);
         public static readonly Thickness StatusPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);
         public static readonly Thickness NotesPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);

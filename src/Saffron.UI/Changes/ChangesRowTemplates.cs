@@ -36,7 +36,9 @@ public sealed class DiffLineRowTemplate : IVirtualRowTemplate
 
     private sealed class RowView : ContentView
     {
-        private readonly Label _text = new() { Margin = Metrics.DiffPanel.DiffLinePadding, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Start };
+        // Filled both ways, so the row never depends on the label's measured size: the style centres the text in its
+        // 20.4px line box, and a line wider than the panel is cut at the row's edge, as the frame's overflow does.
+        private readonly Label _text = new() { Margin = Metrics.DiffPanel.DiffLineInset, VerticalOptions = LayoutOptions.Fill, HorizontalOptions = LayoutOptions.Fill };
 
         public RowView(string? fillRole, string inkRole)
         {
@@ -91,12 +93,14 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
     private sealed class FileView : ContentView
     {
         private readonly ContentButton _button = new() { Variant = ButtonVariant.FileRow, Margin = Metrics.DiffPanel.FileRowMargin };
-        private readonly Border _box = new()
+        // The selected row's fill is a layer of its own that is shown and hidden: a background taken off a border
+        // is not always redrawn by the backend, and a pooled view must never keep the last row's look.
+        private readonly Border _selection = new()
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = Metrics.DiffPanel.FileRowRadius },
-            Padding = Metrics.DiffPanel.FileRowPadding,
-            HeightRequest = Metrics.DiffPanel.FileRowHeight,
+            IsVisible = false,
+            InputTransparent = true,
         };
 
         private readonly Label _mark = Cell(TextStyles.DiffMark, "Color.TextPrimary");
@@ -112,8 +116,9 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
             };
             grid.Add(_mark, 0, 0);
             grid.Add(_path, 1, 0);
-            _box.Content = grid;
-            _button.Content = _box;
+            grid.Padding = Metrics.DiffPanel.FileRowPadding;
+            _selection.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceActive");
+            _button.Content = new Grid { HeightRequest = Metrics.DiffPanel.FileRowHeight, Children = { _selection, grid } };
             HeightRequest = Metrics.DiffPanel.FileRowSlot;
             Content = _button;
         }
@@ -159,15 +164,7 @@ public sealed class ChangedFileRowTemplate : IVirtualRowTemplate
                 ChangeKind.Deleted => "Color.Danger",
                 _ => ink,
             });
-            if (row.IsSelected)
-            {
-                _box.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceActive");
-            }
-            else
-            {
-                _box.RemoveDynamicResource(BackgroundColorProperty);
-                _box.ClearValue(BackgroundColorProperty);
-            }
+            _selection.IsVisible = row.IsSelected;
         }
     }
 

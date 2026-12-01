@@ -506,6 +506,9 @@ public sealed class ChangesPanelTests : IDisposable
         panel.Selected.ShouldBe(panel.Files[0]);
         panel.Files[1].SelectCommand.Execute(null);
         panel.Selected.ShouldBe(panel.Files[0]);
+        panel.Select(panel.Files[1]);
+        panel.Selected.ShouldBe(panel.Files[0]);
+        panel.Files[1].IsSelected.ShouldBeFalse();
     }
 
     [Fact]
