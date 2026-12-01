@@ -60,27 +60,63 @@ public static class CommandRules
     }
 
     /// <summary>
-    /// The command as the card draws it (section 6.2): exactly as given, with every control, separator, invisible and
-    /// bidirectional character but a line end and a tab drawn as <c>\u{XXXX}</c>, so the card cannot show something
-    /// other than what runs.
+    /// The command as the card draws it (section 6.2): exactly as given, with every character that draws as nothing or
+    /// moves other text drawn as <c>\u{XXXX}</c>, so the card cannot show something other than what runs, and two
+    /// different commands cannot look the same: controls, separators and bidirectional marks (<see cref="IsControl"/>),
+    /// every format character (category Cf: soft hyphen, word joiner and invisible operators, Mongolian vowel separator,
+    /// zero-width joiners, tag characters), variation selectors, a combining mark with no letter before it, and a lone
+    /// surrogate (round 3 of the review). A line end and a tab are kept.
     /// </summary>
     public static string ForDisplay(string command)
     {
         ArgumentNullException.ThrowIfNull(command);
         StringBuilder shown = new(command.Length);
-        foreach (char c in command)
+        bool hasBase = false;
+        for (int index = 0; index < command.Length;)
         {
-            if (c is not ('\n' or '\t') && IsControl(c))
+            if (Rune.DecodeFromUtf16(command.AsSpan(index), out Rune rune, out int used) != System.Buffers.OperationStatus.Done)
             {
-                shown.Append("\\u{").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture)).Append('}');
+                // A lone surrogate: drawn as its code unit.
+                shown.Append("\\u{").Append(((int)command[index]).ToString("X4", CultureInfo.InvariantCulture)).Append('}');
+                hasBase = false;
+                index++;
+                continue;
+            }
+
+            if (IsHidden(rune, hasBase))
+            {
+                shown.Append("\\u{").Append(rune.Value.ToString("X4", CultureInfo.InvariantCulture)).Append('}');
+                hasBase = false;
             }
             else
             {
-                shown.Append(c);
+                shown.Append(command, index, used);
+                hasBase = !Rune.IsWhiteSpace(rune);
             }
+
+            index += used;
         }
 
         return shown.ToString();
+    }
+
+    /// <summary>Whether <paramref name="rune"/> would draw as nothing, or change how its neighbours draw.</summary>
+    private static bool IsHidden(Rune rune, bool hasBase)
+    {
+        if (rune.Value is '\n' or '\t')
+        {
+            return false;
+        }
+
+        if (rune.IsBmp && IsControl((char)rune.Value))
+        {
+            return true;
+        }
+
+        UnicodeCategory category = Rune.GetUnicodeCategory(rune);
+        return category == UnicodeCategory.Format
+            || rune.Value is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) or (>= 0xE0000 and <= 0xE007F) or 0x180E
+            || (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark && !hasBase);
     }
 
     /// <summary>

@@ -183,8 +183,31 @@ public sealed class CommandRulesTests
     [InlineData("a\u200bb", "a\\u{200B}b")]
     [InlineData("npm install\nnpm test", "npm install\nnpm test")]
     [InlineData("a\tb", "a\tb")]
+    // Round 3: invisible characters that drew as nothing, so two commands could look the same.
+    [InlineData("rm\u00adx", "rm\\u{00AD}x")]
+    [InlineData("a\u2060b", "a\\u{2060}b")]
+    [InlineData("a\u2064b", "a\\u{2064}b")]
+    [InlineData("a\u180eb", "a\\u{180E}b")]
+    [InlineData("a\ufe0fb", "a\\u{FE0F}b")]
+    [InlineData("a\ufe00b", "a\\u{FE00}b")]
+    [InlineData("a\U000E0100b", "a\\u{E0100}b")]
+    [InlineData("a\U000E01EFb", "a\\u{E01EF}b")]
+    [InlineData("a\U000E0041b", "a\\u{E0041}b")]
+    [InlineData("a\U000E007Fb", "a\\u{E007F}b")]
+    [InlineData("a\u200db", "a\\u{200D}b")]
+    [InlineData("a \u0301b", "a \\u{0301}b")]
+    [InlineData("\u0301a", "\\u{0301}a")]
+    [InlineData("caf\u00e9 e\u0301", "caf\u00e9 e\u0301")]
+    [InlineData("ls \U0001F600", "ls \U0001F600")]
     public void The_card_shows_control_and_bidirectional_characters_as_escapes(string command, string shown)
     {
         CommandRules.ForDisplay(command).ShouldBe(shown);
+    }
+
+    /// <summary>Round 3: a lone surrogate (which a theory's data cannot carry) is drawn as its code unit.</summary>
+    [Fact]
+    public void The_card_shows_a_lone_surrogate_as_an_escape()
+    {
+        CommandRules.ForDisplay("a" + (char)0xD800 + "b").ShouldBe("a\\u{D800}b");
     }
 }
