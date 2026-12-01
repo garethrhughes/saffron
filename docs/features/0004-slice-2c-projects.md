@@ -1473,6 +1473,36 @@ V2c-15 recording with this run's listing), `CliLeftoversTests` (3), `PreflightCa
 (1); UI `GitLineTests` (rewritten, 7). Each enforcing line broken once and seen red: the send-path isolation check, the
 `IsolationNotChecked` answer, the canary's late plant, the call site's tool name, git's start order.
 
+### 12.3 Review fixes (2026-12-01)
+
+Review BLOCK and infosec REQUIRES CHANGES on 12.2. The principle for A and B: **Saffron's own (unsandboxed) git is never
+steered by anything the agent or the repository can write.** One commit per group; every new test seen red before its
+fix (or, where code and test went in together, by a mutant that compiles: corrections log 26); each enforcing change
+broken once and seen red. **All changes pending review by Gareth Hughes.**
+
+| # | Finding | Change | Tests (mutant seen red) |
+|---|---|---|---|
+| A1 | Reviewer 1: a conditional include (`includeIf "gitdir:**/worktrees/**"`, `onbranch:saffron/**`) hides a filter from the top-level scan; it ran in `worktree add` | Any `include.*` or `includeIf.*` key in local or worktree scope: `repository_unsupported` (`config_includes`) at the probe and before every git call on the repository (`GitTool.ScanAsync`) | Git `A_repository_whose_config_includes_a_file_is_unsupported_and_runs_nothing` (three plants, tracked include file, positive control each) |
+| A2 | Same | `worktree add --no-checkout`; the configuration read again with `--git-dir=<common>/worktrees/<id> --work-tree=<root>`; its drivers neutralised with the top level's; then `reset --hard` there | `GitCommandsTests`; defence in depth behind A1 (no plant reaches it once includes are refused, so no mutant of its own) |
+| A3 | Infosec F1: a nested repository (`sub/.git` naming `.x/`, its own filter) planted by an agent command ran in the delete prompt's `git status`; F3: git followed a rewritten `.git` link | Every command on a worktree names `--git-dir` and `--work-tree`; `status --no-optional-locks --ignore-submodules=all`; `diff.ignoreSubmodules=all` joins the fixed pairs. `LinkIntact` (a folder, not a link; `.git` a regular file naming its administrative folder; that folder's `gitdir` naming it back) before Inspect and Remove: if not intact, no git in the worktree, the prompt says changes are unknown (`DeletionPrompt.ChangesUnknown`, X2c-I10), and Remove deletes the folder without following links and the administrative folder only after its `gitdir` names it | Git `A_hostile_config_runs_nothing` (+ the nested repository, positive control in h1), `A_worktree_whose_git_link_was_rewritten_runs_no_git_and_is_removed_by_saffron`, `An_include_in_the_worktrees_own_config_stops_git_in_it_and_the_prompt_says_changes_are_unknown`; Engine `A_worktree_whose_changes_could_not_be_checked_says_so_in_the_prompt`; UI `A_worktree_saffron_did_not_check_says_its_changes_are_unknown`. The status flag and the config pair are two locks on one thing: only removing both goes red |
+| A4 | Reviewer 4: a `GitOperationException` or `IOException` from git in `SettleWorktreeAsync` or the start-up sweep failed engine start | Caught there; counted as failed; the pending record kept | Engine `A_removal_that_throws_keeps_the_deletion_pending_and_the_engine_still_starts` (both kinds), `A_pending_worktree_whose_removal_throws_is_kept_and_the_engine_still_starts` |
+| A6 | Reviewer 9: no tested maximum git version | **Recorded as an R-032 residual, not built:** a runtime self-test would plant and run executable scripts on the user's machine at every git upgrade; the hostile-repo tests run per git version in CI instead | — |
+| B1 | Reviewer 2, F4: `export GIT_DIR=x; git …` passed where `GIT_DIR=x git` did not | With a git or gh mention, any assignment, `export`, `declare`, `typeset`, `readonly` or `local` of a `GIT_*`/`GH_*` name (any case) anywhere: unsure | Core `A_git_or_gh_variable_set_anywhere_beside_a_git_command_is_unsure` (13 rows) |
+| B2 | Reviewer 3: the asked list held forms that rewrite refs or config or run a program | Dropped: `config`, `reset`, `symbolic-ref`, `help`, `init`, `sparse-checkout`, `verify-commit`, `verify-tag`. Listing forms only for `branch`, `reflog`, `remote`. Every other listed subcommand carries only options on a known-safe list (per-subcommand exclusions: `checkout -b/-B/-p`, `switch -c/-C`, `add -p/-e`, `restore -p`, `hash-object -w`); `--ext-diff`, `--textconv`, `--filters`, `--exec`, `--output`, `-c`, `grep -O`, `--show-signature` and anything unrecognised are unsure; an expanding argument before `--` is unsure. The class doc says what is guaranteed and that the sandbox is the lock. `--verbose` is left out (the vendor-words guard reserves it), `-v` stays. The review texts were not available to the developer: the table is built from the forms the lead named and their neighbours | Core `A_form_that_can_rewrite_refs_or_config_or_run_a_program_is_unsure` (37 rows), `A_listing_or_reading_form_still_goes_on_to_the_user` (18 rows) |
+| C | Reviewer 5, F5: a base resolved by short name (a tag `main`; a local `origin/main` shadowing the remote) | `Placement.BaseIsRemote` (appended, X2c-I11); the engine gives git `refs/heads/…` or `refs/remotes/…`; `GitTool` refuses anything else (`base_gone`) | Git `A_base_is_its_branch_by_full_ref_not_a_tag_of_the_same_name`, `A_remote_base_is_the_remote_tracking_ref_not_a_local_branch_shadowing_it`, `A_base_that_is_not_a_full_branch_ref_is_refused`; Engine `A_remote_base_is_given_to_git_as_its_remote_tracking_ref`, `A_local_base_is_given_to_git_as_its_branch_ref`; UI `Starting_sends_the_place_and_base_chosen_on_the_chips` |
+| D | Reviewer 6: X2c-I8's pattern check passed `?git`, `*git`, `[.]git` | Every part of every brace expansion matched against `.git` as a glob, except a part of bare stars; `*.*` is now refused too | Adapter `A_glob_pattern_any_part_of_which_matches_dot_git_is_refused_as_repository` (9 rows), `A_glob_pattern_of_bare_wildcards_or_other_names_is_not` |
+| E | Reviewer 7: an interrupted Remove finished at start deleted a branch the user may have moved since | The tip is read at the user's choice and kept in the pending record (`WorktreeRecord.BranchTip`); the branch is deleted only at that tip, else kept and logged (6005, 1064 `branch_moved`) | Git `A_branch_that_moved_since_the_users_choice_is_kept_and_the_worktree_removed`, `A_branch_still_at_the_users_tip_is_deleted`; Engine `A_removal_finished_at_start_keeps_a_branch_that_moved_after_the_users_choice` |
+| F | Reviewer 8: the `info/exclude` write-back could overwrite a line written meanwhile | Read again just before writing; written to a temporary file in the same folder with its mode, then renamed over it | Core `An_exclude_file_changed_between_the_check_and_the_write_is_left_as_it_is` (test hook `LeftoverTidy.BeforeExcludeWrite`), `A_stripped_exclude_file_is_replaced_whole_and_leaves_no_temporary_file` |
+| G | Infosec F6: a late replay of a cut-short turn's leftovers could delete files of a listed name the user made since | The pending record keeps the turn's start; a late replay removes only entries whose ctime is within 10 s after it (what the CLI makes as it starts; the end is not known); R-039 amended | Core `A_late_replay_removes_only_entries_changed_within_the_turns_start_up_window`, `A_late_replay_with_no_start_time_or_no_change_time_removes_nothing`; Adapter `A_listed_entry_made_after_a_cut_short_turns_start_up_is_left`, `A_turn_cut_short_is_tidied_before_the_threads_next_turn` |
+| H | Infosec F2, risk rows | PIA 0001: 2c Data rows with file and line (rows 62 and 68 fixed; `thread_workspace`, worktrees, the `saffron/…` branches, the `workspace` event, the pending record), the X2c-I8 disclosure under Processors; section 14 and the screening note; R-032, R-034, R-039 amended, R-042 added; corrections log 22 to 26 | Privacy guard |
+
+**Infosec condition, recorded:** V2c-1 (the command half) and V2c-9 through the CLI must pass before any CLI version that
+can run commands on the owner's machine (after Y-1's fix) joins `TestedVersions`.
+
+Departures added in this round, pending review: **X2c-I10** `DeletionPrompt.ChangesUnknown` (appended; amends the step-0
+freeze); **X2c-I11** `Placement.BaseIsRemote` (appended; amends the freeze); the git guard's asked list and option lists
+(B2) replace X2c-B2's list.
+
 ## 13. Workstreams
 
 **Step 0** (engine developer, one commit, reviewed by the others): section 8.1's Contracts; section 8.2's Core
@@ -1582,13 +1612,16 @@ AC-7 `A_folder_that_is_not_a_repository_offers_my_checkout_only`, `Without_git_e
 
 **Result:** PIA: [docs/privacy/0001-architecture-plan.md](../privacy/0001-architecture-plan.md)
 
-PIA 0001 already assesses project file contents, diffs and worktrees; no second assessment is opened.
+PIA 0001 assesses project file contents, diffs and worktrees; no second assessment is opened. Its Data rows for 2c
+(`project`, `thread_workspace`, worktrees, the `saffron/…` branches in the user's repository, the `workspace` event, the
+pending workspace record) and its Anthropic entry were made real with file and line in the review fixes (2026-12-01).
 Infosec review is required (any Yes).
 
-The design adds nothing that changes these answers. It narrows two: `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` keeps
-branch names and commit subjects out of the provider's context unless an agent reads them (O-13), and the
-`Repository` verdict keeps `.git/config` (which can hold a token in a remote URL) away from file tools. Q2's
-exposure is wider in My checkout: the user's uncommitted files reach the agent too.
+The answers stand. The design narrows two exposures: `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` keeps branch names and
+commit subjects out of the provider's context unless an agent reads them (O-13), and the `Repository` verdict keeps
+`.git/config` (which can hold a token in a remote URL) away from file tools. It widens two, both under Q2: in My checkout
+the user's uncommitted files reach the agent, and (X2c-I8, R-042) a Glob listing there can send the **names** of paths
+under `.git/` (branch, ref and hook names, object ids) to Anthropic; no git file's content is sent.
 
 ## 14. Privacy rows this slice makes real
 
@@ -1619,7 +1652,8 @@ line, replacing `unverified`:
 - **CLI temp folder** (existing row): for My checkout threads named after the project's path and shared by them;
   left when a thread is deleted (R-041).
 - **Logs** (existing row): project ids, counts, codes, git versions and timings; never a path, name or branch.
-- **Processors, Anthropic:** file contents of the user's repositories in tool results; with O-13, no git status
+- **Processors, Anthropic:** in My checkout, the names of paths under `.git/` a Glob lists (X2c-I8, R-042; not contents);
+  file contents of the user's repositories in tool results; with O-13, no git status
   snapshot.
 
 ## 15. Risks this slice adds or changes
