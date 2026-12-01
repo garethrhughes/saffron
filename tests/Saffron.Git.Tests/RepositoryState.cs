@@ -10,6 +10,7 @@ namespace Saffron.Git.Tests;
 /// The times of object and pack files are left out for good (Z2d-6): git sets them when a snapshot meets content the
 /// repository already holds. Their bytes, names and number are compared.
 /// </summary>
+[System.Runtime.Versioning.SupportedOSPlatform("linux")]
 public static class RepositoryState
 {
     public static IReadOnlyList<string> Of(params string[] roots)

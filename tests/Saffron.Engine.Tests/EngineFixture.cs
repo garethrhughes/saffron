@@ -54,6 +54,12 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public FakeFileIdentityReader Files { get; } = new();
 
+    /// <summary>Saffron's real git in place of <see cref="Git"/>, for the integrated tests (feature 0005, section 14.1). Made with the engine's own log files.</summary>
+    public Func<ILoggerFactory, Saffron.Core.Git.IGitTool>? RealGit { get; init; }
+
+    /// <summary>Real file identities in place of <see cref="Files"/>, for the integrated tests.</summary>
+    public IFileIdentityReader? RealFiles { get; init; }
+
     /// <summary>The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is made.</summary>
     public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new();
 
@@ -82,8 +88,8 @@ public sealed class EngineFixture : IAsyncDisposable
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
             HomeDirectory = HomeDirectory,
-            Git = Git,
-            Files = Files,
+            Git = RealGit?.Invoke(loggers) ?? Git,
+            Files = RealFiles ?? Files,
             RuntimeFolders = [RuntimeFolder],
             BridgeHub = Hub,
             Processes = Processes,

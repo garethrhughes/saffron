@@ -57,6 +57,14 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
         ProjectId = ((ProjectAdded)await Fixture.Engine.Workspace.AddProjectAsync(Folder, Token)).ProjectId;
     }
 
+    /// <summary>For a world that made its own project (the integrated tests, with real git): the waits and reads here are then about it.</summary>
+    public void Use(string projectId, string folder)
+    {
+        ProjectId = projectId;
+        Folder = folder;
+        Top = folder;
+    }
+
     /// <summary>A turn that does <paramref name="act"/> to the folder it runs in, then ends as completed.</summary>
     public FakeTurn Editing(Action<string> act) => Acting(act).Emit(new TurnCompleted());
 
