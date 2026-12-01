@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Saffron's own git (feature 0004, section 3; D-6): the pin, the environment and override pairs, the runner and
+       every git command Saffron runs. The only project where git arguments appear. References Saffron.Core only and
+       uses no package. Step 0 of slice 2c adds the project and the argument lists; stream A writes the rest. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Git</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -18,7 +18,10 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     private readonly Dictionary<ThreadSource, Feed<NewThreadState>> _newThreadFeeds = [];
     private readonly List<WorkspaceSelection> _selections = [];
     private readonly List<DraftCall> _drafts = [];
+    private readonly List<string> _addedFolders = [];
+    private readonly List<string> _removedProjects = [];
     private WorkspaceSnapshot _snapshot;
+    private int _nextProjectId;
 
     public FakeWorkspaceService(WorkspaceSnapshot? snapshot = null)
     {
@@ -62,6 +65,36 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         }
     }
 
+    /// <summary>
+    /// What the next <see cref="AddProjectAsync"/> answers. Null: the folder is added as a new project named after its
+    /// last part, listed last and selected, as the engine does (feature 0004, section 2.2).
+    /// </summary>
+    public AddProjectResult? NextAddResult { get; set; }
+
+    /// <summary>Every folder passed to <see cref="AddProjectAsync"/>, in order.</summary>
+    public IReadOnlyList<string> AddedFolders
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _addedFolders];
+            }
+        }
+    }
+
+    /// <summary>Every project id passed to <see cref="RemoveProjectAsync"/>, in order.</summary>
+    public IReadOnlyList<string> RemovedProjects
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _removedProjects];
+            }
+        }
+    }
+
     /// <summary>Applies <paramref name="deltas"/> to the snapshot and sends them as one batch.</summary>
     public void Publish(params WorkspaceDelta[] deltas)
     {
@@ -93,6 +126,49 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         {
             _newThreads[source] = StateFor(source) with { DraftText = string.Empty };
         }
+    }
+
+    public Task<AddProjectResult> AddProjectAsync(string folder, CancellationToken cancellationToken)
+    {
+        AddProjectResult result;
+        int index;
+        lock (_gate)
+        {
+            _addedFolders.Add(folder);
+            result = NextAddResult ?? new ProjectAdded($"fake-project-{++_nextProjectId:D4}");
+            index = _snapshot.Projects.Count;
+        }
+
+        if (result is ProjectAdded added)
+        {
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+            Publish(new ProjectChanged(new ProjectRow(added.ProjectId, name, [], DisplayPath: folder, CanRemove: true), index), new SelectionChanged(new NewThreadSelected(new ProjectSource(added.ProjectId))));
+        }
+
+        return Task.FromResult(result);
+    }
+
+    public Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken)
+    {
+        ProjectRow? project;
+        lock (_gate)
+        {
+            _removedProjects.Add(projectId);
+            project = _snapshot.Projects.FirstOrDefault(row => row.Id == projectId);
+        }
+
+        if (project is null)
+        {
+            return Task.FromResult(RemoveProjectResult.NotFound);
+        }
+
+        if (project.Threads.Count > 0)
+        {
+            return Task.FromResult(RemoveProjectResult.HasThreads);
+        }
+
+        Publish(new ProjectRemoved(projectId));
+        return Task.FromResult(RemoveProjectResult.Removed);
     }
 
     public NewThreadState NewThreadOf(ThreadSource source)
@@ -171,6 +247,8 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
         NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
+        ProjectChanged changed => snapshot with { Projects = [.. snapshot.Projects.Where(row => row.Id != changed.Project.Id).Take(changed.Index), changed.Project, .. snapshot.Projects.Where(row => row.Id != changed.Project.Id).Skip(changed.Index)] },
+        ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(row => row.Id != removed.ProjectId)] },
         _ => snapshot,
     };
 

@@ -32,4 +32,10 @@ public interface IAppPaths
 
     /// <summary>A thread's blobs, each named by the SHA-256 of its content, so deleting the thread's blobs is deleting this folder.</summary>
     string BlobDirectory(string threadId);
+
+    /// <summary>The folder that holds one folder per project, each holding one worktree per thread (feature 0004, section 4.1).</summary>
+    string WorktreeRoot { get; }
+
+    /// <summary>Where the worktree of <paramref name="threadId"/> in <paramref name="projectId"/> is made. Git makes the folder itself.</summary>
+    string WorktreeDirectory(string projectId, string threadId);
 }

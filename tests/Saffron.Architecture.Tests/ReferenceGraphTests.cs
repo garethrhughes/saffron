@@ -19,11 +19,12 @@ public sealed class ReferenceGraphTests
         ["Saffron.Bridge"] = ["Saffron.Bridge.Protocol"],
         ["Saffron.Storage.Sqlite"] = ["Saffron.Core"],
         ["Saffron.Providers.ClaudeCode"] = ["Saffron.Core"],
+        ["Saffron.Git"] = ["Saffron.Core"],
         ["Saffron.Platform"] = ["Saffron.Core"],
         ["Saffron.Platform.Linux"] = ["Saffron.Core"],
         ["Saffron.UI"] = ["Saffron.Contracts"],
-        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.UI"],
-        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Platform", "Saffron.UI"],
+        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.UI"],
+        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.UI"],
         ["Saffron.Tokens.Generator"] = [],
         ["Saffron.Fidelity.Compare"] = [],
     };
@@ -66,7 +67,7 @@ public sealed class ReferenceGraphTests
     [Fact]
     public void Contracts_and_the_tools_use_no_package_at_all()
     {
-        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Bridge.Protocol", "Saffron.Bridge", "Saffron.Providers.ClaudeCode", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
+        foreach (string name in (string[])["Saffron.Contracts", "Saffron.Core", "Saffron.Bridge.Protocol", "Saffron.Bridge", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Tokens.Generator", "Saffron.Fidelity.Compare"])
         {
             ProjectFile.Named(name).PackageReferences.ShouldBeEmpty(name);
         }

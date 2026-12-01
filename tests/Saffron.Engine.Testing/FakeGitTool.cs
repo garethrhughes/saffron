@@ -1,0 +1,161 @@
+using System.Security.Cryptography;
+using System.Text;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
+
+namespace Saffron.Engine.Testing;
+
+/// <summary>
+/// Git in memory for the engine tests (feature 0004, section 8.3): repositories the test names, their bases, the
+/// worktrees and branches made, and every call by verb. It fails with git's fixed codes where the engine relies on
+/// them (<c>base_gone</c>, <c>branch_exists</c>); <see cref="AddFailure"/> makes the next add fail with any code.
+/// </summary>
+public sealed class FakeGitTool : IGitTool
+{
+    private const string MissingCode = "git_missing";
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (RepositoryFacts Facts, IReadOnlyList<BaseBranch> Bases)> _repositories = new(StringComparer.Ordinal);
+    private readonly List<string> _calls = [];
+    private readonly List<WorktreeRecord> _worktrees = [];
+    private readonly List<string> _branches = [];
+    private readonly Dictionary<string, WorktreeFacts> _facts = new(StringComparer.Ordinal);
+
+    /// <summary>False: git is missing, so every probe says so and nothing can be made.</summary>
+    public bool Available { get; set; } = true;
+
+    /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
+    public string? AddFailure { get; set; }
+
+    /// <summary>Every call, by verb: <c>resolve</c>, <c>probe</c>, <c>bases</c>, <c>add</c>, <c>inspect</c>, <c>remove</c>.</summary>
+    public IReadOnlyList<string> Calls => Locked(() => (IReadOnlyList<string>)[.. _calls]);
+
+    public IReadOnlyList<WorktreeRecord> Worktrees => Locked(() => (IReadOnlyList<WorktreeRecord>)[.. _worktrees]);
+
+    /// <summary>The branches this fake made that still exist.</summary>
+    public IReadOnlyList<string> Branches => Locked(() => (IReadOnlyList<string>)[.. _branches]);
+
+    public GitAvailability Availability => Available ? new GitAvailability(GitStatus.Found, "2.53.0", null) : new GitAvailability(GitStatus.Missing, null, MissingCode);
+
+    /// <summary>The commit a base resolves to: 40 hex characters made from its name, as a sha-1 commit id looks.</summary>
+    public static string CommitOf(string baseRef) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(baseRef)))[..40];
+
+    /// <summary>Makes <paramref name="folder"/> a repository with these facts and bases.</summary>
+    public void AddRepository(string folder, RepositoryFacts facts, IReadOnlyList<BaseBranch> bases)
+    {
+        lock (_gate)
+        {
+            _repositories[folder] = (facts, bases);
+        }
+    }
+
+    /// <summary>What <see cref="InspectAsync"/> says about the worktree at <paramref name="path"/> while it exists.</summary>
+    public void SetFacts(string path, WorktreeFacts facts)
+    {
+        lock (_gate)
+        {
+            _facts[path] = facts;
+        }
+    }
+
+    public Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken)
+    {
+        Record("resolve");
+        return Task.FromResult(Availability);
+    }
+
+    public Task<ProbeResult> ProbeAsync(string folder, CancellationToken cancellationToken)
+    {
+        Record("probe");
+        lock (_gate)
+        {
+            ProbeResult result = !Available
+                ? new NotUsable(WorktreeUnavailable.GitMissing, MissingCode)
+                : _repositories.TryGetValue(folder, out (RepositoryFacts Facts, IReadOnlyList<BaseBranch> Bases) repository)
+                    ? new Repository(repository.Facts)
+                    : new NotUsable(WorktreeUnavailable.NotARepository, "not_a_repository");
+            return Task.FromResult(result);
+        }
+    }
+
+    public Task<IReadOnlyList<BaseBranch>> ListBasesAsync(RepositoryFacts repository, CancellationToken cancellationToken)
+    {
+        Record("bases");
+        lock (_gate)
+        {
+            return Task.FromResult(BasesOf(repository));
+        }
+    }
+
+    public Task<WorktreeRecord> AddWorktreeAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef, CancellationToken cancellationToken)
+    {
+        Record("add");
+        lock (_gate)
+        {
+            string? code = !Available ? MissingCode
+                : AddFailure is string failure ? failure
+                : !BasesOf(repository).Any(listed => listed.Name == baseRef) ? "base_gone"
+                : _branches.Contains(branch) ? "branch_exists"
+                : _worktrees.Any(made => made.Path == path) ? "path_exists"
+                : null;
+            AddFailure = null;
+            if (code is not null)
+            {
+                return Task.FromException<WorktreeRecord>(new GitOperationException(code));
+            }
+
+            WorktreeRecord made = new(threadId, repository.CommonDirectory, path, branch, CommitOf(baseRef));
+            _worktrees.Add(made);
+            _branches.Add(branch);
+            return Task.FromResult(made);
+        }
+    }
+
+    public Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        Record("inspect");
+        lock (_gate)
+        {
+            bool present = _worktrees.Any(made => made.Path == worktree.Path);
+            WorktreeFacts facts = !present ? new WorktreeFacts(Present: false, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: Available)
+                : _facts.TryGetValue(worktree.Path, out WorktreeFacts? set) ? set
+                : new WorktreeFacts(Present: true, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true);
+            return Task.FromResult(facts);
+        }
+    }
+
+    public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken)
+    {
+        Record("remove");
+        lock (_gate)
+        {
+            if (!Available)
+            {
+                return Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, MissingCode));
+            }
+
+            bool removed = _worktrees.RemoveAll(made => made.Path == worktree.Path) > 0;
+            bool deleted = deleteBranch && _branches.Remove(worktree.Branch);
+            return Task.FromResult(new GitOutcome(removed, deleted, null));
+        }
+    }
+
+    private IReadOnlyList<BaseBranch> BasesOf(RepositoryFacts repository) =>
+        _repositories.Values.FirstOrDefault(listed => listed.Facts == repository).Bases ?? [];
+
+    private void Record(string verb)
+    {
+        lock (_gate)
+        {
+            _calls.Add(verb);
+        }
+    }
+
+    private T Locked<T>(Func<T> read)
+    {
+        lock (_gate)
+        {
+            return read();
+        }
+    }
+}

@@ -1322,6 +1322,22 @@ interfaces and records; `FileChain` and `FolderPaths.Resolved` moved to Core; th
 its references and `ReferenceGraphTests`; `0004_projects.sql` (not yet in the shipped list); the fakes and fixture
 stubs. Then three streams:
 
+**Step 0 as built** (engine developer, 2026-12-01). Contracts: section 8.1 in full, plus `RunErrorKind.SandboxCheckoutGit`
+(Z-3); **frozen** from here. Core: `Saffron.Core.Git` (section 3.5, with `GitOutcome` and `GitOperationException`
+defined, and `UnavailableGitTool`); `FileChain` and `FolderPaths` moved to `Saffron.Core.Diagnostics`; `IFileAccessWatch`;
+`FolderKind`, `TurnRequest.Folder` and `WriteProtectedDirectories`, `ToolVerdict.Repository` (mapped to `fixed:git_dir`),
+`RuntimeSetting.WorktreeIsolationChecked`, `SessionDataRef.WorkingDirectoryShared`; `PermissionRules` and `PermissionMessages`
+for `git_publish`, `git_unsure`, `git_dir`; `IAppPaths.WorktreeRoot` and `WorktreeDirectory`; `WorkspaceMissing` and
+`SandboxCheckoutGit` not retryable. The new `IThreadService` members work for Scratchpad threads (no worktree yet);
+`AddProjectAsync` and `RemoveProjectAsync` throw `NotSupportedException` until stream A. `Saffron.Git` holds `GitCommands`
+(every argument list of section 3.3, checked against git 2.53), referenced by both heads but not wired; `GitArgumentsTests`
+keeps git arguments inside it. UI: the sentences of the two new run errors (Z-3's as given). The migration is in
+`Migrations/Pending/`, outside the embedded scripts, tested against a 2b database; stream A moves it up and adds its hash.
+Fakes: `FakeGitTool`, `FakeFolderPicker`, the five fixtures. **Left to the stream that builds the behaviour:** the
+`IThreadStore` members and `ProjectService` (A); `PendingDeletion`'s worktree fields (A);
+`IProcessInspector.EnvironmentNames`, `BridgeRun.PeerPid` and `GitGuard` (B); the `SendBlock` sentences (C). Each is used
+by one stream only, so leaving it does not make the streams collide.
+
 | Stream | Scope | Depends on |
 |---|---|---|
 | **A, git and projects** | `Saffron.Git` (pin, environment, overrides and filter scan, runner, every command of 3.3), `ProjectService`, `WorkspaceService` projects and new-thread options, `StartCoreAsync` placements and the pending record, deletion and the start-up sweep, the migration and store code, the canary repository helper for B | Step 0 |

@@ -1,7 +1,7 @@
-namespace Saffron.Providers.ClaudeCode;
+namespace Saffron.Core.Diagnostics;
 
 /// <summary>Paths compared the way the kernel reaches them: with every existing link on the way followed.</summary>
-internal static class FolderPaths
+public static class FolderPaths
 {
     /// <summary>As many links as the kernel itself follows in one path (Linux: 40).</summary>
     private const int MostLinks = 40;

@@ -87,7 +87,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         view.Items.OfType<UserMessageItem>().Last().IsRetry.ShouldBeTrue();
     }
 
-    /// <summary>Section 5.2: Core does not offer Retry for these kinds, even when a provider sends one as retryable (the third review added the last two).</summary>
+    /// <summary>Section 5.2: Core does not offer Retry for these kinds, even when a provider sends one as retryable (the third review added FolderUnsafe and RuntimeManaged; feature 0004 the last two).</summary>
     [Theory]
     [InlineData(RunErrorKind.CredentialRejected)]
     [InlineData(RunErrorKind.RuntimeIncompatible)]
@@ -96,6 +96,8 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
     [InlineData(RunErrorKind.FolderUnsafe)]
     [InlineData(RunErrorKind.RuntimeManaged)]
     [InlineData(RunErrorKind.SandboxUnavailable)]
+    [InlineData(RunErrorKind.WorkspaceMissing)]
+    [InlineData(RunErrorKind.SandboxCheckoutGit)]
     public async Task Retry_is_refused_for_an_error_that_cannot_be_retried(RunErrorKind kind)
     {
         await _fixture.StartAsync();

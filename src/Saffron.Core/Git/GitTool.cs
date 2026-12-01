@@ -1,0 +1,84 @@
+using Saffron.Contracts.Workspace;
+
+namespace Saffron.Core.Git;
+
+/// <summary>Whether Saffron's git can be run (feature 0004, section 3.1).</summary>
+public enum GitStatus { Found, Missing, Refused, Changed }
+
+/// <param name="Version">What <c>git --version</c> printed, when it got that far.</param>
+/// <param name="Code">A short machine code for the log and the Providers card's Git line; null when found.</param>
+public sealed record GitAvailability(GitStatus Status, string? Version, string? Code)
+{
+    public static GitAvailability NotResolved { get; } = new(GitStatus.Missing, null, "git_not_resolved");
+}
+
+/// <summary>A folder Saffron can make worktrees of (feature 0004, section 3.4). Every path is absolute.</summary>
+/// <param name="RelativeFolder">The opened folder under the top level, '/'-separated, empty at the top (D-14).</param>
+/// <param name="CurrentBranch">The branch checked out in the main checkout; null when detached.</param>
+/// <param name="HooksInsideTree">core.hooksPath when it names a folder inside the work tree, relative; else null (section 5.4).</param>
+public sealed record RepositoryFacts(
+    string TopLevel, string GitDirectory, string CommonDirectory, string RelativeFolder,
+    string? CurrentBranch, string? HooksInsideTree);
+
+/// <summary>What probing a folder found: a usable repository, or why New worktree is not offered.</summary>
+public abstract record ProbeResult;
+
+public sealed record Repository(RepositoryFacts Facts) : ProbeResult;
+
+/// <param name="Code">A short machine code for the log (1066), such as <c>dubious_ownership</c> or <c>bare</c>.</param>
+public sealed record NotUsable(WorktreeUnavailable Reason, string Code) : ProbeResult;
+
+/// <summary>A worktree Saffron made for a thread, as recorded with it (feature 0004, section 4.1).</summary>
+public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit);
+
+/// <summary>What the delete prompt needs to know about a worktree (feature 0004, section 4.5).</summary>
+public sealed record WorktreeFacts(bool Present, bool HasUncommittedChanges, int CommitsAhead, bool RepositoryReachable);
+
+/// <summary>What removing a worktree did (feature 0004, section 4.5).</summary>
+/// <param name="Code">Null when everything asked for was done; otherwise a fixed code for the log (1064).</param>
+public sealed record GitOutcome(bool WorktreeRemoved, bool BranchDeleted, string? Code);
+
+/// <summary>
+/// Saffron's own git, pinned and run with a fixed environment (feature 0004, section 3). Implemented in
+/// <c>Saffron.Git</c>, the only place git arguments appear (D-6). Git's standard error is never carried: a failure is a
+/// fixed code.
+/// </summary>
+public interface IGitTool
+{
+    /// <summary>The last resolution's answer; <see cref="GitAvailability.NotResolved"/> before the first.</summary>
+    GitAvailability Availability { get; }
+
+    /// <summary>Finds and pins git (at every app start, and on Check again).</summary>
+    Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken);
+
+    Task<ProbeResult> ProbeAsync(string folder, CancellationToken cancellationToken);
+
+    /// <summary>Local branches, then remote-tracking ones, newest commit first, at most 200 (O-6).</summary>
+    Task<IReadOnlyList<BaseBranch>> ListBasesAsync(RepositoryFacts repository, CancellationToken cancellationToken);
+
+    /// <summary>Makes a locked worktree at <paramref name="path"/> on a new <paramref name="branch"/> from the commit <paramref name="baseRef"/> names.</summary>
+    /// <exception cref="GitOperationException">With a fixed code: <c>base_gone</c>, <c>branch_exists</c>, <c>path_exists</c>, <c>timed_out</c>, <c>git_failed</c>, <c>git_changed</c>.</exception>
+    Task<WorktreeRecord> AddWorktreeAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef, CancellationToken cancellationToken);
+
+    Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
+
+    /// <summary>Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees.</summary>
+    Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);
+}
+
+/// <summary>A git operation failed. <see cref="Code"/> is fixed; git's own words are never carried.</summary>
+public sealed class GitOperationException : Exception
+{
+    public GitOperationException()
+        : this("git_failed")
+    {
+    }
+
+    public GitOperationException(string code)
+        : base(code) => Code = code;
+
+    public GitOperationException(string code, Exception innerException)
+        : base(code, innerException) => Code = code;
+
+    public string Code { get; }
+}

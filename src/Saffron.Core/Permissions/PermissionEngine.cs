@@ -27,6 +27,15 @@ public static class PermissionRules
     public const string Folder = "fixed:folder";
     public const string EveryCommand = "ask:every_command";
 
+    /// <summary>A command that commits, pushes or opens a pull request (feature 0004, section 6.2, step 3). No Allow is offered.</summary>
+    public const string GitPublish = "fixed:git_publish";
+
+    /// <summary>A command that mentions git in a way Saffron cannot prove harmless (feature 0004, section 6.2).</summary>
+    public const string GitUnsure = "fixed:git_unsure";
+
+    /// <summary>A file tool's path or pattern in a git folder (feature 0004, section 5.1).</summary>
+    public const string GitDir = "fixed:git_dir";
+
     /// <summary>The catching rule as the card says it (DQ-36).</summary>
     public const string EveryCommandSentence = "Every command asks first in this thread.";
 }
@@ -42,6 +51,9 @@ public static class PermissionMessages
     public const string Denied = "The user denied this.";
     public const string Stopped = "The thread was stopped.";
     public const string Expired = "The agent stopped waiting.";
+    public const string GitPublish = "Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.";
+    public const string GitUnsure = "Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.";
+    public const string GitDir = "The repository's git folder is out of an agent's reach in Saffron.";
 
     /// <summary>The user answered but the decision could not be written (review fixes B): nothing runs on an unrecorded answer.</summary>
     public const string NotRecorded = "Saffron could not record your answer, so nothing ran.";
@@ -91,6 +103,8 @@ public static class PermissionEngine
                 return PermissionEvaluation.Deny(PermissionRules.OutsideFolder, PermissionMessages.OutsideFolder);
             case ToolVerdict.Protected:
                 return PermissionEvaluation.Deny(PermissionRules.Protected, PermissionMessages.Protected);
+            case ToolVerdict.Repository:
+                return PermissionEvaluation.Deny(PermissionRules.GitDir, PermissionMessages.GitDir);
             default:
                 return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
         }

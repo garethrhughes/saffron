@@ -33,6 +33,7 @@ public sealed class PermissionEngineTests
     [InlineData(ToolVerdict.OutsideFolder, PermissionRules.OutsideFolder, PermissionMessages.OutsideFolder)]
     [InlineData(ToolVerdict.Protected, PermissionRules.Protected, PermissionMessages.Protected)]
     [InlineData(ToolVerdict.NotGranted, PermissionRules.NotGranted, PermissionMessages.NotGranted)]
+    [InlineData(ToolVerdict.Repository, PermissionRules.GitDir, PermissionMessages.GitDir)]
     public void A_call_the_folder_policy_refused_is_denied_by_its_fixed_rule(ToolVerdict verdict, string rule, string message)
     {
         Evaluate(Request("Edit", ToolEffect.Writes, verdict)).ShouldBe(PermissionEvaluation.Deny(rule, message));

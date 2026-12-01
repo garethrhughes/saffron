@@ -15,4 +15,13 @@ public interface IWorkspaceService
 
     /// <summary>The half-written task, one per source. The caller debounces; an empty text removes the draft.</summary>
     Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds the folder at <paramref name="folder"/> (a full path from <see cref="IFolderPicker"/>) as a project and
+    /// selects it, or says why not (feature 0004, section 2.2). The UI passes the path on and never reads the folder.
+    /// </summary>
+    Task<AddProjectResult> AddProjectAsync(string folder, CancellationToken cancellationToken);
+
+    /// <summary>Removes the project from the list and its draft; touches no file. Refused while it has threads (O-8).</summary>
+    Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken);
 }

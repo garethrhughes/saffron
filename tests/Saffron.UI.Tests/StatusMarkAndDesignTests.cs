@@ -62,6 +62,8 @@ public sealed class RunSentencesTests
         { RunErrorKind.RuntimeNotTrusted, "Saffron won't run Claude Code until it has been checked. See Providers in Settings.", true },
         { RunErrorKind.FolderUnsafe, "This thread's folder holds a file Saffron won't run Claude Code next to. Delete this thread, or start a new one.", false },
         { RunErrorKind.RuntimeManaged, "Claude Code has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.", true },
+        { RunErrorKind.WorkspaceMissing, "This thread's folder was moved or deleted.", false },
+        { RunErrorKind.SandboxCheckoutGit, "Claude Code can't run commands in your own checkout with this version. Start a New worktree thread to run commands.", false },
     };
 
     [Theory]

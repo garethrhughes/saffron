@@ -7,11 +7,29 @@ public sealed record ThreadStarted(ThreadId Id) : StartThreadResult;
 /// <summary>Nothing was created; the draft is kept.</summary>
 public sealed record ThreadRefused(SendBlock Reason) : StartThreadResult;
 
+/// <summary>What deleting a thread with a worktree does with it (feature 0004, section 4.5). Keep leaves both.</summary>
+public enum WorkspaceRemoval { Keep, Remove }
+
+/// <summary>What the delete confirmation says for a thread (feature 0004, section 4.5).</summary>
+/// <param name="HasWorktree">True for a New worktree thread: the prompt offers three answers.</param>
+/// <param name="Branch">The worktree's branch, for the prompt. Null for other threads.</param>
+/// <param name="CommitsAhead">Commits on the branch that are not on its base.</param>
+/// <param name="RepositoryReachable">False when the project's repository cannot be reached (moved): the branch stays.</param>
+/// <param name="BaseBranch">The base the branch was made from, for "not on main". Null for other threads.</param>
+public sealed record DeletionPrompt(bool HasWorktree, string? Branch, bool HasUncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch);
+
 /// <summary>Commands return once accepted; what they cause arrives on the delta stream (proposal 0001, section 4).</summary>
 public interface IThreadService
 {
     /// <summary>Creates the thread record with its first message and starts the turn. The thread record is created here, not when the form opens.</summary>
     Task<StartThreadResult> StartAsync(ThreadSource source, string text, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// As <see cref="StartAsync(ThreadSource, string, CancellationToken)"/>, in the place the user chose on the location
+    /// chip (feature 0004, section 4). A New worktree thread is created only after its worktree exists; a failure keeps
+    /// the draft (D-13).
+    /// </summary>
+    Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken);
 
     /// <summary>Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working.</summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
@@ -38,6 +56,15 @@ public interface IThreadService
 
     /// <summary>Removes everything section 3.5 lists. Completes when all of it is gone.</summary>
     Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken);
+
+    /// <summary>What the delete confirmation must say for <paramref name="thread"/> (feature 0004, section 4.5).</summary>
+    Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// As <see cref="DeleteAsync(ThreadId, CancellationToken)"/>, and with <see cref="WorkspaceRemoval.Remove"/> also
+    /// removes a worktree thread's worktree and branch. The one-argument form means <see cref="WorkspaceRemoval.Keep"/>.
+    /// </summary>
+    Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken);
 
     /// <summary>The newest <paramref name="newestItems"/> items as a ThreadReset, then changes, until cancelled or the thread is removed.</summary>
     IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken);

@@ -117,6 +117,14 @@ internal sealed class WorkspaceService : IWorkspaceService
         return ObserveNewThreadCoreAsync(source, cancellationToken);
     }
 
+    /// <summary>Stream A of feature 0004 builds this (section 2.2); the UI does not offer Open folder before then.</summary>
+    public Task<AddProjectResult> AddProjectAsync(string folder, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Projects are added from slice 2c stream A on.");
+
+    /// <summary>Stream A of feature 0004 builds this (section 2.4).</summary>
+    public Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Projects are removed from slice 2c stream A on.");
+
     public async Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken)
     {
         _lifecycle.EnsureReady();

@@ -11,7 +11,20 @@ public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> 
 
 public enum ThreadLocationKind { Scratchpad, Project }
 
+/// <summary>Where a thread runs (feature 0004, section 4.4).</summary>
+public enum WorkspaceKind { Scratchpad, Worktree, Checkout }
+
 /// <param name="Label">"Scratchpad", or a project name.</param>
-public sealed record ThreadLocation(ThreadLocationKind Kind, string Label);
+/// <param name="Workspace">Where the thread runs; Scratchpad for a Scratchpad thread.</param>
+/// <param name="Branch">A worktree thread's branch, drawn on the header chip. Null otherwise.</param>
+/// <param name="BaseBranch">A worktree thread's base as listed (main, origin/main), for the chip's accessible name only (O-12). Null otherwise.</param>
+/// <param name="DisplayPath">The project's path with the home folder as <c>~</c>. Null for a Scratchpad thread.</param>
+public sealed record ThreadLocation(
+    ThreadLocationKind Kind, string Label,
+    WorkspaceKind Workspace = WorkspaceKind.Scratchpad, string? Branch = null, string? BaseBranch = null, string? DisplayPath = null);
+
+/// <summary>Where a new thread is to run (feature 0004, section 8.1).</summary>
+/// <param name="BaseBranch">For Worktree: the base as listed (main, origin/main). Null otherwise.</param>
+public sealed record Placement(WorkspaceKind Kind, string? BaseBranch);
 
 public sealed record ThreadHeader(ThreadId Id, string Title, ThreadLocation Location, ThreadState State, ThreadStateReason Reason, bool CanPause);

@@ -48,7 +48,9 @@ internal sealed partial class ThreadEngine(
     /// <summary>Kinds the failure card never offers Retry for (section 5.2): it offers Open Providers.</summary>
     private static readonly HashSet<RunErrorKind> NotRetryable =
         [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable, RunErrorKind.FolderUnsafe, RunErrorKind.RuntimeManaged,
-         RunErrorKind.SandboxUnavailable];
+         RunErrorKind.SandboxUnavailable, RunErrorKind.WorkspaceMissing, RunErrorKind.SandboxCheckoutGit];
+
+    private static readonly DeletionPrompt NoWorktree = new(HasWorktree: false, Branch: null, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null);
 
     /// <summary>A checkpoint of streaming text at most this long after text arrived; with the store's batch window it is the 250 ms of ADR 0011.</summary>
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromMilliseconds(200);
@@ -120,6 +122,21 @@ internal sealed partial class ThreadEngine(
         return Task.Run(() => StartCoreAsync(source, text, cancellationToken), cancellationToken);
     }
 
+    /// <summary>
+    /// Feature 0004, step 0: a Scratchpad placement starts a Scratchpad thread as before. Worktree and checkout
+    /// placements come with projects (stream A).
+    /// </summary>
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(placement);
+        if (placement.Kind != WorkspaceKind.Scratchpad)
+        {
+            throw new NotSupportedException("Only a Scratchpad thread can be started in this slice.");
+        }
+
+        return StartAsync(source, text, cancellationToken);
+    }
+
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
@@ -170,6 +187,17 @@ internal sealed partial class ThreadEngine(
         ThreadEntry? entry = catalog.Find(thread);
         return entry is null ? Task.CompletedTask : Task.Run(() => DeleteCoreAsync(entry), cancellationToken);
     }
+
+    /// <summary>Feature 0004, step 0: no thread has a worktree yet (stream A makes them), so every prompt is the slice 2b one.</summary>
+    public Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return Task.FromResult(NoWorktree);
+    }
+
+    /// <summary>Feature 0004, step 0: with no worktree, either choice deletes as the one-argument form does.</summary>
+    public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken) =>
+        DeleteAsync(thread, cancellationToken);
 
     public IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken)
     {

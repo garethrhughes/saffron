@@ -192,6 +192,10 @@ internal sealed record FixedPaths(string DataDirectory) : IAppPaths
     public string BlobRoot => Path.Combine(DataDirectory, "blobs");
 
     public string BlobDirectory(string threadId) => Path.Combine(BlobRoot, threadId);
+
+    public string WorktreeRoot => Path.Combine(DataDirectory, "worktrees");
+
+    public string WorktreeDirectory(string projectId, string threadId) => Path.Combine(WorktreeRoot, projectId, threadId);
 }
 
 internal static partial class TestLog

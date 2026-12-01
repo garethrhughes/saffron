@@ -24,7 +24,9 @@ Slice 2 is built in four parts ([0019](docs/decisions/0019-slice-2-in-four-parts
 built-in file tools in the Scratchpad ([feature 0002](docs/features/0002-slice-2a-tools.md)),
 is built on branch `slice-2a-tools`, in review, not merged. 2b, the agent asks before a command
 ([feature 0003](docs/features/0003-slice-2b-permissions.md)), is built on branch
-`slice-2b-permissions`, based on the unmerged `slice-2a-tools`, in review. The Windows and Mac Catalyst head
+`slice-2b-permissions`, based on the unmerged `slice-2a-tools`, in review. 2c, a thread in a real project
+([feature 0004](docs/features/0004-slice-2c-projects.md)), is designed; step 0 is built on `slice-2c-projects`.
+The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
@@ -215,6 +217,8 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 
 - `src/Saffron.UI` references `Saffron.Contracts` only. Three guards hold it: a build
   error in its project file, `BannedSymbols.txt`, and `tests/Saffron.Architecture.Tests`.
+- `src/Saffron.Git` (references `Saffron.Core` only) is the only place git arguments appear
+  (feature 0004, D-6); `GitArgumentsTests` holds it.
 - Colour comes only from `src/Saffron.UI/Design/Generated` (built from `tokens.css` by
   `tools/Saffron.Tokens.Generator`), sizes only from `Metrics`, fonts only from
   `TextStyles`. A raw colour in C# or XAML fails the build.

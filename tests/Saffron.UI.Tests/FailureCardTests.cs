@@ -125,6 +125,17 @@ public sealed class FailureCardTests : IDisposable
         card.Body.ShouldBe("The agent runtime's sandbox can't run commands on this machine. See the setup notes for the AppArmor fix. Nothing had finished.");
     }
 
+    /// <summary>Feature 0004, Z-3: commands never start in the user's own checkout with this CLI; the card points to New worktree and offers Stop only.</summary>
+    [Fact]
+    public void A_card_for_commands_that_cannot_run_in_a_checkout_points_to_a_new_worktree_and_offers_only_stop()
+    {
+        FailureCardRow card = CardRow(Shown(Card(RunErrorKind.SandboxCheckoutGit, canRetry: false, finished: 0)));
+
+        (card.OffersRetry, card.OffersProviders).ShouldBe((false, false));
+        card.ButtonLabels.ShouldBe(["Stop the thread"]);
+        card.Body.ShouldBe("The agent runtime can't run commands in your own checkout with this version. Start a New worktree thread to run commands. Nothing had finished.");
+    }
+
     [Fact]
     public void Open_providers_on_the_card_opens_the_providers_page()
     {

@@ -29,10 +29,24 @@ public enum RunErrorKind
     /// setting fixes it; Retry and the Providers page cannot.
     /// </summary>
     SandboxUnavailable,
+
+    /// <summary>A project thread's folder, or its project's folder, is gone or was replaced (feature 0004, sections 2.5 and 5.6).</summary>
+    WorkspaceMissing,
+
+    /// <summary>
+    /// The program's sandbox cannot start any command in the user's own checkout with this version (feature 0004,
+    /// Z-3). Not retryable; a New worktree thread can run commands.
+    /// </summary>
+    SandboxCheckoutGit,
 }
 
 /// <summary>
 /// Why the composer cannot send right now. AwaitingApproval: a call waits for the user; SendAsync refuses with it,
 /// and the UI routes Send to AnswerAsync as a Deny with the text as the note (feature 0003, section 6.2).
+/// ProjectMissing, WorktreeFailed, BaseBranchGone and IsolationNotChecked: feature 0004, sections 2.5, 4.1 and 7.4.
 /// </summary>
-public enum SendBlock { None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted, AwaitingApproval }
+public enum SendBlock
+{
+    None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted, AwaitingApproval,
+    ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked,
+}

@@ -1,3 +1,5 @@
+using Saffron.Core.Diagnostics;
+
 namespace Saffron.Providers.ClaudeCode;
 
 /// <summary>

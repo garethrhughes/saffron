@@ -4,7 +4,6 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Timing;
 using Saffron.Providers.ClaudeCode.Processes;
-using Saffron.Providers.ClaudeCode.Runtime;
 
 namespace Saffron.Providers.ClaudeCode;
 

@@ -25,6 +25,9 @@ public sealed class FakeThreadService : IThreadService
     private readonly List<SendCall> _sends = [];
     private readonly List<ThreadId> _pauses = [];
     private readonly List<ThreadId> _deletes = [];
+    private readonly List<Placement> _placements = [];
+    private readonly List<(ThreadId Thread, WorkspaceRemoval Removal)> _removals = [];
+    private readonly Dictionary<ThreadId, DeletionPrompt> _deletionPrompts = [];
     private int _nextId;
 
     /// <summary>Why a start is refused. <see cref="SendBlock.None"/> lets it through.</summary>
@@ -46,6 +49,21 @@ public sealed class FakeThreadService : IThreadService
     public IReadOnlyList<ThreadId> Pauses => Snapshot(_pauses);
 
     public IReadOnlyList<ThreadId> Deletes => Snapshot(_deletes);
+
+    /// <summary>The placement of every start that named one (feature 0004, section 8.1), in order.</summary>
+    public IReadOnlyList<Placement> Placements => Snapshot(_placements);
+
+    /// <summary>Every delete that named a removal choice, in order.</summary>
+    public IReadOnlyList<(ThreadId Thread, WorkspaceRemoval Removal)> Removals => Snapshot(_removals);
+
+    /// <summary>The prompt <see cref="DescribeDeletionAsync"/> gives for <paramref name="thread"/>; without one, a thread with no worktree.</summary>
+    public void SetDeletionPrompt(ThreadId thread, DeletionPrompt prompt)
+    {
+        lock (_gate)
+        {
+            _deletionPrompts[thread] = prompt;
+        }
+    }
 
     /// <param name="waiting">Approval cards, oldest first: the first is shown, the rest wait behind it (feature 0003, D-23).</param>
     public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null, FailureCard? failure = null, IReadOnlyList<ApprovalCard>? waiting = null)
@@ -156,6 +174,16 @@ public sealed class FakeThreadService : IThreadService
         HeaderPublished?.Invoke(header.Id, header);
         TurnStarted?.Invoke(header.Id);
         return Task.FromResult<StartThreadResult>(new ThreadStarted(header.Id));
+    }
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _placements.Add(placement);
+        }
+
+        return StartAsync(source, text, cancellationToken);
     }
 
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
@@ -326,6 +354,26 @@ public sealed class FakeThreadService : IThreadService
 
         Publish(thread, new ThreadRemoved());
         return Task.CompletedTask;
+    }
+
+    public Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult(_deletionPrompts.TryGetValue(thread, out DeletionPrompt? prompt)
+                ? prompt
+                : new DeletionPrompt(HasWorktree: false, Branch: null, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null));
+        }
+    }
+
+    public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _removals.Add((thread, removal));
+        }
+
+        return DeleteAsync(thread, cancellationToken);
     }
 
     public IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken)

@@ -1,13 +1,11 @@
-using Saffron.Core.Diagnostics;
-
-namespace Saffron.Providers.ClaudeCode.Runtime;
+namespace Saffron.Core.Diagnostics;
 
 /// <summary>What walking a program's link chain found.</summary>
 /// <param name="Refusal">Null when every file and folder passed; otherwise a refusal code.</param>
 /// <param name="TargetPath">The final target with every link on its way followed, when the walk got that far.</param>
 /// <param name="Target">The final target's identity, when the walk got that far.</param>
 /// <param name="Hops">The number of links followed.</param>
-internal sealed record ChainWalk(string? Refusal, string? TargetPath, FileIdentity? Target, int Hops);
+public sealed record ChainWalk(string? Refusal, string? TargetPath, FileIdentity? Target, int Hops);
 
 /// <summary>
 /// Walks a program's chain from where it was found on PATH to its final target (feature 0002, section 2.2, step
@@ -16,7 +14,7 @@ internal sealed record ChainWalk(string? Refusal, string? TargetPath, FileIdenti
 /// the user or root, or (not a link) has other-write, or group-write unless the group is the user's private group
 /// (departure X-4). A link's own mode bits are not read: Linux gives every link 0777 and never consults them.
 /// </summary>
-internal static class FileChain
+public static class FileChain
 {
     public const string Missing = "runtime_missing";
     public const string RefusedOwner = "refused_owner";

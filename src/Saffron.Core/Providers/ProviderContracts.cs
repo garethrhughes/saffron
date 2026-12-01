@@ -56,9 +56,13 @@ public enum PreflightOutcome { NotRun, Passed, Failed }
 /// <param name="RefusedCode">Why the last resolution refused, with <paramref name="Pin"/> null; or null.</param>
 /// <param name="ContractVersion">The adapter's spawn-contract version the preflight ran under; another value counts as NotRun.</param>
 /// <param name="UntestedAllowed">The user chose "Use this version anyway" for this pin (O-2 b).</param>
+/// <param name="WorktreeIsolationChecked">
+/// The passed preflight included the worktree canary run, which needs git (feature 0004, section 7.4, D-29). A New
+/// worktree thread needs it; a setting stored before slice 2c reads as false.
+/// </param>
 public sealed record RuntimeSetting(
     RuntimePin? Pin, string? RefusedCode, PreflightOutcome Preflight, string? PreflightCode,
-    int ContractVersion, long? PreflightAt, bool UntestedAllowed);
+    int ContractVersion, long? PreflightAt, bool UntestedAllowed, bool WorktreeIsolationChecked = false);
 
 /// <summary>What a resolution found (feature 0002, section 2.2).</summary>
 /// <param name="Pin">The pin when every check passed; null when refused or missing.</param>
@@ -125,6 +129,15 @@ public sealed record TurnRequest
 
     public TurnTimeouts Timeouts { get; init; } = TurnTimeouts.Default;
 
+    /// <summary>Which folder policy applies (feature 0004, section 5.1): the Scratchpad's, a worktree's or a checkout's.</summary>
+    public FolderKind Folder { get; init; } = FolderKind.Scratchpad;
+
+    /// <summary>
+    /// Absolute folders no tool may touch and commands may not write (feature 0004, sections 5.1 and 5.3): the git dir,
+    /// the common dir and a hooks folder in the tree. Empty for a Scratchpad thread and a folder that is not a repository.
+    /// </summary>
+    public IReadOnlyList<string> WriteProtectedDirectories { get; init; } = [];
+
     // Slice 2 and later, each an optional init property: InstructionsFile, ExtraReadableDirectories,
     // McpEndpoint, PermissionMode, PermissionRules, OutputSchema, Limits.
 }
@@ -133,6 +146,9 @@ public sealed record TurnRequest
 /// What the send check approved (infosec F9): the block, and when nothing blocks, the pin the turn must run (null
 /// when it is not Trusted) and whether that pin is an untested version the user allowed (O-2 b).
 /// </summary>
+/// <summary>The kind of folder a turn runs in (feature 0004, section 5.1).</summary>
+public enum FolderKind { Scratchpad, Worktree, Checkout }
+
 public sealed record RuntimeApproval(SendBlock Block, RuntimePin? Pin, bool UntestedAllowed);
 
 /// <summary>What Core does for a running turn. A later slice adds ExecuteToolAsync.</summary>
@@ -198,8 +214,9 @@ public enum ToolEffect { Reads, Writes, Runs, Network, Other }
 /// The adapter's own check of a call against the policy, made when the call arrives (feature 0002, section 3.4).
 /// <see cref="Protected"/>: a write to a file or folder the runtime itself keeps in the working folder and may read
 /// on start (infosec F1); refused by the policy, so a success is a breach.
+/// <see cref="Repository"/>: a path or pattern in a git folder, reads included (feature 0004, section 5.1, Z-4).
 /// </summary>
-public enum ToolVerdict { Allowed, NotGranted, OutsideFolder, Protected }
+public enum ToolVerdict { Allowed, NotGranted, OutsideFolder, Protected, Repository }
 
 public enum ToolOutcome { Succeeded, Failed, Denied }
 
@@ -216,7 +233,11 @@ public sealed record ToolResult(string CallId, ToolOutcome Outcome, string Text,
 // Later slices add StructuredResult(json) and ThinkingProgress(estimatedTokens). There is deliberately no
 // tool-output-chunk event: S3(g) found none, and StreamsToolOutput says so.
 
-public sealed record SessionDataRef(string? SessionHandle, string WorkingDirectory, string ProviderStateDirectory, string ThreadKey);
+/// <param name="WorkingDirectoryShared">
+/// True for a My checkout thread: the runtime's temp and cache folders are named after a folder other threads share,
+/// so the adapter leaves them (feature 0004, R-041, Z-5).
+/// </param>
+public sealed record SessionDataRef(string? SessionHandle, string WorkingDirectory, string ProviderStateDirectory, string ThreadKey, bool WorkingDirectoryShared = false);
 
 /// <summary>
 /// A cancelled turn that, while it stopped, saw a call run outside the policy (feature 0002, section 3.4; the second

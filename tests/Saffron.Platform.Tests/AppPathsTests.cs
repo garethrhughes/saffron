@@ -70,5 +70,19 @@ public sealed class AppPathsTests
         Should.Throw<ArgumentException>(() => paths.ProviderStateDirectory("some-provider", id));
         Should.Throw<ArgumentException>(() => paths.ProviderStateDirectory(id, "0193a6f0c0de7000a000000000000001"));
         Should.Throw<ArgumentException>(() => paths.BlobDirectory(id));
+        Should.Throw<ArgumentException>(() => paths.WorktreeDirectory(id, "0193a6f0c0de7000a000000000000001"));
+        Should.Throw<ArgumentException>(() => paths.WorktreeDirectory("0193a6f0c0de7000a000000000000002", id));
+    }
+
+    [Fact]
+    public void A_worktree_is_under_the_data_folder_in_its_projects_folder_named_after_its_thread()
+    {
+        const string Project = "0193a6f0c0de7000a000000000000002";
+        const string Thread = "0193a6f0c0de7000a000000000000001";
+        AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
+        string data = Path.Combine(Root, "share", "saffron");
+
+        paths.WorktreeRoot.ShouldBe(Path.Combine(data, "worktrees"));
+        paths.WorktreeDirectory(Project, Thread).ShouldBe(Path.Combine(data, "worktrees", Project, Thread));
     }
 }

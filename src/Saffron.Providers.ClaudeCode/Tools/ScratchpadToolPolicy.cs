@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 
 namespace Saffron.Providers.ClaudeCode.Tools;

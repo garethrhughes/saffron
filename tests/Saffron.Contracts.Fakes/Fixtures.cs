@@ -38,11 +38,21 @@ public static class Fixtures
     public const string WaitingApprovalExact = "waiting-approval-exact";
     public const string WaitingApprovalNoOffer = "waiting-approval-no-offer";
     public const string TwoWaiting = "two-waiting";
+    public const string NewThreadProject = "new-thread-project";
+    public const string NewThreadNotARepo = "new-thread-not-a-repo";
+    public const string ThreadInWorktree = "thread-in-worktree";
+    public const string ProjectMissing = "project-missing";
+    public const string DeleteWorktreeThread = "delete-worktree-thread";
 
     public const int LongThreadItems = 5000;
 
     private const char ScreenSeparator = '@';
     private const string ProjectSaffron = "saffron";
+    private const string ProjectNotes = "squirrel-notes";
+    private const string ProjectFragile = "fragile";
+    private const string SaffronPath = "~/Documents/saffron";
+    private const string WorktreeBranch = "feat/provider-interface";
+    private const string MainBase = "main";
     private const string ProviderName = "Anthropic";
     private const string CredentialLabel = "Claude token";
     private const string RuntimeName = "Claude Code";
@@ -70,6 +80,7 @@ public static class Fixtures
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalExact, WaitingApprovalNoOffer, TwoWaiting,
+        NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -101,6 +112,11 @@ public static class Fixtures
             WaitingApprovalExact => Waiting(time, [new WaitingCommand("npm test 2>&1 | tail -5", ApprovalOfferKind.Exact, null)]),
             WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None, null)]),
             TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact, null), new WaitingCommand("echo b", ApprovalOfferKind.Exact, null)]),
+            NewThreadProject => ProjectForm(time),
+            NewThreadNotARepo => NotARepository(time),
+            ThreadInWorktree => InWorktree(time),
+            ProjectMissing => MissingProject(time),
+            DeleteWorktreeThread => DeletingWorktree(time),
             _ => null,
         };
         if (world is not null && parts.Length == 2)
@@ -150,6 +166,76 @@ public static class Fixtures
             string.Empty,
             new ComposerState(SendBlock.None, [Chip("workflow", "Feature build"), Chip("permissions", "Ask before edits"), Chip("provider", ProviderName)]),
             OtherWorkingThreads: 1));
+        return world;
+    }
+
+    // Feature 0004, section 8.3: docs/design/WsNew.dc.html with the project chips (saffron, New worktree, main).
+    private static FakeWorld ProjectForm(TimeProvider? time)
+    {
+        FakeWorld world = NewThread(time);
+        ProjectSource source = new(ProjectSaffron);
+        world.Workspace.SetNewThread(world.Workspace.NewThreadOf(source) with
+        {
+            Location = new ThreadLocation(ThreadLocationKind.Project, ProjectSaffron, WorkspaceKind.Worktree, DisplayPath: SaffronPath),
+            Workspace = new WorkspaceOptions(
+                [WorkspaceKind.Worktree, WorkspaceKind.Checkout], WorkspaceKind.Worktree,
+                [new BaseBranch(MainBase, IsRemote: false), new BaseBranch(WorktreeBranch, IsRemote: false), new BaseBranch("origin/main", IsRemote: true)],
+                MainBase, Unavailable: null),
+        });
+        return world;
+    }
+
+    // No frame (DQ-53): a folder that is not a repository; My checkout only, with the reason.
+    private static FakeWorld NotARepository(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        ProjectSource source = new(ProjectNotes);
+        world.Workspace.Publish(new SelectionChanged(new NewThreadSelected(source)));
+        world.Workspace.SetNewThread(new NewThreadState(
+            source,
+            new ThreadLocation(ThreadLocationKind.Project, ProjectNotes, WorkspaceKind.Checkout, DisplayPath: "~/Documents/squirrel-notes"),
+            string.Empty,
+            new ComposerState(SendBlock.None, ReplyChips),
+            OtherWorkingThreads: 1,
+            new WorkspaceOptions([WorkspaceKind.Checkout], WorkspaceKind.Checkout, [], DefaultBase: null, WorktreeUnavailable.NotARepository)));
+        return world;
+    }
+
+    // docs/design/Main.dc.html lines 101 to 104: the header's path and the "<branch> · worktree" chip; the base is in the accessible name only (O-12).
+    private static FakeWorld InWorktree(TimeProvider? time)
+    {
+        FakeWorld world = ActiveThread(time);
+        world.Threads.AddThread(
+            MainHeader(ThreadState.Working) with { Location = new ThreadLocation(ThreadLocationKind.Project, ProjectSaffron, WorkspaceKind.Worktree, WorktreeBranch, MainBase, SaffronPath) },
+            MainItems,
+            new ComposerState(SendBlock.None, ReplyChips),
+            ExampleEvents);
+        return world;
+    }
+
+    // No frame (DQ-51): a project whose folder was moved or deleted; its row says so and its new thread cannot be sent.
+    private static FakeWorld MissingProject(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        ProjectSource source = new(ProjectFragile);
+        world.Workspace.Publish(
+            new ProjectChanged(new ProjectRow(ProjectFragile, ProjectFragile, [], ProjectAvailability.Missing, "~/Documents/fragile", CanRemove: true), 2),
+            new SelectionChanged(new NewThreadSelected(source)));
+        world.Workspace.SetNewThread(new NewThreadState(
+            source,
+            new ThreadLocation(ThreadLocationKind.Project, ProjectFragile, WorkspaceKind.Checkout, DisplayPath: "~/Documents/fragile"),
+            string.Empty,
+            new ComposerState(SendBlock.ProjectMissing, ReplyChips),
+            OtherWorkingThreads: 1,
+            new WorkspaceOptions([WorkspaceKind.Checkout], WorkspaceKind.Checkout, [], DefaultBase: null, WorktreeUnavailable.ProjectMissing)));
+        return world;
+    }
+
+    // No frame (DQ-50): the Main frame's worktree thread, whose delete prompt offers three answers with both warnings.
+    private static FakeWorld DeletingWorktree(TimeProvider? time)
+    {
+        FakeWorld world = InWorktree(time);
+        world.Threads.SetDeletionPrompt(MainThread, new DeletionPrompt(HasWorktree: true, WorktreeBranch, HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, MainBase));
         return world;
     }
 
