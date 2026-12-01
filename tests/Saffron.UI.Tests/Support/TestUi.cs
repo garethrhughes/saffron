@@ -143,11 +143,62 @@ public sealed class ManualTimeProvider : TimeProvider
     }
 }
 
+/// <summary>Records what is listening for each chord; <see cref="Press"/> offers a chord to its handlers, newest first, as the platform does.</summary>
 public sealed class TestKeyboard : IKeyboardService
 {
-    public IDisposable Register(KeyChord chord, Func<bool> handler) => throw new NotSupportedException();
+    private readonly Lock _gate = new();
+    private readonly List<(KeyChord Chord, Func<bool> Handler)> _handlers = [];
+
+    public IDisposable Register(KeyChord chord, Func<bool> handler)
+    {
+        (KeyChord, Func<bool>) entry = (chord, handler);
+        lock (_gate)
+        {
+            _handlers.Add(entry);
+        }
+
+        return new Registration(() =>
+        {
+            lock (_gate)
+            {
+                _handlers.Remove(entry);
+            }
+        });
+    }
 
     public string Describe(KeyChord chord) => chord.Modifiers == KeyModifiers.None ? chord.Key : $"{chord.Modifiers} {chord.Key}";
+
+    /// <summary>How many handlers listen for <paramref name="chord"/> now.</summary>
+    public int Listening(KeyChord chord)
+    {
+        lock (_gate)
+        {
+            return _handlers.Count(entry => entry.Chord == chord);
+        }
+    }
+
+    /// <summary>Returns true when a handler consumed the chord.</summary>
+    public bool Press(KeyChord chord)
+    {
+        Func<bool>[] handlers;
+        lock (_gate)
+        {
+            handlers = [.. _handlers.Where(entry => entry.Chord == chord).Select(entry => entry.Handler).Reverse()];
+        }
+
+        return handlers.Any(handler => handler());
+    }
+
+    private sealed class Registration(Action remove) : IDisposable
+    {
+        private Action? _remove = remove;
+
+        public void Dispose()
+        {
+            _remove?.Invoke();
+            _remove = null;
+        }
+    }
 }
 
 /// <summary>The fakes and what view models are built from, for one test.</summary>
@@ -158,8 +209,13 @@ public sealed class Harness : IDisposable
         World = world ?? new FakeWorld(Time);
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
-        Services = new ThreadServices(World.Threads, Ui, new TestKeyboard(), Providers, Time, () => ProvidersOpened++);
+        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++);
     }
+
+    public TestKeyboard Keyboard { get; } = new();
+
+    /// <summary>The folder chooser the side panel's Open folder uses; its answer is set by the test.</summary>
+    public TestFolderPicker Folders { get; } = new();
 
     public ManualTimeProvider Time { get; } = new();
 
@@ -177,5 +233,21 @@ public sealed class Harness : IDisposable
     {
         World.Stop();
         Providers.Dispose();
+    }
+}
+
+/// <summary>The OS folder chooser with the user's answer set in advance. Null is Cancel.</summary>
+public sealed class TestFolderPicker : Saffron.Contracts.Workspace.IFolderPicker
+{
+    private int _opened;
+
+    public string? Answer { get; set; }
+
+    public int Opened => Volatile.Read(ref _opened);
+
+    public Task<string?> PickFolderAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _opened);
+        return Task.FromResult(Answer);
     }
 }

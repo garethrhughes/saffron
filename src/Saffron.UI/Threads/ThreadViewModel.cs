@@ -20,8 +20,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Opening reads the newest 200 items; scrolling to the top pages 200 older ones.</summary>
     public const int PageSize = 200;
 
+    private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
+
     private readonly ThreadServices _services;
     private Subscription? _subscription;
+    private IDisposable? _deleteEscape;
     private long _oldestLoadedSeq;
     private bool _isLoadingOlder;
     private FailureCardRow? _card;
@@ -77,7 +80,49 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>PLACEHOLDER (design question DQ-23): deleting asks once, in place, in the header.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWorktreePrompt), nameof(IsPlainDeletePrompt), nameof(HasDeleteWarnings))]
     public partial bool IsConfirmingDelete { get; private set; }
+
+    /// <summary>What the engine said the confirmation must say; null until it answers, and for a closed one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWorktreePrompt), nameof(IsPlainDeletePrompt), nameof(DeleteQuestion), nameof(DeleteWarnings), nameof(HasDeleteWarnings))]
+    public partial DeletionPrompt? DeletePrompt { get; private set; }
+
+    /// <summary>A worktree thread's prompt: three answers (DQ-50).</summary>
+    public bool HasWorktreePrompt => IsConfirmingDelete && DeletePrompt is { HasWorktree: true };
+
+    /// <summary>Every other prompt: Delete thread and Cancel, as slice 1 drew it.</summary>
+    public bool IsPlainDeletePrompt => IsConfirmingDelete && !HasWorktreePrompt;
+
+    public string DeleteQuestion => PlaceSentences.DeleteQuestion(DeletePrompt);
+
+    /// <summary>At most two lines under a worktree thread's question: uncommitted changes, commits beyond the base, a repository out of reach.</summary>
+    public IReadOnlyList<string> DeleteWarnings => PlaceSentences.DeleteWarnings(DeletePrompt);
+
+    public bool HasDeleteWarnings => IsConfirmingDelete && DeleteWarnings.Count > 0;
+
+    public string DeleteThreadAndWorktreeText { get; } = PlaceSentences.DeleteThreadAndWorktree;
+
+    public string DeleteThreadKeepWorktreeText { get; } = PlaceSentences.DeleteThreadKeepWorktree;
+
+    /// <summary>The project's path, the home folder as <c>~</c>, beside the title (Main.dc.html line 102); empty for the Scratchpad.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHeaderPath))]
+    public partial string HeaderPath { get; private set; } = string.Empty;
+
+    public bool HasHeaderPath => HeaderPath.Length > 0;
+
+    /// <summary>The header chip's text: "&lt;branch&gt; · worktree", "my checkout", or the place's name (section 9.3).</summary>
+    [ObservableProperty]
+    public partial string LocationChipText { get; private set; } = string.Empty;
+
+    /// <summary>The header chip's accessible name, with a worktree's base (O-12).</summary>
+    [ObservableProperty]
+    public partial string LocationChipName { get; private set; } = string.Empty;
+
+    /// <summary>The branch icon is drawn in a worktree thread's chip only.</summary>
+    [ObservableProperty]
+    public partial bool ShowsBranchIcon { get; private set; }
 
     public void Activate() =>
         _subscription ??= Subscription.Start(token => _services.Threads.ObserveAsync(Id, PageSize, token), _services.Ui, Apply);
@@ -174,18 +219,69 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Opens the confirmation at once, then asks the engine what it must say (feature 0004, section 4.5): a worktree
+    /// thread's prompt names the branch, offers three answers and warns about what removing loses. Escape is Cancel.
+    /// </summary>
     [RelayCommand]
-    private void RequestDelete() => IsConfirmingDelete = true;
+    private void RequestDelete()
+    {
+        IsConfirmingDelete = true;
+        _deleteEscape ??= _services.Keyboard.Register(EscapeChord, () =>
+        {
+            if (!IsConfirmingDelete)
+            {
+                return false;
+            }
+
+            IsConfirmingDelete = false;
+            return true;
+        });
+        _ = DescribeDeletionAsync();
+    }
 
     [RelayCommand]
     private void CancelDelete() => IsConfirmingDelete = false;
 
-    /// <summary>Deletes the thread and everything it owns. The removal arrives as a batch.</summary>
+    /// <summary>
+    /// Deletes the thread and everything it owns, and keeps a worktree and its branch: the answer for a thread with no
+    /// worktree, and the safe default for one with (AC-6, "saying no leaves both"). The removal arrives as a batch.
+    /// </summary>
     [RelayCommand]
-    public Task ConfirmDeleteAsync()
+    public Task ConfirmDeleteAsync() => DeleteAsync(WorkspaceRemoval.Keep);
+
+    /// <summary>"Delete thread and worktree": the worktree and its branch go too (section 4.5).</summary>
+    [RelayCommand]
+    public Task DeleteWithWorktreeAsync() => DeleteAsync(WorkspaceRemoval.Remove);
+
+    private Task DeleteAsync(WorkspaceRemoval removal)
     {
         IsConfirmingDelete = false;
-        return Task.Run(() => _services.Threads.DeleteAsync(Id, CancellationToken.None));
+        return Task.Run(() => _services.Threads.DeleteAsync(Id, removal, CancellationToken.None));
+    }
+
+    private async Task DescribeDeletionAsync()
+    {
+        DeletionPrompt prompt = await Task.Run(() => _services.Threads.DescribeDeletionAsync(Id, CancellationToken.None)).ConfigureAwait(false);
+        _services.Ui.Post(() =>
+        {
+            if (IsConfirmingDelete)
+            {
+                DeletePrompt = prompt;
+            }
+        });
+    }
+
+    partial void OnIsConfirmingDeleteChanged(bool value)
+    {
+        if (value)
+        {
+            return;
+        }
+
+        _deleteEscape?.Dispose();
+        _deleteEscape = null;
+        DeletePrompt = null;
     }
 
     /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top.</summary>
@@ -216,6 +312,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _services.Providers.Changed -= OnProvidersChanged;
+        _deleteEscape?.Dispose();
         _subscription?.Dispose();
         _retryHold?.Dispose();
         EventLog.Dispose();
@@ -318,6 +415,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         Title = header.Title;
         LocationLabel = header.Location.Label;
+        HeaderPath = header.Location.DisplayPath ?? string.Empty;
+        LocationChipText = PlaceSentences.ChipText(header.Location);
+        LocationChipName = PlaceSentences.ChipName(header.Location);
+        ShowsBranchIcon = header.Location.Workspace == WorkspaceKind.Worktree;
         State = header.State;
         CanPause = header.CanPause;
     }

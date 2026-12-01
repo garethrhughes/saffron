@@ -32,11 +32,21 @@ public static class RunSentences
         SendBlock.SecretStoreLocked => "Your keychain is locked.",
         SendBlock.RuntimeMissing => $"{words.Runtime} isn't installed, or isn't on your PATH.",
         SendBlock.RuntimeNotTrusted => $"Saffron won't run {words.Runtime} until it has been checked. See Providers in Settings.",
+
+        // Feature 0004, sections 2.5, 4.1 and 7.4. PLACEHOLDER (DQ-51, DQ-54): no frame draws them.
+        SendBlock.ProjectMissing => "This project's folder was moved or deleted.",
+        SendBlock.WorktreeFailed => "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.",
+        SendBlock.BaseBranchGone => "That base branch no longer exists. Choose another one.",
+        SendBlock.IsolationNotChecked => $"Saffron hasn't yet checked that {words.Runtime} ignores a project's own settings. See Providers in Settings.",
         _ => null,
     };
 
-    /// <summary>True when the way out of <paramref name="block"/> is on the Providers page.</summary>
-    public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval);
+    /// <summary>
+    /// True when the way out of <paramref name="block"/> is on the Providers page. A missing project, a worktree that
+    /// could not be made and a base that went are fixed in the form itself (feature 0004).
+    /// </summary>
+    public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval
+        or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone);
 
     /// <summary>The sentence of an error row in a thread.</summary>
     public static string ForError(RunErrorKind kind, DateTimeOffset? retryAfter, ProviderWords words, TimeZoneInfo zone) => kind switch

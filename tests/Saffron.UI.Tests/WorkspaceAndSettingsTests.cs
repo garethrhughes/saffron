@@ -18,7 +18,7 @@ namespace Saffron.UI.Tests;
 
 public sealed class WorkspaceViewModelTests
 {
-    private static WorkspaceViewModel Create(Harness harness) => new(harness.World.Workspace, harness.Services);
+    private static WorkspaceViewModel Create(Harness harness) => new(harness.World.Workspace, harness.Services, harness.Folders);
 
     private static WorkspaceDeltaBatch Reset(Harness harness) => new([new WorkspaceReset(harness.World.Workspace.Snapshot)]);
 
@@ -341,7 +341,7 @@ public sealed class SettingsAndSessionTests
         AppSession session = new(harness.World.Host, harness.Ui, shell, () =>
         {
             created++;
-            return new SessionViewModels(harness.Providers, new WorkspaceViewModel(harness.World.Workspace, harness.Services), new SettingsViewModel(harness.Providers));
+            return new SessionViewModels(harness.Providers, new WorkspaceViewModel(harness.World.Workspace, harness.Services, harness.Folders), new SettingsViewModel(harness.Providers));
         });
         return (session, shell, () => created);
     }

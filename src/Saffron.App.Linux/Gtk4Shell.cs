@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
 using Saffron.Platform.Linux.Corrections;
+using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Input;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Startup;
@@ -21,7 +22,7 @@ namespace Saffron.App.Linux;
 /// stylesheet, the window buttons, the key controller and the drag regions. The UI marks elements
 /// (<see cref="WindowRegion"/>); the platform code works on widgets; only this head sees both.
 /// </summary>
-public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardService keyboard, LaunchOptions options, IServiceProvider services, ILogger<Gtk4Shell> logger)
+public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardService keyboard, Gtk4FolderPicker folders, LaunchOptions options, IServiceProvider services, ILogger<Gtk4Shell> logger)
 {
     private const double ChannelMax = 255;
 
@@ -65,6 +66,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         Gtk4Stylesheet.Load(Gtk4Stylesheet.Build(StylesheetFor(palette)), error => StylesheetRejected(logger, error));
         chrome.Attach(window);
         keyboard.Attach(window);
+        folders.Attach(window, page.Dispatcher);
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachDragRegions(page, window);

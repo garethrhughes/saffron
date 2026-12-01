@@ -32,6 +32,12 @@ public static partial class MauiProgram
     /// <summary>The same, with the provider's program reported as not installed.</summary>
     public const string EngineRuntimeMissingFixture = "engine-runtime-missing";
 
+    /// <summary>
+    /// What Open folder answers on the fakes, in place of the OS chooser (feature 0004, scripts/fidelity/check-slice2c.sh).
+    /// The fakes never look at it: the project is named after its last part.
+    /// </summary>
+    public const string FixturePickedFolder = "/fixture/projects/orchard";
+
     static partial void CheckFixture(string name, ref bool known) =>
         known = name is EngineFixture or EngineRuntimeMissingFixture || Fixtures.Create(name) is not null;
 
@@ -59,6 +65,7 @@ public static partial class MauiProgram
         services.AddSingleton<IThreadService>(world.Threads);
         services.AddSingleton<IWorkspaceService>(world.Workspace);
         services.AddSingleton<IProviderSettings>(world.Providers);
+        services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
         added = true;
     }
 

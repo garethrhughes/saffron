@@ -88,7 +88,7 @@ public sealed class SaffronApp : Application
                 providers,
                 TimeProvider.System,
                 shell.OpenProviders);
-            return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads), new SettingsViewModel(providers));
+            return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
         });
         _ = session.StartAsync(CancellationToken.None);
         return session;

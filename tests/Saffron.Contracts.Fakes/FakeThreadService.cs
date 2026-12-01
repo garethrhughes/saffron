@@ -176,14 +176,25 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult<StartThreadResult>(new ThreadStarted(header.Id));
     }
 
-    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken)
+    /// <summary>
+    /// While set, a start that names a placement waits for it before it answers: a worktree that takes a while to make
+    /// (feature 0004, section 4.1, DQ-54).
+    /// </summary>
+    public Task? PlacedStartsWaitFor { get; set; }
+
+    public async Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             _placements.Add(placement);
         }
 
-        return StartAsync(source, text, cancellationToken);
+        if (PlacedStartsWaitFor is { } wait)
+        {
+            await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return await StartAsync(source, text, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)

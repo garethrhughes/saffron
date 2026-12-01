@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -35,6 +36,17 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 
     /// <summary>The thread the row opens; null for a label, a project, or the row of a thread not started yet.</summary>
     public ThreadId? Thread { get; init; }
+
+    /// <summary>The project a project row opens a new thread in (feature 0004, section 9.1); null for every other row.</summary>
+    public string? ProjectId { get; init; }
+
+    /// <summary>A project whose folder was moved or deleted: drawn in the secondary ink, followed by "missing" (DQ-51).</summary>
+    public bool IsMissing { get; init; }
+
+    /// <summary>The row's accessible name: a missing project's says so (section 9.5).</summary>
+    public string AccessibleName => IsProject ? PlaceSentences.ProjectRowName(Text, IsMissing) : Text;
+
+    public string MissingText { get; } = PlaceSentences.Missing;
 
     public bool IsSelected { get; init; }
 
@@ -75,19 +87,40 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     public const string NewThreadRowText = "New thread";
     private const string NotConnectedText = "Not connected";
 
+    /// <summary>Opens the folder chooser from anywhere in the window (feature 0004, section 9.5; DQ-6).</summary>
+    public static readonly KeyChord OpenFolderChord = new(KeyModifiers.Primary, "O");
+
     private readonly IWorkspaceService _workspace;
     private readonly ThreadServices _services;
+    private readonly IFolderPicker _folders;
     private readonly RelayCommand<SidePanelEntry> _select;
     private Subscription? _subscription;
+    private IDisposable? _openFolderKey;
+    private int _picking;
     private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
     private bool _hasSnapshot;
 
-    public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services)
+    public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders)
     {
         _workspace = workspace;
         _services = services;
+        _folders = folders;
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
+        OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
     }
+
+    /// <summary>The Open folder row's words (Main.dc.html lines 74 to 77).</summary>
+    public string OpenFolderText { get; } = PlaceSentences.OpenFolder;
+
+    /// <summary>The Open folder row's key cap as this platform writes it: "Ctrl O", or "⌘O" on macOS.</summary>
+    public string OpenFolderKeyCap { get; }
+
+    /// <summary>Why the folder last picked was not opened as a project (DQ-55); empty when it was, or before any pick.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRefusal))]
+    public partial string RefusalText { get; private set; } = string.Empty;
+
+    public bool HasRefusal => RefusalText.Length > 0;
 
     public string PanelTitle { get; } = "WORKSPACE";
 
@@ -133,7 +166,50 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     partial void OnFooterMarkChanged(StatusMarkKind value) => OnPropertyChanged(nameof(FooterMarkLabel));
 
-    public void Activate() => _subscription ??= Subscription.Start(_workspace.ObserveAsync, _services.Ui, Apply);
+    public void Activate()
+    {
+        _subscription ??= Subscription.Start(_workspace.ObserveAsync, _services.Ui, Apply);
+        _openFolderKey ??= _services.Keyboard.Register(OpenFolderChord, () =>
+        {
+            _ = OpenFolderAsync();
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Open folder: the OS chooser, then the chosen path handed to the engine as it is (feature 0004, section 2.2). The UI
+    /// never reads the folder. Cancel does nothing; a refusal is said under the row; a folder already open selects its
+    /// project. A second press while the chooser is open does nothing.
+    /// </summary>
+    [RelayCommand]
+    public async Task OpenFolderAsync()
+    {
+        if (Interlocked.Exchange(ref _picking, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
+            if (folder is null)
+            {
+                return;
+            }
+
+            AddProjectResult result = await Task.Run(() => _workspace.AddProjectAsync(folder, CancellationToken.None)).ConfigureAwait(false);
+            string refusal = result is ProjectNotAdded refused ? PlaceSentences.ForRefusal(refused.Reason) : string.Empty;
+            _services.Ui.Post(() => RefusalText = refusal);
+            if (result is ProjectNotAdded { Reason: ProjectRefusal.AlreadyOpen, ExistingProjectId: { } existing })
+            {
+                await SelectAsync(new NewThreadSelected(new ProjectSource(existing))).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _picking, 0);
+        }
+    }
 
     public void Apply(WorkspaceDeltaBatch batch)
     {
@@ -161,6 +237,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _openFolderKey?.Dispose();
         _subscription?.Dispose();
         (Current as IDisposable)?.Dispose();
     }
@@ -174,8 +251,18 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
         NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
+        ProjectChanged changed => WithProject(snapshot, changed),
+        ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(project => project.Id != removed.ProjectId)] },
         _ => snapshot,
     };
+
+    /// <summary>An upsert by id: the project, with its threads as sent, at the index given.</summary>
+    private static WorkspaceSnapshot WithProject(WorkspaceSnapshot snapshot, ProjectChanged changed)
+    {
+        List<ProjectRow> projects = [.. snapshot.Projects.Where(project => project.Id != changed.Project.Id)];
+        projects.Insert(Math.Clamp(changed.Index, 0, projects.Count), changed.Project);
+        return snapshot with { Projects = projects };
+    }
 
     private static WorkspaceSnapshot Without(WorkspaceSnapshot snapshot, ThreadId id) => snapshot with
     {
@@ -194,8 +281,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         return list;
     }
 
-    private Task SelectAsync(SidePanelEntry entry) =>
-        entry.Thread is { } thread ? SelectAsync(new ThreadSelected(thread)) : Task.CompletedTask;
+    private Task SelectAsync(SidePanelEntry entry) => entry switch
+    {
+        { Thread: { } thread } => SelectAsync(new ThreadSelected(thread)),
+        { ProjectId: { } project } => SelectAsync(new NewThreadSelected(new ProjectSource(project))),
+        _ => Task.CompletedTask,
+    };
 
     private Task SelectAsync(WorkspaceSelection selection) =>
         Task.Run(() => _workspace.SelectAsync(selection, CancellationToken.None));
@@ -220,6 +311,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
                 break;
             case NewThreadSelected fresh:
                 NewThreadViewModel form = new(_services, _workspace, fresh.Source);
+                form.SetProjects(_snapshot.Projects);
                 Current = form;
                 form.Activate();
                 break;
@@ -256,7 +348,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
         entries.AddRange(_snapshot.Scratchpad.Select(row => ThreadEntry(SidePanelEntryKind.ScratchpadThread, row, selected)));
 
-        // The engine sends no project in slice 1, and an empty section is not drawn.
+        // An empty section is not drawn; Open folder, below the list, is always there.
         if (_snapshot.Projects.Count > 0)
         {
             entries.Add(new SidePanelEntry(SidePanelEntryKind.SectionLabel, "PROJECTS"));
@@ -266,7 +358,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         {
             bool holdsNew = fresh is ProjectSource source && source.ProjectId == project.Id;
             bool holdsSelection = holdsNew || project.Threads.Any(row => row.Id == selected);
-            entries.Add(new SidePanelEntry(SidePanelEntryKind.Project, project.Name) { IsEmphasised = holdsSelection });
+            entries.Add(new SidePanelEntry(SidePanelEntryKind.Project, project.Name, _select)
+            {
+                ProjectId = project.Id,
+                IsEmphasised = holdsSelection,
+                IsMissing = project.Availability == ProjectAvailability.Missing,
+            });
             if (holdsNew)
             {
                 entries.Add(new SidePanelEntry(SidePanelEntryKind.ProjectThread, NewThreadRowText) { IsSelected = true });
@@ -280,6 +377,8 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         {
             Entries.Add(entry);
         }
+
+        NewThread?.SetProjects(_snapshot.Projects);
     }
 
     private SidePanelEntry ThreadEntry(SidePanelEntryKind kind, ThreadRow row, ThreadId? selected) => new(kind, row.Title, _select)

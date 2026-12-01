@@ -103,7 +103,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             shell.OpenProviders);
         return new SessionViewModels(
             providers,
-            new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads),
+            new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>()),
             new SettingsViewModel(providers));
     }
 
