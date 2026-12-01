@@ -8,7 +8,7 @@ Run through run-headless.sh on a 2c fixture, never directly:
     scripts/fidelity/run-headless.sh <out-dir> --fidelity-fixture new-thread-project
 
 Scenarios (the fixture each needs is in check-slice2c.sh):
-  add-project  Open folder is a button; Ctrl+O opens the chooser (the fixture's fake answers a folder) and the
+  add-project  Open folder… is a button; Ctrl+O opens the chooser (the fixture's fake answers a folder) and the
                project appears in the side panel and its new thread is shown
   location     the location chip opens its list from the keyboard; the list names My checkout with its warning,
                including that commands don't run there (Z-3, DQ-57); arrows move into it; Enter chooses My checkout,
@@ -19,8 +19,8 @@ Scenarios (the fixture each needs is in check-slice2c.sh):
                three answers, both warnings with their counts, focus on Cancel; Tab stays in the dialog; Escape is
                Cancel and focus goes back to ⋯; Delete on the focused side-panel row asks too; Delete thread, keep
                worktree deletes the thread
-  missing      project-missing: the row is named "fragile, folder missing"; the composer says the folder was moved
-               or deleted; Remove from list is offered; the location chip is the static "In this folder" (DQ-53)
+  missing      project-missing: the row is named "fragile, folder missing" and says Missing; in the composer's place,
+               the folder isn't there any more, with Remove project (DQ-51); Remove from list is offered; the location chip is the static "In this folder" (DQ-53)
   not-a-repo   new-thread-not-a-repo: "In this folder", static, with the reason on the line under the chips (DQ-53)
   open-location-list, open-base-list, open-project-list, open-delete-prompt   open the state and leave it for
                check-slice2c.sh's capture
@@ -143,8 +143,9 @@ def wait_for(condition, seconds=6.0):
 
 def scenario_add_project():
     time.sleep(1.0)
-    entry = button("Open folder")
-    check("Open folder is a button with that name", entry is not None and entry["sensitive"], entry)
+    # DQ-48: the row reads "Open folder…".
+    entry = button("Open folder\u2026")
+    check("Open folder… is a button with that name", entry is not None and entry["sensitive"], entry)
     check("its key cap says Ctrl O", "Ctrl O" in labels(), labels())
     check("no project called orchard yet", button("orchard") is None)
     xinput.key("o", ("Control",))
@@ -246,8 +247,11 @@ def scenario_delete():
 def scenario_missing():
     time.sleep(1.0)
     check("the row is named as missing", button("fragile, folder missing") is not None, starting("fragile"))
-    check("the row says missing", "missing" in labels())
-    check("the composer says the folder was moved or deleted", "This project's folder was moved or deleted." in labels(), labels())
+    # DQ-51: the row's Missing label; the sentence and a Remove project button in the composer's place.
+    check("the row says Missing", "Missing" in labels())
+    check("the composer says the folder isn't there any more",
+          "This project's folder isn't at ~/Documents/fragile any more. Put it back, or remove the project." in labels(), labels())
+    check("Remove project is offered", button("Remove project") is not None)
     check("Remove from list is offered", button("Remove from list") is not None)
     # DQ-53: one place only, so the location chip is static text, not a button, and has no list.
     check("the location chip reads In this folder", "In this folder" in labels(), labels())
