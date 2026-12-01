@@ -244,6 +244,46 @@ public sealed class PartsTests : IDisposable
         _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI session data deleted: 3 folders", StringComparison.Ordinal));
     }
 
+    /// <summary>Z-5 (V2c-13): the CLI's per-folder cache folder, outside its configuration folder, goes with the thread.</summary>
+    [Fact]
+    public async Task Deleting_a_threads_data_deletes_its_cache_folder_and_no_other()
+    {
+        string otherThread = "0193a6f0c0de7000a0000000000000ff";
+        string doomed = Path.Combine(_fixture.CacheRoot, "-data-scratch-" + AdapterFixture.ThreadKey, "mcp-logs-saffron-bridge", "1.jsonl");
+        string kept = Path.Combine(_fixture.CacheRoot, "-data-scratch-" + otherThread, "mcp-logs-saffron-bridge", "1.jsonl");
+        foreach (string file in (string[])[doomed, kept])
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "x");
+        }
+
+        await _fixture.Provider.DeleteSessionDataAsync(new SessionDataRef(null, Recorded.WorkingDirectory, _fixture.StateDirectory, AdapterFixture.ThreadKey), TestContext.Current.CancellationToken);
+
+        File.Exists(doomed).ShouldBeFalse();
+        File.Exists(kept).ShouldBeTrue();
+    }
+
+    /// <summary>R-041: a My checkout thread's temp and cache folders are named after the shared project folder and are left.</summary>
+    [Fact]
+    public async Task A_shared_working_folders_temp_and_cache_folders_are_left()
+    {
+        string cache = Path.Combine(_fixture.CacheRoot, "-home-u-app-" + AdapterFixture.ThreadKey, "x");
+        string temp = Path.Combine(_fixture.TempRoot, "claude-1000", "-home-u-app-" + AdapterFixture.ThreadKey, "x");
+        foreach (string file in (string[])[cache, temp])
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "x");
+        }
+
+        Directory.CreateDirectory(_fixture.StateDirectory);
+
+        await _fixture.Provider.DeleteSessionDataAsync(new SessionDataRef(null, "/home/u/app", _fixture.StateDirectory, AdapterFixture.ThreadKey, WorkingDirectoryShared: true), TestContext.Current.CancellationToken);
+
+        Directory.Exists(_fixture.StateDirectory).ShouldBeFalse();
+        File.Exists(cache).ShouldBeTrue();
+        File.Exists(temp).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Deleting_data_that_was_never_written_is_not_an_error()
     {

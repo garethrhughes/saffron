@@ -23,6 +23,12 @@ public sealed record ClaudeCodeOptions
     public IReadOnlyList<string>? TempRoots { get; init; }
 
     /// <summary>
+    /// Where the CLI keeps a per-folder cache outside its configuration folder (Z-5, V2c-13): <c>~/.cache/claude-cli-nodejs</c>.
+    /// Null means that folder under the captured HOME.
+    /// </summary>
+    public IReadOnlyList<string>? CacheRoots { get; init; }
+
+    /// <summary>
     /// The folder the preflight makes its configuration and work folders in, and removes after (feature 0002,
     /// section 2.5): <c>&lt;data&gt;/provider/preflight</c>. Everything in it is deleted before each preflight.
     /// </summary>

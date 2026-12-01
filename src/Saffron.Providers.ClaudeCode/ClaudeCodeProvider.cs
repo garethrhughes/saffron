@@ -79,6 +79,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private readonly TimeProvider _time;
     private readonly ILogger<ClaudeCodeProvider> _logger;
     private readonly IReadOnlyList<string> _tempRoots;
+    private readonly IReadOnlyList<string> _cacheRoots;
 
     public ClaudeCodeProvider(ClaudeCodeOptions options, IProcessLauncher launcher, IFileIdentityReader files, TimeProvider time, ILogger<ClaudeCodeProvider> logger)
     {
@@ -93,6 +94,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         _time = time;
         _logger = logger;
         _tempRoots = options.TempRoots ?? SessionFiles.DefaultTempRoots(options.PassThroughEnvironment);
+        _cacheRoots = options.CacheRoots ?? SessionFiles.DefaultCacheRoots(options.PassThroughEnvironment);
     }
 
     public ProviderId Id { get; } = new("claude");
@@ -164,7 +166,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         return Task.Run(
             () =>
             {
-                int removed = SessionFiles.Delete(data, _tempRoots);
+                int removed = SessionFiles.Delete(data, _tempRoots, _cacheRoots);
                 SessionDataDeleted(_logger, removed);
             },
             cancellationToken);
@@ -646,7 +648,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         string state = Path.TrimEndingDirectorySeparator(request.ProviderStateDirectory);
         try
         {
-            int removed = SessionFiles.Delete(new SessionDataRef(null, request.WorkingDirectory, state, Path.GetFileName(state)), _tempRoots);
+            int removed = SessionFiles.Delete(new SessionDataRef(null, request.WorkingDirectory, state, Path.GetFileName(state), WorkingDirectoryShared: request.Folder == FolderKind.Checkout), _tempRoots, _cacheRoots);
             SessionDataDeleted(_logger, removed);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
