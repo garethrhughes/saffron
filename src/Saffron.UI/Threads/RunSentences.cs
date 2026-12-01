@@ -173,7 +173,7 @@ public static class RunSentences
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched
     /// before <see cref="RuntimeState.Unusable"/>: a program refused when it was resolved has nothing pinned, so the
     /// engine sends Unusable with the trust that says why (Unsafe, UnsupportedPlatform), and the why is what the
-    /// user can act on. Unusable with no reason left is the only "Can't be run".
+    /// user can act on. Unusable with no reason left is the only "Found, but it won't run" (DQ-29).
     /// </summary>
     public static string RuntimeStatus(RuntimeCard runtime) => runtime switch
     {
@@ -184,25 +184,42 @@ public static class RunSentences
         { Trust: RuntimeTrust.Untested } => "Not a tested version",
         { Trust: RuntimeTrust.PreflightFailed } => "Check failed",
         { Trust: RuntimeTrust.UnsupportedPlatform } => "Not supported here",
-        { State: RuntimeState.Unusable } => "Can't be run",
+        { Trust: RuntimeTrust.Blocked } => "Blocked",
+        { State: RuntimeState.Unusable } => "Found, but it won't run",
         _ => "Not checked",
     };
 
-    /// <summary>The one sentence under a program row that is not ready, or empty when it is. Matched in the order of <see cref="RuntimeStatus"/>.</summary>
+    /// <summary>
+    /// The one sentence under a program row that is not ready, or empty when it is (frame ProvidersCard, DQ-29, DQ-56).
+    /// Matched in the order of <see cref="RuntimeStatus"/>.
+    /// </summary>
     public static string ForRuntime(RuntimeCard runtime) => runtime switch
     {
-        { State: RuntimeState.Missing } => $"{runtime.Name} isn't installed, or isn't on your PATH.",
+        { State: RuntimeState.Missing } => $"{runtime.Name} isn't installed, or isn't on your PATH. Install it, then Check again.",
         { Trust: RuntimeTrust.Trusted } => string.Empty,
-        { Trust: RuntimeTrust.Changed } => $"{runtime.Name} has changed since Saffron checked it. Check it again before it runs.",
+        { Trust: RuntimeTrust.Changed } => $"The {runtime.Name} file changed after Saffron checked it. Check again to look at it afresh.",
         { Trust: RuntimeTrust.Unsafe } => $"Saffron won't run this copy of {runtime.Name}: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.",
-        { Trust: RuntimeTrust.Untested } => runtime.Version is { } version
-            ? $"Saffron hasn't been tested with {runtime.Name} {version}, so it won't run it unless you choose to."
-            : $"Saffron hasn't been tested with this version of {runtime.Name}, so it won't run it unless you choose to.",
+        { Trust: RuntimeTrust.Untested } => UntestedSentence(runtime),
         { Trust: RuntimeTrust.PreflightFailed } => $"{runtime.Name} didn't pass Saffron's check, so Saffron won't run it.",
         { Trust: RuntimeTrust.UnsupportedPlatform } => $"Saffron can't check {runtime.Name} on this operating system yet, so it won't run it.",
-        { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it could not be run.",
+        { Trust: RuntimeTrust.Blocked } =>
+            $"This version would load a project's {runtime.ProjectFiles ?? "own files"}, so Saffron won't run it. Install a different version, then Check again.",
+        { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it won't run.",
         _ => $"Saffron hasn't checked {runtime.Name} yet. Check again to find it and test it.",
     };
+
+    /// <summary>DQ-29: names the version Saffron was tested with, and whether the one found is newer or older.</summary>
+    private static string UntestedSentence(RuntimeCard runtime)
+    {
+        const string Rest = "can change how it runs tools, so Saffron won't run it until you say so.";
+        if (runtime.TestedVersion is not { } tested)
+        {
+            return $"Saffron wasn't tested with this version. Another version {Rest}";
+        }
+
+        bool older = Version.TryParse(runtime.Version, out Version? found) && Version.TryParse(tested, out Version? known) && found < known;
+        return $"Saffron was tested with {tested}. {(older ? "An older" : "A newer")} version {Rest}";
+    }
 
     /// <summary>The line under the new-thread composer.</summary>
     public static string RunsLine(int otherWorkingThreads) => otherWorkingThreads switch

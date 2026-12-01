@@ -37,6 +37,9 @@ public static class IconPaths
     /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
     public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";
 
+    /// <summary>docs/design/ProvidersCard.dc.html: the data line's info icon (a circle r 9 drawn as two arcs, a stem, a dot; DQ-14).</summary>
+    public const string Info = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18|M12 11v5|M12 8h.01";
+
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";

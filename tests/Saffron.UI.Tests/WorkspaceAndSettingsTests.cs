@@ -184,7 +184,7 @@ public sealed class ProviderCardViewModelTests
     {
         ProviderCardViewModel card = Card(Fixtures.FirstRun, out FakeWorld world);
         card.Mode.ShouldBe(CredentialRowMode.Entry);
-        card.EntryHint.ShouldBe("Paste the token from `claude setup-token`");
+        card.EntryHint.ShouldBe("Paste the token from claude setup-token");
         card.TokenText = "seeded-token-value";
 
         await card.SaveAsync();
@@ -295,6 +295,54 @@ public sealed class ProviderCardViewModelTests
 
         card.ShowsStoreButton.ShouldBeFalse();
         card.CredentialDetail.ShouldBe("Keeping a token isn't built for this operating system yet.");
+    }
+
+    /// <summary>DQ-12: under the field, how to get the token, with the adapter's command in Geist Mono.</summary>
+    [Fact]
+    public void The_field_has_its_label_above_and_the_adapters_command_in_the_line_under_it()
+    {
+        ProviderCardViewModel card = Card(Fixtures.FirstRun, out _);
+
+        card.ShowsEntry.ShouldBeTrue();
+        card.CredentialLabel.ShouldBe("Claude token");
+        (card.HintLead, card.HintCommand, card.HintTail).ShouldBe(("Run ", "claude setup-token", " in a terminal, then paste the token here. It goes to your system keychain."));
+        card.ShowsHint.ShouldBeTrue();
+        card.HasEntryProblem.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void With_no_command_from_the_adapter_the_line_says_where_the_token_goes()
+    {
+        ProviderCardViewModel card = Card(Fixtures.FirstRun, out FakeWorld world);
+
+        card.Update(world.Providers.Cards[0] with { Credential = world.Providers.Cards[0].Credential with { SetupCommand = null } });
+
+        (card.HintLead, card.HintCommand, card.HintTail).ShouldBe(("Paste your Claude token here. It goes to your system keychain.", string.Empty, string.Empty));
+    }
+
+    /// <summary>DQ-14: a rejected token opens the field, with the provider's name in the line under it in danger.</summary>
+    [Fact]
+    public void A_rejected_token_opens_the_field_and_says_the_provider_did_not_accept_it()
+    {
+        ProviderCardViewModel card = Card(Fixtures.TokenRejected, out _);
+
+        card.StatusMark.ShouldBe(StatusMarkKind.Stopped);
+        card.Mode.ShouldBe(CredentialRowMode.Entry);
+        card.ShowsCancel.ShouldBeFalse();
+        card.EntryProblem.ShouldBe("Anthropic didn't accept this token. Paste a new one.");
+        card.HasEntryProblem.ShouldBeTrue();
+        card.ShowsHint.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_save_that_stored_nothing_takes_the_hints_place()
+    {
+        ProviderCardViewModel card = Card(Fixtures.FirstRun, out FakeWorld world);
+        world.Providers.SaveResult = _ => new CredentialSaveResult(CredentialSaveOutcome.Empty);
+
+        await card.SaveAsync();
+
+        (card.EntryProblem, card.ShowsHint).ShouldBe(("Paste your Claude token first.", false));
     }
 
     [Fact]

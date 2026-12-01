@@ -32,7 +32,7 @@ public sealed class GitPinTests : IDisposable
 
         GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake });
 
-        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Refused, null, GitRuntime.RefusedScript));
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Refused, null, GitRuntime.RefusedScript, fake));
         (await tool.ProbeAsync(_sandbox.Repository(), Token)).ShouldBe(new NotUsable(WorktreeUnavailable.GitRefused, GitRuntime.RefusedScript));
     }
 
@@ -45,7 +45,7 @@ public sealed class GitPinTests : IDisposable
 
         GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf });
 
-        tool.Availability.ShouldBe(new GitAvailability(status, version, code));
+        tool.Availability.ShouldBe(new GitAvailability(status, version, code, fake));
     }
 
     [Fact]

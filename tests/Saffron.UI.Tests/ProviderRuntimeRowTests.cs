@@ -1,5 +1,6 @@
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Providers;
+using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -12,6 +13,8 @@ public sealed class ProviderRuntimeRowTests
 {
     private const string Found = "~/.local/bin/claude";
     private const string Target = "~/.local/share/claude/versions/2.1.332";
+    private const string TestedVersion = "2.1.330";
+    private const string ProjectFiles = "Claude files (CLAUDE.md, settings, hooks)";
 
     private static ProviderCardViewModel Card(RuntimeTrust trust, string? resolved = Target, bool canAllow = false, bool tested = true, RuntimeState state = RuntimeState.Found, string? found = Found) =>
         Card(out _, trust, resolved, canAllow, tested, state, found);
@@ -21,7 +24,9 @@ public sealed class ProviderRuntimeRowTests
         world = Fixtures.Create(Fixtures.Providers)!;
         ProviderCard card = world.Providers.Cards[0] with
         {
-            Runtime = new RuntimeCard("Claude Code", state, state == RuntimeState.Found ? "2.1.332" : null, tested, found, resolved, trust, ProblemCode: null, CanAllowUntested: canAllow),
+            Runtime = new RuntimeCard(
+                "Claude Code", state, state == RuntimeState.Found ? "2.1.332" : null, tested, found, resolved, trust, ProblemCode: null, CanAllowUntested: canAllow,
+                TestedVersion: TestedVersion, ProjectFiles: ProjectFiles),
         };
         return new ProviderCardViewModel(world.Providers, card);
     }
@@ -35,6 +40,7 @@ public sealed class ProviderRuntimeRowTests
         card.RuntimeVersion.ShouldBe("2.1.332");
         card.RuntimeStatusText.ShouldBe("Ready");
         card.IsRuntimeReady.ShouldBeTrue();
+        card.RuntimeMark.ShouldBe(StatusMarkKind.Done);
         card.RuntimePaths.ShouldBe("~/.local/bin/claude → ~/.local/share/claude/versions/2.1.332");
         card.ShowsRuntimeProblem.ShouldBeFalse();
         card.ShowsAllowUntested.ShouldBeFalse();
@@ -58,16 +64,18 @@ public sealed class ProviderRuntimeRowTests
 
     [Theory]
     [InlineData(RuntimeTrust.NotChecked, "Not checked", "Saffron hasn't checked Claude Code yet. Check again to find it and test it.")]
-    [InlineData(RuntimeTrust.Changed, "Changed", "Claude Code has changed since Saffron checked it. Check it again before it runs.")]
+    [InlineData(RuntimeTrust.Changed, "Changed", "The Claude Code file changed after Saffron checked it. Check again to look at it afresh.")]
     [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Saffron won't run this copy of Claude Code: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.")]
-    [InlineData(RuntimeTrust.Untested, "Not a tested version", "Saffron hasn't been tested with Claude Code 2.1.332, so it won't run it unless you choose to.")]
+    [InlineData(RuntimeTrust.Untested, "Not a tested version", "Saffron was tested with 2.1.330. A newer version can change how it runs tools, so Saffron won't run it until you say so.")]
     [InlineData(RuntimeTrust.PreflightFailed, "Check failed", "Claude Code didn't pass Saffron's check, so Saffron won't run it.")]
     [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Saffron can't check Claude Code on this operating system yet, so it won't run it.")]
+    [InlineData(RuntimeTrust.Blocked, "Blocked", "This version would load a project's Claude files (CLAUDE.md, settings, hooks), so Saffron won't run it. Install a different version, then Check again.")]
     public void Every_state_but_trusted_shows_a_cross_its_status_and_one_sentence(RuntimeTrust trust, string status, string sentence)
     {
         ProviderCardViewModel card = Card(trust);
 
         card.IsRuntimeReady.ShouldBeFalse();
+        card.RuntimeMark.ShouldBe(StatusMarkKind.Stopped);
         card.RuntimeStatusText.ShouldBe(status);
         card.ShowsRuntimeProblem.ShouldBeTrue();
         card.RuntimeSentence.ShouldBe(sentence);
@@ -97,6 +105,7 @@ public sealed class ProviderRuntimeRowTests
     [InlineData(RuntimeTrust.Untested, RuntimeState.Found, "Claude Code not a tested version")]
     [InlineData(RuntimeTrust.PreflightFailed, RuntimeState.Found, "Claude Code check failed")]
     [InlineData(RuntimeTrust.UnsupportedPlatform, RuntimeState.Unusable, "Claude Code not supported here")]
+    [InlineData(RuntimeTrust.Blocked, RuntimeState.Found, "Claude Code blocked")]
     public void The_header_says_what_the_program_row_says(RuntimeTrust trust, RuntimeState state, string header)
     {
         FakeWorld world = Fixtures.Create(Fixtures.Providers)!;
@@ -115,7 +124,8 @@ public sealed class ProviderRuntimeRowTests
         ProviderCardViewModel card = Card(RuntimeTrust.NotChecked, resolved: null, state: RuntimeState.Missing, found: null);
 
         card.RuntimeStatusText.ShouldBe("Not found");
-        card.RuntimeSentence.ShouldBe("Claude Code isn't installed, or isn't on your PATH.");
+        card.RuntimeSentence.ShouldBe("Claude Code isn't installed, or isn't on your PATH. Install it, then Check again.");
+        card.RuntimePaths.ShouldBe("Looked in your PATH");
         card.ShowsRuntimeProblem.ShouldBeTrue();
         card.HasRuntimeVersion.ShouldBeFalse();
     }
@@ -127,6 +137,44 @@ public sealed class ProviderRuntimeRowTests
         Card(RuntimeTrust.Untested, canAllow: false).ShowsAllowUntested.ShouldBeFalse();
         Card(RuntimeTrust.Changed, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
         Card(RuntimeTrust.Trusted, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
+        Card(RuntimeTrust.Blocked, canAllow: true).ShowsAllowUntested.ShouldBeFalse();
+    }
+
+    /// <summary>DQ-29: the sentence says which way the found version differs from the tested one.</summary>
+    [Fact]
+    public void An_untested_version_older_than_the_tested_one_says_older()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.Providers)!;
+        ProviderCard card = world.Providers.Cards[0] with
+        {
+            Runtime = new RuntimeCard("Claude Code", RuntimeState.Found, "2.1.300", false, Found, Target, RuntimeTrust.Untested, TestedVersion: TestedVersion),
+        };
+
+        new ProviderCardViewModel(world.Providers, card).RuntimeSentence
+            .ShouldBe("Saffron was tested with 2.1.330. An older version can change how it runs tools, so Saffron won't run it until you say so.");
+    }
+
+    [Fact]
+    public void An_untested_version_with_no_tested_version_named_still_says_why()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.Providers)!;
+        ProviderCard card = world.Providers.Cards[0] with
+        {
+            Runtime = new RuntimeCard("Claude Code", RuntimeState.Found, "2.1.300", false, Found, Target, RuntimeTrust.Untested),
+        };
+
+        new ProviderCardViewModel(world.Providers, card).RuntimeSentence
+            .ShouldBe("Saffron wasn't tested with this version. Another version can change how it runs tools, so Saffron won't run it until you say so.");
+    }
+
+    /// <summary>The build's extra state, in the designer's words (DQ-29): found, but nothing says why it can't run.</summary>
+    [Fact]
+    public void A_program_that_was_found_but_will_not_run_says_so()
+    {
+        ProviderCardViewModel card = Card(RuntimeTrust.NotChecked, state: RuntimeState.Unusable);
+
+        card.RuntimeStatusText.ShouldBe("Found, but it won't run");
+        card.RuntimeSentence.ShouldBe("Claude Code was found, but it won't run.");
     }
 
     [Fact]

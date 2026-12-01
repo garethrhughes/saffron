@@ -49,7 +49,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public ObservableCollection<ProviderCardViewModel> Cards { get; } = [];
 
-    /// <summary>The Git line under the cards (feature 0004, section 9.6); null when the head gives none.</summary>
+    /// <summary>The Git row, drawn inside each card (feature 0004, section 9.6; DQ-53); null when the head gives none.</summary>
     public GitLineViewModel? Git { get; }
 
     public bool HasGit => Git is not null;
@@ -107,7 +107,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
             else
             {
-                Cards.Add(new ProviderCardViewModel(_directory.Settings, card));
+                Cards.Add(new ProviderCardViewModel(_directory.Settings, card, Git));
             }
         }
     }

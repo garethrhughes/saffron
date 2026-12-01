@@ -86,6 +86,9 @@ public static class TextStyles
     public const string Badge = "Text.Badge";
     public const string BodyWrap = "Text.BodyWrap";
     public const string CaptionWrap = "Text.CaptionWrap";
+
+    /// <summary>docs/design/ProvidersCard.dc.html: a 12px sentence at line-height 1.5 that wraps (the token hint, a row's why).</summary>
+    public const string CaptionLoose = "Text.CaptionLoose";
     public const string ChipLabel = "Text.ChipLabel";
     public const string ToolRow = "Text.ToolRow";
     public const string FailureTitle = "Text.FailureTitle";
@@ -113,6 +116,7 @@ public static class TextStyles
     private const double InheritedLineHeight = 1.45;
     private const double KeyCapLineHeight = 1;
     private const double DiffLineHeight = 1.7;
+    private const double LooseLineHeight = 1.5;
 
     public static IReadOnlyList<TextStyleSpec> All { get; } =
     [
@@ -145,6 +149,7 @@ public static class TextStyles
         new(Badge, Fonts.Geist700, 10, KeyCapLineHeight, TrackingEm: 0.07),
         new(BodyWrap, Fonts.Geist400, 13, InheritedLineHeight, SingleLine: false),
         new(CaptionWrap, Fonts.Geist400, 12, InheritedLineHeight, SingleLine: false),
+        new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),

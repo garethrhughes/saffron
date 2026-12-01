@@ -399,7 +399,8 @@ internal sealed partial class ProviderSettingsService(
                         GitStatus.Changed => GitState.Changed,
                         _ => GitState.NotFound,
                     },
-                    found.Version);
+                    found.Version,
+                    Home(found.FoundPath));
             },
             cancellationToken);
     }
@@ -697,7 +698,7 @@ internal sealed partial class ProviderSettingsService(
 
     private ProviderCard Card() => new(
         provider.Id, provider.DisplayName, IsDefault: true, Connection(), _storeProblem,
-        new CredentialCard(_credential.Id, _credential.Label, _credential.EntryHint, _stored),
+        new CredentialCard(_credential.Id, _credential.Label, _credential.EntryHint, _stored, _credential.SetupCommand),
         RuntimeCardOf(),
         [.. _models.Select(model => new ModelChip(model.Alias, model.IsDefault))]);
 
@@ -718,7 +719,8 @@ internal sealed partial class ProviderSettingsService(
         return new RuntimeCard(
             provider.RuntimeName, state, version, version is not null && provider.IsTestedVersion(version),
             Home(found), string.Equals(found, resolved, StringComparison.Ordinal) ? null : Home(resolved),
-            view.Trust, view.Code, CanAllowUntested: view.Trust == RuntimeTrust.Untested);
+            view.Trust, view.Code, CanAllowUntested: view.Trust == RuntimeTrust.Untested,
+            provider.TestedVersion, provider.RuntimeProjectFiles);
     }
 
     private string? Home(string? path)
@@ -770,7 +772,7 @@ internal sealed partial class ProviderSettingsService(
 
         if (_spawnRefusal is string refusal)
         {
-            return new RuntimeView(RuntimeTrust.PreflightFailed, refusal, PreflightDue: false, Missing: false);
+            return new RuntimeView(FailedTrust(refusal), refusal, PreflightDue: false, Missing: false);
         }
 
         if (!provider.IsTestedVersion(_runtime.Pin.Version) && !_runtime.UntestedAllowed)
@@ -783,10 +785,14 @@ internal sealed partial class ProviderSettingsService(
         return preflight switch
         {
             PreflightOutcome.Passed => new RuntimeView(RuntimeTrust.Trusted, Code: null, PreflightDue: false, Missing: false),
-            PreflightOutcome.Failed => new RuntimeView(RuntimeTrust.PreflightFailed, _runtime.PreflightCode, PreflightDue: false, Missing: false),
+            PreflightOutcome.Failed => new RuntimeView(FailedTrust(_runtime.PreflightCode), _runtime.PreflightCode, PreflightDue: false, Missing: false),
             _ => new RuntimeView(RuntimeTrust.NotChecked, Code: null, PreflightDue: true, Missing: false),
         };
     }
+
+    /// <summary>A failed check the adapter says no check again can pass is Blocked (DQ-56); any other is Check failed.</summary>
+    private RuntimeTrust FailedTrust(string? code) =>
+        code is not null && provider.PreflightBlocks(code) ? RuntimeTrust.Blocked : RuntimeTrust.PreflightFailed;
 
     /// <summary>
     /// The keychain first (nothing can be known about a credential without it), then the credential, then the

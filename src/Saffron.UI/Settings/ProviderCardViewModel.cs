@@ -13,7 +13,7 @@ public enum CredentialRowMode
     /// <summary>A stored credential: "Replace token" and "Disconnect", as the frame draws.</summary>
     Stored,
 
-    /// <summary>PLACEHOLDER (DQ-12): the field and "Save token"; "Cancel" too when replacing.</summary>
+    /// <summary>DQ-12: the label, then the field and "Save token" ("Cancel" too when replacing), then one line. A rejected token opens it (DQ-14).</summary>
     Entry,
 
     /// <summary>PLACEHOLDER (DQ-13): the keychain cannot be used: one button, or none.</summary>
@@ -21,14 +21,21 @@ public enum CredentialRowMode
 }
 
 /// <summary>
-/// One provider card (docs/design/Providers.dc.html, section "pv-anthropic") with the rows slice 1 adds
-/// below the frame's. Every name on it comes from the card the engine sent.
+/// One provider card (docs/design/ProvidersCard.dc.html): header, credential, Models, the program's row, the Git row
+/// and the data line. Every name on it comes from the card the engine sent.
 /// </summary>
-public sealed partial class ProviderCardViewModel(IProviderSettings settings, ProviderCard card) : ObservableObject
+/// <param name="git">The Git row (DQ-53); null draws none.</param>
+public sealed partial class ProviderCardViewModel(IProviderSettings settings, ProviderCard card, GitLineViewModel? git = null) : ObservableObject
 {
     private const string KeptInKeychain = "Kept in your system keychain. Saffron never writes it to a file or a log.";
+    private const string GoesToKeychain = "It goes to your system keychain.";
 
     public ProviderId Id { get; } = card.Id;
+
+    /// <summary>The Git row inside the card, between the program's row and the data line (DQ-53).</summary>
+    public GitLineViewModel? Git { get; } = git;
+
+    public bool HasGit => Git is not null;
 
     [ObservableProperty]
     public partial ProviderCard Card { get; private set; } = card;
@@ -90,7 +97,7 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
 
     public CredentialRowMode Mode =>
         HasStoreProblem ? CredentialRowMode.StoreProblem
-        : Card.Credential.IsStored && !IsReplacing ? CredentialRowMode.Stored
+        : Card.Credential.IsStored && !IsReplacing && !IsRejected ? CredentialRowMode.Stored
         : CredentialRowMode.Entry;
 
     public bool ShowsStoredButtons => Mode == CredentialRowMode.Stored;
@@ -98,6 +105,26 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
     public bool ShowsEntry => Mode == CredentialRowMode.Entry;
 
     public bool ShowsCancel => ShowsEntry && IsReplacing;
+
+    /// <summary>
+    /// The line under the field when something is wrong, in danger: a save that stored nothing, or the provider
+    /// refusing the stored token (DQ-14, with the provider's name from the adapter). Empty otherwise.
+    /// </summary>
+    public string EntryProblem =>
+        HasEntryError ? EntryError
+        : IsRejected ? $"{Name} didn't accept this token. Paste a new one."
+        : string.Empty;
+
+    public bool HasEntryProblem => ShowsEntry && EntryProblem.Length > 0;
+
+    /// <summary>DQ-12: otherwise the line says how to get the credential, with the adapter's command in Geist Mono.</summary>
+    public bool ShowsHint => ShowsEntry && EntryProblem.Length == 0;
+
+    public string HintLead => Card.Credential.SetupCommand is null ? $"Paste your {CredentialLabel} here. {GoesToKeychain}" : "Run ";
+
+    public string HintCommand => Card.Credential.SetupCommand ?? string.Empty;
+
+    public string HintTail => Card.Credential.SetupCommand is null ? string.Empty : $" in a terminal, then paste the token here. {GoesToKeychain}";
 
     /// <summary>The credential's second line sits beside the buttons, as the frame draws it, except in entry mode.</summary>
     public bool ShowsDetailBeside => !ShowsEntry;
@@ -123,7 +150,7 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
     public bool HasRuntimeVersion => RuntimeVersion.Length > 0;
 
     /// <summary>
-    /// PLACEHOLDER (DQ-29): beside Ready, a version that was not tested and that the user chose to use anyway
+    /// Beside Ready, a version that was not tested and that the user chose to use anyway
     /// (O-2 b) says so. Every other state says it in the status and the sentence under the row.
     /// </summary>
     public string RuntimeNote => Card.Runtime is { State: RuntimeState.Found, Trust: RuntimeTrust.Trusted, IsTestedVersion: false }
@@ -138,9 +165,16 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
     /// <summary>Only a trusted program that was found lets a turn start.</summary>
     public bool IsRuntimeReady => Card.Runtime is { State: RuntimeState.Found, Trust: RuntimeTrust.Trusted };
 
-    /// <summary>Line 2: where it was found and, when that is a link, "→" and the file started. Already shortened to <c>~</c> by the engine.</summary>
+    /// <summary>DQ-29: a tick for Ready, a cross for every other state.</summary>
+    public StatusMarkKind RuntimeMark => IsRuntimeReady ? StatusMarkKind.Done : StatusMarkKind.Stopped;
+
+    /// <summary>
+    /// Line 2: where it was found and, when that is a link, "→" and the file started, already shortened to <c>~</c> by
+    /// the engine; for a program that was not found, where Saffron looked (DQ-14).
+    /// </summary>
     public string RuntimePaths => Card.Runtime switch
     {
+        { State: RuntimeState.Missing } => "Looked in your PATH",
         { FoundPath: { Length: > 0 } found, ResolvedPath: { Length: > 0 } resolved } when resolved != found => $"{found} → {resolved}",
         { FoundPath: { Length: > 0 } found } => found,
         _ => string.Empty,
@@ -167,6 +201,8 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
 
     /// <summary>What running a thread sends, and to whom (PIA 0001, condition 3).</summary>
     public string DataLine => $"Running a thread sends its messages, tool results and the files the agent reads to {Name}.";
+
+    private bool IsRejected => Card.Connection == ProviderConnection.CredentialRejected;
 
     private bool IsLocked => Card.StoreProblem == SecretStoreProblem.Locked || Card.Connection == ProviderConnection.SecretStoreLocked;
 
@@ -234,5 +270,5 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
 
     partial void OnIsReplacingChanged(bool value) => OnPropertyChanged(string.Empty);
 
-    partial void OnEntryErrorChanged(string value) => OnPropertyChanged(nameof(HasEntryError));
+    partial void OnEntryErrorChanged(string value) => OnPropertyChanged(string.Empty);
 }

@@ -155,6 +155,12 @@ public sealed class FakeProvider : IProvider
 
     public const string TestedVersion = "1.0.0";
 
+    /// <summary>The fake's words for the project files a Blocked version would load (DQ-56).</summary>
+    public const string ProjectFilesWords = "fake files (FAKE.md, settings)";
+
+    /// <summary>The one preflight code the fake says no check again can pass (DQ-56).</summary>
+    public const string BlockingPreflightCode = "preflight_fake_blocked";
+
     private readonly Lock _gate = new();
     private readonly Queue<FakeTurn> _turns = new();
     private readonly List<TurnRequest> _requests = [];
@@ -202,6 +208,12 @@ public sealed class FakeProvider : IProvider
     public ISet<string> TestedVersions { get; } = new HashSet<string>(StringComparer.Ordinal) { TestedVersion };
 
     public int RuntimeContractVersion { get; set; } = 2;
+
+    string? IProvider.TestedVersion => TestedVersion;
+
+    string? IProvider.RuntimeProjectFiles => ProjectFilesWords;
+
+    bool IProvider.PreflightBlocks(string code) => code == BlockingPreflightCode;
 
     /// <summary>PATH searches, each with its one version run.</summary>
     public int ResolveCalls => Volatile.Read(ref _resolveCalls);
@@ -539,7 +551,7 @@ public sealed class FakeProvider : IProvider
 
     private sealed class FakeCredentialScheme : ICredentialScheme
     {
-        public IReadOnlyList<CredentialKind> Kinds { get; } = [new CredentialKind("fake-token", "Fake token", "Paste the fake token", new SecretKey("fake-token", "default"))];
+        public IReadOnlyList<CredentialKind> Kinds { get; } = [new CredentialKind("fake-token", "Fake token", "Paste the fake token", new SecretKey("fake-token", "default"), "fake setup")];
 
         public CredentialShape Check(CredentialKind kind, SecretText value) =>
             value.IsEmpty ? CredentialShape.Empty : value.Reveal().Contains(' ', StringComparison.Ordinal) ? CredentialShape.Malformed : CredentialShape.Ok;

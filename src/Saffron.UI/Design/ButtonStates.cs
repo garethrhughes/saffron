@@ -46,6 +46,9 @@ public enum TextButtonKind
 
     /// <summary>Disconnect, Delete: a border, no fill, the danger ink.</summary>
     GhostDanger,
+
+    /// <summary>Use this version anyway (DQ-29): a transparent border, no fill, the warn ink.</summary>
+    GhostWarn,
 }
 
 /// <summary>Where a button's pointer is: what its content's fill follows when the content draws the fill.</summary>
@@ -100,6 +103,7 @@ public static class ButtonStates
     {
         TextButtonKind.Raised => ControlClasses.TextRaised,
         TextButtonKind.Ghost => ControlClasses.TextGhost,
+        TextButtonKind.GhostWarn => ControlClasses.TextGhostWarn,
         _ => ControlClasses.TextGhostDanger,
     };
 
@@ -107,7 +111,7 @@ public static class ButtonStates
     public static ButtonKind KindOf(TextButtonKind kind) => kind switch
     {
         TextButtonKind.Raised => ButtonKind.Raised,
-        TextButtonKind.Ghost => ButtonKind.Transparent,
+        TextButtonKind.Ghost or TextButtonKind.GhostWarn => ButtonKind.Transparent,
         _ => ButtonKind.Danger,
     };
 

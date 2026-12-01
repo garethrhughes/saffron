@@ -223,7 +223,8 @@ public sealed class ClaudeCredentialScheme : ICredentialScheme
 {
     private const int ShortestPlausibleToken = 20;
 
-    public static CredentialKind Token { get; } = new("claude-token", "Claude token", "Paste the token from `claude setup-token`", new SecretKey("claude-token", "default"));
+    public static CredentialKind Token { get; } = new(
+        "claude-token", "Claude token", "Paste the token from claude setup-token", new SecretKey("claude-token", "default"), SetupCommand: "claude setup-token");
 
     public IReadOnlyList<CredentialKind> Kinds { get; } = [Token];
 

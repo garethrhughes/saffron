@@ -74,7 +74,7 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
             FileIdentity? now = files.Read(_pin.TargetPath);
             if (now is null || !FileChain.SameFile(now, _pin.Identity))
             {
-                _availability = new GitAvailability(GitStatus.Changed, _pin.Version, Changed);
+                _availability = new GitAvailability(GitStatus.Changed, _pin.Version, Changed, _pin.FoundPath);
                 _pin = null;
                 Resolved(logger, Changed, string.Empty, 0, false);
                 return (null, _availability);
@@ -106,24 +106,24 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
         string? found = options.FindExecutable("git", path);
         if (found is null)
         {
-            return Refuse(GitStatus.Missing, Missing, null, 0, false);
+            return Refuse(GitStatus.Missing, Missing, null, 0, false, found: null);
         }
 
         if (!files.IsSupported)
         {
-            return Refuse(GitStatus.Refused, RefusedUnsupportedPlatform, null, 0, false);
+            return Refuse(GitStatus.Refused, RefusedUnsupportedPlatform, null, 0, false, found);
         }
 
         ChainWalk first = FileChain.Walk(found, files, options.ReadLinkTarget);
         if (first.Refusal is string refusal)
         {
-            return Refuse(refusal == FileChain.Missing ? GitStatus.Missing : GitStatus.Refused, refusal == FileChain.Missing ? Missing : refusal, null, first.Hops, first.TargetPath != found);
+            return Refuse(refusal == FileChain.Missing ? GitStatus.Missing : GitStatus.Refused, refusal == FileChain.Missing ? Missing : refusal, null, first.Hops, first.TargetPath != found, found);
         }
 
         string target = first.TargetPath!;
         if (options.ReadFirstBytes(target) is not byte[] start || !start.AsSpan().SequenceEqual(ElfMagic))
         {
-            return Refuse(GitStatus.Refused, RefusedScript, null, first.Hops, target != found);
+            return Refuse(GitStatus.Refused, RefusedScript, null, first.Hops, target != found, found);
         }
 
         GitRun asked = await runner.RunAsync(target, "version", GitCommands.Version(), readOnly: true, [], options.CommandTimeout, cancellationToken).ConfigureAwait(false);
@@ -131,34 +131,34 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
         Version? version = ParseVersion(line);
         if (version is null)
         {
-            return Refuse(GitStatus.Refused, RefusedNoVersion, null, first.Hops, target != found);
+            return Refuse(GitStatus.Refused, RefusedNoVersion, null, first.Hops, target != found, found);
         }
 
         string shown = version.ToString(3);
         if (version < Floor)
         {
-            return Refuse(GitStatus.Refused, RefusedTooOld, shown, first.Hops, target != found);
+            return Refuse(GitStatus.Refused, RefusedTooOld, shown, first.Hops, target != found, found);
         }
 
         ChainWalk second = FileChain.Walk(found, files, options.ReadLinkTarget);
         if (second.Refusal is not null || second.TargetPath != target || second.Target is null || !FileChain.SameFile(first.Target!, second.Target))
         {
-            return Refuse(GitStatus.Refused, RefusedChangedDuringCheck, shown, second.Hops, target != found);
+            return Refuse(GitStatus.Refused, RefusedChangedDuringCheck, shown, second.Hops, target != found, found);
         }
 
         if (options.HashFile(target) is not string digest)
         {
-            return Refuse(GitStatus.Refused, RefusedUnreadable, shown, second.Hops, target != found);
+            return Refuse(GitStatus.Refused, RefusedUnreadable, shown, second.Hops, target != found, found);
         }
 
         Resolved(logger, "ok", shown, second.Hops, target != found);
-        return (new GitPin(found, target, second.Target, shown, digest), new GitAvailability(GitStatus.Found, shown, null));
+        return (new GitPin(found, target, second.Target, shown, digest), new GitAvailability(GitStatus.Found, shown, null, found));
     }
 
-    private (GitPin? Pin, GitAvailability Availability) Refuse(GitStatus status, string code, string? version, int hops, bool differs)
+    private (GitPin? Pin, GitAvailability Availability) Refuse(GitStatus status, string code, string? version, int hops, bool differs, string? found)
     {
         Resolved(logger, code, version ?? string.Empty, hops, differs);
-        return (null, new GitAvailability(status, version, code));
+        return (null, new GitAvailability(status, version, code, found));
     }
 
     [GeneratedRegex(@"^git version (\d+)\.(\d+)(?:\.(\d+))?", RegexOptions.CultureInvariant)]
