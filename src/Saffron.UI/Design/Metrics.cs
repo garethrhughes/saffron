@@ -412,9 +412,15 @@ public static class Metrics
     }
 
     /// <summary>PLACEHOLDER (DQ-33): the compact "Retried" row: a caption and the note, 8 apart.</summary>
+    /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
     public static class RetriedRow
     {
         public const double Gap = 8;
+        public const double IconSize = 12;
+        public const double IconStroke = 2;
+        public const double Rule = 1;
+        public const double NoteGap = 4;
+        public const double NoteIndent = 20;
     }
 
     /// <summary>PLACEHOLDER (DQ-16): the event log panel. 232 is the smaller drawer height the frames use; a row is the states frame's list row.</summary>

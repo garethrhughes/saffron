@@ -285,7 +285,7 @@ public sealed class FakeThreadService : IThreadService
             seq = record.NextSeq();
         }
 
-        Publish(thread, new ItemsAppended([new UserMessageItem(seq, note ?? RetryText, IsRetry: true)]), new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
+        Publish(thread, new ItemsAppended([new UserMessageItem(seq, note ?? string.Empty, IsRetry: true, DateTimeOffset.UtcNow)]), new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
         TurnStarted?.Invoke(thread);
         return Task.FromResult(SendBlock.None);
     }

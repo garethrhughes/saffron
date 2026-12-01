@@ -15,8 +15,10 @@ public sealed record TextBlock(TextBlockKind Kind, IReadOnlyList<TextSpan> Spans
 /// <summary>One thing the thread view draws. <paramref name="Seq"/> is the event sequence number it is keyed and ordered by.</summary>
 public abstract record ThreadItem(long Seq);
 
-/// <param name="IsRetry">True for the message a Retry sent (feature 0002, section 5.3): drawn as a compact "Retried" row, not a bubble.</param>
-public sealed record UserMessageItem(long Seq, string Text, bool IsRetry = false) : ThreadItem(Seq);
+/// <param name="Text">The message; for a Retry, the user's note alone, or empty when there was none (DQ-33).</param>
+/// <param name="IsRetry">True for the message a Retry sent (feature 0002, section 5.3): drawn as a "Retried" divider, not a bubble.</param>
+/// <param name="At">When a Retry was sent, for the divider's time (DQ-33). Null for a typed message.</param>
+public sealed record UserMessageItem(long Seq, string Text, bool IsRetry = false, DateTimeOffset? At = null) : ThreadItem(Seq);
 
 public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks, bool IsStreaming, bool WasInterrupted) : ThreadItem(Seq);
 

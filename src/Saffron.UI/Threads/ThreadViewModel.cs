@@ -516,7 +516,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         switch (item)
         {
             case UserMessageItem { IsRetry: true } retry:
-                yield return new RetriedRow(retry.Seq, retry.Text);
+                yield return new RetriedRow(retry.Seq, retry.Text, RunSentences.ClockTime(retry.At, _services.Time.LocalTimeZone));
                 break;
             case UserMessageItem user:
                 yield return new UserMessageRow(user.Seq, user.Text);

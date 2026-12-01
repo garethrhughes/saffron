@@ -519,7 +519,7 @@ internal sealed partial class ThreadEngine(
         }
 
         ops.AddRange(made.ExtraOps);
-        (string stepExecutionId, RunId runId) = BeginTurn(entry, text, ThreadState.Draft, ops);
+        (string stepExecutionId, RunId runId, _) = BeginTurn(entry, text, ThreadState.Draft, ops);
         ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
         ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
@@ -549,7 +549,7 @@ internal sealed partial class ThreadEngine(
     }
 
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
-        ContinueAsync(entry, (_, block) => (block, text), origin: null, cancellationToken);
+        ContinueAsync(entry, (_, block) => (block, text), origin: null, note: null, cancellationToken);
 
     /// <summary>
     /// Section 5.3: only a Failed thread whose error can be retried; a usage limit's Retry does not wait for its reset
@@ -578,6 +578,7 @@ internal sealed partial class ThreadEngine(
                 return typed is null ? (SendBlock.ThreadBusy, string.Empty) : (block, hasNote ? typed + "\n\n" + note : typed);
             },
             MessageOrigins.Retry,
+            hasNote ? note : string.Empty,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -650,7 +651,9 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <param name="decide">Under the thread's lock, given the provider's block: the refusal (None to go on) and the text to send.</param>
-    private async Task<SendBlock> ContinueAsync(ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text)> decide, string? origin, CancellationToken cancellationToken)
+    /// <param name="note">For a Retry: the user's note, empty for none (DQ-33). Null otherwise.</param>
+    private async Task<SendBlock> ContinueAsync(
+        ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text)> decide, string? origin, string? note, CancellationToken cancellationToken)
     {
         RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
         SendBlock block = approval.Block != SendBlock.None ? approval.Block : WorkspaceBlock(entry);
@@ -697,9 +700,9 @@ internal sealed partial class ThreadEngine(
             entry.Reason = ThreadStateReason.None;
             ClearFailure(entry);
             long userSeq = entry.NextSeq;
-            (stepExecutionId, runId) = BeginTurn(entry, text, from, ops, origin);
+            (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note);
             ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-            Post(entry, new ItemsAppended([new UserMessageItem(userSeq, text, IsRetry: origin == MessageOrigins.Retry)]));
+            Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
@@ -730,18 +733,20 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <summary>The user's message, the change to working and the step start, in that order (AC-3). Called under the thread's lock, or before the thread is shared.</summary>
-    private (string StepExecutionId, RunId RunId) BeginTurn(ThreadEntry entry, string text, ThreadState from, List<WriteOp> ops, string? origin = null)
+    /// <returns>The step and run ids, and when the user's message was written.</returns>
+    private (string StepExecutionId, RunId RunId, DateTimeOffset SentAt) BeginTurn(ThreadEntry entry, string text, ThreadState from, List<WriteOp> ops, string? origin = null, string? note = null)
     {
         string stepExecutionId = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
         entry.FinishedCalls = 0;
         entry.OpenCalls.Clear();
-        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin), EventJson.Default.MessagePayload), stepExecutionId: null)));
+        StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note), EventJson.Default.MessagePayload), stepExecutionId: null);
+        ops.Add(new AppendEvent(sent));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
         ops.Add(new AppendEvent(NewEvent(
             entry, EventKinds.StepStarted,
             JsonSerializer.Serialize(new StepStartedPayload(AgentName, entry.ModelAlias, runId.Value), EventJson.Default.StepStartedPayload), stepExecutionId)));
-        return (stepExecutionId, runId);
+        return (stepExecutionId, runId, sent.At);
     }
 
     private async Task RunTurnAsync(ThreadEntry entry, ActiveTurn turn, string text, string stepExecutionId, RunId runId)

@@ -100,6 +100,25 @@ public sealed class ToolRowViewTests
     }
 
     [Fact]
+    public void A_retried_divider_has_its_rule_its_time_and_its_note()
+    {
+        View view = Bound(new RetriedRow(4, "Local models only, please.", "14:32"));
+
+        Tree(view).OfType<BoxView>().ShouldContain(box => DesignId.GetId(box) == TranscriptRowTemplate.RetriedRuleId);
+        Tree(view).OfType<Label>().Single(label => label.Text == "14:32").IsVisible.ShouldBeTrue();
+        Tree(view).OfType<Label>().Single(label => label.Text == "Local models only, please.").IsVisible.ShouldBeTrue();
+        SemanticProperties.GetDescription(view).ShouldBe("Retried at 14:32: Local models only, please.");
+    }
+
+    [Fact]
+    public void A_retried_divider_with_no_note_hides_the_notes_line()
+    {
+        View view = Bound(new RetriedRow(4, string.Empty, "14:32"));
+
+        Tree(view).OfType<Label>().Where(label => label.IsVisible).Select(label => label.Text).ShouldBe(["Retried", "14:32"]);
+    }
+
+    [Fact]
     public void The_card_is_a_group_named_by_its_title_with_keyboard_buttons()
     {
         View view = Bound(CardRow(new FailureCard(RunErrorKind.ProcessExited, CanRetry: true, null, 2)));

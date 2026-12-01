@@ -64,10 +64,33 @@ public sealed class ToolProjectionTests
     }
 
     [Fact]
-    public void A_retry_message_is_marked_as_one()
+    public void A_retry_message_is_marked_as_one_with_its_time()
     {
         EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, """{"role":"user","text":"note","origin":"retry"}"""))
-            .ShouldBe(new UserMessageItem(3, "note", IsRetry: true));
+            .ShouldBe(new UserMessageItem(3, "note", IsRetry: true, At));
+    }
+
+    [Fact]
+    public void A_retrys_item_text_is_the_users_note_alone()
+    {
+        // DQ-33: without a session the sent text is the last typed message and the note; the divider shows the note.
+        EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, """{"role":"user","text":"Tidy my notes\n\nSkip the archive","origin":"retry","note":"Skip the archive"}"""))
+            .ShouldBe(new UserMessageItem(3, "Skip the archive", IsRetry: true, At));
+    }
+
+    [Fact]
+    public void A_retry_with_no_note_has_empty_text()
+    {
+        EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, """{"role":"user","text":"Tidy my notes","origin":"retry","note":""}"""))
+            .ShouldBe(new UserMessageItem(3, string.Empty, IsRetry: true, At));
+    }
+
+    [Fact]
+    public void An_older_retry_with_the_fixed_text_has_empty_text()
+    {
+        string payload = System.Text.Json.JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, ThreadEngine.RetryText, Origin: MessageOrigins.Retry), EventJson.Default.MessagePayload);
+
+        EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, payload)).ShouldBe(new UserMessageItem(3, string.Empty, IsRetry: true, At));
     }
 
     [Fact]

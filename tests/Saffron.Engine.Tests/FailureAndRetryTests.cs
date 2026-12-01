@@ -48,7 +48,8 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         retried.UserMessage.ShouldBe("Continue from where you stopped. Your last tool call may already have run: check before repeating a change.");
         retried.WorkingDirectory.ShouldBe(_fixture.Provider.Requests[0].WorkingDirectory);
         view.Failure.ShouldBeNull();
-        view.Items.OfType<UserMessageItem>().Last().ShouldBe(new UserMessageItem(view.Items.OfType<UserMessageItem>().Last().Seq, retried.UserMessage, IsRetry: true));
+        UserMessageItem sent = view.Items.OfType<UserMessageItem>().Last();
+        (sent.Text, sent.IsRetry, sent.At.HasValue).ShouldBe((string.Empty, true, true), "DQ-33: a Retry with no note draws the divider alone, with its time");
         _fixture.Column("SELECT json_extract(payload_json, '$.origin') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user' ORDER BY seq").ShouldBe(["<null>", "retry"]);
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'tool_call'").ShouldBe(["2"]);
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'tool_result'").ShouldBe(["2"]);
@@ -85,6 +86,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>();
         _fixture.Provider.Requests[^1].UserMessage.ShouldBe("The original question");
         view.Items.OfType<UserMessageItem>().Last().IsRetry.ShouldBeTrue();
+        view.Items.OfType<UserMessageItem>().Last().Text.ShouldBe(string.Empty, "DQ-33: the divider shows the note alone, never the resent message");
     }
 
     /// <summary>Section 5.2: Core does not offer Retry for these kinds, even when a provider sends one as retryable (the third review added FolderUnsafe and RuntimeManaged; feature 0004 the last two).</summary>

@@ -13,6 +13,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of the card's cross mark, compared with the WsFailed frame's (section 6.3).</summary>
     public const string CardStoppedId = "svg:card-stopped";
 
+    /// <summary>The design id of the Retried divider's rule (States, DQ-33).</summary>
+    public const string RetriedRuleId = "box:retried-rule";
+
     /// <summary>The design id of a tool row's tail rule (States, DQ-31/39).</summary>
     public const string ToolTailRuleId = "box:tool-tail-rule";
 
@@ -197,27 +200,57 @@ public sealed partial class TranscriptRowTemplate
         }
     }
 
-    /// <summary>PLACEHOLDER (DQ-33): "Retried" in the caption's secondary ink, and the text that was sent.</summary>
+    /// <summary>A stroked icon from the frames' 24-unit set, in a colour role.</summary>
+    private static Microsoft.Maui.Controls.Shapes.Path TranscriptIcon(string data, double size, double stroke, string role)
+    {
+        Microsoft.Maui.Controls.Shapes.Path path = new() { VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+        Icon.SetSize(path, size);
+        Icon.SetStrokeWidth(path, stroke);
+        Icon.SetData(path, data);
+        path.SetDynamicResource(Shape.StrokeProperty, role);
+        AutomationProperties.SetIsInAccessibleTree(path, false);
+        return path;
+    }
+
+    /// <summary>
+    /// The Retried divider (States and ThreadSingle, DQ-33): the retry icon, "Retried" 12px, a 1px border-color rule,
+    /// the time in Geist Mono 11 at the right, all in secondary ink, 8 apart; the note under it, 13px primary, indented 20.
+    /// </summary>
     private sealed class RetriedRowView : ContentView
     {
-        private readonly Label _label = new();
-        private readonly Label _note = new();
+        private readonly Label _label = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _note = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
 
         public RetriedRowView()
         {
-            _label.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
+            _label.SetDynamicResource(StyleProperty, TextStyles.Caption);
             _label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _note.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            _time.SetDynamicResource(StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _note.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
             _note.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            Grid grid = new()
+            BoxView rule = new() { HeightRequest = Metrics.RetriedRow.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            DesignId.SetId(rule, RetriedRuleId);
+            Grid line = new()
             {
-                Padding = Metrics.Transcript.RowPadding,
                 ColumnSpacing = Metrics.RetriedRow.Gap,
-                ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+                ColumnDefinitions =
+                [
+                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
+                ],
             };
-            grid.Add(_label, 0, 0);
-            grid.Add(_note, 1, 0);
-            Content = grid;
+            line.Add(TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), 0, 0);
+            line.Add(_label, 1, 0);
+            line.Add(rule, 2, 0);
+            line.Add(_time, 3, 0);
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+            Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, _note } };
         }
 
         protected override void OnBindingContextChanged()
@@ -225,8 +258,10 @@ public sealed partial class TranscriptRowTemplate
             base.OnBindingContextChanged();
             RetriedRow? row = BindingContext as RetriedRow;
             _label.Text = row?.Label ?? string.Empty;
+            _time.Text = row?.Time ?? string.Empty;
             _note.Text = row?.Note ?? string.Empty;
-            SemanticProperties.SetDescription(this, row is null ? null : $"{row.Label}: {row.Note}");
+            _note.IsVisible = row?.HasNote == true;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }
 

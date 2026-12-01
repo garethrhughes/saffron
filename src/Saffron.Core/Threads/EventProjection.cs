@@ -26,7 +26,7 @@ public static class EventProjection
                 case EventKinds.Message:
                     MessagePayload message = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.MessagePayload)!;
                     return message.Role == MessageRoles.User
-                        ? new UserMessageItem(stored.Seq, message.Text, IsRetry: message.Origin == MessageOrigins.Retry)
+                        ? UserItem(stored, message)
                         : new AgentMessageItem(stored.Seq, BlockParser.ParseMessage(message.Text), IsStreaming: false, WasInterrupted: message.Interrupted == true);
                 case EventKinds.Error:
                     ErrorPayload error = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ErrorPayload)!;
@@ -44,6 +44,21 @@ public static class EventProjection
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// A typed message, or a Retry's divider with its time and the user's note alone (DQ-33). A Retry written before the
+    /// note was kept on its own sent the fixed text when there was no note.
+    /// </summary>
+    private static UserMessageItem UserItem(StoredEvent stored, MessagePayload message)
+    {
+        if (message.Origin != MessageOrigins.Retry)
+        {
+            return new UserMessageItem(stored.Seq, message.Text);
+        }
+
+        string note = message.Note ?? (message.Text == ThreadEngine.RetryText ? string.Empty : message.Text);
+        return new UserMessageItem(stored.Seq, note, IsRetry: true, stored.At);
     }
 
     /// <summary>

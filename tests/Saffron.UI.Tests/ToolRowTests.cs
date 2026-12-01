@@ -252,16 +252,33 @@ public sealed class ToolRowTests : IDisposable
     }
 
     [Fact]
-    public void A_retry_message_is_a_compact_retried_row_not_a_bubble()
+    public void A_retry_message_is_a_retried_divider_not_a_bubble()
     {
         ThreadViewModel thread = Create();
+        DateTimeOffset at = new(2026, 12, 1, 14, 32, 0, TimeSpan.Zero);
 
-        thread.Apply(Reset(new UserMessageItem(1, "Tidy my notes"), new UserMessageItem(2, "Skip the archive folder", IsRetry: true)));
+        thread.Apply(Reset(new UserMessageItem(1, "Tidy my notes"), new UserMessageItem(2, "Skip the archive folder", IsRetry: true, at)));
 
         thread.Rows[0].ShouldBeOfType<UserMessageRow>();
         RetriedRow retried = thread.Rows[1].ShouldBeOfType<RetriedRow>();
         retried.Label.ShouldBe("Retried");
         retried.Note.ShouldBe("Skip the archive folder");
+        retried.HasNote.ShouldBeTrue();
+        retried.Time.ShouldBe(TimeZoneInfo.ConvertTime(at, _harness.Time.LocalTimeZone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        retried.AccessibleName.ShouldBe($"Retried at {retried.Time}: Skip the archive folder");
+    }
+
+    [Fact]
+    public void A_retry_with_no_note_is_the_divider_alone()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Reset(new UserMessageItem(2, string.Empty, IsRetry: true)));
+
+        RetriedRow retried = thread.Rows[0].ShouldBeOfType<RetriedRow>();
+        retried.HasNote.ShouldBeFalse();
+        retried.Time.ShouldBe(string.Empty);
+        retried.AccessibleName.ShouldBe("Retried");
     }
 
     [Theory]

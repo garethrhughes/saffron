@@ -37,6 +37,14 @@ public static class IconPaths
     /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
     public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";
 
+    /// <summary>
+    /// Delta 2026-12-01: the Retried divider's icon (States, DQ-33), the approval card's rule shield (ThreadCards, DQ-36)
+    /// and the Interrupted line's square (ThreadSingle, DQ-17; the frame's rect x 7, y 7, 10 by 10, rx 1, as a path).
+    /// </summary>
+    public const string Retry = "M4 12a8 8 0 0 1 14-5l2 2|M20 4v5h-5";
+    public const string Shield = "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z";
+    public const string StopSquare = "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z";
+
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";

@@ -149,15 +149,23 @@ public sealed partial class ToolCallRow : TranscriptRow
 }
 
 /// <summary>
-/// PLACEHOLDER (DQ-33): the message a Retry sent, drawn as one compact line and not a bubble: "Retried" and
-/// the text that was sent. The contract does not say whether that text is the user's note or the engine's
-/// fixed text, so the row shows whichever it is.
+/// The message a Retry sent, drawn as a divider and not a bubble (States and ThreadSingle, DQ-33): the retry icon,
+/// "Retried" in 12px secondary ink, a rule, the time at the right; with a note, the note under it in 13px, indented 20.
 /// </summary>
-public sealed class RetriedRow(long seq, string note) : TranscriptRow(seq)
+/// <param name="time">When it was sent, as "HH:mm" in the user's time zone; empty when not known.</param>
+public sealed class RetriedRow(long seq, string note, string time) : TranscriptRow(seq)
 {
     public string Label { get; } = RunSentences.RetriedLabel;
 
+    /// <summary>The user's note alone; empty when Retry was pressed with none.</summary>
     public string Note { get; } = note;
+
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+
+    public string Time { get; } = time;
+
+    /// <summary>"Retried at 14:32: the note", or as much of it as there is.</summary>
+    public string AccessibleName => (Time.Length > 0 ? $"{Label} at {Time}" : Label) + (HasNote ? $": {Note}" : string.Empty);
 }
 
 /// <summary>

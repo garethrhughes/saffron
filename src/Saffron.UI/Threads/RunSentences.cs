@@ -103,8 +103,12 @@ public static class RunSentences
     /// <summary>The composer's placeholder while the failure card offers Retry (WsFailed).</summary>
     public const string RetryNotePlaceholder = "Add a note for when it resumes";
 
-    /// <summary>PLACEHOLDER (DQ-33): what the compact row of a Retry's message says before the text.</summary>
+    /// <summary>The Retried divider's word (DQ-33).</summary>
     public const string RetriedLabel = "Retried";
+
+    /// <summary>A time of day as the frames write it, "14:32", in <paramref name="zone"/>; empty when there is none.</summary>
+    public static string ClockTime(DateTimeOffset? at, TimeZoneInfo zone) =>
+        at is { } when ? TimeZoneInfo.ConvertTime(when, zone).ToString("HH:mm", CultureInfo.InvariantCulture) : string.Empty;
 
     /// <summary>
     /// The failure card's paragraph (ThreadCards, DQ-32): the kind's own sentence, then, when a retryable run had
