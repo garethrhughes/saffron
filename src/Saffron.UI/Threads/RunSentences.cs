@@ -10,8 +10,12 @@ namespace Saffron.UI.Threads;
 /// <param name="Credential">What the provider's card calls its credential.</param>
 /// <param name="Runtime">The program the provider needs on this machine.</param>
 /// <param name="RuntimeVersion">That program's version, when it was found.</param>
-public sealed record ProviderWords(string Provider, string Credential, string Runtime, string? RuntimeVersion)
+/// <param name="ModelFamily">What a reply's model line names the models by (DQ-17); null: the provider's name.</param>
+public sealed record ProviderWords(string Provider, string Credential, string Runtime, string? RuntimeVersion, string? ModelFamily = null)
 {
+    /// <summary>The first word of a reply's model line.</summary>
+    public string ModelLineName => ModelFamily ?? Provider;
+
     /// <summary>What a sentence says before any provider card has arrived.</summary>
     public static ProviderWords Unknown { get; } = new("Your provider", "token", "The agent runtime", null);
 }
@@ -102,6 +106,14 @@ public static class RunSentences
 
     /// <summary>The composer's placeholder while the failure card offers Retry (WsFailed).</summary>
     public const string RetryNotePlaceholder = "Add a note for when it resumes";
+
+    /// <summary>The thread header's status while it works (DQ-17): before the first text of a reply, and once it arrives.</summary>
+    public const string Thinking = "Thinking";
+    public const string Working = "Working";
+
+    /// <summary>The line under a message that was cut off (DQ-17), and the name of the dots under a block still arriving.</summary>
+    public const string Interrupted = "Interrupted";
+    public const string Writing = "Writing";
 
     /// <summary>The Retried divider's word (DQ-33).</summary>
     public const string RetriedLabel = "Retried";

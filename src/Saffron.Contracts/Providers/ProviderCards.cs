@@ -29,9 +29,10 @@ public sealed record RuntimeCard(
 
 public sealed record ModelChip(string Alias, bool IsDefault);
 
+/// <param name="ModelFamily">What a reply's model line names the models by (DQ-17). It comes from the adapter; null: the provider's name.</param>
 public sealed record ProviderCard(
     ProviderId Id, string Name, bool IsDefault, ProviderConnection Connection, SecretStoreProblem StoreProblem,
-    CredentialCard Credential, RuntimeCard? Runtime, IReadOnlyList<ModelChip> Models);
+    CredentialCard Credential, RuntimeCard? Runtime, IReadOnlyList<ModelChip> Models, string? ModelFamily = null);
 
 public enum CredentialSaveOutcome { Saved, Empty, Malformed, StoreUnavailable }
 

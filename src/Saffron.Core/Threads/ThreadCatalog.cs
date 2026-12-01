@@ -8,9 +8,12 @@ using Saffron.Core.Text;
 namespace Saffron.Core.Threads;
 
 /// <summary>A message that is still streaming: its reserved sequence number, its text so far and its blocks.</summary>
-internal sealed class LiveMessage(long seq, long openedAt)
+/// <param name="model">The model alias when it is the first message of its reply (DQ-17); null otherwise.</param>
+internal sealed class LiveMessage(long seq, long openedAt, string? model = null)
 {
     public long Seq { get; } = seq;
+
+    public string? Model { get; } = model;
 
     public StringBuilder Text { get; } = new();
 
@@ -32,7 +35,7 @@ internal sealed class LiveMessage(long seq, long openedAt)
             blocks.Add(BlockParser.Tail(Splitter.OpenKind, Splitter.OpenText));
         }
 
-        return new AgentMessageItem(Seq, blocks, IsStreaming: true, WasInterrupted: false);
+        return new AgentMessageItem(Seq, blocks, IsStreaming: true, WasInterrupted: false, Model);
     }
 }
 
@@ -189,6 +192,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>Who decided an open call, by call id, when the user was asked or a rule they made allowed it (DQ-41).</summary>
     public Dictionary<string, ToolCallDecision> Decisions { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The turn has opened a message: later messages of the reply carry no model line (DQ-17).</summary>
+    public bool ReplyStarted { get; set; }
 
     /// <summary>Open calls a fixed rule refused, by call id: their result is written <c>refused</c> (DQ-58).</summary>
     public HashSet<string> Refused { get; } = new(StringComparer.Ordinal);

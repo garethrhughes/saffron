@@ -23,6 +23,18 @@
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
                 <BoxView Grid.Column="3" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
                          Opacity="0" InputTransparent="True" HorizontalOptions="End" />
+                <!-- DQ-17 (ThreadSingle): "Thinking", then "Working", with the working dot, while the thread works. -->
+                <HorizontalStackLayout Grid.Column="3" HorizontalOptions="Start" VerticalOptions="Center"
+                                       Spacing="{x:Static d:Metrics+Streaming.HeaderGap}" IsVisible="{Binding HasActivity}"
+                                       d:DesignId.Id="span:thread-activity"
+                                       AutomationProperties.IsInAccessibleTree="True"
+                                       SemanticProperties.Description="{Binding ActivityText}">
+                    <BoxView WidthRequest="{x:Static d:Metrics+Streaming.HeaderDot}" HeightRequest="{x:Static d:Metrics+Streaming.HeaderDot}"
+                             CornerRadius="{x:Static d:Metrics+Streaming.HeaderDotRadius}" Color="{DynamicResource Color.Warn}"
+                             VerticalOptions="Center" InputTransparent="True" />
+                    <Label Text="{Binding ActivityText}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center" />
+                </HorizontalStackLayout>
                 <Label Grid.Column="0" d:DesignId.Id="h1:thread-title" Text="{Binding Title}"
                        Style="{StaticResource Text.ThreadTitle}"
                        TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />

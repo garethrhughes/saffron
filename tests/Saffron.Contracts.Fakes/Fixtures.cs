@@ -589,7 +589,8 @@ public static partial class Fixtures
         Provider, ProviderName, IsDefault: true, connection, problem,
         new CredentialCard("claude-token", CredentialLabel, "Paste the token from `claude setup-token`", isStored),
         runtime,
-        [new ModelChip("opus", false), new ModelChip("sonnet", true), new ModelChip("haiku", false)]);
+        [new ModelChip("opus", false), new ModelChip("sonnet", true), new ModelChip("haiku", false)],
+        ModelFamily: "Claude");
 
     // The seven events a finished turn leaves, in the order AC-3 gives. Sizes and names only, never text.
     private static IReadOnlyList<EventLogRow> ExampleEvents { get; } =

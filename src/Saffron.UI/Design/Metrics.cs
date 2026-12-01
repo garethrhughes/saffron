@@ -417,6 +417,31 @@ public static class Metrics
         public static readonly Thickness RaisedPadding = new(RaisedPaddingHorizontal, RaisedPaddingVertical);
     }
 
+    /// <summary>
+    /// Streaming (ThreadSingle, DQ-17): the model line 6 above the reply's first block, the "Claude" and "· sonnet" words
+    /// 4 apart (a space); three 6px dots 5 apart, 12 under the tail block (the reply's 10 and the dots' own 2), pulsing over
+    /// 1.2 s, each 0.2 s after the last, from 0.25 to 1 opacity; Interrupted's 11px square at stroke 2.2, 6 before its word.
+    /// </summary>
+    public static class Streaming
+    {
+        public const double ModelLineGap = 6;
+        public const double ModelWordGap = 4;
+        public const double Dot = 6;
+        public const double DotGap = 5;
+        public const double DotsTop = 12;
+        public const uint PulseMilliseconds = 1200;
+        public const uint PulseStaggerMilliseconds = 200;
+        public const double PulseLow = 0.25;
+        public const double InterruptedIconSize = 11;
+        public const double InterruptedIconStroke = 2.2;
+        public const double InterruptedGap = 6;
+
+        /// <summary>The header's status (DQ-17): a 7px dot in warn, 6 before "Working" in 12px warn.</summary>
+        public const double HeaderDot = 7;
+        public const double HeaderGap = 6;
+        public const double HeaderDotRadius = HeaderDot / 2;
+    }
+
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
     public static class RetriedRow
     {

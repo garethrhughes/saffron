@@ -20,7 +20,8 @@ public abstract record ThreadItem(long Seq);
 /// <param name="At">When a Retry was sent, for the divider's time (DQ-33). Null for a typed message.</param>
 public sealed record UserMessageItem(long Seq, string Text, bool IsRetry = false, DateTimeOffset? At = null) : ThreadItem(Seq);
 
-public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks, bool IsStreaming, bool WasInterrupted) : ThreadItem(Seq);
+/// <param name="Model">The model alias on the first message of a reply, for the line above it (DQ-17); null on the reply's later messages.</param>
+public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks, bool IsStreaming, bool WasInterrupted, string? Model = null) : ThreadItem(Seq);
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 

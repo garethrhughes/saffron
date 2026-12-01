@@ -105,6 +105,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial ThreadState State { get; private set; }
 
+    /// <summary>
+    /// The header's status while the thread works (ThreadSingle, DQ-17): "Thinking" until a reply's first text or tool
+    /// call, then "Working"; empty in any other state.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    public partial string ActivityText { get; private set; } = string.Empty;
+
+    public bool HasActivity => ActivityText.Length > 0;
+
     /// <summary>Pause is drawn only while the engine says the thread can be paused (PLACEHOLDER for the other states, design question DQ-26).</summary>
     [ObservableProperty]
     public partial bool CanPause { get; private set; }
@@ -255,6 +265,36 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     break;
             }
         }
+
+        ShowActivity();
+    }
+
+    /// <summary>Thinking until the reply since the user's last message has text or a tool call, then Working (DQ-17).</summary>
+    private void ShowActivity()
+    {
+        if (State != ThreadState.Working)
+        {
+            ActivityText = string.Empty;
+            return;
+        }
+
+        string text = RunSentences.Thinking;
+        for (int index = Rows.Count - 1; index >= 0; index--)
+        {
+            TranscriptRow row = Rows[index];
+            if (row is UserMessageRow or RetriedRow)
+            {
+                break;
+            }
+
+            if (row is AgentBlockRow or ToolCallRow)
+            {
+                text = RunSentences.Working;
+                break;
+            }
+        }
+
+        ActivityText = text;
     }
 
     /// <summary>Asks the engine to stop the running turn. The Stopped state arrives as a batch.</summary>
@@ -487,6 +527,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         for (int index = 0; index < Rows.Count; index++)
         {
+            if (Rows[index] is ModelLineRow line && line.Family != _services.Providers.Words.ModelLineName)
+            {
+                line.Family = _services.Providers.Words.ModelLineName;
+                Rows.Invalidate(index);
+            }
+
             if (Rows[index] is RunErrorRow error)
             {
                 string sentence = RunSentences.ForError(error.Kind, error.RetryAfter, _services.Providers.Words, _services.Time.LocalTimeZone);
@@ -525,6 +571,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new ToolCallRow(tool, GroupPosition.Only);
                 break;
             case AgentMessageItem agent:
+                if (agent.Model is { } model)
+                {
+                    yield return new ModelLineRow(agent.Seq, _services.Providers.Words.ModelLineName, model);
+                }
+
                 for (int index = 0; index < agent.Blocks.Count; index++)
                 {
                     yield return new AgentBlockRow(agent.Seq, index, agent.Blocks[index]);
@@ -580,8 +631,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         TranscriptRow[] replacement = [.. RowsFor(item)];
         int kept = 0;
-        while (kept < replacement.Length && first + kept <= last
-            && Rows[first + kept] is AgentBlockRow { IsClosed: true } old && replacement[kept] is AgentBlockRow now && ReferenceEquals(old.Block, now.Block))
+        while (kept < replacement.Length && first + kept <= last && Unchanged(Rows[first + kept], replacement[kept]))
         {
             kept++;
         }
@@ -590,6 +640,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Rows.InsertRange(first + kept, replacement[kept..]);
         Regroup(first + kept, replacement.Length - kept);
     }
+
+    /// <summary>A row a replacement need not swap: the same model line, or a closed block with the same parsed block.</summary>
+    private static bool Unchanged(TranscriptRow old, TranscriptRow now) => (old, now) switch
+    {
+        (ModelLineRow oldLine, ModelLineRow newLine) => oldLine.ModelAlias == newLine.ModelAlias,
+        (AgentBlockRow { IsClosed: true } oldBlock, AgentBlockRow newBlock) => ReferenceEquals(oldBlock.Block, newBlock.Block),
+        _ => false,
+    };
 
     private void InsertRows(int index, IReadOnlyList<TranscriptRow> rows)
     {

@@ -14,6 +14,9 @@ namespace Saffron.UI.Threads;
 /// </summary>
 public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 {
+    /// <summary>The design id of the three dots under a block still arriving (ThreadSingle, DQ-17).</summary>
+    public const string WritingDotsId = "div:writing";
+
     public static TranscriptRowTemplate Instance { get; } = new();
 
     public object KeyOf(object row) => row switch
@@ -31,6 +34,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(RetriedRow) => new RetriedRowView(),
         Type type when type == typeof(FailureCardRow) => new FailureCardView(),
         Type type when type == typeof(ApprovalCardRow) => new ApprovalCardView(),
+        Type type when type == typeof(ModelLineRow) => new ModelLineRowView(),
         _ => new InterruptedRowView(),
     };
 
@@ -88,11 +92,21 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     /// </summary>
     private sealed class BlockRowView : ContentView
     {
-        private readonly SelectableLabel _text;
-        private readonly Label? _marker;
+        private SelectableLabel _text;
+        private Label? _marker;
+        private readonly WritingDots _dots = new();
         private AgentBlockRow? _row;
 
         public BlockRowView(TextBlockKind kind)
+        {
+            Build(kind);
+
+            // DQ-17: the tail block, while it arrives, draws three pulsing dots under it.
+            Content = new VerticalStackLayout { Spacing = 0, Children = { Content, _dots } };
+        }
+
+        [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_text))]
+        private void Build(TextBlockKind kind)
         {
             switch (kind)
             {
@@ -141,6 +155,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
             }
 
             _row = BindingContext as AgentBlockRow;
+            _dots.Show(_row is { IsClosed: false });
             if (_row is null)
             {
                 return;
@@ -176,6 +191,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
             }
             else if (args.PropertyName == nameof(AgentBlockRow.Block) && _row.Block is { } block)
             {
+                _dots.Show(false);
                 ShowClosed(block);
             }
         }
@@ -222,16 +238,25 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         }
     }
 
+    /// <summary>Interrupted (ThreadSingle, DQ-17): an 11px square at stroke 2.2, 6 before the word, 12px, secondary ink.</summary>
     private sealed class InterruptedRowView : ContentView
     {
-        private readonly Label _text = new();
+        private readonly Label _text = new() { VerticalOptions = LayoutOptions.Center };
 
         public InterruptedRowView()
         {
             _text.SetDynamicResource(StyleProperty, TextStyles.Caption);
             _text.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _text.HorizontalOptions = LayoutOptions.Start;
-            Content = _text;
+            Content = new HorizontalStackLayout
+            {
+                Spacing = Metrics.Streaming.InterruptedGap,
+                HorizontalOptions = LayoutOptions.Start,
+                Children =
+                {
+                    TranscriptIcon(IconPaths.StopSquare, Metrics.Streaming.InterruptedIconSize, Metrics.Streaming.InterruptedIconStroke, "Color.TextSecondary"),
+                    _text,
+                },
+            };
             Padding = Metrics.Transcript.RowPadding;
         }
 
@@ -240,6 +265,127 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
             base.OnBindingContextChanged();
             _text.Text = (BindingContext as InterruptedRow)?.Text ?? string.Empty;
         }
+    }
+
+    /// <summary>The model line above a reply's first block (ThreadSingle, DQ-17): "Claude" 12px, then "· sonnet" in Geist Mono 11.</summary>
+    private sealed class ModelLineRowView : ContentView
+    {
+        private readonly Label _family = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _model = new() { VerticalOptions = LayoutOptions.Center };
+        private ModelLineRow? _row;
+
+        public ModelLineRowView()
+        {
+            _family.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            _family.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _model.SetDynamicResource(StyleProperty, TextStyles.Mono11);
+            _model.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Content = new HorizontalStackLayout { Spacing = Metrics.Streaming.ModelWordGap, Children = { _family, _model } };
+            Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, Metrics.Streaming.ModelLineGap);
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            if (_row is not null)
+            {
+                _row.PropertyChanged -= OnRowChanged;
+            }
+
+            _row = BindingContext as ModelLineRow;
+            if (_row is not null)
+            {
+                _row.PropertyChanged += OnRowChanged;
+            }
+
+            Show();
+        }
+
+        private void OnRowChanged(object? sender, PropertyChangedEventArgs args) => Show();
+
+        private void Show()
+        {
+            _family.Text = _row?.Family ?? string.Empty;
+            _model.Text = _row?.Model ?? string.Empty;
+            SemanticProperties.SetDescription(this, _row?.AccessibleName);
+        }
+    }
+
+    /// <summary>
+    /// Three 6px dots in secondary ink, 5 apart, pulsing from a quarter to full opacity over 1.2 s, each 0.2 s after the
+    /// last (ThreadSingle's dr-pulse, DQ-17). The pulse runs only while the dots are shown on a live view: it is drawing,
+    /// not work, and nothing else runs for it.
+    /// </summary>
+    private sealed class WritingDots : HorizontalStackLayout
+    {
+        private const string PulseName = "saffron-writing-pulse";
+        private readonly BoxView[] _dots = new BoxView[3];
+
+        public WritingDots()
+        {
+            Spacing = Metrics.Streaming.DotGap;
+            Margin = new Thickness(0, Metrics.Streaming.DotsTop, 0, 0);
+            HorizontalOptions = LayoutOptions.Start;
+            IsVisible = false;
+            DesignId.SetId(this, WritingDotsId);
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            SemanticProperties.SetDescription(this, RunSentences.Writing);
+            for (int index = 0; index < _dots.Length; index++)
+            {
+                BoxView dot = new()
+                {
+                    WidthRequest = Metrics.Streaming.Dot,
+                    HeightRequest = Metrics.Streaming.Dot,
+                    CornerRadius = Metrics.Streaming.Dot / 2,
+                    InputTransparent = true,
+                };
+                dot.SetDynamicResource(BoxView.ColorProperty, "Color.TextSecondary");
+                _dots[index] = dot;
+                Children.Add(dot);
+            }
+
+            HandlerChanged += (_, _) => Pulse();
+        }
+
+        public void Show(bool shown)
+        {
+            if (IsVisible == shown)
+            {
+                return;
+            }
+
+            IsVisible = shown;
+            Pulse();
+        }
+
+        private void Pulse()
+        {
+            this.AbortAnimation(PulseName);
+            if (!IsVisible || Handler is null)
+            {
+                return;
+            }
+
+            Animation pulse = new();
+            double period = Metrics.Streaming.PulseMilliseconds;
+            for (int index = 0; index < _dots.Length; index++)
+            {
+                BoxView dot = _dots[index];
+                double offset = index * Metrics.Streaming.PulseStaggerMilliseconds / period;
+                pulse.Add(0, 1, new Animation(progress => dot.Opacity = PulseOpacity((progress + 1 - offset) % 1)));
+            }
+
+            pulse.Commit(this, PulseName, length: Metrics.Streaming.PulseMilliseconds, repeat: () => IsVisible && Handler is not null);
+        }
+
+        /// <summary>dr-pulse: a quarter at 0%, 80% and 100%, full at 40%, linear between.</summary>
+        private static double PulseOpacity(double at) => at switch
+        {
+            < 0.4 => Metrics.Streaming.PulseLow + ((1 - Metrics.Streaming.PulseLow) * (at / 0.4)),
+            < 0.8 => 1 - ((1 - Metrics.Streaming.PulseLow) * ((at - 0.4) / 0.4)),
+            _ => Metrics.Streaming.PulseLow,
+        };
     }
 
     private sealed class ErrorRowView : ContentView

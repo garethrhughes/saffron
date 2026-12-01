@@ -194,6 +194,7 @@ public sealed class PartsTests : IDisposable
 
         provider.Id.ShouldBe(new ProviderId("claude"));
         provider.DisplayName.ShouldBe("Anthropic");
+        provider.ModelFamilyName.ShouldBe("Claude");
         (await provider.ModelsAsync(TestContext.Current.CancellationToken)).ShouldBe([new ModelInfo("sonnet", true), new ModelInfo("opus", false), new ModelInfo("haiku", false)]);
         provider.Capabilities.ShouldBe(new ProviderCapabilities(ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false));
         provider.Credentials.Kinds.ShouldHaveSingleItem().ShouldBe(new CredentialKind("claude-token", "Claude token", "Paste the token from `claude setup-token`", new SecretKey("claude-token", "default")));

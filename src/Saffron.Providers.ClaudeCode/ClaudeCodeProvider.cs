@@ -102,6 +102,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     public string DisplayName => "Anthropic";
 
+    /// <summary>The model line above a reply: "Claude · sonnet" (DQ-17).</summary>
+    public string ModelFamilyName => "Claude";
+
     public ProviderCapabilities Capabilities { get; } = new(
         ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false);
 

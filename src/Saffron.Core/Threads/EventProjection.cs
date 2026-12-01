@@ -27,7 +27,7 @@ public static class EventProjection
                     MessagePayload message = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.MessagePayload)!;
                     return message.Role == MessageRoles.User
                         ? UserItem(stored, message)
-                        : new AgentMessageItem(stored.Seq, BlockParser.ParseMessage(message.Text), IsStreaming: false, WasInterrupted: message.Interrupted == true);
+                        : new AgentMessageItem(stored.Seq, BlockParser.ParseMessage(message.Text), IsStreaming: false, WasInterrupted: message.Interrupted == true, message.Model);
                 case EventKinds.Error:
                     ErrorPayload error = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ErrorPayload)!;
                     return new RunErrorItem(

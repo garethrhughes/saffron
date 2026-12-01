@@ -28,7 +28,7 @@ public sealed class ProviderDirectory(IProviderSettings settings, IUiDispatcher 
         ProviderCard? card = cards.FirstOrDefault(candidate => candidate.IsDefault) ?? (cards.Count > 0 ? cards[0] : null);
         Words = card is null
             ? ProviderWords.Unknown
-            : new ProviderWords(card.Name, card.Credential.Label, card.Runtime?.Name ?? ProviderWords.Unknown.Runtime, card.Runtime?.Version);
+            : new ProviderWords(card.Name, card.Credential.Label, card.Runtime?.Name ?? ProviderWords.Unknown.Runtime, card.Runtime?.Version, card.ModelFamily);
         Changed?.Invoke();
     }
 

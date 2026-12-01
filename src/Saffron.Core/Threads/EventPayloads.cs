@@ -100,7 +100,8 @@ public static class StepOutcomes
 /// <param name="Interrupted">Only on an agent message that was cut off.</param>
 /// <param name="Origin">Only on a user message a Retry sent: <c>retry</c>.</param>
 /// <param name="Note">Only on a Retry's message: the user's note, empty when there was none (DQ-33). The text may hold more.</param>
-public sealed record MessagePayload(string Role, string Text, bool? Interrupted = null, string? Origin = null, string? Note = null);
+/// <param name="Model">Only on the first agent message of a reply: the model alias, for its model line (DQ-17).</param>
+public sealed record MessagePayload(string Role, string Text, bool? Interrupted = null, string? Origin = null, string? Note = null, string? Model = null);
 
 /// <summary>A <c>tool_call</c> (feature 0002, section 4.2). Flushed when it arrives (D-10).</summary>
 /// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>

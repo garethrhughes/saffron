@@ -740,6 +740,7 @@ internal sealed partial class ThreadEngine(
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
         entry.FinishedCalls = 0;
         entry.OpenCalls.Clear();
+        entry.ReplyStarted = false;
         StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note), EventJson.Default.MessagePayload), stepExecutionId: null);
         ops.Add(new AppendEvent(sent));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
@@ -985,8 +986,10 @@ internal sealed partial class ThreadEngine(
         using (entry.Enter())
         {
             long seq = entry.NextSeq++;
-            entry.Live = new LiveMessage(seq, time.GetTimestamp());
-            Post(entry, new ItemsAppended([new AgentMessageItem(seq, [], IsStreaming: true, WasInterrupted: false)]));
+            string? model = entry.ReplyStarted ? null : entry.ModelAlias;
+            entry.ReplyStarted = true;
+            entry.Live = new LiveMessage(seq, time.GetTimestamp(), model);
+            Post(entry, new ItemsAppended([new AgentMessageItem(seq, [], IsStreaming: true, WasInterrupted: false, model)]));
             DateTimeOffset now = time.GetUtcNow();
             written = Queue(new WriteCommand([new OpenInFlight(new InFlightMessage(entry.Id, seq, stepExecutionId, runId.Value, now, now, string.Empty))], Flush: false, entry.Id));
         }
@@ -1046,7 +1049,7 @@ internal sealed partial class ThreadEngine(
         if (!string.Equals(text, streamed, StringComparison.Ordinal))
         {
             // The whole text the provider gave is the durable one (section 2.2): what streamed is replaced by it.
-            Post(entry, new ItemReplaced(new AgentMessageItem(live.Seq, BlockParser.ParseMessage(text), IsStreaming: false, interrupted)));
+            Post(entry, new ItemReplaced(new AgentMessageItem(live.Seq, BlockParser.ParseMessage(text), IsStreaming: false, interrupted, live.Model)));
         }
         else
         {
@@ -1057,7 +1060,7 @@ internal sealed partial class ThreadEngine(
         }
 
         entry.Live = null;
-        string payload = JsonSerializer.Serialize(new MessagePayload(MessageRoles.Agent, text, interrupted ? true : null), EventJson.Default.MessagePayload);
+        string payload = JsonSerializer.Serialize(new MessagePayload(MessageRoles.Agent, text, interrupted ? true : null, Model: live.Model), EventJson.Default.MessagePayload);
         StoredEvent stored = new(entry.Id, live.Seq, stepExecutionId, EventKinds.Message, time.GetUtcNow(), payload);
         Note(entry, stored);
         return new CloseInFlight(stored);
