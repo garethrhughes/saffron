@@ -97,15 +97,20 @@
             </Label>
 
             <!-- Lines 197 to 200. The frame gives the list no height limit: at most eight rows, then it scrolls (DQ-66). -->
-            <c:VirtualList Grid.Row="2" x:Name="FileList"
-                           SemanticProperties.Description="{x:Static g:ChangesSentences.FileList}"
-                           Margin="{x:Static d:Metrics+DiffPanel.FileListMargin}"
-                           Source="{Binding Files}"
-                           RowTemplate="{x:Static g:ChangedFileRowTemplate.Instance}"
-                           FixedRowHeight="{x:Static d:Metrics+DiffPanel.FileRowSlot}"
-                           FollowsTail="False"
-                           VerticalScrollBarVisibility="Never"
-                           IsVisible="{Binding HasFiles}" />
+            <!-- The list is one stop in the Tab order: the group takes focus and the keys, the rows take clicks. -->
+            <ContentView Grid.Row="2" x:Name="FileStop"
+                         AutomationProperties.IsInAccessibleTree="True"
+                         SemanticProperties.Description="{x:Static g:ChangesSentences.FileList}"
+                         Margin="{x:Static d:Metrics+DiffPanel.FileListMargin}"
+                         IsVisible="{Binding HasFiles}">
+                <c:VirtualList x:Name="FileList"
+                               SemanticProperties.Description="{x:Static g:ChangesSentences.FileList}"
+                               Source="{Binding Files}"
+                               RowTemplate="{x:Static g:ChangedFileRowTemplate.Instance}"
+                               FixedRowHeight="{x:Static d:Metrics+DiffPanel.FileRowSlot}"
+                               FollowsTail="False"
+                               VerticalScrollBarVisibility="Never" />
+            </ContentView>
 
             <!-- PLACEHOLDER (DQ-73): one line per note, My checkout's last. -->
             <VerticalStackLayout Grid.Row="3" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
@@ -124,15 +129,19 @@
 
             <!-- Line 202: the diff area, on term-bg, to the panel's foot. -->
             <Grid Grid.Row="5" BackgroundColor="{DynamicResource Color.TermBg}">
-                <c:VirtualList x:Name="DiffList"
-                               SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
-                               Source="{Binding Lines}"
-                               RowTemplate="{x:Static g:DiffLineRowTemplate.Instance}"
-                               FixedRowHeight="{x:Static d:Metrics+DiffPanel.DiffLineHeight}"
-                               TopInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
-                               BottomInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
-                               FollowsTail="False"
-                               IsVisible="{Binding HasFiles}" />
+                <ContentView x:Name="DiffStop"
+                             AutomationProperties.IsInAccessibleTree="True"
+                             SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
+                             IsVisible="{Binding HasFiles}">
+                    <c:VirtualList x:Name="DiffList"
+                                   SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
+                                   Source="{Binding Lines}"
+                                   RowTemplate="{x:Static g:DiffLineRowTemplate.Instance}"
+                                   FixedRowHeight="{x:Static d:Metrics+DiffPanel.DiffLineHeight}"
+                                   TopInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
+                                   BottomInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
+                                   FollowsTail="False" />
+                </ContentView>
                 <!-- PLACEHOLDER (DQ-67): why there is nothing to list. -->
                 <Label x:Name="Empty" Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionWrap}"
                        TextColor="{DynamicResource Color.TextSecondary}"

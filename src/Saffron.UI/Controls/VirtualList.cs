@@ -125,7 +125,7 @@ public sealed class VirtualList : ScrollView
             return false;
         }
 
-        double target = _layout.OffsetAfter(key, ScrollY, Height);
+        double target = _layout.OffsetAfter(key, ScrollY, Height, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
         _layout.UserScrolledTo(target, Viewport);
         _restore = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, target - TopInset));
         PostScroll();

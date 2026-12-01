@@ -13,6 +13,7 @@ public sealed partial class ThreadView : ContentView
     public ThreadView()
     {
         InitializeComponent();
+        ChangesPanel.LeaveRequested += () => Composer.FocusInput();
     }
 
     protected override void OnBindingContextChanged()
@@ -46,6 +47,12 @@ public sealed partial class ThreadView : ContentView
     private void ShowChangesPanel()
     {
         bool open = _thread is { IsChangesOpen: true };
+        if (!open && ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus)
+        {
+            // Closed from inside it (Ctrl+D): focus goes where it was before it came into the panel, the composer (X2d-C4).
+            Composer.FocusInput();
+        }
+
         double width = open && Width > 0 ? Metrics.DiffPanel.WidthFor(Width) : 0;
         if (ChangesColumn.Width.Value != width)
         {

@@ -69,6 +69,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         folders.Attach(window, page.Dispatcher);
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
+        AttachKeyboardStops(page);
         AttachDragRegions(page, window);
         if (options.FidelityOutputDirectory is not null && !HasFidelityHooks)
         {
@@ -151,6 +152,30 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         foreach ((KeyChord chord, ListKey key) in keys)
         {
             keyboard.Register(chord, () => VirtualList.KeyTarget?.HandleKey(key) ?? false);
+        }
+    }
+
+    // The UI names its keyboard stops (KeyboardStop.Keys); the platform makes each one widget that takes focus and says
+    // when it has it; the keys a stop may use are offered to the one in focus before anything else sees them. A stop
+    // that uses none of them (no stop in focus, or not its key) leaves the key to the widget that has focus.
+    private void AttachKeyboardStops(Page page)
+    {
+        ContainersAreNotKeyboardStops.LoadCss(
+            ContainersAreNotKeyboardStops.BuildCss(Hex(_palette.FocusRing), Math.Round(_palette.FocusRing.Alpha, 2), PlaceholderButtonStates.FocusRingWidth),
+            error => StylesheetRejected(logger, error));
+        foreach (IVisualTreeElement element in ((IVisualTreeElement)page).GetVisualTreeDescendants())
+        {
+            if (element is View view && KeyboardStop.GetKeys(view) is not null && view.Handler?.PlatformView is Gtk.Widget widget)
+            {
+                ContainersAreNotKeyboardStops.Attach(widget, focused => KeyboardStop.SetFocused(view, focused));
+            }
+        }
+
+        KeyboardStop.FocusRequested = static view => view.Handler?.PlatformView is Gtk.Widget widget && widget.GrabFocus();
+        foreach (string key in KeyboardStop.KeyNamesOffered)
+        {
+            KeyChord chord = new(KeyModifiers.None, key);
+            keyboard.Register(chord, () => KeyboardStop.Offer(chord));
         }
     }
 

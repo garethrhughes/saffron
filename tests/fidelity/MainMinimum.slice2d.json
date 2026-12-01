@@ -1,0 +1,39 @@
+{
+  "frame": "Main at the minimum window",
+  "note": "Feature 0005, section 10.5, on the thread-with-changes fixture at 960 by 640: the thread region keeps the window's width beside the rail and the side panel, the Changes panel is 300 wide at the right edge and runs to the foot, and its header row is laid out as at the design size. Compared with tests/fidelity/MainMinimum.reference.json, which is the rule of section 10.5 written as boxes (the scope group and its buttons at the frame's sizes, anchored 16 from the right edge), not a frame: DQ-71 asks the designer for the rule. The scope group's x and w and This round's x are shown and not judged here: they are the two boxes tests/fidelity/known-design-defects.tsv lists for Main, where the designer's reference is the judge; the group's right edge is held by Whole thread's x and w.",
+  "elements": [
+    {
+      "id": "main",
+      "reference": "main:minimum"
+    },
+    {
+      "id": "aside:Changes"
+    },
+    {
+      "id": "h2:Changes",
+      "compare": [
+        "x",
+        "y",
+        "h"
+      ]
+    },
+    {
+      "id": "div:Diff scope",
+      "compare": [
+        "y",
+        "h"
+      ]
+    },
+    {
+      "id": "button:This round",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Whole thread"
+    }
+  ]
+}

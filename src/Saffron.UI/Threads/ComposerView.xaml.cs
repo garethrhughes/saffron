@@ -46,6 +46,9 @@ public sealed partial class ComposerView : ContentView
         return natural <= Metrics.Composer.InputMaxHeight;
     }
 
+    /// <summary>Puts keyboard focus in the input: where Escape in the Changes panel sends it (feature 0005, section 10.4).</summary>
+    public bool FocusInput() => Input.Focus();
+
     public static double MinimumInputHeight(ComposerForm form) =>
         form == ComposerForm.NewThread ? Metrics.Composer.NewThreadInputMinHeight : Metrics.Composer.ReplyInputMinHeight;
 

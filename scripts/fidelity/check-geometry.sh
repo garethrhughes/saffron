@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Fidelity layers 1 and 2 (ADR 0015) for what slices 1 to 2c build: launches the Linux head under Xvfb on the
+# Fidelity layers 1 and 2 (ADR 0015) for what slices 1 to 2d build: launches the Linux head under Xvfb on the
 # in-memory fakes for each of the WsNew, Main, Providers, WsFailed and WsApproval frames in each of the three themes,
-# then compares
+# and for Main again at the minimum window (MainMinimum: 960 by 640, no frame), then compares
 #   - its element boxes with docs/design/reference/<Frame>.geometry.json (tests/fidelity/<Frame>.slice1.json for
 #     Providers; for WsNew tests/fidelity/WsNew.slice2c.json on the new-thread-project fixture, with the project,
-#     New worktree and main chips; for Main tests/fidelity/Main.slice2c.json on the thread-in-worktree fixture, with
-#     Open folder; for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture; for WsApproval
+#     New worktree and main chips; for Main tests/fidelity/Main.slice2d.json on the thread-with-changes fixture, with
+#     Open folder and the Changes panel open; for MainMinimum the same fixture against
+#     tests/fidelity/MainMinimum.reference.json, which is the rule of feature 0005, section 10.5 written as boxes;
+#     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture; for WsApproval
 #     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture, lists the elements;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -37,14 +39,12 @@ mkdir -p "$OUT" || fail "cannot create $OUT"
 # Frame and element id of each known design defect, tab-separated.
 grep -v -E '^(#|$)' "$REPO/tests/fidelity/known-design-defects.tsv" | cut -f 1,2 > "$OUT/known.tsv"
 
-WIDTH=$((1440 * SCALE))
-HEIGHT=$((900 * SCALE))
 STATUS=0
 # The fixture each frame is drawn from, and the file that lists what is compared.
 fixture_of() {
   case "$1" in
     WsNew) echo "new-thread-project" ;;
-    Main) echo "thread-in-worktree" ;;
+    Main|MainMinimum) echo "thread-with-changes" ;;
     WsFailed) echo "failed-after-tools" ;;
     WsApproval) echo "waiting-approval" ;;
     *) echo "$1" ;;
@@ -55,15 +55,31 @@ expectations_of() {
   case "$1" in
     WsFailed) echo "$REPO/tests/fidelity/WsFailed.slice2a.json" ;;
     WsApproval) echo "$REPO/tests/fidelity/WsApproval.slice2b.json" ;;
-    WsNew|Main) echo "$REPO/tests/fidelity/$1.slice2c.json" ;;
+    WsNew) echo "$REPO/tests/fidelity/$1.slice2c.json" ;;
+    Main|MainMinimum) echo "$REPO/tests/fidelity/$1.slice2d.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main Providers WsFailed WsApproval}; do
+# What the boxes are compared with: the designer's reference, but for the minimum window, which no frame draws.
+reference_of() {
+  case "$1" in
+    MainMinimum) echo "$REPO/tests/fidelity/MainMinimum.reference.json" ;;
+    *) echo "$REPO/docs/design/reference/$1.geometry.json" ;;
+  esac
+  return 0
+}
+
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
+  REFERENCE="$(reference_of "$FRAME")"
+  if [ "$FRAME" = "MainMinimum" ]; then
+    WIDTH=$((960 * SCALE)); HEIGHT=$((640 * SCALE))
+  else
+    WIDTH=$((1440 * SCALE)); HEIGHT=$((900 * SCALE))
+  fi
   for THEME in ${THEMES:-dark light flexoki-dark}; do
     RUN="$OUT/$FRAME.$THEME"
     if ! SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron" SCREEN_W="$WIDTH" SCREEN_H="$HEIGHT" GDK_SCALE="$SCALE" \
@@ -73,7 +89,7 @@ for FRAME in ${FRAMES:-WsNew Main Providers WsFailed WsApproval}; do
       continue
     fi
 
-    "$DOTNET" "$COMPARE" "$REPO/docs/design/reference/$FRAME.geometry.json" "$RUN/geometry.json" "$EXPECTATIONS" > "$RUN/geometry.md"
+    "$DOTNET" "$COMPARE" "$REFERENCE" "$RUN/geometry.json" "$EXPECTATIONS" > "$RUN/geometry.md"
     COMPARED=$?
     echo "$FRAME $THEME geometry: $(tail -n 1 "$RUN/geometry.md")"
     if [ "$COMPARED" -gt 1 ]; then

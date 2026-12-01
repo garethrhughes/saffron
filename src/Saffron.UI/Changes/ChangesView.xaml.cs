@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Changes;
+using Saffron.Contracts.Input;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Changes;
@@ -12,6 +14,28 @@ public sealed partial class ChangesView : ContentView
     public ChangesView()
     {
         InitializeComponent();
+
+        // Three stops in the Tab order (section 10.4): the scope group, the file list, the diff.
+        KeyboardStop.SetKeys(ScopeGroup, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForScope(changes, chord)));
+        KeyboardStop.SetKeys(FileStop, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForFiles(changes, chord)));
+        KeyboardStop.SetKeys(DiffStop, chord => Leaves(chord) || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move)));
+    }
+
+    /// <summary>Raised when Escape was pressed in the panel: focus belongs in the composer, and the panel stays open.</summary>
+    public event Action? LeaveRequested;
+
+    /// <summary>True while keyboard focus is in one of the panel's stops.</summary>
+    public bool HasKeyboardFocus => KeyboardStop.Focused is { } stop && (ReferenceEquals(stop, ScopeGroup) || ReferenceEquals(stop, FileStop) || ReferenceEquals(stop, DiffStop));
+
+    private bool Leaves(KeyChord chord)
+    {
+        if (!ChangesKeys.IsLeave(chord))
+        {
+            return false;
+        }
+
+        LeaveRequested?.Invoke();
+        return true;
     }
 
     protected override void OnBindingContextChanged()
@@ -45,7 +69,7 @@ public sealed partial class ChangesView : ContentView
     }
 
     // The list is as tall as its rows up to the eighth (DQ-66); XAML cannot multiply.
-    private void SizeFileList(ChangesViewModel changes) => FileList.HeightRequest = Metrics.DiffPanel.FileListHeight(changes.VisibleFileRows);
+    private void SizeFileList(ChangesViewModel changes) => FileStop.HeightRequest = Metrics.DiffPanel.FileListHeight(changes.VisibleFileRows);
 
     private void OnSelectionMoved(int index) => FileList.BringIntoView(index);
 }

@@ -48,6 +48,17 @@ public sealed class ChangesPanelTests : IDisposable
         return (harness, panel);
     }
 
+    // For what a fake records off the dispatcher, where no post can be waited on.
+    private static async Task WaitAsync(Func<bool> condition)
+    {
+        using CancellationTokenSource patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        patience.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(1, patience.Token);
+        }
+    }
+
     private static string[] Texts(ChangesViewModel panel) => [.. panel.Lines.Rows.Select(line => line.Text)];
 
     private static ChangedFile File(int ordinal, ChangeKind kind, string path) => new($"a:b:{ordinal}", kind, path);
@@ -194,6 +205,8 @@ public sealed class ChangesPanelTests : IDisposable
         panel.Open();
         await harness.Ui.Until(() => panel.IsLoaded);
 
+        // The first file must have been asked for, and so be the one that is held, before the second is chosen.
+        await WaitAsync(() => harness.World.Changes.Opened.Count == 1);
         panel.Select(panel.Files[1]);
         await harness.Ui.Until(() => !panel.IsFileLoading);
         hold.SetResult();

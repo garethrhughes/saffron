@@ -24,6 +24,8 @@ public enum ListKey
     PageDown,
     Home,
     End,
+    LineUp,
+    LineDown,
 }
 
 /// <summary>
@@ -195,10 +197,13 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         }
     }
 
-    public double OffsetAfter(ListKey key, double offset, double viewport) => key switch
+    /// <param name="line">How far an arrow key moves: one row of a list whose rows are one height.</param>
+    public double OffsetAfter(ListKey key, double offset, double viewport, double line = 0) => key switch
     {
         ListKey.PageUp => Math.Max(0, offset - viewport),
         ListKey.PageDown => Math.Min(BottomOffset(viewport), offset + viewport),
+        ListKey.LineUp => Math.Max(0, offset - line),
+        ListKey.LineDown => Math.Min(BottomOffset(viewport), offset + line),
         ListKey.Home => 0,
         _ => BottomOffset(viewport),
     };

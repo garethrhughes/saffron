@@ -253,6 +253,16 @@ public sealed class VirtualListLayoutTests
         Create(100).OffsetAfter(key, from, Viewport).ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData(ListKey.LineDown, 1000, 1020.4)]
+    [InlineData(ListKey.LineUp, 1000, 979.6)]
+    [InlineData(ListKey.LineUp, 10, 0)]
+    [InlineData(ListKey.LineDown, 5495, 5500)]
+    public void The_arrow_keys_move_by_a_line_and_stop_at_the_ends(ListKey key, double from, double expected)
+    {
+        Create(100).OffsetAfter(key, from, Viewport, line: 20.4).ShouldBe(expected, 1e-9);
+    }
+
     [Fact]
     public void Scrolling_within_a_page_of_the_top_asks_for_older_rows()
     {
