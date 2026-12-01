@@ -59,8 +59,8 @@ public static class RunSentences
             ? $"This version of {words.Runtime} ({version}) doesn't behave the way Saffron expects. See Providers in Settings."
             : $"This version of {words.Runtime} doesn't behave the way Saffron expects. See Providers in Settings.",
         RunErrorKind.UsageLimit => retryAfter is { } at
-            ? $"You've reached your plan's usage limit. It resets at {TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", CultureInfo.InvariantCulture)}. Send a message after that to continue."
-            : "You've reached your plan's usage limit. Send a message later to continue.",
+            ? $"You've reached your plan's usage limit. It resets at {TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", CultureInfo.InvariantCulture)}."
+            : "You've reached your plan's usage limit.",
         RunErrorKind.ModelUnavailable => "This model isn't available on your plan.",
         RunErrorKind.ProviderError => "The run stopped because of a provider error. Send a message to try again.",
         RunErrorKind.TimedOut => "The run stopped responding.",
@@ -92,10 +92,11 @@ public static class RunSentences
     public static bool CardLeadsToProviders(RunErrorKind kind) =>
         kind is not (RunErrorKind.FolderUnsafe or RunErrorKind.SandboxUnavailable or RunErrorKind.WorkspaceMissing or RunErrorKind.SandboxCheckoutGit);
 
-    /// <summary>The failure card's title (WsFailed; a single-agent thread has no step, DQ-32).</summary>
-    public const string FailureTitle = "The run stopped part-way through";
+    /// <summary>The failure card's title in a single-agent thread (ThreadCards, DQ-32). A workflow step's card is WsFailed's.</summary>
+    public const string FailureTitle = "The run stopped";
 
-    public const string RetryFromHere = "Retry from here";
+    /// <summary>The failure card's Retry (ThreadCards, DQ-32).</summary>
+    public const string Retry = "Retry";
     public const string StopTheThread = "Stop the thread";
     public const string OpenProviders = "Open Providers";
 
@@ -106,23 +107,27 @@ public static class RunSentences
     public const string RetriedLabel = "Retried";
 
     /// <summary>
-    /// The failure card's paragraph: the kind's own sentence, then how many tool calls finished (feature 0002,
-    /// section 6.2). A card that cannot be retried does not mention Retry: it offers Open Providers instead.
+    /// The failure card's paragraph (ThreadCards, DQ-32): the kind's own sentence, then, when a retryable run had
+    /// finished a tool call, "Everything up to the last tool call is saved." The card's buttons say what to do, so its
+    /// sentence never says to send a message; a usage limit's ends at the reset time (DQ-18), and closed while waiting
+    /// has its own (DQ-42).
     /// </summary>
     public static string ForFailureCard(FailureCard card, ProviderWords words, TimeZoneInfo zone)
     {
-        string kind = ForError(card.Kind, card.RetryAfter, words, zone);
-        string finished = card.ToolCallsFinished switch
+        ArgumentNullException.ThrowIfNull(card);
+        string kind = card.Kind switch
         {
-            <= 0 => "Nothing had finished.",
-            1 => "1 tool call finished before it stopped and is saved.",
-            _ => string.Create(CultureInfo.InvariantCulture, $"{card.ToolCallsFinished} tool calls finished before it stopped and are saved."),
+            RunErrorKind.ProviderError => "The run stopped because of a provider error.",
+            RunErrorKind.ProcessExited => "The run stopped unexpectedly.",
+            RunErrorKind.Interrupted => "The run was interrupted.",
+            RunErrorKind.StorageFailed => "Saffron couldn't save this thread.",
+            _ => ForError(card.Kind, card.RetryAfter, words, zone),
         };
-        string retry = !card.CanRetry ? string.Empty
-            : card.ToolCallsFinished <= 0 ? " Retry starts the turn again."
-            : " Retry continues from there.";
-        return $"{kind} {finished}{retry}";
+        bool saysSaved = card.CanRetry && card.ToolCallsFinished > 0 && card.Kind is not (RunErrorKind.UsageLimit or RunErrorKind.ClosedWhileWaiting);
+        return saysSaved ? $"{kind} {EverythingSaved}" : kind;
     }
+
+    private const string EverythingSaved = "Everything up to the last tool call is saved.";
 
     /// <summary>The status word at the right of a tool row (DQ-34).</summary>
     public static string ToolStatus(ToolCallStatus status) => status switch

@@ -6,7 +6,7 @@
 #   scripts/fidelity/check-slice2a.sh <empty out-dir> [Debug|Release]
 #
 # Writes under <out-dir>:
-#   retry/, stop/   AT-SPI roles and names of the tool rows and the failure card, and Retry from here (Enter)
+#   retry/, stop/   AT-SPI roles and names of the tool rows and the failure card, and Retry (Enter)
 #                   and Stop the thread (Space) from the keyboard, on failed-after-tools   (drive.json)
 #   captures/       the slice 2a fixtures in every theme at 2x, for the review by eye against
 #                   docs/design/reference/Main.*.png and WsFailed.*.png (M8)             (<fixture>.<theme>.png)

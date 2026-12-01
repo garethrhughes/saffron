@@ -8,7 +8,8 @@
 #     Open folder and the Changes panel open; for MainMinimum the same fixture against
 #     tests/fidelity/MainMinimum.reference.json, which is the rule of feature 0005, section 10.5 written as boxes: a
 #     regression guard from the design's own rule, not a designer frame, and its lines are labelled so;
-#     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture; for WsApproval
+#     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture, against
+#     reference/ThreadCards.geometry.json (a single-agent card is drawn there since delta 2026-12-01, DQ-32); for WsApproval
 #     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture, lists the elements;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -67,6 +68,7 @@ expectations_of() {
 reference_of() {
   case "$1" in
     MainMinimum) echo "$REPO/tests/fidelity/MainMinimum.reference.json" ;;
+    WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     *) echo "$REPO/docs/design/reference/$1.geometry.json" ;;
   esac
   return 0

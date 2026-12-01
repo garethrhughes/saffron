@@ -231,7 +231,7 @@ public sealed partial class TranscriptRowTemplate
     }
 
     /// <summary>
-    /// The failure card (WsFailed lines 91 to 99): the cross mark and title, the paragraph, and Retry from here
+    /// The failure card (WsFailed lines 91 to 99): the cross mark and title, the paragraph, and Retry
     /// (primary) or Open Providers, then Stop the thread (raised). Switch provider is not drawn: there is one
     /// adapter. Retry's hover, pressed, focus and disabled looks are the placeholders of DQ-7.
     /// </summary>
@@ -247,8 +247,9 @@ public sealed partial class TranscriptRowTemplate
 
         public FailureCardView()
         {
+            // ThreadCards: the cross is named "Failed", as the States legend names it (DQ-34).
             StatusMark mark = new() { Kind = StatusMarkKind.Stopped, VerticalOptions = LayoutOptions.Center };
-            SemanticProperties.SetDescription(mark, "Stopped");
+            SemanticProperties.SetDescription(mark, "Failed");
             DesignId.SetId(mark, CardStoppedId);
             _title.SetDynamicResource(StyleProperty, TextStyles.FailureTitle);
             _title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
@@ -264,7 +265,7 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(mark, 0, 0);
             heading.Add(_title, 1, 0);
 
-            _retry = PrimaryButton(RunSentences.RetryFromHere);
+            _retry = PrimaryButton(RunSentences.Retry);
             foreach (Button button in new[] { _providers, _stop })
             {
                 button.SetDynamicResource(StyleProperty, TextStyles.TextButton);

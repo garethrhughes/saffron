@@ -552,7 +552,8 @@ internal sealed partial class ThreadEngine(
         ContinueAsync(entry, (_, block) => (block, text), origin: null, cancellationToken);
 
     /// <summary>
-    /// Section 5.3: only a Failed thread whose error can be retried, and not before a usage limit's reset. With a
+    /// Section 5.3: only a Failed thread whose error can be retried; a usage limit's Retry does not wait for its reset
+    /// (delta 2026-12-01, DQ-18): a limit still in force fails the turn again. With a
     /// session, the turn resumes it with the note or the fixed text; without one, a new session gets the last
     /// message the user typed (and the note after it). Either is stored as a user message with origin retry.
     /// </summary>
@@ -564,7 +565,7 @@ internal sealed partial class ThreadEngine(
             entry,
             (current, block) =>
             {
-                if (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true } card || card.RetryAfter > time.GetUtcNow())
+                if (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true })
                 {
                     return (SendBlock.ThreadBusy, string.Empty);
                 }

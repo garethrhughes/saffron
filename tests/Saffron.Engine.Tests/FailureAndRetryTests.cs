@@ -125,7 +125,7 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Retry_after_a_usage_limit_waits_for_its_reset()
+    public async Task Retry_after_a_usage_limit_does_not_wait_for_its_reset()
     {
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.UsageLimit, retryable: true, retryAfter: DateTimeOffset.UtcNow.AddHours(1)));
@@ -133,7 +133,10 @@ public sealed class FailureAndRetryTests : IAsyncDisposable
         ThreadId later = await _fixture.RunThreadAsync("One", ThreadState.Failed);
         ThreadId passed = await _fixture.RunThreadAsync("Two", ThreadState.Failed);
 
-        (await _fixture.Engine.Threads.RetryAsync(later, note: null, Token)).ShouldBe(SendBlock.ThreadBusy);
+        // Delta 2026-12-01, DQ-18: Retry is enabled at once; a limit that has not reset fails the turn again.
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.UsageLimit, retryable: true, retryAfter: DateTimeOffset.UtcNow.AddHours(1)));
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.UsageLimit, retryable: true, retryAfter: DateTimeOffset.UtcNow.AddHours(1)));
+        (await _fixture.Engine.Threads.RetryAsync(later, note: null, Token)).ShouldBe(SendBlock.None);
         (await _fixture.Engine.Threads.RetryAsync(passed, note: null, Token)).ShouldBe(SendBlock.None);
     }
 

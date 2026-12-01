@@ -41,7 +41,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private bool _isLoadingOlder;
     private FailureCardRow? _card;
     private ApprovalCardRow? _approval;
-    private ITimer? _retryHold;
 
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
     public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
@@ -262,7 +261,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public Task PauseAsync() => Task.Run(() => _services.Threads.PauseAsync(Id, CancellationToken.None));
 
-    /// <summary>Retry from here: continues the failed run with no note (feature 0002, section 5.3). What it causes arrives as a batch.</summary>
+    /// <summary>Retry: continues the failed run with no note (feature 0002, section 5.3). What it causes arrives as a batch.</summary>
     public Task RetryFromCardAsync() => RetryAsync(note: null);
 
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
@@ -404,7 +403,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes.Announced -= OnChangesAnnounced;
         Changes.Dispose();
         _subscription?.Dispose();
-        _retryHold?.Dispose();
         EventLog.Dispose();
         Composer.Detach();
     }
@@ -678,8 +676,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Shows <paramref name="card"/> as the last row, in place of any card before it, or removes the card when null.</summary>
     private void ShowCard(FailureCard? card)
     {
-        _retryHold?.Dispose();
-        _retryHold = null;
         if (_card is not null)
         {
             RemoveCardRow(_card);
@@ -687,7 +683,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _card = null;
         Composer.IsRetryNote = false;
-        Composer.IsHeld = false;
         if (card is null)
         {
             return;
@@ -699,29 +694,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             RetryFromCardAsync,
             StopThreadAsync,
             OpenProvidersCommand);
-        TimeSpan untilReset = card.RetryAfter is { } at ? at - _services.Time.GetUtcNow() : TimeSpan.Zero;
-        if (card.CanRetry && untilReset > TimeSpan.Zero)
-        {
-            // A usage limit: Retry is drawn, and neither it nor the composer can send until the limit resets.
-            row.IsRetryEnabled = false;
-            Composer.IsHeld = true;
-            _retryHold = _services.Time.CreateTimer(_ => _services.Ui.Post(() => Release(row)), null, untilReset, Timeout.InfiniteTimeSpan);
-        }
-
+        // DQ-18: a usage limit does not hold Retry; its sentence says when the limit resets.
         _card = row;
         Composer.IsRetryNote = card.CanRetry;
         Rows.Add(row);
-    }
-
-    private void Release(FailureCardRow row)
-    {
-        if (!ReferenceEquals(_card, row))
-        {
-            return;
-        }
-
-        row.IsRetryEnabled = true;
-        Composer.IsHeld = false;
     }
 
     /// <summary>The index just past the last row of the item <paramref name="seq"/>, or the end when it has no row yet.</summary>

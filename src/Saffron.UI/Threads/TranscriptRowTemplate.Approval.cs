@@ -14,7 +14,7 @@ public sealed partial class TranscriptRowTemplate
     public const string CardNeedsYouId = "span:card-needs-you";
 
     /// <summary>
-    /// A primary button whose face is one label on the primary fill: Retry from here (WsFailed) and Allow once
+    /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. Its hover, pressed, focus and disabled looks are the
     /// placeholders of DQ-7.
     /// </summary>

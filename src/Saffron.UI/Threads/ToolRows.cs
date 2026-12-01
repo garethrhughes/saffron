@@ -188,19 +188,19 @@ public sealed partial class FailureCardRow : TranscriptRow
     [ObservableProperty]
     public partial string Body { get; set; }
 
-    /// <summary>False until a usage limit resets: Retry is drawn and cannot be pressed.</summary>
+    /// <summary>Whether Retry can be pressed. A usage limit no longer holds it (DQ-18).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RetryCommand))]
     public partial bool IsRetryEnabled { get; set; }
 
-    /// <summary>Retry from here is drawn for a kind that can be retried.</summary>
+    /// <summary>Retry is drawn for a kind that can be retried.</summary>
     public bool OffersRetry => Card.CanRetry;
 
     /// <summary>A kind that cannot be retried offers Open Providers in Retry's place, unless the Providers page cannot fix it.</summary>
     public bool OffersProviders => !Card.CanRetry && RunSentences.CardLeadsToProviders(Card.Kind);
 
     /// <summary>The buttons the card draws, in order. Switch provider is never one of them: there is one adapter.</summary>
-    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.RetryFromHere, RunSentences.StopTheThread]
+    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.Retry, RunSentences.StopTheThread]
         : OffersProviders ? [RunSentences.OpenProviders, RunSentences.StopTheThread]
         : [RunSentences.StopTheThread];
 

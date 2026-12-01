@@ -41,7 +41,7 @@ public sealed class FailureCardTests : IDisposable
 
         thread.Rows[^1].ShouldBeOfType<FailureCardRow>();
         thread.Rows[^2].ShouldBeOfType<RunErrorRow>();
-        CardRow(thread).Title.ShouldBe("The run stopped part-way through");
+        CardRow(thread).Title.ShouldBe("The run stopped");
     }
 
     [Fact]
@@ -51,23 +51,31 @@ public sealed class FailureCardTests : IDisposable
     }
 
     [Fact]
-    public void The_body_is_the_kinds_sentence_then_how_many_calls_finished()
+    public void The_body_is_the_kinds_sentence_then_that_what_finished_is_saved()
     {
-        FailureCardRow card = CardRow(Shown(Card(finished: 2)));
-
-        card.Body.ShouldBe("The run stopped unexpectedly. Send a message to continue. 2 tool calls finished before it stopped and are saved. Retry continues from there.");
+        // ThreadCards, DQ-32: "The run stopped responding. Everything up to the last tool call is saved."
+        CardRow(Shown(Card(RunErrorKind.TimedOut, finished: 2))).Body.ShouldBe("The run stopped responding. Everything up to the last tool call is saved.");
     }
 
     [Fact]
-    public void With_one_call_finished_the_count_is_singular()
+    public void The_cards_sentence_never_says_to_send_a_message()
     {
-        CardRow(Shown(Card(finished: 1))).Body.ShouldEndWith("1 tool call finished before it stopped and is saved. Retry continues from there.");
+        CardRow(Shown(Card(RunErrorKind.ProcessExited, finished: 1))).Body.ShouldBe("The run stopped unexpectedly. Everything up to the last tool call is saved.");
     }
 
     [Fact]
-    public void With_nothing_finished_retry_starts_the_turn_again()
+    public void With_nothing_finished_the_body_is_the_kinds_sentence_alone()
     {
-        CardRow(Shown(Card(RunErrorKind.TimedOut, finished: 0))).Body.ShouldBe("The run stopped responding. Nothing had finished. Retry starts the turn again.");
+        CardRow(Shown(Card(RunErrorKind.TimedOut, finished: 0))).Body.ShouldBe("The run stopped responding.");
+    }
+
+    [Fact]
+    public void A_card_closed_while_waiting_says_retry_asks_again()
+    {
+        FailureCardRow card = CardRow(Shown(Card(RunErrorKind.ClosedWhileWaiting, finished: 3)));
+
+        card.Body.ShouldBe("Saffron was closed while the agent was waiting for you. Retry asks again.");
+        card.ButtonLabels.ShouldBe(["Retry", "Stop the thread"]);
     }
 
     [Fact]
@@ -78,7 +86,7 @@ public sealed class FailureCardTests : IDisposable
         card.OffersRetry.ShouldBeTrue();
         card.IsRetryEnabled.ShouldBeTrue();
         card.OffersProviders.ShouldBeFalse();
-        card.ButtonLabels.ShouldBe(["Retry from here", "Stop the thread"]);
+        card.ButtonLabels.ShouldBe(["Retry", "Stop the thread"]);
         card.ButtonLabels.ShouldNotContain("Switch provider");
     }
 
@@ -122,7 +130,7 @@ public sealed class FailureCardTests : IDisposable
 
         (card.OffersRetry, card.OffersProviders).ShouldBe((false, false));
         card.ButtonLabels.ShouldBe(["Stop the thread"]);
-        card.Body.ShouldBe("The agent runtime's sandbox can't run commands on this machine. See the setup notes for the AppArmor fix. Nothing had finished.");
+        card.Body.ShouldBe("The agent runtime's sandbox can't run commands on this machine. See the setup notes for the AppArmor fix.");
     }
 
     /// <summary>Feature 0004, Z-3: commands never start in the user's own checkout with this CLI; the card points to New worktree and offers Stop only.</summary>
@@ -133,7 +141,7 @@ public sealed class FailureCardTests : IDisposable
 
         (card.OffersRetry, card.OffersProviders).ShouldBe((false, false));
         card.ButtonLabels.ShouldBe(["Stop the thread"]);
-        card.Body.ShouldBe("The agent runtime can't run commands in your own checkout with this version. Start a New worktree thread to run commands. Nothing had finished.");
+        card.Body.ShouldBe("The agent runtime can't run commands in your own checkout with this version. Start a New worktree thread to run commands.");
     }
 
     [Fact]
@@ -147,25 +155,20 @@ public sealed class FailureCardTests : IDisposable
     }
 
     [Fact]
-    public void A_usage_limit_holds_retry_until_it_resets()
+    public void A_usage_limit_offers_retry_at_once_and_its_sentence_ends_at_the_reset_time()
     {
+        // DQ-18: "You've reached your plan's usage limit. It resets at 12:30." with Retry enabled.
         DateTimeOffset resets = _harness.Time.GetUtcNow().AddMinutes(30);
-        ThreadViewModel thread = Shown(Card(RunErrorKind.UsageLimit, retryAfter: resets));
+        ThreadViewModel thread = Shown(Card(RunErrorKind.UsageLimit, retryAfter: resets, finished: 2));
         FailureCardRow card = CardRow(thread);
 
         card.OffersRetry.ShouldBeTrue();
-        card.IsRetryEnabled.ShouldBeFalse();
-        card.RetryCommand.CanExecute(null).ShouldBeFalse();
-        thread.Composer.Text = "Go on";
-        thread.Composer.CanSubmit.ShouldBeFalse();
-
-        _harness.Time.Advance(TimeSpan.FromMinutes(29));
-        card.IsRetryEnabled.ShouldBeFalse();
-        _harness.Time.Advance(TimeSpan.FromMinutes(1));
-
         card.IsRetryEnabled.ShouldBeTrue();
         card.RetryCommand.CanExecute(null).ShouldBeTrue();
+        thread.Composer.Text = "Go on";
         thread.Composer.CanSubmit.ShouldBeTrue();
+        string at = TimeZoneInfo.ConvertTime(resets, _harness.Time.LocalTimeZone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        card.Body.ShouldBe($"You've reached your plan's usage limit. It resets at {at}.");
     }
 
     [Fact]
@@ -254,11 +257,11 @@ public sealed class FailureCardTests : IDisposable
     [Fact]
     public void A_changed_card_replaces_the_old_one()
     {
-        ThreadViewModel thread = Shown(Card(finished: 1));
+        ThreadViewModel thread = Shown(Card(finished: 0));
 
         thread.Apply(Batch(new FailureChanged(Card(finished: 3))));
 
-        thread.Rows.Rows.OfType<FailureCardRow>().Single().Body.ShouldContain("3 tool calls finished");
+        thread.Rows.Rows.OfType<FailureCardRow>().Single().Body.ShouldContain("Everything up to the last tool call is saved.");
     }
 
     [Fact]
@@ -295,6 +298,6 @@ public sealed class FailureCardTests : IDisposable
     [Fact]
     public void The_cards_name_for_assistive_technology_is_its_title()
     {
-        CardRow(Shown(Card())).AccessibleName.ShouldBe("The run stopped part-way through");
+        CardRow(Shown(Card())).AccessibleName.ShouldBe("The run stopped");
     }
 }

@@ -364,7 +364,7 @@ public static class Metrics
         public const double TitleGap = 10;
         public const double ButtonGap = 8;
 
-        /// <summary>Retry from here: no border, radius 8, padding 7 by 12, 13px semibold on the primary fill.</summary>
+        /// <summary>Retry: no border, radius 8, padding 7 by 12, 13px semibold on the primary fill.</summary>
         public const double PrimaryRadius = 8;
         public const double PrimaryPaddingVertical = 7;
         public const double PrimaryPaddingHorizontal = 12;
@@ -374,7 +374,7 @@ public static class Metrics
 
     /// <summary>
     /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
-    /// 14, gap 10; the command in a term-bg box; Allow once as Retry from here, Always allow and Deny raised; the filler.
+    /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
     /// </summary>
     public static class ApprovalCard
     {
