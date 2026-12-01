@@ -17,6 +17,7 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | 7. Span markup: alias as family, points for pixels, bold only | `Corrections/SpanMarkupUsesAliasAndPoints.cs` | `BuildPangoMarkup` is right |
 | 11. A 200 ms transition on every widget | `Corrections/Gtk4Stylesheet.cs` (`* { transition: none }`) | the backend stops adding it |
 | 18, 19. No key events; `Completed` never fires | `Input/Gtk4KeyboardService.cs` | stays: it is the Linux `IKeyboardService` |
+| A layout, border or scroll view takes no keyboard focus and every button inside it is its own Tab stop (found by feature 0005, section 10.4) | `Input/ContainersAreNotKeyboardStops.cs` (the widget is focusable, nothing inside it is, a focus ring inside its edge, focus reported to the head; the head attaches it to each view the UI names with `KeyboardStop.Keys` and offers the stop in focus the arrow, paging, Home, End, Space, Enter and Escape keys through `Gtk4KeyboardService`) | MAUI has a focusable container and a key API the backend maps |
 | 18. `Editor` raises no key events (Enter cannot be told from Shift+Enter) | `Corrections/EditorRaisesNoKeyEvents.cs` (a key controller on the text view; the head decides) | MAUI has a key API the backend maps |
 | 18. `Editor` ignores its arranged height (`valign` start) | `Corrections/EditorIgnoresArrangedHeight.cs` | the handler stops aligning the widget |
 | 19, 24. `Entry.Completed` never fires | `Corrections/EntryCompletedNeverFires.cs` (`activate`) | the handler connects `activate` |

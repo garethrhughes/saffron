@@ -997,7 +997,7 @@ by step 0 in `src/Saffron.Core/Git/Snapshots.cs` and `GitTool.cs`; `Saffron.Git.
 |---|---|---|
 | The panel | `:189`: 420 wide, 1 px left border `border-color`, background `surface`, a column | `Saffron.UI/Changes/ChangesView`, a second column of `ThreadView`'s grid under the header row, beside the transcript, the event log and the composer (the frame's `aside` runs to the window's foot: `Main.geometry.json`, `aside:Changes`, x 1020, w 420) |
 | Header row | `:190`: padding 12 16, gap 10, centred | As drawn |
-| Title | `:191`: "Changes", 13 px, weight 600, `title-ink`, takes the free width | `Text.PanelTitle` |
+| Title | `:191`: "Changes", 13 px, weight 600, `title-ink`, takes the free width | As built: `Text.BodySemibold`, which is 13 px at weight 600; `Text.PanelTitle` is the side panel's 12 px tracked title (X2d-C1) |
 | Scope group | `:192`: gap 2, radius 8, background `surface-raised`, padding 2 | Two `ContentButton`s in a group named "Diff scope" |
 | Scope button, pressed | `:193`: no border, radius 6, background `surface`, `title-ink`, padding 3 9, 12 px, weight 500 | As drawn. The reference boxes: "This round" 76.5 by 23.5, "Whole thread" 91.5 by 23.5 |
 | Scope button, not pressed | `:194`: transparent, `title-ink`, 12 px, regular weight | As drawn; hover, focus and disabled are `PlaceholderButtonStates` (DQ-7) |
@@ -1008,8 +1008,8 @@ by step 0 in `src/Saffron.Core/Git/Snapshots.cs` and `GitTool.cs`; `Saffron.Git.
 | Diff area | `:202`: fills the rest, 1 px top border `border-color`, background `term-bg`, padding 10 0, Geist Mono 12, line height 1.7, `text-primary` | A `VirtualList`, `FixedRowHeight` 20.4 (12 by 1.7), a new text style `Text.DiffLine` |
 | First line | `:203`: `@@ <path>` in `text-secondary`, padding 0 16 | As drawn, once per file. A later hunk's line is git's own `@@ -a,b +c,d @@` in `text-secondary` (DQ-69) |
 | Context line | `:204`: two spaces, then the text | As drawn |
-| Removed line | `:205`: `- ` then the text; background `danger` at 16% | Colour role `danger-16`, added to `DerivedRoles.AlphaOfRole` in the tokens generator if a frame has not already brought it in |
-| Added line | `:206`: `+ ` then the text; background `ok` at 16% | Colour role `ok-16`, the same way |
+| Removed line | `:205`: `- ` then the text; background `danger` at 16% | As built: the role `diff-del-bg` (`Color.DiffDelBg`), which `DerivedRoles.AlphaOfRole` already generated as `danger` at 16%; the generator is unchanged (X2d-C1) |
+| Added line | `:206`: `+ ` then the text; background `ok` at 16% | As built: `diff-add-bg` (`Color.DiffAddBg`), the same way |
 | A long line | `:203-217`: `white-space: pre; overflow: hidden`: clipped, no wrap | Clipped as drawn (DQ-70) |
 | Commit bar | `:219-223`: "Commits wait for the reviewer", Commit, Open PR | **Left out** (slice 5; the brief's default). The diff area runs to the foot. Recorded as a divergence in the geometry file's left-out list by name |
 
@@ -1088,7 +1088,7 @@ Geometry at 1440 by 900, 1 px, three themes, with `thread-with-changes` (a super
 
 | Id | Compared | Why not the rest |
 |---|---|---|
-| `aside:Changes` | x, w | 2d has no workflow strip (slice 3), so the panel starts 48 higher than the frame and is that much taller |
+| `aside:Changes` | x, w | 2d has no workflow strip (slice 3), so the panel starts 46 higher than the frame (measured: y 102 for the frame's 148) and is that much taller |
 | `h2:Changes` | x, h | Its width follows the scope group |
 | `div:Diff scope`, `button:This round`, `button:Whole thread` | x, w, h | y as above |
 | `button:Diff` (reference `button:Diff⌘D`) | w, h | Terminal is absent and two placeholder buttons follow, so x differs |
@@ -1107,6 +1107,52 @@ panel unchanged. So 2d builds three parts, each usable alone: the panel's frame 
 at the right), `ChangedFileList` (row padding and selection are parameters), and the diff list. Slice 5 swaps the
 slot and the body and adds the Commit bar at the foot; it undoes nothing. "View the whole diff" (`WsDone:112`) is
 the Changes panel with Whole thread.
+
+### 10.8 As built (stream C, the panel; pending review by Gareth Hughes)
+
+- **The panel** (`src/Saffron.UI/Changes/ChangesView.xaml`, `ChangesViewModel.cs`): a second column of `ThreadView`'s
+  grid under the header row, to the window's foot. The header row (the title, the scope group of two `ContentButton`s),
+  one line above the file list (a round still running, a snapshot being taken, or one that failed, in `danger`), the
+  file list, one line per note under it, a 1 px rule, then the diff on `term-bg`. The Commit bar is left out. The
+  panel's width is `Metrics.DiffPanel.WidthFor(main width)`: 420, narrowing to 300 where the thread column would lose
+  its 356 (section 10.5).
+- **The view model** takes `IChangesService`, the UI dispatcher, the clock and the thread's id. It asks for nothing
+  until the panel is opened; closing it, switching scope and selecting another file each let go of the stream before,
+  which is what stops a git still running. A list's rows and a file's rows are made on the thread that reads the
+  stream; each list is one post and each batch of lines one post and one append (`VirtualRows.AddRange`). A new list
+  selects the same path again and reads the file again only when its id changed; a scope switch always reads it again.
+- **The file list** (`ChangedFileRowTemplate`): a `VirtualList` of 29.4 px slots (a 27.4 px row and the 2 px gap), at
+  most eight in view (DQ-66). A row is a `ContentButton`: the mark in Geist Mono 600 (`Text.DiffMark`: A in `ok`, D in
+  `danger`, M in the row's ink), the path cut at its end; the selected row's `surface-active` fill is a layer of its
+  own. A list cut at the file bound ends with "and 312 more files", which is text and cannot be selected.
+- **The diff** (`DiffLineRowTemplate`): a `VirtualList` with `FixedRowHeight` 20.4, 10 px above the first row and under
+  the last, read from its top. `Text.DiffLine` is Geist Mono 12 at line height 1.7. A row view is pooled per look
+  (plain, added, removed, secondary), so showing a row sets its text and its name only. The first line is `@@ <path>`,
+  drawn the moment the file is selected; the first hunk's header gives way to it and later ones are git's own
+  (X2d-0-2). A line longer than the panel is cut at the row's edge. A file that is not rendered, a link, a cut diff and
+  a change of line endings alone are each a line in the secondary ink under the `@@` line or after the last line; a
+  panel with no list says why in `Text.CaptionWrap` in the diff area. The sentences are in `ChangesSentences`.
+- **Diff and Ctrl+D** (`ThreadViewModel`, `ThreadView.xaml`): a `ContentButton` after Pause with the key cap from
+  `IKeyboardService.Describe`; its border is `accent` while the panel is open. The chord is registered while a thread
+  is shown. The flag is `ChangesPanelState`, held by `WorkspaceViewModel` and handed to each thread it shows (O-12).
+  The button's name is "Diff, changes could not be recorded" while `ChangesNotRecorded` is set.
+- **Keyboard** (`Controls/KeyboardStop.cs`, `ChangesKeys.cs`; on Linux
+  `Saffron.Platform.Linux/Input/ContainersAreNotKeyboardStops.cs`): the scope group, the file list and the diff are
+  one Tab stop each, in that order, each with the placeholder focus ring drawn inside its edge. In the scope group Left
+  is This round and Right is Whole thread, and Space or Enter presses the other one (X2d-C3). In the file list Up,
+  Down, Home and End move the selection, and the diff follows after 150 ms of rest. In the diff Up and Down move a
+  line, Page Up and Page Down a page, Home and End to the ends. Escape in any of the three puts focus in the composer
+  and leaves the panel open; Ctrl+D from inside the panel closes it and puts focus in the composer (X2d-C4).
+- **Accessibility**: the panel is a group named "Changes", the scope group "Diff scope", its buttons "This round,
+  selected" and "Whole thread"; the lists are groups named "Changed files" and "Diff"; a row is a button named
+  "Modified, src/core/session.ts"; a line is a group named "Added: provider: Provider,". A state sentence is
+  announced when it replaces the list. Rows not realised are not in the tree, and text cannot be selected across
+  rows: the virtual list's recorded gaps.
+- **`VirtualList`** gained what a list read from its top needs: `FollowsTail` (false: it starts at the top and rows
+  added below never move it), `BottomInset`, `BringIntoView`, the line keys, fixed-height rows placed edge to edge on
+  whole pixels (a 20.4 px line is drawn 20 or 21 px tall, no edge more than half a pixel from where the frame has it,
+  so no line of the background shows between two filled rows), and one measure of each pooled view when it is first
+  placed (a view that was never measured arranges its centred content at nothing).
 
 ## 11. Deletion, retention and agents
 
@@ -1245,7 +1291,7 @@ repository's work tree and only against repositories made there. The section's p
 differ from the pasted setup and change no command under test: `HOME` is an empty folder unless a check plants a
 config (so the developer's own global config plays no part); `snap` is NUL-safe (V2d-10's name with a newline);
 controls drop one pair or flag at a time. No 2.35.2 build was to hand and the network was down, so **the floor
-version is still owed** for every row. V2d-16 was not run (below).
+version is still owed** for every row. V2d-16 was run later by stream C, on the panel it needs (its row below).
 
 **No stop condition was hit.** V2d-2: nothing of the user's is written, byte for byte, in a main checkout and in
 a linked worktree. V2d-15: no snapshot or diff command opens the repository's config. V2d-7, V2d-8, V2d-10: no
@@ -1272,7 +1318,7 @@ behind a link must go through `--force-remove`) and Z2d-2 (git dies with SIGBUS 
 | V2d-13 | `v13-cost.sh` on a clone of this repository (1,402 files, 52 MB) and on `v13-make-large.sh`'s synthetic one (100,001 files, 970 MB, packed); warm cache (no root to drop it) | **Passed; one finding (Z2d-8)** | Section 3.6's table. Unchanged tree 26 ms and 131 to 135 ms; 10 files 39 ms and 158 to 182 ms; seed from `HEAD`'s tree 157 ms and 7.1 s; 5,000 new files 0.87 s and 1.0 s, the same with `core.fsyncMethod=batch`. Racy files: a seed taken in the checkout's own second makes `diff-files` re-read them at every capture until the private index is next written | 3.6. O-4 stays. No `batch` pair |
 | V2d-14 | `find … -newer mark` after V2d-2; `v14-freshen.sh`: a snapshot of a file put back to its committed bytes, with the repository's objects loose, packed, and made read-only | **Passed with the allowed case (Z2d-6)** | After V2d-2: nothing under the user's git folder is newer. When the content is already there: the borrowed blob and tree files (loose), or the one pack file (packed), have a new modification time and the same bytes (`utimensat` in the trace), read-only or not; the content is not written to the store again | Section 2; 3.7's test; section 16 |
 | V2d-15 | `v15-strace.sh`: `strace -f` (opens, execs, and every call that changes a file) around two snapshots and around commands 3, 4, 12 to 16, against a repository whose config has an fsmonitor program, an include, a required filter, `core.hooksPath`, hooks, `info/attributes` naming the filter. **Control:** the same snapshot with the git folder the user's | **Passed (stop condition not hit)** | 0 opens of the user's `config` in all three traces; the only programs started are `git` (and the script's own `bash`, `env`, `rm`); no marker. Under the user's git folder only `objects/` is opened, read-only: loose objects, `pack/`, and `info/alternates`, `commit-graph`, `multi-pack-index` (absent here); no open for writing; the one changing call is V2d-14's `utimensat`. Config opened: the store's only. Attributes opened: the store's `info/attributes`, the tree's `.gitattributes`, and `/etc/gitattributes` (Z2d-5; not opened with `GIT_ATTR_NOSYSTEM=1`). Command 2 opens the user's config, by design. Control: 12 opens of the user's config, and the filter, both hooks and the included fsmonitor program ran | Section 2; 3.2's environment |
-| V2d-16 | Not run | **Owed to stream C** | It needs the `changes-20000-lines` fixture, a diff row and the panel, none of which exists, and nothing built puts 20,000 fixed-height rows in one `VirtualList`: the transcript pages its rows and the event log has no large fixture. Building them now would be building UI. What the harness can measure today, for a baseline only: `run-headless.sh … --fidelity-fixture long-thread --fidelity-measure 4` (200 of 5,000 rows loaded, variable heights, a streaming tail): 241 frames, p50 3.3 ms, p95 5.3 ms, max 20.9 ms, one frame over 16.7 ms, 16 row views | Stream C runs V2d-16 on its fixture before it builds the lists on it, with the same `--fidelity-measure` hook |
+| V2d-16 | Stream C, 2026-12-01, once the view models and a first cut of the panel existed and before the lists were finished on it: `scripts/fidelity/run-headless.sh <dir> --fidelity-fixture changes-20000-lines --fidelity-measure 6` (`Fidelity/Gtk4Shell.Changes.cs`; also the `perf` part of `check-slice2d.sh`). The hook closes the panel, opens it and writes `perf.json`: 20,000 rows of 20.4 px in one `VirtualList` with `FixedRowHeight`, the fake sending its eleven batches unpaced (the worst case: the engine paces them at 30 a second); every post to the UI thread timed by a wrapper the fidelity build puts round the dispatcher; frames from the GTK frame clock's before-paint to after-paint; then 6 s of scrolling in 240 px steps, End and Home; the box of the fixture's one 5,000-character line; Whole thread's 2,000 files, 60 Down keys and End. Debug build, Xvfb, GTK's cairo renderer, six runs on the final code, **on a machine the other two streams share and may have been building on (not checked)** | **Passed for the first lines and the long line. The post and frame targets were met in four runs of six** | **First lines:** applied 4.4 to 35.8 ms after the panel was asked to open, painted 36.6 to 139.5 ms (target 300 ms). All 20,000 lines painted 45.3 to 139.5 ms. **Longest post while the batches arrive:** 2.3, 2.3, 3.4 and 4.1 ms in four runs; **21.4 and 75.4 ms in the two runs that were slow throughout** (13 posts each; nothing else in those runs separates the panel from the machine). **Frames while loading:** longest 25.0 to 91.0 ms, one or two frames over 16.7 ms in every run (the frame that first lays the panel out). **Scrolling:** p50 6.1 to 7.5 ms; p95 7.2 to 8.1 ms in three runs, 13.7, 13.8 and 27.5 ms in the others; longest 20.7 to 82.7 ms; 1 frame over 16.7 ms of about 408 in three runs, 8, 11 and 50 in the others. 50 row views after loading, 116 after scrolling (four pools, one per look), never more; scroll extent 408,020 px (20,000 x 20.4 + 20) with no misbehaviour seen. **The 5,000-character line:** its row is 419 by 20 (the panel's width; 20.4 placed on whole pixels), its label 403 wide from the 16 px padding, the list's horizontal extent 419 for a 419 page: clipped at the row's edge, no sideways growth, the row keeps its height (also in the 2x captures). **2,000 files:** the list painted 36.8 to 46.9 ms after the scope was switched (92.5 ms in the slowest run); longest post 9.5 to 16.0 ms; 49 row views; holding Down: longest frame 19.5 to 44.3 ms | Nothing in the design: batches stay at 500 then 2,000, and the diff list does not page its rows. One thing was built because of what it found: a list's rows are made off the UI thread (the 2,000-file reset took a 16.9 ms post in the first run, before that change; 9.5 to 16.0 ms after). **Recommended and owed:** run it again on a quiet machine and on a Release build before the numbers are fixed against [ADR 0017](../decisions/0017-performance-budgets.md); the two slow runs cannot be told from a busy machine here. It is printed and not asserted |
 
 Also seen, outside the numbered claims (`v01-extras.sh`): a repository that moved leaves git saying "unable to
 normalize alternate object path" and failing at `write-tree`; a borrowed blob deleted from the user's objects
@@ -1283,7 +1329,7 @@ writes that content into the store.
 only: random bytes and paths under the throwaway folder; root is needed to delete them, and they expire by
 systemd's own rules). The apport crash file it made in `/var/crash` was removed.
 
-**Still owed:** V2d-16 (stream C); every row on the floor git, 2.35.2, which is CI's job once it runs the Git
+**Still owed:** V2d-16 again on a quiet machine and a Release build (its row says why); every row on the floor git, 2.35.2, which is CI's job once it runs the Git
 tests per version (R-046's treatment); V2d-13 with a cold cache and on the owner's own largest repository.
 
 ## 14. Acceptance criteria: the design's reading and the tests
@@ -1420,7 +1466,88 @@ runs M-D1 to M-D6 and writes the "as built" tables with every departure, as feat
 
 **Stream B as built.** Not built yet: stream B writes here, and nowhere else in this document.
 
-**Stream C as built.** Not built yet: stream C writes here, and nowhere else in this document.
+**Stream C as built** (developer C, 2026-12-01, branch `stream-2d-c`; pending review by Gareth Hughes). What exists
+is [section 10.8](#108-as-built-stream-c-the-panel-pending-review-by-gareth-hughes); V2d-16 is in
+[section 13.1](#131-results-engine-developer-2026-12-01-git-2530-linux). Built and checked against
+`FakeWorld.Changes` and the nine fixtures only: **the panel has not been shown a real `ChangesService`**, which is
+stream B's and not merged here.
+
+- **Files.** New: `src/Saffron.UI/Changes/` (`ChangesViewModel`, `ChangesRows`, `ChangesSentences`, `ChangesKeys`,
+  `ChangesPanelState`, `ChangesView`, `ChangesRowTemplates`), `src/Saffron.UI/Controls/KeyboardStop.cs`,
+  `src/Saffron.Platform.Linux/Input/ContainersAreNotKeyboardStops.cs`, `src/Saffron.App.Linux/Fidelity/Gtk4Shell.Changes.cs`
+  and `AppLifetime.Fidelity.cs`, `scripts/fidelity/check-slice2d.sh` and `drive_slice2d.py`,
+  `tests/fidelity/Main.slice2d.json`, `MainMinimum.slice2d.json` and `MainMinimum.reference.json`. Changed:
+  `ThreadViewModel`, `ThreadView`, `WorkspaceViewModel`, `ComposerView` (`FocusInput`), `VirtualList` and its layout,
+  `Metrics` (`DiffPanel`), `TextStyles` (`Text.DiffLine`, `Text.DiffMark`), `ContentButton` and `ButtonStates` (three
+  variants: `HeaderToggle`, `Segment`, `FileRow`), `Gtk4KeyMap` (the arrows and Space have names), `Gtk4Shell`,
+  `AppLifetime`, `SaffronApp`, `check-geometry.sh`, `known-design-defects.tsv`, the fixtures and the UI test harness.
+  No project or package reference, no generated colour and no Contracts file changed.
+- **Shared files, for the lead.** `ThreadServices` gained a seventh member, `IChangesService Changes`; the two heads
+  pass it (`AppLifetime.cs`, `SaffronApp.cs`). `src/Saffron.App/SaffronApp.cs` is changed blind: that head has never
+  been built. `AppLifetime` gained `static partial void WrapDispatcher`, implemented only in a fidelity build.
+  `tests/Saffron.Platform.Linux.Tests/Gtk4KeyTests.cs` is outside the ownership table and was changed with
+  `Input/Gtk4KeyMap.cs`: its "Left is no chord" case is now F1, and the arrows and Space are in the names test.
+  `Fixtures.Changes20000Lines` now has one 5,000-character line and lists 2,000 files in Whole thread (V2d-16);
+  `ChangesFixturesTests` says so.
+- **Tests.** `dotnet test --solution`: 2,782 passed, 0 failed (step 0: 2,665). New in `tests/Saffron.UI.Tests`:
+  `ChangesPanelTests`, `ChangesInThreadTests`, `ChangesKeysTests`, `ChangesRowViewTests`, `KeyboardStopTests`, and
+  cases in `ChangesFixturesTests`, `VirtualListLayoutTests` and `TextStylesTests`. The tests were written before the
+  code; a stub to see them red did not build (warnings are errors), so each enforcing line was broken once instead
+  and seen red, then restored (corrections-log pattern 3): Open asking for nothing; the first hunk's header kept; a
+  key reading its file at once; the scope asked for; the path not kept across lists; a failed recording not said; the
+  Diff button's name; the chord outliving the thread; a thread no longer shown following the flag; a hidden stop
+  taking keys; a modified key taken by the scope group; the count row selectable; a list read from its top sticking
+  to its tail; a sentence not announced; the panel open at start; closing keeping the streams; the snapshot's flag
+  ignored; Whole thread's "no changes" sentence; the eight-row cap; the selected fill. Two of them were green at first
+  (the thread no longer shown, the count row) and their tests were made able to fail. Two stayed green and are the
+  same behaviour by another line: reading a file again when its id is unchanged (`OpenSelected` refuses it too), and
+  a pooled row view still listening to its old row (it draws from its current row; only the reference is kept).
+- **Geometry** (`check-geometry.sh`, three themes, 1 px; exit 0). `Main` is now drawn from `thread-with-changes` with
+  the panel open: 31 of 34 boxes within 1 px in each theme. The three outside are reported by name as known design
+  defects: `span:Needs you` (slice 1's) and two new ones, `div:Diff scope` (x 1249 for 1250.5, w 175 for 173.5) and
+  `button:This round` (x 1251 for 1252.5) (X2d-C6). Within: `aside:Changes` x 1020, w 420 (y 102 for the frame's 148:
+  no workflow strip); `h2:Changes` x 1037, h 18 for 19 (w 202 for 203.5, not judged); `button:Whole thread` 1330, 92
+  by 23 for 1330.5, 91.5 by 23.5; `button:This round` 77 by 23 for 76.5 by 23.5; the scope group's h 27 for 27.5;
+  `button:Diff` h 31 (w 104 for 76.5 and x, not judged: X2d-C7). `MainMinimum` (960 by 640, against the rule of
+  section 10.5 written as boxes, not a frame): 6 of 6: `main` 304, 44, 656 by 596; `aside:Changes` 660, 102, 300 by
+  538. Colours: every sampled point equals its role in every run. The other frames are unchanged: WsNew 30 of 30,
+  Providers 22 of 22, WsFailed 3 of 3, WsApproval 4 of 4.
+- **Keyboard and the accessibility tree** (`check-slice2d.sh`, AT-SPI and synthetic keys in the isolated session;
+  exit 0): toggle 13 of 13, keys 22 of 22, long 10 of 10, not-recorded 5 of 5, scratchpad 3 of 3, empty 5 of 5. The
+  `long` scenario failed once for a real reason while it was written (it had focused the Diff button, which shares
+  the diff's name), so its checks can fail. **Not run:** a screen reader itself (Orca); the tree it reads is what was
+  checked.
+- **Captures** (the same script): the nine fixtures, the minimum window and three keyboard states in three themes at
+  2x, 39 images. Reviewed by eye by the developer against `reference/Main.*.png` in the dark theme, and one sheet in
+  light and Flexoki: the header row, the file rows and the fifteen diff lines match the frame's text, colours and
+  order. **Not done:** the overlay and pixel diff of ADR 0015, which are not built.
+
+Departures from sections 9, 10 and 15, **all pending review by Gareth Hughes**:
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2d-C1 | The title in `Text.BodySemibold`; the line fills from the existing roles `diff-del-bg` and `diff-add-bg`; the tokens generator untouched | `Text.PanelTitle`; new roles `danger-16` and `ok-16` | `Text.PanelTitle` is the side panel's 12 px tracked title, not the frame's 13 px at 600. The two roles were already generated as `danger` and `ok` at 16% |
+| X2d-C2 | `IChangesService` reaches a thread through `ThreadServices`; the flag is `ChangesPanelState`, owned by `WorkspaceViewModel` and passed to `ThreadViewModel` as an optional third argument | "View models take `IChangesService` by constructor", with no shape given for the flag | `ThreadServices` is what every thread view model is built from, one per window; a thread built with no flag (a test) has its own, closed |
+| X2d-C3 | The scope group is one stop and the arrows choose: Left is This round, Right is Whole thread, Space or Enter presses the other | "Left and Right move between its two buttons and Space or Enter presses" | One stop cannot also hold a second focus without a cursor look nobody has drawn. DQ-83 |
+| X2d-C4 | Ctrl+D never moves focus when it opens the panel; closing it from inside puts focus in the composer, as Escape does | "Ctrl+D closes it and puts focus where it was" | Where focus was before it entered the panel is not known to the UI; from anywhere else it is still there. The composer is where typing continues |
+| X2d-C5 | Inside a stop nothing takes keyboard focus: a file row and a scope button answer a click and the stop's keys, not Tab. The two lists are wrapped in named groups, which are the stops. A click on a row does not move keyboard focus to the list | "A `ContentButton` per row", "the file list is one stop" | On GTK a focusable container's children must give up focus for it to be one stop, and a scroll view cannot be named (gap 28). The click-to-focus is not built |
+| X2d-C6 | `div:Diff scope` and `button:This round` are listed in `known-design-defects.tsv` | Within 1 px, or a failing check | The reference's boxes do not add up (DQ-79); with text on whole pixels (backend gap 3) both labels round up and the group is 175 wide: 1.5 from the reference, 1.0 from boxes that add up. **The other reading is that this widens the tolerance by half a pixel for two boxes: the owner should say.** `MainMinimum` shows the same two numbers and does not judge them |
+| X2d-C7 | `button:Diff` is judged on its height only; the minimum window is judged against `tests/fidelity/MainMinimum.reference.json` | Section 10.6: w and h; "the minimum window size" with no reference named | The key cap reads "Ctrl D" on Linux (ADR 0003, amended 2026-11-30), 104 wide for the frame's 76.5. No frame draws 960 by 640, so the rule of section 10.5 is the reference |
+| X2d-C8 | A file that is not rendered says so as a line of the diff (Geist Mono, secondary ink) under its `@@` line; only a panel with no list uses `Text.Caption` with padding 10 16 | Section 10.2: every sentence in `Text.Caption`, padding 10 16 | The `@@ <path>` line stays where it is while the file loads and after; a cut diff's count was already a line |
+| X2d-C9 | Copy the design did not give: "Nothing has been recorded for this thread yet."; "Only line endings changed."; "Binary file. 48 KB." and "Binary file. Was 44 KB." for an added and a deleted one; "More than 4,512 more lines not shown."; "1 other file could not be recorded."; "and 1 more file". The failed line is also said above a sentence; the working and recording lines only beside a list or "No changes"; notes only there too | Section 10.2 silent | Each state can occur. DQ-67, DQ-68, DQ-73, DQ-82 |
+| X2d-C10 | `VirtualList`: `FollowsTail`, `BottomInset`, `BringIntoView`, line keys, whole-pixel placement of fixed rows, first measure of a pooled view | "A `VirtualList` with `FixedRowHeight`, as the event log's is" | The event log follows its tail and has whole-pixel rows. A diff starts at its top, and a 20.4 px row left a line of the background between filled rows |
+
+**Divergences from the frame** (`Main.dc.html:189-223`): no Commit bar (slice 5); the panel starts at y 102, not 148
+(no workflow strip); the line "Showing the last finished round." above the file list, which the frame does not draw
+on the same state (DQ-82); the key cap "Ctrl D"; Events and Delete after Diff and no Terminal; diff rows 20 or 21 px
+tall in place of 20.4; the scope group 1.5 px wider; a focus ring on the three stops (DQ-83).
+
+**Owed or not verified.** The panel on the real engine (after stream B merges: M-D1 to M-D5). V2d-16 on a quiet
+machine and a Release build. At the minimum window the thread header's content overlaps (DQ-80) and, with the panel
+open, the composer's last chip runs under Send (DQ-81): seen in the capture, not fixed. A screen reader. The Windows
+and Mac Catalyst head (never built): `ContentButton` there has no keyboard, and nothing makes a keyboard stop. Hover
+and pressed looks on the new buttons are the placeholders and were not looked at. Line 18 of this document still
+says V2d-16 is owed: it is outside this stream's headings.
 
 ## Privacy screening
 
@@ -1684,6 +1811,24 @@ into the Saffron collection's designer-questions note.
   DQ-54's "Making a worktree…").
 - **DQ-78** A long path in the file list: the frame cuts the end (built: as drawn; the file's name is what gets
   cut). The start instead?
+- **DQ-79** (stream C) The scope group's boxes in `Main.geometry.json` do not add up: the group is 173.5 wide, but
+  its 2 px padding, This round (76.5), the 2 px gap and Whole thread (91.5) come to 174, and the gap between the two
+  buttons is 1.5 where the markup says 2. On Linux, where text is placed on whole pixels, the group is 175 wide and
+  starts at 1249: which boxes are right? (Recorded in `tests/fidelity/known-design-defects.tsv`, X2d-C6.)
+- **DQ-80** (stream C) The thread header when the window is narrow: at 960 wide the title, the path, the location chip
+  and Pause, Diff, Events and Delete do not fit in 656 px and are drawn over each other (they did not fit before Diff
+  either). What gives way, and in what order?
+- **DQ-81** (stream C) The composer beside an open panel at the minimum window: in the 356 px the thread column
+  keeps, the three chips and Send do not fit and the last chip runs under Send. Part of DQ-71's rule: a wider minimum
+  for the thread, or chips that give way.
+- **DQ-82** (stream C) "Showing the last finished round." is drawn on the Main frame's own state (a thread that is
+  working), where the frame draws no such line. Keep it, or say it some other way? And the sentence for a thread that
+  has nothing recorded and is not recording (built: "Nothing has been recorded for this thread yet.").
+- **DQ-83** (stream C) Keyboard focus on a group or a list that is one stop (the scope group, the file list, the
+  diff): built as the placeholder focus ring inside the element's edge (DQ-7's family). And in the scope group:
+  should the arrows choose, as built, or move a cursor that Space then presses?
+- **DQ-84** (stream C) "Changes before 14:02 were not recorded.": the time is written in the computer's time zone, 24
+  hour, with no date. What does it say when the baseline was taken on an earlier day?
 - Still open and touched: **DQ-7** (hover, pressed, focus and disabled for the scope buttons, the file rows and the
   Diff button), **DQ-16**, **DQ-23**.
 
