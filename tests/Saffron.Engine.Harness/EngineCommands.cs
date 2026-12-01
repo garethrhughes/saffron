@@ -70,6 +70,19 @@ internal static class EngineCommands
         // the harness here; the head compiles it in at build time.
         StatxFileIdentityReader files = new();
         ProcFsProcessInspector processes = new();
+
+        // Feature 0004: Saffron's git as the Linux head composes it, one for the engine's projects and the adapter's canary.
+        Dictionary<string, string> gitPassThrough = new(StringComparer.Ordinal);
+        foreach (string name in Saffron.Git.GitEnvironment.PassThroughNames)
+        {
+            if (environment(name) is { Length: > 0 } value)
+            {
+                gitPassThrough[name] = value;
+            }
+        }
+
+        Saffron.Git.GitTool git = new(new Saffron.Git.GitOptions { PassThroughEnvironment = gitPassThrough }, files, loggers.CreateLogger<Saffron.Git.GitTool>());
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
         string bridgePath = Path.Combine(AppContext.BaseDirectory, "saffron-bridge");
         BridgeOptions bridge = new(bridgePath, FileDigest.Sha256(bridgePath) ?? string.Empty);
         await using BridgeHub hub = new(
@@ -85,6 +98,8 @@ internal static class EngineCommands
                 BridgeHub = hub,
                 Processes = processes,
                 DataDirectory = paths.DataDirectory,
+                FileAccessWatch = new InotifyOpenWatch(),
+                MakeCanaryRepository = Saffron.Git.CanaryRepository.Maker(git),
             },
             launcher, files, TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
         SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
@@ -93,6 +108,10 @@ internal static class EngineCommands
             BridgeHub = hub,
             Processes = processes,
             Notifier = new GioNotifications(loggers.CreateLogger<GioNotifications>()),
+            HomeDirectory = home,
+            Files = files,
+            Git = git,
+            RuntimeFolders = [SpawnContract.LoginDirectory(home)],
         };
         await using SaffronEngine engine = new(options, store, provider, secrets, TimeProvider.System, loggers);
         EngineStart start = await engine.StartAsync(CancellationToken.None);
@@ -108,6 +127,10 @@ internal static class EngineCommands
             "threads" => await ThreadsAsync(engine),
             "show" => await ShowAsync(engine, arguments),
             "delete" => await DeleteAsync(engine, paths, arguments),
+            "allow-untested" => await AllowUntestedAsync(engine),
+            "project-add" => await AddProjectAsync(engine, arguments),
+            "projects" => await ProjectsAsync(engine),
+            "project-remove" => await RemoveProjectAsync(engine, arguments),
             _ => await TurnAsync(engine, paths, arguments, launcher),
         };
     }
@@ -117,7 +140,67 @@ internal static class EngineCommands
         ProviderCard card = await FirstAsync(engine.Providers.ObserveAsync(CancellationToken.None), cards => cards[0]);
         Console.WriteLine($"provider: {card.Name}; connection {card.Connection}; runtime {card.Runtime?.Name}: {card.Runtime?.State} {card.Runtime?.Version} tested={card.Runtime?.IsTestedVersion}");
         Console.WriteLine($"runtime trust: {card.Runtime?.Trust} {card.Runtime?.ProblemCode}; found {card.Runtime?.FoundPath} -> {card.Runtime?.ResolvedPath ?? "(same)"}");
+        GitCard git = await engine.Providers.CheckGitAsync(findAgain: false, CancellationToken.None);
+        Console.WriteLine($"git: {git.State} {git.Version}");
         return 0;
+    }
+
+    /// <summary>"Use this version anyway" on the Providers card (ADR 0020, point 6): allows the pinned untested version and runs its preflight.</summary>
+    private static async Task<int> AllowUntestedAsync(SaffronEngine engine)
+    {
+        Stopwatch watch = Stopwatch.StartNew();
+        await engine.Providers.AllowUntestedRuntimeAsync(new ProviderId("claude"), CancellationToken.None);
+        ProviderCard card = await FirstAsync(engine.Providers.ObserveAsync(CancellationToken.None), cards => cards[0]);
+        Console.WriteLine($"allowed; preflight took {watch.ElapsedMilliseconds} ms; runtime trust: {card.Runtime?.Trust} {card.Runtime?.ProblemCode}");
+        return 0;
+    }
+
+    /// <summary>Open folder (feature 0004, section 2.2), with the path given as the picker would hand it on.</summary>
+    private static async Task<int> AddProjectAsync(SaffronEngine engine, string[] arguments)
+    {
+        if (Option(arguments, "--folder") is not string folder)
+        {
+            Console.Error.WriteLine(Usage.Text);
+            return 2;
+        }
+
+        AddProjectResult result = await engine.Workspace.AddProjectAsync(folder, CancellationToken.None);
+        Console.WriteLine(result switch
+        {
+            ProjectAdded added => $"project: {added.ProjectId}",
+            ProjectNotAdded refused => $"refused: {refused.Reason} existing={refused.ExistingProjectId}",
+            _ => "unknown",
+        });
+        return result is ProjectAdded ? 0 : 1;
+    }
+
+    private static async Task<int> ProjectsAsync(SaffronEngine engine)
+    {
+        WorkspaceSnapshot snapshot = await FirstAsync(engine.Workspace.ObserveAsync(CancellationToken.None), batch => ((WorkspaceReset)batch.Deltas[0]).Snapshot);
+        foreach (ProjectRow project in snapshot.Projects)
+        {
+            Console.WriteLine($"{project.Id}  {project.Availability} canRemove={project.CanRemove} threads={project.Threads.Count}");
+            foreach (ThreadRow row in project.Threads)
+            {
+                Console.WriteLine($"  {row.Id.Value}  {row.State}/{row.Reason}");
+            }
+        }
+
+        Console.WriteLine($"{snapshot.Projects.Count} projects");
+        return 0;
+    }
+
+    private static async Task<int> RemoveProjectAsync(SaffronEngine engine, string[] arguments)
+    {
+        if (Option(arguments, "--project") is not string id)
+        {
+            Console.Error.WriteLine(Usage.Text);
+            return 2;
+        }
+
+        RemoveProjectResult result = await engine.Workspace.RemoveProjectAsync(id, CancellationToken.None);
+        Console.WriteLine($"remove: {result}");
+        return result == RemoveProjectResult.Removed ? 0 : 1;
     }
 
     private static async Task<int> ThreadsAsync(SaffronEngine engine)
@@ -144,6 +227,8 @@ internal static class EngineCommands
         ThreadId thread = new(id);
         ThreadSnapshot snapshot = await FirstAsync(engine.Threads.ObserveAsync(thread, 50, CancellationToken.None), batch => ((ThreadReset)batch.Deltas[0]).Snapshot);
         Console.WriteLine($"state: {snapshot.Header.State}/{snapshot.Header.Reason}");
+        ThreadLocation where = snapshot.Header.Location;
+        Console.WriteLine($"location: {where.Kind} {where.Workspace} branch={where.Branch ?? "-"} base={where.BaseBranch ?? "-"}");
         Console.WriteLine($"failure card: {snapshot.Failure?.Kind.ToString() ?? "none"} canRetry={snapshot.Failure?.CanRetry} finished={snapshot.Failure?.ToolCallsFinished}");
         Console.WriteLine($"approval card: {(snapshot.Approval is null ? "none" : snapshot.Approval.Tool)}");
         foreach (ToolCallItem call in snapshot.Items.OfType<ToolCallItem>())
@@ -187,7 +272,13 @@ internal static class EngineCommands
         }
         else
         {
-            StartThreadResult started = await engine.Threads.StartAsync(new ScratchpadSource(), message, CancellationToken.None);
+            // Feature 0004: --project <id> --place worktree|checkout [--base <branch>] starts a project thread.
+            StartThreadResult started = Option(arguments, "--project") is string project
+                ? await engine.Threads.StartAsync(
+                    new ProjectSource(project), message,
+                    new Placement(Option(arguments, "--place") == "checkout" ? WorkspaceKind.Checkout : WorkspaceKind.Worktree, Option(arguments, "--base")),
+                    CancellationToken.None)
+                : await engine.Threads.StartAsync(new ScratchpadSource(), message, CancellationToken.None);
             if (started is not ThreadStarted created)
             {
                 Console.WriteLine($"refused: {((ThreadRefused)started).Reason}");
@@ -345,7 +436,12 @@ internal static class EngineCommands
         List<string> sessions = Directory.Exists(state)
             ? [.. Directory.EnumerateFiles(state, "*.jsonl", SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension).OfType<string>().Where(name => Guid.TryParse(name, out _)).Distinct()]
             : [];
-        await engine.Threads.DeleteAsync(new ThreadId(id), CancellationToken.None);
+        // Feature 0004, section 4.5: the prompt's facts, then --remove (Delete thread and worktree) or Keep.
+        DeletionPrompt prompt = await engine.Threads.DescribeDeletionAsync(new ThreadId(id), CancellationToken.None);
+        Console.WriteLine($"prompt: worktree={prompt.HasWorktree} changes={prompt.HasUncommittedChanges} ahead={prompt.CommitsAhead} reachable={prompt.RepositoryReachable}");
+        WorkspaceRemoval removal = arguments.Contains("--remove") ? WorkspaceRemoval.Remove : WorkspaceRemoval.Keep;
+        await engine.Threads.DeleteAsync(new ThreadId(id), removal, CancellationToken.None);
+        Console.WriteLine($"deleted with {removal}");
         await engine.StopAsync(CancellationToken.None);
 
         string logs = Path.Combine(paths.DataDirectory, new LoggingOptions().DirectoryName);

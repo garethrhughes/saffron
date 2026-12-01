@@ -33,7 +33,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         ThreadId thread = await RunAsync("Tidy the notes", new Placement(WorkspaceKind.Worktree, "develop"));
 
         string path = _fixture.Paths.WorktreeDirectory(_projectId, thread.Value);
-        string branch = "saffron/tidy-the-notes-" + thread.Value[..6];
+        string branch = "saffron/tidy-the-notes-" + thread.Value[^6..];
         WorktreeRecord made = _fixture.Git.Worktrees.ShouldHaveSingleItem();
         made.ShouldBe(new WorktreeRecord(thread.Value, Common, path, branch, FakeGitTool.CommitOf("develop")));
         _fixture.Column("SELECT kind || '|' || working_directory || '|' || repository_root || '|' || git_dir || '|' || common_dir || '|' || branch || '|' || base_ref || '|' || base_commit FROM thread_workspace")
@@ -58,7 +58,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(current => current.Header is not null);
 
-        view.Header!.Location.ShouldBe(new ThreadLocation(ThreadLocationKind.Project, "saffron-project", WorkspaceKind.Worktree, "saffron/hello-" + thread.Value[..6], "main", _folder));
+        view.Header!.Location.ShouldBe(new ThreadLocation(ThreadLocationKind.Project, "saffron-project", WorkspaceKind.Worktree, "saffron/hello-" + thread.Value[^6..], "main", _folder));
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
 
         DeletionPrompt prompt = await Threads.DescribeDeletionAsync(thread, Token);
 
-        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "saffron/hello-" + thread.Value[..6], HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, "main"));
+        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "saffron/hello-" + thread.Value[^6..], HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, "main"));
     }
 
     [Fact]

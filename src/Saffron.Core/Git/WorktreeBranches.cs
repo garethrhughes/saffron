@@ -5,7 +5,7 @@ using Saffron.Contracts.Workspace;
 namespace Saffron.Core.Git;
 
 /// <summary>
-/// The branch a New worktree thread gets (feature 0004, section 4.1, O-5): <c>saffron/&lt;slug&gt;-&lt;first 6 hex of the
+/// The branch a New worktree thread gets (feature 0004, section 4.1, O-5): <c>saffron/&lt;slug&gt;-&lt;last 6 hex of the
 /// thread id&gt;</c>. The slug is the title's first words, decomposed to ASCII, lower case, every run of anything but
 /// <c>a-z0-9</c> one <c>-</c>, trimmed, at most 32 characters, <c>thread</c> when empty.
 /// </summary>
@@ -25,7 +25,8 @@ public static class WorktreeBranches
             throw new ArgumentException("A thread id is lower-case hex.", nameof(threadId));
         }
 
-        return Prefix + Slug(title) + "-" + threadId[..IdLength];
+        // The last hex, not the first: thread ids are version 7, whose first hex is the time and shared for hours (X2c-I5).
+        return Prefix + Slug(title) + "-" + threadId[^IdLength..];
     }
 
     public static string Slug(string title)

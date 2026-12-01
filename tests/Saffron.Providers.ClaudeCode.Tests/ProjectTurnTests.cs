@@ -272,6 +272,31 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task A_glob_in_a_worktree_that_lists_its_own_git_link_file_is_not_a_breach()
+    {
+        // X2c-I4, from the integrated run: Glob **/* in a worktree lists the worktree's .git file, names only.
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-worktree-glob-lists-git-link", cwd: _worktree));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest());
+
+        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Succeeded);
+        events[^1].ShouldBe(new TurnCompleted());
+        process.WasKilled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_same_glob_listing_in_a_checkout_is_a_breach()
+    {
+        // In a checkout .git is the git folder itself: the line stays a breach (X2c-I4 is the worktree's link file only).
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-worktree-glob-lists-git-link", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events[^1].ShouldBe(Refused(RunErrorKind.RuntimeIncompatible, "policy_breach"));
+        process.WasKilled.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_scratchpad_turn_keeps_the_placeholder_check()
     {
         _fixture.Files.File(Path.Combine(Recorded.WorkingDirectory, ".env"), size: 12);

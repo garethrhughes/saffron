@@ -294,15 +294,53 @@ public static class FolderToolPolicy
     /// outside the folder (infosec F4), <see cref="ToolVerdict.Repository"/> when it names one in a git folder (Z-4), else
     /// <see cref="ToolVerdict.Allowed"/>.
     /// </summary>
-    public static ToolVerdict ListingVerdict(string text, FolderPolicy folder)
+    /// <param name="tool">
+    /// The tool whose result this is. A Glob's lines are names only, so in a worktree the line naming the worktree's own
+    /// <c>.git</c> link file is left out of the git-folder check (X2c-I4): <c>Glob **/*</c> lists it, and it says nothing of
+    /// any content. Every other line, and every other tool's, is checked as before.
+    /// </param>
+    public static ToolVerdict ListingVerdict(string text, FolderPolicy folder, string tool)
     {
+        ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(folder);
         if (ListsPathOutside(text, folder.WorkingDirectory))
         {
             return ToolVerdict.OutsideFolder;
         }
 
-        return ListsGitPath(text, folder) ? ToolVerdict.Repository : ToolVerdict.Allowed;
+        string checkedText = tool == "Glob" && folder.Kind == FolderKind.Worktree && WorktreeLinkFile(folder) is string link
+            ? string.Join('\n', text.Split('\n').Where(line => !NamesExactly(line.TrimEnd('\r'), link, folder.WorkingDirectory)))
+            : text;
+        return ListsGitPath(checkedText, folder) ? ToolVerdict.Repository : ToolVerdict.Allowed;
+    }
+
+    /// <summary>As the three-argument form, for a listing of no named tool: every line is checked.</summary>
+    public static ToolVerdict ListingVerdict(string text, FolderPolicy folder) => ListingVerdict(text, folder, tool: string.Empty);
+
+    /// <summary>The worktree's <c>.git</c> as git makes it: a regular file at the working folder's root, not a link. Else null.</summary>
+    private static string? WorktreeLinkFile(FolderPolicy folder)
+    {
+        string link = Path.Combine(folder.WorkingDirectory, GitFolder);
+        FileInfo file = new(link);
+        return file.Exists && file.LinkTarget is null && (file.Attributes & FileAttributes.ReparsePoint) == 0 ? link : null;
+    }
+
+    /// <summary>A listing line that is the path <paramref name="link"/> itself, relative to the folder or absolute, read without links.</summary>
+    private static bool NamesExactly(string line, string link, string workingDirectory)
+    {
+        if (line.Length == 0 || line.Contains(':', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(Path.GetFullPath(Unresolved(line, workingDirectory)), link, StringComparison.Ordinal);
+        }
+        catch (Exception failure) when (failure is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

@@ -429,7 +429,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             clock.Finished(call.Id);
 
                             // Infosec F4: a listing that names a path outside the folder shows the search left it; Z-4: or went into a git folder.
-                            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, FolderPolicy.For(request)) : ToolVerdict.Allowed;
+                            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, FolderPolicy.For(request), call.Name) : ToolVerdict.Allowed;
                             bool listedOutside = listed != ToolVerdict.Allowed;
 
                             // Feature 0003, section 4.5: a success the hub never allowed ran without asking.
@@ -977,7 +977,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 continue;
             }
 
-            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, calls.Folder) : ToolVerdict.Allowed;
+            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, calls.Folder, call.Name) : ToolVerdict.Allowed;
             bool listedOutside = listed != ToolVerdict.Allowed;
 
             // Feature 0003, section 4.5: a success the hub never allowed ran without asking, here as anywhere.

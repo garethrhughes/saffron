@@ -62,6 +62,56 @@ public sealed class CliLeftoversTests : IDisposable
     }
 
     [Fact]
+    public void The_write_tracking_folder_the_cli_makes_in_a_project_claude_folder_is_tidied()
+    {
+        // X2c-I3: the integrated run saw CLI 2.1.333 make an empty .claude/.cc-writes (0700) in a worktree whose .claude is tracked.
+        Directory.CreateDirectory(In(".claude", "skills"));
+        LeftoverRecord before = CliLeftovers.Record(Checkout);
+        Directory.CreateDirectory(In(".claude", ".cc-writes"));
+
+        CliLeftovers.Tidy(before);
+
+        Directory.Exists(In(".claude", ".cc-writes")).ShouldBeFalse();
+        Directory.Exists(In(".claude", "skills")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void In_a_worktree_turn_what_the_cli_makes_in_the_main_checkout_is_tidied()
+    {
+        // X2c-I3, from the integrated run: a worktree turn that runs a command makes .claude/.cc-writes, and .claude when
+        // absent, in the main checkout, outside the worktree.
+        string worktree = Path.Combine(_root, "data", "t1");
+        string admin = Path.Combine(_git, "worktrees", "t1");
+        Directory.CreateDirectory(worktree);
+        Directory.CreateDirectory(admin);
+        FolderPolicy inWorktree = new(worktree, FolderKind.Worktree, [admin, _git]);
+        LeftoverRecord before = CliLeftovers.Record(inWorktree);
+        Directory.CreateDirectory(In(".claude", ".cc-writes"));
+
+        CliLeftovers.Tidy(before);
+
+        Directory.Exists(In(".claude")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void In_a_worktree_turn_the_main_checkouts_own_claude_folder_stays()
+    {
+        string worktree = Path.Combine(_root, "data", "t1");
+        string admin = Path.Combine(_git, "worktrees", "t1");
+        Directory.CreateDirectory(worktree);
+        Directory.CreateDirectory(admin);
+        Directory.CreateDirectory(In(".claude"));
+        File.WriteAllText(In(".claude", "settings.json"), "{}\n");
+        LeftoverRecord before = CliLeftovers.Record(new FolderPolicy(worktree, FolderKind.Worktree, [admin, _git]));
+        Directory.CreateDirectory(In(".claude", ".cc-writes"));
+
+        CliLeftovers.Tidy(before);
+
+        Directory.Exists(In(".claude", ".cc-writes")).ShouldBeFalse();
+        File.Exists(In(".claude", "settings.json")).ShouldBeTrue();
+    }
+
+    [Fact]
     public void The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty()
     {
         LeftoverRecord before = CliLeftovers.Record(Checkout);

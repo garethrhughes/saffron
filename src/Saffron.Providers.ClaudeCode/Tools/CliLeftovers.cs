@@ -26,8 +26,11 @@ public static class CliLeftovers
 
     private const string WorktreesFolder = "worktrees";
 
-    /// <summary>In the working folder: the 17 placeholder files and five folders (feature 0002, V-10).</summary>
-    public static IReadOnlyList<string> WorkingFolderEntries { get; } = [.. FolderPlaceholders.Files, .. FolderPlaceholders.Folders];
+    /// <summary>
+    /// In the working folder: the 17 placeholder files and five folders (feature 0002, V-10), and the empty
+    /// <c>.claude/.cc-writes</c> folder CLI 2.1.333 makes in a project on a turn that runs a command (X2c-I3, the 2c integrated run).
+    /// </summary>
+    public static IReadOnlyList<string> WorkingFolderEntries { get; } = [.. FolderPlaceholders.Files, .. FolderPlaceholders.Folders, ".claude/.cc-writes"];
 
     /// <summary>In each git folder (the git dir, the common dir): the CLI's mount-point entries (V2c-2).</summary>
     public static IReadOnlyList<string> GitFolderEntries { get; } =
@@ -36,6 +39,12 @@ public static class CliLeftovers
         "objects/info/commit-graphs", "info/.claude-sandbox-noreplace", "objects/info/.claude-sandbox-noreplace",
         "objects/info/commit-graphs/.claude-sandbox-noreplace", "commondir", "modules",
     ];
+
+    /// <summary>
+    /// In a worktree turn's main checkout (the common dir's parent): CLI 2.1.333 makes <c>.claude/.cc-writes</c>, and
+    /// <c>.claude</c> when absent, there too on a turn that runs a command (X2c-I3, the 2c integrated run).
+    /// </summary>
+    public static IReadOnlyList<string> MainCheckoutEntries { get; } = [".claude", ".claude/.cc-writes"];
 
     /// <summary>The block as bytes, for <see cref="LeftoverTidy.Tidy"/>.</summary>
     public static ReadOnlySpan<byte> ExcludeBlockBytes => Encoding.UTF8.GetBytes(ExcludeBlock);
@@ -49,8 +58,21 @@ public static class CliLeftovers
             return [];
         }
 
-        return [new LeftoverPlace(folder.WorkingDirectory, WorkingFolderEntries), .. GitFolders(folder).Select(git => new LeftoverPlace(git, GitFolderEntries))];
+        List<LeftoverPlace> places = [new LeftoverPlace(folder.WorkingDirectory, WorkingFolderEntries), .. GitFolders(folder).Select(git => new LeftoverPlace(git, GitFolderEntries))];
+        if (folder.Kind == FolderKind.Worktree && MainCheckout(folder) is string main)
+        {
+            places.Add(new LeftoverPlace(main, MainCheckoutEntries));
+        }
+
+        return places;
     }
+
+    /// <summary>A worktree's main checkout: the folder holding its common dir, when the common dir is a <c>.git</c> folder. Else null.</summary>
+    private static string? MainCheckout(FolderPolicy folder) =>
+        ExcludeFile(folder) is string exclude && Path.GetDirectoryName(Path.GetDirectoryName(exclude)) is string common
+        && string.Equals(Path.GetFileName(common), ".git", StringComparison.Ordinal)
+            ? Path.GetDirectoryName(common)
+            : null;
 
     /// <summary>
     /// The exclude file the CLI appends to: the common dir's <c>info/exclude</c>, which git reads for every worktree (V2c-2

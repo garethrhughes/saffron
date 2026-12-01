@@ -19,6 +19,10 @@ switch (args[0])
     case "delete":
     case "threads":
     case "show":
+    case "allow-untested":
+    case "project-add":
+    case "projects":
+    case "project-remove":
         return await EngineCommands.RunAsync(args[0], rest, environment);
     default:
         Console.Error.WriteLine(Usage.Text);
@@ -33,7 +37,12 @@ internal static class Usage
                                 [--answers allow|always|deny|stop[N]|quit[N],...] [--note <text>]
         saffron-harness threads --data <folder>
         saffron-harness show    --data <folder> --thread <id>
-        saffron-harness delete  --data <folder> --thread <id> [--canary <text>]
+        saffron-harness turn    --data <folder> --message <text> --project <id> --place worktree|checkout [--base <branch>] [...]
+        saffron-harness delete  --data <folder> --thread <id> [--canary <text>] [--remove]
+        saffron-harness allow-untested --data <folder>
+        saffron-harness project-add    --data <folder> --folder <path>
+        saffron-harness projects       --data <folder>
+        saffron-harness project-remove --data <folder> --project <id>
         saffron-harness secrets <get|set|delete> <kind> <id> [--prompt]     (private bus only)
 
         turn reads the token from CLAUDE_CODE_OAUTH_TOKEN in this terminal's environment, keeps it in memory, and
