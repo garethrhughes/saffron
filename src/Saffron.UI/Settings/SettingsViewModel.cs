@@ -19,7 +19,7 @@ public sealed partial class SettingsSection(string name, IRelayCommand<SettingsS
 
 /// <summary>
 /// Settings (docs/design/Providers.dc.html): six sections, of which slice 1 builds Providers. The others
-/// open the "Not built yet." page.
+/// open the "Not in this version yet." page.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {

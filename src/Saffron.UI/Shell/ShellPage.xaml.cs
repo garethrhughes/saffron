@@ -8,7 +8,7 @@ namespace Saffron.UI.Shell;
 public sealed partial class ShellPage : ContentPage
 {
     /// <summary>The words the Providers frame uses for its own unbuilt card.</summary>
-    public const string NotBuiltYet = "Not built yet.";
+    public const string NotBuiltYet = "Not in this version yet.";
 
     private const string WorkspacePanelId = "aside:Projects and threads";
     private const string SettingsPanelId = "aside:Settings sections";

@@ -253,26 +253,30 @@ def scenario_main():
     check("hover draws a wash", hover != rest, record["railButtonStates"])
     check("pressed draws a stronger wash", pressed not in (rest, hover), record["railButtonStates"])
     presses = tab_to("Workflows")
-    ring = pixel(shot("state-focus"), x - 20, y)
-    record["focusRing"] = {"tabPresses": presses, "outsideEdge": ring, "rest": pixel(f"{OUT}/state-rest.png", x - 20, y)}
+    # The ring is a 2 px outline 2 px outside the 38 px button (delta 2026-12-01, item 1): 21 to 23 px from its centre.
+    ring = pixel(shot("state-focus"), x - 22, y)
+    record["focusRing"] = {"tabPresses": presses, "outsideEdge": ring, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
     check("keyboard focus draws a ring outside the button", presses >= 0 and ring != record["focusRing"]["rest"], record["focusRing"])
     xinput.key(" ")
     time.sleep(0.5)
-    check("Space activates the focused button", has_label("Not built yet."))
+    check("Space activates the focused button", has_label("Not in this version yet."))
     check("Tab reaches Workspace", tab_to("Workspace") >= 0)
     xinput.key("Return")
     time.sleep(0.5)
     check("Enter activates the focused button", find("Task") is not None)
 
-    # The new-thread composer: Enter inserts a line, Tab leaves, a blocked composer starts nothing.
+    # The new-thread composer: Shift+Enter inserts a line, Tab leaves, a blocked composer starts nothing.
     check("the blocked composer says why", has_label("Add your Claude token in Settings to start a thread."))
     check("Tab reaches the composer", tab_to("Task") >= 0)
     xinput.text("plan the talk")
-    xinput.key("Return")
+    xinput.key("Return", modifiers=("Shift",))
     xinput.text("second line")
     time.sleep(0.3)
     typed = text_of("Task")
-    check("key delivery: typing reaches the composer and Enter inserts a line", typed == "plan the talk\nsecond line", repr(typed))
+    check("key delivery: typing reaches the composer and Shift+Enter inserts a line", typed == "plan the talk\nsecond line", repr(typed))
+    xinput.key("Return")
+    time.sleep(0.6)
+    check("Enter on a blocked composer starts no thread either", find("Pause") is None and text_of("Task") == typed)
     xinput.key("Return", modifiers=("Control",))
     time.sleep(0.6)
     check("a blocked composer starts no thread", find("Pause") is None and text_of("Task") == typed)
