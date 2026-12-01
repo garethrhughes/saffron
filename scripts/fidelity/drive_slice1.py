@@ -47,10 +47,11 @@ def sh(*args):
 
 
 def window_id():
-    """The app's own window: the one titled Saffron at the design size or larger, not the window manager's frame."""
+    """The app's own window: the one titled Saffron, or "<thread> — Saffron" while a thread is open (item 7), at the
+    design size or larger, not the window manager's frame."""
     best = None
     for line in sh("xwininfo", "-root", "-tree").splitlines():
-        found = re.match(r'\s*(0x[0-9a-f]+) "Saffron": \(.*?\)\s+(\d+)x(\d+)', line)
+        found = re.match(r'\s*(0x[0-9a-f]+) "(?:[^"]* \u2014 )?Saffron": \(.*?\)\s+(\d+)x(\d+)', line)
         if found and int(found.group(2)) >= 900:
             area = int(found.group(2)) * int(found.group(3))
             if best is None or area < best[0]:
