@@ -211,10 +211,16 @@ internal sealed partial class ThreadEngine
         // 0 (feature 0003, section 5.3). A recorded process tree of the thread is killed and forgotten, so no command is
         // still writing into a folder that is about to go.
         List<WriteOp> ops = await KillThreadTreesAsync(entry.Id).ConfigureAwait(false);
+
+        // Review E: Remove deletes the branch only at the tip it has now, when the user chose; recorded for a removal cut short.
+        string? tip = removal == WorkspaceRemoval.Remove && entry.Workspace is { Kind: WorkspaceKind.Worktree } chosen
+            ? await BranchTipQuietlyAsync(WorktreeOf(chosen)).ConfigureAwait(false)
+            : null;
+        PendingDeletion pending = Pending(entry, removal, now, tip);
         ops.AddRange(
         [
             new DeleteThread(entry.Id),
-            new SetSetting(pendingKey, JsonSerializer.Serialize(Pending(entry, removal, now), EventJson.Default.PendingDeletion), now),
+            new SetSetting(pendingKey, JsonSerializer.Serialize(pending, EventJson.Default.PendingDeletion), now),
         ]);
         if (catalog.IsSelected(entry))
         {
@@ -252,7 +258,7 @@ internal sealed partial class ThreadEngine
         entry.LogRows.CompleteAll();
 
         // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
-        if (await RemoveFilesAsync(entry.Id, Pending(entry, removal, now)).ConfigureAwait(false))
+        if (await RemoveFilesAsync(entry.Id, pending).ConfigureAwait(false))
         {
             await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
             ThreadDeleted(logger, entry.Id);
@@ -260,12 +266,25 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>What a deletion must still do, recorded with the row delete (feature 0004, section 4.5, step 1).</summary>
-    private static PendingDeletion Pending(ThreadEntry entry, WorkspaceRemoval removal, DateTimeOffset at) => new(
+    private static PendingDeletion Pending(ThreadEntry entry, WorkspaceRemoval removal, DateTimeOffset at, string? branchTip) => new(
         entry.ProviderId, entry.Session, at.ToUnixTimeMilliseconds(),
-        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree ? WorktreeOf(worktree) : null,
+        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree ? WorktreeOf(worktree) with { BranchTip = branchTip } : null,
         RemoveWorktree: removal == WorkspaceRemoval.Remove,
         entry.Workspace?.WorkingDirectory,
         WorkingDirectoryShared: entry.Workspace is { Kind: WorkspaceKind.Checkout });
+
+    /// <summary>The branch's tip, or null when git cannot say: a removal then deletes the branch as before.</summary>
+    private async Task<string?> BranchTipQuietlyAsync(WorktreeRecord worktree)
+    {
+        try
+        {
+            return await git.BranchTipAsync(worktree, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is GitOperationException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Removes a thread's folders, and settles its worktree as the user chose (feature 0004, section 4.5). Each is tried

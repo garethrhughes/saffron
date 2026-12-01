@@ -25,6 +25,7 @@ public sealed partial class GitTool : IGitTool
     public const string TimedOutCode = "timed_out";
     public const string IncludesCode = "config_includes";
     public const string UnsupportedCode = "repository_unsupported";
+    public const string BranchMovedCode = "branch_moved";
 
     private const int ProbeLines = 6;
     private const string RemoteHead = "/HEAD";
@@ -331,6 +332,30 @@ public sealed partial class GitTool : IGitTool
         return new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, done ? null : Code(unlocked));
     }
 
+    public async Task<string?> BranchTipAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(worktree);
+        (string? git, _) = _runtime.Current();
+        if (git is null || !Directory.Exists(worktree.CommonDirectory) || !WorktreeBranches.IsValid(worktree.Branch))
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> drivers;
+        try
+        {
+            drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+        }
+        catch (GitOperationException)
+        {
+            return null;
+        }
+
+        GitRun tip = await _runner.RunAsync(git, "branch_tip", GitCommands.BaseCommit(worktree.CommonDirectory, LocalPrefix + worktree.Branch), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        string sha = tip.Text.Trim();
+        return tip.Succeeded && IsObjectId(sha) ? sha : null;
+    }
+
     public async Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(worktree);
@@ -379,6 +404,13 @@ public sealed partial class GitTool : IGitTool
         }
 
         bool branchDeleted = false;
+        if (deleteBranch && worktree.BranchTip is string chosen && await BranchTipAsync(worktree, cancellationToken).ConfigureAwait(false) is string now && now != chosen)
+        {
+            // Review E: the branch moved after the user chose Remove (a cut-short removal finished later): it stays.
+            BranchKept(_logger, BranchMovedCode);
+            return new GitOutcome(worktreeGone, BranchDeleted: false, code ?? BranchMovedCode);
+        }
+
         if (deleteBranch)
         {
             GitRun deleted = await _runner.RunAsync(git, "branch_delete", GitCommands.DeleteBranch(worktree.CommonDirectory, worktree.Branch), readOnly: false, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
@@ -510,6 +542,9 @@ public sealed partial class GitTool : IGitTool
         GitRunner.Failed(_logger, verb, code);
         return new GitOperationException(code);
     }
+
+    [LoggerMessage(EventId = 6005, Level = LogLevel.Warning, Message = "Git branch kept on removal: {Reason}")]
+    private static partial void BranchKept(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 6004, Level = LogLevel.Warning, Message = "Git worktree removed by Saffron without git: {Reason}")]
     private static partial void WorktreeRemovedDirectly(ILogger logger, string reason);

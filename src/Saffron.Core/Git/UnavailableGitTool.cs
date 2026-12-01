@@ -31,6 +31,8 @@ public sealed class UnavailableGitTool : IGitTool
     public Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken) =>
         Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, Code));
 
+    public Task<string?> BranchTipAsync(WorktreeRecord worktree, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
     public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken) =>
         Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, Code));
 }

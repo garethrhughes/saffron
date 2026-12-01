@@ -19,6 +19,7 @@ public sealed class FakeGitTool : IGitTool
     private readonly List<string> _calls = [];
     private readonly List<WorktreeRecord> _worktrees = [];
     private readonly List<string> _branches = [];
+    private readonly Dictionary<string, string> _tips = new(StringComparer.Ordinal);
     private readonly List<string> _unlocked = [];
     private readonly Dictionary<string, WorktreeFacts> _facts = new(StringComparer.Ordinal);
 
@@ -128,6 +129,7 @@ public sealed class FakeGitTool : IGitTool
 
             _worktrees.Add(made);
             _branches.Add(branch);
+            _tips[branch] = made.BaseCommit;
             return Task.FromResult(made);
         }
     }
@@ -183,6 +185,12 @@ public sealed class FakeGitTool : IGitTool
         }
     }
 
+    public Task<string?> BranchTipAsync(WorktreeRecord worktree, CancellationToken cancellationToken) =>
+        Task.FromResult(Locked(() => _tips.TryGetValue(worktree.Branch, out string? tip) ? tip : null));
+
+    /// <summary>A commit on <paramref name="branch"/> after the user chose: its tip moves.</summary>
+    public void MoveBranch(string branch) => Locked(() => _tips[branch] = CommitOf(branch + "-moved"));
+
     public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken)
     {
         Record("remove");
@@ -204,8 +212,9 @@ public sealed class FakeGitTool : IGitTool
                 Directory.Delete(worktree.Path, recursive: true);
             }
 
-            bool deleted = deleteBranch && _branches.Remove(worktree.Branch);
-            return Task.FromResult(new GitOutcome(removed, deleted, null));
+            bool moved = worktree.BranchTip is string chosen && _tips.TryGetValue(worktree.Branch, out string? now) && now != chosen;
+            bool deleted = deleteBranch && !moved && _branches.Remove(worktree.Branch);
+            return Task.FromResult(new GitOutcome(removed, deleted, moved && deleteBranch ? "branch_moved" : null));
         }
     }
 

@@ -244,6 +244,36 @@ public sealed class GitToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_branch_that_moved_since_the_users_choice_is_kept_and_the_worktree_removed()
+    {
+        // Review E (reviewer 7): an interrupted Remove finished later deletes the branch only at the tip the user saw.
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000006", "refs/heads/main", Token);
+        string? tip = await tool.BranchTipAsync(made, Token);
+        _sandbox.Commit(made.Path, "moved on");
+
+        GitOutcome outcome = await tool.RemoveAsync(made with { BranchTip = tip }, deleteBranch: true, Token);
+
+        tip.ShouldBe(_sandbox.Git(repository, "rev-parse", "main").Trim());
+        outcome.ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: false, GitTool.BranchMovedCode));
+        _sandbox.Git(repository, "branch", "--list", "saffron/x-000006").ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_branch_still_at_the_users_tip_is_deleted()
+    {
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000007", "refs/heads/main", Token);
+        string? tip = await tool.BranchTipAsync(made, Token);
+
+        (await tool.RemoveAsync(made with { BranchTip = tip }, deleteBranch: true, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: true, null));
+    }
+
+    [Fact]
     public async Task A_base_is_its_branch_by_full_ref_not_a_tag_of_the_same_name()
     {
         // Review C (reviewer 5, F5): a short name resolves to a tag before a branch.

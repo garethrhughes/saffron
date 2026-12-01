@@ -29,7 +29,8 @@ public sealed record Repository(RepositoryFacts Facts) : ProbeResult;
 public sealed record NotUsable(WorktreeUnavailable Reason, string Code) : ProbeResult;
 
 /// <summary>A worktree Saffron made for a thread, as recorded with it (feature 0004, section 4.1).</summary>
-public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit);
+/// <param name="BranchTip">The branch's commit when the user chose Remove (review E): the branch is deleted only while it is still there. Null: not known.</param>
+public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, string Path, string Branch, string BaseCommit, string? BranchTip = null);
 
 /// <summary>What the delete prompt needs to know about a worktree (feature 0004, section 4.5).</summary>
 /// <param name="ChangesChecked">
@@ -80,6 +81,9 @@ public interface IGitTool
     /// X2c-A1: step 0's interface had no way to unlock without removing.
     /// </summary>
     Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
+
+    /// <summary>The worktree's branch's commit, read through the common dir; null when it cannot be read (review E).</summary>
+    Task<string?> BranchTipAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
 
     /// <summary>Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees.</summary>
     Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);

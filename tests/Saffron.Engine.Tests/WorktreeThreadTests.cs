@@ -408,6 +408,25 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_removal_finished_at_start_keeps_a_branch_that_moved_after_the_users_choice()
+    {
+        // Review E (reviewer 7): the tip is recorded with the choice; the sweep skips deleting a branch that moved since.
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        string branch = "saffron/hello-" + thread.Value[^6..];
+        _fixture.Git.RemoveThrows = new GitOperationException("git_failed");
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+        _fixture.Git.MoveBranch(branch);
+        _fixture.Git.RemoveThrows = null;
+
+        await _fixture.RestartAsync();
+
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Git.Branches.ShouldBe([branch]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
     public async Task A_checkout_threads_runtime_files_are_named_as_shared()
     {
         await StartWithRepositoryAsync();
