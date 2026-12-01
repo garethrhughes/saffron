@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Permissions;
 
@@ -62,10 +63,10 @@ public static class CommandRules
     /// <summary>
     /// The command as the card draws it (section 6.2): exactly as given, with every character that draws as nothing or
     /// moves other text drawn as <c>\u{XXXX}</c>, so the card cannot show something other than what runs, and two
-    /// different commands cannot look the same: controls, separators and bidirectional marks (<see cref="IsControl"/>),
-    /// every format character (category Cf: soft hyphen, word joiner and invisible operators, Mongolian vowel separator,
-    /// zero-width joiners, tag characters), variation selectors, a combining mark with no letter before it, and a lone
-    /// surrogate (round 3 of the review). A line end and a tab are kept.
+    /// different commands cannot look the same: by Unicode category (<see cref="HiddenCharacters"/>): controls,
+    /// separators, every format character, private-use and unassigned code points, the fillers and variation selectors
+    /// that draw as nothing, a combining mark with no letter before it, and a lone surrogate (round 3 of the review of
+    /// slice 2b; widened and shared with the diff in slice 2d, review R2). A line end and a tab are kept.
     /// </summary>
     public static string ForDisplay(string command)
     {
@@ -100,28 +101,15 @@ public static class CommandRules
         return shown.ToString();
     }
 
-    /// <summary>Whether <paramref name="rune"/> would draw as nothing, or change how its neighbours draw.</summary>
-    private static bool IsHidden(Rune rune, bool hasBase)
-    {
-        if (rune.Value is '\n' or '\t')
-        {
-            return false;
-        }
-
-        if (rune.IsBmp && IsControl((char)rune.Value))
-        {
-            return true;
-        }
-
-        UnicodeCategory category = Rune.GetUnicodeCategory(rune);
-        return category == UnicodeCategory.Format
-            || rune.Value is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) or (>= 0xE0000 and <= 0xE007F) or 0x180E
-            || (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark && !hasBase);
-    }
+    /// <summary>
+    /// Whether <paramref name="rune"/> would draw as nothing, or change how its neighbours draw: the rule the diff shares
+    /// (<see cref="HiddenCharacters"/>, review R2 of slice 2d). A line end and a tab are the card's own to keep.
+    /// </summary>
+    private static bool IsHidden(Rune rune, bool hasBase) => rune.Value is not ('\n' or '\t') && HiddenCharacters.IsHidden(rune, hasBase);
 
     /// <summary>
-    /// C0 and C1 controls, DEL, the line and paragraph separators, the bidirectional controls and marks, and the
-    /// zero-width characters.
+    /// What makes a command not plain: C0 and C1 controls, DEL, the line and paragraph separators, the bidirectional
+    /// controls and marks, and the zero-width characters. What the card draws as an escape is the wider rule above.
     /// </summary>
     private static bool IsControl(char c) => c switch
     {

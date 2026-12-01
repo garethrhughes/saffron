@@ -99,6 +99,31 @@ public sealed class DiffTextTests
     }
 
     [Fact]
+    public void A_path_over_the_bound_is_cut_in_its_middle_so_the_files_name_stays()
+    {
+        // Infosec F-7: cut at its end, a long folder path hid which file the row is.
+        string folders = string.Concat(Enumerable.Repeat("folder/", 40));
+        string path = folders + "payments.cs";
+
+        DiffText.Path(Encoding.UTF8.GetBytes(path), path.Length).ShouldBe(path);
+        string cut = DiffText.Path(Encoding.UTF8.GetBytes(path), 40);
+
+        cut.ShouldBe("folder/folder/folder\u2026r/folder/payments.cs");
+        cut.Length.ShouldBe(41);
+    }
+
+    [Fact]
+    public void A_cut_path_never_holds_half_a_surrogate_pair()
+    {
+        DiffText.Path(Encoding.UTF8.GetBytes("ab\U0001F600cdefgh\U0001F600ij"), 6).ShouldBe("ab\u2026ij");
+        DiffText.Path(Encoding.UTF8.GetBytes("abcdef\U0001F600ij"), 6).ShouldBe("abc\u2026ij");
+    }
+
+    [Fact]
+    public void A_tab_in_a_path_is_marked_and_not_drawn_as_spaces() =>
+        DiffText.Path(Encoding.UTF8.GetBytes("a\tb"), Most).ShouldBe("a\uFFFDb");
+
+    [Fact]
     public void A_paths_bytes_that_are_not_utf8_become_the_replacement_mark() =>
         DiffText.Path([(byte)'a', 0xFF, (byte)'b'], Most).ShouldBe("a\uFFFDb");
 
