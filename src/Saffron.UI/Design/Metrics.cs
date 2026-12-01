@@ -221,6 +221,10 @@ public static class Metrics
         public const double SendIconSize = 14;
         public const double SendIconStroke = 2.5;
 
+        /// <summary>WsNew: the return icon in the key cap beside Start thread, 11 px at stroke 2.2 (delta 2026-12-01, item 3).</summary>
+        public const double ReturnIconSize = 11;
+        public const double ReturnIconStroke = 2.2;
+
         /// <summary>The new-thread form (WsNew): a wider top padding and gap, a 64px input, and a row under the box.</summary>
         public const double NewThreadMaxWidth = 820;
         public const double NewThreadPaddingTop = 14;

@@ -93,8 +93,11 @@
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
                         </Border.StrokeShape>
-                        <Label Text="{Binding KeyCap}" Style="{StaticResource Text.KeyCap}"
-                               TextColor="{DynamicResource Color.KbdInk}" />
+                        <Path c:Icon.Data="{x:Static c:IconPaths.Return}"
+                              c:Icon.Size="{x:Static d:Metrics+Composer.ReturnIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.ReturnIconStroke}"
+                              Stroke="{DynamicResource Color.KbdInk}"
+                              HorizontalOptions="Center" VerticalOptions="Center" />
                     </Border>
                     <c:ContentButton Grid.Column="3" Variant="Primary" VerticalOptions="Center"
                                      d:DesignId.Id="{Binding SubmitLabel, StringFormat='button:{0}'}"

@@ -8,10 +8,10 @@ namespace Saffron.UI.Threads;
 /// <summary>The composer's two forms (docs/design/WsNew.dc.html and Main.dc.html).</summary>
 public enum ComposerForm
 {
-    /// <summary>Starts a thread: a tall input, Enter inserts a line, the primary modifier with Enter starts.</summary>
+    /// <summary>Starts a thread: a tall input with the return key cap beside Start thread.</summary>
     NewThread,
 
-    /// <summary>Replies in a thread: one line that grows, Enter sends, Shift+Enter inserts a line.</summary>
+    /// <summary>Replies in a thread: one line that grows, no key cap.</summary>
     Reply,
 }
 
@@ -27,12 +27,11 @@ public sealed partial class ComposerViewModel : ObservableObject
     private readonly ProviderDirectory _providers;
     private readonly Func<string, Task> _submit;
 
-    public ComposerViewModel(ComposerForm form, IKeyboardService keyboard, ProviderDirectory providers, Func<string, Task> submit, Action openProviders)
+    public ComposerViewModel(ComposerForm form, ProviderDirectory providers, Func<string, Task> submit, Action openProviders)
     {
         Form = form;
         _providers = providers;
         _submit = submit;
-        KeyCap = form == ComposerForm.NewThread ? keyboard.Describe(PrimaryEnter) : string.Empty;
         OpenProvidersCommand = new RelayCommand(openProviders);
         _providers.Changed += OnProvidersChanged;
     }
@@ -45,14 +44,13 @@ public sealed partial class ComposerViewModel : ObservableObject
     public string InputLabel => IsNewThreadForm ? "Task" : "Message this thread";
 
     /// <summary>
-    /// PLACEHOLDER: the frames' placeholders name files, skills and steps, none of which exist in slice 1. The
-    /// new-thread form keeps the frame's first sentence; the reply form uses the frame's label. While a request waits
-    /// for the user, WsApproval's (feature 0003, section 6.2).
+    /// The designer's placeholders for a single-agent thread (DELTA-2026-12-01-design-answers.md, slice 1); a workflow
+    /// thread will keep the frames' longer text. While a request waits for the user, WsApproval's (feature 0003, section 6.2).
     /// </summary>
-    public string Placeholder => IsNewThreadForm ? "Ask for anything."
+    public string Placeholder => IsNewThreadForm ? "What should the agent do?"
         : IsAwaitingApproval ? RunSentences.ApprovalNotePlaceholder
         : IsRetryNote ? RunSentences.RetryNotePlaceholder
-        : "Message this thread";
+        : "Reply to the agent";
 
     /// <summary>
     /// True while a call waits for the user: the engine refuses a message, and submitting the text is a Deny with it
@@ -77,10 +75,11 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// <summary>The send button's accessible name, as the frames label it.</summary>
     public string SubmitLabel => IsNewThreadForm ? "Start thread" : "Send";
 
-    /// <summary>The key cap beside Start thread; empty in the reply form, which draws none.</summary>
-    public string KeyCap { get; }
-
-    public bool ShowsKeyCap => KeyCap.Length > 0;
+    /// <summary>
+    /// The key cap beside Start thread: the return icon alone, as Enter sends on every platform
+    /// (DELTA-2026-12-01-design-answers.md, item 3). The reply form draws none.
+    /// </summary>
+    public bool ShowsKeyCap => IsNewThreadForm;
 
     public IRelayCommand OpenProvidersCommand { get; }
 
@@ -127,10 +126,12 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>
     /// A key pressed in the input. Returns true when the composer used it, so the input must not also type it.
+    /// In both forms Enter sends and the primary modifier with Enter sends too, so either habit works; Shift+Enter
+    /// is left to the input, which inserts a line (DELTA-2026-12-01-design-answers.md, item 3 and DQ-21).
     /// </summary>
     public bool HandleKey(KeyChord chord)
     {
-        bool submits = IsNewThreadForm ? chord == PrimaryEnter : chord == Enter || chord == PrimaryEnter;
+        bool submits = chord == Enter || chord == PrimaryEnter;
         if (!submits)
         {
             return false;

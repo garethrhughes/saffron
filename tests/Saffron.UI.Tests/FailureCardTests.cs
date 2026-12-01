@@ -217,7 +217,7 @@ public sealed class FailureCardTests : IDisposable
     {
         ThreadViewModel thread = Shown(Card(RunErrorKind.ModelUnavailable, canRetry: false));
 
-        thread.Composer.Placeholder.ShouldBe("Message this thread");
+        thread.Composer.Placeholder.ShouldBe("Reply to the agent");
         thread.Composer.Text = "Use another model";
         await thread.Composer.SubmitAsync();
 
@@ -248,7 +248,7 @@ public sealed class FailureCardTests : IDisposable
 
         thread.Apply(Batch(new FailureChanged(null)));
         thread.Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty();
-        thread.Composer.Placeholder.ShouldBe("Message this thread");
+        thread.Composer.Placeholder.ShouldBe("Reply to the agent");
     }
 
     [Fact]

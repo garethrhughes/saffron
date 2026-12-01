@@ -49,7 +49,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         DiffKeyCap = services.Keyboard.Describe(DiffChord);
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Keyboard, services.Providers, SendAsync, services.OpenProviders);
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders);
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
         services.Providers.Changed += OnProvidersChanged;

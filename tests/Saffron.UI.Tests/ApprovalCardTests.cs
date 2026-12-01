@@ -245,7 +245,7 @@ public sealed class ApprovalCardTests : IDisposable
         thread.Apply(Batch(new ApprovalChanged(null), new ComposerChanged(new ComposerState(SendBlock.ThreadBusy, []))));
 
         thread.Rows.Rows.OfType<ApprovalCardRow>().ShouldBeEmpty();
-        thread.Composer.Placeholder.ShouldBe("Message this thread");
+        thread.Composer.Placeholder.ShouldBe("Reply to the agent");
     }
 
     [Fact]

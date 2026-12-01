@@ -18,7 +18,7 @@ public sealed class ComposerInputTests : IDisposable
 
     private (Editor Editor, ScrollView Scroll) Input(ComposerForm form)
     {
-        ComposerViewModel composer = new(form, new TestKeyboard(), _harness.Providers, text =>
+        ComposerViewModel composer = new(form, _harness.Providers, text =>
         {
             _submitted.Add(text);
             return Task.CompletedTask;

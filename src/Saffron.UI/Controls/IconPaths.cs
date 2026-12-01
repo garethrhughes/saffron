@@ -34,6 +34,9 @@ public static class IconPaths
     public const string Branch = "M6 3v12|M18 9a9 9 0 0 1-9 9|M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6|M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6";
     public const string Check = "m4 12 5 5L20 6";
 
+    /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
+    public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";
+
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";

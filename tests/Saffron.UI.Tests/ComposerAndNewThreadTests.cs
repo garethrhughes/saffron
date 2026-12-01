@@ -16,7 +16,7 @@ public sealed class ComposerViewModelTests : IDisposable
 
     public void Dispose() => _harness.Dispose();
 
-    private ComposerViewModel Create(ComposerForm form) => new(form, new TestKeyboard(), _harness.Providers, text =>
+    private ComposerViewModel Create(ComposerForm form) => new(form, _harness.Providers, text =>
     {
         _submitted.Add(text);
         return Task.CompletedTask;
@@ -86,23 +86,44 @@ public sealed class ComposerViewModelTests : IDisposable
     }
 
     [Fact]
-    public void In_a_new_thread_enter_is_left_to_insert_a_line_and_the_primary_modifier_with_enter_starts()
+    public void In_a_new_thread_enter_starts_and_shift_enter_is_left_to_insert_a_line()
     {
         ComposerViewModel composer = Create(ComposerForm.NewThread);
         composer.Text = "hello";
 
-        composer.HandleKey(ComposerViewModel.Enter).ShouldBeFalse();
+        composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter)).ShouldBeFalse();
         _submitted.ShouldBeEmpty();
+        composer.HandleKey(ComposerViewModel.Enter).ShouldBeTrue();
+
+        _submitted.ShouldBe(["hello"]);
+    }
+
+    [Theory]
+    [InlineData(ComposerForm.NewThread)]
+    [InlineData(ComposerForm.Reply)]
+    public void The_primary_modifier_with_enter_also_sends_in_both_forms(ComposerForm form)
+    {
+        ComposerViewModel composer = Create(form);
+        composer.Text = "hello";
+
         composer.HandleKey(ComposerViewModel.PrimaryEnter).ShouldBeTrue();
 
         _submitted.ShouldBe(["hello"]);
     }
 
     [Fact]
-    public void Only_the_new_thread_form_draws_a_key_cap_and_it_is_the_platforms_own_wording()
+    public void Only_the_new_thread_form_draws_a_key_cap()
     {
-        Create(ComposerForm.NewThread).KeyCap.ShouldBe("Primary Enter");
+        Create(ComposerForm.NewThread).ShowsKeyCap.ShouldBeTrue();
         Create(ComposerForm.Reply).ShowsKeyCap.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(ComposerForm.NewThread, "What should the agent do?")]
+    [InlineData(ComposerForm.Reply, "Reply to the agent")]
+    public void The_placeholders_are_the_designers(ComposerForm form, string placeholder)
+    {
+        Create(form).Placeholder.ShouldBe(placeholder);
     }
 
     [Fact]

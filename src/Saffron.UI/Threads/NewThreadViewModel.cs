@@ -65,7 +65,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         _services = services;
         _workspace = workspace;
         Source = source;
-        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Keyboard, services.Providers, StartAsync, services.OpenProviders);
+        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders);
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
     }
