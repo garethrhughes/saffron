@@ -1807,7 +1807,7 @@ by Gareth Hughes**.
 | The lead's additions | | R-051: the backstop "no later than the first build offered to anyone but the owner" and the other claims proven on git 2.53.0 only. R-052: the live test's three routes and what `store_changed` does not catch. X2d-C6 no longer describes the two lines as present |
 
 **Seen in this round and not this slice's:** with another build running on the machine (load average 3 to 8), two
-tests failed in one or two of five runs of the whole suite and passed alone and in the others:
+tests failed in some runs of the whole suite (four of thirteen runs between them) and passed alone and in the others; the same two failed in one of six runs of the suite at `89f3ece`, before any change of this round:
 `RuntimePinTests.Settings_refused_at_spawn_fail_the_cards_check_until_it_is_checked_again` (slice 2a's; it reads the
 provider card as soon as the thread shows Failed, and by the code the card is changed after the turn's end is
 written, which looks like the race; not confirmed) and
