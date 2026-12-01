@@ -35,6 +35,9 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public TimeProvider Time { get; }
 
+    /// <summary>How long an engine is given to stop when a test ends. A clean stop takes milliseconds.</summary>
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(30);
+
     public TestAppPaths Paths { get; }
 
     public FakeProvider Provider { get; }
@@ -196,13 +199,29 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Stops every engine and closes the log files, so what is on disk is everything that was written.</summary>
     public async Task CloseAsync()
     {
+        // Corrections-log pattern 3, review R3 of slice 2d: a test that fails while it holds something the engine waits on
+        // (a write, a capture, a tail nothing completes) must end red, never hang in its own clean-up.
+        bool stuck = false;
         foreach ((SaffronEngine engine, ILoggerFactory loggers) in _engines)
         {
-            await engine.StopAsync(CancellationToken.None);
+            using CancellationTokenSource limit = new(StopLimit);
+            try
+            {
+                await engine.StopAsync(limit.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                stuck = true;
+            }
+
             loggers.Dispose();
         }
 
         _engines.Clear();
+        if (stuck)
+        {
+            throw new TimeoutException($"An engine did not stop within {StopLimit.TotalSeconds:0} s: a test left something held, or the engine waits on something nothing ends.");
+        }
     }
 
     /// <summary>Every file under <paramref name="folder"/> whose bytes contain <paramref name="needle"/> as UTF-8.</summary>
@@ -214,7 +233,13 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await CloseAsync();
-        Directory.Delete(Root, recursive: true);
+        try
+        {
+            await CloseAsync();
+        }
+        finally
+        {
+            Directory.Delete(Root, recursive: true);
+        }
     }
 }

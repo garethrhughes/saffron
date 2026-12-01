@@ -71,25 +71,45 @@ internal sealed partial class ThreadEngine
     {
         int written = 0;
         int failures = 0;
-        foreach (CatchUp owed in _catchUps)
+        try
         {
-            try
+            foreach (CatchUp owed in _catchUps)
             {
-                SnapshotResult result = lifecycle.IsReady ? await CatchUpAsync(owed).ConfigureAwait(false) : SnapshotResult.Skipped;
-                written += result == SnapshotResult.Written ? 1 : 0;
-                failures += result == SnapshotResult.Failed ? 1 : 0;
+                try
+                {
+                    SnapshotResult result = lifecycle.IsReady ? await CatchUpAsync(owed).ConfigureAwait(false) : SnapshotResult.Skipped;
+                    written += result == SnapshotResult.Written ? 1 : 0;
+                    failures += result == SnapshotResult.Failed ? 1 : 0;
+                }
+                catch (OperationCanceledException)
+                {
+                    // The thread was deleted or the app is leaving: the next start looks again.
+                }
+#pragma warning disable CA1031 // Review R8: whatever one thread's catch-up throws, the threads after it are still caught up; the next start looks at this one again.
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                    failures++;
+                    using IDisposable? scope = logger.BeginScope(SnapshotScope(owed.Entry.Id, owed.StepExecutionId));
+                    SnapshotNotWritten(logger, SnapshotKinds.AfterTurn, SnapshotCodes.GitFailed);
+                }
+                finally
+                {
+                    owed.Tail.TrySetResult();
+                }
             }
-            catch (OperationCanceledException)
-            {
-                // The thread was deleted or the app is leaving: the next start looks again.
-            }
-            finally
+        }
+        finally
+        {
+            // Whatever ended the loop, no thread keeps a tail nobody completes: its next turn, and a clean quit, wait on it.
+            foreach (CatchUp owed in _catchUps)
             {
                 owed.Tail.TrySetResult();
             }
+
+            _catchUps.Clear();
         }
 
-        _catchUps.Clear();
         if (written + failures > 0)
         {
             SnapshotsCaughtUp(logger, written, failures);
@@ -276,7 +296,7 @@ internal sealed partial class ThreadEngine
         ThreadEntry entry, SnapshotPlace place, SnapshotMoment moment, string? stepExecutionId, CancellationToken cancellationToken,
         Func<CancellationToken, Task>? prepare = null)
     {
-        using IDisposable? scope = logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal) { ["threadId"] = entry.Id });
+        using IDisposable? scope = logger.BeginScope(SnapshotScope(entry.Id, stepExecutionId));
         await entry.SnapshotGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -339,6 +359,18 @@ internal sealed partial class ThreadEngine
         {
             entry.SnapshotGate.Release();
         }
+    }
+
+    /// <summary>The correlation fields of a snapshot's log lines (review R12): the thread, and the turn it brackets when there is one.</summary>
+    private static Dictionary<string, object> SnapshotScope(string threadId, string? stepExecutionId)
+    {
+        Dictionary<string, object> fields = new(StringComparer.Ordinal) { ["threadId"] = threadId };
+        if (stepExecutionId is not null)
+        {
+            fields["stepExecutionId"] = stepExecutionId;
+        }
+
+        return fields;
     }
 
     /// <summary>Section 6.3: the row and its <c>snapshot</c> event in one flushed command. Git's ref is already written.</summary>

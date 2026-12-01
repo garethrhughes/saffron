@@ -1504,6 +1504,9 @@ internal sealed partial class ThreadEngine(
     [LoggerMessage(EventId = 1039, Level = LogLevel.Error, Message = "Thread {DeletedThreadId} is deleted, but its {What} could not be removed ({ExceptionType}). It is recorded and will be removed at the next start")]
     private static partial void FilesNotRemoved(ILogger logger, string deletedThreadId, string what, string exceptionType);
 
+    [LoggerMessage(EventId = 1074, Level = LogLevel.Warning, Message = "Thread {DeletedThreadId} is deleted, but something of its snapshots or its diff had not ended in time. Its folders are recorded and will be removed at the next start")]
+    private static partial void FilesLeftForNextStart(ILogger logger, string deletedThreadId);
+
     [LoggerMessage(EventId = 1040, Level = LogLevel.Information, Message = "Start-up sweep: {Unfinished} unfinished deletions completed, {Orphans} folders with no thread removed, {Failures} could not be removed")]
     private static partial void Swept(ILogger logger, int unfinished, int orphans, int failures);
 

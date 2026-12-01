@@ -66,6 +66,99 @@ public sealed class ChangesPanelTests : IDisposable
     private static FileDiffHeader Header(ChangedFile file, FileDiffKind kind = FileDiffKind.Text) =>
         new(file.Id, file.Path, file.Kind, kind, 10, 12, IsLink: false, "100644", "100644");
 
+    /// <summary>A service a test scripts stream by stream: one that never answers, one that ends with an exception.</summary>
+    private sealed class ScriptedChanges(
+        Func<CancellationToken, IAsyncEnumerable<ChangesBatch>> list, Func<CancellationToken, IAsyncEnumerable<FileDiffBatch>>? file = null) : IChangesService
+    {
+        public IAsyncEnumerable<ChangesBatch> ObserveAsync(ThreadId thread, ChangesScope scope, CancellationToken cancellationToken) => list(cancellationToken);
+
+        public IAsyncEnumerable<FileDiffBatch> ObserveFileAsync(ThreadId thread, ChangesScope scope, string fileId, CancellationToken cancellationToken) =>
+            (file ?? throw new InvalidOperationException("No file was scripted."))(cancellationToken);
+    }
+
+    private static async IAsyncEnumerable<T> NeverAsync<T>([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        yield break;
+    }
+
+    private static async IAsyncEnumerable<T> FaultedAsync<T>(params T[] first)
+    {
+        foreach (T batch in first)
+        {
+            yield return batch;
+        }
+
+        await Task.Yield();
+        throw new InvalidOperationException("canary-stream-failure");
+    }
+
+    private (Harness Harness, ChangesViewModel Panel) CreateWith(IChangesService service)
+    {
+        Harness harness = new();
+        _harnesses.Add(harness);
+        return (harness, new ChangesViewModel(service, harness.Ui, harness.Time, Thread));
+    }
+
+    [Fact]
+    public async Task A_list_that_is_slow_to_arrive_says_it_is_being_read_and_a_quick_one_never_does()
+    {
+        // Review R9: the panel was blank while the list waited. PLACEHOLDER copy (DQ-85).
+        (Harness harness, ChangesViewModel panel) = CreateWith(new ScriptedChanges(NeverAsync<ChangesBatch>));
+
+        panel.Open();
+        harness.Time.Advance(TimeSpan.FromMilliseconds(ChangesViewModel.ReadingDelayMilliseconds - 1));
+        string before = panel.EmptyText;
+        harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        before.ShouldBeEmpty();
+        (panel.EmptyText, panel.IsLoaded).ShouldBe(("Reading changes\u2026", false));
+
+        // Closing takes the sentence away, and a list that arrives in time never shows it.
+        panel.Close();
+        panel.EmptyText.ShouldBeEmpty();
+        (Harness quick, ChangesViewModel listed) = await OpenedAsync(Fixtures.ThreadWithChanges);
+        quick.Time.Advance(TimeSpan.FromSeconds(5));
+        listed.EmptyText.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_list_whose_stream_fails_says_the_changes_cannot_be_read_and_the_window_goes_on()
+    {
+        // Review R9: an exception from the service is not a crash, and the panel does not stay blank.
+        (Harness harness, ChangesViewModel panel) = CreateWith(new ScriptedChanges(_ => FaultedAsync<ChangesBatch>()));
+        List<string> announced = [];
+        panel.Announced += announced.Add;
+
+        panel.Open();
+        await harness.Ui.Until(() => panel.IsLoaded);
+
+        (panel.EmptyText, panel.HasFiles, panel.StatusText).ShouldBe((ChangesSentences.Unreadable, false, string.Empty));
+        announced.ShouldBe([ChangesSentences.Unreadable]);
+    }
+
+    [Fact]
+    public async Task A_file_whose_stream_fails_says_so_under_its_name_and_is_no_longer_loading()
+    {
+        // Review R9: the panel stayed on the "@@ path" line for ever.
+        ChangedFile file = File(0, ChangeKind.Modified, "src/a.cs");
+        ChangesBatch list = new([new ChangesReset(FakeChangesService.Listing(ChangesScope.ThisRound, file))]);
+        (Harness harness, ChangesViewModel panel) = CreateWith(new ScriptedChanges(
+            token => ListThenWaitAsync(list, token),
+            _ => FaultedAsync(new FileDiffBatch([new FileDiffOpened(Header(file))]))));
+
+        panel.Open();
+        await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
+
+        Texts(panel).ShouldBe(["@@ src/a.cs", ChangesSentences.Unreadable]);
+
+        static async IAsyncEnumerable<ChangesBatch> ListThenWaitAsync(ChangesBatch first, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            yield return first;
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task The_panel_lists_files_with_their_marks_and_shows_the_selected_files_lines()
     {

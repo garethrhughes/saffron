@@ -1,5 +1,6 @@
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Changes;
 using Saffron.Core.Git;
 using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
@@ -171,6 +172,35 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         // The gate is held from the cancelling to the last folder (section 11.1): the git in the store had ended first.
         _world.Git.DyingAtSettle.ShouldBe([0]);
         (await reading).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_does_not_wait_for_ever_for_a_git_that_will_not_end_and_the_next_start_removes_what_is_left()
+    {
+        // Infosec F-2: the wait for the thread's gate has a bound. Past it the rows go, the folders stay while something
+        // may still be in the store, and the record of what is still to be removed carries the work to the next start.
+        Fixture.Changes = new ChangesOptions { DeletionGateWait = TimeSpan.FromMilliseconds(100) };
+        await _world.StartAsync();
+        ThreadId thread = await RecordedThreadAsync();
+        string folder = _world.StoreFolder(thread);
+        ChangedFile file = (await _world.ListAsync(thread, ChangesScope.ThisRound)).Files.ShouldHaveSingleItem();
+        _world.Git.PatchWaitsFor = new TaskCompletionSource().Task;
+        _world.Git.PatchStopDelay = TimeSpan.FromSeconds(3);
+        await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, Token).GetAsyncEnumerator(Token);
+        ValueTask<bool> reading = lines.MoveNextAsync();
+        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
+
+        await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token).WaitAsync(TimeSpan.FromSeconds(2), Token);
+
+        _world.Git.Dying.ShouldBe(1);
+        Fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        Directory.Exists(folder).ShouldBeTrue();
+        Fixture.Column("SELECT key FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["deletion.pending." + thread.Value]);
+        (await reading.AsTask().WaitAsync(TimeSpan.FromSeconds(20), Token)).ShouldBeFalse();
+        await Fixture.RestartAsync();
+
+        Directory.Exists(folder).ShouldBeFalse();
+        Fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
     }
 
     [Fact]

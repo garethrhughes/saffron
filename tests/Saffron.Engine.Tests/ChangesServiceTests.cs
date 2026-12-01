@@ -496,6 +496,52 @@ public sealed class ChangesServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_list_asked_for_while_a_snapshot_is_being_taken_says_so_at_once_and_lists_when_it_can()
+    {
+        // Review R9: the list waits for the thread's gate, which a snapshot holds. Opening the panel then showed nothing
+        // until the snapshot ended.
+        await _world.StartAsync();
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        try
+        {
+            Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "a.txt", "one\n")));
+            ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+            await _world.AttemptsAsync(thread, 2);
+            Fixture.Provider.Enqueue(_world.Editing(folder =>
+            {
+                SnapshotWorld.Write(folder, "b.txt", "two\n");
+                _world.Git.CaptureWaitsFor = hold.Task;
+            }));
+            await _world.SendAsync(thread, turn: 2);
+            await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Count(call => call == "capture") == 4, "the capture of the second turn's end");
+
+            IAsyncEnumerator<ChangesBatch> batches = _world.Changes.ObserveAsync(thread, ChangesScope.ThisRound, stop.Token).GetAsyncEnumerator(stop.Token);
+            (await batches.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBeTrue();
+            ChangesSnapshot first = batches.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ChangesReset>().Snapshot;
+            hold.SetResult();
+            List<ChangesSnapshot> later = [];
+            while (later.Count == 0 || later[^1].Files.Count == 0 || later[^1].Files[0].Path != "b.txt")
+            {
+                (await batches.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Token)).ShouldBeTrue();
+                later.AddRange(batches.Current.Deltas.OfType<ChangesReset>().Select(reset => reset.Snapshot));
+            }
+
+            // Nothing is listed yet and nothing is said to be missing: a snapshot is being taken, which the panel says.
+            (first.Empty, first.Files.Count, first.Recording, first.ThreadIsWorking).ShouldBe((ChangesEmpty.None, 0, RecordingState.Recording, false));
+
+            // Then the round that was readable all along, and after the snapshot the new one.
+            later[0].Files.Select(file => file.Path).ShouldBe(["a.txt"]);
+            later[^1].Files.Select(file => file.Path).ShouldBe(["b.txt"]);
+        }
+        finally
+        {
+            hold.TrySetResult();
+            await stop.CancelAsync();
+        }
+    }
+
+    [Fact]
     public async Task The_list_is_sent_again_when_a_snapshot_is_written_and_recording_is_said_meanwhile()
     {
         await _world.StartAsync();

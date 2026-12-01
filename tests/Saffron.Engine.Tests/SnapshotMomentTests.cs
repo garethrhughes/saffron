@@ -17,6 +17,8 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class SnapshotMomentTests : IAsyncDisposable
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
     private readonly SnapshotWorld _world = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -237,6 +239,42 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         (tidied.WorkingDirectory, tidied.ThreadKey, tidied.WorkingDirectoryShared).ShouldBe((_world.Folder, thread.Value, true));
         tidied.ProviderStateDirectory.ShouldBe(Fixture.Paths.ProviderStateDirectory("fake", thread.Value));
         rows[1].TreeId.ShouldBe(rows[0].TreeId);
+    }
+
+    [Fact]
+    public async Task A_catch_up_that_throws_for_one_thread_still_frees_every_thread_after_it()
+    {
+        // Review R8: an exception that is not a cancellation left the loop, and the threads after it kept a tail nobody
+        // would ever complete: their next turn waited for ever. Three threads, the middle one's catch-up throws.
+        await _world.StartAsync();
+        List<ThreadId> threads = [];
+        for (int index = 0; index < 3; index++)
+        {
+            TurnGate hold = new();
+            Fixture.Provider.Enqueue(_world.Acting(folder => SnapshotWorld.Write(folder, "notes.txt", "written before the app died\n")).Wait(hold));
+            ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
+            await hold.Reached.WaitAsync(Patience, Token);
+            await _world.AttemptsAsync(thread, 1);
+            threads.Add(thread);
+        }
+
+        Fixture.Paths.UnnameableThread = threads[1].Value;
+        await Fixture.StartAfterAKillAsync();
+
+        (await _world.RowsAsync(threads[0], attempts: 2)).Count.ShouldBe(2);
+        (await _world.RowsAsync(threads[2], attempts: 2)).Count.ShouldBe(2);
+
+        // Every thread's next turn is let through, the one whose catch-up threw too: its change is taken by the marker before the turn.
+        Fixture.Paths.UnnameableThread = null;
+        foreach (ThreadId thread in threads)
+        {
+            await using ThreadView view = Fixture.Observe(thread);
+            Fixture.Provider.Enqueue(FakeTurn.Reply("ok"));
+            (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+            await view.WaitForTurnAsync(2, ThreadState.Done);
+        }
+
+        (await _world.AttemptsAsync(threads[1], 3)).Select(attempt => attempt.Kind).ShouldBe([SnapshotKinds.Baseline, SnapshotKinds.BeforeTurn, SnapshotKinds.AfterTurn]);
     }
 
     [Fact]

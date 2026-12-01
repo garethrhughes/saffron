@@ -23,6 +23,13 @@ public sealed record ChangesOptions
     /// <summary>How long a snapshot that is running when the app quits is given before it is killed (section 6.1).</summary>
     public TimeSpan QuitGrace { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long a deletion waits for the thread's snapshot gate (section 11.1, infosec F-2). Past it the rows are deleted
+    /// and the folders are left to the record of what is still to be removed, which the next start works through: a git
+    /// that will not end must not keep a thread from being deleted.
+    /// </summary>
+    public TimeSpan DeletionGateWait { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Files listed; the rest are counted.</summary>
     public int MostFiles { get; init; } = 2000;
 
@@ -55,6 +62,7 @@ public sealed record ChangesOptions
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(AfterTurnBudget, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(TreeChangingRetryDelay, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(QuitGrace, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(DeletionGateWait, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostFiles);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostBlobBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostLines);
