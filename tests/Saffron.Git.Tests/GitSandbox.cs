@@ -156,14 +156,38 @@ public sealed class GitSandbox : IDisposable
         return (capture, commit);
     }
 
-    /// <summary>A shell script that leaves <paramref name="marker"/> in <see cref="Markers"/>; a filter's passes its input through.</summary>
-    public string MarkerScript(string marker)
+    /// <summary>
+    /// Writes a program this process, or a git it starts, is about to run. A child writes it, not this process: a file
+    /// this process has open for writing is also open in every child another test forks at that moment, until that child
+    /// execs, and running the file meanwhile fails with "Text file busy". That failed a stand-in git's version run about
+    /// once in twenty times under load (feature 0005, X2d-I2).
+    /// </summary>
+    public static void WriteExecutable(string path, string text)
+    {
+        ProcessStartInfo start = new("/bin/sh") { RedirectStandardInput = true, UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("cat > \"$1\" && chmod 700 \"$1\"");
+        start.ArgumentList.Add("sh");
+        start.ArgumentList.Add(path);
+        using Process process = Process.Start(start)!;
+        process.StandardInput.Write(text);
+        process.StandardInput.Close();
+        if (!process.WaitForExit(TimeSpan.FromSeconds(30)) || process.ExitCode != 0)
+        {
+            throw new InvalidOperationException("The executable could not be written.");
+        }
+    }
+
+    /// <summary>
+    /// A shell script that leaves <paramref name="marker"/> in <see cref="Markers"/>; a filter's passes its input through.
+    /// Written at <paramref name="at"/> (a hook's place) when given.
+    /// </summary>
+    public string MarkerScript(string marker, string? at = null)
     {
         string body = marker.StartsWith("filter-", StringComparison.Ordinal) ? "cat\n" : "exit 0\n";
-        string script = Combine("bin", marker + ".sh");
+        string script = at ?? Combine("bin", marker + ".sh");
         Directory.CreateDirectory(Path.GetDirectoryName(script)!);
-        File.WriteAllText(script, $"#!/bin/sh\ntouch '{Path.Combine(Markers, marker)}'\n" + body);
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        WriteExecutable(script, $"#!/bin/sh\ntouch '{Path.Combine(Markers, marker)}'\n" + body);
         return script;
     }
 

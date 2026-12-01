@@ -90,7 +90,11 @@ public sealed class GitRunnerTests
         string git = ExecutableSearch.Find("git", sandbox.PathValue)!;
 
         GitRun fatal = await Runner().RunAsync(git, "test", ["--no-pager", "--git-dir=" + sandbox.Combine("nowhere"), "rev-parse", "HEAD"], readOnly: true, [], Patience, Token);
-        GitRun usage = await Runner().RunAsync(git, "test", ["--no-pager", "cat-file", "--no-such-option"], readOnly: true, [], Patience, Token);
+
+        // An option git itself does not know: a usage error wherever git is started. A subcommand's unknown option is
+        // 129 only inside a repository; outside one git says "not a git repository" (128) first, so the test passed only
+        // while its own folder was in a checkout (found when the built tests were run from a copy; X2d-I2).
+        GitRun usage = await Runner().RunAsync(git, "test", ["--no-pager", "--no-such-option"], readOnly: true, [], Patience, Token);
 
         fatal.ExitCode.ShouldBe(128);
         usage.ExitCode.ShouldBe(129);

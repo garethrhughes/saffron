@@ -182,7 +182,7 @@ public sealed partial class HostileRepositoryTests : IDisposable
         string repository = Planted("h1");
         string hooks = Path.Combine(repository, ".hk");
         Directory.CreateDirectory(hooks);
-        File.Copy(_sandbox.MarkerScript("hookspath-post-checkout"), Path.Combine(hooks, "post-checkout"));
+        _sandbox.MarkerScript("hookspath-post-checkout", Path.Combine(hooks, "post-checkout"));
         _sandbox.Git(repository, "config", "core.hooksPath", hooks);
         return repository;
     }
@@ -191,7 +191,7 @@ public sealed partial class HostileRepositoryTests : IDisposable
     private string HostileWithGitHooks()
     {
         string repository = Planted("h2");
-        File.Copy(_sandbox.MarkerScript("githooks-post-checkout"), Path.Combine(repository, ".git", "hooks", "post-checkout"));
+        _sandbox.MarkerScript("githooks-post-checkout", Path.Combine(repository, ".git", "hooks", "post-checkout"));
         _sandbox.Git(repository, "config", "core.fsmonitor", _sandbox.MarkerScript("fsmonitor"));
         return repository;
     }

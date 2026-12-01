@@ -66,7 +66,7 @@ public sealed class GitPinTests : IDisposable
         GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf });
         tool.Availability.Status.ShouldBe(GitStatus.Found);
 
-        File.AppendAllText(fake, "# changed\n");
+        GitSandbox.WriteExecutable(fake, "#!/bin/sh\necho 'git version 2.53.0'\n# changed\n");
 
         (await tool.ProbeAsync(_sandbox.Combine(), Token)).ShouldBe(new NotUsable(WorktreeUnavailable.GitRefused, GitRuntime.Changed));
         tool.Availability.Status.ShouldBe(GitStatus.Changed);
@@ -79,8 +79,7 @@ public sealed class GitPinTests : IDisposable
         string folder = _sandbox.Combine("fakebin");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "git");
-        File.WriteAllText(path, $"#!/bin/sh\necho 'git version {version}'\n");
-        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        GitSandbox.WriteExecutable(path, $"#!/bin/sh\necho 'git version {version}'\n");
         return path;
     }
 }

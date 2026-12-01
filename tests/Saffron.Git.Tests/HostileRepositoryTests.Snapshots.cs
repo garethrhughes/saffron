@@ -22,8 +22,8 @@ public sealed partial class HostileRepositoryTests
         (TreeCapture capture, string baseline) = await GitSandbox.SnapshotAsync(tool, place, 0, kind: SnapshotKinds.Baseline);
         string storeHooks = Path.Combine(place.StoreDirectory, "hooks");
         Directory.CreateDirectory(storeHooks);
-        File.Copy(_sandbox.MarkerScript("store-post-index-change"), Path.Combine(storeHooks, "post-index-change"));
-        File.Copy(_sandbox.MarkerScript("store-reference-transaction"), Path.Combine(storeHooks, "reference-transaction"));
+        _sandbox.MarkerScript("store-post-index-change", Path.Combine(storeHooks, "post-index-change"));
+        _sandbox.MarkerScript("store-reference-transaction", Path.Combine(storeHooks, "reference-transaction"));
 
         File.WriteAllText(Path.Combine(repository, "notes.txt"), "changed by the agent\n");
         File.WriteAllText(Path.Combine(repository, "added.bin"), "new\n");
@@ -270,8 +270,8 @@ public sealed partial class HostileRepositoryTests
         _sandbox.Git(repository, "config", "core.fsmonitor", _sandbox.MarkerScript("repo-fsmonitor"));
         string hooks = Path.Combine(repository, ".git", "hooks");
         Directory.CreateDirectory(hooks);
-        File.Copy(_sandbox.MarkerScript("repo-post-index-change"), Path.Combine(hooks, "post-index-change"));
-        File.Copy(_sandbox.MarkerScript("repo-reference-transaction"), Path.Combine(hooks, "reference-transaction"));
+        _sandbox.MarkerScript("repo-post-index-change", Path.Combine(hooks, "post-index-change"));
+        _sandbox.MarkerScript("repo-reference-transaction", Path.Combine(hooks, "reference-transaction"));
         File.WriteAllText(Path.Combine(repository, ".git", "info", "attributes"), "* filter=evil diff=evil\n");
 
         File.WriteAllText(
