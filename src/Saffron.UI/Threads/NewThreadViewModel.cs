@@ -163,7 +163,9 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     public string FromText { get; } = PlaceSentences.From;
 
     /// <summary>The placement the chips show; null for the Scratchpad, which has its own folder.</summary>
-    public Placement? ChosenPlacement => _options is null ? null : new Placement(Location, Location == WorkspaceKind.Worktree ? BaseBranch : null);
+    public Placement? ChosenPlacement => _options is null ? null : Location == WorkspaceKind.Worktree ? new Placement(Location, BaseBranch, _baseIsRemote) : new Placement(Location, null);
+
+    private bool _baseIsRemote;
 
     public void Activate() =>
         _subscription ??= Subscription.Start(token => _workspace.ObserveNewThreadAsync(Source, token), _services.Ui, Apply);
@@ -202,13 +204,19 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Only a listed base can be chosen, and only before the thread starts.</summary>
-    public void ChooseBase(string name)
+    /// <summary>Only a listed base can be chosen, and only before the thread starts. A name listed twice means the local one.</summary>
+    public void ChooseBase(string name) =>
+        ChooseBase(_options?.Bases.FirstOrDefault(branch => branch.Name == name) ?? new BaseBranch(name, IsRemote: false));
+
+    /// <summary>Review C: the base with whether it is the remote-tracking branch, so git is given its full ref.</summary>
+    public void ChooseBase(BaseBranch chosen)
     {
+        ArgumentNullException.ThrowIfNull(chosen);
         Close(byKeyboard: false);
-        if (CanChangePlacement && _options is { } options && options.Bases.Any(branch => branch.Name == name))
+        if (CanChangePlacement && _options is { } options && options.Bases.Contains(chosen))
         {
-            BaseBranch = name;
+            BaseBranch = chosen.Name;
+            _baseIsRemote = chosen.IsRemote;
         }
     }
 
@@ -291,7 +299,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             kind == WorkspaceKind.Checkout ? PlaceSentences.CheckoutWarning(_services.Providers.Words) : string.Empty,
             new RelayCommand(() => ChooseLocation(kind)))),
         ChipMenu.Base => (_options?.Bases ?? []).Select(branch => new ChipMenuItem(
-            branch.Name, isLiteral: true, branch.Name == BaseBranch, string.Empty, new RelayCommand(() => ChooseBase(branch.Name)))),
+            branch.Name, isLiteral: true, branch.Name == BaseBranch && branch.IsRemote == _baseIsRemote, string.Empty, new RelayCommand(() => ChooseBase(branch)))),
         _ => [],
     };
 
@@ -347,9 +355,10 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
                 Location = options.Default;
             }
 
-            if (BaseBranch is null || !options.Bases.Any(branch => branch.Name == BaseBranch))
+            if (BaseBranch is null || !options.Bases.Any(branch => branch.Name == BaseBranch && branch.IsRemote == _baseIsRemote))
             {
                 BaseBranch = options.DefaultBase;
+                _baseIsRemote = options.Bases.FirstOrDefault(branch => branch.Name == options.DefaultBase)?.IsRemote ?? false;
             }
         }
 

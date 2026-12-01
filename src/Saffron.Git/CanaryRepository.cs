@@ -26,7 +26,7 @@ public static class CanaryRepository
             try
             {
                 RepositoryFacts facts = await git.MakeCanaryRepositoryAsync(repository, cancellationToken).ConfigureAwait(false);
-                await git.AddWorktreeAsync(facts, WorktreeOwner, worktree, branch, facts.CurrentBranch ?? GitCommands.CanaryBranch, cancellationToken).ConfigureAwait(false);
+                await git.AddWorktreeAsync(facts, WorktreeOwner, worktree, branch, "refs/heads/" + (facts.CurrentBranch ?? GitCommands.CanaryBranch), cancellationToken).ConfigureAwait(false);
                 return true;
             }
             catch (GitOperationException)

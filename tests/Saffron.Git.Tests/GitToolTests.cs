@@ -127,7 +127,7 @@ public sealed class GitToolTests : IDisposable
         string path = _sandbox.Combine("data", "worktrees", "p1", "t1");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, "saffron/tidy-0193a6", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", path, "saffron/tidy-0193a6", "refs/heads/main", Token);
 
         made.ShouldBe(new WorktreeRecord("t1", facts.CommonDirectory, path, "saffron/tidy-0193a6", baseSha));
         File.ReadAllText(Path.Combine(path, "README.md")).ShouldBe("hello\n");
@@ -169,8 +169,8 @@ public sealed class GitToolTests : IDisposable
         string occupied = _sandbox.Combine("occupied");
         Directory.CreateDirectory(occupied);
 
-        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt1"), "saffron/taken-000000", "main", Token))).Code.ShouldBe("branch_exists");
-        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t2", occupied, "saffron/free-000000", "main", Token))).Code.ShouldBe("path_exists");
+        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt1"), "saffron/taken-000000", "refs/heads/main", Token))).Code.ShouldBe("branch_exists");
+        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t2", occupied, "saffron/free-000000", "refs/heads/main", Token))).Code.ShouldBe("path_exists");
         _sandbox.Git(facts.TopLevel, "branch", "--list", "saffron/free-000000").ShouldBeEmpty();
     }
 
@@ -178,7 +178,7 @@ public sealed class GitToolTests : IDisposable
     public async Task Inspecting_a_worktree_sees_uncommitted_changes_and_commits_beyond_its_base()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
         (await tool.InspectAsync(made, Token)).ShouldBe(new WorktreeFacts(Present: true, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true));
         _sandbox.Commit(made.Path, "one");
         _sandbox.Commit(made.Path, "two");
@@ -191,7 +191,7 @@ public sealed class GitToolTests : IDisposable
     public async Task Removing_a_dirty_worktree_with_force_and_deleting_its_branch()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
         File.WriteAllText(Path.Combine(made.Path, "README.md"), "changed\n");
 
         GitOutcome outcome = await tool.RemoveAsync(made, deleteBranch: true, Token);
@@ -206,8 +206,8 @@ public sealed class GitToolTests : IDisposable
     public async Task Removing_keeps_the_branch_when_not_asked_and_leaves_other_worktrees()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
-        WorktreeRecord mine = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt1"), "saffron/a-000000", "main", Token);
-        WorktreeRecord other = await tool.AddWorktreeAsync(facts, "t2", _sandbox.Combine("wt2"), "saffron/b-000000", "main", Token);
+        WorktreeRecord mine = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt1"), "saffron/a-000000", "refs/heads/main", Token);
+        WorktreeRecord other = await tool.AddWorktreeAsync(facts, "t2", _sandbox.Combine("wt2"), "saffron/b-000000", "refs/heads/main", Token);
         Directory.Delete(other.Path, recursive: true);
 
         (await tool.RemoveAsync(mine, deleteBranch: false, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: false, Code: null));
@@ -220,7 +220,7 @@ public sealed class GitToolTests : IDisposable
     public async Task Unlocking_keeps_the_worktree_and_its_branch()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
 
         (await tool.UnlockAsync(made, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, Code: null));
 
@@ -234,13 +234,61 @@ public sealed class GitToolTests : IDisposable
     public async Task A_worktree_whose_repository_is_gone_is_deleted_directly_and_its_branch_left()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
         Directory.Move(facts.TopLevel, _sandbox.Combine("moved"));
 
         (await tool.InspectAsync(made, Token)).RepositoryReachable.ShouldBeFalse();
         (await tool.RemoveAsync(made, deleteBranch: true, Token)).ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: false, GitTool.UnreachableCode));
 
         Directory.Exists(made.Path).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_base_is_its_branch_by_full_ref_not_a_tag_of_the_same_name()
+    {
+        // Review C (reviewer 5, F5): a short name resolves to a tag before a branch.
+        string repository = _sandbox.Repository();
+        string branchTip = _sandbox.Git(repository, "rev-parse", "HEAD").Trim();
+        _sandbox.Commit(repository, "second");
+        _sandbox.Git(repository, "tag", "main", "HEAD");
+        _sandbox.Git(repository, "reset", "-q", "--hard", branchTip);
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
+
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000003", "refs/heads/main", Token);
+
+        made.BaseCommit.ShouldBe(branchTip);
+    }
+
+    [Fact]
+    public async Task A_remote_base_is_the_remote_tracking_ref_not_a_local_branch_shadowing_it()
+    {
+        string repository = _sandbox.Repository();
+        string remoteTip = _sandbox.Git(repository, "rev-parse", "HEAD").Trim();
+        _sandbox.Git(repository, "update-ref", "refs/remotes/origin/main", remoteTip);
+        _sandbox.Commit(repository, "second");
+        _sandbox.Git(repository, "branch", "origin/main", "HEAD");
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
+
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000004", "refs/remotes/origin/main", Token);
+
+        made.BaseCommit.ShouldBe(remoteTip);
+    }
+
+    [Theory]
+    [InlineData("main")]
+    [InlineData("origin/main")]
+    [InlineData("refs/tags/main")]
+    [InlineData("HEAD")]
+    public async Task A_base_that_is_not_a_full_branch_ref_is_refused(string baseRef)
+    {
+        string repository = _sandbox.Repository();
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
+
+        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000005", baseRef, Token))).Code.ShouldBe("base_gone");
+        Directory.Exists(_sandbox.Combine("wt")).ShouldBeFalse();
     }
 
     [Fact]
@@ -258,7 +306,7 @@ public sealed class GitToolTests : IDisposable
         facts.CurrentBranch.ShouldBe("main");
         _sandbox.Git(folder, "log", "--format=%an <%ae>").Trim().ShouldBe("Saffron <saffron@localhost>");
         _sandbox.Git(folder, "ls-files").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["CLAUDE.md", "nested/file.txt"]);
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("canary-wt"), "saffron/canary-000000", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("canary-wt"), "saffron/canary-000000", "refs/heads/main", Token);
         File.Exists(Path.Combine(made.Path, "CLAUDE.md")).ShouldBeTrue();
         (await tool.RemoveAsync(made, deleteBranch: true, Token)).Code.ShouldBeNull();
         await Should.ThrowAsync<GitOperationException>(() => tool.MakeCanaryRepositoryAsync(folder, Token));
@@ -288,7 +336,7 @@ public sealed class GitToolTests : IDisposable
     public async Task No_path_branch_or_git_output_is_logged()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/canary-branch-000000", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/canary-branch-000000", "refs/heads/main", Token);
         await tool.InspectAsync(made, Token);
         await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t2", _sandbox.Combine("wt2"), "saffron/other-000000", "canary-base", Token));
         await tool.RemoveAsync(made, deleteBranch: true, Token);

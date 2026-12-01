@@ -25,6 +25,7 @@ public sealed record ThreadLocation(
 
 /// <summary>Where a new thread is to run (feature 0004, section 8.1).</summary>
 /// <param name="BaseBranch">For Worktree: the base as listed (main, origin/main). Null otherwise.</param>
-public sealed record Placement(WorkspaceKind Kind, string? BaseBranch);
+/// <param name="BaseIsRemote">The base chosen is the remote-tracking branch of that name, not a local one (review C, X2c-I11).</param>
+public sealed record Placement(WorkspaceKind Kind, string? BaseBranch, bool BaseIsRemote = false);
 
 public sealed record ThreadHeader(ThreadId Id, string Title, ThreadLocation Location, ThreadState State, ThreadStateReason Reason, bool CanPause);

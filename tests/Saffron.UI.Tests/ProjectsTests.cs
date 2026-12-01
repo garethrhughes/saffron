@@ -194,12 +194,13 @@ public sealed class PlacementChipTests : IDisposable
     public async Task Starting_sends_the_place_and_base_chosen_on_the_chips()
     {
         using NewThreadViewModel form = Form(Saffron);
-        form.ChooseBase("origin/main");
+        form.ChooseBase(new BaseBranch("origin/main", IsRemote: true));
         form.Composer.Text = "Add a line to README.md";
 
         await form.Composer.SubmitAsync();
 
-        _harness.World.Threads.Placements.ShouldBe([new Placement(WorkspaceKind.Worktree, "origin/main")]);
+        // Review C: whether the base is the remote-tracking branch goes with its name.
+        _harness.World.Threads.Placements.ShouldBe([new Placement(WorkspaceKind.Worktree, "origin/main", BaseIsRemote: true)]);
     }
 
     [Fact]

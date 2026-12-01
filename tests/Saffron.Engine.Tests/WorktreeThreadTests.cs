@@ -96,6 +96,35 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_remote_base_is_given_to_git_as_its_remote_tracking_ref()
+    {
+        // Review C: a local branch named origin/main would shadow the remote one under the short name.
+        await StartWithRepositoryAsync();
+
+        await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "origin/main", BaseIsRemote: true));
+
+        _fixture.Git.BaseRefs.ShouldBe(["refs/remotes/origin/main"]);
+    }
+
+    [Fact]
+    public async Task A_local_base_is_given_to_git_as_its_branch_ref()
+    {
+        await StartWithRepositoryAsync();
+
+        await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, null));
+
+        _fixture.Git.BaseRefs.ShouldBe(["refs/heads/main"]);
+    }
+
+    [Fact]
+    public async Task A_remote_base_asked_for_as_local_is_gone()
+    {
+        await StartWithRepositoryAsync();
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "origin/main"), Token)).ShouldBe(new ThreadRefused(SendBlock.BaseBranchGone));
+    }
+
+    [Fact]
     public async Task The_header_shows_the_branch_and_names_the_base()
     {
         await StartWithRepositoryAsync();
@@ -189,7 +218,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         string orphan = "0193a6f2c4d84e1b9a7c5d3e2f1a0b9c";
         string path = _fixture.Paths.WorktreeDirectory(_projectId, orphan);
         RepositoryFacts facts = new(_folder, Common, Common, string.Empty, "main", null);
-        await _fixture.Git.AddWorktreeAsync(facts, orphan, path, "saffron/x-0193a6", "main", Token);
+        await _fixture.Git.AddWorktreeAsync(facts, orphan, path, "saffron/x-0193a6", "refs/heads/main", Token);
         await _fixture.Engine.StopAsync(Token);
         string pending = JsonSerializer.Serialize(new PendingWorkspace(_projectId, Common, path, "saffron/x-0193a6"), EventJson.Default.PendingWorkspace).Replace("'", "''", StringComparison.Ordinal);
         _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('workspace.pending.{orphan}', '{pending}', 0)");
@@ -353,7 +382,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         string orphan = "0193a6f2c4d84e1b9a7c5d3e2f1a0b9d";
         string path = _fixture.Paths.WorktreeDirectory(_projectId, orphan);
         RepositoryFacts facts = new(_folder, Common, Common, string.Empty, "main", null);
-        await _fixture.Git.AddWorktreeAsync(facts, orphan, path, "saffron/x-0193a6", "main", Token);
+        await _fixture.Git.AddWorktreeAsync(facts, orphan, path, "saffron/x-0193a6", "refs/heads/main", Token);
         await _fixture.Engine.StopAsync(Token);
         string pending = JsonSerializer.Serialize(new PendingWorkspace(_projectId, Common, path, "saffron/x-0193a6"), EventJson.Default.PendingWorkspace).Replace("'", "''", StringComparison.Ordinal);
         _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('workspace.pending.{orphan}', '{pending}', 0)");

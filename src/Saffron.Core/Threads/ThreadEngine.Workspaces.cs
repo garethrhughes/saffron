@@ -129,18 +129,24 @@ internal sealed partial class ThreadEngine
         }
 
         IReadOnlyList<BaseBranch> bases = await git.ListBasesAsync(repository, cancellationToken).ConfigureAwait(false);
-        string? baseRef = placement?.BaseBranch ?? WorktreeBranches.DefaultBase(repository, bases);
-        if (baseRef is null || !bases.Any(listed => listed.Name == baseRef))
+
+        // Review C: the base as listed, local or remote-tracking as chosen; git is given its full ref, never a short name.
+        BaseBranch? chosen = placement?.BaseBranch is string name
+            ? bases.FirstOrDefault(listed => listed.Name == name && listed.IsRemote == placement.BaseIsRemote)
+            : WorktreeBranches.DefaultBase(repository, bases) is string fallback ? bases.FirstOrDefault(listed => listed.Name == fallback) : null;
+        if (chosen is null)
         {
             return new ThreadRefused(SendBlock.BaseBranchGone);
         }
 
-        return await StartWorktreeAsync(new NewThread(source, text, approval, id, now, project.Id, null, []), project, repository, baseRef, watch).ConfigureAwait(false);
+        return await StartWorktreeAsync(new NewThread(source, text, approval, id, now, project.Id, null, []), project, repository, chosen, watch).ConfigureAwait(false);
     }
 
     /// <summary>Section 4.1's order of writes: the pending record, the worktree, then the thread with its workspace and the record cleared.</summary>
-    private async Task<StartThreadResult> StartWorktreeAsync(NewThread made, ProjectRecord project, RepositoryFacts repository, string baseRef, Stopwatch watch)
+    private async Task<StartThreadResult> StartWorktreeAsync(NewThread made, ProjectRecord project, RepositoryFacts repository, BaseBranch chosen, Stopwatch watch)
     {
+        string baseRef = chosen.Name;
+        string fullRef = (chosen.IsRemote ? "refs/remotes/" : "refs/heads/") + chosen.Name;
         string id = made.Id;
         string path = paths.WorktreeDirectory(project.Id, id);
         string branch = WorktreeBranches.Name(TitleOf(made.Text), id);
@@ -155,7 +161,7 @@ internal sealed partial class ThreadEngine
         try
         {
             // Not cancellable once begun: a worktree half made is worse than one made a moment too late.
-            worktree = await git.AddWorktreeAsync(repository, id, path, branch, baseRef, CancellationToken.None).ConfigureAwait(false);
+            worktree = await git.AddWorktreeAsync(repository, id, path, branch, fullRef, CancellationToken.None).ConfigureAwait(false);
         }
         catch (GitOperationException failure)
         {

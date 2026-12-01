@@ -155,6 +155,12 @@ public sealed partial class GitTool : IGitTool
             throw Fail("add", "path_exists");
         }
 
+        // Review C: a branch by its full ref only; a short name could resolve to a tag or a local branch shadowing a remote one.
+        if (!IsBranchRef(baseRef))
+        {
+            throw Fail("base_commit", "base_gone");
+        }
+
         string git = Git();
         IReadOnlyList<string> drivers = await ScanAsync(git, GitCommands.ConfigScanAt(repository.CommonDirectory), cancellationToken).ConfigureAwait(false);
         GitRun resolved = await _runner.RunAsync(git, "base_commit", GitCommands.BaseCommit(repository.CommonDirectory, baseRef), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
@@ -398,6 +404,10 @@ public sealed partial class GitTool : IGitTool
     }
 
     private static string Code(GitRun run) => run.TimedOut ? TimedOutCode : FailedCode;
+
+    private static bool IsBranchRef(string reference) =>
+        (reference.StartsWith(LocalPrefix, StringComparison.Ordinal) && WorktreeBranches.IsValid(reference[LocalPrefix.Length..]))
+        || (reference.StartsWith(RemotePrefix, StringComparison.Ordinal) && WorktreeBranches.IsValid(reference[RemotePrefix.Length..]));
 
     private static bool IsObjectId(string text) => text.Length is 40 or 64 && text.All(char.IsAsciiHexDigitLower);
 

@@ -28,7 +28,7 @@ public sealed class HostileRepositoryTests : IDisposable
         {
             RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
             await tool.ListBasesAsync(facts, Token);
-            WorktreeRecord made = await tool.AddWorktreeAsync(facts, label, _sandbox.Combine("wt-" + label), "saffron/x-" + label + "0000", "main", Token);
+            WorktreeRecord made = await tool.AddWorktreeAsync(facts, label, _sandbox.Combine("wt-" + label), "saffron/x-" + label + "0000", "refs/heads/main", Token);
             File.WriteAllText(Path.Combine(made.Path, "README.md"), "changed\n");
 
             // F1: what an agent command can plant in the worktree: a nested repository with a filter of its own.
@@ -68,7 +68,7 @@ public sealed class HostileRepositoryTests : IDisposable
 
         (await tool.ProbeAsync(repository, Token)).ShouldBe(new NotUsable(Contracts.Workspace.WorktreeUnavailable.RepositoryUnsupported, GitTool.IncludesCode));
         RepositoryFacts facts = new(repository, Path.Combine(repository, ".git"), Path.Combine(repository, ".git"), string.Empty, "main", null);
-        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "main", Token))).Code.ShouldBe(GitTool.UnsupportedCode);
+        (await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token))).Code.ShouldBe(GitTool.UnsupportedCode);
         Directory.Exists(_sandbox.Combine("wt")).ShouldBeFalse();
         _sandbox.MarkersLeft().ShouldBeEmpty();
 
@@ -84,7 +84,7 @@ public sealed class HostileRepositoryTests : IDisposable
         string repository = _sandbox.Repository("linked");
         GitTool tool = await _sandbox.ToolAsync();
         RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000001", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000001", "refs/heads/main", Token);
         string hostile = _sandbox.Combine("hostile-gitdir");
         _sandbox.Git(_sandbox.Root, "init", "-q", "--bare", hostile);
         _sandbox.Git(hostile, "config", "core.bare", "false");
@@ -117,7 +117,7 @@ public sealed class HostileRepositoryTests : IDisposable
         string repository = _sandbox.Repository("wtconfig");
         GitTool tool = await _sandbox.ToolAsync();
         RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
-        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000002", "main", Token);
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000002", "refs/heads/main", Token);
         _sandbox.Git(repository, "config", "extensions.worktreeConfig", "true");
         string included = _sandbox.Combine("wt-include.cfg");
         File.WriteAllText(included, "[core]\n\tfsmonitor = " + _sandbox.MarkerScript("worktree-include-fsmonitor") + "\n");

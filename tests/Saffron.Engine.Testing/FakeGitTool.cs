@@ -28,6 +28,9 @@ public sealed class FakeGitTool : IGitTool
     /// <summary>True: a worktree's folder is made on disk when it is added and deleted when it is removed, as git does.</summary>
     public bool MakesFolders { get; set; }
 
+    /// <summary>Every base ref an add was given, as given.</summary>
+    public List<string> BaseRefs { get; } = [];
+
     /// <summary>When set, every <see cref="RemoveAsync"/> and <see cref="UnlockAsync"/> throws it (review, reviewer 4).</summary>
     public Exception? RemoveThrows { get; set; }
 
@@ -102,9 +105,12 @@ public sealed class FakeGitTool : IGitTool
         Record("add");
         lock (_gate)
         {
+            // As Saffron's git (review C): a base by its full ref only, local or remote-tracking.
+            BaseBranch? listedBase = BasesOf(repository).FirstOrDefault(listed => (listed.IsRemote ? "refs/remotes/" : "refs/heads/") + listed.Name == baseRef);
+            BaseRefs.Add(baseRef);
             string? code = !Available ? MissingCode
                 : AddFailure is string failure ? failure
-                : !BasesOf(repository).Any(listed => listed.Name == baseRef) ? "base_gone"
+                : listedBase is null ? "base_gone"
                 : _branches.Contains(branch) ? "branch_exists"
                 : _worktrees.Any(made => made.Path == path) ? "path_exists"
                 : null;
@@ -114,7 +120,7 @@ public sealed class FakeGitTool : IGitTool
                 return Task.FromException<WorktreeRecord>(new GitOperationException(code));
             }
 
-            WorktreeRecord made = new(threadId, repository.CommonDirectory, path, branch, CommitOf(baseRef));
+            WorktreeRecord made = new(threadId, repository.CommonDirectory, path, branch, CommitOf(listedBase!.Name));
             if (MakesFolders)
             {
                 Directory.CreateDirectory(path);

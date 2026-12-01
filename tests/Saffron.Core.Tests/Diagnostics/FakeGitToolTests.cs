@@ -35,8 +35,8 @@ public sealed class FakeGitToolTests
     {
         _git.AddRepository("/home/someone/project", Repo, [new BaseBranch("main", false)]);
 
-        WorktreeRecord made = await _git.AddWorktreeAsync(Repo, "t1", "/data/worktrees/p1/t1", "saffron/x-000000", "main", Token);
-        GitOperationException gone = await Should.ThrowAsync<GitOperationException>(() => _git.AddWorktreeAsync(Repo, "t2", "/data/worktrees/p1/t2", "saffron/y-000000", "feature", Token));
+        WorktreeRecord made = await _git.AddWorktreeAsync(Repo, "t1", "/data/worktrees/p1/t1", "saffron/x-000000", "refs/heads/main", Token);
+        GitOperationException gone = await Should.ThrowAsync<GitOperationException>(() => _git.AddWorktreeAsync(Repo, "t2", "/data/worktrees/p1/t2", "saffron/y-000000", "refs/heads/feature", Token));
 
         made.ShouldBe(new WorktreeRecord("t1", Repo.CommonDirectory, "/data/worktrees/p1/t1", "saffron/x-000000", FakeGitTool.CommitOf("main")));
         gone.Code.ShouldBe("base_gone");
@@ -47,17 +47,17 @@ public sealed class FakeGitToolTests
     public async Task A_branch_that_exists_cannot_be_made_again()
     {
         _git.AddRepository("/home/someone/project", Repo, [new BaseBranch("main", false)]);
-        await _git.AddWorktreeAsync(Repo, "t1", "/data/worktrees/p1/t1", "saffron/x-000000", "main", Token);
+        await _git.AddWorktreeAsync(Repo, "t1", "/data/worktrees/p1/t1", "saffron/x-000000", "refs/heads/main", Token);
 
-        (await Should.ThrowAsync<GitOperationException>(() => _git.AddWorktreeAsync(Repo, "t2", "/data/worktrees/p1/t2", "saffron/x-000000", "main", Token))).Code.ShouldBe("branch_exists");
+        (await Should.ThrowAsync<GitOperationException>(() => _git.AddWorktreeAsync(Repo, "t2", "/data/worktrees/p1/t2", "saffron/x-000000", "refs/heads/main", Token))).Code.ShouldBe("branch_exists");
     }
 
     [Fact]
     public async Task Removing_takes_the_worktree_and_its_branch_only_when_asked()
     {
         _git.AddRepository("/home/someone/project", Repo, [new BaseBranch("main", false)]);
-        WorktreeRecord kept = await _git.AddWorktreeAsync(Repo, "t1", "/data/worktrees/p1/t1", "saffron/x-000000", "main", Token);
-        WorktreeRecord removed = await _git.AddWorktreeAsync(Repo, "t2", "/data/worktrees/p1/t2", "saffron/y-000000", "main", Token);
+        WorktreeRecord kept = await _git.AddWorktreeAsync(Repo, "t1", "/data/worktrees/p1/t1", "saffron/x-000000", "refs/heads/main", Token);
+        WorktreeRecord removed = await _git.AddWorktreeAsync(Repo, "t2", "/data/worktrees/p1/t2", "saffron/y-000000", "refs/heads/main", Token);
 
         GitOutcome withBranch = await _git.RemoveAsync(removed, deleteBranch: true, Token);
         GitOutcome withoutBranch = await _git.RemoveAsync(kept, deleteBranch: false, Token);
