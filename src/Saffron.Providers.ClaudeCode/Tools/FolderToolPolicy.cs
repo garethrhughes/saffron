@@ -5,15 +5,28 @@ using Saffron.Core.Providers;
 namespace Saffron.Providers.ClaudeCode.Tools;
 
 /// <summary>
-/// Saffron's own check of every tool call against the 2a policy, independent of the CLI's (feature 0002, section
-/// 3.4 with departure X-2): the tripwire. A verdict is made when the call arrives and an outcome when its result
+/// Saffron's own check of every tool call against the folder policy, independent of the CLI's (feature 0002, section
+/// 3.4 with departure X-2; generalised from the Scratchpad to a worktree and a checkout by feature 0004, section 5.1):
+/// the tripwire. A verdict is made when the call arrives and an outcome when its result
 /// does. A call whose verdict is not Allowed and whose result is not an error ran outside the policy: a breach.
 ///
 /// What it cannot do: it sees a call after the CLI decided and, for a breach, after the tool ran. It turns a
 /// silent escape into a stopped turn and a reason; it does not prevent the escape.
 /// </summary>
-public static class ScratchpadToolPolicy
+public static class FolderToolPolicy
 {
+    /// <summary>The name of a git folder (feature 0004, section 5.1). Compared ignoring case: a case-insensitive file system reaches it as <c>.GIT</c>.</summary>
+    private const string GitFolder = ".git";
+
+    /// <summary>
+    /// What an agent may not write in a worktree or checkout (feature 0004, section 5.1): the CLI's own folders, the user's
+    /// Claude Code configuration, and folders an editor runs tasks from. The project's <c>package.json</c>, <c>.env</c> and
+    /// version-manager files are its own and may be edited (D-18).
+    /// </summary>
+    private static readonly string[] ProjectProtectedFiles = [".mcp.json"];
+
+    private static readonly string[] ProjectProtectedFolders = [".claude", "node_modules", ".vscode", ".idea"];
+
     /// <summary>The most characters a row's target holds (section 4.1).</summary>
     public const int TargetLength = 200;
 
@@ -36,9 +49,10 @@ public static class ScratchpadToolPolicy
     /// Infosec N6 of the second round: an input that cannot be read, or a check that throws, is outside; the
     /// tripwire never ends a turn with an exception of its own.
     /// </summary>
-    public static ToolVerdict Verdict(string name, string inputJson, string workingDirectory, IReadOnlyCollection<string> granted)
+    public static ToolVerdict Verdict(string name, string inputJson, FolderPolicy folder, IReadOnlyCollection<string> granted)
     {
         ArgumentNullException.ThrowIfNull(granted);
+        ArgumentNullException.ThrowIfNull(folder);
         if (!granted.Contains(name, StringComparer.Ordinal))
         {
             return ToolVerdict.NotGranted;
@@ -47,7 +61,7 @@ public static class ScratchpadToolPolicy
         try
         {
             using JsonDocument input = Parse(inputJson);
-            return GrantedVerdict(name, input.RootElement, workingDirectory);
+            return GrantedVerdict(name, input.RootElement, folder);
         }
 #pragma warning disable CA1031 // Fail closed: whatever the input or the file system makes a check throw, the call is outside the policy.
         catch (Exception)
@@ -57,8 +71,9 @@ public static class ScratchpadToolPolicy
         }
     }
 
-    private static ToolVerdict GrantedVerdict(string name, JsonElement root, string workingDirectory)
+    private static ToolVerdict GrantedVerdict(string name, JsonElement root, FolderPolicy folder)
     {
+        string workingDirectory = folder.WorkingDirectory;
         bool outside = name switch
         {
             // Infosec F5: a missing or non-string path names nothing that can be checked.
@@ -74,8 +89,127 @@ public static class ScratchpadToolPolicy
             return ToolVerdict.OutsideFolder;
         }
 
-        // Infosec F1: a write to a placeholder the runtime keeps in the folder.
-        return name is "Edit" or "Write" && Text(root, "file_path") is string written && IsPlaceholder(written, workingDirectory) ? ToolVerdict.Protected : ToolVerdict.Allowed;
+        // Feature 0004, section 5.1 (Z-4): a git folder, by the path or by a search's pattern, reads included.
+        if (NamesGitFolder(name, root, folder))
+        {
+            return ToolVerdict.Repository;
+        }
+
+        if (name is not ("Edit" or "Write") || Text(root, "file_path") is not string written)
+        {
+            return ToolVerdict.Allowed;
+        }
+
+        // Infosec F1: in the Scratchpad, a write to a placeholder the runtime keeps in the folder. In a project, the
+        // runtime's folders, the user's Claude Code and editor configuration, and a tree hooks folder.
+        bool kept = folder.Kind == FolderKind.Scratchpad ? IsPlaceholder(written, workingDirectory) : IsProjectProtected(written, folder);
+        return kept ? ToolVerdict.Protected : ToolVerdict.Allowed;
+    }
+
+    /// <summary>
+    /// A path or pattern the call names that is in a git folder: the file's path; a search's folder; a Glob's pattern or a
+    /// Grep's <c>glob</c> with a part that names <c>.git</c>.
+    /// </summary>
+    private static bool NamesGitFolder(string name, JsonElement root, FolderPolicy folder)
+    {
+        string? path = name is "Read" or "Edit" or "Write" ? Text(root, "file_path") : name is "Grep" or "Glob" ? Text(root, "path") : null;
+        if (path is not null && InGitFolder(path, folder))
+        {
+            return true;
+        }
+
+        string? pattern = name switch
+        {
+            "Glob" => Text(root, "pattern"),
+            "Grep" => Text(root, "glob"),
+            _ => null,
+        };
+        return pattern is not null && PatternNamesGitFolder(pattern);
+    }
+
+    /// <summary>
+    /// The path, resolved, has a <c>.git</c> part under the working folder, or is inside a write-protected git folder
+    /// (feature 0004, section 5.1). A path that cannot be resolved is in one (fail closed).
+    /// </summary>
+    private static bool InGitFolder(string path, FolderPolicy folder)
+    {
+        if (FolderPaths.Resolved(folder.WorkingDirectory) is not string resolvedFolder || FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is not string full)
+        {
+            return true;
+        }
+
+        if (FolderPolicy.RelativeInside(full, resolvedFolder) is string relative && HasGitPart(relative))
+        {
+            return true;
+        }
+
+        IReadOnlyList<string> hooks = folder.HooksFolders();
+        return folder.WriteProtected
+            .Where(protectedFolder => !hooks.Contains(FolderPolicy.RelativeInside(protectedFolder, folder.WorkingDirectory) ?? string.Empty, StringComparer.Ordinal))
+            .Any(protectedFolder => FolderPaths.IsInside(full, protectedFolder));
+    }
+
+    /// <summary>A '/'-separated relative path with a part that is <c>.git</c>, in any case.</summary>
+    internal static bool HasGitPart(string relative) =>
+        relative.Split('/').Any(part => string.Equals(part, GitFolder, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// A pattern one of whose brace expansions has a part, or an extended-glob alternative, that names <c>.git</c>: the
+    /// name itself, or a part starting with a dot that matches it as a glob (<c>.g*</c>, <c>.gi?</c>). A pattern that
+    /// cannot be expanded names one (fail closed). Wider wildcards (<c>**</c>, <c>*</c>) are left to the listing check.
+    /// </summary>
+    private static bool PatternNamesGitFolder(string pattern)
+    {
+        List<string> expansions = [];
+        if (!BraceExpansion.TryExpand(pattern, MostExpansions, expansions))
+        {
+            return true;
+        }
+
+        return expansions.SelectMany(expansion => expansion.Split(PartSeparators)).Any(part =>
+            string.Equals(part, GitFolder, StringComparison.OrdinalIgnoreCase) || (part.StartsWith('.') && GlobMatches(part, GitFolder)));
+    }
+
+    /// <summary>Whether a glob part (<c>*</c>, <c>?</c>, <c>[…]</c>) matches <paramref name="name"/>, ignoring case.</summary>
+    private static bool GlobMatches(string glob, string name)
+    {
+        string expression = "^" + string.Concat(glob.Select(c => c switch
+        {
+            '*' => ".*",
+            '?' => ".",
+            '[' => "[",
+            ']' => "]",
+            '!' => "!",
+            _ => System.Text.RegularExpressions.Regex.Escape(c.ToString()),
+        })) + "$";
+        try
+        {
+            return System.Text.RegularExpressions.Regex.IsMatch(name, expression, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        }
+        catch (ArgumentException)
+        {
+            // A bracket the expression cannot read: taken as matching (fail closed).
+            return true;
+        }
+    }
+
+    /// <summary>A write in a project to a name the project kinds protect, or in a tree hooks folder (section 5.4).</summary>
+    private static bool IsProjectProtected(string path, FolderPolicy folder)
+    {
+        if (FolderPaths.Resolved(folder.WorkingDirectory) is not string resolvedFolder || FolderPaths.Resolved(Unresolved(path, folder.WorkingDirectory)) is not string full)
+        {
+            return true;
+        }
+
+        if (FolderPolicy.RelativeInside(full, resolvedFolder) is not string relative)
+        {
+            // The folder itself.
+            return false;
+        }
+
+        IEnumerable<string> folders = ProjectProtectedFolders.Concat(folder.HooksFolders());
+        return ProjectProtectedFiles.Contains(relative, StringComparer.Ordinal)
+            || folders.Any(kept => string.Equals(relative, kept, StringComparison.Ordinal) || relative.StartsWith(kept + "/", StringComparison.Ordinal));
     }
 
     /// <summary>A search's <c>path</c>: absent is the working directory; present, it must be a string inside it.</summary>
@@ -148,6 +282,55 @@ public static class ScratchpadToolPolicy
             }
 
             if (EntryOutside(entry, workingDirectory))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// What a listing shows about where its search went: <see cref="ToolVerdict.OutsideFolder"/> when it names a path
+    /// outside the folder (infosec F4), <see cref="ToolVerdict.Repository"/> when it names one in a git folder (Z-4), else
+    /// <see cref="ToolVerdict.Allowed"/>.
+    /// </summary>
+    public static ToolVerdict ListingVerdict(string text, FolderPolicy folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        if (ListsPathOutside(text, folder.WorkingDirectory))
+        {
+            return ToolVerdict.OutsideFolder;
+        }
+
+        return ListsGitPath(text, folder) ? ToolVerdict.Repository : ToolVerdict.Allowed;
+    }
+
+    /// <summary>
+    /// A listing that names a path in a git folder (feature 0004, section 5.1, Z-4; V2c-15: Glob <c>**/config</c> listed
+    /// <c>.git/config</c>). Each line is taken as a path relative to the folder, a count's <c>:N</c> taken off.
+    /// </summary>
+    public static bool ListsGitPath(string text, FolderPolicy folder)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(folder);
+        foreach (string line in text.Split('\n'))
+        {
+            string entry = line.TrimEnd('\r');
+            if (entry.Length == 0)
+            {
+                continue;
+            }
+
+            string path = CountSuffix(entry) is int colon ? entry[..colon] : entry;
+            try
+            {
+                if (HasGitPart(entry.Replace('\\', '/')) || InGitFolder(path, folder))
+                {
+                    return true;
+                }
+            }
+            catch (Exception failure) when (failure is ArgumentException or IOException or UnauthorizedAccessException)
             {
                 return true;
             }

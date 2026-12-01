@@ -22,7 +22,7 @@ namespace Saffron.Providers.ClaudeCode;
 /// brief 0001, section 4). This project is the only place a CLI flag, a CLI environment variable or a model
 /// alias appears. A failure is a <see cref="TurnFailed"/> event; cancelling stops the process tree before the
 /// stream ends. Slice 2a (feature 0002): a turn starts only the pinned program, after re-checking it, with the
-/// five file tools and the fixed policy; every tool call is checked again by <see cref="ScratchpadToolPolicy"/>.
+/// five file tools and the fixed policy; every tool call is checked again by <see cref="FolderToolPolicy"/>.
 /// Slice 2b (feature 0003): a turn with tools gets the bridge, every call is asked about through it before it runs, the
 /// running image is hashed before the message, and the CLI's whole tree is killed at the turn's end.
 /// </summary>
@@ -383,12 +383,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         // On the line that carries the whole call: its input is complete, and the tool has not run (V-7).
                         foreach (ToolUseBlock use in assistant.ToolUses)
                         {
-                            ToolVerdict verdict = ScratchpadToolPolicy.Verdict(use.Name, use.InputJson, request.WorkingDirectory, request.GrantedTools);
-                            ToolEffect effect = ScratchpadToolPolicy.Effect(use.Name);
+                            ToolVerdict verdict = FolderToolPolicy.Verdict(use.Name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
+                            ToolEffect effect = FolderToolPolicy.Effect(use.Name);
                             string loggedName = ToolNames.ForLog(use.Name, KnownToolNames);
-                            open.Add(new OpenCall(use.Id, use.Name, loggedName, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
+                            open.Add(new OpenCall(use.Id, use.Name, loggedName, verdict, FolderToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
-                            yield return new ToolCallStarted(use.Id, use.Name, effect, ScratchpadToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
+                            yield return new ToolCallStarted(use.Id, use.Name, effect, FolderToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
                         }
 
                         break;
@@ -409,19 +409,20 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             bool hubAllowed = tool?.TakeAnswer(call.Id) == true;
                             clock.Finished(call.Id);
 
-                            // Infosec F4: a listing that names a path outside the folder shows the search left it.
-                            bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, request.WorkingDirectory);
+                            // Infosec F4: a listing that names a path outside the folder shows the search left it; Z-4: or went into a git folder.
+                            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, FolderPolicy.For(request)) : ToolVerdict.Allowed;
+                            bool listedOutside = listed != ToolVerdict.Allowed;
 
                             // Feature 0003, section 4.5: a success the hub never allowed ran without asking.
                             bool unasked = bridged && !block.IsError && !hubAllowed;
-                            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
+                            if (FolderToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
                             {
                                 // The call ran outside the policy (section 3.4). Killed at once, not asked to stop.
                                 Kill(process, tree);
                                 breached = true;
                                 killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
-                                PolicyBreach(_logger, call.LoggedName, listedOutside ? nameof(ToolVerdict.OutsideFolder) : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
+                                PolicyBreach(_logger, call.LoggedName, listedOutside ? listed.ToString() : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
                                 ToolResultSeen(_logger, call.LoggedName, ToolOutcome.Failed, 0, 0, openMilliseconds);
 
                                 // Its output is not passed on: it is what the policy should have kept out.
@@ -435,7 +436,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             }
 
                             // An error for a call the hub never allowed: the CLI refused it itself, or the hub denied it.
-                            ToolOutcome outcome = bridged && block.IsError && !hubAllowed ? ToolOutcome.Denied : ScratchpadToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
+                            ToolOutcome outcome = bridged && block.IsError && !hubAllowed ? ToolOutcome.Denied : FolderToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
                             ToolResultSeen(_logger, call.LoggedName, outcome, block.Text.Length, block.OmittedBlocks, openMilliseconds);
                             yield return new ToolResult(call.Id, outcome, block.Text, block.OmittedBlocks);
                             if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && block.Text.StartsWith(SandboxHelperFailure, StringComparison.Ordinal))
@@ -520,7 +521,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
             // Section 7.2: what the CLI started is noted before it is reaped, so a re-parented one is found after.
             tree?.Remember();
-            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory, tool), tree).ConfigureAwait(false))
+            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, FolderPolicy.For(request), tool), tree).ConfigureAwait(false))
             {
                 breached = true;
                 stop.Breached = true;
@@ -871,13 +872,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 continue;
             }
 
-            bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, calls.WorkingDirectory);
+            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, calls.Folder) : ToolVerdict.Allowed;
+            bool listedOutside = listed != ToolVerdict.Allowed;
 
             // Feature 0003, section 4.5: a success the hub never allowed ran without asking, here as anywhere.
             bool unasked = calls.Tool is PermissionTool tool && !block.IsError && tool.TakeAnswer(call.Id) != true;
-            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
+            if (FolderToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
             {
-                PolicyBreach(_logger, call.LoggedName, listedOutside ? nameof(ToolVerdict.OutsideFolder) : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
+                PolicyBreach(_logger, call.LoggedName, listedOutside ? listed.ToString() : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
                 return true;
             }
         }
@@ -1021,7 +1023,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <param name="ListsPaths">Its result is a list of paths, checked against the folder (infosec F4).</param>
     /// <summary>The calls still open when a turn is being stopped, and the folder they were checked against.</summary>
     /// <param name="Tool">The turn's permission tool, whose answers the tripwire checks; null for a text-only turn.</param>
-    private sealed record OpenCalls(List<OpenCall> Open, string WorkingDirectory, PermissionTool? Tool = null);
+    private sealed record OpenCalls(List<OpenCall> Open, FolderPolicy Folder, PermissionTool? Tool = null);
 
     /// <param name="Name">The tool's name as the runtime gave it; compared, never logged.</param>
     /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>

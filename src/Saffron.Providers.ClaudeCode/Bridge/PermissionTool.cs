@@ -52,7 +52,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     public async ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
-        if (Parse(arguments, request.WorkingDirectory, request.GrantedTools) is not PermissionRequest asked)
+        if (Parse(arguments, FolderPolicy.For(request), request.GrantedTools) is not PermissionRequest asked)
         {
             PermissionToolCall(logger, "unreadable", ToolEffect.Other, ToolVerdict.NotGranted, PermissionFlags.None);
             return BridgeReply.Answer(DenyText(UnreadableMessage));
@@ -100,8 +100,9 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
     /// command text exactly as given and the agent's description; the flags from <c>dangerouslyDisableSandbox</c> and
     /// <c>run_in_background</c>, each set when the field is there and is anything but <c>false</c>.
     /// </summary>
-    public static PermissionRequest? Parse(JsonElement arguments, string workingDirectory, IReadOnlyCollection<string> granted)
+    public static PermissionRequest? Parse(JsonElement arguments, FolderPolicy folder, IReadOnlyCollection<string> granted)
     {
+        ArgumentNullException.ThrowIfNull(folder);
         if (arguments.ValueKind != JsonValueKind.Object
             || !arguments.TryGetProperty("tool_name", out JsonElement name) || name.ValueKind != JsonValueKind.String || name.GetString() is not { Length: > 0 } tool
             || !arguments.TryGetProperty("input", out JsonElement input) || input.ValueKind != JsonValueKind.Object
@@ -111,7 +112,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
 
         string inputJson = input.GetRawText();
-        ToolEffect effect = ScratchpadToolPolicy.Effect(tool);
+        ToolEffect effect = FolderToolPolicy.Effect(tool);
         string? command = effect == ToolEffect.Runs ? StringField(input, "command") : null;
         string? reason = effect == ToolEffect.Runs ? StringField(input, "description") : null;
         PermissionFlags flags = PermissionFlags.None;
@@ -126,7 +127,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
 
         return new PermissionRequest(
-            callId, tool, effect, ScratchpadToolPolicy.Target(inputJson, workingDirectory), inputJson, ScratchpadToolPolicy.Verdict(tool, inputJson, workingDirectory, granted),
+            callId, tool, effect, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.Verdict(tool, inputJson, folder, granted),
             command, reason, flags);
     }
 
