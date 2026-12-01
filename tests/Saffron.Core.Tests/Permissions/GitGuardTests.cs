@@ -184,6 +184,94 @@ public sealed class GitGuardTests
     }
 
     [Theory]
+    [InlineData("export GIT_DIR=/tmp/x; git status")]
+    [InlineData("export GIT_DIR=/tmp/x\ngit status")]
+    [InlineData("GIT_DIR=/tmp/x; export GIT_DIR; git status")]
+    [InlineData("declare -x GIT_CONFIG_COUNT=1; git status")]
+    [InlineData("typeset -x GIT_EXTERNAL_DIFF=/tmp/x; git diff")]
+    [InlineData("readonly GIT_PAGER=/tmp/x; git log")]
+    [InlineData("f() { local GIT_DIR=/tmp/x; git status; }; f")]
+    [InlineData("set -a; GIT_SSH_COMMAND=/tmp/x; git status")]
+    [InlineData("env GIT_CONFIG_PARAMETERS=x git status")]
+    [InlineData("git_dir=1; GIT_dir=2; git status")]
+    [InlineData("export gh_token=x; git status")]
+    [InlineData("export GH_HOST=x; git log")]
+    [InlineData("export \"GIT_DIR=/tmp/x\"; git status")]
+    public void A_git_or_gh_variable_set_anywhere_beside_a_git_command_is_unsure(string command)
+    {
+        // Review B1 (reviewer 2, F4): refusing VAR=x git must refuse export VAR=x; git too.
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("git config core.hooksPath /tmp/h")]
+    [InlineData("git config --list")]
+    [InlineData("git branch -f main HEAD~3")]
+    [InlineData("git branch new-branch")]
+    [InlineData("git branch -D main")]
+    [InlineData("git branch -m main other")]
+    [InlineData("git reset --hard HEAD~1")]
+    [InlineData("git symbolic-ref HEAD refs/heads/other")]
+    [InlineData("git reflog expire --expire=now --all")]
+    [InlineData("git reflog delete HEAD@{1}")]
+    [InlineData("git checkout -B main HEAD~1")]
+    [InlineData("git checkout -b topic")]
+    [InlineData("git switch -C main")]
+    [InlineData("git switch -c topic")]
+    [InlineData("git remote update")]
+    [InlineData("git remote add evil /tmp/x")]
+    [InlineData("git remote set-url origin /tmp/x")]
+    [InlineData("git help log")]
+    [InlineData("git grep -O foo")]
+    [InlineData("git grep --open-files-in-pager=vim foo")]
+    [InlineData("git diff --ext-diff")]
+    [InlineData("git log -p --ext-diff")]
+    [InlineData("git show --textconv HEAD:a.bin")]
+    [InlineData("git cat-file --filters HEAD:a.txt")]
+    [InlineData("git cat-file --textconv HEAD:a.txt")]
+    [InlineData("git log --exec=x")]
+    [InlineData("git grep -c foo")]
+    [InlineData("git init sub")]
+    [InlineData("git sparse-checkout set src")]
+    [InlineData("git verify-commit HEAD")]
+    [InlineData("git log --show-signature")]
+    [InlineData("git log --output=/tmp/x")]
+    [InlineData("git hash-object -w a.txt")]
+    [InlineData("git log $OPTS")]
+    [InlineData("git status --made-up-option")]
+    [InlineData("git log {--ext-diff,-p}")]
+    [InlineData("git log *")]
+    public void A_form_that_can_rewrite_refs_or_config_or_run_a_program_is_unsure(string command)
+    {
+        // Review B2 (reviewer 3): the asked list holds only forms that cannot; anything not recognised as safe is unsure.
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("git branch")]
+    [InlineData("git branch -a")]
+    [InlineData("git branch -r")]
+    [InlineData("git branch -v")]
+    [InlineData("git branch -vv")]
+    [InlineData("git reflog")]
+    [InlineData("git reflog show")]
+    [InlineData("git remote")]
+    [InlineData("git remote -v")]
+    [InlineData("git status -sb")]
+    [InlineData("git log -5 --stat")]
+    [InlineData("git log -n 3 --author=me")]
+    [InlineData("git diff --no-ext-diff --cached")]
+    [InlineData("git checkout main")]
+    [InlineData("git checkout -- src/a.cs")]
+    [InlineData("git switch main")]
+    [InlineData("git grep -n foo -- src")]
+    [InlineData("git show HEAD --name-only")]
+    public void A_listing_or_reading_form_still_goes_on_to_the_user(string command)
+    {
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Plain);
+    }
+
+    [Theory]
     [InlineData("ls -la")]
     [InlineData("cat .gitignore")]
     [InlineData("npm test")]

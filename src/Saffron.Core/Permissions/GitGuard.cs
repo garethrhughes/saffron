@@ -19,38 +19,88 @@ public enum GitGuardVerdict
 }
 
 /// <summary>
-/// Refuses commit, push and pull requests, and refuses when unsure (feature 0004, section 6.2; AC-5; D-23 to D-25).
-/// Pure. Not a fence (the sandbox's read-only git folders and no network are the lock, section 6.1): a statement to the
-/// agent, before anything runs, that is never wider than "names git as a plain read-only command, or not at all".
+/// Refuses commit, push and pull requests, and refuses when unsure (feature 0004, section 6.2; AC-5; D-23 to D-25; review B).
+/// Pure, and **not the lock**: the sandbox's read-only git folders (section 5.3) and no network are. What the guard
+/// guarantees is narrower: a command it calls Plain names git only as top-level command words, sets no <c>GIT_*</c> or
+/// <c>GH_*</c> variable anywhere, and each git command is a built-in from a short list, in a form whose every option is on
+/// that subcommand's known-safe list (none of which, on its own, rewrites a ref or config or names a program to run). It
+/// does not prove the command harmless: a listed form still reads the repository's own configuration (a <c>textconv</c>
+/// driver, a pager), which the sandbox contains.
 /// <list type="number">
 /// <item>Mentions: with every quote and backslash (and line continuation) removed, a run of name characters whose last
 /// <c>/</c>-part is <c>git</c>, starts with <c>git-</c>, or is a forge CLI (<c>gh</c>, <c>hub</c>, <c>glab</c>), in any case.</item>
 /// <item>Each mention must be the command word of a top-level simple command, with no assignment before it, written as
-/// a literal word; git's global options from a fixed set; a subcommand from a fixed positive list. Anything else, a
-/// mention left unaccounted for (an argument, a comment, a here-document, a substitution), is unsure.</item>
+/// a literal word; git's global options from a fixed set; a subcommand from a fixed positive list, with only its safe
+/// options, and literal arguments (an expansion only after <c>--</c>). Anything else is unsure.</item>
+/// <item>With a mention, any assignment, <c>export</c>, <c>declare</c>, <c>typeset</c>, <c>readonly</c> or <c>local</c> of
+/// a name starting <c>GIT_</c> or <c>GH_</c> (any case), anywhere in the command, is unsure (review B1).</item>
 /// <item>Publishing subcommands and forge CLIs are refused as publish.</item>
 /// <item>Also unsure, with or without a mention: a command word (at any depth) that holds an expansion, a glob or a
 /// brace, and <c>eval</c>.</item>
 /// </list>
 /// </summary>
-public static class GitGuard
+public static partial class GitGuard
 {
     private const int DeepestNesting = 8;
 
     /// <summary>
-    /// Built-in subcommands that go on to the user (rule 5), a positive list: each is in the installed git's
-    /// <c>--list-cmds=main</c> (a test checks), none commits or publishes, and none takes an option that names a
-    /// program to run outside the repository's config (<c>fetch</c>, <c>ls-remote</c> and <c>archive</c> take
-    /// <c>--upload-pack</c>/<c>--exec</c>, so they are left out). A built-in not listed is unsure, as an alias is.
+    /// Built-in subcommands that go on to the user (rule 5), a positive list, each with the options it may carry
+    /// (<see cref="SafeOptions"/>; review B2). Left out because a form of them rewrites refs or config or runs a program:
+    /// <c>config</c>, <c>reset</c>, <c>symbolic-ref</c>, <c>help</c>, <c>init</c>, <c>sparse-checkout</c>,
+    /// <c>verify-commit</c>, <c>verify-tag</c>, and <c>fetch</c>, <c>ls-remote</c>, <c>archive</c> (<c>--upload-pack</c>,
+    /// <c>--exec</c>). <c>branch</c>, <c>reflog</c> and <c>remote</c> are asked only in their listing forms.
     /// </summary>
     public static IReadOnlySet<string> AskedSubcommands { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "add", "annotate", "apply", "blame", "branch", "cat-file", "check-attr", "check-ignore", "check-mailmap",
-        "check-ref-format", "checkout", "cherry", "clean", "config", "count-objects", "describe", "diff", "diff-files",
-        "diff-index", "diff-tree", "for-each-ref", "format-patch", "fsck", "grep", "hash-object", "help", "init", "log",
-        "ls-files", "ls-tree", "merge-base", "mv", "name-rev", "range-diff", "reflog", "remote", "reset", "restore",
-        "rev-list", "rev-parse", "rm", "shortlog", "show", "show-branch", "show-ref", "sparse-checkout", "status",
-        "switch", "symbolic-ref", "var", "verify-commit", "verify-tag", "version", "whatchanged",
+        "check-ref-format", "checkout", "cherry", "clean", "count-objects", "describe", "diff", "diff-files",
+        "diff-index", "diff-tree", "for-each-ref", "fsck", "grep", "log", "ls-files", "ls-tree", "merge-base", "mv",
+        "name-rev", "range-diff", "reflog", "remote", "restore", "rev-list", "rev-parse", "rm", "shortlog", "show",
+        "show-branch", "show-ref", "status", "switch", "var", "version", "whatchanged",
+    };
+
+    /// <summary>
+    /// Long options (the name before any <c>=</c>) a listed subcommand may carry: display, selection and plumbing queries.
+    /// Not here, so unsure: <c>--ext-diff</c>, <c>--textconv</c>, <c>--filters</c>, <c>--exec</c>, <c>--output</c>,
+    /// <c>--open-files-in-pager</c>, <c>--show-signature</c>, and every option not recognised (review B2).
+    /// </summary>
+    private static readonly HashSet<string> SafeLongOptions = new(StringComparer.Ordinal)
+    {
+        "--all", "--short", "--branch", "--porcelain", "--untracked-files", "--ignored", "--quiet", "--patch",
+        "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--summary", "--no-patch", "--oneline", "--graph",
+        "--decorate", "--no-decorate", "--abbrev-commit", "--abbrev", "--pretty", "--format", "--date", "--relative-date",
+        "--reverse", "--follow", "--first-parent", "--no-merges", "--merges", "--author", "--committer", "--since", "--after",
+        "--until", "--before", "--grep", "--regexp-ignore-case", "--max-count", "--skip", "--ignore-all-space",
+        "--ignore-space-change", "--cached", "--staged", "--word-diff", "--color", "--no-color", "--color-words", "--unified",
+        "--function-context", "--minimal", "--diff-filter", "--raw", "--full-index", "--no-ext-diff", "--no-textconv",
+        "--exit-code", "--check", "--tags", "--long", "--always", "--contains", "--merged", "--no-merged", "--points-at",
+        "--sort", "--count", "--heads", "--remotes", "--list", "--extended-regexp", "--fixed-strings", "--line-number",
+        "--show-toplevel", "--git-dir", "--git-common-dir", "--is-inside-work-tree", "--abbrev-ref", "--verify",
+        "--symbolic-full-name", "--show-prefix", "--show-cdup", "--is-bare-repository", "--path-format", "--others",
+        "--modified", "--deleted", "--exclude-standard", "--error-unmatch", "--full-name", "--ancestry-path", "--left-right",
+        "--cherry-pick", "--boundary", "--topo-order", "--date-order", "--source", "--name-rev", "--detach", "--dry-run",
+        "--ignore-case", "--word-regexp", "--files-with-matches", "--no-index", "--show-current", "--stdin",
+    };
+
+    /// <summary>Short options a listed subcommand may carry, alone or clustered (<c>-sb</c>), or with digits (<c>-n5</c>, <c>-U3</c>, <c>-5</c>).</summary>
+    private const string SafeShortLetters = "sbuvqpzarinlehHEFIULS";
+
+    /// <summary>Options whose value may follow as the next word.</summary>
+    private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
+    {
+        "-n", "-U", "-L", "-S", "-G", "-e", "--max-count", "--format", "--pretty", "--author", "--committer", "--since", "--after",
+        "--until", "--before", "--grep", "--sort", "--date", "--diff-filter", "--skip", "--contains", "--merged", "--no-merged",
+        "--points-at", "--abbrev", "--path-format", "--unified",
+    };
+
+    /// <summary>Per subcommand, the short letters that mean something else there and so are not safe (review B2).</summary>
+    private static readonly Dictionary<string, string> UnsafeLetters = new(StringComparer.Ordinal)
+    {
+        ["checkout"] = "bBp",
+        ["switch"] = "cC",
+        ["add"] = "pe",
+        ["restore"] = "p",
+        ["hash-object"] = "w",
     };
 
     /// <summary>
@@ -87,6 +137,7 @@ public static class GitGuard
         Parsed parsed = Shell.Parse(command);
 
         bool unsure = parsed.Malformed && mentions > 0;
+        unsure |= mentions > 0 && SetsGitVariable(command);
         unsure |= HasUnreadableCommandWord(parsed, depth: 0);
 
         bool publish = false;
@@ -179,8 +230,116 @@ public static class GitGuard
             return GitGuardVerdict.Publish;
         }
 
-        return AskedSubcommands.Contains(subcommand) ? GitGuardVerdict.Plain : GitGuardVerdict.Unsure;
+        if (!AskedSubcommands.Contains(subcommand))
+        {
+            return GitGuardVerdict.Unsure;
+        }
+
+        return SafeForm(subcommand, words.Skip(index + 1).ToList()) ? GitGuardVerdict.Plain : GitGuardVerdict.Unsure;
     }
+
+    /// <summary>Review B2: the subcommand's arguments are a form that rewrites no ref or config and names no program.</summary>
+    private static bool SafeForm(string subcommand, IReadOnlyList<Word> arguments)
+    {
+        string[] values = [.. arguments.TakeWhile(word => word.Value != "--" || !word.IsLiteral).Select(word => word.IsLiteral || ReadsAsWritten(word) ? word.Value : "\0")];
+        if (values.Contains("\0"))
+        {
+            // An argument that expands could be any option; only paths after -- may.
+            return false;
+        }
+
+        switch (subcommand)
+        {
+            case "branch":
+                return values.All(value => value is "-a" or "--all" or "-r" or "--remotes" or "--list" or "-l" or "-v" or "-vv");
+            case "reflog":
+                return values.Length == 0 || (values.Length == 1 && values[0] == "show");
+            case "remote":
+                return values.Length == 0 || (values.Length == 1 && values[0] is "-v");
+            default:
+                break;
+        }
+
+        string unsafeLetters = UnsafeLetters.GetValueOrDefault(subcommand, string.Empty);
+        for (int at = 0; at < values.Length; at++)
+        {
+            string value = values[at];
+            if (!value.StartsWith('-') || value == "-")
+            {
+                continue;
+            }
+
+            if (value.StartsWith("--", StringComparison.Ordinal))
+            {
+                string name = value.Split('=', 2)[0];
+                if (!SafeLongOptions.Contains(name))
+                {
+                    return false;
+                }
+
+                at += !value.Contains('=', StringComparison.Ordinal) && ValueOptions.Contains(name) ? 1 : 0;
+                continue;
+            }
+
+            string cluster = value[1..];
+            if (cluster.All(char.IsAsciiDigit))
+            {
+                continue;
+            }
+
+            string letters = cluster.TrimEnd("0123456789".ToCharArray());
+            if (letters.Length == 0 || !letters.All(letter => SafeShortLetters.Contains(letter, StringComparison.Ordinal) && !unsafeLetters.Contains(letter, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+
+            at += letters.Length == cluster.Length && ValueOptions.Contains("-" + letters[^1]) && letters.Length == 1 ? 1 : 0;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A word marked as globbing only for braces bash leaves alone (no comma, no <c>..</c> inside, as <c>@{u}</c> and
+    /// <c>HEAD^{tree}</c>) and no <c>*</c>, <c>?</c> or <c>[</c>: it reads as written.
+    /// </summary>
+    private static bool ReadsAsWritten(Word word)
+    {
+        if (word.Expands || word.Value.IndexOfAny(['*', '?', '[']) >= 0)
+        {
+            return false;
+        }
+
+        foreach (System.Text.RegularExpressions.Match group in BraceGroup().Matches(word.Value))
+        {
+            string inside = group.Value[1..^1];
+            if (inside.Contains(',', StringComparison.Ordinal) || inside.Contains("..", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{[^{}]*\}")]
+    private static partial System.Text.RegularExpressions.Regex BraceGroup();
+
+    /// <summary>
+    /// Review B1: with a mention, a <c>GIT_*</c> or <c>GH_*</c> name assigned, exported or declared anywhere (any case).
+    /// Read from the text with quotes and backslashes removed, as the mentions are.
+    /// </summary>
+    private static bool SetsGitVariable(string command)
+    {
+        string text = Unquoted(command);
+        return AssignsGitVariable().IsMatch(text) || DeclaresGitVariable().IsMatch(text);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?i)(^|[^A-Za-z0-9_])(GIT|GH)_[A-Za-z0-9_]*\+?=")]
+    private static partial System.Text.RegularExpressions.Regex AssignsGitVariable();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?i)(^|[^A-Za-z0-9_])(export|declare|typeset|readonly|local)([ \t]+[^;&|\n]*)?[ \t](GIT|GH)_")]
+    private static partial System.Text.RegularExpressions.Regex DeclaresGitVariable();
 
     /// <summary>Rule "also refused": a command word that holds an expansion, a glob or a brace, or <c>eval</c>, at any depth.</summary>
     private static bool HasUnreadableCommandWord(Parsed parsed, int depth)
@@ -208,10 +367,7 @@ public static class GitGuard
     /// <summary>Step 1: the mentions in the text with quotes, backslashes and line continuations removed.</summary>
     private static int CountMentions(string command)
     {
-        string text = command.Replace("\\\n", string.Empty, StringComparison.Ordinal)
-            .Replace("'", string.Empty, StringComparison.Ordinal)
-            .Replace("\"", string.Empty, StringComparison.Ordinal)
-            .Replace("\\", string.Empty, StringComparison.Ordinal);
+        string text = Unquoted(command);
 
         int count = 0;
         int start = -1;
@@ -231,6 +387,11 @@ public static class GitGuard
 
         return count;
     }
+
+    private static string Unquoted(string command) => command.Replace("\\\n", string.Empty, StringComparison.Ordinal)
+        .Replace("'", string.Empty, StringComparison.Ordinal)
+        .Replace("\"", string.Empty, StringComparison.Ordinal)
+        .Replace("\\", string.Empty, StringComparison.Ordinal);
 
     private static bool Mentions(string run)
     {
