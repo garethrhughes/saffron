@@ -9,7 +9,10 @@
 # V2d-16 is not here: it needs the Changes panel and its fixture (stream C).
 here="$(dirname "$(readlink -f "$0")")"; . "$here/common.sh"
 OUT="$V2D_ROOT/out"; mkdir -p "$OUT"; ulimit -c 0
-for s in v01-v02-v14 v14-freshen v01-extras v03-seeds v04-attributes v05-nested v06-special v07-v08-v09 v10-diff v11-v12 v15-strace v13-racy-refresh; do
+# Review round 1 (section 13.1, V2d-17 to V2d-24): v17, v18, v20, v21 and v24 run here. v19 ends a git with SIGBUS on
+# purpose and leaves a line in the system's journal, so it is run by hand; V2d-22 and V2d-23 are not scripts.
+for s in v01-v02-v14 v14-freshen v01-extras v03-seeds v04-attributes v05-nested v06-special v07-v08-v09 v10-diff v11-v12 v15-strace v13-racy-refresh \
+    v17-ntfs-names v18-stat-config v20-exclude-fifo v21-diff-config v24-refresh-tree-seed; do
   echo "-- $s"; bash "$here/$s.sh" > "$OUT/$s.txt" 2>&1 < /dev/null; echo "   exit $? -> $OUT/$s.txt"; done
 mkdir -p "$V2D_ROOT/v13"
 [ -d "$V2D_ROOT/v13/saffron" ] || "$GIT" clone -q "$(readlink -f "$here/../../..")" "$V2D_ROOT/v13/saffron"

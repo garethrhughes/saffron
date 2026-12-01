@@ -63,8 +63,12 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Real file identities in place of <see cref="Files"/>, for the integrated tests.</summary>
     public IFileIdentityReader? RealFiles { get; init; }
 
-    /// <summary>The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is made.</summary>
-    public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new();
+    /// <summary>
+    /// The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is
+    /// made. A deletion's wait for the thread's gate is 3 s here, not the app's 30: in a sound engine the gate is free in
+    /// milliseconds, and a break that keeps it held must not cost every deleting test half a minute (review R3).
+    /// </summary>
+    public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new() { DeletionGateWait = TimeSpan.FromSeconds(3) };
 
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;

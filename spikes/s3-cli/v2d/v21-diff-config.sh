@@ -13,6 +13,6 @@ for pair in "diff.noprefix=true" "diff.context=0" "diff.mnemonicPrefix=true" "di
   with="$(patch)"; off="$(EXTRA=(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1); patch)"
   printf '%-34s as built before: %s %s   global off: %s %s\n' "$pair" "$with" "$([ "$with" = "$base" ] && echo same || echo DIFFERS)" "$off" "$([ "$off" = "$base" ] && echo same || echo DIFFERS)"
 done
-say "what differs, shown for diff.noprefix and diff.suppressBlankEmpty"
+say "the header and one context line as printed under diff.noprefix and diff.suppressBlankEmpty (the same as without)"
 for k in noprefix suppressBlankEmpty; do printf '[diff]\n\t%s = true\n' "$k" > "$W/home/.gitconfig"
   sgit --literal-pathspecs --git-dir="$S" diff-tree -r -p -U3 --no-renames --no-ext-diff --no-textconv --no-color --full-index --diff-algorithm=myers "$A" "$B" -- src/a.txt | sed -n '2,5p;9p' | cat -A | cut -c1-80; echo --; done

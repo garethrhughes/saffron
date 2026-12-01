@@ -145,14 +145,22 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         ValueTask<bool> reading = lines.MoveNextAsync();
         await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
 
-        await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+        try
+        {
+            await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
 
-        // Both streams end when the thread is removed (section 9.1); the git that was reading was killed first.
-        (await reading).ShouldBeFalse();
-        (await list.MoveNextAsync()).ShouldBeFalse();
-        _world.Git.PatchesCancelled.ShouldBe(1);
-        Directory.Exists(_world.StoreFolder(thread)).ShouldBeFalse();
-        (await _world.OpenAsync(thread, ChangesScope.ThisRound, file.Id)).ShouldBeEmpty();
+            // Both streams end when the thread is removed (section 9.1); the git that was reading was killed first.
+            (await reading.AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeFalse();
+            (await list.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeFalse();
+            _world.Git.PatchesCancelled.ShouldBe(1);
+            Directory.Exists(_world.StoreFolder(thread)).ShouldBeFalse();
+            (await _world.OpenAsync(thread, ChangesScope.ThisRound, file.Id)).ShouldBeEmpty();
+        }
+        finally
+        {
+            // Review R3: a read this test left held (the patch never answers) is let go whatever was asserted.
+            await stop.CancelAsync();
+        }
     }
 
     [Fact]
@@ -163,15 +171,23 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         ChangedFile file = (await _world.ListAsync(thread, ChangesScope.ThisRound)).Files.ShouldHaveSingleItem();
         _world.Git.PatchWaitsFor = new TaskCompletionSource().Task;
         _world.Git.PatchStopDelay = TimeSpan.FromMilliseconds(200);
-        await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, Token).GetAsyncEnumerator(Token);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, stop.Token).GetAsyncEnumerator(stop.Token);
         ValueTask<bool> reading = lines.MoveNextAsync();
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
+        try
+        {
+            await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
 
-        await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+            await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
 
-        // The gate is held from the cancelling to the last folder (section 11.1): the git in the store had ended first.
-        _world.Git.DyingAtSettle.ShouldBe([0]);
-        (await reading).ShouldBeFalse();
+            // The gate is held from the cancelling to the last folder (section 11.1): the git in the store had ended first.
+            _world.Git.DyingAtSettle.ShouldBe([0]);
+            (await reading.AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeFalse();
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
     }
 
     [Fact]
@@ -186,17 +202,26 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         ChangedFile file = (await _world.ListAsync(thread, ChangesScope.ThisRound)).Files.ShouldHaveSingleItem();
         _world.Git.PatchWaitsFor = new TaskCompletionSource().Task;
         _world.Git.PatchStopDelay = TimeSpan.FromSeconds(3);
-        await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, Token).GetAsyncEnumerator(Token);
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, stop.Token).GetAsyncEnumerator(stop.Token);
         ValueTask<bool> reading = lines.MoveNextAsync();
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
+        try
+        {
+            await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
 
-        await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token).WaitAsync(TimeSpan.FromSeconds(2), Token);
+            await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token).WaitAsync(TimeSpan.FromSeconds(2), Token);
 
-        _world.Git.Dying.ShouldBe(1);
-        Fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
-        Directory.Exists(folder).ShouldBeTrue();
-        Fixture.Column("SELECT key FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["deletion.pending." + thread.Value]);
-        (await reading.AsTask().WaitAsync(TimeSpan.FromSeconds(20), Token)).ShouldBeFalse();
+            _world.Git.Dying.ShouldBe(1);
+            Fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+            Directory.Exists(folder).ShouldBeTrue();
+            Fixture.Column("SELECT key FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["deletion.pending." + thread.Value]);
+            (await reading.AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeFalse();
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
+
         await Fixture.RestartAsync();
 
         Directory.Exists(folder).ShouldBeFalse();

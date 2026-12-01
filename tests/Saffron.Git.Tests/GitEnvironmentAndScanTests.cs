@@ -104,6 +104,30 @@ public sealed class GitEnvironmentAndScanTests
     }
 
     [Fact]
+    public void The_scan_takes_the_users_ignore_file_from_their_own_or_the_systems_scope_and_never_from_a_repositorys()
+    {
+        // Infosec F-4: the later of the two wins, as git reads them; what a repository's own scope says is not the user's.
+        GitConfigScan.Parse(Scan(("system", "core.excludesfile\n/etc/ignore"), ("global", "core.excludesFile\n~/mine"), ("local", "core.excludesfile\n/planted"), ("worktree", "core.excludesfile\n/planted")))
+            .UserExcludesFile.ShouldBe("~/mine");
+        GitConfigScan.Parse(Scan(("system", "core.excludesfile\n/etc/ignore"), ("local", "core.bare\ntrue"))).UserExcludesFile.ShouldBe("/etc/ignore");
+        GitConfigScan.Parse(Scan(("local", "core.excludesfile\n/planted"), ("command", "core.excludesfile\n/pair"))).UserExcludesFile.ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_store_call_reads_no_configuration_file_but_the_stores_and_carries_the_users_ignore_file_as_a_pair()
+    {
+        Dictionary<string, string> withFile = GitEnvironment.Build(Captured, readOnly: true, [], new StoreCall(ExcludesFile: "~/mine"));
+        Dictionary<string, string> without = GitEnvironment.Build(Captured, readOnly: true, [], new StoreCall());
+        Dictionary<string, string> notAStore = GitEnvironment.Build(Captured, readOnly: true, []);
+
+        (withFile["GIT_CONFIG_GLOBAL"], withFile["GIT_CONFIG_NOSYSTEM"]).ShouldBe(("/dev/null", "1"));
+        Pairs(withFile).ShouldContain(("core.excludesFile", "~/mine"));
+        Pairs(without).ShouldNotContain(pair => pair.Key == "core.excludesFile");
+        notAStore.ShouldNotContainKey("GIT_CONFIG_GLOBAL");
+        notAStore.ShouldNotContainKey("GIT_CONFIG_NOSYSTEM");
+    }
+
+    [Fact]
     public void A_local_filter_driver_is_emptied_and_not_required_even_with_odd_characters_in_its_name()
     {
         Dictionary<string, string> environment = GitEnvironment.Build(Captured, readOnly: false, ["e v=il"]);

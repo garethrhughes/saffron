@@ -286,10 +286,10 @@ public sealed partial class GitTool
     }
 
     /// <summary>
-    /// Section 3.4, step 2, on every run: the store's own files are still Saffron's, what a killed git left is swept, and
-    /// the store's configuration is scanned. The store is Saffron's own, so anything of a repository's in its local
-    /// scope (an include, <c>core.worktree</c>, a filter driver) is <c>store_changed</c>. For a capture the user's exclude
-    /// file is copied in first.
+    /// Section 3.4, step 2, on every run: the store's own files are still Saffron's and the store's configuration is
+    /// scanned. The store is Saffron's own, so anything of a repository's in its local scope (an include,
+    /// <c>core.worktree</c>, a filter driver) is <c>store_changed</c>. Before a capture only, the user's exclude file is
+    /// copied in and what a killed git left is swept (review R10).
     /// </summary>
     private async Task<StoreSession> UseStoreAsync(string git, SnapshotPlace place, bool forCapture, CancellationToken cancellationToken)
     {
