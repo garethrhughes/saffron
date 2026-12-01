@@ -30,6 +30,31 @@ public static class GitEnvironment
         new("credential.helper", string.Empty),
     ];
 
+    /// <summary>
+    /// More pairs for a call on a thread's snapshot store (feature 0005, section 3.2), after <see cref="FixedPairs"/>: the
+    /// private index is written plain, no conversion on the way in, no global attributes file, no reflog, no signing, and a
+    /// commit that does not carry the user's <c>i18n.commitEncoding</c> (Z2d-4).
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> StorePairs { get; } =
+    [
+        new("core.splitIndex", "false"),
+        new("core.untrackedCache", "false"),
+        new("core.autocrlf", "false"),
+        new("core.safecrlf", "false"),
+        new("core.attributesFile", "/dev/null"),
+        new("core.logAllRefUpdates", "false"),
+        new("commit.gpgSign", "false"),
+        new("i18n.commitEncoding", "UTF-8"),
+    ];
+
+    /// <summary>On diff calls only: a file above it is binary to the diff, a second lock on the size bound (section 3.2).</summary>
+    public static KeyValuePair<string, string> DiffPair { get; } = new("core.bigFileThreshold", "1m");
+
+    public const string IndexVariable = "GIT_INDEX_FILE";
+    public const string AuthorDateVariable = "GIT_AUTHOR_DATE";
+    public const string CommitterDateVariable = "GIT_COMMITTER_DATE";
+    public const string NoSystemAttributesVariable = "GIT_ATTR_NOSYSTEM";
+
     private static readonly string[] FilterCommands = ["smudge", "clean", "process"];
 
     /// <summary>
@@ -49,8 +74,9 @@ public static class GitEnvironment
     /// <summary>The whole environment of one git call.</summary>
     /// <param name="passThrough">What the head captured; only <see cref="PassThroughNames"/> are read from it.</param>
     /// <param name="readOnly">True for a command that only reads: git takes no optional lock (no index refresh).</param>
-    /// <param name="localFilterDrivers">Drivers found in the repository's local or worktree configuration.</param>
-    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers)
+    /// <param name="localFilterDrivers">Drivers found in the repository's local or worktree configuration; for a store call, in any scope.</param>
+    /// <param name="store">Set for a call on a thread's snapshot store: its pairs and variables are added (feature 0005, section 3.2).</param>
+    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -73,6 +99,28 @@ public static class GitEnvironment
         }
 
         List<KeyValuePair<string, string>> pairs = [.. FixedPairs];
+        if (store is not null)
+        {
+            // Z2d-5: /etc/gitattributes plays no part; core.attributesFile does not cover it.
+            environment[NoSystemAttributesVariable] = "1";
+            pairs.AddRange(StorePairs);
+            if (store.Diff)
+            {
+                pairs.Add(DiffPair);
+            }
+
+            if (store.IndexFile is not null)
+            {
+                environment[IndexVariable] = store.IndexFile;
+            }
+
+            if (store.CommitDate is not null)
+            {
+                environment[AuthorDateVariable] = store.CommitDate;
+                environment[CommitterDateVariable] = store.CommitDate;
+            }
+        }
+
         foreach (string driver in localFilterDrivers)
         {
             pairs.AddRange(FilterPairs(driver));
@@ -89,3 +137,9 @@ public static class GitEnvironment
         return environment;
     }
 }
+
+/// <summary>What a call on a thread's snapshot store adds to the environment (feature 0005, section 3.2).</summary>
+/// <param name="IndexFile">The thread's private index: on every command that reads or writes an index.</param>
+/// <param name="CommitDate">The author and committer date of a snapshot commit, as <c>@&lt;unix seconds&gt; +0000</c>.</param>
+/// <param name="Diff">A diff call: <see cref="GitEnvironment.DiffPair"/> is added.</param>
+public sealed record StoreCall(string? IndexFile = null, string? CommitDate = null, bool Diff = false);

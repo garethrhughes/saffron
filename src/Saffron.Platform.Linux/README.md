@@ -106,3 +106,10 @@ sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServ
 | `IPeerCredentialReader` | `Bridge/SoPeerCredReader.cs` | `SO_PEERCRED` on the hub's accepted socket |
 | `IProcessInspector` | `Processes/ProcFsProcessInspector.cs` | `/proc/<pid>/stat`, `status`, `exe`, `maps`, the boot id; `kill(2)`, never to 0, 1, a negative id or itself |
 | `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context |
+
+## No core files (slice 2d)
+
+`Processes/CoreFileLimit.cs` sets the core-file limit of the process to zero, soft and hard
+(`setrlimit(RLIMIT_CORE, 0)`; feature 0005, Z2d-2). `Program.Main` calls it first, so Saffron and every program it
+starts (git, the agent runtime) inherit it: git can die with SIGBUS under a snapshot, and a dump of it would hold
+file paths and content outside the data folder. Behind no interface: it is one call at the head's start.

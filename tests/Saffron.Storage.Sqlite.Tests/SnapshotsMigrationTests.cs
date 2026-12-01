@@ -9,10 +9,8 @@ using Xunit;
 namespace Saffron.Storage.Sqlite.Tests;
 
 /// <summary>
-/// Slice 2d's script and the store's snapshot rows (feature 0005, section 7.1). Step 0 keeps the script in
-/// <c>Migrations/Pending/</c>, outside the scripts the app is built with, so no user's database applies it before it is
-/// final; the test fixtures apply it, so the engine can be built against the table. Stream A moves it up, adds its hash
-/// and rewrites the first test here.
+/// Slice 2d's script and the store's snapshot rows (feature 0005, section 7.1). Stream A shipped the script: it is the
+/// fifth the app is built with, its hash is in the shipped list, and nothing is left in <c>Migrations/Pending/</c>.
 /// </summary>
 public sealed class SnapshotsMigrationTests : IAsyncDisposable
 {
@@ -25,32 +23,30 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static MigrationScript Pending => StoreFixture.ScriptsWithPending[^1];
-
     [Fact]
-    public void The_script_is_pending_not_built_into_the_app_and_not_listed_as_shipped()
+    public void The_script_is_the_fifth_its_hash_is_in_the_shipped_list_and_nothing_is_pending()
     {
-        PendingMigrations.Scripts.Select(script => script.Name).ShouldBe([ScriptName]);
-        Pending.Version.ShouldBe(5);
-        MigrationScripts.Embedded.ShouldNotContain(script => script.Version == 5);
-        MigrationScripts.ShippedSha256.ContainsKey(5).ShouldBeFalse();
+        MigrationScripts.Embedded[4].Name.ShouldBe(ScriptName);
+        MigrationScripts.ShippedSha256[5].ShouldBe(MigrationScripts.Embedded[4].Sha256);
+        PendingMigrations.Scripts.ShouldBeEmpty();
+        StoreFixture.ScriptsWithPending.ShouldBe(MigrationScripts.Embedded);
     }
 
     [Fact]
     public async Task A_slice_2c_database_with_a_thread_is_copied_and_then_gains_the_table()
     {
-        await using (SqliteThreadStore old = _fixture.Create())
+        await using (SqliteThreadStore old = _fixture.Create([.. MigrationScripts.Embedded.Take(4)]))
         {
             (await old.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
             await old.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
         }
 
         _fixture.Count("sqlite_master", "type = 'table' AND name = 'git_snapshot'").ShouldBe(0);
-        SqliteThreadStore store = _fixture.Create(StoreFixture.ScriptsWithPending);
+        SqliteThreadStore store = _fixture.Create();
         (await store.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
 
         _fixture.Count("sqlite_master", "type = 'table' AND name = 'git_snapshot'").ShouldBe(1);
-        _fixture.Count("schema_version", "version = 5 AND script_sha256 = '" + Pending.Sha256 + "'").ShouldBe(1);
+        _fixture.Count("schema_version", "version = 5 AND script_sha256 = '" + MigrationScripts.ShippedSha256[5] + "'").ShouldBe(1);
         _fixture.Count("thread").ShouldBe(1);
         File.Exists(_fixture.Options().PreMigrationCopy).ShouldBeTrue();
         (await store.ReadSnapshotsAsync("t1", Token)).ShouldBeEmpty();
@@ -127,7 +123,7 @@ public sealed class SnapshotsMigrationTests : IAsyncDisposable
 
     private async Task<SqliteThreadStore> OpenWithThreadsAsync(params string[] threads)
     {
-        SqliteThreadStore store = _fixture.Create(StoreFixture.ScriptsWithPending);
+        SqliteThreadStore store = _fixture.Create();
         (await store.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
         await store.WriteAsync(new WriteCommand([.. threads.Select(id => new InsertThread(_fixture.Thread(id)))], Flush: true), Token);
         return store;

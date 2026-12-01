@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 using Saffron.Platform.Linux.Files;
 using Xunit;
 
@@ -79,8 +80,12 @@ public sealed class GitSandbox : IDisposable
         return exit == 0 ? output : throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed: {error}");
     }
 
-    public (int Exit, string Output, string Error) PlainGit(string folder, params string[] arguments)
+    public (int Exit, string Output, string Error) PlainGit(string folder, params string[] arguments) => PlainGitWith(new Dictionary<string, string>(), folder, arguments);
+
+    /// <summary>Plain git with more variables in its environment (a private index, for a control).</summary>
+    public (int Exit, string Output, string Error) PlainGitWith(IReadOnlyDictionary<string, string> variables, string folder, params string[] arguments)
     {
+        ArgumentNullException.ThrowIfNull(variables);
         ProcessStartInfo start = new("git") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
         start.ArgumentList.Add("-C");
         start.ArgumentList.Add(folder);
@@ -94,6 +99,11 @@ public sealed class GitSandbox : IDisposable
         start.Environment["HOME"] = Home;
         start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
         start.Environment["LC_ALL"] = "C";
+        foreach ((string name, string value) in variables)
+        {
+            start.Environment[name] = value;
+        }
+
         using Process process = Process.Start(start)!;
         process.StandardInput.Close();
         Task<string> output = process.StandardOutput.ReadToEndAsync();
@@ -105,6 +115,45 @@ public sealed class GitSandbox : IDisposable
         }
 
         return (process.ExitCode, output.Result, error.Result);
+    }
+
+    /// <summary>
+    /// Where a thread's snapshots of a main checkout go (feature 0005): a store and a private index in this sandbox's own
+    /// data folder, as the app's data folder holds them.
+    /// </summary>
+    public SnapshotPlace Place(string repository, string thread = "t1", string scope = "") => new(
+        thread, Combine("data", "snapshots", thread, "store.git"), Combine("data", "snapshots", thread, "index"), repository,
+        Path.Combine(repository, ".git"), Path.Combine(repository, ".git"), scope);
+
+    /// <summary>The same for a linked worktree of <paramref name="repository"/> at <paramref name="worktree"/>.</summary>
+    public SnapshotPlace WorktreePlace(string repository, string worktree, string thread = "t1") => new(
+        thread, Combine("data", "snapshots", thread, "store.git"), Combine("data", "snapshots", thread, "index"), worktree,
+        Path.Combine(repository, ".git", "worktrees", Path.GetFileName(worktree)), Path.Combine(repository, ".git"), string.Empty);
+
+    /// <summary>Plain git reading a thread's store by name. Throws on failure.</summary>
+    public string StoreGit(SnapshotPlace place, params string[] arguments) => Git(Root, ["--git-dir=" + place.StoreDirectory, .. arguments]);
+
+    /// <summary>The paths in a commit's or a tree's whole tree, each with its mode and blob: <c>mode blob path</c>.</summary>
+    public IReadOnlyList<string> TreeOf(SnapshotPlace place, string treeish) =>
+        [.. StoreGit(place, "ls-tree", "-r", "-z", treeish).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(line =>
+        {
+            string[] parts = line.Split('\t', 2);
+            string[] meta = parts[0].Split(' ');
+            return meta[0] + " " + meta[2] + " " + parts[1];
+        })];
+
+    /// <summary>The paths in a tree, sorted as git sorts them.</summary>
+    public IReadOnlyList<string> PathsOf(SnapshotPlace place, string treeish) => [.. TreeOf(place, treeish).Select(line => line.Split(' ', 3)[2])];
+
+    /// <summary>The id git gives a file's bytes as they are on disk, with no conversion: equal to a snapshot's blob only when the snapshot is byte-exact.</summary>
+    public string BlobIdOf(string file) => Git(Root, "hash-object", "--no-filters", "--", file).Trim();
+
+    /// <summary>A capture and its snapshot commit in one, as the engine does them.</summary>
+    public static async Task<(TreeCapture Capture, string Commit)> SnapshotAsync(GitTool tool, SnapshotPlace place, int number, string? parent = null, string kind = SnapshotKinds.AfterTurn)
+    {
+        TreeCapture capture = await tool.CaptureTreeAsync(place, Token);
+        string commit = await tool.WriteSnapshotAsync(place, number, kind, capture.Tree, parent, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000 + number), Token);
+        return (capture, commit);
     }
 
     /// <summary>A shell script that leaves <paramref name="marker"/> in <see cref="Markers"/>; a filter's passes its input through.</summary>

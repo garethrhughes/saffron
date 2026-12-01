@@ -27,6 +27,42 @@ public sealed record GitOptions
     /// <summary>Standard output beyond this is not kept, and the command counts as failed (section 3.3).</summary>
     public int MostOutputBytes { get; init; } = 1 << 20;
 
+    /// <summary>Listing changed and untracked files, and seeding the private index from a tree (feature 0005, section 3.3, commands 3, 5 and 6).</summary>
+    public TimeSpan SnapshotListTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Adding and updating paths in the private index: git reads and hashes each (command 8).</summary>
+    public TimeSpan SnapshotUpdateTimeout { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>Removing paths from the private index, and writing its tree (commands 7 and 9).</summary>
+    public TimeSpan SnapshotTreeTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The list of changed files, and one file's patch (commands 14 and 16; section 8.3).</summary>
+    public TimeSpan DiffTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>The cap on the output of a listing (commands 5, 6 and 14): 32 MiB. Beyond it a capture fails <c>too_many_files</c> and a diff is too large to list.</summary>
+    public int MostListOutputBytes { get; init; } = 32 << 20;
+
+    /// <summary>A file larger than this is not recorded, and counted (section 3.4, step 6; O-8): 50 MiB.</summary>
+    public long MostSnapshotFileBytes { get; init; } = 50L << 20;
+
+    /// <summary>More paths to add or update than this fails the capture with <c>too_many_files</c> (O-8).</summary>
+    public int MostSnapshotPaths { get; init; } = 20_000;
+
+    /// <summary>More bytes in the files to add or update than this fails the capture with <c>too_much_data</c> (O-8): 512 MiB.</summary>
+    public long MostSnapshotBytes { get; init; } = 512L << 20;
+
+    /// <summary>A checkout's index larger than this is not copied as the seed; the seed is then <c>HEAD</c>'s tree (section 3.4, step 3): 256 MiB.</summary>
+    public long MostSeedIndexBytes { get; init; } = 256L << 20;
+
+    /// <summary>The user's <c>info/exclude</c> is copied into the store up to this size (section 3.4, step 2): 1 MiB.</summary>
+    public long MostExcludeBytes { get; init; } = 1L << 20;
+
+    /// <summary>How long a capture waits before its one retry when git died under a changing file (section 4; Z2d-2).</summary>
+    public TimeSpan TreeChangingRetryDelay { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Called with the argument list and the whole environment of every git about to start, for tests only. The heads never set it.</summary>
+    internal Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? Starting { get; init; }
+
     /// <summary>
     /// Variables added after the fixed environment, for tests only (<c>GIT_TEST_ASSUME_DIFFERENT_OWNER</c>, V2c-8). The
     /// heads never set it.

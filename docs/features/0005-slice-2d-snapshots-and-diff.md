@@ -405,12 +405,15 @@ gate per thread ([section 6.3](#63-ordering-failure-and-recovery)).
 
    Every folder on the way from the work tree's root to the path must itself be a real folder, not a link;
    otherwise the path counts as missing. A file Saffron cannot open for reading must be caught here: handed to
-   command 8 it fails the whole call (V2d-6: exit 128, `open(…): Permission denied`). More than 20,000 paths to add, or more than 512 MiB in them, fails the
+   command 8 it fails the whole call (V2d-6: exit 128, `open(…): Permission denied`). As built (X2d-A1): readable is
+   judged from the file's mode and owner, never by opening it, and a path with an empty, `.`, `..` or `.git` part is
+   counted other (X2d-A8). More than 20,000 paths to add, or more than 512 MiB in them, fails the
    snapshot (`too_many_files`, `too_much_data`): an unignored dependency folder is the likely cause.
 7. **The index:** command 7 with every removal if there is one, then command 8 with the paths to add (Z2d-1).
    If git fails **in any of steps 4 to 8** on a seed that was copied (step 3a), the index is deleted, seeded by
    3b and the steps run once more (Z2d-3, pending review by Gareth Hughes: a split index fails at command 5, not here, with exit 128
-   and "index file open failed"; an unreadable index with "bad signature").
+   and "index file open failed"; an unreadable index with "bad signature"). As built (X2d-A2): once per capture,
+   whatever the index came from.
 8. **The tree:** command 9. A failure (an unmerged entry that step 7 did not settle; or an entry whose borrowed
    object the user's repository no longer has, "invalid object … error building trees", exit 128) reseeds by 3b
    once. V2d-3 and the extras: the reseed then writes the file's content into the store itself.
@@ -498,7 +501,7 @@ it must go red.
 |---|---|---|
 | `.gitattributes` names a clean or smudge filter, `text`, `eol`, `ident` or `working-tree-encoding` | Nothing: the store's `info/attributes` unsets them for every path, and every filter driver in any config scope is emptied as a second lock (section 3.2) | Bytes as on disk |
 | `core.autocrlf`, `core.eol` in the user's global config | No effect: `-text`, and the pairs | Bytes as on disk |
-| A filter, hook, fsmonitor or include in the **repository's** config | Never read: the git folder is the store (V2d-15) | |
+| A filter, hook, fsmonitor or include in the **repository's** config | Never read: the git folder is the store (V2d-15). As built (X2d-A3): with an include or `core.worktree` there, command 2 is not run either | `head_commit` is then null |
 | Git LFS (a global filter driver, `*.bin filter=lfs` in the tree) | `git-lfs` does not run. The real file is stored if it is under 50 MiB, else skipped | Counted too large |
 | A symbolic link, to a file, a folder or nowhere | Stored as a link: its text is the blob, mode `120000`. Never followed, by Saffron (`lstat`) or by git | The diff shows the link's text and says it is a link |
 | A link swapped in for a folder on the path to a tracked file | V2d-6: `diff-files` reports the tracked files behind it as deleted and `ls-files --others` lists the link itself; `update-index` refuses a path behind it, to add **or to remove** ("is beyond a symbolic link", exit 128, the whole call undone) and never stored the file outside. So git is a second lock, and Saffron's own `lstat` of each path's parents (step 6) both keeps the path from git and keeps the call from failing | The path counts as missing: removed by command 7 (Z2d-1) |
@@ -744,6 +747,9 @@ that is not the repository's. V2d-10 plants a driver in each place.
 3. A line starting with a space, `+` or `-` is context, added or removed. `\ No newline at end of file` becomes a
    note line.
 4. Bytes become text as UTF-8; a byte sequence that is not UTF-8 becomes U+FFFD.
+
+As built (X2d-A9): a hunk's lines are also counted against its header, an empty line inside a hunk is an empty
+context line, and git is not asked for a patch of a mode-only change or a `160000` entry.
 
 Shapes V2d-10 saw on git 2.53.0, for the parser's table (Z2d-7): a hunk header may omit a count of 1
 (`@@ -1 +1,2 @@`), may be `@@ -1,2 +0,0 @@`, and may carry text after the second `@@`; a **type change** (raw
@@ -1416,7 +1422,115 @@ exposes `IChangesService` from the engine and registers it in both heads, and C 
 Merge order A, B, C. V2d-1 to V2d-15 run before A starts; V2d-16 before C builds the lists. Integration then
 runs M-D1 to M-D6 and writes the "as built" tables with every departure, as feature 0004's sections 12.2 and 13 did.
 
-**Stream A as built.** Not built yet: stream A writes here, and nowhere else in this document.
+**Stream A as built** (developer A, 2026-12-01, branch `stream-2d-a`, git 2.53.0 on Linux).
+
+*What exists.* In `src/Saffron.Git/`: commands 1 to 16 in `GitCommands` (with `IndexCommands`, `Subcommand`, `SnapshotRef`,
+`StoreAttributes`); `GitEnvironment.StorePairs`, `DiffPair` and the `StoreCall` record (the private index, the commit
+date, `GIT_ATTR_NOSYSTEM=1`); the runner's `GitCall` (standard input, a cap per call) and its refusal to start an index
+command without the private index (logged 6002 `index_not_named`); `ConfigFacts.AllFilterDrivers` and `ObjectFormat`;
+`GitOptions`' timeouts and bounds (O-8); `SnapshotStoreFiles` (marker, attributes, alternates, exclude copy, sweep,
+seed copy); `PathVetting`; `RawDiffParser`; `PatchParser`; `GitTool.Snapshots.cs` and `GitTool.Diff.cs` with the five
+members. Logs 6006, 6007 and 6008 as section 12 lists them, and the verbs of 6001 and 6002 (plus `store_check` and
+`capture` for a failure that belongs to no one command). Store: `0005_git_snapshots.sql` is shipped, hash in
+`MigrationScripts.ShippedSha256[5]`; `Migrations/Pending/` is gone, so `PendingMigrations.Scripts` is empty and the
+app, the head's `engine` fixture and the harness now have `git_snapshot` (X2d-0-5's gap is closed). Z2d-2:
+`src/Saffron.Platform.Linux/Processes/CoreFileLimit.cs` and its call as the first statement of `Program.Main`.
+
+*What B and C call.* B: the five `IGitTool` members, unchanged in signature. No Contracts file, no file under
+`src/Saffron.Core/`, `SqliteThreadStore.cs` and no `FakeGitTool` file was changed. C: nothing of A's.
+
+*How the real `GitTool` differs from `FakeGitTool`* (for stream B):
+
+| | Real | Fake |
+|---|---|---|
+| What a capture records | Tracked files and untracked files that are not ignored (`.gitignore`, the user's `info/exclude` and global excludes), within `Scope`; outside `Scope` the tree keeps what the seed had | Every file under the scope; nothing outside it |
+| `Skips` | Real counts: over 50 MiB, nested repositories and untracked folders, unreadable or non-UTF-8 names | Always none |
+| `Seed` | `checkout_index` the first time, then `kept`; `head_tree` or `empty` after a fallback, which can happen on **any** capture (X2d-A2) | `checkout_index` then `kept` |
+| `Head` | The checkout's `HEAD`; null when unborn, unreadable, **or the repository's config is one Saffron refuses** (X2d-A3) | `HeadCommit` |
+| Codes a capture throws | `git_missing`, `git_changed`, `workspace_missing` (root or scope folder not a real folder), `repository_unreachable`, `store_failed` (also a place Saffron will not use, X2d-A5), `store_changed`, `too_many_filters`, `too_many_files`, `too_much_data`, `tree_changing`, `timed_out`, `git_failed` | `git_missing`, `workspace_missing`, what `FailNextCapture` was given |
+| `WriteSnapshotAsync` with no store | `store_failed` | `store_failed` |
+| ... with a tree the store does not have | `git_failed` | `git_failed` |
+| ... with a kind that is not one of `SnapshotKinds`, a negative number, or a tree or parent that is not 40 or 64 hex characters | `git_failed`, and no git is started | Accepted |
+| Commit id | The same for the same tree, parent, number, kind and **second** (`at` is cut to whole seconds) | The same rule |
+| `PruneSnapshotRefsAsync` with no store | 0 | 0 |
+| `ListChangesAsync`, a commit the store does not have, or no store | `git_failed` | `git_failed` |
+| ... over the 32 MiB bound | `TooLargeToList`, no entries, `Total` 0 | Never |
+| Entry order | Git's: by path bytes | Ordinal by string |
+| `ReadPatchAsync`, a path that is not UTF-8, or an id that is not one | `git_failed` | Not checked |
+| ... a file git calls binary (a NUL in it, or over 1 MiB by `core.bigFileThreshold` even when `MostBlobBytes` is larger) | `Binary`, no lines | Only a NUL |
+| ... hunks | As many as git prints, each with a `Hunk` line carrying git's text (may hold words after the second `@@`); a type change is two hunks (a deletion, then an addition) | One hunk |
+| ... `MostOutputBytes` | Applied: `TotalIsAtLeast` is then true and half a line is never returned | Not applied |
+| ... mode-only, and an entry with mode `160000` | No lines, `TotalLines` 0, both sizes for mode-only, null sizes for a `160000` side; git is not asked for a patch | Mode-only has no lines too |
+| Text | `\r` is kept at a line's end; bytes that are not UTF-8 are U+FFFD | The same |
+| Cancellation | Git is killed and `OperationCanceledException` thrown | Thrown |
+| Every call | Also runs a config scan of the store, and checks and sweeps its files: a store whose `info/attributes`, alternates or config changed is `store_changed` on all five members | No such state |
+
+The engine must hold the thread's gate around every member, diffs included: each call sweeps `*.lock` under the
+thread's snapshot folder, which would break a git of the same thread running beside it.
+
+Departures, **all pending review by Gareth Hughes**:
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2d-A1 | Whether git can read a file is taken from its mode and owner (statx), never by opening it. A file of another owner passes on any group or other read bit; if command 8 then says "Permission denied", the vetting runs once more counting every file of another owner as other | "A file Saffron cannot open for reading must be caught here" | An open of a path an agent can swap for a FIFO would block a thread for good; git's own open is behind a timeout. `IFileIdentityReader` (Core, shared) has no access check and was not changed |
+| X2d-A2 | The fallback to `HEAD`'s tree (Z2d-3) is taken once per capture on a `git_failed` in steps 4 to 8 whatever the index came from, a kept one included; the sweep runs before it | "On a seed that was copied (step 3a)" | A copied seed that reads at first can still fail later (a borrowed object pruned: step 8 already said so). One rule, and it is tested both ways. Cost: a capture on a persistently broken store hashes the tree once before failing |
+| X2d-A3 | When the repository's own config has an include, `core.worktree` or more than 64 filter drivers, command 2 is not run and `Head` is null; the snapshot is still taken | Command 2 on every capture | ADR 0028 point 4 runs no git on such a repository; the snapshot itself reads none of its config (section 2). The engine records no git dirs for such a repository today, so this is for a config that changes after the thread started |
+| X2d-A4 | Every member checks that the store's `info/attributes` and `objects/info/alternates` are what Saffron wrote: otherwise `store_changed`. A user `info/exclude` over 1 MiB, or an object folder whose path holds a newline or starts with `"` or `#`, is `store_failed` | Only "check the alternates file still says that"; an oversized exclude unstated | The attributes line is the first lock of AC-5 and D-4; a changed one must stop git, not be trusted. Git reads a leading `"` in an alternates line as quoting and `#` as a comment |
+| X2d-A5 | A place is refused with `store_failed` before any git when a path is not absolute, the thread id is not letters, digits, `-` or `_`, the scope has an empty, `.`, `..` or `.git` part, or the store or index is in, around or equal to the work tree or either git folder. A scope folder that is not a real folder (missing, a file, behind a link) is `workspace_missing` | Not stated | The store folder is deleted and made by Saffron, and the thread id goes into a ref name and the scope into a pathspec |
+| X2d-A6 | A death by signal is an exit code of 130 or more. Pinned by test with SIGKILL (137), SIGTERM (143) and SIGINT (130), not SIGBUS | "What .NET reports … is for stream A to pin" | .NET reports 128 plus the signal, as a shell does; 129 is also git's own usage error, so SIGHUP is read as `git_failed`. SIGBUS (135) was not sent: each one leaves a crash record on the machine (13.1), and the rule does not depend on the signal |
+| X2d-A7 | A listing of a capture (commands 5 and 6) over 32 MiB is `too_many_files` | Unstated for a capture | It is what the bound means; the paths were never looked at |
+| X2d-A8 | A listed path with an empty, `.`, `..` or `.git` part (any case) is counted other and never given to git | V2d-1's contingency ("Saffron drops any path with a `.git` part"), which the check did not need | Git 2.53.0 never lists one; the floor version is not verified, and the check costs nothing |
+| X2d-A9 | The patch parser reads a hunk's lines by the counts in its header, so no line of a file can be read as a header; an empty line inside a hunk is an empty context line; a hunk header it cannot read is `git_failed`. For a mode-only change or a `160000` entry git is not asked | Section 8.2's steps, by first character only | A user's `diff.suppressBlankEmpty` drops the space of an empty context line. The mutation check showed the counts are a second lock: with them ignored every test stays green, because git marks every content line |
+| X2d-A10 | `GitOptions`' new bounds have defaults and no validation at start | "Typed options, validated at start" (8.3) | `GitOptions` has no validation today and the heads set none of these; **owed** if the owner wants them settable |
+| X2d-A11 | The core-file limit is set only where `Program.Main` of the Linux head runs. `dotnet test`, `Saffron.Engine.Harness` and the Windows and Mac head do not set it | "When the Linux head starts" (as designed) | Said so that nobody reads it as covering a test run: the Git tests therefore end their stand-in git with SIGKILL, which leaves no dump |
+| X2d-A12 | The store's folder and the thread's snapshot folder are 0700; files git writes inside (the index after its first update, objects) get git's own mode from the umask | "0700, made through `PrivateFiles`" (7.3) | Git replaces the index by rename; the folder is what keeps others out |
+| X2d-A13 | In `MigrationTests` the two test-only scripts are numbered 6, and the counts one higher | Numbered 5 | 5 is now shipped |
+
+*Mutation checks* (each enforcing line broken once, the Git tests run, the line restored; `git status` clean after):
+S1 index dropped from `write-tree`: 40 red; runner's refusal off and command 8 pointed at the user's git folder with
+no index: red, the byte-for-byte test among them; the refusal off alone: `No_index_command_is_started_without_the_private_index`.
+S2 attributes line emptied: `A_snapshot_stores_each_files_bytes_…` (and the store's own check); with the filter pairs
+dropped too: the hostile test; the pairs dropped alone: **green**, as the design said. S3: the hostile test. S4: the
+link test and `PathVettingTests`. S5: the nested test. S6: each flag alone turns only the exact-arguments test red
+(the hostile test stays green: plumbing's default and no tree attributes, three locks as recorded). S12:
+`A_ref_that_exists_is_not_overwritten`. Beyond section 14, each red in a behaviour test unless said: the
+`i18n.commitEncoding` pair; `--ignore-submodules=all` and the mode check (**green each alone, red together**: two
+locks); `--literal-pathspecs` on the patch, on the listings and on the list of changes; the patch's size bound; the
+`core.bigFileThreshold` pair; the three snapshot bounds and the listing cap; the sweep; the reseed; the retry; the
+signal's code; removals through command 8 (the state before Z2d-1); the place checks (three); the store's file check
+and its config scan; the exclude copy; the empty template and the deleted `hooks/` (**green each alone, red
+together**); the identity; the commit date; the readable check; `HEAD` on a refused repository; `ref_exists`; prune's
+keep set; the path-shape check; too large to list; the lower-bound flag and the half line at a cut; the scope on each
+of the three listings; the work tree root's type; standard input; the per-call cap; the id checks before a write and
+before a diff; the seed copy; the index kept when a store is made again; the store pairs; the mode-only shortcut;
+strict decoding of a path; the alternates file. **Green and left so, said plainly:** the hunk counts (X2d-A9);
+`--no-gpg-sign` alone, `GIT_ATTR_NOSYSTEM` and the `core.autocrlf` pair turn only the tests that pin the argument
+list or the environment red, because nothing on this machine can show their effect (`commit-tree` does not sign
+without `-S`; there is no `/etc/gitattributes`; `-text` already holds). Also done: a wrong shipped hash (3 storage
+tests red), `setrlimit` not called (the platform test), a statement before it in `Main` (the architecture test).
+Three tests were found vacuous by these checks and fixed: the id checks (now assert no git is started), the
+mode-only shortcut (the same), and literal pathspecs on the listings (a working folder named `s*`).
+
+*Acceptance criteria, stream A's part* (`tests/Saffron.Git.Tests` unless said):
+
+| AC | Tests |
+|---|---|
+| AC-1 | `SnapshotTests.A_snapshot_leaves_the_repository_and_the_work_tree_byte_for_byte` (main checkout and linked worktree, with its control), `A_snapshot_is_a_commit_of_the_working_folder_under_the_threads_ref`, `The_commit_has_saffrons_identity_fixed_dates_no_signature_and_its_parent`, `The_same_tree_parent_and_time_give_the_same_commit`, `A_ref_that_exists_is_not_overwritten`, `The_private_index_is_seeded_from_the_checkouts_index_and_falls_back_to_head`, `A_sparse_checkouts_files_outside_the_cone_stay_as_head_has_them`, `A_sha256_repository_gets_a_sha256_store`, `A_store_is_private_has_no_hooks_and_borrows_the_repositorys_objects`, `A_store_that_vanished_is_made_again_and_says_so`; `GitCommandsTests.Every_index_command_of_a_snapshot_names_the_private_index` and the sixteen argument lists; `GitRunnerTests.No_index_command_is_started_without_the_private_index` |
+| AC-2 | `SnapshotTests.Refs_without_a_row_are_pruned_and_the_number_can_be_used_again`; Storage `SnapshotsMigrationTests.The_script_is_the_fifth_its_hash_is_in_the_shipped_list_and_nothing_is_pending`, `A_slice_2c_database_with_a_thread_is_copied_and_then_gains_the_table`, `Snapshots_are_read_in_order_with_every_column_and_go_with_their_thread`, `MigrationTests.Every_shipped_script_still_has_the_hash_it_shipped_with` |
+| AC-3 | `DiffTests.The_list_names_added_modified_and_deleted_files`, `A_patch_is_parsed_into_context_added_and_removed_lines`, `An_added_a_deleted_and_an_empty_file_and_a_missing_final_newline`, `A_mode_change_a_link_and_a_change_of_type`; `ParserTests` |
+| AC-4 | `SnapshotTests.An_untracked_file_is_added_and_an_ignored_one_is_not`, `A_file_ignored_only_by_the_users_info_exclude_is_not_recorded`, `A_project_at_a_subfolder_records_only_that_folder` |
+| AC-5 | `HostileRepositoryTests.A_hostile_tree_and_config_run_nothing_in_a_snapshot_or_a_diff` (a control per plant), `A_snapshot_stores_each_files_bytes_whatever_its_attributes_say`, `A_nested_repository_is_counted_and_never_opened`, `A_link_is_recorded_as_a_link_and_never_followed`, `The_repositorys_own_config_is_never_needed_and_a_refused_one_is_not_run_against`; `SnapshotTests.A_store_whose_own_files_were_changed_is_not_used`; `PathVettingTests`; `DiffTests.Names_and_content_an_agent_chose_are_data_and_never_arguments_or_headers`; `AwkwardTreeTests.Odd_file_names_are_recorded_as_they_are_and_one_that_is_not_utf8_is_counted`, `A_tracked_path_that_is_no_longer_a_file_leaves_the_snapshot` |
+| AC-6 | `DiffTests.A_binary_file_is_reported_and_not_rendered`, `A_file_over_the_size_bound_is_not_asked_for`, `A_patch_over_the_line_bound_is_cut_with_the_exact_count`, `More_changes_than_the_list_can_hold_is_too_large_to_list`; `AwkwardTreeTests.A_file_over_the_snapshot_bound_is_skipped_and_counted`, `More_new_files_or_more_data_than_the_bounds_fails_the_capture` |
+| AC-7 | The codes: `SnapshotTests.A_work_tree_or_a_repository_that_is_not_there_fails_before_any_git`, `Without_git_every_member_says_git_is_missing`, `What_is_not_an_id_a_kind_or_a_number_is_never_given_to_git`, `No_path_name_or_id_of_a_snapshot_reaches_a_log`; `AwkwardTreeTests.Git_ended_by_a_signal_is_retried_once_after_what_it_left_is_swept`, `A_stale_lock_in_saffrons_own_folder_is_swept_and_one_in_the_users_is_left`, `A_file_that_cannot_be_read_is_counted_and_does_not_fail_the_snapshot`, `An_object_the_store_borrowed_and_the_repository_lost_is_written_into_the_store`; `DiffTests.A_snapshot_whose_objects_have_gone_can_no_longer_be_read`; `GitRunnerTests.A_child_ended_by_a_signal_exits_with_128_plus_the_signal` |
+| AC-8, AC-9 | Stream B's. A's part: a store is one folder and no git is needed to delete it; `PruneSnapshotRefsAsync` on a thread with no store answers 0 |
+| Z2d-2 | Platform `CoreFileLimitTests.A_child_started_after_the_call_can_leave_no_core_file_and_cannot_raise_the_limit`; Architecture `GitArgumentsTests.The_linux_head_sets_the_core_file_limit_before_anything_else` |
+
+*Not verified by stream A:* the floor git 2.35.2 (no build to hand; every Git test ran on 2.53.0 only); a real SIGBUS
+(the retry is tested with a stand-in git ended by SIGKILL); a timeout of each command (the runner's timeout is 2c's
+and was not re-tested per command); a FIFO swapped in between Saffron's look and git's (R-046's residual); anything
+on Windows or macOS; the Linux head was built, not launched, so the limit was seen in a child of the test process,
+not of the running app. Semgrep ran on the thirteen changed production files with the MCP server's default rules:
+0 findings, two files partly parsed (primary constructors).
 
 **Stream B as built.** Not built yet: stream B writes here, and nowhere else in this document.
 

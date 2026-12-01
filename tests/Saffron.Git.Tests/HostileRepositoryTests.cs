@@ -9,7 +9,7 @@ namespace Saffron.Git.Tests;
 /// configuration names a program in every way section 3.2's table lists. Every command Saffron runs on a repository
 /// leaves no marker; then plain git, as a positive control, shows the plants are live.
 /// </summary>
-public sealed class HostileRepositoryTests : IDisposable
+public sealed partial class HostileRepositoryTests : IDisposable
 {
     private readonly GitSandbox _sandbox = new();
 

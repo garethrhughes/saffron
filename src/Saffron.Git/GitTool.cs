@@ -43,6 +43,7 @@ public sealed partial class GitTool : IGitTool
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(logger);
         _options = options;
+        _files = files;
         _logger = logger;
         _runner = new GitRunner(options, logger);
         _runtime = new GitRuntime(options, files, _runner, logger);

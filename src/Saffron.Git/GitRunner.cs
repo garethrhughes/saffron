@@ -16,17 +16,35 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
     public string Text => Encoding.UTF8.GetString(Output);
 }
 
+/// <summary>What a call on a snapshot store adds to a run (feature 0005, D-29).</summary>
+/// <param name="Store">The store's pairs and variables; the private index for a command that reads or writes one.</param>
+/// <param name="Input">Bytes for standard input, written and then closed: NUL-separated paths cannot go on a command line.</param>
+/// <param name="MostOutputBytes">This call's own cap on standard output; null: <see cref="GitOptions.MostOutputBytes"/>.</param>
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null);
+
 /// <summary>
 /// Starts git (feature 0004, section 3.3): the pinned target, an argument list (no shell), the environment of section
-/// 3.2 and nothing else, standard input closed, standard output capped, a timeout after which the process is killed.
+/// 3.2 and nothing else, standard input closed (or given the call's bytes, then closed), standard output capped, a
+/// timeout after which the process is killed. A command that reads or writes an index is not started without the
+/// thread's private index (feature 0005, D-29): were the variable missing, git would use the index of its git folder.
 /// </summary>
 internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 {
+    public const string IndexNotNamed = "index_not_named";
+
     private const int MostErrorBytes = 64 * 1024;
 
     /// <param name="verb">Saffron's fixed name for the command, for the log (6001, 6002).</param>
-    public async Task<GitRun> RunAsync(string executable, string verb, IReadOnlyList<string> arguments, bool readOnly, IReadOnlyList<string> localFilterDrivers, TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task<GitRun> RunAsync(
+        string executable, string verb, IReadOnlyList<string> arguments, bool readOnly, IReadOnlyList<string> localFilterDrivers, TimeSpan timeout,
+        CancellationToken cancellationToken, GitCall? call = null)
     {
+        if (GitCommands.Subcommand(arguments) is string subcommand && GitCommands.IndexCommands.Contains(subcommand) && string.IsNullOrEmpty(call?.Store?.IndexFile))
+        {
+            Failed(logger, verb, IndexNotNamed);
+            return new GitRun(-1, [], string.Empty, TimedOut: false, OutputTooLarge: false);
+        }
+
         ProcessStartInfo start = new(executable)
         {
             UseShellExecute = false,
@@ -43,7 +61,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store))
         {
             start.Environment[name] = value;
         }
@@ -53,6 +71,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             start.Environment[name] = value;
         }
 
+        options.Starting?.Invoke(arguments, start.Environment.ToDictionary(pair => pair.Key, pair => pair.Value ?? string.Empty, StringComparer.Ordinal));
         Stopwatch watch = Stopwatch.StartNew();
         using Process process = new() { StartInfo = start };
         try
@@ -65,8 +84,8 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             return new GitRun(-1, [], string.Empty, TimedOut: false, OutputTooLarge: false);
         }
 
-        process.StandardInput.Close();
-        Task<(byte[] Bytes, bool TooLarge)> output = ReadCappedAsync(process.StandardOutput.BaseStream, options.MostOutputBytes);
+        Task input = WriteAndCloseAsync(process, call?.Input);
+        Task<(byte[] Bytes, bool TooLarge)> output = ReadCappedAsync(process.StandardOutput.BaseStream, call?.MostOutputBytes ?? options.MostOutputBytes);
         Task<(byte[] Bytes, bool TooLarge)> error = ReadCappedAsync(process.StandardError.BaseStream, MostErrorBytes);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout);
@@ -83,6 +102,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             timedOut = true;
         }
 
+        await input.ConfigureAwait(false);
         (byte[] bytes, bool tooLarge) = await output.ConfigureAwait(false);
         (byte[] errorBytes, _) = await error.ConfigureAwait(false);
         GitRun run = new(timedOut ? -1 : process.ExitCode, bytes, Encoding.UTF8.GetString(errorBytes), timedOut, tooLarge);
@@ -97,6 +117,25 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         }
 
         return run;
+    }
+
+    /// <summary>Standard input: the call's bytes, then closed. A git that ended before reading them all is not an error here; its exit is.</summary>
+    private static async Task WriteAndCloseAsync(Process process, byte[]? input)
+    {
+        try
+        {
+            if (input is { Length: > 0 })
+            {
+                await process.StandardInput.BaseStream.WriteAsync(input).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.FlushAsync().ConfigureAwait(false);
+            }
+
+            process.StandardInput.Close();
+        }
+        catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The pipe broke: git has gone.
+        }
     }
 
     private static void Kill(Process process)

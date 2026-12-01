@@ -1,7 +1,7 @@
 namespace Saffron.Git;
 
 /// <summary>
-/// The argument list of every git command Saffron runs in slice 2c (feature 0004, section 3.3; D-6): the one place git
+/// The argument list of every git command Saffron runs (feature 0004, section 3.3, D-6; feature 0005, section 3.3): the one place git
 /// arguments appear. Each starts with <c>--no-pager</c> and names its folder with <c>-C</c> or <c>--git-dir</c>; a value
 /// that comes from a repository or a user (a ref, a branch) follows <c>--end-of-options</c> where git takes it, so it can
 /// never be read as an option. The runner passes them as an argument list, never through a shell.
@@ -80,4 +80,111 @@ public static class GitCommands
     /// <summary>The canary's commit: a fixed identity, no hooks run (<c>--no-verify</c>), never signed.</summary>
     public static IReadOnlyList<string> CanaryCommit(string folder) =>
         [NoPager, "-c", CanaryName, "-c", CanaryEmail, In, folder, "commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "saffron canary"];
+
+    // Slice 2d (feature 0005, section 3.3): snapshots and diffs in the thread's own store. A command that reads the work
+    // tree starts in it (-C), so the paths git prints and takes are relative to its top.
+    private const string LiteralPathspecs = "--literal-pathspecs";
+    private const string PathsFollow = "--";
+    private const string ConfigPair = "-c";
+
+    /// <summary>The branch a store's HEAD names. Nothing is ever committed to it.</summary>
+    public const string StoreBranch = "saffron";
+
+    /// <summary>Where a thread's snapshot refs are, in its store (ADR 0012's name, kept).</summary>
+    public const string SnapshotRefPrefix = "refs/saffron/threads/";
+
+    /// <summary>The one line of a store's <c>info/attributes</c> (section 3.2): no attribute in the tree can convert content or start a program.</summary>
+    public const string StoreAttributes = "* -text -eol -crlf -filter -ident -working-tree-encoding";
+
+    /// <summary>The subcommands that read or write an index: the runner starts none of them without the private index (D-29).</summary>
+    public static IReadOnlySet<string> IndexCommands { get; } = new HashSet<string>(StringComparer.Ordinal) { "read-tree", "diff-files", "ls-files", "update-index", "write-tree" };
+
+    /// <summary>The subcommand of an argument list of this class: the first argument that is neither an option nor the value of <c>-C</c> or <c>-c</c>.</summary>
+    public static string? Subcommand(IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        for (int index = 0; index < arguments.Count; index++)
+        {
+            string argument = arguments[index];
+            if (argument is In or ConfigPair)
+            {
+                index++;
+            }
+            else if (!argument.StartsWith('-'))
+            {
+                return argument;
+            }
+        }
+
+        return null;
+    }
+
+    public static string SnapshotRef(string threadId, int number) =>
+        SnapshotRefPrefix + threadId + "/" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Command 1: the thread's bare store, from an empty template (the user's own template would copy their hooks in).</summary>
+    public static IReadOnlyList<string> InitStore(string store, string emptyTemplate, string objectFormat) =>
+        [NoPager, "init", "-q", "--bare", "--template=" + emptyTemplate, "--object-format=" + objectFormat, "--initial-branch=" + StoreBranch, store];
+
+    /// <summary>Command 3: the private index seeded from a commit's tree. No file is touched.</summary>
+    public static IReadOnlyList<string> SeedFromTree(string store, string commit) => [NoPager, GitDir + store, "read-tree", commit];
+
+    /// <summary>Command 4.</summary>
+    public static IReadOnlyList<string> SeedEmpty(string store) => [NoPager, GitDir + store, "read-tree", "--empty"];
+
+    /// <summary>Command 5: tracked files that differ from the private index. Never into a submodule: the flag is the lock (V2d-5).</summary>
+    public static IReadOnlyList<string> ChangedTracked(string store, string workTree, string scope) => Scoped(
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "diff-files", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all"], scope);
+
+    /// <summary>Command 6: untracked files that are not ignored.</summary>
+    public static IReadOnlyList<string> Untracked(string store, string workTree, string scope) => Scoped(
+        [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "ls-files", "-z", "--others", "--exclude-standard"], scope);
+
+    /// <summary>Command 7: every removal (Z2d-1). Paths on standard input, NUL-separated; the work tree is never looked at.</summary>
+    public static IReadOnlyList<string> ForceRemove(string store, string workTree) =>
+        [NoPager, In, workTree, GitDir + store, WorkTree + workTree, "update-index", "-z", "--force-remove", "--stdin"];
+
+    /// <summary>Command 8: the paths Saffron found present. Paths on standard input, NUL-separated.</summary>
+    public static IReadOnlyList<string> AddAndUpdate(string store, string workTree) =>
+        [NoPager, In, workTree, GitDir + store, WorkTree + workTree, "update-index", "-z", "--add", "--remove", "--replace", "--stdin"];
+
+    /// <summary>Command 9.</summary>
+    public static IReadOnlyList<string> WriteTree(string store) => [NoPager, GitDir + store, "write-tree"];
+
+    /// <summary>Command 10: Saffron's identity (the canary's), never signed. The dates come by environment.</summary>
+    public static IReadOnlyList<string> SnapshotCommit(string store, int number, string kind, string tree, string? parent)
+    {
+        string message = "saffron snapshot " + number.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + kind;
+        return parent is null
+            ? [NoPager, ConfigPair, CanaryName, ConfigPair, CanaryEmail, GitDir + store, "commit-tree", "--no-gpg-sign", "-m", message, tree]
+            : [NoPager, ConfigPair, CanaryName, ConfigPair, CanaryEmail, GitDir + store, "commit-tree", "--no-gpg-sign", "-p", parent, "-m", message, tree];
+    }
+
+    /// <summary>Command 11: the ref, only if it is not there (the empty old value).</summary>
+    public static IReadOnlyList<string> WriteSnapshotRef(string store, string reference, string commit) =>
+        [NoPager, GitDir + store, "update-ref", "--no-deref", reference, commit, string.Empty];
+
+    /// <summary>Command 12.</summary>
+    public static IReadOnlyList<string> SnapshotRefs(string store, string threadId) =>
+        [NoPager, GitDir + store, "for-each-ref", "--format=%(refname)%00%(objectname)", SnapshotRefPrefix + threadId + "/"];
+
+    /// <summary>Command 13: deletions on standard input, each naming the value it expects.</summary>
+    public static IReadOnlyList<string> DeleteRefs(string store) => [NoPager, GitDir + store, "update-ref", "--stdin", "-z"];
+
+    /// <summary>Command 14: the files that differ between two snapshot commits.</summary>
+    public static IReadOnlyList<string> ChangedFiles(string store, string fromCommit, string toCommit, string scope) => Scoped(
+        [NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", fromCommit, toCommit], scope);
+
+    /// <summary>Command 15.</summary>
+    public static IReadOnlyList<string> BlobSize(string store, string objectId) => [NoPager, GitDir + store, "cat-file", "-s", objectId];
+
+    /// <summary>Command 16: one file's patch. The path is literal and follows <c>--</c>.</summary>
+    public static IReadOnlyList<string> Patch(string store, string fromCommit, string toCommit, string path) =>
+    [
+        NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-p", "-U3", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
+        "--diff-algorithm=myers", fromCommit, toCommit, PathsFollow, path,
+    ];
+
+    private static IReadOnlyList<string> Scoped(IReadOnlyList<string> arguments, string scope) =>
+        scope.Length == 0 ? arguments : [.. arguments, PathsFollow, scope];
 }
