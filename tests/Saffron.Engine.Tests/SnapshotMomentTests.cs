@@ -399,6 +399,27 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_exception_nobody_expected_from_a_snapshot_still_leaves_the_turn_alone()
+    {
+        // AC-7 holds whatever the git tool throws: a defect there must not fail a turn that had nothing to do with it.
+        await _world.StartAsync();
+        _world.Git.ThrowFromNextCapture(new InvalidOperationException("canary-unexpected"));
+        Fixture.Provider.Enqueue(_world.Editing(_ => _world.Git.ThrowFromNextCapture(new FormatException("canary-unexpected"))));
+
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 2);
+
+        attempts.ShouldBe(
+        [
+            new SnapshotPayload(SnapshotKinds.Baseline, SnapshotOutcomes.Failed, Code: SnapshotCodes.GitFailed),
+            new SnapshotPayload(SnapshotKinds.LateBaseline, SnapshotOutcomes.Failed, Code: SnapshotCodes.GitFailed),
+        ]);
+        Fixture.Provider.Requests.ShouldHaveSingleItem();
+        await _world.SendAsync(thread, turn: 2);
+        (await _world.AttemptsAsync(thread, 4))[3].Outcome.ShouldBe(SnapshotOutcomes.Written);
+    }
+
+    [Fact]
     public async Task A_code_git_was_never_given_is_recorded_as_git_failed()
     {
         await _world.StartAsync();

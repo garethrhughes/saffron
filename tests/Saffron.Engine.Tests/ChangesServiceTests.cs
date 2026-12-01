@@ -157,7 +157,12 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         await _world.AttemptsAsync(thread, 2);
         ChangedFile file = (await _world.ListAsync(thread, ChangesScope.ThisRound)).Files.ShouldHaveSingleItem();
 
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         List<FileDiffBatch> batches = await _world.OpenAsync(thread, ChangesScope.ThisRound, file.Id);
+        TimeSpan took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+
+        // At most 30 batches a second: ten waits of a thirtieth of a second lie between the eleven (a lower bound, so no race).
+        took.ShouldBeGreaterThan(TimeSpan.FromMilliseconds(300));
 
         // Section 8.4: 500 lines first, then at most 2,000 a batch; one batch is what the UI thread applies in one go.
         List<int> sizes = [.. batches.Select(batch => batch.Deltas.OfType<DiffLinesAppended>().Sum(lines => lines.Lines.Count)).Where(size => size > 0)];

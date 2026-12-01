@@ -28,7 +28,7 @@ public sealed partial class FakeGitTool
     private readonly Dictionary<string, FakeStore> _stores = new(StringComparer.Ordinal);
     private readonly List<int> _callThreads = [];
     private readonly List<SnapshotPlace> _places = [];
-    private readonly Queue<GitOperationException> _captureFailures = new();
+    private readonly Queue<Exception> _captureFailures = new();
     private int _capturesCancelled;
     private int _patchesCancelled;
 
@@ -76,6 +76,13 @@ public sealed partial class FakeGitTool
             }
         }
     }
+
+    /// <summary>The next <see cref="CaptureTreeAsync"/> throws <paramref name="failure"/> as it is: what a git tool with a defect might do.</summary>
+    public void ThrowFromNextCapture(Exception failure) => Locked(() =>
+    {
+        _captureFailures.Enqueue(failure);
+        return true;
+    });
 
     /// <summary>A ref with no row, as a crash between the ref and its row leaves (section 3.4, step 10). The store must exist.</summary>
     public void PlantRef(SnapshotPlace place, int number)
@@ -127,9 +134,9 @@ public sealed partial class FakeGitTool
             throw;
         }
 
-        GitOperationException? failure = Locked(() =>
+        Exception? failure = Locked(() =>
         {
-            bool queued = _captureFailures.TryDequeue(out GitOperationException? next);
+            bool queued = _captureFailures.TryDequeue(out Exception? next);
             return !Available ? new GitOperationException(MissingCode) : queued ? next : null;
         });
         if (failure is not null)

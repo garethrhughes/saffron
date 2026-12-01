@@ -52,6 +52,55 @@ public sealed class SnapshotWriteFailureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_turn_whose_end_could_not_be_written_takes_no_snapshot_of_it()
+    {
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            SnapshotWorld.Write(folder, "notes.txt", "one\n");
+            _store.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.StepFinished);
+        }));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+
+        await _world.SendAsync(thread, turn: 2);
+        List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 3);
+
+        // Section 6.3: a snapshot follows a committed end only. The first turn's change is taken up by the marker before the second.
+        attempts.Select(attempt => (attempt.Kind, attempt.Changed)).ShouldBe(
+            [(SnapshotKinds.Baseline, null), (SnapshotKinds.BeforeTurn, true), (SnapshotKinds.AfterTurn, false)]);
+    }
+
+    [Fact]
+    public async Task A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot()
+    {
+        await _world.StartAsync();
+        TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TurnGate second = new();
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            SnapshotWorld.Write(folder, "notes.txt", "one\n");
+            _store.BeforeFlushBlocking = hold.Task;
+        }));
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(second).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && _store.BeforeFlushBlocking is null);
+
+        // The end is in memory and its write is held: the snapshot of it is owed but has not started, and holds no gate.
+        (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+        await Task.WhenAny(second.Reached, Task.Delay(TimeSpan.FromMilliseconds(300), Token));
+        second.Reached.IsCompleted.ShouldBeFalse("the next turn was given the folder before the snapshot of the turn before");
+
+        hold.SetResult();
+        await second.Reached;
+        second.Release();
+        await view.WaitForTurnAsync(2, ThreadState.Done);
+        List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 3);
+        attempts.Select(attempt => (attempt.Kind, attempt.Changed)).ShouldBe(
+            [(SnapshotKinds.Baseline, null), (SnapshotKinds.AfterTurn, true), (SnapshotKinds.AfterTurn, false)]);
+    }
+
+    [Fact]
     public async Task A_deletion_that_could_not_be_written_leaves_the_thread_with_its_snapshots_and_able_to_take_more()
     {
         await _world.StartAsync();

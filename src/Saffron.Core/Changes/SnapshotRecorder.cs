@@ -81,6 +81,12 @@ internal sealed partial class SnapshotRecorder(IGitTool git, TimeProvider time, 
         {
             return new SnapshotFailed(kind, SnapshotCodes.StoreFailed);
         }
+#pragma warning disable CA1031 // AC-7: whatever a snapshot throws, a defect in the git tool included, the turn it brackets is not to know. The caller logs the code (1069).
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return new SnapshotFailed(kind, SnapshotCodes.GitFailed);
+        }
     }
 
     /// <summary>
