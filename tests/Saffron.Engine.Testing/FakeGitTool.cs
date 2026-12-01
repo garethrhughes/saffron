@@ -19,6 +19,7 @@ public sealed class FakeGitTool : IGitTool
     private readonly List<string> _calls = [];
     private readonly List<WorktreeRecord> _worktrees = [];
     private readonly List<string> _branches = [];
+    private readonly List<string> _unlocked = [];
     private readonly Dictionary<string, WorktreeFacts> _facts = new(StringComparer.Ordinal);
 
     /// <summary>False: git is missing, so every probe says so and nothing can be made.</summary>
@@ -27,7 +28,7 @@ public sealed class FakeGitTool : IGitTool
     /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
     public string? AddFailure { get; set; }
 
-    /// <summary>Every call, by verb: <c>resolve</c>, <c>probe</c>, <c>bases</c>, <c>add</c>, <c>inspect</c>, <c>remove</c>.</summary>
+    /// <summary>Every call, by verb: <c>resolve</c>, <c>probe</c>, <c>bases</c>, <c>add</c>, <c>inspect</c>, <c>unlock</c>, <c>remove</c>.</summary>
     public IReadOnlyList<string> Calls => Locked(() => (IReadOnlyList<string>)[.. _calls]);
 
     public IReadOnlyList<WorktreeRecord> Worktrees => Locked(() => (IReadOnlyList<WorktreeRecord>)[.. _worktrees]);
@@ -121,6 +122,24 @@ public sealed class FakeGitTool : IGitTool
                 : _facts.TryGetValue(worktree.Path, out WorktreeFacts? set) ? set
                 : new WorktreeFacts(Present: true, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true);
             return Task.FromResult(facts);
+        }
+    }
+
+    /// <summary>Worktrees unlocked and kept (Keep).</summary>
+    public IReadOnlyList<string> Unlocked => Locked(() => (IReadOnlyList<string>)[.. _unlocked]);
+
+    public Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        Record("unlock");
+        lock (_gate)
+        {
+            if (!Available)
+            {
+                return Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, MissingCode));
+            }
+
+            _unlocked.Add(worktree.Path);
+            return Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, null));
         }
     }
 

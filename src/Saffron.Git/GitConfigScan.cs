@@ -1,0 +1,89 @@
+using System.Text;
+
+namespace Saffron.Git;
+
+/// <summary>What the configuration scan found (feature 0004, sections 3.2 and 3.4). Values are never logged.</summary>
+/// <param name="LocalFilterDrivers">Filter drivers defined in the local or worktree scope, or a file included from them.</param>
+/// <param name="CoreWorktreeSet">The repository's own configuration sets <c>core.worktree</c>.</param>
+/// <param name="HooksPath">The effective <c>core.hooksPath</c>, as written; null when unset.</param>
+public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool CoreWorktreeSet, string? HooksPath);
+
+/// <summary>
+/// Reads the output of <c>config --list --includes --show-scope -z</c>: entries of a scope, a NUL, the key, then a
+/// newline and the value (or no newline for a key with no value), then a NUL. Reading configuration runs no program.
+/// </summary>
+public static class GitConfigScan
+{
+    /// <summary>More local filter drivers than this and the repository is not supported for New worktree (section 3.2).</summary>
+    public const int MostFilterDrivers = 64;
+
+    private const string FilterPrefix = "filter.";
+    private const string CoreWorktree = "core.worktree";
+    private const string HooksPathKey = "core.hookspath";
+
+    private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
+
+    public static ConfigFacts Parse(ReadOnlySpan<byte> output)
+    {
+        string text = Encoding.UTF8.GetString(output);
+        string[] parts = text.Split('\0');
+        List<string> drivers = [];
+        bool coreWorktree = false;
+        string? hooksPath = null;
+        for (int index = 0; index + 1 < parts.Length; index += 2)
+        {
+            string scope = parts[index];
+            string entry = parts[index + 1];
+            int newline = entry.IndexOf('\n', StringComparison.Ordinal);
+            string key = newline < 0 ? entry : entry[..newline];
+            string? value = newline < 0 ? null : entry[(newline + 1)..];
+            bool repository = RepositoryScopes.Contains(scope);
+
+            // Section and variable names are case-insensitive (git prints them lower case); a subsection keeps its case.
+            if (repository && key.StartsWith(FilterPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                int last = key.LastIndexOf('.');
+                if (last > FilterPrefix.Length)
+                {
+                    string driver = key[FilterPrefix.Length..last];
+                    if (!drivers.Contains(driver, StringComparer.Ordinal))
+                    {
+                        drivers.Add(driver);
+                    }
+                }
+            }
+            else if (repository && string.Equals(key, CoreWorktree, StringComparison.OrdinalIgnoreCase))
+            {
+                coreWorktree = true;
+            }
+            else if (string.Equals(key, HooksPathKey, StringComparison.OrdinalIgnoreCase) && scope != "command")
+            {
+                hooksPath = value;
+            }
+        }
+
+        return new ConfigFacts(drivers, coreWorktree, hooksPath);
+    }
+
+    /// <summary>
+    /// The hooks folder relative to the work tree when <paramref name="hooksPath"/> names a folder inside it, else null
+    /// (section 5.4). A relative value is taken from the top level, as git runs hooks there.
+    /// </summary>
+    public static string? HooksInsideTree(string? hooksPath, string topLevel)
+    {
+        if (string.IsNullOrEmpty(hooksPath) || hooksPath.StartsWith('~'))
+        {
+            return null;
+        }
+
+        string full = Path.GetFullPath(hooksPath, topLevel);
+        string top = Path.TrimEndingDirectorySeparator(topLevel);
+        if (!full.StartsWith(top + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string relative = Path.TrimEndingDirectorySeparator(full[(top.Length + 1)..]);
+        return relative.Length == 0 ? null : relative.Replace(Path.DirectorySeparatorChar, '/');
+    }
+}

@@ -62,6 +62,12 @@ public interface IGitTool
 
     Task<WorktreeFacts> InspectAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Unlocks the worktree and leaves it and its branch: what Keep does when a thread is deleted (section 4.5). Departure
+    /// X2c-A1: step 0's interface had no way to unlock without removing.
+    /// </summary>
+    Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
+
     /// <summary>Unlocks and removes the worktree; deletes the branch when asked. Never prunes other worktrees.</summary>
     Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);
 }

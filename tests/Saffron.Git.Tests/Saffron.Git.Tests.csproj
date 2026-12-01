@@ -1,14 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Saffron.Git against real git in temporary folders (feature 0004, section 12); the argument lists as data. -->
+  <!-- Saffron.Git against real git in temporary folders (feature 0004, section 12); the argument lists as data. The
+       pin's checks read real files through the Linux statx reader; every test with real git is skipped elsewhere. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Saffron.Git.Tests</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Git\Saffron.Git.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
   </ItemGroup>
 </Project>
