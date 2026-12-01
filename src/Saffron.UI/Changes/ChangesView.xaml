@@ -20,12 +20,12 @@
 
         <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="0">
 
-            <!-- Line 190: the title and the scope group. -->
+            <!-- Line 190: the scope group at the right. Where the frame draws the title "Changes", the right-hand panel's
+                 view switch goes (DQ-16, ThreadSingle), set by the thread view: it is drawn from the thread, not from
+                 this panel's content. -->
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
                   ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
-                <Label Grid.Column="0" d:DesignId.Id="h2:Changes" Text="{x:Static g:ChangesSentences.Title}"
-                       Style="{StaticResource Text.BodySemibold}"
-                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                <ContentView Grid.Column="0" x:Name="ViewSwitchSlot" VerticalOptions="Center" HorizontalOptions="Start" />
                 <Border Grid.Column="1" x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
                         VerticalOptions="Center"
                         Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"

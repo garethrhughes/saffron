@@ -445,8 +445,8 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 }
 
 /// <summary>
-/// PLACEHOLDER (design question DQ-16): one event per fixed-height row, in the style of the "Event kinds in
-/// the log" list in docs/design/WsStates.dc.html.
+/// One event per 30px row of the Events view (DQ-16, docs/design/ThreadSingle.dc.html): the seq and the time in
+/// text-secondary, the kind in the title ink, the fields in text-primary, all Geist Mono 12, a border-light rule under each.
 /// </summary>
 public sealed class EventLogRowTemplate : IVirtualRowTemplate
 {
@@ -463,11 +463,11 @@ public sealed class EventLogRowTemplate : IVirtualRowTemplate
         private readonly Label _seq = Cell(TextStyles.Mono12, "Color.TextSecondary");
         private readonly Label _time = Cell(TextStyles.Mono12, "Color.TextSecondary");
         private readonly Label _kind = Cell(TextStyles.Mono12, "Color.TitleInk");
-        private readonly Label _fields = Cell(TextStyles.Body, "Color.TextPrimary");
+        private readonly Label _fields = Cell(TextStyles.Mono12, "Color.TextPrimary");
 
         public RowView()
         {
-            BoxView rule = new() { HeightRequest = Metrics.EventLog.BorderWidth, VerticalOptions = LayoutOptions.Start };
+            BoxView rule = new() { HeightRequest = Metrics.EventLog.BorderWidth, VerticalOptions = LayoutOptions.End };
             rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderLight");
             Grid grid = new()
             {
@@ -482,8 +482,8 @@ public sealed class EventLogRowTemplate : IVirtualRowTemplate
                     new ColumnDefinition(GridLength.Star),
                 ],
             };
-            Grid.SetColumnSpan(rule, 4);
             grid.Add(rule, 0, 0);
+            Grid.SetColumnSpan(rule, 4);
             grid.Add(_seq, 0, 0);
             grid.Add(_time, 1, 0);
             grid.Add(_kind, 2, 0);

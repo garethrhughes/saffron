@@ -38,7 +38,7 @@ public sealed class PlacementAndDeletionPromptTests : IAsyncDisposable
 
         DeletionPrompt prompt = await _fixture.Engine.Threads.DescribeDeletionAsync(thread, Token);
 
-        prompt.ShouldBe(new DeletionPrompt(HasWorktree: false, Branch: null, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null));
+        prompt.ShouldBe(new DeletionPrompt(HasWorktree: false, Branch: null, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null));
     }
 
     [Theory]

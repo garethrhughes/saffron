@@ -200,14 +200,17 @@ public static class Metrics
         public const double KeyCapRadius = 4;
         public const double KeyCapBorder = 1;
 
+        /// <summary>The ⋯ button (ThreadSingle): 30 square, radius 8, the 16px dots at stroke 2.4.</summary>
+        public const double MoreButtonSize = 30;
+        public const double MoreIconSize = 16;
+        public const double MoreIconStroke = 2.4;
+
         /// <summary>The header's row is as tall as its tallest button even when it holds none (WsNew: 56 with the border).</summary>
         public const double ContentMinHeight = 31;
 
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness LocationPillPadding = new(BranchPillPaddingHorizontal, BranchPillPaddingVertical);
 
-        /// <summary>PLACEHOLDER (DQ-62): the delete confirmation's band under the header's row, aligned with the title.</summary>
-        public static readonly Thickness ConfirmPadding = new(PaddingHorizontal, 0, PaddingHorizontal, PaddingVertical);
         public static readonly Thickness KeyCapPadding = new(KeyCapPaddingHorizontal, KeyCapPaddingVertical);
 
         /// <summary>Diff and Terminal (Main.dc.html lines 107 and 108): padding 5 10 inside a 1px border.</summary>
@@ -492,19 +495,40 @@ public static class Metrics
         public const double NoteIndent = 20;
     }
 
-    /// <summary>PLACEHOLDER (DQ-16): the event log panel. 232 is the smaller drawer height the frames use; a row is the states frame's list row.</summary>
+    /// <summary>
+    /// The Events view of the right-hand panel (DQ-16, docs/design/ThreadSingle.dc.html, aside "Events"): rows 30 high,
+    /// 16 in from the panel's edges, the seq, the time, the kind and the fields 10 apart, all Geist Mono 12; a filter
+    /// field 16 in, 10 above the list.
+    /// </summary>
     public static class EventLog
     {
-        public const double Height = 232;
-        public const double RowHeight = 32;
-        public const double RowPaddingHorizontal = 24;
-        public const double ColumnGap = 12;
-        public const double SeqColumn = 48;
-        public const double TimeColumn = 72;
-        public const double KindColumn = 150;
+        public const double RowHeight = 30;
+        public const double RowPaddingHorizontal = 16;
+        public const double ColumnGap = 10;
+
+        /// <summary>
+        /// PLACEHOLDER: the frame's seq column is 22, which holds two digits; a thread has hundreds of events, so the
+        /// column holds five (Geist Mono 12 is 7.2 a character). A question for the designer.
+        /// </summary>
+        public const double SeqColumn = 36;
+        public const double TimeColumn = 62;
+
+        /// <summary>The frame draws 108 (the answer says 120, which is 108 and most of the gap after it).</summary>
+        public const double KindColumn = 108;
         public const double BorderWidth = 1;
 
+        public const double FilterPaddingBottom = 10;
+        public const double FilterFieldPaddingVertical = 6;
+        public const double FilterFieldPaddingHorizontal = 10;
+        public const double FilterFieldRadius = 8;
+        public const double FilterFieldBorder = 1;
+        public const double FilterIconSize = 13;
+        public const double FilterIconStroke = 2;
+        public const double FilterIconGap = 8;
+
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, 0);
+        public static readonly Thickness FilterPadding = new(DiffPanel.HeaderPaddingHorizontal, 0, DiffPanel.HeaderPaddingHorizontal, FilterPaddingBottom);
+        public static readonly Thickness FilterFieldPadding = new(FilterFieldPaddingHorizontal, FilterFieldPaddingVertical);
     }
 
     /// <summary>
@@ -683,5 +707,69 @@ public static class Metrics
         public const double DiamondRadius = 1;
         public const double Glyph = 12;
         public const double GlyphStroke = 3;
+    }
+
+    /// <summary>
+    /// A dialog drawn inside the window over the scrim (docs/design/Dialogs.dc.html): 440 wide (520 where three answers
+    /// sit on one row, DQ-50), radius 12, a 1px border, padding 18 by 20, 10 between its parts and 6 more above the
+    /// buttons, which are 8 apart; the shadow is 0 12px 32px pop-shadow.
+    /// </summary>
+    public static class Dialog
+    {
+        public const double Width = 440;
+        public const double WideWidth = 520;
+        public const double Radius = 12;
+        public const double Border = 1;
+        public const double PaddingVertical = 18;
+        public const double PaddingHorizontal = 20;
+        public const double Gap = 10;
+        public const double ButtonsTopMargin = 6;
+        public const double ButtonGap = 8;
+        public const double ShadowOffsetY = 12;
+        public const double ShadowBlur = 32;
+
+        /// <summary>A warning row: the 14px warn triangle at stroke 2.2, 2 down, 8 before the words.</summary>
+        public const double WarningGap = 8;
+        public const double WarningIconSize = 14;
+        public const double WarningIconStroke = 2.2;
+        public const double WarningIconTop = 2;
+
+        /// <summary>A literal in a warning, such as a branch: Geist Mono 12 in a 13px line.</summary>
+        public const double MonoSize = 12;
+
+        /// <summary>PLACEHOLDER: no frame draws the dialog in a window narrower than it; it keeps this much room each side.</summary>
+        public const double WindowMargin = 16;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+        public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
+        public static readonly Thickness WarningIconMargin = new(0, WarningIconTop, 0, 0);
+    }
+
+    /// <summary>
+    /// A small menu drawn inside the window (docs/design/Dialogs.dc.html, the ⋯ menu): 240 wide, panel-bg, a 1px border,
+    /// radius 10, 4 padding, rows 1 apart with radius 7 and padding 7 by 9, a 13 column for a check, a 13 icon, the words
+    /// and a key cap, 8 apart. PLACEHOLDER: where it opens, 4 under the header and right-aligned with its button, is not drawn.
+    /// </summary>
+    public static class PopupMenu
+    {
+        public const double Width = 240;
+        public const double Radius = 10;
+        public const double Border = 1;
+        public const double PaddingAll = 4;
+        public const double RowGap = 1;
+        public const double RowRadius = 7;
+        public const double RowPaddingVertical = 7;
+        public const double RowPaddingHorizontal = 9;
+        public const double RowItemGap = 8;
+        public const double CheckColumn = 13;
+        public const double IconSize = 13;
+        public const double IconStroke = 2;
+        public const double AnchorGap = 4;
+
+        public static readonly Thickness Padding = new(PaddingAll);
+        public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
+
+        /// <summary>The ⋯ menu just under the thread header, right-aligned with its ⋯ button.</summary>
+        public static readonly Thickness ThreadMenuMargin = new(0, AnchorGap, ThreadHeader.PaddingHorizontal, 0);
     }
 }

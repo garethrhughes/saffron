@@ -521,10 +521,10 @@ public sealed class EventLogViewModelTests
         await harness.Ui.Until(() => log.Rows.Count == 7);
 
         log.Rows.Rows.Select(row => row.Kind).ShouldBe(["message", "state_changed", "step_started", "message", "usage", "step_finished", "state_changed"]);
-        log.Rows[0].FieldsText.ShouldBe("role user  chars 104");
+        log.Rows[0].FieldsText.ShouldBe("role user · chars 104");
         log.Rows[0].SeqText.ShouldBe("1");
         log.Rows[0].TimeText.ShouldBe("09:14:01");
-        log.Rows[4].FieldsText.ShouldBe("input 1204  output 58  cache_read 0  cache_write 0");
+        log.Rows[4].FieldsText.ShouldBe("input 1204 · output 58 · cache_read 0 · cache_write 0");
     }
 
     [Fact]

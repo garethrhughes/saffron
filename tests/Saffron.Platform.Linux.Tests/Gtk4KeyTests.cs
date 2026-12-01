@@ -17,6 +17,8 @@ public sealed class Gtk4KeyTests
     [InlineData(0xff1bu, false, false, false, KeyModifiers.None, "Escape")]
     [InlineData(0xfe20u, false, true, false, KeyModifiers.Shift, "Tab")]
     [InlineData(0x31u, false, false, true, KeyModifiers.Alt, "1")]
+    [InlineData(0xffffu, false, false, false, KeyModifiers.None, "Delete")]
+    [InlineData(0xff9fu, false, false, false, KeyModifiers.None, "Delete")]
     public void A_gdk_key_press_becomes_a_chord(uint keyValue, bool control, bool shift, bool alt, KeyModifiers modifiers, string key)
     {
         Gtk4KeyMap.ToChord(keyValue, control, shift, alt).ShouldBe(new KeyChord(modifiers, key));

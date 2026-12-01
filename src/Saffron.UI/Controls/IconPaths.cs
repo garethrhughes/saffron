@@ -34,6 +34,13 @@ public static class IconPaths
     public const string Branch = "M6 3v12|M18 9a9 9 0 0 1-9 9|M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6|M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6";
     public const string Check = "m4 12 5 5L20 6";
 
+    /// <summary>docs/design/ThreadSingle.dc.html: the header's More button (three dots drawn as 1.2 circles at stroke 2.4).</summary>
+    public const string More = "M3.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M10.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M17.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0";
+
+    /// <summary>docs/design/Dialogs.dc.html: Delete thread… in the menu, and the warn triangle of the delete dialog's warning rows.</summary>
+    public const string Trash = "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13";
+    public const string Warn = "M12 3 2 20h20z|M12 10v4|M12 17h.01";
+
     /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
     public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";
 

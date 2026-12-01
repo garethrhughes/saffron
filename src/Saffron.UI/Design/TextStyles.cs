@@ -107,15 +107,22 @@ public static class TextStyles
     /// <summary>A file row's A, M or D (Main.dc.html lines 198 to 200): Geist Mono 12, weight 600.</summary>
     public const string DiffMark = "Text.DiffMark";
 
+    /// <summary>A dialog's title: 15px, 600 (docs/design/Dialogs.dc.html).</summary>
+    public const string DialogTitle = "Text.DialogTitle";
+
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
     public const string Field = "Control.Field";
     public const string ComposerEditor = "Control.ComposerEditor";
 
+    /// <summary>The Events view's filter field: Geist 12 (ThreadSingle), not the token field's mono.</summary>
+    public const string FilterField = "Control.FilterField";
+
     /// <summary>The composer's 14px text at the frame's 1.6 line height.</summary>
     public const double ComposerInputSize = 14;
     public const double ComposerInputLineHeight = 1.6;
     public const double FieldSize = 12;
+    public const double FilterFieldSize = 12;
 
     // The frames' root sets 13px / 1.45; a style that does not set its own line-height inherits 1.45.
     private const double InheritedLineHeight = 1.45;
@@ -162,6 +169,7 @@ public static class TextStyles
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
         new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
+        new(DialogTitle, Fonts.Geist600, 15, InheritedLineHeight),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>
@@ -185,6 +193,7 @@ public static class TextStyles
         resources[TextButton] = ControlStyle(typeof(Button), Button.FontFamilyProperty, Fonts.Geist500, Button.FontSizeProperty, Metrics.TextButton.FontSize);
         resources[Field] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.GeistMono400, Entry.FontSizeProperty, FieldSize);
         resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
+        resources[FilterField] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.Geist400, Entry.FontSizeProperty, FilterFieldSize);
     }
 
     /// <summary>The line-height factor a platform's text engine needs for a CSS line height (see <see cref="TextRendering"/>).</summary>

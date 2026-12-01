@@ -24,6 +24,32 @@ public sealed class ContentButtonTests
     }
 
     [Fact]
+    public void The_delete_key_runs_the_delete_command_of_the_button_with_keyboard_focus_only()
+    {
+        int deletes = 0;
+        ContentButton row = new() { DeleteCommand = new RelayCommand(() => deletes++) };
+
+        ContentButton.OfferDelete().ShouldBeFalse();
+        row.SetKeyboardFocus(true);
+        ContentButton.OfferDelete().ShouldBeTrue();
+        row.SetKeyboardFocus(false);
+        ContentButton.OfferDelete().ShouldBeFalse();
+
+        deletes.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_focused_button_with_no_delete_command_leaves_the_key_alone()
+    {
+        ContentButton button = new();
+
+        button.SetKeyboardFocus(true);
+
+        ContentButton.OfferDelete().ShouldBeFalse();
+        button.SetKeyboardFocus(false);
+    }
+
+    [Fact]
     public void A_disabled_button_does_nothing_when_activated()
     {
         int runs = 0;

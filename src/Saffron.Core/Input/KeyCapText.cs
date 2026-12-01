@@ -20,6 +20,9 @@ public static class KeyCapText
 {
     private const string WordSeparator = " ";
 
+    /// <summary>The Delete key as the frame Dialogs writes it on a menu row's key cap.</summary>
+    private const string DeleteWord = "Del";
+
     public static string Describe(KeyChord chord, KeyCapStyle style) =>
         style == KeyCapStyle.AppleSymbols ? AppleSymbols(Resolve(chord, style)) : Words(Resolve(chord, style));
 
@@ -57,7 +60,7 @@ public static class KeyCapText
             parts.Add("Alt");
         }
 
-        parts.Add(chord.Key);
+        parts.Add(chord.Key == KeyNames.Delete ? DeleteWord : chord.Key);
         return string.Join(WordSeparator, parts);
     }
 
@@ -71,6 +74,7 @@ public static class KeyCapText
             KeyNames.Enter => "↵",
             KeyNames.Escape => "⎋",
             KeyNames.Tab => "⇥",
+            KeyNames.Delete => "⌦",
             _ => chord.Key,
         };
 }

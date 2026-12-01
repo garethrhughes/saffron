@@ -36,8 +36,10 @@
         </DataTemplate>
 
         <DataTemplate x:Key="ScratchpadThread" x:DataType="w:SidePanelEntry">
+            <!-- DQ-23: the context menu's Delete thread… (built in code: a flyout's items get no binding context on GTK), and Delete with the row focused, delete the thread after asking. -->
             <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Text}"
-                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}"
+                             DeleteCommand="{Binding DeleteCommand}" BindingContextChanged="OnThreadRowBound">
                 <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
                     <Border.Triggers>
                         <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
@@ -111,8 +113,10 @@
         </DataTemplate>
 
         <DataTemplate x:Key="ProjectThread" x:DataType="w:SidePanelEntry">
+            <!-- DQ-23: the context menu's Delete thread… (built in code: a flyout's items get no binding context on GTK), and Delete with the row focused, delete the thread after asking. -->
             <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Text}"
-                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}"
+                             DeleteCommand="{Binding DeleteCommand}" BindingContextChanged="OnThreadRowBound">
                 <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.ChildRowPadding}">
                     <Border.Triggers>
                         <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">

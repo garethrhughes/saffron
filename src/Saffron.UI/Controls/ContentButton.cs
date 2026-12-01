@@ -49,6 +49,8 @@ public enum ButtonVariant
 
     /// <summary>The top bar's needs-you pill: opens the thread that has waited longest (items 18, 19).</summary>
     TopBarPill,
+    /// <summary>A row of a small menu drawn in the window: the thread's ⋯ menu (docs/design/Dialogs.dc.html).</summary>
+    MenuRow,
 }
 
 /// <summary>
@@ -65,6 +67,9 @@ public sealed class ContentButton : ContentView
 
     public static readonly BindableProperty CommandParameterProperty =
         BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(ContentButton));
+
+    public static readonly BindableProperty DeleteCommandProperty =
+        BindableProperty.Create(nameof(DeleteCommand), typeof(ICommand), typeof(ContentButton));
 
     public static readonly BindableProperty VariantProperty =
         BindableProperty.Create(nameof(Variant), typeof(ButtonVariant), typeof(ContentButton), ButtonVariant.Rail);
@@ -137,6 +142,47 @@ public sealed class ContentButton : ContentView
         {
             face.SetDynamicResource(BackgroundColorProperty, key);
         }
+    }
+
+    /// <summary>
+    /// What the Delete key does while this button has keyboard focus: a side-panel thread row deletes its thread, after
+    /// asking (DQ-23). Null: the key is left to whatever else wants it.
+    /// </summary>
+    public ICommand? DeleteCommand
+    {
+        get => (ICommand?)GetValue(DeleteCommandProperty);
+        set => SetValue(DeleteCommandProperty, value);
+    }
+
+    /// <summary>The button that has keyboard focus, as the platform last said; null when none of them has it.</summary>
+    private static ContentButton? _keyboardFocused;
+
+    /// <summary>Called by the platform when keyboard focus enters or leaves this button's native widget. UI thread only.</summary>
+    public void SetKeyboardFocus(bool focused)
+    {
+        if (focused)
+        {
+            _keyboardFocused = this;
+        }
+        else if (ReferenceEquals(_keyboardFocused, this))
+        {
+            _keyboardFocused = null;
+        }
+    }
+
+    /// <summary>
+    /// Offers the Delete key to the button that has keyboard focus. Returns true when its <see cref="DeleteCommand"/>
+    /// ran, so nothing else must act on the key. The head calls this for every Delete pressed in the window.
+    /// </summary>
+    public static bool OfferDelete()
+    {
+        if (_keyboardFocused is not { IsVisible: true, IsEnabled: true, DeleteCommand: { } command } button || !command.CanExecute(button.CommandParameter))
+        {
+            return false;
+        }
+
+        command.Execute(button.CommandParameter);
+        return true;
     }
 
     /// <summary>What a click does. Called by the platform's native button.</summary>

@@ -11,8 +11,9 @@ namespace Saffron.UI.Threads;
 
 /// <summary>What a thread view model is built from. One per window.</summary>
 /// <param name="Changes">What a thread changed, for its Changes panel (feature 0005).</param>
+/// <param name="Dialogs">The window's one modal dialog (frame Dialogs): deleting a thread asks there.</param>
 public sealed record ThreadServices(
-    IThreadService Threads, IUiDispatcher Ui, IKeyboardService Keyboard, ProviderDirectory Providers, TimeProvider Time, Action OpenProviders, IChangesService Changes);
+    IThreadService Threads, IUiDispatcher Ui, IKeyboardService Keyboard, ProviderDirectory Providers, TimeProvider Time, Action OpenProviders, IChangesService Changes, DialogPresenter Dialogs);
 
 /// <summary>
 /// One open thread: its header, its transcript rows, its composer, its event log and its Changes panel. Every change arrives as
@@ -30,12 +31,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     public static readonly KeyChord DiffChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
 
+    /// <summary>Opens and closes the right-hand panel on its Events view: Ctrl+Shift+E on Linux and Windows, ⌘E on macOS (DQ-16, item 5).</summary>
+    public static readonly KeyChord EventsChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "E");
+
+    /// <summary>The Delete key: what the ⋯ menu's Delete thread… row shows as its key cap (frame Dialogs).</summary>
+    public static readonly KeyChord DeleteChord = new(KeyModifiers.None, KeyNames.Delete);
+
     private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
 
     private readonly ThreadServices _services;
     private Subscription? _subscription;
-    private IDisposable? _deleteEscape;
+    private IDisposable? _menuEscape;
     private IDisposable? _diffKey;
+    private IDisposable? _eventsKey;
     private bool _isShown;
     private long _oldestLoadedSeq;
     private bool _isLoadingOlder;
@@ -51,6 +59,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         DiffKeyCap = services.Keyboard.Describe(DiffChord);
+        EventsKeyCap = services.Keyboard.Describe(EventsChord);
+        MoreMenu = [new PopupMenuItem(PlaceSentences.DeleteThreadItem, new RelayCommand(DeleteFromMenu), IconPaths.Trash, services.Keyboard.Describe(DeleteChord), IsDanger: true)];
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders);
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
@@ -79,7 +89,36 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public ChangesPanelState ChangesPanel { get; }
 
-    public bool IsChangesOpen => ChangesPanel.IsOpen;
+    /// <summary>The right-hand panel is open, on either view (DQ-16).</summary>
+    public bool IsPanelOpen => ChangesPanel.IsOpen;
+
+    /// <summary>The panel is open on Changes: the Diff button's border is the accent.</summary>
+    public bool IsChangesOpen => ChangesPanel.IsOpen && ChangesPanel.View == ThreadPanelView.Changes;
+
+    /// <summary>The panel is open on Events: the Events button's border is the accent.</summary>
+    public bool IsEventsOpen => ChangesPanel.IsOpen && ChangesPanel.View == ThreadPanelView.Events;
+
+    /// <summary>The segmented control's state: which view the panel shows (selected even while it is closed).</summary>
+    public bool IsChangesView => ChangesPanel.View == ThreadPanelView.Changes;
+
+    public bool IsEventsView => ChangesPanel.View == ThreadPanelView.Events;
+
+    /// <summary>The Events button's words and key cap as this platform writes it: "Ctrl Shift E", or "⌘E" on macOS.</summary>
+    public string EventsButtonText { get; } = "Events";
+
+    public string EventsKeyCap { get; }
+
+    /// <summary>The segmented control's two names (frame ThreadSingle).</summary>
+    public string ChangesViewText { get; } = ChangesSentences.Title;
+
+    public string EventsViewText { get; } = "Events";
+
+    /// <summary>The ⋯ button's menu (DQ-23): Delete thread…. Rename… and Copy thread link are not built (build review).</summary>
+    public IReadOnlyList<PopupMenuItem> MoreMenu { get; }
+
+    /// <summary>The ⋯ menu is open: Escape or a click outside it closes it.</summary>
+    [ObservableProperty]
+    public partial bool IsMoreMenuOpen { get; private set; }
 
     /// <summary>The Diff button's key cap as this platform writes it: "Ctrl D", or "⌘D" on macOS.</summary>
     public string DiffKeyCap { get; }
@@ -123,36 +162,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool HasOlder { get; private set; }
 
-    [ObservableProperty]
-    public partial bool IsEventLogOpen { get; private set; }
-
-    /// <summary>PLACEHOLDER (design question DQ-23): deleting asks once, in place, in the header.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasWorktreePrompt), nameof(IsPlainDeletePrompt), nameof(HasDeleteWarnings))]
-    public partial bool IsConfirmingDelete { get; private set; }
-
-    /// <summary>What the engine said the confirmation must say; null until it answers, and for a closed one.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasWorktreePrompt), nameof(IsPlainDeletePrompt), nameof(DeleteQuestion), nameof(DeleteWarnings), nameof(HasDeleteWarnings))]
-    public partial DeletionPrompt? DeletePrompt { get; private set; }
-
-    /// <summary>A worktree thread's prompt: three answers (DQ-50).</summary>
-    public bool HasWorktreePrompt => IsConfirmingDelete && DeletePrompt is { HasWorktree: true };
-
-    /// <summary>Every other prompt: Delete thread and Cancel, as slice 1 drew it.</summary>
-    public bool IsPlainDeletePrompt => IsConfirmingDelete && !HasWorktreePrompt;
-
-    public string DeleteQuestion => PlaceSentences.DeleteQuestion(DeletePrompt);
-
-    /// <summary>At most two lines under a worktree thread's question: uncommitted changes, commits beyond the base, a repository out of reach.</summary>
-    public IReadOnlyList<string> DeleteWarnings => PlaceSentences.DeleteWarnings(DeletePrompt);
-
-    public bool HasDeleteWarnings => IsConfirmingDelete && DeleteWarnings.Count > 0;
-
-    public string DeleteThreadAndWorktreeText { get; } = PlaceSentences.DeleteThreadAndWorktree;
-
-    public string DeleteThreadKeepWorktreeText { get; } = PlaceSentences.DeleteThreadKeepWorktree;
-
     /// <summary>The project's path, the home folder as <c>~</c>, beside the title (Main.dc.html line 102); empty for the Scratchpad.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasHeaderPath))]
@@ -185,6 +194,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _diffKey = _services.Keyboard.Register(DiffChord, () =>
         {
             ToggleChanges();
+            return true;
+        });
+        _eventsKey = _services.Keyboard.Register(EventsChord, () =>
+        {
+            ToggleEvents();
             return true;
         });
         ChangesPanel.PropertyChanged += OnChangesPanelChanged;
@@ -307,16 +321,43 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
     public Task StopThreadAsync() => Task.Run(() => _services.Threads.StopAsync(Id, CancellationToken.None));
 
-    /// <summary>The Diff button and its chord: one flag for the window (O-12).</summary>
+    /// <summary>The Diff button and its chord: opens the panel on Changes, switches an open panel to it, or closes it (O-12, DQ-16).</summary>
     [RelayCommand]
-    private void ToggleChanges() => ChangesPanel.IsOpen = !ChangesPanel.IsOpen;
+    private void ToggleChanges() => Toggle(ThreadPanelView.Changes);
+
+    /// <summary>The Events button and its chord: the same for the Events view (DQ-16).</summary>
+    [RelayCommand]
+    private void ToggleEvents() => Toggle(ThreadPanelView.Events);
+
+    /// <summary>The segmented control at the panel's top: switches the view, never closes the panel.</summary>
+    [RelayCommand]
+    private void ShowChangesView() => ChangesPanel.View = ThreadPanelView.Changes;
+
+    [RelayCommand]
+    private void ShowEventsView() => ChangesPanel.View = ThreadPanelView.Events;
+
+    private void Toggle(ThreadPanelView view)
+    {
+        if (ChangesPanel.IsOpen && ChangesPanel.View == view)
+        {
+            ChangesPanel.IsOpen = false;
+            return;
+        }
+
+        ChangesPanel.View = view;
+        ChangesPanel.IsOpen = true;
+    }
 
     private void OnChangesPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => FollowChangesPanel();
 
     private void FollowChangesPanel()
     {
+        OnPropertyChanged(nameof(IsPanelOpen));
         OnPropertyChanged(nameof(IsChangesOpen));
-        if (ChangesPanel.IsOpen)
+        OnPropertyChanged(nameof(IsEventsOpen));
+        OnPropertyChanged(nameof(IsChangesView));
+        OnPropertyChanged(nameof(IsEventsView));
+        if (IsChangesOpen)
         {
             Changes.Open();
         }
@@ -324,84 +365,57 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             Changes.Close();
         }
-    }
 
-    private void OnChangesAnnounced(string sentence) => Announced?.Invoke(sentence);
-
-    [RelayCommand]
-    private void ToggleEventLog()
-    {
-        IsEventLogOpen = !IsEventLogOpen;
-        if (IsEventLogOpen)
+        if (IsEventsOpen)
         {
             EventLog.Activate();
         }
     }
 
-    /// <summary>
-    /// Opens the confirmation at once, then asks the engine what it must say (feature 0004, section 4.5): a worktree
-    /// thread's prompt names the branch, offers three answers and warns about what removing loses. Escape is Cancel.
-    /// </summary>
+    private void OnChangesAnnounced(string sentence) => Announced?.Invoke(sentence);
+
+    /// <summary>The ⋯ button: opens its menu, or closes it. Escape closes it while it is open.</summary>
     [RelayCommand]
-    private void RequestDelete()
+    private void ToggleMoreMenu() => SetMoreMenu(!IsMoreMenuOpen);
+
+    /// <summary>A click outside the open menu.</summary>
+    [RelayCommand]
+    private void CloseMoreMenu() => SetMoreMenu(false);
+
+    private void SetMoreMenu(bool open)
     {
-        IsConfirmingDelete = true;
-        _deleteEscape ??= _services.Keyboard.Register(EscapeChord, () =>
+        IsMoreMenuOpen = open;
+        if (!open)
         {
-            if (!IsConfirmingDelete)
+            _menuEscape?.Dispose();
+            _menuEscape = null;
+            return;
+        }
+
+        _menuEscape ??= _services.Keyboard.Register(EscapeChord, () =>
+        {
+            if (!IsMoreMenuOpen)
             {
                 return false;
             }
 
-            IsConfirmingDelete = false;
+            SetMoreMenu(false);
             return true;
         });
-        _ = DescribeDeletionAsync();
     }
 
-    [RelayCommand]
-    private void CancelDelete() => IsConfirmingDelete = false;
+    private void DeleteFromMenu()
+    {
+        SetMoreMenu(false);
+        _ = RequestDeleteAsync();
+    }
 
     /// <summary>
-    /// Deletes the thread and everything it owns, and keeps a worktree and its branch: the answer for a thread with no
-    /// worktree, and the safe default for one with (AC-6, "saying no leaves both"). The removal arrives as a batch.
+    /// Deleting always asks first, in the window's dialog, what the engine says it must offer (DQ-23, DQ-50; feature
+    /// 0004, section 4.5). Only the answer chosen there deletes anything; the removal arrives as a batch.
     /// </summary>
     [RelayCommand]
-    public Task ConfirmDeleteAsync() => DeleteAsync(WorkspaceRemoval.Keep);
-
-    /// <summary>"Delete thread and worktree": the worktree and its branch go too (section 4.5).</summary>
-    [RelayCommand]
-    public Task DeleteWithWorktreeAsync() => DeleteAsync(WorkspaceRemoval.Remove);
-
-    private Task DeleteAsync(WorkspaceRemoval removal)
-    {
-        IsConfirmingDelete = false;
-        return Task.Run(() => _services.Threads.DeleteAsync(Id, removal, CancellationToken.None));
-    }
-
-    private async Task DescribeDeletionAsync()
-    {
-        DeletionPrompt prompt = await Task.Run(() => _services.Threads.DescribeDeletionAsync(Id, CancellationToken.None)).ConfigureAwait(false);
-        _services.Ui.Post(() =>
-        {
-            if (IsConfirmingDelete)
-            {
-                DeletePrompt = prompt;
-            }
-        });
-    }
-
-    partial void OnIsConfirmingDeleteChanged(bool value)
-    {
-        if (value)
-        {
-            return;
-        }
-
-        _deleteEscape?.Dispose();
-        _deleteEscape = null;
-        DeletePrompt = null;
-    }
+    public Task RequestDeleteAsync() => ThreadDeletion.AskAndDeleteAsync(_services, Id, Title);
 
     /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top.</summary>
     [RelayCommand]
@@ -431,9 +445,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _services.Providers.Changed -= OnProvidersChanged;
-        _deleteEscape?.Dispose();
+        _menuEscape?.Dispose();
         _diffKey?.Dispose();
         _diffKey = null;
+        _eventsKey?.Dispose();
+        _eventsKey = null;
         if (_isShown)
         {
             _isShown = false;

@@ -175,16 +175,19 @@ public sealed class GitToolTests : IDisposable
     }
 
     [Fact]
-    public async Task Inspecting_a_worktree_sees_uncommitted_changes_and_commits_beyond_its_base()
+    public async Task Inspecting_a_worktree_counts_uncommitted_changes_and_commits_beyond_its_base()
     {
         (GitTool tool, RepositoryFacts facts) = await ProbedAsync();
         WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000000", "refs/heads/main", Token);
-        (await tool.InspectAsync(made, Token)).ShouldBe(new WorktreeFacts(Present: true, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true));
+        (await tool.InspectAsync(made, Token)).ShouldBe(new WorktreeFacts(Present: true, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true));
         _sandbox.Commit(made.Path, "one");
         _sandbox.Commit(made.Path, "two");
         File.WriteAllText(Path.Combine(made.Path, "new.txt"), "x");
+        File.WriteAllText(Path.Combine(made.Path, "other.txt"), "y");
+        _sandbox.Git(made.Path, "mv", "README.md", "READ ME.md");
 
-        (await tool.InspectAsync(made, Token)).ShouldBe(new WorktreeFacts(Present: true, HasUncommittedChanges: true, CommitsAhead: 2, RepositoryReachable: true));
+        // DQ-62: a count, one per path git lists; a rename is one change though git prints both its names.
+        (await tool.InspectAsync(made, Token)).ShouldBe(new WorktreeFacts(Present: true, UncommittedChanges: 3, CommitsAhead: 2, RepositoryReachable: true));
     }
 
     [Fact]

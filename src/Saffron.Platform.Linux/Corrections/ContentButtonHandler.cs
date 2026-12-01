@@ -15,7 +15,8 @@ namespace Saffron.Platform.Linux.Corrections;
 /// <param name="CssClass">The stylesheet class of the button's variant (see <see cref="Gtk4Stylesheet"/>).</param>
 /// <param name="MappedProperties">Names of the view's properties that change the class or the name.</param>
 /// <param name="PointerChanged">Told whether the pointer is over the button and whether it is pressed, each time either changes.</param>
-public sealed record ContentButtonAdapter<TButton>(Action<TButton> Activate, Func<TButton, string> CssClass, IReadOnlyList<string> MappedProperties, Action<TButton, bool, bool>? PointerChanged = null)
+/// <param name="FocusChanged">Told when keyboard focus enters (true) or leaves (false) the button.</param>
+public sealed record ContentButtonAdapter<TButton>(Action<TButton> Activate, Func<TButton, string> CssClass, IReadOnlyList<string> MappedProperties, Action<TButton, bool, bool>? PointerChanged = null, Action<TButton, bool>? FocusChanged = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -34,6 +35,7 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
 
     private readonly ContentButtonAdapter<TButton> _adapter;
     private string? _appliedClass;
+    private bool _focused;
 
     public ContentButtonHandler(ContentButtonAdapter<TButton> adapter)
         : base(CreateMapper(adapter))
@@ -145,10 +147,18 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     // :hover and :active would; a filled button's content hides anything the stylesheet paints under it.
     private void OnStateFlagsChanged(Gtk.Widget sender, Gtk.Widget.StateFlagsChangedSignalArgs args)
     {
-        if (VirtualView is { } view && _adapter.PointerChanged is { } changed)
+        if (VirtualView is not { } view)
         {
-            Gtk.StateFlags flags = sender.GetStateFlags();
-            changed(view, flags.HasFlag(Gtk.StateFlags.Prelight), flags.HasFlag(Gtk.StateFlags.Active));
+            return;
+        }
+
+        Gtk.StateFlags flags = sender.GetStateFlags();
+        _adapter.PointerChanged?.Invoke(view, flags.HasFlag(Gtk.StateFlags.Prelight), flags.HasFlag(Gtk.StateFlags.Active));
+        bool focused = flags.HasFlag(Gtk.StateFlags.Focused);
+        if (focused != _focused)
+        {
+            _focused = focused;
+            _adapter.FocusChanged?.Invoke(view, focused);
         }
     }
 

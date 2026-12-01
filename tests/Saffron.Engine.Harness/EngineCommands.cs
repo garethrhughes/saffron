@@ -576,7 +576,7 @@ internal static class EngineCommands
             : [];
         // Feature 0004, section 4.5: the prompt's facts, then --remove (Delete thread and worktree) or Keep.
         DeletionPrompt prompt = await engine.Threads.DescribeDeletionAsync(new ThreadId(id), CancellationToken.None);
-        Console.WriteLine($"prompt: worktree={prompt.HasWorktree} changes={prompt.HasUncommittedChanges} ahead={prompt.CommitsAhead} reachable={prompt.RepositoryReachable}");
+        Console.WriteLine($"prompt: worktree={prompt.HasWorktree} changes={prompt.UncommittedChanges} ahead={prompt.CommitsAhead} reachable={prompt.RepositoryReachable}");
         WorkspaceRemoval removal = arguments.Contains("--remove") ? WorkspaceRemoval.Remove : WorkspaceRemoval.Keep;
         await engine.Threads.DeleteAsync(new ThreadId(id), removal, CancellationToken.None);
         Console.WriteLine($"deleted with {removal}");

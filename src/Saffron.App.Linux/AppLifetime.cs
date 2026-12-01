@@ -8,6 +8,7 @@ using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
+using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Settings;
 using Saffron.UI.Shell;
@@ -107,7 +108,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             providers,
             TimeProvider.System,
             shell.OpenProviders,
-            services.GetRequiredService<IChangesService>());
+            services.GetRequiredService<IChangesService>(),
+            new DialogPresenter(services.GetRequiredService<IKeyboardService>()));
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>()),

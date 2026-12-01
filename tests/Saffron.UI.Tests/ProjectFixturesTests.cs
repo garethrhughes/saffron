@@ -74,7 +74,7 @@ public sealed class ProjectFixturesTests
 
         DeletionPrompt prompt = await world.Threads.DescribeDeletionAsync(Fixtures.MainThread, Cancel);
 
-        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "feat/provider-interface", HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, "main"));
+        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "feat/provider-interface", UncommittedChanges: 3, CommitsAhead: 3, RepositoryReachable: true, "main"));
     }
 
     private static async Task<ThreadSnapshot> FirstSnapshotAsync(FakeThreadService threads, ThreadId thread)

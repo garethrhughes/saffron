@@ -1,6 +1,6 @@
 {
   "frame": "Main at the minimum window",
-  "note": "Feature 0005, section 10.5, on the thread-with-changes fixture at 960 by 640: the thread region keeps the window's width beside the rail and the side panel, the Changes panel is 300 wide at the right edge and runs to the foot, and its header row is laid out as at the design size. Compared with tests/fidelity/MainMinimum.reference.json, which is the rule of section 10.5 written as boxes (the scope group and its buttons at the frame's sizes, anchored 16 from the right edge), not a frame: DQ-71 asks the designer for the rule. A regression guard written from the design's own rule, NOT a designer frame: a pass here says the build follows section 10.5 as written, never that the designer drew it. Every box of the scope group is judged on every edge (review R4 of slice 2d: nothing here is exempt).",
+  "note": "Feature 0005, section 10.5, on the thread-with-changes fixture at 960 by 640: the thread region keeps the window's width beside the rail and the side panel, the Changes panel is 300 wide at the right edge and runs to the foot, and its header row is laid out as at the design size. Compared with tests/fidelity/MainMinimum.reference.json, which is the rule of section 10.5 written as boxes (the scope group and its buttons at the frame's sizes, anchored 16 from the right edge), not a frame: DQ-71 asks the designer for the rule. A regression guard written from the design's own rule, NOT a designer frame: a pass here says the build follows section 10.5 as written, never that the designer drew it. Every box of the scope group is judged on every edge (review R4 of slice 2d: nothing here is exempt). DQ-16 (ThreadSingle): the panel's view switch, Changes and Events, takes the place of the title h2:Changes, so only its x is compared with the title's.",
   "elements": [
     {
       "id": "main",
@@ -10,11 +10,10 @@
       "id": "aside:Changes"
     },
     {
-      "id": "h2:Changes",
+      "id": "div:Panel view",
+      "reference": "h2:Changes",
       "compare": [
-        "x",
-        "y",
-        "h"
+        "x"
       ]
     },
     {

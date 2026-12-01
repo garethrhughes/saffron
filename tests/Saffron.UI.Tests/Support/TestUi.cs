@@ -1,5 +1,6 @@
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
+using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Threads;
 
@@ -221,8 +222,12 @@ public sealed class Harness : IDisposable
         World = world ?? new FakeWorld(Time);
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
-        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes);
+        Dialogs = new DialogPresenter(Keyboard);
+        Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs);
     }
+
+    /// <summary>The window's dialog: what it shows, and the button a test chooses.</summary>
+    public DialogPresenter Dialogs { get; }
 
     public TestKeyboard Keyboard { get; } = new();
 

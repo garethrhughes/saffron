@@ -255,7 +255,7 @@ public sealed partial class GitTool : IGitTool
         bool reachable = git is not null && Directory.Exists(worktree.CommonDirectory);
         if (!reachable)
         {
-            return new WorktreeFacts(present, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: false);
+            return new WorktreeFacts(present, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: false);
         }
 
         IReadOnlyList<string>? drivers;
@@ -270,7 +270,7 @@ public sealed partial class GitTool : IGitTool
 
         // Review F3: git runs in the worktree only while its link is the one git made, never through one an agent rewrote.
         bool changesChecked = !present || (drivers is not null && LinkIntact(worktree));
-        bool changes = !changesChecked;
+        int count = 0;
         IReadOnlyList<string>? inside = null;
         if (present && changesChecked)
         {
@@ -282,7 +282,6 @@ public sealed partial class GitTool : IGitTool
             {
                 // The worktree's own configuration is refused: git is not run there either.
                 changesChecked = false;
-                changes = true;
             }
         }
 
@@ -291,8 +290,15 @@ public sealed partial class GitTool : IGitTool
             string admin = AdministrativeFolder(worktree);
             GitRun status = await _runner.RunAsync(git!, "status", GitCommands.Status(admin, worktree.Path), readOnly: true, [.. drivers!.Union(inside, StringComparer.Ordinal)], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
 
-            // A status that could not be read warns: the prompt then says changes may be lost.
-            changes = !status.Succeeded || status.Output.Length > 0;
+            // A status that could not be read warns: the prompt then says changes may be lost, as for one not checked.
+            if (status.Succeeded)
+            {
+                count = PorcelainStatus.CountChanges(status.Text);
+            }
+            else
+            {
+                changesChecked = false;
+            }
         }
 
         int commits = 0;
@@ -304,7 +310,7 @@ public sealed partial class GitTool : IGitTool
             commits = ahead.Succeeded && int.TryParse(ahead.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int counted) ? counted : 0;
         }
 
-        return new WorktreeFacts(present, changes, commits, RepositoryReachable: true, changesChecked);
+        return new WorktreeFacts(present, count, commits, RepositoryReachable: true, changesChecked);
     }
 
     public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)

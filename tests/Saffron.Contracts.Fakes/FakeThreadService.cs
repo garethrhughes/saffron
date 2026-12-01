@@ -373,7 +373,7 @@ public sealed class FakeThreadService : IThreadService
         {
             return Task.FromResult(_deletionPrompts.TryGetValue(thread, out DeletionPrompt? prompt)
                 ? prompt
-                : new DeletionPrompt(HasWorktree: false, Branch: null, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null));
+                : new DeletionPrompt(HasWorktree: false, Branch: null, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null));
         }
     }
 

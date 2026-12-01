@@ -1,6 +1,7 @@
 using System.Globalization;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
 
@@ -34,12 +35,21 @@ public static class PlaceSentences
     /// <summary>The header chip's text for a My checkout thread, as the frames write chip text in lower case (section 9.3).</summary>
     public const string MyCheckoutChip = "my checkout";
 
-    /// <summary>The delete prompt's buttons for a worktree thread (section 4.5).</summary>
+    /// <summary>The delete dialog's buttons for a worktree thread (frame Dialogs, DQ-50).</summary>
     public const string DeleteThreadAndWorktree = "Delete thread and worktree";
     public const string DeleteThreadKeepWorktree = "Delete thread, keep worktree";
 
-    /// <summary>The delete prompt's question for a thread with no worktree (as slice 1 wrote it).</summary>
-    public const string DeleteThreadQuestion = "Delete this thread and everything it stored?";
+    /// <summary>The delete dialog's title, its other two buttons, and the menu item that opens it (frame Dialogs, DQ-23).</summary>
+    public const string DeleteTitle = "Delete this thread?";
+    public const string Delete = "Delete";
+    public const string Cancel = "Cancel";
+    public const string DeleteThreadItem = "Delete thread…";
+
+    /// <summary>After the thread's title in the dialog for a thread with no worktree (DQ-23).</summary>
+    public const string DeletePlainBody = ". Its messages and the files Saffron kept for it go. This can't be undone.";
+
+    /// <summary>After the thread's title in the dialog for a worktree thread (DQ-50).</summary>
+    public const string DeleteWorktreeBody = " runs in its own worktree. Your project's folder isn't touched either way.";
 
     /// <summary>The location chip's choice in words.</summary>
     public static string LocationLabel(WorkspaceKind kind) => kind == WorkspaceKind.Worktree ? NewWorktree : MyCheckout;
@@ -96,45 +106,72 @@ public static class PlaceSentences
         _ => location.Label,
     };
 
-    /// <summary>The delete prompt's question (section 4.5).</summary>
-    public static string DeleteQuestion(DeletionPrompt? prompt) => prompt is { HasWorktree: true }
-        ? $"Delete this thread? Its worktree and the branch {prompt.Branch} can go too."
-        : DeleteThreadQuestion;
+    /// <summary>
+    /// The dialog deleting a thread asks (frame Dialogs). It always asks; focus starts on Cancel, which Escape also
+    /// answers. A worktree thread's offers three answers and its warnings, in the frame's wider dialog (DQ-50, DQ-62);
+    /// any other thread's offers Delete (DQ-23). The buttons are in the order drawn, the most destructive at the right.
+    /// </summary>
+    public static DialogRequest DeleteDialog(string threadTitle, DeletionPrompt prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        DialogButton cancel = new(Cancel, DialogButtonKind.Ghost);
+        return prompt.HasWorktree
+            ? new DialogRequest(
+                DeleteTitle,
+                [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeleteWorktreeBody)],
+                DeleteWarnings(prompt),
+                [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised), new DialogButton(DeleteThreadAndWorktree, DialogButtonKind.Danger)],
+                FocusedButton: 0,
+                CancelButton: 0,
+                DialogWidth.Wide)
+            : new DialogRequest(
+                DeleteTitle,
+                [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeletePlainBody)],
+                [],
+                [cancel, new DialogButton(Delete, DialogButtonKind.Danger)],
+                FocusedButton: 0,
+                CancelButton: 0);
+    }
 
-    /// <summary>PLACEHOLDER (DQ-50): at most two warning lines under a worktree thread's delete prompt, most serious first.</summary>
-    public static IReadOnlyList<string> DeleteWarnings(DeletionPrompt? prompt)
+    /// <summary>
+    /// At most two warning rows in a worktree thread's delete dialog, most serious first (DQ-50, DQ-62). The commits are
+    /// counted ahead of the worktree's base, not "on no other branch" as the frame words it: that is another git query
+    /// (build review, decisions taken). The repository out of reach and the changes not checked keep slice 2c's words.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<DialogRun>> DeleteWarnings(DeletionPrompt? prompt)
     {
         if (prompt is not { HasWorktree: true })
         {
             return [];
         }
 
-        List<string> lines = [];
+        List<IReadOnlyList<DialogRun>> rows = [];
         if (!prompt.RepositoryReachable)
         {
-            lines.Add("The branch stays in the repository, which Saffron cannot reach.");
+            rows.Add([new DialogRun("The branch stays in the repository, which Saffron cannot reach.")]);
         }
 
         if (prompt.ChangesUnknown)
         {
             // Review F3 (X2c-I10): git was not run in the worktree. PLACEHOLDER wording (DQ-50).
-            lines.Add("Saffron couldn't check this worktree for changes; removing it may lose some.");
+            rows.Add([new DialogRun("Saffron couldn't check this worktree for changes; removing it may lose some.")]);
         }
-        else if (prompt.HasUncommittedChanges)
+        else if (prompt.UncommittedChanges > 0)
         {
-            lines.Add("The worktree has changes that are not committed; removing it loses them.");
+            rows.Add([new DialogRun(prompt.UncommittedChanges == 1
+                ? "The worktree has 1 change that isn't committed."
+                : string.Create(CultureInfo.InvariantCulture, $"The worktree has {prompt.UncommittedChanges} changes that aren't committed."))]);
         }
 
-        if (prompt.CommitsAhead > 0)
+        if (prompt.CommitsAhead > 0 && prompt.Branch is { } branch)
         {
-            string commits = prompt.CommitsAhead == 1 ? "1 commit" : string.Create(CultureInfo.InvariantCulture, $"{prompt.CommitsAhead} commits");
-            string verb = prompt.CommitsAhead == 1 ? "is" : "are";
-            lines.Add(prompt.BaseBranch is { } baseBranch
-                ? $"The branch has {commits} that {verb} not on {baseBranch}."
-                : $"The branch has {commits} that {verb} not on its base.");
+            string commits = prompt.CommitsAhead == 1
+                ? " has 1 commit that isn't on any other branch."
+                : string.Create(CultureInfo.InvariantCulture, $" has {prompt.CommitsAhead} commits that aren't on any other branch.");
+            rows.Add([new DialogRun("Branch "), new DialogRun(branch, DialogRunStyle.Mono), new DialogRun(commits)]);
         }
 
-        return [.. lines.Take(MaxDeleteWarnings)];
+        return [.. rows.Take(MaxDeleteWarnings)];
     }
 
     private const int MaxDeleteWarnings = 2;

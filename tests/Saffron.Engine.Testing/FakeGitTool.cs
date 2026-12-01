@@ -143,9 +143,9 @@ public sealed partial class FakeGitTool : IGitTool
         lock (_gate)
         {
             bool present = _worktrees.Any(made => made.Path == worktree.Path);
-            WorktreeFacts facts = !present ? new WorktreeFacts(Present: false, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: Available)
+            WorktreeFacts facts = !present ? new WorktreeFacts(Present: false, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: Available)
                 : _facts.TryGetValue(worktree.Path, out WorktreeFacts? set) ? set
-                : new WorktreeFacts(Present: true, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true);
+                : new WorktreeFacts(Present: true, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true);
             return Task.FromResult(facts);
         }
     }

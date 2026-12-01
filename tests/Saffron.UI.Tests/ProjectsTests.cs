@@ -2,6 +2,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Saffron.UI.Workspace;
@@ -402,33 +403,42 @@ public sealed class ThreadPlaceTests
     }
 
     [Fact]
-    public async Task The_prompt_offers_three_answers_and_both_warnings()
+    public async Task A_worktree_thread_asks_in_the_wide_dialog_with_three_answers_and_both_warnings()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        thread.RequestDeleteCommand.Execute(null);
-        await harness.Ui.Until(() => thread.HasWorktreePrompt);
+        _ = thread.RequestDeleteAsync();
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        thread.IsPlainDeletePrompt.ShouldBeFalse();
-        thread.DeleteQuestion.ShouldBe("Delete this thread? Its worktree and the branch feat/provider-interface can go too.");
-        thread.DeleteWarnings.ShouldBe(
+        DialogRequest dialog = harness.Dialogs.Current!;
+        dialog.Title.ShouldBe("Delete this thread?");
+        dialog.Body.ShouldBe([new DialogRun(thread.Title, DialogRunStyle.Strong), new DialogRun(" runs in its own worktree. Your project's folder isn't touched either way.")]);
+        dialog.Warnings.Select(Words).ShouldBe(
         [
-            "The worktree has changes that are not committed; removing it loses them.",
-            "The branch has 3 commits that are not on main.",
+            "The worktree has 3 changes that aren't committed.",
+            "Branch [feat/provider-interface] has 3 commits that aren't on any other branch.",
         ]);
-        (thread.DeleteThreadAndWorktreeText, thread.DeleteThreadKeepWorktreeText).ShouldBe(("Delete thread and worktree", "Delete thread, keep worktree"));
+        dialog.Buttons.ShouldBe(
+        [
+            new DialogButton("Cancel", DialogButtonKind.Ghost),
+            new DialogButton("Delete thread, keep worktree", DialogButtonKind.Raised),
+            new DialogButton("Delete thread and worktree", DialogButtonKind.Danger),
+        ]);
+        (dialog.FocusedButton, dialog.CancelButton, dialog.Width).ShouldBe((0, 0, DialogWidth.Wide));
+        harness.World.Threads.Removals.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task The_default_answer_keeps_the_worktree_and_its_branch()
+    public async Task Delete_thread_keep_worktree_keeps_the_worktree_and_its_branch()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        thread.RequestDeleteCommand.Execute(null);
-        await harness.Ui.Until(() => thread.HasWorktreePrompt);
+        Task asked = thread.RequestDeleteAsync();
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        await thread.ConfirmDeleteAsync();
+        harness.Dialogs.Choose(1);
+        await asked;
 
         harness.World.Threads.Removals.ShouldBe([(Fixtures.MainThread, WorkspaceRemoval.Keep)]);
     }
@@ -438,10 +448,11 @@ public sealed class ThreadPlaceTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        thread.RequestDeleteCommand.Execute(null);
-        await harness.Ui.Until(() => thread.HasWorktreePrompt);
+        Task asked = thread.RequestDeleteAsync();
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        await thread.DeleteWithWorktreeAsync();
+        harness.Dialogs.Choose(2);
+        await asked;
 
         harness.World.Threads.Removals.ShouldBe([(Fixtures.MainThread, WorkspaceRemoval.Remove)]);
     }
@@ -451,48 +462,71 @@ public sealed class ThreadPlaceTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        thread.RequestDeleteCommand.Execute(null);
+        Task asked = thread.RequestDeleteAsync();
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         harness.Keyboard.Press(Escape).ShouldBeTrue();
+        await asked;
 
-        (thread.IsConfirmingDelete, thread.HasWorktreePrompt).ShouldBe((false, false));
+        harness.Dialogs.Current.ShouldBeNull();
         harness.World.Threads.Removals.ShouldBeEmpty();
         harness.Keyboard.Listening(Escape).ShouldBe(0);
     }
 
     [Fact]
-    public async Task A_thread_with_no_worktree_keeps_the_plain_prompt()
+    public async Task A_thread_with_no_worktree_asks_in_the_plain_dialog_and_delete_deletes_it()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
         using ThreadViewModel thread = await OpenAsync(harness);
+        Task asked = thread.RequestDeleteAsync();
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        thread.RequestDeleteCommand.Execute(null);
-        await harness.Ui.Until(() => thread.DeletePrompt is not null);
+        DialogRequest dialog = harness.Dialogs.Current!;
+        dialog.Body.ShouldBe([new DialogRun(thread.Title, DialogRunStyle.Strong), new DialogRun(". Its messages and the files Saffron kept for it go. This can't be undone.")]);
+        dialog.Warnings.ShouldBeEmpty();
+        dialog.Buttons.ShouldBe([new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Delete", DialogButtonKind.Danger)]);
+        (dialog.FocusedButton, dialog.CancelButton, dialog.Width).ShouldBe((0, 0, DialogWidth.Standard));
+        harness.Dialogs.Choose(1);
+        await asked;
 
-        (thread.IsPlainDeletePrompt, thread.HasWorktreePrompt, thread.HasDeleteWarnings).ShouldBe((true, false, false));
-        thread.DeleteQuestion.ShouldBe("Delete this thread and everything it stored?");
+        harness.World.Threads.Removals.ShouldBe([(Fixtures.MainThread, WorkspaceRemoval.Keep)]);
     }
 
     [Fact]
-    public void A_repository_out_of_reach_is_said_first_and_one_commit_is_singular()
+    public void A_worktree_with_no_warnings_shows_the_same_dialog_without_rows()
     {
-        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", HasUncommittedChanges: true, CommitsAhead: 1, RepositoryReachable: false, "main");
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, "main");
 
-        PlaceSentences.DeleteWarnings(prompt).ShouldBe(
+        DialogRequest dialog = PlaceSentences.DeleteDialog("Notes", prompt);
+
+        dialog.Warnings.ShouldBeEmpty();
+        dialog.Buttons.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void A_repository_out_of_reach_is_said_first_and_one_change_is_singular()
+    {
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 1, CommitsAhead: 1, RepositoryReachable: false, "main");
+
+        PlaceSentences.DeleteWarnings(prompt).Select(Words).ShouldBe(
         [
             "The branch stays in the repository, which Saffron cannot reach.",
-            "The worktree has changes that are not committed; removing it loses them.",
+            "The worktree has 1 change that isn't committed.",
         ]);
-        PlaceSentences.DeleteWarnings(prompt with { RepositoryReachable = true, HasUncommittedChanges = false })
-            .ShouldBe(["The branch has 1 commit that is not on main."]);
+        PlaceSentences.DeleteWarnings(prompt with { RepositoryReachable = true, UncommittedChanges = 0 }).Select(Words)
+            .ShouldBe(["Branch [saffron/readme-1a2b3c] has 1 commit that isn't on any other branch."]);
     }
 
     [Fact]
     public void A_worktree_saffron_did_not_check_says_its_changes_are_unknown()
     {
         // Review F3 (X2c-I10): git was not run in the worktree.
-        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", HasUncommittedChanges: true, CommitsAhead: 0, RepositoryReachable: true, "main", ChangesUnknown: true);
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, "main", ChangesUnknown: true);
 
-        PlaceSentences.DeleteWarnings(prompt).ShouldBe(["Saffron couldn't check this worktree for changes; removing it may lose some."]);
+        PlaceSentences.DeleteWarnings(prompt).Select(Words).ShouldBe(["Saffron couldn't check this worktree for changes; removing it may lose some."]);
     }
+
+    /// <summary>A warning's text, a literal in brackets.</summary>
+    private static string Words(IReadOnlyList<DialogRun> runs) =>
+        string.Concat(runs.Select(run => run.Style == DialogRunStyle.Mono ? $"[{run.Text}]" : run.Text));
 }

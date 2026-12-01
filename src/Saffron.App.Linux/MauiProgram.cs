@@ -108,7 +108,8 @@ public static partial class MauiProgram
         CssClass: button => ButtonStates.ShapeOf(button.Variant).Name,
         MappedProperties: [nameof(ContentButton.Variant)],
         PointerChanged: static (button, hovered, pressed) =>
-            button.PointerState = pressed ? ButtonPointerState.Pressed : hovered ? ButtonPointerState.Hover : ButtonPointerState.Rest);
+            button.PointerState = pressed ? ButtonPointerState.Pressed : hovered ? ButtonPointerState.Hover : ButtonPointerState.Rest,
+        FocusChanged: static (button, focused) => button.SetKeyboardFocus(focused));
 
     /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
     private static Gtk4ControlAdapters ControlAdapters { get; } = new(
