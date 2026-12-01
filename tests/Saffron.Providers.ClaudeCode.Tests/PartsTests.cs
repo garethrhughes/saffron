@@ -195,6 +195,9 @@ public sealed class PartsTests : IDisposable
         provider.Id.ShouldBe(new ProviderId("claude"));
         provider.DisplayName.ShouldBe("Anthropic");
         provider.ModelFamilyName.ShouldBe("Claude");
+
+        // DQ-15: "Connect Claude to start" names the account, which only the adapter may write.
+        ((IProvider)provider).AccountName.ShouldBe("Claude");
         (await provider.ModelsAsync(TestContext.Current.CancellationToken)).ShouldBe([new ModelInfo("sonnet", true), new ModelInfo("opus", false), new ModelInfo("haiku", false)]);
         provider.Capabilities.ShouldBe(new ProviderCapabilities(ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false));
         provider.Credentials.Kinds.ShouldHaveSingleItem().ShouldBe(new CredentialKind(

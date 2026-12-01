@@ -69,6 +69,9 @@ public sealed class ScriptedProvider : IProvider
 
     public string RuntimeName => Runtime.Name;
 
+    /// <summary>As the CLI adapter it stands in for: the first-run card reads "Connect Claude to start" (DQ-15).</summary>
+    public string AccountName => "Claude";
+
     public IReadOnlyCollection<string> KnownToolNames => ScratchpadPolicy.Tools;
 
     /// <summary>True to hold a real child process for the length of each turn, as the adapter holds the CLI.</summary>

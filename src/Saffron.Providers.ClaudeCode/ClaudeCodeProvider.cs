@@ -105,6 +105,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>The model line above a reply: "Claude · sonnet" (DQ-17).</summary>
     public string ModelFamilyName => "Claude";
 
+    /// <summary>The account a Claude token belongs to (DQ-15).</summary>
+    public string AccountName => "Claude";
+
     public ProviderCapabilities Capabilities { get; } = new(
         ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false);
 

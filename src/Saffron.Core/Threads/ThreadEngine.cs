@@ -32,6 +32,7 @@ internal sealed partial class ThreadEngine(
     private const string AgentName = "assistant";
     private const string AgentChipId = "agent";
     private const string ModelChipId = "model";
+    private const string PermissionsChipId = ComposerChipIds.Permissions;
     private const int TitleLength = 60;
 
     /// <summary>X-5: what a Retry sends when the thread has a session and the user gave no note.</summary>
@@ -120,7 +121,7 @@ internal sealed partial class ThreadEngine(
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         return source is ProjectSource project
-            ? Task.Run(() => StartProjectAsync(project, text, placement: null, cancellationToken), cancellationToken)
+            ? Task.Run(() => StartProjectOrCancelAsync(project, text, placement: null, cancellationToken), CancellationToken.None)
             : Task.Run(() => StartCoreAsync(source, text, cancellationToken), cancellationToken);
     }
 
@@ -137,7 +138,7 @@ internal sealed partial class ThreadEngine(
         return (source, placement.Kind) switch
         {
             (ScratchpadSource, WorkspaceKind.Scratchpad) => StartAsync(source, text, cancellationToken),
-            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => Task.Run(() => StartProjectAsync(project, text, placement, cancellationToken), cancellationToken),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => Task.Run(() => StartProjectOrCancelAsync(project, text, placement, cancellationToken), CancellationToken.None),
             _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
         };
     }
@@ -332,6 +333,9 @@ internal sealed partial class ThreadEngine(
     [
         new ComposerChip(AgentChipId, AgentName, IsLiteral: false, HasMenu: false),
         new ComposerChip(ModelChipId, modelAlias, IsLiteral: true, HasMenu: false),
+
+        // DQ-20: every command asks first (feature 0003); there is no other mode to choose yet.
+        new ComposerChip(PermissionsChipId, PermissionModes.AskBeforeCommands, IsLiteral: false, HasMenu: false),
     ];
 
     private ThreadHeader Header(ThreadEntry entry) => new(

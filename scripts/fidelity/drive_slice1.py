@@ -173,6 +173,12 @@ def tab_to(name, limit=60):
     return -1
 
 
+def sensitive(name):
+    """True when the element called name can be used; False when it is disabled or not found."""
+    node = find(name, ("text", "entry", "password text"))
+    return node is not None and describe(node)["sensitive"]
+
+
 def text_of(name):
     node = find(name, ("text", "entry", "password text"))
     if node is None:
@@ -228,7 +234,9 @@ def scenario_main():
         now = focused()
         order.append(now["name"] if now else None)
     record["tabOrder"] = order
-    check("Tab reaches the rail, the composer and Start thread", all(name in order for name in ("New thread", "Settings", "Task", "Start thread")), order)
+    # DQ-15: on the first run the composer is disabled under the first-run card, whose Open Providers takes its place.
+    check("Tab reaches the rail and the first-run card's Open Providers", all(name in order for name in ("New thread", "Settings", "Open Providers")), order)
+    check("Tab skips the disabled composer and Start thread", "Task" not in order and "Start thread" not in order, order)
     check("Tab wraps round", len(order) > len(set(order)), order)
     xinput.key("Tab", modifiers=("Shift",))
     time.sleep(0.1)
@@ -265,25 +273,12 @@ def scenario_main():
     time.sleep(0.5)
     check("Enter activates the focused button", find("Task") is not None)
 
-    # The new-thread composer: Shift+Enter inserts a line, Tab leaves, a blocked composer starts nothing.
-    check("the blocked composer says why", has_label("Add your Claude token in Settings to start a thread."))
-    check("Tab reaches the composer", tab_to("Task") >= 0)
-    xinput.text("plan the talk")
-    xinput.key("Return", modifiers=("Shift",))
-    xinput.text("second line")
-    time.sleep(0.3)
-    typed = text_of("Task")
-    check("key delivery: typing reaches the composer and Shift+Enter inserts a line", typed == "plan the talk\nsecond line", repr(typed))
-    xinput.key("Return")
-    time.sleep(0.6)
-    check("Enter on a blocked composer starts no thread either", find("Pause") is None and text_of("Task") == typed)
-    xinput.key("Return", modifiers=("Control",))
-    time.sleep(0.6)
-    check("a blocked composer starts no thread", find("Pause") is None and text_of("Task") == typed)
-    xinput.key("Tab")
-    time.sleep(0.2)
-    after = focused()
-    check("Tab leaves the composer", after is not None and after["name"] != "Task" and text_of("Task") == typed, after)
+    # DQ-15 (FirstRun.dc.html): with no token, the first-run card sits over a disabled composer. Typing and Shift+Enter
+    # in a composer are checked on the reply below.
+    check("the first-run card says what to connect", has_label(BLOCKED), [e["name"] for _, e in nodes() if e["role"] == "label"][:40])
+    check("and how", has_label(FIRST_RUN_SENTENCE))
+    check("the composer under it takes no input", not sensitive("Task"))
+    check("a disabled composer starts no thread", find("Pause") is None)
     shot("first-run-blocked")
 
     # Token entry on Providers, by keyboard.
@@ -412,7 +407,9 @@ def scenario_minimise():
 
 
 TOKEN = "sk-test-token-0123"
-BLOCKED = "Add your Claude token in Settings to start a thread."
+# DQ-15: the first-run card's title and sentence; the words "Claude" and "Claude Code" come from the adapter.
+BLOCKED = "Connect Claude to start"
+FIRST_RUN_SENTENCE = "Saffron runs Claude Code with your Claude token. Add it on Providers."
 INTERRUPTED_ROW = "The run was interrupted. Send a message to continue."
 CANARY = "write the plan canary7391"
 
@@ -469,14 +466,10 @@ def signal_app(signal_number):
 def scenario_engine_a():
     """Real engine, first launch: no token, save one, start, stream, pause, follow up, events, the failure rows, quit."""
     time.sleep(1.0)
-    check("first run: the composer is blocked for want of a token", has_label(BLOCKED))
+    check("first run: the first-run card asks for a token", has_label(BLOCKED))
     check("first run: the footer says not connected", has_label("Not connected"))
-    xinput.key("Tab")
-    check("first run: Tab reaches the composer", tab_to("Task") >= 0)
-    xinput.text("too early")
-    xinput.key("Return", modifiers=("Control",))
-    time.sleep(0.6)
-    check("first run: nothing starts without a token", find("Pause") is None and find("too early") is None)
+    check("first run: the composer under the card takes no input", not sensitive("Task"))
+    check("first run: nothing starts without a token", find("Pause") is None)
     shot("a1-first-run")
     check("a token can be saved", save_token())
     shot("a2-connected")

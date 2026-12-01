@@ -73,11 +73,11 @@ if has captures; then
     done
   done
   # The states no fixture opens on: a chip's list and the delete prompt, opened from the keyboard, then captured.
-  for STATE in location-list delete-prompt; do
+  for STATE in location-list base-list project-list delete-prompt; do
     for THEME in ${THEMES:-dark light flexoki-dark}; do
       RUN="$OUT/captures/run/$STATE.$THEME"
       case "$STATE" in
-        location-list) FIXTURE="new-thread-project" ;;
+        location-list|base-list|project-list) FIXTURE="new-thread-project" ;;
         *) FIXTURE="delete-worktree-thread" ;;
       esac
       if GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=2880 SCREEN_H=1800 GDK_SCALE=2 \

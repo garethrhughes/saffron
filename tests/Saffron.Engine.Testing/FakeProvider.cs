@@ -186,6 +186,8 @@ public sealed class FakeProvider : IProvider
 
     public string RuntimeName => "Fake Runtime";
 
+    public string AccountName => "Fake Account";
+
     /// <summary>The tool names it knows; by default the Scratchpad's five.</summary>
     public IReadOnlyCollection<string> KnownToolNames { get; set; } = ScratchpadPolicy.Tools;
 

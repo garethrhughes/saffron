@@ -300,6 +300,12 @@ public interface IProvider
     string ModelFamilyName => DisplayName;
 
     /// <summary>
+    /// What the user has an account with, as a sentence names it ("Connect … to start", DQ-15). Defaults to the
+    /// provider's own name. The only place it is written is the adapter.
+    /// </summary>
+    string AccountName => DisplayName;
+
+    /// <summary>
     /// The tool names the adapter knows, which it and Core log as they are; any other name is runtime data and is
     /// logged as <c>other</c> with its length (infosec F6; one list for both since the second review). The names
     /// are the adapter's, so this is where they come from.

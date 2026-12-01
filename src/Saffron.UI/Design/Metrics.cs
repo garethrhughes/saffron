@@ -188,6 +188,10 @@ public static class Metrics
         public const double BranchPillGap = 6;
         public const double BranchIconSize = 11;
         public const double BranchIconStroke = 2.5;
+
+        /// <summary>The folder icon on a My checkout thread's chip (DQ-63; States.dc.html).</summary>
+        public const double CheckoutIconSize = 12;
+        public const double CheckoutIconStroke = 2.2;
         public const double ButtonRadius = 8;
         public const double ButtonBorder = 1;
         public const double PauseButtonPaddingVertical = 6;
@@ -274,27 +278,126 @@ public static class Metrics
     }
 
     /// <summary>
-    /// PLACEHOLDER (DQ-48): the list a chip under the composer opens, which no frame draws. Feature 0004, section 9.2:
-    /// the raised surface, a 1px border, radius 8, padding 4, items 13px with padding 6 10, the current one with a
-    /// check, the base list scrolling at 320. The width cap, the check's size and the gap under the chip are the
-    /// smallest that read; replace them when the designer draws it.
+    /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
+    /// <c>pop-shadow</c> at 0 12 32, 4 px padding, at least 240 wide and at most 360 tall; rows 32 px, radius 7,
+    /// padding 7 9, a 13 px check column. <see cref="MaxWidth"/> is the frame's widest list (Where it runs, 340), so a
+    /// second line wraps where the frame wraps it; the answer gives no maximum.
     /// </summary>
-    public static class ChipMenu
+    public static class Popover
     {
-        public const double Radius = 8;
+        public const double MinWidth = 240;
+        public const double MaxWidth = 340;
+        public const double MaxHeight = 360;
+        public const double Radius = 10;
         public const double Border = 1;
         public const double Padding = 4;
-        public const double ItemPaddingVertical = 6;
-        public const double ItemPaddingHorizontal = 10;
-        public const double ItemRadius = 6;
-        public const double ItemGap = 8;
-        public const double MaxHeight = 320;
-        public const double MaxWidth = 360;
-        public const double CheckSize = 12;
-        public const double CheckStroke = 3;
-        public const double GapUnderChip = 4;
+        public const double RowGap = 1;
+        public const double ShadowOffsetY = 12;
+        public const double ShadowBlur = 32;
 
-        public static readonly Thickness ItemPadding = new(ItemPaddingHorizontal, ItemPaddingVertical);
+        /// <summary>The gap between the anchor chip and the surface: the frame's 6 px column gap.</summary>
+        public const double AnchorGap = 6;
+
+        public const double RowMinHeight = 32;
+        public const double RowRadius = 7;
+        public const double RowPaddingVertical = 7;
+        public const double RowPaddingHorizontal = 9;
+        public const double RowGapInside = 8;
+        public const double CheckSize = 13;
+        public const double CheckStroke = 2.6;
+        public const double IconSize = 13;
+        public const double IconStroke = 2;
+        public const double DetailTop = 1;
+        public const double DetailGap = 5;
+        public const double WarnIconSize = 11;
+        public const double WarnIconStroke = 2.2;
+        public const double WarnIconTop = 2;
+
+        public const double SectionMarginTop = 6;
+        public const double SectionMarginBottom = 2;
+        public const double SectionPaddingHorizontal = 9;
+
+        public const double SeparatorHeight = 1;
+        public const double SeparatorMargin = 4;
+
+        public const double FilterMarginSide = 2;
+        public const double FilterMarginBottom = 4;
+        public const double FilterPaddingVertical = 6;
+        public const double FilterPaddingHorizontal = 9;
+        public const double FilterRadius = 8;
+        public const double FilterBorder = 1;
+        public const double FilterGap = 8;
+        public const double FilterIconSize = 12;
+        public const double FilterIconStroke = 2;
+
+        /// <summary>The filter's text line: 12 px at the inherited 1.45.</summary>
+        public const double FilterTextHeight = 17.4;
+
+        /// <summary>The filter block's height with its margins, taken from the list's scroll height.</summary>
+        public const double FilterBlockHeight = FilterMarginSide + FilterMarginBottom + (2 * (FilterPaddingVertical + FilterBorder)) + FilterTextHeight;
+
+        /// <summary>The surface's minimum width less its border and padding: what its content is held to.</summary>
+        public const double ContentMinWidth = MinWidth - (2 * (Border + Padding));
+
+        /// <summary>The rows' scroll height: the surface's maximum less its border and padding.</summary>
+        public const double ListMaxHeight = MaxHeight - (2 * (Border + Padding));
+
+        public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
+        public static readonly Thickness SectionMargin = new(SectionPaddingHorizontal, SectionMarginTop, SectionPaddingHorizontal, SectionMarginBottom);
+        public static readonly Thickness SeparatorMargins = new(0, SeparatorMargin);
+        public static readonly Thickness FilterMargin = new(FilterMarginSide, FilterMarginSide, FilterMarginSide, FilterMarginBottom);
+        public static readonly Thickness FilterPadding = new(FilterPaddingHorizontal, FilterPaddingVertical);
+        public static readonly Thickness DetailMargin = new(0, DetailTop, 0, 0);
+        public static readonly Thickness WarnIconMargin = new(0, WarnIconTop, 0, 0);
+    }
+
+    /// <summary>
+    /// The new-thread form's states beside the chips (Projects.dc.html; DQ-15, DQ-53, DQ-54): the line under the chips,
+    /// the static chip, the spinner in Start thread and the first-run card above a disabled composer (FirstRun.dc.html).
+    /// </summary>
+    public static class NewThreadStates
+    {
+        /// <summary>A static chip: the chip's padding and border width, the border transparent (DQ-20, DQ-53).</summary>
+        public const double StaticChipIconSize = 12;
+        public const double StaticChipIconStroke = 2.2;
+
+        /// <summary>The chip's padding with its transparent 1 px border folded in, so a static chip is as big as a button chip.</summary>
+        public static readonly Thickness StaticChipPadding = new(
+            Composer.ChipPaddingHorizontal + Composer.ChipBorder, Composer.ChipPaddingVertical + Composer.ChipBorder);
+
+        public const double SpinnerSize = 14;
+
+        /// <summary>The spinner's path data is drawn in a 14-unit box (<c>IconPaths.Spinner</c>).</summary>
+        public const double SpinnerViewBox = 14;
+        public const double SpinnerStroke = 2;
+
+        /// <summary>The disabled composer and the read-only text while a worktree is made (DQ-15, DQ-54).</summary>
+        public const double DimmedOpacity = 0.5;
+
+        /// <summary>When "Large checkouts can take a minute." joins the line (DQ-54).</summary>
+        public static readonly TimeSpan SlowWorktreeAfter = TimeSpan.FromSeconds(5);
+
+        public const double LineGap = 8;
+
+        public const double CardRadius = 12;
+        public const double CardBorder = 1;
+        public const double CardPaddingVertical = 16;
+        public const double CardPaddingHorizontal = 18;
+        public const double CardGap = 16;
+        public const double CardTextGap = 2;
+        public const double CardIconTile = 36;
+        public const double CardIconTileRadius = 10;
+        public const double CardIconSize = 16;
+        public const double CardIconStroke = 2;
+
+        /// <summary>The gap between the card and the composer under it.</summary>
+        public const double CardToComposer = 10;
+
+        public static readonly Thickness CardPadding = new(CardPaddingHorizontal, CardPaddingVertical);
+
+        /// <summary>Open Providers, filled: a text button's padding with its transparent 1 px border folded in.</summary>
+        public static readonly Thickness FilledButtonPadding = new(
+            TextButton.PaddingHorizontal + TextButton.Border, TextButton.PaddingVertical + TextButton.Border);
     }
 
     /// <summary>The 28px mark and one line in the middle of an empty thread (WsNew).</summary>

@@ -127,19 +127,30 @@ public sealed partial class GitTool : IGitTool
         List<BaseBranch> remote = [];
         foreach (string line in listed.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            string name = line.Split('\0', 2)[0];
+            string[] fields = line.Split('\0', 3);
+            string name = fields[0];
+            DateTimeOffset? committed = CommitTimeOf(fields);
             if (name.StartsWith(LocalPrefix, StringComparison.Ordinal))
             {
-                local.Add(new BaseBranch(name[LocalPrefix.Length..], IsRemote: false));
+                local.Add(new BaseBranch(name[LocalPrefix.Length..], IsRemote: false, committed));
             }
             else if (name.StartsWith(RemotePrefix, StringComparison.Ordinal) && !name.EndsWith(RemoteHead, StringComparison.Ordinal))
             {
-                remote.Add(new BaseBranch(name[RemotePrefix.Length..], IsRemote: true));
+                remote.Add(new BaseBranch(name[RemotePrefix.Length..], IsRemote: true, committed));
             }
         }
 
         return [.. local, .. remote];
     }
+
+    /// <summary>The third field of a base's line, seconds since the epoch (DQ-48); null when git wrote none or nonsense.</summary>
+    private static DateTimeOffset? CommitTimeOf(string[] fields) =>
+        fields.Length > 2 && long.TryParse(fields[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long seconds)
+            && seconds <= MaxUnixSeconds
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
+
+    private const long MaxUnixSeconds = 253402300799;
 
     public async Task<WorktreeRecord> AddWorktreeAsync(RepositoryFacts repository, string threadId, string path, string branch, string baseRef, CancellationToken cancellationToken)
     {

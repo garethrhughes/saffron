@@ -39,7 +39,15 @@ public static class IconPaths
 
     /// <summary>docs/design/Dialogs.dc.html: Delete thread… in the menu, and the warn triangle of the delete dialog's warning rows.</summary>
     public const string Trash = "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13";
+
+    /// <summary>The warn triangle: the delete dialog's warning rows, and My checkout's second line (Projects.dc.html; DQ-57).</summary>
     public const string Warn = "M12 3 2 20h20z|M12 10v4|M12 17h.01";
+
+    /// <summary>The key in the first-run card's tile (FirstRun.dc.html; DQ-15).</summary>
+    public const string Key = "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8|m11 12 9-9|m17 6 3 3";
+
+    /// <summary>Three quarters of a ring in a 14-unit box, stroke 2: the spinner in Start thread (DQ-54).</summary>
+    public const string Spinner = "M7 1a6 6 0 1 0 6 6";
 
     /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
     public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";

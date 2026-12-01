@@ -149,7 +149,10 @@ public sealed class WorkspaceTests : IAsyncDisposable
         (await form.MoveNextAsync()).ShouldBeTrue();
         form.Current.OtherWorkingThreads.ShouldBe(0);
         form.Current.Location.ShouldBe(new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"));
-        form.Current.Composer.Chips.ShouldBe([new ComposerChip("agent", "assistant", IsLiteral: false, HasMenu: false), new ComposerChip("model", "fake-default", IsLiteral: true, HasMenu: false)]);
+        // DQ-20: one agent, one model and one permission mode, none a choice yet; the permission mode is a code.
+        form.Current.Composer.Chips.ShouldBe([
+            new ComposerChip("agent", "assistant", IsLiteral: false, HasMenu: false), new ComposerChip("model", "fake-default", IsLiteral: true, HasMenu: false),
+            new ComposerChip("permissions", "ask-before-commands", IsLiteral: false, HasMenu: false)]);
 
         await _fixture.StartThreadAsync();
         (await form.MoveNextAsync()).ShouldBeTrue();

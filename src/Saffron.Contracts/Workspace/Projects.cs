@@ -16,8 +16,16 @@ public enum RemoveProjectResult { Removed, HasThreads, NotFound }
 /// <summary>Why New worktree is not offered for a project (feature 0004, sections 3.4 and 4.3; DQ-53).</summary>
 public enum WorktreeUnavailable { NotARepository, GitMissing, GitRefused, RepositoryUnsupported, NoCommits, ProjectMissing }
 
+/// <summary>What Saffron needs of git on this machine (feature 0004, section 3.1).</summary>
+public static class GitRequirements
+{
+    /// <summary>The oldest git Saffron runs, as people write a version. Saffron.Git reads its floor from here.</summary>
+    public const string Floor = "2.35.2";
+}
+
 /// <summary>A branch a worktree can be made from: local, or remote-tracking (feature 0004, section 4.1, O-6).</summary>
-public sealed record BaseBranch(string Name, bool IsRemote);
+/// <param name="CommittedAt">When its tip was committed, for the age the base list shows (DQ-48); null when unknown.</param>
+public sealed record BaseBranch(string Name, bool IsRemote, DateTimeOffset? CommittedAt = null);
 
 /// <summary>What the location and base chips offer for a project (feature 0004, section 9.2).</summary>
 /// <param name="Bases">Local branches, then remote-tracking ones, newest commit first; empty when New worktree is not offered.</param>

@@ -203,8 +203,24 @@ public sealed class PlacementChipTests : IDisposable
 
         (form.Location, form.LocationHasMenu, form.ShowsBase).ShouldBe((WorkspaceKind.Checkout, false, false));
         form.ToggleLocationMenuCommand.CanExecute(null).ShouldBeFalse();
-        form.UnderRowText.ShouldBe("This folder isn't a git repository, so it runs in My checkout.");
         form.ChosenPlacement.ShouldBe(new Placement(WorkspaceKind.Checkout, null));
+    }
+
+    [Theory]
+    [InlineData(WorktreeUnavailable.NotARepository, "Not a git repository, so the agent works in this folder directly.")]
+    [InlineData(WorktreeUnavailable.GitMissing, "Git wasn't found, so the agent works in this folder directly. Install git 2.35.2 or later.")]
+    [InlineData(WorktreeUnavailable.GitRefused, "Saffron won't run the git it found. See Providers.")]
+    [InlineData(WorktreeUnavailable.NoCommits, "This repository has no commits to start a worktree from, so it runs in My checkout.")]
+    public void With_one_place_the_location_chip_is_static_and_one_line_under_the_chips_says_why(WorktreeUnavailable reason, string sentence)
+    {
+        // DQ-53: "In this folder", no chevron, not a button, and no "in a" before it.
+        using NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, Notes);
+        NewThreadState state = NotARepository(Notes);
+        form.Apply(state with { Workspace = state.Workspace! with { Unavailable = reason } });
+
+        (form.LocationIsStatic, form.LocationChipLabel, form.ShowsInA).ShouldBe((true, "In this folder", false));
+        (form.StatusLine, form.StatusIsDanger, form.ShowsCancel).ShouldBe((sentence, false, false));
+        form.UnderRowText.ShouldBe("Runs now.");
     }
 
     [Fact]
@@ -232,13 +248,67 @@ public sealed class PlacementChipTests : IDisposable
 
         Task starting = form.Composer.SubmitAsync();
 
-        form.UnderRowText.ShouldBe("Making a worktree…");
+        (form.StatusLine, form.ShowsCancel, form.Composer.IsInputLocked, form.Composer.ShowsSpinner).ShouldBe(("Making a worktree…", true, true, true));
         form.CanChangePlacement.ShouldBeFalse();
         form.ToggleBaseMenuCommand.CanExecute(null).ShouldBeFalse();
         form.ChooseLocation(WorkspaceKind.Checkout);
         form.Location.ShouldBe(WorkspaceKind.Worktree);
         made.SetResult();
         await starting;
+    }
+
+    [Fact]
+    public async Task After_five_seconds_the_line_says_large_checkouts_take_a_minute()
+    {
+        TaskCompletionSource made = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.PlacedStartsWaitFor = made.Task;
+        using NewThreadViewModel form = Form(Saffron);
+        form.Composer.Text = "Add a line to README.md";
+        Task starting = form.Composer.SubmitAsync();
+
+        _harness.Time.Advance(TimeSpan.FromSeconds(4));
+        form.StatusLine.ShouldBe("Making a worktree…");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        await _harness.Ui.Until(() => form.StatusLine.Length > "Making a worktree…".Length);
+
+        form.StatusLine.ShouldBe("Making a worktree… Large checkouts can take a minute.");
+        made.SetResult();
+        await starting;
+    }
+
+    [Fact]
+    public async Task Cancel_stops_the_start_and_gives_back_the_text_and_the_chips()
+    {
+        // DQ-54: the start's token is cancelled; the service makes nothing and the form is as before.
+        TaskCompletionSource made = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.PlacedStartsWaitFor = made.Task;
+        using NewThreadViewModel form = Form(Saffron);
+        form.Composer.Text = "Add a line to README.md";
+        Task starting = form.Composer.SubmitAsync();
+
+        form.CancelStartCommand.Execute(null);
+        await starting;
+
+        (form.Composer.Text, form.Composer.IsInputLocked, form.Composer.ShowsSpinner, form.Composer.CanSubmit).ShouldBe(("Add a line to README.md", false, false, true));
+        (form.HasStatusLine, form.ShowsCancel, form.CanChangePlacement).ShouldBe((false, false, true));
+        _harness.World.Threads.Starts.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(SendBlock.WorktreeFailed, "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.")]
+    [InlineData(SendBlock.BaseBranchGone, "That base branch no longer exists. Choose another one.")]
+    public async Task A_worktree_that_could_not_be_made_gives_the_text_back_with_the_reason_in_danger_under_the_chips(SendBlock reason, string sentence)
+    {
+        _harness.World.Threads.StartBlock = reason;
+        using NewThreadViewModel form = Form(Saffron);
+        form.Composer.Text = "Add a line to README.md";
+
+        await form.Composer.SubmitAsync();
+        await _harness.Ui.Until(() => form.StatusIsDanger);
+
+        (form.StatusLine, form.Composer.IsInputLocked, form.Composer.CanSubmit, form.Composer.HasBlockSentence).ShouldBe((sentence, false, true, false));
+        form.ChooseLocation(WorkspaceKind.Checkout);
+        form.HasStatusLine.ShouldBeFalse();
     }
 
     [Fact]
@@ -265,9 +335,10 @@ public sealed class PlacementChipTests : IDisposable
         form.ToggleLocationMenuCommand.Execute(null);
 
         form.OpenMenu.ShouldBe(ChipMenu.Location);
-        form.MenuItems.Select(item => (item.Label, item.IsCurrent)).ShouldBe([("New worktree", true), ("My checkout", false)]);
-        form.MenuItems[0].HasDetail.ShouldBeFalse();
-        form.MenuItems[1].Detail.ShouldBe("The agent edits your files directly. Nothing is kept to undo it yet. Commands don't run here with this version of Claude Code.");
+        form.Menu.Title.ShouldBe("Where it runs");
+        form.Menu.Shown.Select(item => (item.Label, item.IsCurrent, item.DetailIsWarning)).ShouldBe([("New worktree", true, false), ("My checkout", false, true)]);
+        form.Menu.Shown[0].Detail.ShouldBe("Its own branch from the base. Your checkout isn't touched.");
+        form.Menu.Shown[1].Detail.ShouldBe("Edits your files directly, with nothing kept to undo them. Commands don't run here with this Claude Code version.");
     }
 
     [Fact]
@@ -275,11 +346,58 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
         form.ToggleBaseMenuCommand.Execute(null);
-        form.MenuItems.Select(item => (item.Label, item.IsLiteral)).ShouldBe([("main", true), ("feat/provider-interface", true), ("origin/main", true)]);
+        form.Menu.Shown.Select(item => (item.Label, item.IsLiteral)).ShouldBe([("Local", false), ("main", true), ("feat/provider-interface", true), ("Remote", false), ("origin/main", true)]);
 
-        form.MenuItems[1].ChooseCommand.Execute(null);
+        form.Menu.Shown[2].Command!.Execute(null);
 
         (form.IsMenuOpen, form.BaseChipLabel).ShouldBe((false, "feat/provider-interface"));
+    }
+
+    [Fact]
+    public void The_base_list_always_has_a_filter_and_each_branch_its_age()
+    {
+        // DQ-48: local first, then remote-tracking, each with its age, under section labels.
+        using NewThreadViewModel form = Form(Saffron);
+        DateTimeOffset now = _harness.Time.GetUtcNow();
+        NewThreadState state = _harness.World.Workspace.NewThreadOf(Saffron);
+        form.Apply(state with
+        {
+            Workspace = state.Workspace! with { Bases = [new BaseBranch("main", false, now.AddHours(-2)), new BaseBranch("origin/spike", true, now.AddDays(-35))] },
+        });
+
+        form.ToggleBaseMenuCommand.Execute(null);
+
+        form.Menu.ShowsFilter.ShouldBeTrue();
+        form.Menu.Shown.Where(item => item.IsOption).Select(item => (item.Label, item.Trailing, item.IsCurrent)).ShouldBe([("main", "2 h", true), ("origin/spike", "5 w", false)]);
+    }
+
+    [Fact]
+    public void A_list_of_more_than_eight_projects_has_a_filter_and_open_folder_stays_while_filtering()
+    {
+        using NewThreadViewModel form = Form(Saffron);
+        form.SetProjects([.. Enumerable.Range(1, 9).Select(index => new ProjectRow($"p{index}", $"project-{index}", []))]);
+        form.ToggleProjectMenuCommand.Execute(null);
+
+        form.Menu.FilterText = "project-7";
+
+        form.Menu.ShowsFilter.ShouldBeTrue();
+        form.Menu.Shown.Where(item => item.IsOption).Select(item => item.Label).ShouldBe(["project-7", "Open folder…"]);
+    }
+
+    [Fact]
+    public void Open_folder_at_the_end_of_the_project_list_closes_it_and_opens_the_chooser()
+    {
+        using NewThreadViewModel form = Form(Saffron);
+        int opened = 0;
+        form.OpenFolder = new CommunityToolkit.Mvvm.Input.RelayCommand(() => opened++);
+        form.ToggleProjectMenuCommand.Execute(null);
+
+        PopoverItem open = form.Menu.Shown[^1];
+        // The test keyboard writes a chord's modifiers by name; the platform writes "Ctrl O" or "⌘O".
+        (open.Label, open.KeyCap, open.IsPinned).ShouldBe(("Open folder…", "Primary O", true));
+        open.Command!.Execute(null);
+
+        (opened, form.IsMenuOpen).ShouldBe((1, false));
     }
 
     [Fact]
@@ -306,8 +424,13 @@ public sealed class PlacementChipTests : IDisposable
         NewThreadViewModel form = workspace.NewThread!;
         form.ToggleProjectMenuCommand.Execute(null);
 
-        form.MenuItems.Select(item => (item.Label, item.IsCurrent)).ShouldBe([("Scratchpad", false), ("saffron", true), ("squirrel-notes", false), ("fragile", false)]);
-        form.MenuItems[2].ChooseCommand.Execute(null);
+        // Projects.dc.html: the projects under their label, a rule, the Scratchpad with its second line, a rule, Open folder….
+        form.Menu.Shown.Select(item => (item.Kind, item.Label, item.IsCurrent)).ShouldBe([
+            (PopoverItemKind.Section, "Projects", false), (PopoverItemKind.Option, "saffron", true), (PopoverItemKind.Option, "squirrel-notes", false),
+            (PopoverItemKind.Option, "fragile", false), (PopoverItemKind.Separator, "", false), (PopoverItemKind.Option, "Scratchpad", false),
+            (PopoverItemKind.Separator, "", false), (PopoverItemKind.Option, "Open folder…", false)]);
+        form.Menu.Shown[5].Detail.ShouldBe("A folder of its own, no git");
+        form.Menu.Shown[2].Command!.Execute(null);
         await _harness.Ui.Until(() => workspace.NewThread?.Source == Notes);
 
         _harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(Notes)]);
@@ -389,8 +512,21 @@ public sealed class ThreadPlaceTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        (thread.HeaderPath, thread.LocationChipText, thread.ShowsBranchIcon).ShouldBe(("~/Documents/saffron", "feat/provider-interface · worktree", true));
+        (thread.HeaderPath, thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("~/Documents/saffron", "feat/provider-interface · worktree", true, false));
         thread.LocationChipName.ShouldBe("Worktree on branch feat/provider-interface from main");
+    }
+
+    [Fact]
+    public async Task A_my_checkout_header_chip_has_the_folder_icon()
+    {
+        // DQ-63: as the worktree chip has the branch icon.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+        ThreadLocation checkout = new(ThreadLocationKind.Project, "saffron", WorkspaceKind.Checkout, DisplayPath: "~/Documents/saffron");
+
+        thread.Apply(new ThreadDeltaBatch([new HeaderChanged(new ThreadHeader(Fixtures.MainThread, "Fix", checkout, ThreadState.Done, ThreadStateReason.None, CanPause: false))]));
+
+        (thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("my checkout", false, true));
     }
 
     [Fact]

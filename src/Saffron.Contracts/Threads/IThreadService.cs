@@ -7,6 +7,12 @@ public sealed record ThreadStarted(ThreadId Id) : StartThreadResult;
 /// <summary>Nothing was created; the draft is kept.</summary>
 public sealed record ThreadRefused(SendBlock Reason) : StartThreadResult;
 
+/// <summary>
+/// The start was cancelled before the thread was written (DQ-54): nothing was created, and a worktree made for it was
+/// removed again. The draft is kept.
+/// </summary>
+public sealed record ThreadStartCancelled : StartThreadResult;
+
 /// <summary>What deleting a thread with a worktree does with it (feature 0004, section 4.5). Keep leaves both.</summary>
 public enum WorkspaceRemoval { Keep, Remove }
 
@@ -29,7 +35,8 @@ public interface IThreadService
     /// <summary>
     /// As <see cref="StartAsync(ThreadSource, string, CancellationToken)"/>, in the place the user chose on the location
     /// chip (feature 0004, section 4). A New worktree thread is created only after its worktree exists; a failure keeps
-    /// the draft (D-13).
+    /// the draft (D-13). Cancelling <paramref name="cancellationToken"/> before the thread is written returns
+    /// <see cref="ThreadStartCancelled"/> (DQ-54).
     /// </summary>
     Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken);
 

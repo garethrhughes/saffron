@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- The New thread screen (docs/design/WsNew.dc.html): header, empty state, the composer in its new-thread
-     form and the row under it with the project, location and base chips (feature 0004, section 9.2). Left out,
-     each a later slice: Diff and Terminal. -->
+     form, the row under it with the project, location and base chips (feature 0004, section 9.2), the line under
+     the chips (DQ-53, DQ-54) and the chips' popover (DQ-48, DQ-61; Projects.dc.html). Left out, each a later
+     slice: Diff and Terminal. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -18,6 +19,10 @@
                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.ChipRadius}" />
             </Setter>
         </Style>
+        <Style x:Key="StaticChip" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="Padding" Value="{x:Static d:Metrics+NewThreadStates.StaticChipPadding}" />
+        </Style>
         <Style x:Key="Chevron" TargetType="Path">
             <Setter Property="c:Icon.Data" Value="{x:Static c:IconPaths.Chevron}" />
             <Setter Property="c:Icon.Size" Value="{x:Static d:Metrics+Composer.ChevronSize}" />
@@ -26,35 +31,6 @@
             <Setter Property="VerticalOptions" Value="Center" />
         </Style>
 
-        <!-- PLACEHOLDER (DQ-48): one choice in a chip's list. -->
-        <DataTemplate x:Key="MenuItem" x:DataType="t:ChipMenuItem">
-            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding AccessibleName}"
-                             Command="{Binding ChooseCommand}">
-                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+ChipMenu.ItemPadding}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ChipMenu.ItemRadius}" />
-                    </Border.StrokeShape>
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{x:Static d:Metrics+ChipMenu.ItemGap}">
-                        <Grid Grid.Column="0" WidthRequest="{x:Static d:Metrics+ChipMenu.CheckSize}" VerticalOptions="Center">
-                            <Path c:Icon.Data="{x:Static c:IconPaths.Check}"
-                                  c:Icon.Size="{x:Static d:Metrics+ChipMenu.CheckSize}"
-                                  c:Icon.StrokeWidth="{x:Static d:Metrics+ChipMenu.CheckStroke}"
-                                  Stroke="{DynamicResource Color.TitleInk}" IsVisible="{Binding IsCurrent}" />
-                        </Grid>
-                        <Label Grid.Column="1" Text="{Binding Label}" Style="{StaticResource Text.Body}"
-                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding IsLiteral}" Value="True">
-                                    <Setter Property="Style" Value="{StaticResource Text.MonoChip}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
-                        <Label Grid.Column="1" Grid.Row="1" Text="{Binding Detail}" Style="{StaticResource Text.CaptionWrap}"
-                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasDetail}" />
-                    </Grid>
-                </Border>
-            </c:ContentButton>
-        </DataTemplate>
     </ContentView.Resources>
 
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
@@ -111,13 +87,6 @@
                    TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
         </VerticalStackLayout>
 
-        <!-- A click above the composer closes an open list (PLACEHOLDER, DQ-48). -->
-        <ContentView Grid.Row="0" Grid.RowSpan="2" IsVisible="{Binding IsMenuOpen}">
-            <ContentView.GestureRecognizers>
-                <TapGestureRecognizer Command="{Binding CloseMenuCommand}" />
-            </ContentView.GestureRecognizers>
-        </ContentView>
-
         <Grid Grid.Row="2" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
             <VerticalStackLayout Spacing="{x:Static d:Metrics+Composer.NewThreadOuterGap}"
                                  MaximumWidthRequest="{x:Static d:Metrics+Composer.NewThreadMaxWidth}">
@@ -140,19 +109,34 @@
                         </c:ContentButton>
                         <Label Text="{Binding InAText}" Style="{StaticResource Text.Caption}"
                                TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                               IsVisible="{Binding ShowsLocation}" />
+                               IsVisible="{Binding ShowsInA}" />
                         <c:ContentButton x:Name="LocationChip" Variant="Chip" VerticalOptions="Center"
                                          d:DesignId.Id="{Binding LocationChipLabel, StringFormat='button:{0}'}"
                                          SemanticProperties.Description="{Binding LocationChipLabel}"
-                                         Command="{Binding ToggleLocationMenuCommand}" IsVisible="{Binding ShowsLocation}">
+                                         Command="{Binding ToggleLocationMenuCommand}" IsVisible="{Binding ShowsLocationChip}"
+                                         IsEnabled="{Binding CanChangePlacement}">
                             <Border Style="{StaticResource ChipBox}">
                                 <HorizontalStackLayout Spacing="{x:Static d:Metrics+Composer.ChipInnerGap}">
                                     <Label Text="{Binding LocationChipLabel}" Style="{StaticResource Text.ChipLabel}"
                                            TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                                    <Path Style="{StaticResource Chevron}" IsVisible="{Binding LocationHasMenu}" />
+                                    <Path Style="{StaticResource Chevron}" />
                                 </HorizontalStackLayout>
                             </Border>
                         </c:ContentButton>
+                        <!-- DQ-53, DQ-20 (Projects.dc.html, States.dc.html): one place only. Static: no border, no chevron, not a button. -->
+                        <Border Style="{StaticResource StaticChip}" VerticalOptions="Center" IsVisible="{Binding ShowsStaticLocation}"
+                                d:DesignId.Id="{Binding LocationChipLabel, StringFormat='span:{0}'}"
+                                AutomationProperties.IsInAccessibleTree="True"
+                                SemanticProperties.Description="{Binding LocationChipLabel}">
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+Composer.ChipInnerGap}">
+                                <Path c:Icon.Data="{x:Static c:IconPaths.Project}"
+                                      c:Icon.Size="{x:Static d:Metrics+NewThreadStates.StaticChipIconSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+NewThreadStates.StaticChipIconStroke}"
+                                      Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                                <Label Text="{Binding LocationChipLabel}" Style="{StaticResource Text.ChipLabel}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </Border>
                         <Label Text="{Binding FromText}" Style="{StaticResource Text.Caption}"
                                TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
                                IsVisible="{Binding ShowsBase}" />
@@ -174,24 +158,29 @@
                            TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
                 </Grid>
 
-                <!-- PLACEHOLDER (DQ-48): the open chip's list, under it. Escape or a click above the composer closes it. -->
-                <Border x:Name="Menu" IsVisible="{Binding IsMenuOpen}" HorizontalOptions="Start"
-                        MaximumWidthRequest="{x:Static d:Metrics+ChipMenu.MaxWidth}"
-                        StrokeThickness="{x:Static d:Metrics+ChipMenu.Border}"
-                        Stroke="{DynamicResource Color.BorderColor}"
-                        BackgroundColor="{DynamicResource Color.SurfaceRaised}"
-                        Padding="{x:Static d:Metrics+ChipMenu.Padding}"
-                        AutomationProperties.IsInAccessibleTree="True"
-                        SemanticProperties.Description="Choices">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ChipMenu.Radius}" />
-                    </Border.StrokeShape>
-                    <ScrollView Orientation="Vertical" MaximumHeightRequest="{x:Static d:Metrics+ChipMenu.MaxHeight}">
-                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding MenuItems}"
-                                             BindableLayout.ItemTemplate="{StaticResource MenuItem}" />
-                    </ScrollView>
-                </Border>
+                <!-- The one line under the chips (DQ-53, DQ-54): why there is one place, "Making a worktree…" with a
+                     ghost Cancel at its end, or why the worktree could not be made, in danger. -->
+                <Grid Padding="{x:Static d:Metrics+Composer.UnderRowPadding}" ColumnDefinitions="*,Auto"
+                      ColumnSpacing="{x:Static d:Metrics+NewThreadStates.LineGap}" IsVisible="{Binding HasStatusLine}">
+                    <Label Grid.Column="0" Text="{Binding StatusLine}" Style="{StaticResource Text.CaptionWrap}"
+                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding StatusIsDanger}" Value="True">
+                                <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                    <Button Grid.Column="1" Text="{Binding CancelText}" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                            Command="{Binding CancelStartCommand}" IsVisible="{Binding ShowsCancel}"
+                            VerticalOptions="Center" />
+                </Grid>
             </VerticalStackLayout>
         </Grid>
+
+        <!-- The open chip's list (DQ-48, DQ-61): upward from the chip, over the thread; the composer does not move.
+             Escape, a choice, the chip again or a click outside closes it. -->
+        <c:Popover x:Name="MenuPopover" Grid.Row="0" Grid.RowSpan="3" Side="Above"
+                   List="{Binding Menu}" IsOpen="{Binding IsMenuOpen}" DismissCommand="{Binding CloseMenuCommand}" />
     </Grid>
 </ContentView>

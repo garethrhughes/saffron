@@ -29,6 +29,7 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         card.Id.ShouldBe(Fake);
         card.Name.ShouldBe("Fake Provider");
         card.ModelFamily.ShouldBe("Fake Provider", "DQ-17: an adapter that names no model family is named by its provider");
+        card.AccountName.ShouldBe("Fake Account");
         card.IsDefault.ShouldBeTrue();
         card.Connection.ShouldBe(ProviderConnection.Connected);
         card.StoreProblem.ShouldBe(SecretStoreProblem.None);

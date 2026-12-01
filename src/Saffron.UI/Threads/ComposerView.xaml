@@ -11,10 +11,10 @@
              x:Class="Saffron.UI.Threads.ComposerView"
              x:DataType="t:ComposerViewModel">
     <ContentView.Resources>
-        <!-- A chip: drawn, and inert in slice 1 (design question DQ-20). A literal thing is in Geist Mono. -->
-        <DataTemplate x:Key="ChipTemplate" x:DataType="contracts:ComposerChip">
+        <!-- A chip with a choice: a bordered button with a chevron (its list is a later slice, DQ-20). A literal thing is in Geist Mono. -->
+        <DataTemplate x:Key="ChipTemplate" x:DataType="t:ComposerChipView">
             <c:ContentButton Variant="Chip" VerticalOptions="Center"
-                             d:DesignId.Id="{Binding Label, StringFormat='button:{0}'}"
+                             d:DesignId.Id="{Binding DesignId}"
                              SemanticProperties.Description="{Binding Label}">
                 <Border StrokeThickness="{x:Static d:Metrics+Composer.ChipBorder}"
                         Stroke="{DynamicResource Color.BorderColor}"
@@ -34,16 +34,78 @@
                         <Path c:Icon.Data="{x:Static c:IconPaths.Chevron}"
                               c:Icon.Size="{x:Static d:Metrics+Composer.ChevronSize}"
                               c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.ChevronStroke}"
-                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
-                              IsVisible="{Binding HasMenu}" />
+                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
                     </HorizontalStackLayout>
                 </Border>
             </c:ContentButton>
         </DataTemplate>
+
+        <!-- A chip with one choice (DQ-20; States.dc.html, Chips): static, no border, no chevron, text-secondary, not a button. -->
+        <DataTemplate x:Key="StaticChipTemplate" x:DataType="t:ComposerChipView">
+            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+NewThreadStates.StaticChipPadding}" VerticalOptions="Center"
+                    d:DesignId.Id="{Binding DesignId}"
+                    AutomationProperties.IsInAccessibleTree="True"
+                    SemanticProperties.Description="{Binding Label}">
+                <Label Text="{Binding Label}" Style="{StaticResource Text.ChipLabel}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
+                    <Label.Triggers>
+                        <DataTrigger TargetType="Label" Binding="{Binding IsLiteral}" Value="True">
+                            <Setter Property="Style" Value="{StaticResource Text.MonoChip}" />
+                        </DataTrigger>
+                    </Label.Triggers>
+                </Label>
+            </Border>
+        </DataTemplate>
+
+        <t:ComposerChipTemplates x:Key="Chips" Choice="{StaticResource ChipTemplate}" Static="{StaticResource StaticChipTemplate}" />
     </ContentView.Resources>
 
     <VerticalStackLayout Spacing="{x:Static d:Metrics+Composer.NewThreadOuterGap}">
-        <!-- PLACEHOLDER (design questions DQ-13, DQ-15): why the composer cannot send, and the way out. -->
+        <!-- DQ-15 (FirstRun.dc.html): no credential yet. The card above a disabled composer; its words name the account
+             and the program as the provider's adapter writes them. -->
+        <Border StrokeThickness="{x:Static d:Metrics+NewThreadStates.CardBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                BackgroundColor="{DynamicResource Color.Surface}" Padding="{x:Static d:Metrics+NewThreadStates.CardPadding}"
+                Margin="{x:Static t:ComposerView.FirstRunCardMargin}"
+                IsVisible="{Binding ShowsFirstRunCard}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+NewThreadStates.CardRadius}" />
+            </Border.StrokeShape>
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+NewThreadStates.CardGap}">
+                <Border Grid.Column="0" StrokeThickness="0" VerticalOptions="Center"
+                        WidthRequest="{x:Static d:Metrics+NewThreadStates.CardIconTile}"
+                        HeightRequest="{x:Static d:Metrics+NewThreadStates.CardIconTile}"
+                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+NewThreadStates.CardIconTileRadius}" />
+                    </Border.StrokeShape>
+                    <Path c:Icon.Data="{x:Static c:IconPaths.Key}"
+                          c:Icon.Size="{x:Static d:Metrics+NewThreadStates.CardIconSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+NewThreadStates.CardIconStroke}"
+                          Stroke="{DynamicResource Color.TitleInk}" HorizontalOptions="Center" VerticalOptions="Center" />
+                </Border>
+                <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+NewThreadStates.CardTextGap}" VerticalOptions="Center">
+                    <Label Text="{Binding FirstRunTitle}" Style="{StaticResource Text.NoticeTitle}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                    <Label Text="{Binding FirstRunSentence}" Style="{StaticResource Text.BodyWrap}"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </VerticalStackLayout>
+                <c:ContentButton Grid.Column="2" Variant="Primary" VerticalOptions="Center"
+                                 d:DesignId.Id="{Binding OpenProvidersText, StringFormat='button:{0}'}"
+                                 SemanticProperties.Description="{Binding OpenProvidersText}"
+                                 Command="{Binding OpenProvidersCommand}">
+                    <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}"
+                            Padding="{x:Static d:Metrics+NewThreadStates.FilledButtonPadding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+TextButton.Radius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding OpenProvidersText}" Style="{StaticResource Text.BodyMedium}"
+                               TextColor="{DynamicResource Color.PrimaryFg}" />
+                    </Border>
+                </c:ContentButton>
+            </Grid>
+        </Border>
+
+        <!-- Why the composer cannot send, and the way out (DQ-13). -->
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+TextButton.Gap}"
               Padding="{x:Static d:Metrics+Composer.UnderRowPadding}"
               IsVisible="{Binding HasBlockSentence}">
@@ -67,17 +129,28 @@
                     HorizontalOptions="Start" />
         </VerticalStackLayout>
 
-        <Border x:Name="Box" IsVisible="{Binding ShowsInput}"
+        <Border x:Name="Box" IsVisible="{Binding ShowsInput}" IsEnabled="{Binding IsComposerEnabled}"
                 StrokeThickness="{x:Static d:Metrics+Composer.Border}"
                 Stroke="{DynamicResource Color.BorderColor}"
                 BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+            <Border.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding IsComposerEnabled}" Value="False">
+                    <Setter Property="Opacity" Value="{x:Static d:Metrics+NewThreadStates.DimmedOpacity}" />
+                </DataTrigger>
+            </Border.Triggers>
             <Border.StrokeShape>
                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.Radius}" />
             </Border.StrokeShape>
             <Grid x:Name="Rows" RowDefinitions="Auto,Auto">
                 <ScrollView x:Name="InputScroll" Grid.Row="0" Orientation="Vertical">
                     <Grid>
-                        <Editor x:Name="Input" Text="{Binding Text, Mode=TwoWay}"
+                        <Grid.Triggers>
+                            <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->
+                            <DataTrigger TargetType="Grid" Binding="{Binding IsInputLocked}" Value="True">
+                                <Setter Property="Opacity" Value="{x:Static d:Metrics+NewThreadStates.DimmedOpacity}" />
+                            </DataTrigger>
+                        </Grid.Triggers>
+                        <Editor x:Name="Input" Text="{Binding Text, Mode=TwoWay}" IsReadOnly="{Binding IsInputLocked}"
                                 Style="{StaticResource Control.ComposerEditor}"
                                 TextColor="{DynamicResource Color.TitleInk}"
                                 c:ControlClasses.Class="{x:Static c:ControlClasses.ComposerInput}"
@@ -95,7 +168,7 @@
                     <HorizontalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Composer.ChipGap}"
                                            VerticalOptions="Center"
                                            BindableLayout.ItemsSource="{Binding Chips}"
-                                           BindableLayout.ItemTemplate="{StaticResource ChipTemplate}" />
+                                           BindableLayout.ItemTemplateSelector="{StaticResource Chips}" />
                     <Border Grid.Column="2" VerticalOptions="Center"
                             StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
                             Stroke="{DynamicResource Color.KbdBorder}"
@@ -122,11 +195,23 @@
                             <Border.StrokeShape>
                                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.SendButtonRadius}" />
                             </Border.StrokeShape>
-                            <Path c:Icon.Data="{x:Static c:IconPaths.Send}"
-                                  c:Icon.Size="{x:Static d:Metrics+Composer.SendIconSize}"
-                                  c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.SendIconStroke}"
-                                  Stroke="{DynamicResource Color.PrimaryFg}"
-                                  HorizontalOptions="Center" VerticalOptions="Center" />
+                            <Grid>
+                                <Path c:Icon.Data="{x:Static c:IconPaths.Send}"
+                                      c:Icon.Size="{x:Static d:Metrics+Composer.SendIconSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Composer.SendIconStroke}"
+                                      Stroke="{DynamicResource Color.PrimaryFg}"
+                                      HorizontalOptions="Center" VerticalOptions="Center"
+                                      IsVisible="{Binding ShowsSendIcon}" />
+                                <!-- DQ-54: a 14 px spinner while the start waits for its worktree. -->
+                                <Path x:Name="Spinner"
+                                      c:Icon.Data="{x:Static c:IconPaths.Spinner}"
+                                      c:Icon.ViewBox="{x:Static d:Metrics+NewThreadStates.SpinnerViewBox}"
+                                      c:Icon.Size="{x:Static d:Metrics+NewThreadStates.SpinnerSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+NewThreadStates.SpinnerStroke}"
+                                      Stroke="{DynamicResource Color.PrimaryFg}"
+                                      HorizontalOptions="Center" VerticalOptions="Center"
+                                      IsVisible="{Binding ShowsSpinner}" />
+                            </Grid>
                         </Border>
                     </c:ContentButton>
                 </Grid>

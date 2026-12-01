@@ -60,6 +60,12 @@
                               c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.BranchIconStroke}"
                               Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
                               IsVisible="{Binding ShowsBranchIcon}" />
+                        <!-- DQ-63 (States.dc.html, header chips): My checkout has the folder icon, 12 px at stroke 2.2. -->
+                        <Path c:Icon.Data="{x:Static c:IconPaths.Project}"
+                              c:Icon.Size="{x:Static d:Metrics+ThreadHeader.CheckoutIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.CheckoutIconStroke}"
+                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                              IsVisible="{Binding ShowsFolderIcon}" />
                         <Label Text="{Binding LocationChipText}" Style="{StaticResource Text.Mono11}"
                                TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
                     </HorizontalStackLayout>

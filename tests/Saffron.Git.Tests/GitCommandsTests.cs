@@ -22,7 +22,7 @@ public sealed class GitCommandsTests
         { "config scan", [.. GitCommands.ConfigScan(Top)], ["--no-pager", "-C", Top, "config", "--list", "--includes", "--show-scope", "-z"] },
         {
             "bases", [.. GitCommands.Bases(Common)],
-            ["--no-pager", "--git-dir=" + Common, "for-each-ref", "--sort=-committerdate", "--count=200", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/remotes"]
+            ["--no-pager", "--git-dir=" + Common, "for-each-ref", "--sort=-committerdate", "--count=200", "--format=%(refname)%00%(objectname)%00%(committerdate:unix)", "refs/heads", "refs/remotes"]
         },
         { "base commit", [.. GitCommands.BaseCommit(Common, "origin/main")], ["--no-pager", "--git-dir=" + Common, "rev-parse", "--verify", "--end-of-options", "origin/main^{commit}"] },
         {

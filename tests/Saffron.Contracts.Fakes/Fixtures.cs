@@ -55,6 +55,7 @@ public static partial class Fixtures
     private const string ProviderName = "Anthropic";
     private const string CredentialLabel = "Claude token";
     private const string RuntimeName = "Claude Code";
+    private const string AccountName = "Claude";
     private const string RuntimeVersion = "2.1.332";
     private const string NewerRuntimeVersion = "2.1.340";
     private const string RuntimeFoundPath = "~/.local/bin/claude";
@@ -594,7 +595,7 @@ public static partial class Fixtures
         new CredentialCard("claude-token", CredentialLabel, "Paste the token from claude setup-token", isStored, SetupCommand),
         runtime,
         [new ModelChip("opus", false), new ModelChip("sonnet", true), new ModelChip("haiku", false)],
-        ModelFamily: "Claude");
+        ModelFamily: "Claude", AccountName: AccountName);
 
     // The seven events a finished turn leaves, in the order AC-3 gives. Sizes and names only, never text.
     private static IReadOnlyList<EventLogRow> ExampleEvents { get; } =

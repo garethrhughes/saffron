@@ -5,40 +5,23 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Workspace;
 
 namespace Saffron.UI.Threads;
 
 /// <summary>Which of the row's chips has its list open (feature 0004, section 9.2).</summary>
 public enum ChipMenu { None, Project, Location, Base }
 
-/// <summary>One choice in a chip's list (PLACEHOLDER, DQ-48): its words, whether it is the current one, and what choosing does.</summary>
-public sealed class ChipMenuItem(string label, bool isLiteral, bool isCurrent, string detail, IRelayCommand choose)
-{
-    public string Label { get; } = label;
-
-    /// <summary>A branch name: drawn in Geist Mono.</summary>
-    public bool IsLiteral { get; } = isLiteral;
-
-    /// <summary>The choice the chip shows now: drawn with a check.</summary>
-    public bool IsCurrent { get; } = isCurrent;
-
-    /// <summary>A sentence under the choice: My checkout's warning (DQ-57). Empty for the others.</summary>
-    public string Detail { get; } = detail;
-
-    public bool HasDetail => Detail.Length > 0;
-
-    public IRelayCommand ChooseCommand { get; } = choose;
-
-    /// <summary>The choice's accessible name: its words, the current one marked, and the warning when it has one.</summary>
-    public string AccessibleName => (IsCurrent ? $"{Label}, current" : Label) + (HasDetail ? $". {Detail}" : string.Empty);
-}
-
 /// <summary>
 /// The New thread screen (docs/design/WsNew.dc.html). No thread exists while it is open: the record is
 /// created by the first send. The half-written task is saved as a draft, debounced, and flushed when the
 /// form is left. For a project, the row under the composer chooses where the thread runs (feature 0004,
-/// section 9.2): the project, New worktree or My checkout, and the base.
+/// section 9.2): the project, New worktree or My checkout, and the base. Each chip with a choice opens a popover over
+/// the thread (DQ-48, DQ-61); a line under the chips says why there is one place, that a worktree is being made, or
+/// why it could not be (DQ-53, DQ-54).
 /// </summary>
 public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 {
@@ -59,6 +42,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private string? _pendingDraft;
     private bool _draftLoaded;
     private bool _applyingDraft;
+    private CancellationTokenSource? _startCancel;
+    private ITimer? _slowTimer;
 
     public NewThreadViewModel(ThreadServices services, IWorkspaceService workspace, ThreadSource source)
     {
@@ -69,7 +54,13 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
         Composer.RemoveProjectCommand = RemoveProjectCommand;
+        OpenFolderKeyCap = services.Keyboard.Describe(WorkspaceViewModel.OpenFolderChord);
     }
+
+    /// <summary>What "Open folder…" at the end of the project list runs: the side panel's Open folder (DQ-8).</summary>
+    public System.Windows.Input.ICommand? OpenFolder { get; set; }
+
+    private string OpenFolderKeyCap { get; }
 
     /// <summary>Raised on the UI thread when a chip's list closes; true when Escape closed it, so focus goes back to the chip.</summary>
     public event Action<ChipMenu, bool>? MenuClosed;
@@ -94,12 +85,46 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(UnderRowText))]
     public partial string RunsLine { get; private set; } = RunSentences.RunsLine(0);
 
+    /// <summary>True from Start thread until the worktree is made, refused or cancelled (DQ-54).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(ShowsCancel))]
+    [NotifyCanExecuteChangedFor(nameof(CancelStartCommand))]
+    public partial bool IsMakingWorktree { get; private set; }
+
+    /// <summary>Five seconds into making a worktree (DQ-54).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine))]
+    public partial bool IsSlow { get; private set; }
+
+    /// <summary>Why the last worktree could not be made, said in <c>danger</c> under the chips (DQ-54); null otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(StatusIsDanger))]
+    public partial SendBlock? Failure { get; private set; }
+
+    /// <summary>
+    /// The one line under the chips (DQ-53, DQ-54): why a worktree could not be made, "Making a worktree…" while one is
+    /// made, or why the agent works in the project folder. Empty when there is nothing to say.
+    /// </summary>
+    public string StatusLine => Failure is { } failure ? RunSentences.ForBlock(failure, _services.Providers.Words) ?? string.Empty
+        : IsMakingWorktree ? (IsSlow ? $"{PlaceSentences.MakingWorktree} {PlaceSentences.LargeCheckouts}" : PlaceSentences.MakingWorktree)
+        : _options?.Unavailable is { } reason ? PlaceSentences.ForUnavailable(reason)
+        : string.Empty;
+
+    public bool HasStatusLine => StatusLine.Length > 0;
+
+    public bool StatusIsDanger => Failure is not null;
+
+    /// <summary>The ghost Cancel at the line's end while a worktree is made (DQ-54).</summary>
+    public bool ShowsCancel => IsMakingWorktree;
+
+    public string CancelText { get; } = PlaceSentences.Cancel;
+
     /// <summary>
     /// Where the new thread runs, as chosen on the location chip. Only a kind the engine offers can be chosen: a
     /// folder that is not a repository offers My checkout only (AC-7).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(LocationChipLabel), nameof(ShowsBase), nameof(UnderRowText))]
+    [NotifyPropertyChangedFor(nameof(LocationChipLabel), nameof(ShowsBase))]
     public partial WorkspaceKind Location { get; private set; } = WorkspaceKind.Scratchpad;
 
     /// <summary>The base a New worktree thread's branch is made from, as listed.</summary>
@@ -109,29 +134,40 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>True for a project: "in a" and the location chip are drawn. The Scratchpad hides both.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsBase), nameof(UnderRowText))]
+    [NotifyPropertyChangedFor(nameof(ShowsBase), nameof(ShowsInA), nameof(ShowsLocationChip), nameof(ShowsStaticLocation))]
     public partial bool ShowsLocation { get; private set; }
 
     /// <summary>More than one place is offered: the location chip has a chevron and a list (DQ-53).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ToggleLocationMenuCommand))]
+    [NotifyPropertyChangedFor(nameof(LocationIsStatic), nameof(LocationChipLabel), nameof(ShowsInA), nameof(ShowsLocationChip), nameof(ShowsStaticLocation))]
     public partial bool LocationHasMenu { get; private set; }
 
-    public string LocationChipLabel => PlaceSentences.LocationLabel(Location);
+    /// <summary>One place only: the location chip is static, reads "In this folder", and is not a button (DQ-53).</summary>
+    public bool LocationIsStatic => !LocationHasMenu;
+
+    /// <summary>"in a" is drawn before a location chip that offers a choice only.</summary>
+    public bool ShowsInA => ShowsLocation && LocationHasMenu;
+
+    /// <summary>The location chip as a button with a chevron (two places offered).</summary>
+    public bool ShowsLocationChip => ShowsLocation && LocationHasMenu;
+
+    /// <summary>The location chip as static text with the folder icon (one place offered).</summary>
+    public bool ShowsStaticLocation => ShowsLocation && !LocationHasMenu;
+
+    public string LocationChipLabel => LocationIsStatic ? PlaceSentences.InThisFolder : PlaceSentences.LocationLabel(Location);
 
     /// <summary>"from" and the base chip are drawn for New worktree only.</summary>
     public bool ShowsBase => ShowsLocation && Location == WorkspaceKind.Worktree;
 
     public string BaseChipLabel => BaseBranch ?? string.Empty;
 
-    /// <summary>The sentence at the row's right: "Making a worktree…" while one is made (DQ-54), why New worktree is missing (DQ-53), or the runs line.</summary>
-    public string UnderRowText => IsStarting && ShowsBase ? PlaceSentences.MakingWorktree
-        : _options?.Unavailable is { } reason ? PlaceSentences.ForUnavailable(reason)
-        : RunsLine;
+    /// <summary>The sentence at the row's right: the runs line. What else the form says is <see cref="StatusLine"/>, under the chips.</summary>
+    public string UnderRowText => RunsLine;
 
     /// <summary>True while the start is on its way. The chips cannot be changed then, nor once the thread exists.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(UnderRowText), nameof(CanChangePlacement))]
+    [NotifyPropertyChangedFor(nameof(CanChangePlacement))]
     [NotifyCanExecuteChangedFor(nameof(ToggleProjectMenuCommand), nameof(ToggleLocationMenuCommand), nameof(ToggleBaseMenuCommand))]
     public partial bool IsStarting { get; private set; }
 
@@ -139,16 +175,13 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Which chip's list is open.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMenuOpen), nameof(IsBaseMenu))]
+    [NotifyPropertyChangedFor(nameof(IsMenuOpen))]
     public partial ChipMenu OpenMenu { get; private set; }
 
     public bool IsMenuOpen => OpenMenu != ChipMenu.None;
 
-    /// <summary>The base list scrolls at a fixed height; the others are as tall as their choices.</summary>
-    public bool IsBaseMenu => OpenMenu == ChipMenu.Base;
-
-    /// <summary>The open list's choices, top to bottom.</summary>
-    public ObservableCollection<ChipMenuItem> MenuItems { get; } = [];
+    /// <summary>The open chip's popover: its rows and filter (DQ-48).</summary>
+    public PopoverList Menu { get; } = new();
 
     /// <summary>The header's Remove from list: offered for a project with no threads (O-8, DQ-52).</summary>
     [ObservableProperty]
@@ -204,6 +237,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         if (CanChangePlacement && _options is { } options && options.Kinds.Contains(kind))
         {
             Location = kind;
+            Failure = null;
         }
     }
 
@@ -220,6 +254,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             BaseBranch = chosen.Name;
             _baseIsRemote = chosen.IsRemote;
+            Failure = null;
         }
     }
 
@@ -230,6 +265,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _menuEscape?.Dispose();
+        _slowTimer?.Dispose();
+        _startCancel?.Cancel();
         Composer.PropertyChanged -= OnComposerChanged;
         _subscription?.Dispose();
         FlushDraft();
@@ -260,12 +297,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        MenuItems.Clear();
-        foreach (ChipMenuItem item in ItemsFor(menu))
-        {
-            MenuItems.Add(item);
-        }
-
+        Menu.Show(TitleOf(menu), ItemsFor(menu), alwaysFilter: menu == ChipMenu.Base);
         OpenMenu = menu;
         _menuEscape ??= _services.Keyboard.Register(Escape, () =>
         {
@@ -290,31 +322,85 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
 
         OpenMenu = ChipMenu.None;
-        MenuItems.Clear();
+        Menu.Clear();
         MenuClosed?.Invoke(closed, byKeyboard);
     }
 
-    private IEnumerable<ChipMenuItem> ItemsFor(ChipMenu menu) => menu switch
+    private static string TitleOf(ChipMenu menu) => menu switch
+    {
+        ChipMenu.Project => PlaceSentences.ProjectsList,
+        ChipMenu.Location => PlaceSentences.LocationList,
+        _ => PlaceSentences.BaseList,
+    };
+
+    private IEnumerable<PopoverItem> ItemsFor(ChipMenu menu) => menu switch
     {
         ChipMenu.Project => ProjectItems(),
-        ChipMenu.Location => (_options?.Kinds ?? []).Select(kind => new ChipMenuItem(
-            PlaceSentences.LocationLabel(kind), isLiteral: false, kind == Location,
-            kind == WorkspaceKind.Checkout ? PlaceSentences.CheckoutWarning(_services.Providers.Words) : string.Empty,
-            new RelayCommand(() => ChooseLocation(kind)))),
-        ChipMenu.Base => (_options?.Bases ?? []).Select(branch => new ChipMenuItem(
-            branch.Name, isLiteral: true, branch.Name == BaseBranch && branch.IsRemote == _baseIsRemote, string.Empty, new RelayCommand(() => ChooseBase(branch)))),
+        ChipMenu.Location => LocationItems(),
+        ChipMenu.Base => BaseItems(),
         _ => [],
     };
 
-    private IEnumerable<ChipMenuItem> ProjectItems()
+    /// <summary>Projects.dc.html, "The project list": the projects, the Scratchpad, then Open folder… (DQ-8).</summary>
+    private IEnumerable<PopoverItem> ProjectItems()
     {
-        yield return new ChipMenuItem(PlaceSentences.Scratchpad, isLiteral: false, Source is ScratchpadSource, string.Empty, new RelayCommand(() => ChooseSource(new ScratchpadSource())));
+        yield return PopoverItem.Section(PlaceSentences.ProjectsList);
         foreach (ProjectRow project in _projects)
         {
             ProjectSource source = new(project.Id);
-            yield return new ChipMenuItem(project.Name, isLiteral: false, Equals(Source, source), string.Empty, new RelayCommand(() => ChooseSource(source)));
+            yield return PopoverItem.Option(project.Name, new RelayCommand(() => ChooseSource(source)), isCurrent: Equals(Source, source), icon: IconPaths.Project);
+        }
+
+        yield return PopoverItem.Separator();
+        yield return PopoverItem.Option(
+            PlaceSentences.Scratchpad, new RelayCommand(() => ChooseSource(new ScratchpadSource())), isCurrent: Source is ScratchpadSource,
+            detail: PlaceSentences.ScratchpadDetail, icon: IconPaths.ScratchpadThread);
+        yield return PopoverItem.Separator();
+        yield return PopoverItem.Option(
+            PlaceSentences.OpenFolderChoice, new RelayCommand(OpenFolderFromList), icon: IconPaths.OpenFolder, keyCap: OpenFolderKeyCap, isPinned: true);
+    }
+
+    /// <summary>Projects.dc.html, "Where it runs": each place with its second line; My checkout's is a warning (DQ-57).</summary>
+    private IEnumerable<PopoverItem> LocationItems() => (_options?.Kinds ?? []).Select(kind => PopoverItem.Option(
+        PlaceSentences.LocationLabel(kind), new RelayCommand(() => ChooseLocation(kind)), isCurrent: kind == Location,
+        detail: kind == WorkspaceKind.Checkout ? PlaceSentences.CheckoutWarning(_services.Providers.Words) : PlaceSentences.NewWorktreeDetail,
+        detailIsWarning: kind == WorkspaceKind.Checkout));
+
+    /// <summary>Projects.dc.html, "The base branch": local branches, then remote-tracking ones, each with its age.</summary>
+    private IEnumerable<PopoverItem> BaseItems()
+    {
+        IReadOnlyList<BaseBranch> bases = _options?.Bases ?? [];
+        DateTimeOffset now = _services.Time.GetUtcNow();
+        foreach ((bool remote, string section) in new[] { (false, PlaceSentences.LocalSection), (true, PlaceSentences.RemoteSection) })
+        {
+            BaseBranch[] group = [.. bases.Where(branch => branch.IsRemote == remote)];
+            if (group.Length == 0)
+            {
+                continue;
+            }
+
+            yield return PopoverItem.Section(section);
+            foreach (BaseBranch branch in group)
+            {
+                yield return PopoverItem.Option(
+                    branch.Name, new RelayCommand(() => ChooseBase(branch)), isCurrent: branch.Name == BaseBranch && branch.IsRemote == _baseIsRemote,
+                    isLiteral: true, trailing: PlaceSentences.Age(branch.CommittedAt, now));
+            }
         }
     }
+
+    private void OpenFolderFromList()
+    {
+        Close(byKeyboard: false);
+        if (OpenFolder?.CanExecute(null) == true)
+        {
+            OpenFolder.Execute(null);
+        }
+    }
+
+    /// <summary>Cancels a start that is making its worktree (DQ-54). The service makes nothing; the text and chips come back.</summary>
+    [RelayCommand(CanExecute = nameof(IsMakingWorktree))]
+    private void CancelStart() => _startCancel?.Cancel();
 
     /// <summary>Another project, or the Scratchpad: the engine selects its new-thread form, which replaces this one.</summary>
     private void ChooseSource(ThreadSource source)
@@ -365,7 +451,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             }
         }
 
-        OnPropertyChanged(nameof(UnderRowText));
+        OnPropertyChanged(nameof(StatusLine));
+        OnPropertyChanged(nameof(HasStatusLine));
     }
 
     private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
@@ -434,9 +521,31 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private async Task StartAsync(string text)
     {
         Placement? placement = ChosenPlacement;
-        StartThreadResult result = await Task.Run(() => placement is null
+        Failure = null;
+        using CancellationTokenSource cancel = new();
+        if (placement?.Kind == WorkspaceKind.Worktree)
+        {
+            BeginMakingWorktree(cancel);
+        }
+
+        Task<StartThreadResult> call = Task.Run(() => placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)
-            : _services.Threads.StartAsync(Source, text, placement, CancellationToken.None)).ConfigureAwait(false);
+            : _services.Threads.StartAsync(Source, text, placement, cancel.Token));
+        StartThreadResult result;
+        try
+        {
+            // Cancel gives the form back at once; the service finishes on its own and makes nothing (DQ-54).
+            result = await call.WaitAsync(cancel.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            result = new ThreadStartCancelled();
+        }
+        finally
+        {
+            _services.Ui.Post(EndMakingWorktree);
+        }
+
         if (result is ThreadStarted)
         {
             // The thread now holds the text. The engine has cleared the stored draft and selected the thread
@@ -450,10 +559,36 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
                 _applyingDraft = false;
             });
         }
+        else if (result is ThreadRefused { Reason: SendBlock.WorktreeFailed or SendBlock.BaseBranchGone } placeRefused && placement?.Kind == WorkspaceKind.Worktree)
+        {
+            // DQ-54: the text comes back editable, with the reason in danger under the chips; it can be sent again.
+            _services.Ui.Post(() => Failure = placeRefused.Reason);
+        }
         else if (result is ThreadRefused refused)
         {
             // Nothing was created; the draft is kept and the composer says why.
             _services.Ui.Post(() => Composer.Block = refused.Reason);
         }
+    }
+
+    private void BeginMakingWorktree(CancellationTokenSource cancel)
+    {
+        _startCancel = cancel;
+        IsSlow = false;
+        IsMakingWorktree = true;
+        Composer.ShowProgress(PlaceSentences.MakingWorktreeName);
+        _slowTimer?.Dispose();
+        _slowTimer = _services.Time.CreateTimer(
+            _ => _services.Ui.Post(() => IsSlow = IsMakingWorktree), null, Metrics.NewThreadStates.SlowWorktreeAfter, Timeout.InfiniteTimeSpan);
+    }
+
+    private void EndMakingWorktree()
+    {
+        _slowTimer?.Dispose();
+        _slowTimer = null;
+        _startCancel = null;
+        IsMakingWorktree = false;
+        IsSlow = false;
+        Composer.ShowProgress(null);
     }
 }

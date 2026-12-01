@@ -32,6 +32,29 @@ public static class PlaceSentences
     /// <summary>Under the composer while a New worktree thread's worktree is being made (DQ-54).</summary>
     public const string MakingWorktree = "Making a worktree…";
 
+    /// <summary>Added to <see cref="MakingWorktree"/> after five seconds (DQ-54).</summary>
+    public const string LargeCheckouts = "Large checkouts can take a minute.";
+
+    /// <summary>The spinning Start thread's accessible name (DQ-54; Projects.dc.html).</summary>
+    public const string MakingWorktreeName = "Making a worktree";
+
+    /// <summary>The location chip when the agent can only work in the project folder (DQ-53).</summary>
+    public const string InThisFolder = "In this folder";
+
+    /// <summary>The project list's last row (DQ-8, DQ-48).</summary>
+    public const string OpenFolderChoice = "Open folder…";
+
+    /// <summary>The popovers' names and section labels (DQ-48; Projects.dc.html).</summary>
+    public const string ProjectsList = "Projects";
+    public const string LocationList = "Where it runs";
+    public const string BaseList = "Base branch";
+    public const string LocalSection = "Local";
+    public const string RemoteSection = "Remote";
+
+    /// <summary>The second lines of the lists (DQ-48; Projects.dc.html).</summary>
+    public const string ScratchpadDetail = "A folder of its own, no git";
+    public const string NewWorktreeDetail = "Its own branch from the base. Your checkout isn't touched.";
+
     /// <summary>The header chip's text for a My checkout thread, as the frames write chip text in lower case (section 9.3).</summary>
     public const string MyCheckoutChip = "my checkout";
 
@@ -54,16 +77,19 @@ public static class PlaceSentences
     /// <summary>The location chip's choice in words.</summary>
     public static string LocationLabel(WorkspaceKind kind) => kind == WorkspaceKind.Worktree ? NewWorktree : MyCheckout;
 
-    /// <summary>PLACEHOLDER (DQ-57): My checkout's warning in the location list; the last sentence is Z-3's.</summary>
+    /// <summary>DQ-57: My checkout's warning in the location list, with the warn triangle; the last sentence goes when Z-3 is fixed.</summary>
     public static string CheckoutWarning(ProviderWords words) =>
-        $"The agent edits your files directly. Nothing is kept to undo it yet. Commands don't run here with this version of {words.Runtime}.";
+        $"Edits your files directly, with nothing kept to undo them. Commands don't run here with this {words.Runtime} version.";
 
-    /// <summary>PLACEHOLDER (DQ-53): why New worktree is not offered, in place of the runs line.</summary>
+    /// <summary>
+    /// Why New worktree is not offered: one line under the chips (DQ-53). The designer's words for the first three; the
+    /// built sentences for the rest, which the answer does not word.
+    /// </summary>
     public static string ForUnavailable(WorktreeUnavailable reason) => reason switch
     {
-        WorktreeUnavailable.NotARepository => "This folder isn't a git repository, so it runs in My checkout.",
-        WorktreeUnavailable.GitMissing => "Saffron can't find git, so this project runs in My checkout.",
-        WorktreeUnavailable.GitRefused => "Saffron won't run the git it found, so this project runs in My checkout.",
+        WorktreeUnavailable.NotARepository => "Not a git repository, so the agent works in this folder directly.",
+        WorktreeUnavailable.GitMissing => $"Git wasn't found, so the agent works in this folder directly. Install git {GitRequirements.Floor} or later.",
+        WorktreeUnavailable.GitRefused => "Saffron won't run the git it found. See Providers.",
         WorktreeUnavailable.RepositoryUnsupported => "Saffron can't make worktrees of this repository, so it runs in My checkout.",
         WorktreeUnavailable.NoCommits => "This repository has no commits to start a worktree from, so it runs in My checkout.",
         _ => "New worktree needs the project's folder.",
@@ -85,6 +111,34 @@ public static class PlaceSentences
     public static string ProjectMissing(string displayPath) => displayPath.Length > 0
         ? $"This project's folder isn't at {displayPath} any more. Put it back, or remove the project."
         : "This project's folder isn't where it was any more. Put it back, or remove the project.";
+
+    /// <summary>
+    /// A base branch's age in the base list (DQ-48; Projects.dc.html writes "2 h", "3 d", "5 w"): minutes under an hour,
+    /// then hours, days, weeks and years. Empty when unknown.
+    /// </summary>
+    public static string Age(DateTimeOffset? committed, DateTimeOffset now)
+    {
+        if (committed is not { } at)
+        {
+            return string.Empty;
+        }
+
+        TimeSpan age = now - at;
+        return age switch
+        {
+            { TotalMinutes: < 1 } => "now",
+            { TotalHours: < 1 } => Unit((int)age.TotalMinutes, "min"),
+            { TotalDays: < 1 } => Unit((int)age.TotalHours, "h"),
+            { TotalDays: < DaysPerWeek } => Unit((int)age.TotalDays, "d"),
+            { TotalDays: < DaysPerYear } => Unit((int)(age.TotalDays / DaysPerWeek), "w"),
+            _ => Unit((int)(age.TotalDays / DaysPerYear), "y"),
+        };
+    }
+
+    private const int DaysPerWeek = 7;
+    private const int DaysPerYear = 365;
+
+    private static string Unit(int count, string unit) => string.Create(CultureInfo.InvariantCulture, $"{count} {unit}");
 
     /// <summary>A side-panel project row's accessible name (section 9.5).</summary>
     public static string ProjectRowName(string name, bool missing) => missing ? $"{name}, folder missing" : name;
