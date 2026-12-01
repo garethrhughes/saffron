@@ -25,13 +25,12 @@ public sealed class FakeApprovalTests
         snapshot.Composer.Block.ShouldBe(SendBlock.AwaitingApproval);
         ApprovalCard card = snapshot.Approval.ShouldNotBeNull();
         card.Input.ShouldBe("npm install --save-dev msw");
-        card.Offer.ShouldBe(ApprovalOfferKind.Prefix);
-        card.OfferLabel.ShouldBe("npm install");
+        card.Offer.ShouldBe(ApprovalOfferKind.Exact);
+        card.OfferLabel.ShouldBeNull();
         snapshot.Items.OfType<ToolCallItem>().Single(item => item.Seq == card.CallSeq).Status.ShouldBe(ToolCallStatus.WaitingForYou);
     }
 
     [Theory]
-    [InlineData(Fixtures.WaitingApprovalExact, ApprovalOfferKind.Exact)]
     [InlineData(Fixtures.WaitingApprovalNoOffer, ApprovalOfferKind.None)]
     public async Task The_other_offers_have_their_own_fixtures_with_no_offer_label(string fixture, ApprovalOfferKind offer)
     {

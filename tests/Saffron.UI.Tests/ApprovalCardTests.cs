@@ -28,8 +28,8 @@ public sealed class ApprovalCardTests : IDisposable
     private static ThreadDeltaBatch Batch(params ThreadDelta[] deltas) => new(deltas);
 
     private static ApprovalCard Card(
-        long requestSeq = 5, ApprovalOfferKind offer = ApprovalOfferKind.Prefix, string? label = "npm install", string? reason = Reason, int more = 0, string input = Install) =>
-        new(requestSeq, CallSeq: 4, "Bash", ToolKind.Command, input, reason, Rule, offer, label, more);
+        long requestSeq = 5, ApprovalOfferKind offer = ApprovalOfferKind.Exact, string? reason = Reason, int more = 0, string input = Install) =>
+        new(requestSeq, CallSeq: 4, "Bash", ToolKind.Command, input, reason, Rule, offer, OfferLabel: null, more);
 
     private static ThreadItem[] Items() =>
     [
@@ -53,20 +53,25 @@ public sealed class ApprovalCardTests : IDisposable
     private IReadOnlyList<AnswerCall> Answers => _harness.World.Threads.Answers;
 
     [Fact]
-    public void The_card_shows_tool_input_reason_and_rule()
+    public void The_card_shows_tool_input_reason_and_the_rule_on_its_own_line()
     {
         ThreadViewModel thread = Shown(Card());
 
         ApprovalCardRow card = thread.Rows[^1].ShouldBeOfType<ApprovalCardRow>();
         card.Title.ShouldBe("The agent wants to run a command");
         card.Command.ShouldBe(Install);
-        card.Body.ShouldBe($"{Reason} {Rule}");
+        card.Body.ShouldBe(Reason);
+        card.HasBody.ShouldBeTrue();
+        card.RuleSentence.ShouldBe(Rule);
     }
 
     [Fact]
-    public void With_no_reason_the_body_is_the_rules_sentence_alone()
+    public void With_no_reason_there_is_no_body_and_the_rule_line_stays()
     {
-        CardRow(Shown(Card(reason: null))).Body.ShouldBe(Rule);
+        ApprovalCardRow card = CardRow(Shown(Card(reason: null)));
+
+        card.HasBody.ShouldBeFalse();
+        card.RuleSentence.ShouldBe(Rule);
     }
 
     [Fact]
@@ -87,32 +92,20 @@ public sealed class ApprovalCardTests : IDisposable
     }
 
     [Fact]
-    public void A_prefix_offer_draws_always_allow_with_its_words_in_mono()
+    public void Always_allow_is_always_the_exact_command()
     {
+        // DQ-37/47: the button reads "Always allow this exact command".
         ApprovalCardRow card = CardRow(Shown(Card()));
 
         card.OffersAlwaysAllow.ShouldBeTrue();
-        card.AlwaysAllowLead.ShouldBe("Always allow ");
-        card.AlwaysAllowWords.ShouldBe("npm install");
-        card.AlwaysAllowTrail.ShouldBe(" in this thread");
-        card.AlwaysAllowLabel.ShouldBe("Always allow npm install in this thread");
-        card.ButtonLabels.ShouldBe(["Allow once", "Always allow npm install in this thread", "Deny"]);
-    }
-
-    [Fact]
-    public void An_exact_offer_says_this_exact_command_with_no_mono_words()
-    {
-        ApprovalCardRow card = CardRow(Shown(Card(offer: ApprovalOfferKind.Exact, label: null)));
-
-        card.OffersAlwaysAllow.ShouldBeTrue();
-        card.AlwaysAllowWords.ShouldBeNull();
-        card.AlwaysAllowLabel.ShouldBe("Always allow this exact command in this thread");
+        card.AlwaysAllowLabel.ShouldBe("Always allow this exact command");
+        card.ButtonLabels.ShouldBe(["Allow once", "Always allow this exact command", "Deny"]);
     }
 
     [Fact]
     public void With_no_offer_always_allow_is_not_drawn()
     {
-        ApprovalCardRow card = CardRow(Shown(Card(offer: ApprovalOfferKind.None, label: null)));
+        ApprovalCardRow card = CardRow(Shown(Card(offer: ApprovalOfferKind.None)));
 
         card.OffersAlwaysAllow.ShouldBeFalse();
         card.ButtonLabels.ShouldBe(["Allow once", "Deny"]);
@@ -120,21 +113,44 @@ public sealed class ApprovalCardTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, "")]
+    [InlineData(0, "The agent is paused")]
     [InlineData(1, "1 more waiting")]
     [InlineData(3, "3 more waiting")]
-    public void Requests_queued_behind_this_one_are_counted_under_the_buttons(int more, string text)
+    public void Requests_queued_behind_this_one_take_the_paused_texts_place(int more, string text)
     {
-        ApprovalCardRow card = CardRow(Shown(Card(more: more)));
+        // DQ-38: "1 more waiting" in the place of "is paused", at the right of the buttons.
+        CardRow(Shown(Card(more: more))).FillerText.ShouldBe(text);
+    }
 
-        card.MoreWaitingText.ShouldBe(text);
-        card.HasMoreWaiting.ShouldBe(more > 0);
+    [Theory]
+    [InlineData(ApprovalAnswer.AllowOnce)]
+    [InlineData(ApprovalAnswer.AlwaysAllow)]
+    [InlineData(ApprovalAnswer.Deny)]
+    public async Task The_pressed_button_is_remembered_for_its_spinner(ApprovalAnswer answer)
+    {
+        // DQ-46: the pressed button shows a spinner before its label until the card goes.
+        ApprovalCardRow card = CardRow(Shown(Card()));
+        card.Pressed.ShouldBeNull();
+
+        await (answer switch
+        {
+            ApprovalAnswer.AllowOnce => card.AllowOnceCommand,
+            ApprovalAnswer.AlwaysAllow => card.AlwaysAllowCommand,
+            _ => card.DenyCommand,
+        }).ExecuteAsync(null);
+
+        card.Pressed.ShouldBe(answer);
     }
 
     [Fact]
-    public void The_card_says_the_agent_is_paused()
+    public async Task Send_while_waiting_shows_the_spinner_on_deny()
     {
-        CardRow(Shown(Card())).PausedText.ShouldBe("The agent is paused");
+        ThreadViewModel thread = Shown(Card());
+        thread.Composer.Text = "Write the fake by hand";
+
+        await thread.Composer.SubmitAsync();
+
+        CardRow(thread).Pressed.ShouldBe(ApprovalAnswer.Deny);
     }
 
     [Theory]

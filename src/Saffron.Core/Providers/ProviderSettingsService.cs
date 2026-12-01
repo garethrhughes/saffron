@@ -700,7 +700,8 @@ internal sealed partial class ProviderSettingsService(
         provider.Id, provider.DisplayName, IsDefault: true, Connection(), _storeProblem,
         new CredentialCard(_credential.Id, _credential.Label, _credential.EntryHint, _stored, _credential.SetupCommand),
         RuntimeCardOf(),
-        [.. _models.Select(model => new ModelChip(model.Alias, model.IsDefault))]);
+        [.. _models.Select(model => new ModelChip(model.Alias, model.IsDefault))],
+        provider.ModelFamilyName);
 
     /// <summary>The card's runtime lines (feature 0002, section 2.6). Paths with the home folder as <c>~</c>; the card is the only place they are shown.</summary>
     private RuntimeCard? RuntimeCardOf()

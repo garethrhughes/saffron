@@ -40,6 +40,14 @@ public static class IconPaths
     /// <summary>docs/design/ProvidersCard.dc.html: the data line's info icon (a circle r 9 drawn as two arcs, a stem, a dot; DQ-14).</summary>
     public const string Info = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18|M12 11v5|M12 8h.01";
 
+    /// <summary>
+    /// Delta 2026-12-01: the Retried divider's icon (States, DQ-33), the approval card's rule shield (ThreadCards, DQ-36)
+    /// and the Interrupted line's square (ThreadSingle, DQ-17; the frame's rect x 7, y 7, 10 by 10, rx 1, as a path).
+    /// </summary>
+    public const string Retry = "M4 12a8 8 0 0 1 14-5l2 2|M20 4v5h-5";
+    public const string Shield = "M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z";
+    public const string StopSquare = "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z";
+
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";

@@ -82,13 +82,29 @@ public sealed partial class AgentBlockRow : TranscriptRow
     }
 }
 
-/// <summary>
-/// PLACEHOLDER (design question DQ-17): how an interrupted message is marked. One caption row under the
-/// message's last block.
-/// </summary>
+/// <summary>An interrupted message (ThreadSingle, DQ-17): a 12px line under its last block, after a small square.</summary>
 public sealed class InterruptedRow(long seq) : TranscriptRow(seq)
 {
-    public string Text { get; } = "Interrupted";
+    public string Text { get; } = RunSentences.Interrupted;
+}
+
+/// <summary>
+/// The line above a reply's first block (ThreadSingle, DQ-17): "Claude" in 12px secondary ink, then "· sonnet" in Geist
+/// Mono 11. The first word is the adapter's (<see cref="ProviderWords.ModelFamily"/>), never written here.
+/// </summary>
+public sealed partial class ModelLineRow(long seq, string family, string model) : TranscriptRow(seq)
+{
+    /// <summary>Written again if the provider's words arrive after the row.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    public partial string Family { get; set; } = family;
+
+    /// <summary>The model alias as drawn, after its separator: "· sonnet".</summary>
+    public string Model { get; } = "· " + model;
+
+    public string ModelAlias { get; } = model;
+
+    public string AccessibleName => $"{Family}, {ModelAlias}";
 }
 
 /// <summary>

@@ -296,6 +296,9 @@ public interface IProvider
     /// <summary>The name of the program the adapter drives, as the Providers card shows it. Defaults to the provider's own name.</summary>
     string RuntimeName => DisplayName;
 
+    /// <summary>What a reply's model line names the models by (DQ-17). Defaults to the provider's own name.</summary>
+    string ModelFamilyName => DisplayName;
+
     /// <summary>
     /// The tool names the adapter knows, which it and Core log as they are; any other name is runtime data and is
     /// logged as <c>other</c> with its length (infosec F6; one list for both since the second review). The names

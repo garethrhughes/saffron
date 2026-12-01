@@ -90,6 +90,12 @@ public static class TextStyles
     public const string CaptionLoose = "Text.CaptionLoose";
     public const string ChipLabel = "Text.ChipLabel";
     public const string ToolRow = "Text.ToolRow";
+
+    /// <summary>A tool row's status word (States, DQ-34): Geist Mono 11.5 in the row's 1.6.</summary>
+    public const string ToolStatus = "Text.ToolStatus";
+
+    /// <summary>A tool row's last lines (States, DQ-31/39): Geist Mono 11.5 at 1.5.</summary>
+    public const string ToolTail = "Text.ToolTail";
     public const string FailureTitle = "Text.FailureTitle";
 
     /// <summary>The approval card's command (WsApproval line 96): Geist Mono 12.5 at the inherited line height, wrapped.</summary>
@@ -150,6 +156,8 @@ public static class TextStyles
         new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
+        new(ToolStatus, Fonts.GeistMono400, 11.5, 1.6),
+        new(ToolTail, Fonts.GeistMono400, 11.5, 1.5),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),

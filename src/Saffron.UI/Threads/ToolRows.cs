@@ -40,6 +40,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Target = item.Target;
         Status = item.Status;
         Tail = item.Tail;
+        Decision = item.Decision;
         Position = position;
     }
 
@@ -50,27 +51,35 @@ public sealed partial class ToolCallRow : TranscriptRow
     public string Target { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(Height), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
     public partial ToolCallStatus Status { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(Height))]
+    [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height))]
     public partial string? Tail { get; private set; }
+
+    /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(AccessibleName))]
+    public partial ToolCallDecision Decision { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Top), nameof(Bottom), nameof(Height))]
     public partial GroupPosition Position { get; set; }
 
-    /// <summary>The word at the right: nothing for a success (the frames draw an empty span).</summary>
-    public string StatusText => RunSentences.ToolStatus(Status);
+    /// <summary>
+    /// The word at the right (DQ-34), led by who decided (DQ-41): "done", "allowed once · done", "denied by you",
+    /// "refused", "waiting for you".
+    /// </summary>
+    public string StatusText => RunSentences.ToolStatus(Status, Decision);
 
-    /// <summary>The status word's colour role, or null when there is no word (DQ-34).</summary>
-    public string? StatusColourRole => Status switch
+    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn.</summary>
+    public string StatusColourRole => Status switch
     {
-        ToolCallStatus.Failed or ToolCallStatus.Denied => "Color.Danger",
-        ToolCallStatus.Running or ToolCallStatus.Interrupted => "Color.TextSecondary",
-        ToolCallStatus.WaitingForYou => "Color.Warn",
-        _ => null,
+        ToolCallStatus.Succeeded => "Color.Ok",
+        ToolCallStatus.Failed => "Color.Danger",
+        ToolCallStatus.Interrupted => "Color.TextSecondary",
+        _ => "Color.Warn",
     };
 
     /// <summary>The frames draw reads and writes in ok and commands in warn; the kind decides, never the name (D-15).</summary>
@@ -87,7 +96,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// </summary>
     public bool HasTail => !string.IsNullOrWhiteSpace(Tail) && (Kind == ToolKind.Command
         ? Status is not (ToolCallStatus.Running or ToolCallStatus.WaitingForYou)
-        : Status is ToolCallStatus.Failed or ToolCallStatus.Denied);
+        : Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
     /// <summary>
     /// The lines under the target: a command's last two non-empty lines, each on a line of its own (DQ-39); a file
@@ -118,11 +127,15 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The space under the last line: the box's bottom edge and the transcript's gap, or the gap to the next row.</summary>
     public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.Transcript.RowGap : Metrics.ToolBox.Gap;
 
+    /// <summary>The tail's block under the line (States, DQ-31/39): the 3 between lines, 1 above, its lines, 4 under; none without a tail.</summary>
+    public double TailHeight => TailLines.Count == 0 ? 0
+        : Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop + (TailLines.Count * Metrics.ToolBox.TailLineHeight) + Metrics.ToolBox.TailMarginBottom;
+
     /// <summary>What the transcript gives this row, in full. Never measured from the text.</summary>
-    public double Height => Top + (Lines * Metrics.ToolBox.LineHeight) + Bottom;
+    public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status);
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision);
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)
@@ -130,20 +143,29 @@ public sealed partial class ToolCallRow : TranscriptRow
         double before = Height;
         Status = item.Status;
         Tail = item.Tail;
+        Decision = item.Decision;
         return Height != before;
     }
 }
 
 /// <summary>
-/// PLACEHOLDER (DQ-33): the message a Retry sent, drawn as one compact line and not a bubble: "Retried" and
-/// the text that was sent. The contract does not say whether that text is the user's note or the engine's
-/// fixed text, so the row shows whichever it is.
+/// The message a Retry sent, drawn as a divider and not a bubble (States and ThreadSingle, DQ-33): the retry icon,
+/// "Retried" in 12px secondary ink, a rule, the time at the right; with a note, the note under it in 13px, indented 20.
 /// </summary>
-public sealed class RetriedRow(long seq, string note) : TranscriptRow(seq)
+/// <param name="time">When it was sent, as "HH:mm" in the user's time zone; empty when not known.</param>
+public sealed class RetriedRow(long seq, string note, string time) : TranscriptRow(seq)
 {
     public string Label { get; } = RunSentences.RetriedLabel;
 
+    /// <summary>The user's note alone; empty when Retry was pressed with none.</summary>
     public string Note { get; } = note;
+
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+
+    public string Time { get; } = time;
+
+    /// <summary>"Retried at 14:32: the note", or as much of it as there is.</summary>
+    public string AccessibleName => (Time.Length > 0 ? $"{Label} at {Time}" : Label) + (HasNote ? $": {Note}" : string.Empty);
 }
 
 /// <summary>
@@ -174,19 +196,19 @@ public sealed partial class FailureCardRow : TranscriptRow
     [ObservableProperty]
     public partial string Body { get; set; }
 
-    /// <summary>False until a usage limit resets: Retry is drawn and cannot be pressed.</summary>
+    /// <summary>Whether Retry can be pressed. A usage limit no longer holds it (DQ-18).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RetryCommand))]
     public partial bool IsRetryEnabled { get; set; }
 
-    /// <summary>Retry from here is drawn for a kind that can be retried.</summary>
+    /// <summary>Retry is drawn for a kind that can be retried.</summary>
     public bool OffersRetry => Card.CanRetry;
 
     /// <summary>A kind that cannot be retried offers Open Providers in Retry's place, unless the Providers page cannot fix it.</summary>
     public bool OffersProviders => !Card.CanRetry && RunSentences.CardLeadsToProviders(Card.Kind);
 
     /// <summary>The buttons the card draws, in order. Switch provider is never one of them: there is one adapter.</summary>
-    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.RetryFromHere, RunSentences.StopTheThread]
+    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.Retry, RunSentences.StopTheThread]
         : OffersProviders ? [RunSentences.OpenProviders, RunSentences.StopTheThread]
         : [RunSentences.StopTheThread];
 

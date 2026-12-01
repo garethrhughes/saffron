@@ -1,9 +1,9 @@
 {
-  "frame": "WsFailed.dc.html",
-  "note": "Feature 0002, section 6.3: sizes only, of Retry from here, Stop the thread and the card's Stopped mark (the fourth svg:Stopped in the frame). Left out by name: the workflow strip, the step headers, the terminal drawer, the Changes panel, Switch provider, and every position that depends on them. The tool box has no design id: it is reviewed by eye against reference/Main.*.png and reference/WsFailed.*.png (M8).",
+  "frame": "ThreadCards.dc.html",
+  "note": "Feature 0002, section 6.3, as the designer answered DQ-32 (delta 2026-12-01): a single-agent thread's card is ThreadCards' first failure card, not WsFailed's workflow card, so the reference is ThreadCards.geometry.json. Sizes only, of Retry, Stop the thread and the card's cross (the first svg:Failed in the frame). Every position is left out: ThreadCards draws its cards on a sheet, not in a thread. The card box and the tool box have no design id: they are reviewed by eye against reference/ThreadCards.*.png (M8).",
   "elements": [
     {
-      "id": "button:Retry from here",
+      "id": "button:Retry",
       "compare": ["w", "h"]
     },
     {
@@ -12,7 +12,7 @@
     },
     {
       "id": "svg:card-stopped",
-      "reference": "svg:Stopped#4",
+      "reference": "svg:Failed#1",
       "compare": ["w", "h"]
     }
   ]

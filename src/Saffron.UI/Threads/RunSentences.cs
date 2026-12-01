@@ -10,8 +10,12 @@ namespace Saffron.UI.Threads;
 /// <param name="Credential">What the provider's card calls its credential.</param>
 /// <param name="Runtime">The program the provider needs on this machine.</param>
 /// <param name="RuntimeVersion">That program's version, when it was found.</param>
-public sealed record ProviderWords(string Provider, string Credential, string Runtime, string? RuntimeVersion)
+/// <param name="ModelFamily">What a reply's model line names the models by (DQ-17); null: the provider's name.</param>
+public sealed record ProviderWords(string Provider, string Credential, string Runtime, string? RuntimeVersion, string? ModelFamily = null)
 {
+    /// <summary>The first word of a reply's model line.</summary>
+    public string ModelLineName => ModelFamily ?? Provider;
+
     /// <summary>What a sentence says before any provider card has arrived.</summary>
     public static ProviderWords Unknown { get; } = new("Your provider", "token", "The agent runtime", null);
 }
@@ -59,8 +63,8 @@ public static class RunSentences
             ? $"This version of {words.Runtime} ({version}) doesn't behave the way Saffron expects. See Providers in Settings."
             : $"This version of {words.Runtime} doesn't behave the way Saffron expects. See Providers in Settings.",
         RunErrorKind.UsageLimit => retryAfter is { } at
-            ? $"You've reached your plan's usage limit. It resets at {TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", CultureInfo.InvariantCulture)}. Send a message after that to continue."
-            : "You've reached your plan's usage limit. Send a message later to continue.",
+            ? $"You've reached your plan's usage limit. It resets at {TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", CultureInfo.InvariantCulture)}."
+            : "You've reached your plan's usage limit.",
         RunErrorKind.ModelUnavailable => "This model isn't available on your plan.",
         RunErrorKind.ProviderError => "The run stopped because of a provider error. Send a message to try again.",
         RunErrorKind.TimedOut => "The run stopped responding.",
@@ -75,6 +79,7 @@ public static class RunSentences
         RunErrorKind.WorkspaceMissing => "This thread's folder was moved or deleted.",
         RunErrorKind.SandboxCheckoutGit => $"{words.Runtime} can't run commands in your own checkout with this version. Start a New worktree thread to run commands.",
         RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",
+        RunErrorKind.ClosedWhileWaiting => "Saffron was closed while the agent was waiting for you. Retry asks again.",
         _ => "The run stopped.",
     };
 
@@ -91,47 +96,78 @@ public static class RunSentences
     public static bool CardLeadsToProviders(RunErrorKind kind) =>
         kind is not (RunErrorKind.FolderUnsafe or RunErrorKind.SandboxUnavailable or RunErrorKind.WorkspaceMissing or RunErrorKind.SandboxCheckoutGit);
 
-    /// <summary>The failure card's title (WsFailed; a single-agent thread has no step, DQ-32).</summary>
-    public const string FailureTitle = "The run stopped part-way through";
+    /// <summary>The failure card's title in a single-agent thread (ThreadCards, DQ-32). A workflow step's card is WsFailed's.</summary>
+    public const string FailureTitle = "The run stopped";
 
-    public const string RetryFromHere = "Retry from here";
+    /// <summary>The failure card's Retry (ThreadCards, DQ-32).</summary>
+    public const string Retry = "Retry";
     public const string StopTheThread = "Stop the thread";
     public const string OpenProviders = "Open Providers";
 
     /// <summary>The composer's placeholder while the failure card offers Retry (WsFailed).</summary>
     public const string RetryNotePlaceholder = "Add a note for when it resumes";
 
-    /// <summary>PLACEHOLDER (DQ-33): what the compact row of a Retry's message says before the text.</summary>
+    /// <summary>The thread header's status while it works (DQ-17): before the first text of a reply, and once it arrives.</summary>
+    public const string Thinking = "Thinking";
+    public const string Working = "Working";
+
+    /// <summary>The line under a message that was cut off (DQ-17), and the name of the dots under a block still arriving.</summary>
+    public const string Interrupted = "Interrupted";
+    public const string Writing = "Writing";
+
+    /// <summary>The Retried divider's word (DQ-33).</summary>
     public const string RetriedLabel = "Retried";
 
+    /// <summary>A time of day as the frames write it, "14:32", in <paramref name="zone"/>; empty when there is none.</summary>
+    public static string ClockTime(DateTimeOffset? at, TimeZoneInfo zone) =>
+        at is { } when ? TimeZoneInfo.ConvertTime(when, zone).ToString("HH:mm", CultureInfo.InvariantCulture) : string.Empty;
+
     /// <summary>
-    /// The failure card's paragraph: the kind's own sentence, then how many tool calls finished (feature 0002,
-    /// section 6.2). A card that cannot be retried does not mention Retry: it offers Open Providers instead.
+    /// The failure card's paragraph (ThreadCards, DQ-32): the kind's own sentence, then, when a retryable run had
+    /// finished a tool call, "Everything up to the last tool call is saved." The card's buttons say what to do, so its
+    /// sentence never says to send a message; a usage limit's ends at the reset time (DQ-18), and closed while waiting
+    /// has its own (DQ-42).
     /// </summary>
     public static string ForFailureCard(FailureCard card, ProviderWords words, TimeZoneInfo zone)
     {
-        string kind = ForError(card.Kind, card.RetryAfter, words, zone);
-        string finished = card.ToolCallsFinished switch
+        ArgumentNullException.ThrowIfNull(card);
+        string kind = card.Kind switch
         {
-            <= 0 => "Nothing had finished.",
-            1 => "1 tool call finished before it stopped and is saved.",
-            _ => string.Create(CultureInfo.InvariantCulture, $"{card.ToolCallsFinished} tool calls finished before it stopped and are saved."),
+            RunErrorKind.ProviderError => "The run stopped because of a provider error.",
+            RunErrorKind.ProcessExited => "The run stopped unexpectedly.",
+            RunErrorKind.Interrupted => "The run was interrupted.",
+            RunErrorKind.StorageFailed => "Saffron couldn't save this thread.",
+            _ => ForError(card.Kind, card.RetryAfter, words, zone),
         };
-        string retry = !card.CanRetry ? string.Empty
-            : card.ToolCallsFinished <= 0 ? " Retry starts the turn again."
-            : " Retry continues from there.";
-        return $"{kind} {finished}{retry}";
+        bool saysSaved = card.CanRetry && card.ToolCallsFinished > 0 && card.Kind is not (RunErrorKind.UsageLimit or RunErrorKind.ClosedWhileWaiting);
+        return saysSaved ? $"{kind} {EverythingSaved}" : kind;
     }
 
-    /// <summary>The status word at the right of a tool row; nothing for a success (DQ-34).</summary>
+    private const string EverythingSaved = "Everything up to the last tool call is saved.";
+
+    /// <summary>The status word at the right of a tool row (DQ-34).</summary>
     public static string ToolStatus(ToolCallStatus status) => status switch
     {
+        ToolCallStatus.Succeeded => "done",
         ToolCallStatus.Running => "running",
         ToolCallStatus.Failed => "failed",
         ToolCallStatus.Denied => "denied",
         ToolCallStatus.Interrupted => "interrupted",
         ToolCallStatus.WaitingForYou => "waiting for you",
+        ToolCallStatus.Refused => "refused",
         _ => string.Empty,
+    };
+
+    /// <summary>
+    /// The status word led by who decided (DQ-41, ThreadCards "Once answered"): "allowed once · done",
+    /// "always allowed · failed"; the user's no is "denied by you" alone.
+    /// </summary>
+    public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision) => decision switch
+    {
+        ToolCallDecision.DeniedByYou when status == ToolCallStatus.Denied => "denied by you",
+        ToolCallDecision.AllowedOnce => "allowed once · " + ToolStatus(status),
+        ToolCallDecision.AlwaysAllowed => "always allowed · " + ToolStatus(status),
+        _ => ToolStatus(status),
     };
 
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
@@ -139,11 +175,8 @@ public static class RunSentences
 
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";
-    public const string AlwaysAllowLead = "Always allow ";
-    public const string AlwaysAllowTrail = " in this thread";
-
-    /// <summary>Always allow for a command that gets an exact rule (section 4.3, DQ-37).</summary>
-    public const string AlwaysAllowExact = "Always allow this exact command in this thread";
+    /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>
+    public const string AlwaysAllowExact = "Always allow this exact command";
 
     /// <summary>The filler at the end of the card's buttons (the frame's "The developer is paused").</summary>
     public const string AgentPaused = "The agent is paused";
@@ -157,17 +190,13 @@ public static class RunSentences
     /// <summary>The command box's accessible name: "Command: " and the command (section 6.3).</summary>
     public static string CommandName(string command) => $"Command: {command}";
 
-    /// <summary>The card's paragraph: the agent's own words when it gave any, then which rule caught the call.</summary>
-    public static string ApprovalBody(string? reason, string ruleSentence) =>
-        string.IsNullOrWhiteSpace(reason) ? ruleSentence : $"{reason.Trim()} {ruleSentence}";
-
-    /// <summary>PLACEHOLDER (DQ-38): the requests queued behind the one shown, under the buttons; empty when none.</summary>
+    /// <summary>The requests queued behind the one shown, in the paused text's place (DQ-38); empty when none.</summary>
     public static string MoreWaiting(int count) =>
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 
-    /// <summary>A tool row's accessible name, "{tool} {target}, {status}". A success, which draws no word, is named "succeeded".</summary>
-    public static string ToolRowName(string tool, string target, ToolCallStatus status) =>
-        $"{tool} {target}, {(status == ToolCallStatus.Succeeded ? "succeeded" : ToolStatus(status))}";
+    /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
+    public static string ToolRowName(string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None) =>
+        $"{tool} {target}, {ToolStatus(status, decision)}";
 
     /// <summary>
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched

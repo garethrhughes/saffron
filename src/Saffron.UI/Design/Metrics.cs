@@ -374,6 +374,23 @@ public static class Metrics
         /// <summary>From the box's outer edge to its text: the border and the padding.</summary>
         public const double Inset = Border + PaddingVertical;
         public const double SideInset = Border + PaddingHorizontal;
+
+        /// <summary>The target's size: what the characters that fit are counted in (DQ-30).</summary>
+        public const double TargetFontSize = 12.5;
+
+        /// <summary>Geist Mono's advance: every glyph is 600 of the font's 1000 units, so a character is 0.6 em wide (DQ-30).</summary>
+        public const double MonoAdvanceEm = 0.6;
+
+        /// <summary>
+        /// States, DQ-31/39: the tail under a row, 11.5px at line height 1.5, 1 above and 4 under, indented 52 (the name's
+        /// column and its gap), behind a 2px border-color rule with 10 between the rule and the text.
+        /// </summary>
+        public const double TailLineHeight = 17.25;
+        public const double TailMarginTop = 1;
+        public const double TailMarginBottom = 4;
+        public const double TailRule = 2;
+        public const double TailRuleGap = 10;
+        public const double TailIndent = NameColumn + ColumnGap;
     }
 
     /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>
@@ -386,7 +403,7 @@ public static class Metrics
         public const double TitleGap = 10;
         public const double ButtonGap = 8;
 
-        /// <summary>Retry from here: no border, radius 8, padding 7 by 12, 13px semibold on the primary fill.</summary>
+        /// <summary>Retry: no border, radius 8, padding 7 by 12, 13px semibold on the primary fill.</summary>
         public const double PrimaryRadius = 8;
         public const double PrimaryPaddingVertical = 7;
         public const double PrimaryPaddingHorizontal = 12;
@@ -396,7 +413,7 @@ public static class Metrics
 
     /// <summary>
     /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
-    /// 14, gap 10; the command in a term-bg box; Allow once as Retry from here, Always allow and Deny raised; the filler.
+    /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
     /// </summary>
     public static class ApprovalCard
     {
@@ -422,21 +439,57 @@ public static class Metrics
         public const double RaisedPaddingVertical = 6;
         public const double RaisedPaddingHorizontal = 12;
 
-        /// <summary>Always allow's words, in Geist Mono at 12px.</summary>
-        public const double OfferWordsSize = 12;
-
-        /// <summary>"The agent is paused": flex 1, at least 120 wide, right-aligned.</summary>
+        /// <summary>"The agent is paused", or "1 more waiting" in its place (DQ-38): flex 1, at least 120 wide, right-aligned.</summary>
         public const double PausedMinWidth = 120;
+
+        /// <summary>The rule's own line (ThreadCards, DQ-36): a 12px shield at stroke 2.2, 6 before the sentence.</summary>
+        public const double RuleGap = 6;
+        public const double RuleIconSize = 12;
+        public const double RuleIconStroke = 2.2;
+
+        /// <summary>The pressed button's spinner (ThreadCards, DQ-46): 12px, 6 before the label.</summary>
+        public const double SpinnerSize = 12;
+        public const double SpinnerGap = 6;
 
         public static readonly Thickness MarkMargin = new((MarkSlot - SidePanel.DiamondBox) / 2, 0);
         public static readonly Thickness CommandPadding = new(CommandPaddingHorizontal, CommandPaddingVertical);
         public static readonly Thickness RaisedPadding = new(RaisedPaddingHorizontal, RaisedPaddingVertical);
     }
 
-    /// <summary>PLACEHOLDER (DQ-33): the compact "Retried" row: a caption and the note, 8 apart.</summary>
+    /// <summary>
+    /// Streaming (ThreadSingle, DQ-17): the model line 6 above the reply's first block, the "Claude" and "· sonnet" words
+    /// 4 apart (a space); three 6px dots 5 apart, 12 under the tail block (the reply's 10 and the dots' own 2), pulsing over
+    /// 1.2 s, each 0.2 s after the last, from 0.25 to 1 opacity; Interrupted's 11px square at stroke 2.2, 6 before its word.
+    /// </summary>
+    public static class Streaming
+    {
+        public const double ModelLineGap = 6;
+        public const double ModelWordGap = 4;
+        public const double Dot = 6;
+        public const double DotGap = 5;
+        public const double DotsTop = 12;
+        public const uint PulseMilliseconds = 1200;
+        public const uint PulseStaggerMilliseconds = 200;
+        public const double PulseLow = 0.25;
+        public const double InterruptedIconSize = 11;
+        public const double InterruptedIconStroke = 2.2;
+        public const double InterruptedGap = 6;
+
+        /// <summary>The header's status (DQ-17): a 7px dot in warn, 6 before "Working" in 12px warn.</summary>
+        public const double HeaderDot = 7;
+        public const double HeaderGap = 6;
+        public const double HeaderDotRadius = HeaderDot / 2;
+    }
+
+    /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
     public static class RetriedRow
     {
         public const double Gap = 8;
+        public const double IconSize = 12;
+        public const double IconStroke = 2;
+        public const double Rule = 1;
+        public const double NoteGap = 4;
+        public const double NoteIndent = 20;
     }
 
     /// <summary>PLACEHOLDER (DQ-16): the event log panel. 232 is the smaller drawer height the frames use; a row is the states frame's list row.</summary>

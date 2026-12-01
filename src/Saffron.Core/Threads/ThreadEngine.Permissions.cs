@@ -81,7 +81,9 @@ internal sealed partial class ThreadEngine
                 entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + kept.Split('\n', 2)[0].TrimEnd('\r');
             }
 
-            PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId]);
+            ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou : added is not null ? ToolCallDecision.AlwaysAllowed : ToolCallDecision.AllowedOnce;
+            entry.Decisions[pending.CallId] = decidedBy;
+            PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy);
             row = BackToWorkingIfNoneWait(entry, ops);
             PostCard(entry);
             written = Queue(new WriteCommand(ops, Flush: true, entry.Id));
@@ -188,7 +190,14 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(request.CallId, null, allowed ? Allow : Deny, evaluation.By!, evaluation.Rule, null, null), stepExecutionId, refSeq: call.Seq)));
                 if (!allowed)
                 {
+                    // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
                     entry.DeniedTails[request.CallId] = evaluation.Message!;
+                    entry.Refused.Add(request.CallId);
+                }
+                else if (evaluation.By == PermissionBy.ThreadRule)
+                {
+                    // DQ-41: a rule the user made with Always allow.
+                    entry.Decisions[request.CallId] = ToolCallDecision.AlwaysAllowed;
                 }
             }
 
@@ -338,11 +347,11 @@ internal sealed partial class ThreadEngine
     private static void PostCard(ThreadEntry entry) => Post(entry, new ApprovalChanged(CardOf(entry)));
 
     /// <summary>The row of a waiting (or just answered) call. Called under the thread's lock.</summary>
-    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail)
+    private static void PostWaitingRow(ThreadEntry entry, long callSeq, ToolCallStatus status, string? tail, ToolCallDecision decision = ToolCallDecision.None)
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail, decision)));
         }
     }
 

@@ -58,7 +58,7 @@ public sealed class RunSentencesTests
         { RunErrorKind.ProviderError, "The run stopped because of a provider error. Send a message to try again.", false },
         { RunErrorKind.ProcessExited, "The run stopped unexpectedly. Send a message to continue.", false },
         { RunErrorKind.TimedOut, "The run stopped responding.", false },
-        { RunErrorKind.UsageLimit, "You've reached your plan's usage limit. Send a message later to continue.", false },
+        { RunErrorKind.UsageLimit, "You've reached your plan's usage limit.", false },
         { RunErrorKind.RuntimeNotTrusted, "Saffron won't run Claude Code until it has been checked. See Providers in Settings.", true },
         { RunErrorKind.FolderUnsafe, "This thread's folder holds a file Saffron won't run Claude Code next to. Delete this thread, or start a new one.", false },
         { RunErrorKind.RuntimeManaged, "Claude Code has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.", true },
@@ -88,7 +88,7 @@ public sealed class RunSentencesTests
         TimeZoneInfo plusTwo = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(2), "test", "test");
 
         RunSentences.ForError(RunErrorKind.UsageLimit, new DateTimeOffset(2026, 11, 30, 12, 30, 0, TimeSpan.Zero), Words, plusTwo)
-            .ShouldBe("You've reached your plan's usage limit. It resets at 14:30. Send a message after that to continue.");
+            .ShouldBe("You've reached your plan's usage limit. It resets at 14:30.");
     }
 
     [Theory]

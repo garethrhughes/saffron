@@ -88,7 +88,7 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark]);
     }
 
     [Fact]
@@ -122,5 +122,17 @@ public sealed class TextStylesTests
 
         row.FontSize.ShouldBe(12.5);
         row.HeightRequest.ShouldBe(Metrics.ToolBox.LineHeight);
+    }
+
+    [Fact]
+    public void A_tool_rows_tail_is_mono_eleven_and_a_half_at_seventeen_and_a_quarter_a_line()
+    {
+        // States, DQ-31/39: 11.5px at line height 1.5; the status word is 11.5px in the row's 1.6.
+        ResolvedTextStyle tail = TextStyles.Resolve(Spec(TextStyles.ToolTail), TextRendering.Gtk4Pango);
+        ResolvedTextStyle status = TextStyles.Resolve(Spec(TextStyles.ToolStatus), TextRendering.Gtk4Pango);
+
+        (tail.FontFamily, tail.FontSize).ShouldBe(("GeistMono400", 11.5));
+        tail.HeightRequest!.Value.ShouldBe(Metrics.ToolBox.TailLineHeight, Tolerance);
+        (status.FontFamily, status.FontSize).ShouldBe(("GeistMono400", 11.5));
     }
 }

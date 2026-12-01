@@ -13,10 +13,16 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of the card's cross mark, compared with the WsFailed frame's (section 6.3).</summary>
     public const string CardStoppedId = "svg:card-stopped";
 
-    private static Label ToolText(string colourRole, LineBreakMode lineBreak)
+    /// <summary>The design id of the Retried divider's rule (States, DQ-33).</summary>
+    public const string RetriedRuleId = "box:retried-rule";
+
+    /// <summary>The design id of a tool row's tail rule (States, DQ-31/39).</summary>
+    public const string ToolTailRuleId = "box:tool-tail-rule";
+
+    private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
-        Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Start };
-        label.SetDynamicResource(VisualElement.StyleProperty, TextStyles.ToolRow);
+        Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Center };
+        label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, colourRole);
         return label;
     }
@@ -25,7 +31,8 @@ public sealed partial class TranscriptRowTemplate
     /// One tool call: its slice of the box its neighbours share (Main lines 163 to 169). The box is one bordered,
     /// filled shape per row: the first row rounds its top corners, the last its bottom, and a strip of the fill
     /// covers the border where a row meets the next, so the rows read as one box. Its height is the row's,
-    /// fixed, never measured from the text.
+    /// fixed, never measured from the text. Under the line, the tail (States, DQ-31/39): Geist Mono 11.5 behind a
+    /// 2px border-color rule, indented to the target.
     /// </summary>
     private sealed class ToolRowView : ContentView
     {
@@ -33,11 +40,12 @@ public sealed partial class TranscriptRowTemplate
         private readonly BoxView _joinAbove = Join(LayoutOptions.Start);
         private readonly BoxView _joinBelow = Join(LayoutOptions.End);
         private readonly Grid _lines;
+        private readonly Grid _tailBlock;
         private readonly Label _name = ToolText("Color.Ok", LineBreakMode.NoWrap);
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
-        private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap);
-        private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation);
-        private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation);
+        private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
+        private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+        private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
         private ToolCallRow? _row;
 
         public ToolRowView()
@@ -46,6 +54,21 @@ public sealed partial class TranscriptRowTemplate
             AutomationProperties.SetIsInAccessibleTree(this, true);
             _box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             _box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+            BoxView rule = new() { WidthRequest = Metrics.ToolBox.TailRule, InputTransparent = true };
+            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            DesignId.SetId(rule, ToolTailRuleId);
+            _tailBlock = new Grid
+            {
+                ColumnSpacing = Metrics.ToolBox.TailRuleGap,
+                RowSpacing = 0,
+                Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop, 0, Metrics.ToolBox.TailMarginBottom),
+                ColumnDefinitions = [new ColumnDefinition(Metrics.ToolBox.TailRule), new ColumnDefinition(GridLength.Star)],
+                RowDefinitions = [new RowDefinition(Metrics.ToolBox.TailLineHeight), new RowDefinition(Metrics.ToolBox.TailLineHeight)],
+            };
+            _tailBlock.Add(rule, 0, 0);
+            Grid.SetRowSpan(rule, 2);
+            _tailBlock.Add(_tail, 1, 0);
+            _tailBlock.Add(_tail2, 1, 1);
             _lines = new Grid
             {
                 ColumnSpacing = Metrics.ToolBox.ColumnGap,
@@ -59,17 +82,15 @@ public sealed partial class TranscriptRowTemplate
                 RowDefinitions =
                 [
                     new RowDefinition(Metrics.ToolBox.LineHeight),
-                    new RowDefinition(Metrics.ToolBox.LineHeight),
-                    new RowDefinition(Metrics.ToolBox.LineHeight),
+                    new RowDefinition(0),
                 ],
             };
             _lines.Add(_name, 0, 0);
             _lines.Add(_target, 1, 0);
             _lines.Add(_status, 2, 0);
-            _lines.Add(_tail, 1, 1);
-            Grid.SetColumnSpan(_tail, 2);
-            _lines.Add(_tail2, 1, 2);
-            Grid.SetColumnSpan(_tail2, 2);
+            _lines.Add(_tailBlock, 0, 1);
+            Grid.SetColumnSpan(_tailBlock, 3);
+            _target.SizeChanged += (_, _) => ShowTarget();
             Content = new Grid { Children = { _box, _joinAbove, _joinBelow, _lines } };
         }
 
@@ -90,7 +111,11 @@ public sealed partial class TranscriptRowTemplate
             _row.PropertyChanged += OnRowChanged;
             _name.Text = _row.Tool;
             _name.SetDynamicResource(Label.TextColorProperty, _row.NameColourRole);
-            _target.Text = _row.Target;
+
+            // DQ-30: a path keeps its file name when even its shortest cut is too long; a command is cut at its end.
+            _target.LineBreakMode = _row.Kind == Contracts.Threads.ToolKind.File ? LineBreakMode.HeadTruncation : LineBreakMode.TailTruncation;
+            ToolTipProperties.SetText(_target, _row.Target);
+            ShowTarget();
             ShowStatus(_row);
             ShowPosition(_row);
         }
@@ -108,6 +133,18 @@ public sealed partial class TranscriptRowTemplate
             return join;
         }
 
+        /// <summary>The target cut to the characters its column holds (DQ-30); whole until the column has a width.</summary>
+        private void ShowTarget()
+        {
+            if (_row is null)
+            {
+                return;
+            }
+
+            int fits = ToolTargets.CharactersThatFit(_target.Width, Metrics.ToolBox.TargetFontSize);
+            _target.Text = ToolTargets.Cut(_row.Target, _row.Kind, fits);
+        }
+
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (_row is null)
@@ -115,7 +152,7 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
-            if (args.PropertyName is nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail))
+            if (args.PropertyName is nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision))
             {
                 ShowStatus(_row);
                 ShowPosition(_row);
@@ -129,10 +166,7 @@ public sealed partial class TranscriptRowTemplate
         private void ShowStatus(ToolCallRow row)
         {
             _status.Text = row.StatusText;
-            if (row.StatusColourRole is { } role)
-            {
-                _status.SetDynamicResource(Label.TextColorProperty, role);
-            }
+            _status.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
 
             // A file call's tail is one line; a command's is its last two (D-17).
             IReadOnlyList<string> tail = row.TailLines;
@@ -142,12 +176,13 @@ public sealed partial class TranscriptRowTemplate
                 bool shown = index < tail.Count;
                 tailLabels[index].Text = shown ? tail[index] : string.Empty;
                 tailLabels[index].IsVisible = shown;
-                _lines.RowDefinitions[index + 1].Height = shown ? Metrics.ToolBox.LineHeight : 0;
+                _tailBlock.RowDefinitions[index].Height = shown ? Metrics.ToolBox.TailLineHeight : 0;
             }
 
+            _tailBlock.IsVisible = tail.Count > 0;
+            _lines.RowDefinitions[1].Height = row.TailHeight;
             SemanticProperties.SetDescription(this, row.AccessibleName);
         }
-
         // The whole height is the row's: the box's edge at the top of the first row, the lines, then the box's
         // edge and the transcript's gap under the last row, or the 3 between rows on any other.
         private void ShowPosition(ToolCallRow row)
@@ -165,27 +200,57 @@ public sealed partial class TranscriptRowTemplate
         }
     }
 
-    /// <summary>PLACEHOLDER (DQ-33): "Retried" in the caption's secondary ink, and the text that was sent.</summary>
+    /// <summary>A stroked icon from the frames' 24-unit set, in a colour role.</summary>
+    private static Microsoft.Maui.Controls.Shapes.Path TranscriptIcon(string data, double size, double stroke, string role)
+    {
+        Microsoft.Maui.Controls.Shapes.Path path = new() { VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+        Icon.SetSize(path, size);
+        Icon.SetStrokeWidth(path, stroke);
+        Icon.SetData(path, data);
+        path.SetDynamicResource(Shape.StrokeProperty, role);
+        AutomationProperties.SetIsInAccessibleTree(path, false);
+        return path;
+    }
+
+    /// <summary>
+    /// The Retried divider (States and ThreadSingle, DQ-33): the retry icon, "Retried" 12px, a 1px border-color rule,
+    /// the time in Geist Mono 11 at the right, all in secondary ink, 8 apart; the note under it, 13px primary, indented 20.
+    /// </summary>
     private sealed class RetriedRowView : ContentView
     {
-        private readonly Label _label = new();
-        private readonly Label _note = new();
+        private readonly Label _label = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _note = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
 
         public RetriedRowView()
         {
-            _label.SetDynamicResource(StyleProperty, TextStyles.CaptionMedium);
+            _label.SetDynamicResource(StyleProperty, TextStyles.Caption);
             _label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _note.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            _time.SetDynamicResource(StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _note.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
             _note.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            Grid grid = new()
+            BoxView rule = new() { HeightRequest = Metrics.RetriedRow.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            DesignId.SetId(rule, RetriedRuleId);
+            Grid line = new()
             {
-                Padding = Metrics.Transcript.RowPadding,
                 ColumnSpacing = Metrics.RetriedRow.Gap,
-                ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+                ColumnDefinitions =
+                [
+                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(GridLength.Auto),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
+                ],
             };
-            grid.Add(_label, 0, 0);
-            grid.Add(_note, 1, 0);
-            Content = grid;
+            line.Add(TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), 0, 0);
+            line.Add(_label, 1, 0);
+            line.Add(rule, 2, 0);
+            line.Add(_time, 3, 0);
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+            Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, _note } };
         }
 
         protected override void OnBindingContextChanged()
@@ -193,13 +258,15 @@ public sealed partial class TranscriptRowTemplate
             base.OnBindingContextChanged();
             RetriedRow? row = BindingContext as RetriedRow;
             _label.Text = row?.Label ?? string.Empty;
+            _time.Text = row?.Time ?? string.Empty;
             _note.Text = row?.Note ?? string.Empty;
-            SemanticProperties.SetDescription(this, row is null ? null : $"{row.Label}: {row.Note}");
+            _note.IsVisible = row?.HasNote == true;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }
 
     /// <summary>
-    /// The failure card (WsFailed lines 91 to 99): the cross mark and title, the paragraph, and Retry from here
+    /// The failure card (WsFailed lines 91 to 99): the cross mark and title, the paragraph, and Retry
     /// (primary) or Open Providers, then Stop the thread (raised). Switch provider is not drawn: there is one
     /// adapter. Retry's hover, pressed, focus and disabled looks are the placeholders of DQ-7.
     /// </summary>
@@ -215,8 +282,9 @@ public sealed partial class TranscriptRowTemplate
 
         public FailureCardView()
         {
+            // ThreadCards: the cross is named "Failed", as the States legend names it (DQ-34).
             StatusMark mark = new() { Kind = StatusMarkKind.Stopped, VerticalOptions = LayoutOptions.Center };
-            SemanticProperties.SetDescription(mark, "Stopped");
+            SemanticProperties.SetDescription(mark, "Failed");
             DesignId.SetId(mark, CardStoppedId);
             _title.SetDynamicResource(StyleProperty, TextStyles.FailureTitle);
             _title.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
@@ -232,7 +300,7 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(mark, 0, 0);
             heading.Add(_title, 1, 0);
 
-            _retry = PrimaryButton(RunSentences.RetryFromHere);
+            _retry = PrimaryButton(RunSentences.Retry);
             foreach (Button button in new[] { _providers, _stop })
             {
                 button.SetDynamicResource(StyleProperty, TextStyles.TextButton);

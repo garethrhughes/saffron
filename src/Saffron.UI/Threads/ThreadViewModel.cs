@@ -41,7 +41,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private bool _isLoadingOlder;
     private FailureCardRow? _card;
     private ApprovalCardRow? _approval;
-    private ITimer? _retryHold;
 
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
     public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
@@ -105,6 +104,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial ThreadState State { get; private set; }
+
+    /// <summary>
+    /// The header's status while the thread works (ThreadSingle, DQ-17): "Thinking" until a reply's first text or tool
+    /// call, then "Working"; empty in any other state.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    public partial string ActivityText { get; private set; } = string.Empty;
+
+    public bool HasActivity => ActivityText.Length > 0;
 
     /// <summary>Pause is drawn only while the engine says the thread can be paused (PLACEHOLDER for the other states, design question DQ-26).</summary>
     [ObservableProperty]
@@ -256,13 +265,43 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     break;
             }
         }
+
+        ShowActivity();
+    }
+
+    /// <summary>Thinking until the reply since the user's last message has text or a tool call, then Working (DQ-17).</summary>
+    private void ShowActivity()
+    {
+        if (State != ThreadState.Working)
+        {
+            ActivityText = string.Empty;
+            return;
+        }
+
+        string text = RunSentences.Thinking;
+        for (int index = Rows.Count - 1; index >= 0; index--)
+        {
+            TranscriptRow row = Rows[index];
+            if (row is UserMessageRow or RetriedRow)
+            {
+                break;
+            }
+
+            if (row is AgentBlockRow or ToolCallRow)
+            {
+                text = RunSentences.Working;
+                break;
+            }
+        }
+
+        ActivityText = text;
     }
 
     /// <summary>Asks the engine to stop the running turn. The Stopped state arrives as a batch.</summary>
     [RelayCommand]
     public Task PauseAsync() => Task.Run(() => _services.Threads.PauseAsync(Id, CancellationToken.None));
 
-    /// <summary>Retry from here: continues the failed run with no note (feature 0002, section 5.3). What it causes arrives as a batch.</summary>
+    /// <summary>Retry: continues the failed run with no note (feature 0002, section 5.3). What it causes arrives as a batch.</summary>
     public Task RetryFromCardAsync() => RetryAsync(note: null);
 
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
@@ -404,7 +443,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes.Announced -= OnChangesAnnounced;
         Changes.Dispose();
         _subscription?.Dispose();
-        _retryHold?.Dispose();
         EventLog.Dispose();
         Composer.Detach();
     }
@@ -415,7 +453,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private Task SendAsync(string text)
     {
-        if (_approval is { } approval && approval.TryTakeAnswer())
+        if (_approval is { } approval && approval.TryTakeAnswer(ApprovalAnswer.Deny))
         {
             return AnswerAsync(approval.Card.RequestSeq, ApprovalAnswer.Deny, text);
         }
@@ -489,6 +527,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         for (int index = 0; index < Rows.Count; index++)
         {
+            if (Rows[index] is ModelLineRow line && line.Family != _services.Providers.Words.ModelLineName)
+            {
+                line.Family = _services.Providers.Words.ModelLineName;
+                Rows.Invalidate(index);
+            }
+
             if (Rows[index] is RunErrorRow error)
             {
                 string sentence = RunSentences.ForError(error.Kind, error.RetryAfter, _services.Providers.Words, _services.Time.LocalTimeZone);
@@ -519,7 +563,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         switch (item)
         {
             case UserMessageItem { IsRetry: true } retry:
-                yield return new RetriedRow(retry.Seq, retry.Text);
+                yield return new RetriedRow(retry.Seq, retry.Text, RunSentences.ClockTime(retry.At, _services.Time.LocalTimeZone));
                 break;
             case UserMessageItem user:
                 yield return new UserMessageRow(user.Seq, user.Text);
@@ -528,6 +572,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new ToolCallRow(tool, GroupPosition.Only);
                 break;
             case AgentMessageItem agent:
+                if (agent.Model is { } model)
+                {
+                    yield return new ModelLineRow(agent.Seq, _services.Providers.Words.ModelLineName, model);
+                }
+
                 for (int index = 0; index < agent.Blocks.Count; index++)
                 {
                     yield return new AgentBlockRow(agent.Seq, index, agent.Blocks[index]);
@@ -583,8 +632,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         TranscriptRow[] replacement = [.. RowsFor(item)];
         int kept = 0;
-        while (kept < replacement.Length && first + kept <= last
-            && Rows[first + kept] is AgentBlockRow { IsClosed: true } old && replacement[kept] is AgentBlockRow now && ReferenceEquals(old.Block, now.Block))
+        while (kept < replacement.Length && first + kept <= last && Unchanged(Rows[first + kept], replacement[kept]))
         {
             kept++;
         }
@@ -593,6 +641,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Rows.InsertRange(first + kept, replacement[kept..]);
         Regroup(first + kept, replacement.Length - kept);
     }
+
+    /// <summary>A row a replacement need not swap: the same model line, or a closed block with the same parsed block.</summary>
+    private static bool Unchanged(TranscriptRow old, TranscriptRow now) => (old, now) switch
+    {
+        (ModelLineRow oldLine, ModelLineRow newLine) => oldLine.ModelAlias == newLine.ModelAlias,
+        (AgentBlockRow { IsClosed: true } oldBlock, AgentBlockRow newBlock) => ReferenceEquals(oldBlock.Block, newBlock.Block),
+        _ => false,
+    };
 
     private void InsertRows(int index, IReadOnlyList<TranscriptRow> rows)
     {
@@ -679,8 +735,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Shows <paramref name="card"/> as the last row, in place of any card before it, or removes the card when null.</summary>
     private void ShowCard(FailureCard? card)
     {
-        _retryHold?.Dispose();
-        _retryHold = null;
         if (_card is not null)
         {
             RemoveCardRow(_card);
@@ -688,7 +742,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _card = null;
         Composer.IsRetryNote = false;
-        Composer.IsHeld = false;
         if (card is null)
         {
             return;
@@ -700,29 +753,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             RetryFromCardAsync,
             StopThreadAsync,
             OpenProvidersCommand);
-        TimeSpan untilReset = card.RetryAfter is { } at ? at - _services.Time.GetUtcNow() : TimeSpan.Zero;
-        if (card.CanRetry && untilReset > TimeSpan.Zero)
-        {
-            // A usage limit: Retry is drawn, and neither it nor the composer can send until the limit resets.
-            row.IsRetryEnabled = false;
-            Composer.IsHeld = true;
-            _retryHold = _services.Time.CreateTimer(_ => _services.Ui.Post(() => Release(row)), null, untilReset, Timeout.InfiniteTimeSpan);
-        }
-
+        // DQ-18: a usage limit does not hold Retry; its sentence says when the limit resets.
         _card = row;
         Composer.IsRetryNote = card.CanRetry;
         Rows.Add(row);
-    }
-
-    private void Release(FailureCardRow row)
-    {
-        if (!ReferenceEquals(_card, row))
-        {
-            return;
-        }
-
-        row.IsRetryEnabled = true;
-        Composer.IsHeld = false;
     }
 
     /// <summary>The index just past the last row of the item <paramref name="seq"/>, or the end when it has no row yet.</summary>

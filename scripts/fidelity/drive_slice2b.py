@@ -14,7 +14,6 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   deny-note   text typed in the composer and Enter: a Deny with the note; the row is denied with its tail
   enter-empty Enter in an empty composer answers nothing: the card stays (D-19)
   queue       two-waiting: "1 more waiting"; Space on Deny moves the card to the second request
-  exact       waiting-approval-exact: Always allow says "this exact command"
   no-offer    waiting-approval-no-offer: no Always allow is drawn
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 
@@ -43,8 +42,7 @@ BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group", "panel")
 CARD = "The agent wants to run a command"
 ALLOW = "Allow once"
-ALWAYS = "Always allow npm install in this thread"
-EXACT = "Always allow this exact command in this thread"
+ALWAYS = "Always allow this exact command"
 DENY = "Deny"
 COMPOSER = "Message this thread"
 INSTALL = "npm install --save-dev msw"
@@ -199,12 +197,6 @@ def scenario_queue():
     check("the first row is denied by you", wait_for(lambda: "Denied by you" in labels()))
 
 
-def scenario_exact():
-    time.sleep(1.0)
-    entry = named(EXACT, BUTTONS)
-    check("Always allow says this exact command", entry is not None and entry["sensitive"], entry)
-
-
 def scenario_no_offer():
     time.sleep(1.0)
     check("Allow once and Deny are drawn", named(ALLOW, BUTTONS) is not None and named(DENY, BUTTONS) is not None)
@@ -213,7 +205,7 @@ def scenario_no_offer():
 
 SCENARIOS = {
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
-    "queue": scenario_queue, "exact": scenario_exact, "no-offer": scenario_no_offer,
+    "queue": scenario_queue, "no-offer": scenario_no_offer,
 }
 
 Atspi.init()

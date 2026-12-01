@@ -13,6 +13,10 @@ public sealed class ToolRowTests : IDisposable
     private static readonly ThreadId Id = new("t1");
     private static readonly ComposerState Free = new(SendBlock.None, []);
 
+    /// <summary>DQ-31/39 (States): the 3 between lines, 1 above the tail, 17.25 a line (11.5 at 1.5), 4 under it.</summary>
+    private const double OneTailLine = 3 + 1 + 17.25 + 4;
+    private const double TwoTailLines = 3 + 1 + 17.25 + 17.25 + 4;
+
     private readonly Harness _harness = new();
 
     public void Dispose() => _harness.Dispose();
@@ -114,18 +118,54 @@ public sealed class ToolRowTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ToolCallStatus.Succeeded, "", null)]
-    [InlineData(ToolCallStatus.Running, "running", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Succeeded, "done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Running, "running", "Color.Warn")]
     [InlineData(ToolCallStatus.Failed, "failed", "Color.Danger")]
-    [InlineData(ToolCallStatus.Denied, "denied", "Color.Danger")]
+    [InlineData(ToolCallStatus.Denied, "denied", "Color.Warn")]
     [InlineData(ToolCallStatus.Interrupted, "interrupted", "Color.TextSecondary")]
     [InlineData(ToolCallStatus.WaitingForYou, "waiting for you", "Color.Warn")]
-    public void The_status_at_the_right_is_a_word_in_its_colour_and_nothing_for_a_success(ToolCallStatus status, string text, string? role)
+    public void The_status_at_the_right_is_a_word_in_its_colour(ToolCallStatus status, string text, string role)
     {
         ToolCallRow row = new(Call(1, status: status), GroupPosition.Only);
 
         row.StatusText.ShouldBe(text);
         row.StatusColourRole.ShouldBe(role);
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce, "allowed once · done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, "always allowed · done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, "allowed once · failed", "Color.Danger")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, "always allowed · interrupted", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Running, ToolCallDecision.AllowedOnce, "allowed once · running", "Color.Warn")]
+    [InlineData(ToolCallStatus.Denied, ToolCallDecision.DeniedByYou, "denied by you", "Color.Warn")]
+    [InlineData(ToolCallStatus.Refused, ToolCallDecision.None, "refused", "Color.Warn")]
+    public void The_status_word_says_who_decided(ToolCallStatus status, ToolCallDecision decision, string text, string role)
+    {
+        ToolCallRow row = new(Call(1, "Bash", status, "npm test", kind: ToolKind.Command) with { Decision = decision }, GroupPosition.Only);
+
+        row.StatusText.ShouldBe(text);
+        row.StatusColourRole.ShouldBe(role);
+        row.AccessibleName.ShouldBe($"Bash npm test, {text}");
+    }
+
+    [Fact]
+    public void A_refused_file_call_shows_why_as_its_tail()
+    {
+        ToolCallRow row = new(Call(1, "Edit", ToolCallStatus.Refused, ".git/config", "The repository's git folder is out of an agent's reach in Saffron."), GroupPosition.Only);
+
+        row.TailLines.ShouldBe(["The repository's git folder is out of an agent's reach in Saffron."]);
+    }
+
+    [Fact]
+    public void An_answer_that_arrives_later_changes_the_rows_word()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Call(1, "Bash", ToolCallStatus.WaitingForYou, "ls", kind: ToolKind.Command)));
+
+        thread.Apply(Batch(new ItemReplaced(Call(1, "Bash", ToolCallStatus.Running, "ls", kind: ToolKind.Command) with { Decision = ToolCallDecision.AllowedOnce })));
+
+        ((ToolCallRow)thread.Rows[0]).StatusText.ShouldBe("allowed once · running");
     }
 
     [Theory]
@@ -146,7 +186,7 @@ public sealed class ToolRowTests : IDisposable
 
         row.HasTail.ShouldBeTrue();
         row.TailText.ShouldBe("Path is outside the thread's folder. Nothing was read.");
-        row.Height.ShouldBe(11 + 20 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
     }
 
     [Theory]
@@ -176,7 +216,7 @@ public sealed class ToolRowTests : IDisposable
 
         thread.Rows[0].ShouldBeSameAs(first);
         first.Status.ShouldBe(ToolCallStatus.Succeeded);
-        first.StatusText.ShouldBe(string.Empty);
+        first.StatusText.ShouldBe("done");
         removed.ShouldBe(0);
         invalidated.ShouldBeEmpty();
     }
@@ -204,7 +244,7 @@ public sealed class ToolRowTests : IDisposable
     [InlineData(ToolCallStatus.Running, "Edit notes.md, running")]
     [InlineData(ToolCallStatus.Failed, "Edit notes.md, failed")]
     [InlineData(ToolCallStatus.Interrupted, "Edit notes.md, interrupted")]
-    [InlineData(ToolCallStatus.Succeeded, "Edit notes.md, succeeded")]
+    [InlineData(ToolCallStatus.Succeeded, "Edit notes.md, done")]
     [InlineData(ToolCallStatus.WaitingForYou, "Edit notes.md, waiting for you")]
     public void A_rows_accessible_name_is_the_tool_the_target_and_the_status(ToolCallStatus status, string name)
     {
@@ -212,16 +252,33 @@ public sealed class ToolRowTests : IDisposable
     }
 
     [Fact]
-    public void A_retry_message_is_a_compact_retried_row_not_a_bubble()
+    public void A_retry_message_is_a_retried_divider_not_a_bubble()
     {
         ThreadViewModel thread = Create();
+        DateTimeOffset at = new(2026, 12, 1, 14, 32, 0, TimeSpan.Zero);
 
-        thread.Apply(Reset(new UserMessageItem(1, "Tidy my notes"), new UserMessageItem(2, "Skip the archive folder", IsRetry: true)));
+        thread.Apply(Reset(new UserMessageItem(1, "Tidy my notes"), new UserMessageItem(2, "Skip the archive folder", IsRetry: true, at)));
 
         thread.Rows[0].ShouldBeOfType<UserMessageRow>();
         RetriedRow retried = thread.Rows[1].ShouldBeOfType<RetriedRow>();
         retried.Label.ShouldBe("Retried");
         retried.Note.ShouldBe("Skip the archive folder");
+        retried.HasNote.ShouldBeTrue();
+        retried.Time.ShouldBe(TimeZoneInfo.ConvertTime(at, _harness.Time.LocalTimeZone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        retried.AccessibleName.ShouldBe($"Retried at {retried.Time}: Skip the archive folder");
+    }
+
+    [Fact]
+    public void A_retry_with_no_note_is_the_divider_alone()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Reset(new UserMessageItem(2, string.Empty, IsRetry: true)));
+
+        RetriedRow retried = thread.Rows[0].ShouldBeOfType<RetriedRow>();
+        retried.HasNote.ShouldBeFalse();
+        retried.Time.ShouldBe(string.Empty);
+        retried.AccessibleName.ShouldBe("Retried");
     }
 
     [Theory]
@@ -236,7 +293,7 @@ public sealed class ToolRowTests : IDisposable
         row.HasTail.ShouldBeTrue();
         row.TailLines.ShouldBe(["added 12 packages", "found 0 vulnerabilities"]);
         row.Lines.ShouldBe(3);
-        row.Height.ShouldBe(11 + 20 + 20 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + TwoTailLines + 11 + 14);
     }
 
     [Fact]
@@ -253,7 +310,7 @@ public sealed class ToolRowTests : IDisposable
         ToolCallRow row = new(Call(1, "Bash", ToolCallStatus.Denied, "rm -rf build", "Denied by you", ToolKind.Command), GroupPosition.Only);
 
         row.TailLines.ShouldBe(["Denied by you"]);
-        row.Height.ShouldBe(11 + 20 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
     }
 
     [Theory]

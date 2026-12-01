@@ -27,7 +27,7 @@ public sealed class TurnTests : IAsyncDisposable
         _fixture.Column("SELECT seq FROM event ORDER BY seq").ShouldBe(["1", "2", "3", "4", "5", "6", "7"]);
         _fixture.Column("SELECT state FROM thread").ShouldBe(["done"]);
         _fixture.Column("SELECT count(*) FROM message_in_flight").ShouldBe(["0"]);
-        _fixture.Column("SELECT payload_json FROM event WHERE seq = 4").ShouldBe(["""{"role":"agent","text":"Hello there."}"""]);
+        _fixture.Column("SELECT payload_json FROM event WHERE seq = 4").ShouldBe(["""{"role":"agent","text":"Hello there.","model":"fake-default"}"""]);
         _fixture.Column("SELECT payload_json FROM event WHERE seq = 7").ShouldBe(["""{"from":"working","to":"done"}"""]);
         thread.Value.Length.ShouldBe(32);
     }
@@ -142,7 +142,7 @@ public sealed class TurnTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Done);
 
         view.TextOf(view.Items[1].Seq).ShouldBe("Streamed, corrected");
-        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'message' AND seq > 1").ShouldBe(["""{"role":"agent","text":"Streamed, corrected"}"""]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'message' AND seq > 1").ShouldBe(["""{"role":"agent","text":"Streamed, corrected","model":"fake-default"}"""]);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class TurnTests : IAsyncDisposable
         _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["stopped/paused"]);
         _fixture.Column("SELECT payload_json FROM event WHERE kind IN ('message', 'step_finished', 'state_changed') AND seq > 3 ORDER BY seq").ShouldBe(
         [
-            """{"role":"agent","text":"Half an ans","interrupted":true}""",
+            """{"role":"agent","text":"Half an ans","interrupted":true,"model":"fake-default"}""",
             """{"outcome":"interrupted"}""",
             """{"from":"working","to":"stopped","reason":"paused"}""",
         ]);
@@ -324,7 +324,7 @@ public sealed class TurnTests : IAsyncDisposable
         ThreadId thread = await _fixture.RunThreadAsync(state: ThreadState.Failed);
 
         _fixture.Column("SELECT payload_json FROM event WHERE kind = 'error'").ShouldBe(["""{"kind":"process_exited","retryable":true,"code":"stream_ended"}"""]);
-        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'message' AND seq > 1").ShouldBe(["""{"role":"agent","text":"cut","interrupted":true}"""]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'message' AND seq > 1").ShouldBe(["""{"role":"agent","text":"cut","interrupted":true,"model":"fake-default"}"""]);
         thread.ShouldNotBe(default);
     }
 

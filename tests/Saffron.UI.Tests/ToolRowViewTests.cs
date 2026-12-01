@@ -55,7 +55,38 @@ public sealed class ToolRowViewTests
 
         row.Update(new ToolCallItem(1, "Read", ToolKind.File, "a.txt", ToolCallStatus.Succeeded, null));
 
-        SemanticProperties.GetDescription(view).ShouldBe("Read a.txt, succeeded");
+        SemanticProperties.GetDescription(view).ShouldBe("Read a.txt, done");
+    }
+
+    [Fact]
+    public void A_commands_target_is_cut_at_its_end_and_its_tooltip_is_the_whole_command()
+    {
+        const string command = "npm test -- providers --reporter=dot --bail";
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Bash", ToolKind.Command, command, ToolCallStatus.Succeeded, "Done in 3.2s"), GroupPosition.Only));
+        Label target = Tree(view).OfType<Label>().Single(label => label.Text == command);
+
+        target.LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
+        ToolTipProperties.GetText(target).ShouldBe(command);
+    }
+
+    [Fact]
+    public void A_paths_tooltip_is_the_whole_path()
+    {
+        const string path = "src/providers/anthropic/provider.ts";
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, path, ToolCallStatus.Succeeded, null), GroupPosition.Only));
+
+        Tree(view).OfType<Label>().Count(label => ToolTipProperties.GetText(label) as string == path).ShouldBe(1);
+    }
+
+    [Fact]
+    public void The_tail_sits_beside_a_two_pixel_rule()
+    {
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Bash", ToolKind.Command, "npm test", ToolCallStatus.Failed, "1 failed\nDone"), GroupPosition.Only));
+
+        Tree(view).OfType<Label>().Single(label => label.Text == "1 failed").LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
+        BoxView rule = Tree(view).OfType<BoxView>().Single(box => DesignId.GetId(box) == TranscriptRowTemplate.ToolTailRuleId);
+        rule.WidthRequest.ShouldBe(2);
+        rule.IsVisible.ShouldBeTrue();
     }
 
     [Fact]
@@ -69,14 +100,33 @@ public sealed class ToolRowViewTests
     }
 
     [Fact]
+    public void A_retried_divider_has_its_rule_its_time_and_its_note()
+    {
+        View view = Bound(new RetriedRow(4, "Local models only, please.", "14:32"));
+
+        Tree(view).OfType<BoxView>().ShouldContain(box => DesignId.GetId(box) == TranscriptRowTemplate.RetriedRuleId);
+        Tree(view).OfType<Label>().Single(label => label.Text == "14:32").IsVisible.ShouldBeTrue();
+        Tree(view).OfType<Label>().Single(label => label.Text == "Local models only, please.").IsVisible.ShouldBeTrue();
+        SemanticProperties.GetDescription(view).ShouldBe("Retried at 14:32: Local models only, please.");
+    }
+
+    [Fact]
+    public void A_retried_divider_with_no_note_hides_the_notes_line()
+    {
+        View view = Bound(new RetriedRow(4, string.Empty, "14:32"));
+
+        Tree(view).OfType<Label>().Where(label => label.IsVisible).Select(label => label.Text).ShouldBe(["Retried", "14:32"]);
+    }
+
+    [Fact]
     public void The_card_is_a_group_named_by_its_title_with_keyboard_buttons()
     {
         View view = Bound(CardRow(new FailureCard(RunErrorKind.ProcessExited, CanRetry: true, null, 2)));
 
-        Element group = Tree(view).Single(element => element is VisualElement visual && SemanticProperties.GetDescription(visual) == "The run stopped part-way through");
+        Element group = Tree(view).Single(element => element is VisualElement visual && SemanticProperties.GetDescription(visual) == "The run stopped");
         ContentButton retry = Tree(view).OfType<ContentButton>().Single();
-        SemanticProperties.GetDescription(retry).ShouldBe("Retry from here");
-        DesignId.GetId(retry).ShouldBe("button:Retry from here");
+        SemanticProperties.GetDescription(retry).ShouldBe("Retry");
+        DesignId.GetId(retry).ShouldBe("button:Retry");
         retry.IsVisible.ShouldBeTrue();
         Button stop = Tree(view).OfType<Button>().Single(button => button.Text == "Stop the thread");
         DesignId.GetId(stop).ShouldBe("button:Stop the thread");
@@ -112,6 +162,6 @@ public sealed class ToolRowViewTests
 
         StatusMark mark = Tree(view).OfType<StatusMark>().Single();
         DesignId.GetId(mark).ShouldBe("svg:card-stopped");
-        SemanticProperties.GetDescription(mark).ShouldBe("Stopped");
+        SemanticProperties.GetDescription(mark).ShouldBe("Failed");
     }
 }

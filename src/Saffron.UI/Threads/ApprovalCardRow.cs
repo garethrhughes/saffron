@@ -38,36 +38,36 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     public string CommandName => RunSentences.CommandName(Card.Input);
 
-    public string Body => RunSentences.ApprovalBody(Card.Reason, Card.RuleSentence);
+    /// <summary>The agent's own words, or empty when it gave none (DQ-36: the rule has a line of its own).</summary>
+    public string Body => Card.Reason?.Trim() ?? string.Empty;
 
-    /// <summary>Always allow is drawn for a prefix or an exact rule, never for a command no rule can safely cover (section 4.3).</summary>
+    public bool HasBody => Body.Length > 0;
+
+    /// <summary>Which rule caught the call, on its own 12px line with the shield (DQ-36).</summary>
+    public string RuleSentence => Card.RuleSentence;
+
+    /// <summary>Always allow is drawn for an exact rule, never for a command no rule can safely cover (section 4.3).</summary>
     public bool OffersAlwaysAllow => Card.Offer != ApprovalOfferKind.None;
 
-    /// <summary>Always allow's words for a prefix rule, drawn in Geist Mono; null for an exact rule or none.</summary>
-    public string? AlwaysAllowWords => Card.Offer == ApprovalOfferKind.Prefix && !string.IsNullOrWhiteSpace(Card.OfferLabel) ? Card.OfferLabel : null;
-
-    public string AlwaysAllowLead => AlwaysAllowWords is null ? RunSentences.AlwaysAllowExact : RunSentences.AlwaysAllowLead;
-
-    public string AlwaysAllowTrail => AlwaysAllowWords is null ? string.Empty : RunSentences.AlwaysAllowTrail;
-
-    /// <summary>The Always allow button's name, as drawn.</summary>
-    public string AlwaysAllowLabel => AlwaysAllowLead + AlwaysAllowWords + AlwaysAllowTrail;
+    /// <summary>The Always allow button's name, as drawn: always the exact command (DQ-37/47).</summary>
+    public string AlwaysAllowLabel { get; } = RunSentences.AlwaysAllowExact;
 
     /// <summary>The buttons the card draws, in order.</summary>
     public IReadOnlyList<string> ButtonLabels => OffersAlwaysAllow
         ? [RunSentences.AllowOnce, AlwaysAllowLabel, RunSentences.Deny]
         : [RunSentences.AllowOnce, RunSentences.Deny];
 
-    public string MoreWaitingText => RunSentences.MoreWaiting(Card.MoreWaiting);
-
-    public bool HasMoreWaiting => Card.MoreWaiting > 0;
-
-    public string PausedText { get; } = RunSentences.AgentPaused;
+    /// <summary>At the right of the buttons: "1 more waiting" when requests wait behind this one, else "The agent is paused" (DQ-38).</summary>
+    public string FillerText => Card.MoreWaiting > 0 ? RunSentences.MoreWaiting(Card.MoreWaiting) : RunSentences.AgentPaused;
 
     /// <summary>True until one answer has been sent for this request.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AllowOnceCommand), nameof(AlwaysAllowCommand), nameof(DenyCommand))]
     public partial bool IsPending { get; private set; }
+
+    /// <summary>The answer sent, whose button shows a spinner before its label until the card goes (DQ-46); null before.</summary>
+    [ObservableProperty]
+    public partial ApprovalAnswer? Pressed { get; private set; }
 
     public IAsyncRelayCommand AllowOnceCommand { get; }
 
@@ -76,7 +76,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public IAsyncRelayCommand DenyCommand { get; }
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
-    public bool TryTakeAnswer()
+    public bool TryTakeAnswer(ApprovalAnswer answer)
     {
         if (!IsPending)
         {
@@ -84,8 +84,9 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         }
 
         IsPending = false;
+        Pressed = answer;
         return true;
     }
 
-    private Task PressAsync(ApprovalAnswer answer) => TryTakeAnswer() ? _answer(this, answer) : Task.CompletedTask;
+    private Task PressAsync(ApprovalAnswer answer) => TryTakeAnswer(answer) ? _answer(this, answer) : Task.CompletedTask;
 }

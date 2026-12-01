@@ -7,7 +7,7 @@ Run through run-headless.sh on the failed-after-tools fixture, never directly:
     AFTER_READY='python3 scripts/fidelity/drive_slice2a.py "$OUT" retry' \
     scripts/fidelity/run-headless.sh <out-dir> --fidelity-fixture failed-after-tools
 
-Scenarios: "retry" (the tree's roles and names, then Tab to Retry from here and press Enter) and "stop" (Tab
+Scenarios: "retry" (the tree's roles and names, then Tab to Retry and press Enter) and "stop" (Tab
 to Stop the thread and press Space). Writes <out-dir>/drive.json; exits non-zero when a check fails. The
 fixture's fakes answer Retry and Stop as the engine would, so what the keys did shows in the window.
 
@@ -36,9 +36,9 @@ SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "retry"
 BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group")
 # The failed-after-tools fixture: the WsFailed frame's two rows, then the card.
-TOOL_ROWS = ("Edit src/core/session.ts, succeeded", "Bash npm test -- providers, failed")
-CARD = "The run stopped part-way through"
-RETRY = "Retry from here"
+TOOL_ROWS = ("Edit src/core/session.ts, done", "Bash npm test -- providers, failed")
+CARD = "The run stopped"
+RETRY = "Retry"
 STOP = "Stop the thread"
 ERROR_ROW = "The run stopped responding."
 # Each row's labels as the tree reads them, in order.
@@ -147,9 +147,9 @@ def scenario_retry():
     time.sleep(1.0)
     tree_checks()
     presses = tab_to(RETRY)
-    check("Tab reaches Retry from here", presses >= 0, presses)
+    check("Tab reaches Retry", presses >= 0, presses)
     xinput.key("Return")
-    check("Enter on Retry from here retries: the card goes", wait_for(lambda: named(RETRY, BUTTONS) is None and named(CARD) is None))
+    check("Enter on Retry retries: the card goes", wait_for(lambda: named(RETRY, BUTTONS) is None and named(CARD) is None))
     check("the retry's message is a Retried row", wait_for(lambda: any(entry["name"].startswith("Retried") for entry in entries())))
 
 

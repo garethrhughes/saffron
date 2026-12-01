@@ -169,7 +169,7 @@ public sealed class ThreadViewModelTests : IDisposable
 
         thread.Apply(Reset(new RunErrorItem(1, RunErrorKind.UsageLimit, Retryable: true, new DateTimeOffset(2026, 11, 30, 12, 30, 0, TimeSpan.Zero))));
 
-        ((RunErrorRow)thread.Rows[0]).Sentence.ShouldBe("You've reached your plan's usage limit. It resets at 12:30. Send a message after that to continue.");
+        ((RunErrorRow)thread.Rows[0]).Sentence.ShouldBe("You've reached your plan's usage limit. It resets at 12:30.");
     }
 
     [Fact]

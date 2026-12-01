@@ -32,7 +32,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'error'").ShouldBe(["0"]);
         _fixture.Column("SELECT payload_json FROM event WHERE kind IN ('message', 'step_finished') AND seq > 3 ORDER BY seq").ShouldBe(
         [
-            """{"role":"agent","text":"Some text, and then","interrupted":true}""",
+            """{"role":"agent","text":"Some text, and then","interrupted":true,"model":"fake-default"}""",
             """{"outcome":"interrupted"}""",
         ]);
         await using ThreadView view = _fixture.Observe(thread);

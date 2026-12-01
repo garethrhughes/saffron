@@ -34,6 +34,7 @@ public sealed class ToolProjectionTests
     [InlineData("failed", ToolCallStatus.Failed)]
     [InlineData("denied", ToolCallStatus.Denied)]
     [InlineData("interrupted", ToolCallStatus.Interrupted)]
+    [InlineData("refused", ToolCallStatus.Refused)]
     public void A_result_sets_the_status_and_tail_of_its_call(string outcome, ToolCallStatus status)
     {
         string? tail = outcome is "failed" or "denied" ? "why it stopped" : null;
@@ -47,11 +48,49 @@ public sealed class ToolProjectionTests
         ]);
     }
 
+    [Theory]
+    [InlineData("allowed_once", ToolCallDecision.AllowedOnce)]
+    [InlineData("always_allowed", ToolCallDecision.AlwaysAllowed)]
+    [InlineData("denied_by_you", ToolCallDecision.DeniedByYou)]
+    [InlineData("a_later_name", ToolCallDecision.None)]
+    public void A_results_decision_says_who_decided_its_call(string name, ToolCallDecision decision)
+    {
+        StoredEvent result = new(
+            "t", 9, "step", EventKinds.ToolResult, At,
+            $$"""{"call_id":"c5","outcome":"succeeded","output_chars":0,"output":"","output_truncated":false,"omitted_blocks":0,"decision":"{{name}}"}""",
+            RefSeq: 5);
+
+        EventProjection.ToItems([Call(5)], [result]).ShouldHaveSingleItem().ShouldBeOfType<ToolCallItem>().Decision.ShouldBe(decision);
+    }
+
     [Fact]
-    public void A_retry_message_is_marked_as_one()
+    public void A_retry_message_is_marked_as_one_with_its_time()
     {
         EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, """{"role":"user","text":"note","origin":"retry"}"""))
-            .ShouldBe(new UserMessageItem(3, "note", IsRetry: true));
+            .ShouldBe(new UserMessageItem(3, "note", IsRetry: true, At));
+    }
+
+    [Fact]
+    public void A_retrys_item_text_is_the_users_note_alone()
+    {
+        // DQ-33: without a session the sent text is the last typed message and the note; the divider shows the note.
+        EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, """{"role":"user","text":"Tidy my notes\n\nSkip the archive","origin":"retry","note":"Skip the archive"}"""))
+            .ShouldBe(new UserMessageItem(3, "Skip the archive", IsRetry: true, At));
+    }
+
+    [Fact]
+    public void A_retry_with_no_note_has_empty_text()
+    {
+        EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, """{"role":"user","text":"Tidy my notes","origin":"retry","note":""}"""))
+            .ShouldBe(new UserMessageItem(3, string.Empty, IsRetry: true, At));
+    }
+
+    [Fact]
+    public void An_older_retry_with_the_fixed_text_has_empty_text()
+    {
+        string payload = System.Text.Json.JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, ThreadEngine.RetryText, Origin: MessageOrigins.Retry), EventJson.Default.MessagePayload);
+
+        EventProjection.ToItem(new StoredEvent("t", 3, null, EventKinds.Message, At, payload)).ShouldBe(new UserMessageItem(3, string.Empty, IsRetry: true, At));
     }
 
     [Fact]
