@@ -13,11 +13,12 @@ public enum WorkspaceRemoval { Keep, Remove }
 /// <summary>What the delete confirmation says for a thread (feature 0004, section 4.5).</summary>
 /// <param name="HasWorktree">True for a New worktree thread: the prompt offers three answers.</param>
 /// <param name="Branch">The worktree's branch, for the prompt. Null for other threads.</param>
+/// <param name="UncommittedChanges">How many paths in the worktree have changes that are not committed (DQ-62): "The worktree has 3 changes that aren't committed."</param>
 /// <param name="CommitsAhead">Commits on the branch that are not on its base.</param>
 /// <param name="RepositoryReachable">False when the project's repository cannot be reached (moved): the branch stays.</param>
 /// <param name="BaseBranch">The base the branch was made from, for "not on main". Null for other threads.</param>
 /// <param name="ChangesUnknown">Saffron did not run git in the worktree (its link changed, or its configuration is refused): whether it has uncommitted changes is not known (review F3, X2c-I10).</param>
-public sealed record DeletionPrompt(bool HasWorktree, string? Branch, bool HasUncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch, bool ChangesUnknown = false);
+public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch, bool ChangesUnknown = false);
 
 /// <summary>Commands return once accepted; what they cause arrives on the delta stream (proposal 0001, section 4).</summary>
 public interface IThreadService

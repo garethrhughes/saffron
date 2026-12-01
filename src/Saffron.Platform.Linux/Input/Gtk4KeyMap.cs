@@ -26,6 +26,8 @@ public static class Gtk4KeyMap
     private const uint KeypadDown = 0xff99;
     private const uint SpaceKey = 0x20;
     private const uint KeypadSpace = 0xff80;
+    private const uint DeleteKey = 0xffff;
+    private const uint KeypadDelete = 0xff9f;
 
     /// <summary>Key names Saffron.Contracts has no constant for yet: the keys that move a list.</summary>
     public const string PageUp = "PageUp";
@@ -60,6 +62,7 @@ public static class Gtk4KeyMap
             LeftKey or KeypadLeft => Left,
             RightKey or KeypadRight => Right,
             SpaceKey or KeypadSpace => Space,
+            DeleteKey or KeypadDelete => KeyNames.Delete,
             >= 'a' and <= 'z' => ((char)(keyValue - 'a' + 'A')).ToString(),
             (>= 'A' and <= 'Z') or (>= '0' and <= '9') => ((char)keyValue).ToString(),
             _ => null,

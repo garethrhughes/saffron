@@ -279,11 +279,11 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     {
         await StartWithRepositoryAsync();
         ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
-        _fixture.Git.SetFacts(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), new WorktreeFacts(Present: true, HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true));
+        _fixture.Git.SetFacts(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), new WorktreeFacts(Present: true, UncommittedChanges: 3, CommitsAhead: 3, RepositoryReachable: true));
 
         DeletionPrompt prompt = await Threads.DescribeDeletionAsync(thread, Token);
 
-        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "saffron/hello-" + thread.Value[^6..], HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, "main"));
+        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "saffron/hello-" + thread.Value[^6..], UncommittedChanges: 3, CommitsAhead: 3, RepositoryReachable: true, "main"));
     }
 
     [Fact]
@@ -404,7 +404,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         // Review F3: git was not run in a worktree whose link an agent changed.
         await StartWithRepositoryAsync();
         ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
-        _fixture.Git.SetFacts(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), new WorktreeFacts(Present: true, HasUncommittedChanges: true, CommitsAhead: 0, RepositoryReachable: true, ChangesChecked: false));
+        _fixture.Git.SetFacts(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), new WorktreeFacts(Present: true, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, ChangesChecked: false));
 
         DeletionPrompt prompt = await Threads.DescribeDeletionAsync(thread, Token);
 

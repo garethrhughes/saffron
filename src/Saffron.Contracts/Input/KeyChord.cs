@@ -29,4 +29,7 @@ public static class KeyNames
     public const string Enter = "Enter";
     public const string Escape = "Escape";
     public const string Tab = "Tab";
+
+    /// <summary>The Delete key (not Backspace): deletes the focused side-panel thread, after asking (DQ-23).</summary>
+    public const string Delete = "Delete";
 }

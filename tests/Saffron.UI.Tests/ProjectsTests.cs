@@ -501,14 +501,14 @@ public sealed class ThreadPlaceTests
     [Fact]
     public void A_repository_out_of_reach_is_said_first_and_one_commit_is_singular()
     {
-        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", HasUncommittedChanges: true, CommitsAhead: 1, RepositoryReachable: false, "main");
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 2, CommitsAhead: 1, RepositoryReachable: false, "main");
 
         PlaceSentences.DeleteWarnings(prompt).ShouldBe(
         [
             "The branch stays in the repository, which Saffron cannot reach.",
             "The worktree has changes that are not committed; removing it loses them.",
         ]);
-        PlaceSentences.DeleteWarnings(prompt with { RepositoryReachable = true, HasUncommittedChanges = false })
+        PlaceSentences.DeleteWarnings(prompt with { RepositoryReachable = true, UncommittedChanges = 0 })
             .ShouldBe(["The branch has 1 commit that is not on main."]);
     }
 
@@ -516,7 +516,7 @@ public sealed class ThreadPlaceTests
     public void A_worktree_saffron_did_not_check_says_its_changes_are_unknown()
     {
         // Review F3 (X2c-I10): git was not run in the worktree.
-        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", HasUncommittedChanges: true, CommitsAhead: 0, RepositoryReachable: true, "main", ChangesUnknown: true);
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, "main", ChangesUnknown: true);
 
         PlaceSentences.DeleteWarnings(prompt).ShouldBe(["Saffron couldn't check this worktree for changes; removing it may lose some."]);
     }

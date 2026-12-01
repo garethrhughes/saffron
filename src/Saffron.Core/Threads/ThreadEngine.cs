@@ -50,7 +50,7 @@ internal sealed partial class ThreadEngine(
         [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable, RunErrorKind.FolderUnsafe, RunErrorKind.RuntimeManaged,
          RunErrorKind.SandboxUnavailable, RunErrorKind.WorkspaceMissing, RunErrorKind.SandboxCheckoutGit];
 
-    private static readonly DeletionPrompt NoWorktree = new(HasWorktree: false, Branch: null, HasUncommittedChanges: false, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null);
+    private static readonly DeletionPrompt NoWorktree = new(HasWorktree: false, Branch: null, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null);
 
     /// <summary>A checkpoint of streaming text at most this long after text arrived; with the store's batch window it is the 250 ms of ADR 0011.</summary>
     private static readonly TimeSpan CheckpointInterval = TimeSpan.FromMilliseconds(200);
@@ -198,7 +198,7 @@ internal sealed partial class ThreadEngine(
         }
 
         Git.WorktreeFacts facts = await git.InspectAsync(WorktreeOf(workspace), cancellationToken).ConfigureAwait(false);
-        return new DeletionPrompt(HasWorktree: true, workspace.Branch, facts.HasUncommittedChanges, facts.CommitsAhead, facts.RepositoryReachable, workspace.BaseRef, ChangesUnknown: !facts.ChangesChecked);
+        return new DeletionPrompt(HasWorktree: true, workspace.Branch, facts.UncommittedChanges, facts.CommitsAhead, facts.RepositoryReachable, workspace.BaseRef, ChangesUnknown: !facts.ChangesChecked);
     }
 
     public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)

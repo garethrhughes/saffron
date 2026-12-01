@@ -245,7 +245,7 @@ public static partial class Fixtures
     private static FakeWorld DeletingWorktree(TimeProvider? time)
     {
         FakeWorld world = InWorktree(time);
-        world.Threads.SetDeletionPrompt(MainThread, new DeletionPrompt(HasWorktree: true, WorktreeBranch, HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, MainBase));
+        world.Threads.SetDeletionPrompt(MainThread, new DeletionPrompt(HasWorktree: true, WorktreeBranch, UncommittedChanges: 3, CommitsAhead: 3, RepositoryReachable: true, MainBase));
         return world;
     }
 

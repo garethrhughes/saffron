@@ -107,7 +107,7 @@ public static class PlaceSentences
             // Review F3 (X2c-I10): git was not run in the worktree. PLACEHOLDER wording (DQ-50).
             lines.Add("Saffron couldn't check this worktree for changes; removing it may lose some.");
         }
-        else if (prompt.HasUncommittedChanges)
+        else if (prompt.UncommittedChanges > 0)
         {
             lines.Add("The worktree has changes that are not committed; removing it loses them.");
         }

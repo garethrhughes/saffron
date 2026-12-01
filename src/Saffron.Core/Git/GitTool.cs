@@ -37,7 +37,7 @@ public sealed record WorktreeRecord(string ThreadId, string CommonDirectory, str
 /// False when git was not run in the worktree because its <c>.git</c> link is not the one git made (review F3), or the
 /// repository's configuration is refused: whether it has changes is not known.
 /// </param>
-public sealed record WorktreeFacts(bool Present, bool HasUncommittedChanges, int CommitsAhead, bool RepositoryReachable, bool ChangesChecked = true);
+public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, bool ChangesChecked = true);
 
 /// <summary>What removing a worktree did (feature 0004, section 4.5).</summary>
 /// <param name="Code">Null when everything asked for was done; otherwise a fixed code for the log (1064).</param>
