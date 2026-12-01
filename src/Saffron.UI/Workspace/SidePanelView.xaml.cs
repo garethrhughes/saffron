@@ -1,4 +1,6 @@
 using Microsoft.Maui.Controls;
+using Saffron.UI.Controls;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Workspace;
 
@@ -7,6 +9,20 @@ public sealed partial class SidePanelView : ContentView
     public SidePanelView()
     {
         InitializeComponent();
+    }
+
+    // DQ-23: a started thread's row has a context menu with Delete thread…. It is built here with the row's own command:
+    // on the GTK backend a flyout item declared in XAML gets no binding context, so a bound command never runs.
+    private void OnThreadRowBound(object? sender, EventArgs args)
+    {
+        if (sender is not ContentButton row)
+        {
+            return;
+        }
+
+        FlyoutBase.SetContextFlyout(row, row.BindingContext is SidePanelEntry { DeleteCommand: { } delete }
+            ? new MenuFlyout { new MenuFlyoutItem { Text = PlaceSentences.DeleteThreadItem, Command = delete } }
+            : null);
     }
 }
 

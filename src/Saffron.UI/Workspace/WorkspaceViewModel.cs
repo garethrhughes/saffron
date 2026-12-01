@@ -76,11 +76,6 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
     /// </summary>
     public IRelayCommand? DeleteCommand { get; init; }
 
-    public bool CanDelete => DeleteCommand is not null;
-
-    /// <summary>The context menu's one item.</summary>
-    public string DeleteItemText { get; } = PlaceSentences.DeleteThreadItem;
-
     public bool IsSectionLabel => Kind == SidePanelEntryKind.SectionLabel;
 
     public bool IsScratchpadThread => Kind == SidePanelEntryKind.ScratchpadThread;
