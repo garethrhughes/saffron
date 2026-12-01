@@ -100,7 +100,7 @@ public static class Fixtures
             WaitingApproval => Waiting(time, [new WaitingCommand("npm install --save-dev msw", ApprovalOfferKind.Prefix, "npm install")]),
             WaitingApprovalExact => Waiting(time, [new WaitingCommand("npm test 2>&1 | tail -5", ApprovalOfferKind.Exact, null)]),
             WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None, null)]),
-            TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Prefix, "echo"), new WaitingCommand("echo b", ApprovalOfferKind.Prefix, "echo")]),
+            TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact, null), new WaitingCommand("echo b", ApprovalOfferKind.Exact, null)]),
             _ => null,
         };
         if (world is not null && parts.Length == 2)

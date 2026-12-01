@@ -56,12 +56,10 @@ internal sealed partial class ThreadEngine
             entry.Pending.Remove(pending);
             bool allowed = answer != ApprovalAnswer.Deny;
             string? kept = allowed || string.IsNullOrWhiteSpace(note) ? null : note;
-            if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind != ApprovalOfferKind.None)
+            if (answer == ApprovalAnswer.AlwaysAllow && pending.Offer.Kind == ApprovalOfferKind.Exact && pending.Command is string exact)
             {
-                string id = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
-                added = pending.Offer.Kind == ApprovalOfferKind.Prefix
-                    ? CommandRule.Prefix(id, pending.Card.Tool, pending.Offer.Words!)
-                    : CommandRule.Exact(id, pending.Card.Tool, pending.Command ?? string.Empty);
+                // Section 4.3 (second review round): Always allow stores the exact command, never a prefix.
+                added = CommandRule.Exact(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"), pending.Card.Tool, exact);
             }
 
             scope = !allowed ? string.Empty : added is not null ? ScopeAlways : ScopeOnce;
@@ -73,8 +71,8 @@ internal sealed partial class ThreadEngine
             ops.Add(new AppendEvent(decided));
             if (added is not null)
             {
+                // Infosec N3: the rule joins the thread's set only once its write has succeeded (below).
                 ops.Add(new AddPermissionRule(new PermissionRuleRecord(entry.Id, added, time.GetUtcNow(), decided.Seq)));
-                (entry.Rules ??= []).Add(added);
             }
 
             decision = allowed ? new PermissionAllowed() : new PermissionDenied(PermissionMessages.UserDenied(kept));
@@ -105,6 +103,14 @@ internal sealed partial class ThreadEngine
             notifier.Withdraw(pending.NotificationId);
             pending.Answer.TrySetResult(new PermissionDenied(PermissionMessages.NotRecorded));
             throw;
+        }
+
+        if (added is not null)
+        {
+            using (entry.Enter())
+            {
+                (entry.Rules ??= []).Add(added);
+            }
         }
 
         notifier.Withdraw(pending.NotificationId);
@@ -159,7 +165,7 @@ internal sealed partial class ThreadEngine
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
                     asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.EveryCommandSentence,
-                    evaluation.Offer.Kind, evaluation.Offer.Kind == ApprovalOfferKind.Prefix ? string.Join(' ', evaluation.Offer.Words!) : null, MoreWaiting: 0);
+                    evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
                 if (entry.State != ThreadState.NeedsYou)

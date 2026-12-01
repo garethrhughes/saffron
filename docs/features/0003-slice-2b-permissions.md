@@ -596,75 +596,44 @@ Every branch ends in a `decision` event written **in the same flushed transactio
 
 ### 4.3 What Always allow stores, and how a command matches (O-2)
 
-A rule is `{tool: "Bash", kind: prefix, words: ["npm", "install"]}` or `{tool: "Bash", kind: exact,
-text: "<the command, byte for byte>"}`. Saffron's own matcher decides; the thread's rules are never
-passed to the CLI (every Bash call reaches the hub through the `ask` rule).
+**Rewritten in the second review round (2026-12-01; decision taken on the owner's behalf, pending review).** The first
+design stored a prefix of words and matched it on "plain" commands, with denylists of program names that could not
+have one. Review found it stretched three times: bash builtins that evaluate quoted text (`test -v 'a[$(cmd)]'`,
+`printf -v`, `declare`, `read`, `let`, `trap`); one-word rules that then matched any arguments (`yarn node -e …`,
+`npm exec`, `go run`), and "known subcommands" whose options name a command (`go build -toolexec`, `go vet -vettool=`,
+`go test -exec`, `npm install --script-shell`, `cargo build --config …runner=`, `dotnet build -p:PreBuildEvent=`); and
+names the lists missed (`vim.tiny -es -c '!cmd'`, `vimdiff`, `vim.basic`, `rvim`, `gvim`, `editor`, `sensible-editor`,
+`wget --use-askpass`, `run-parts`, versioned names). So in 2b:
 
-**A command is plain** when all of these hold:
-
-1. No control character (U+0000 to U+001F, U+007F), no U+2028 or U+2029, no bidirectional control
-   (U+202A to U+202E, U+2066 to U+2069). A newline is a second command.
-2. It splits into words on spaces and tabs, where `'…'` is literal and `"…"` is allowed only if it
-   holds none of `$`, `` ` ``, `\`, `!`. Outside quotes none of these appear:
-   `;` `&` `|` `<` `>` `(` `)` `$` `` ` `` `\` `{` `}` `[` `]` `*` `?` `~` `!` `#`. An unclosed quote is
-   not plain. So `&&`, `||`, `;`, pipes, `$(…)`, backticks, redirections, globs, brace and tilde
-   expansion and comments all make a command not plain.
-3. The first word has no `=` (an assignment prefix such as `FOO=1 npm …`) and no `/`.
-4. The first word is not one of `CommandRules.NoPrefix`: shells and wrappers (`sh`, `bash`, `zsh`,
-   `dash`, `ksh`, `fish`, `env`, `sudo`, `doas`, `su`, `pkexec`, `xargs`, `exec`, `eval`, `source`,
-   `.`, `command`, `builtin`, `nohup`, `setsid`, `timeout`, `nice`, `ionice`, `time`, `watch`,
-   `strace`, `ltrace`, `chroot`, `unshare`, `nsenter`, `bwrap`, `firejail`, `flatpak-spawn`,
-   `systemd-run`, `ssh`), and runners of arbitrary text (`find`, `awk`, `gawk`, `sed`, `perl`,
-   `python`, `python3`, `node`, `bun`, `deno`, `ruby`, `php`, `lua`, `Rscript`, `pwsh`, `npx`, `bunx`,
-   `pnpx`, `uvx`). Adding a name only narrows.
-
-**Amended by the review fixes (A, 2026-12-01; pending review).** Verified on bash 5.3.9: `test -v 'a[$(cmd)]'`,
-`printf -v 'b[$(cmd)]' x`, `declare -a 'c[$(cmd)]=1'`, `read 'd[$(cmd)]'`, `let 'a[$(cmd)]=1'` and `trap 'cmd' EXIT` run
-the quoted command, and `git -c alias.x='!cmd' x`, `git rebase -x`, `git fetch --upload-pack`, `git grep -O`,
-`make --eval`, `tar --to-command`, `rsync -e` run a command named in an argument; each was a plain command with a
-prefix offer. Now:
-
-- **A1.** A `$` or a backtick anywhere, single quotes included, makes a command not plain.
-- **A2.** No prefix rule is offered or matched for a bash builtin or reserved word
-  (`CommandRules.BashBuiltinsAndReservedWords`, bash 5.3's `compgen -b -k`, checked against bash by a test); those get
-  the exact rule. Interpreters, shells and launchers get nothing (as `NoPrefix`), matched by normalised name (trailing
-  version digits, dots and dashes removed): anything ending in `sh`, starting with `python` or `pypy`, or in
-  `CommandRules.Interpreters` (`nodejs`, `ts-node`, `tsx`, `mawk`, `nawk`, `R`, `julia`, `tclsh`, `expect`, `gdb`,
-  `vim`, `nvim`, `ex`, `emacs`, `parallel`, `prlimit`, `setpriv`, `runuser`, `sg`, `fakeroot`, `torsocks`,
-  `proxychains`, and more).
-- **A3.** A one-word prefix is offered only for a one-word command; a two-word prefix only when the second word is a
-  known subcommand of the program (`npm install`, `cargo build`, `dotnet test`, …). Programs whose arguments can name a
-  command (`CommandRules.ExactOnly`: `git`, `tar`, `rsync`, `make`, `sort`, `man`, `docker`, …) get the exact rule only.
-  A stored prefix rule is checked again against all of this when it is matched.
-- **A4.** When syntax other than a word end (`;` `&` `|` `<` `>`) stops the reading inside the first word (`b$x -c …`,
-  `l\s`), the program is not known: nothing beyond Allow once and Deny.
-- **A5.** CLI 2.1.332 runs each command as `/bin/bash -c` (through `apply-seccomp` inside `bwrap`, after sourcing its
-  `snapshot-bash-*.sh`), traced with `strace -f -e execve` on 2026-12-01, whatever the user's login shell (here `fish`).
-  The lists are written against bash. A CLI that ran another shell would need them redone before its version is tested
-  (M-B6).
-
-**A prefix rule matches** a command only if the command is plain and its first N words, after quote
-removal, equal the rule's N words, ordinally. `npm` does not match `/usr/bin/npm` or `./npm`.
-**An exact rule matches** only the identical string.
+- **Always allow stores the exact command only**: `{tool: "Bash", kind: exact, text: "<the command, byte for byte>"}`.
+  It matches only the identical string, ordinally. Saffron's own matcher decides; the rules are never passed to the
+  CLI (every Bash call reaches the hub through the `ask` rule).
+- **It is offered only for a plain command**, one whose text is all it does:
+  1. Not blank; no control character but a tab (U+0000 to U+001F, U+007F to U+009F, U+2028, U+2029, the
+     bidirectional controls U+202A to U+202E and U+2066 to U+2069, U+200B to U+200F, U+061C, U+FEFF). A newline is a
+     second command.
+  2. No `$` or backtick anywhere, single quotes included (a builtin may evaluate quoted text).
+  3. Outside quotes none of `;` `&` `|` `<` `>` `(` `)` `\` `{` `}` `[` `]` `*` `?` `~` `!` `#`; inside double quotes
+     none of `\` `!`; every quote closed. So compounds, pipes, redirects, globs, brace and tilde expansion and
+     comments are not plain.
+- **A command that is not plain gets no Always allow** (Allow once and Deny only): text with an expansion or a glob
+  can do something different each time it runs, so its exact text does not name one action.
+- **Prefix rules are deferred** until a positive allowlist of safe forms is designed (a later slice). A prefix rule
+  can only exist in a database written before this change (the `permission_rule.match_kind` column keeps `prefix`;
+  migration `0003_permissions.sql` is unchanged, as applied scripts are never edited); it is read and never matches.
+- **What it does not cover (R-030):** an exact command that runs files the agent can edit (`npm test` runs
+  `package.json` scripts, `make` a `Makefile`, `./build.sh` itself). The button names exactly what is stored, rules are
+  per thread, and the sandbox bounds what that code can reach.
+- **The shell** (A5 of the first round, kept): CLI 2.1.332 runs each command as `/bin/bash -c` (through `apply-seccomp`
+  inside `bwrap`, after sourcing its `snapshot-bash-*.sh`), traced with `strace -f -e execve` on 2026-12-01, whatever
+  the user's login shell (here `fish`). The plain check is written against bash.
 
 **What the card offers** (`CommandRules.Offer`):
 
 | The command | Always allow stores | Button |
 |---|---|---|
-| Plain, first word may have a prefix (A2, A3), second word a known subcommand | prefix of two words | Always allow `npm install` in this thread |
-| Plain, one word, which may have a prefix | prefix of that word | Always allow `ls` in this thread |
-| Plain otherwise, or a builtin, or on `ExactOnly` (A2, A3) | exact | Always allow this exact command in this thread |
-| Not plain only because of rule 2 (a compound, a redirect, a glob…) and rules 3, 4 hold for its first word | exact | Always allow this exact command in this thread |
-| First word path-like, an assignment, on `NoPrefix`, an interpreter family (A2), or cut short by syntax (A4) | nothing | Not drawn: Allow once and Deny only |
-
-Why conservative: the CLI's own matcher splits compound commands and understands wrappers (docs,
-permissions: "Every subcommand must be allowed for a compound command to run without a prompt"), but
-"a deny or ask rule … isn't a security boundary around the program", and Saffron's rule is the only
-thing between an agent and an unasked command. A prefix rule cannot be stretched by appending `&&`,
-`;`, `|`, `$(…)`, a newline or a redirect, because any of those makes the command not plain. What it
-does not cover (R-030): a plain command whose program runs code the agent wrote (`npm install` runs
-`package.json` scripts; `make` runs a `Makefile`); the button names exactly what is stored, and the
-sandbox bounds what that code can reach.
+| Plain | the exact text | Always allow this exact command in this thread (DQ-37) |
+| Not plain | nothing | Not drawn: Allow once and Deny only |
 
 ### 4.4 The catching rule
 
@@ -1422,6 +1391,7 @@ change broken once and seen red (mutation check), all pending review by Gareth H
 | D. Reviewer 7, infosec F5: the turn-end sweep killed the CLI's group and session by pid after the CLI was reaped, so a reused pid could take a stranger's group or session | `ProcessTree` takes the CLI's start ticks; after the exit it spares a group or session whose leader pid now names a newer process, and kills only session members that started no earlier than the CLI (as `ProcessSweep.SessionWasReused`). Later fix recorded under R-028 and R-029: the hub reads the peer's pid by `SO_PEERCRED` and then its facts from `/proc`, a window in which the pid can change hands; `SO_PEERPIDFD` and pidfds (`pidfd_open`, `pidfd_send_signal`) would close both | Adapter `ProcessTreeTests`: `A_session_whose_leader_pid_was_reused_is_spared`, `A_process_in_the_session_older_than_the_cli_is_spared`, `After_the_cli_exits_what_is_left_in_its_session_is_killed`. Mutations, each red: reuse guard off (2), start-ticks filter off (2) |
 | E. Reviewer 8: every data folder of a user shared `$XDG_RUNTIME_DIR/saffron/hub.sock`, so a second Saffron on another data folder failed closed (`hub_in_use`) | The runtime-folder socket is named `hub-<8 hex>.sock` from the SHA-256 of the data folder's path (`HubEndpoint.RuntimeSocketName`); 17 bytes, within the 107-byte limit with the usual `/run/user/<uid>`, and X2b-I7's fallback still applies; `<data>/run/hub.sock` is per folder already | Bridge `Two_data_folders_get_two_sockets_in_the_runtime_folder`, `A_private_runtime_folder_holds_the_socket_under_saffron` (name shape); both red before. Mutation (the hash ignores the folder): red (1) |
 | F. Infosec F2, F3 | Data inventory (`docs/privacy/data-inventory.md`): approvals and denials now real with file and line, the deny note in `decision` (`ThreadEngine.Permissions.cs:58`, `:71`), command output, new rows for `permission_rule`, `live_process` and the bridge's socket and capability, the notification daemon as a processor, the Logs and Anthropic rows extended for 2b. Risk register: R-028 to R-031 added from section 15 (R-028 with the F4 note and the peer-credential window, R-029 with pid reuse, R-030 widened); R-017's 2b change was already in; R-023's F12 treatment applied. Status set to Built, in review. Corrections log rows 16 and 17 | Engine `Delete_removes_everything_the_thread_owned` now writes a rule (holding the canary) and a process mark first and asserts none is left; mutation (deletion forgets no process mark): red |
+| Round 2 (reviewer BLOCK, infosec REQUIRES CHANGES): prefix rules still stretched: a one-word rule (offered for a bare `yarn`, `npm`, `go`) matched any arguments in `Matches`; known subcommands take commands in options (`go build -toolexec`, `go vet -vettool=`, `go test -exec`, `npm install --script-shell`, `cargo build --config …runner=`, `dotnet build -p:PreBuildEvent=`); names missed (`vim.tiny -es -c '!cmd'`, `vimdiff`, `vim.basic`, `rvim`, `gvim`, `editor`, `sensible-editor`, `wget --use-askpass`, `run-parts`) | Design changed on the owner's behalf, pending review: Always allow stores the exact command only, offered only for a plain command; a command that is not plain gets none; any stored prefix rule never matches. The prefix machinery (builtin, interpreter, `ExactOnly` and subcommand lists, prefix shape) is removed: `CommandRules.cs` from 357 lines to 147. Section 4.3 rewritten, O-2 answer changed to (c), D-10, R-030, DQ-47. Infosec N3: the Always-allow rule joins the thread's in-memory set only after its write succeeded. Fixtures: `two-waiting` now exact; `waiting-approval` keeps the frame's prefix label for the geometry check (DQ-47) | `CommandRulesTests`: every bypass of both rounds offers exact (plain) or nothing (not plain), and an exact rule made from the shorter command does not match it (21 pairs); stored prefix rules never match. 48 red on the round-1 matcher. Mutations, each red: exact compare made a prefix (15), tool ignored (1), every command offered (46), `$` in single quotes allowed (7), operators allowed (17), unclosed quote allowed (2). Engine `An_always_allow_that_could_not_be_written_adds_no_rule_and_the_same_command_asks_again` (red before: the second identical command ran unasked; mutation putting the rule back before the write: red); `Always_allow_stores_a_thread_rule_and_another_thread_still_asks` now exact |
 | Reviewer 4: the end state and AC-2 were never seen live | Not code: stays with the owner. **Owed:** M-B1 (end state: card, diamond, pill, notification, Allow once runs a command, asks again), M-B2 (Always allow), M-B3 (Pause and app death with a running command), M-B4 (quit and reopen, then Retry asks again), M-B5 (canary search of the logs), all after Y-1 is fixed on the owner's machine | — |
 | (Found while gating A) `HubTests.Another_users_connection_is_refused_and_nothing_is_decided` failed once under the full suite | The test's hello write now tolerates the hub having closed first (the peer check refuses before the hello is read); the close is then seen by the read, as the test asserts | Full suite, twice |
 
@@ -1493,7 +1463,7 @@ New rows for the register (Open, owner Gareth Hughes, review pending), to be add
 |---|---|---|---|---|
 | R-028 | The CLI trusts whatever answers its permission tool. A process that can write the app's folder could swap `saffron-bridge` between Saffron's file check and the CLI's start of it | Low | High | Digest of the file before spawn, of the running image and its mapped files at connect; the turn fails at `init` unless the run was claimed by a verified peer whose parent is the CLI; agent commands are sandboxed to the working folder for writes (V2b-10). Residual: the race itself, by a writer outside the sandbox |
 | R-029 | A command that leaves the CLI's session (`setsid`, a daemon, `systemd-run --user`, cron) survives Stop, the turn's end and the app's death. Every command does so by default: the CLI's wrapper calls `setsid()` and `bwrap` adds `--new-session` (V2b-8, Y-3) | Medium | Medium | Group kill, then each descendant's session killed and "no descendant left" checked at Stop and turn end (Y-3); `PR_SET_PDEATHSIG`; for app death a command relies on the CLI's chain (fd-7 pipe, `--die-with-parent`, PID namespace), which the bridge's watchdog and the sweep (by session) do not reach; background calls denied (O-5). Residual: a command that escapes the PID namespace or the chain; measured by M-B3 and V2b-9 once Y-1 is fixed |
-| R-030 | An Always-allow prefix rule covers every argument after it, and some programs run code the agent wrote (`npm install` runs `package.json` scripts, `make` a `Makefile`). **Widened by the review:** bash builtins evaluate quoted text (`test -v 'a[$(cmd)]'`, `printf -v`, `declare`, `read`, `let`, `trap`), and many programs run a command named in an option (`git -c alias.x='!cmd'`, `git rebase -x`, `tar --to-command`, `rsync -e`, `make --eval`, `sort --compress-program`); a denylist of names cannot be complete | Medium | High | Conservative matcher (section 4.3, amended A1 to A5): operators, substitutions, redirects, newlines, globs, assignments and any `$` or backtick (even single-quoted) never match a prefix; no prefix for a builtin, a reserved word, an interpreter family or a command-naming program; a one-word prefix only for a one-word command, two words only for a known subcommand; the button names exactly what is stored; rules are per thread; the sandbox bounds writes and network. Residual: a program not on the lists whose options run text; checked against bash 5.3 only |
+| R-030 | An Always-allow rule lets a command run again unasked, and an exact command can run files the agent can edit (`npm test` runs `package.json` scripts, `make` a `Makefile`, `./build.sh` itself). The prefix stretch (builtins evaluating quoted text, one-word rules, options that name a command, names a denylist missed) is removed: rules are exact only since the second review round | Medium | Medium | Exact text only, offered only for a plain command (section 4.3): no `$`, backtick, operator, glob or control character; a command that is not plain gets no Always allow; the button names exactly what is stored; rules are per thread; the sandbox bounds writes and network. Residual: what the exact command runs from files the agent can change |
 | R-031 | The sandbox is the CLI's, read from its options on 2.1.332 but not measured (Y-1): the home folder is hidden except the working folder; `/tmp`, `/var`, `/opt`, `/run`, `/mnt`, `/root`, `/home` are bound writable (Y-7); no network; reads reach most of the machine outside `~` | Medium | High | V2b-10 (options read); `denyRead` for the data folder and `~/.claude` kept as a guard (O-6); M-B6 per CLI version; measured once Y-1 is fixed. Residual: `/tmp` and `/var/tmp` are shared by every thread's commands and the rest of the user's session; reads outside `~` are open, and their output reaches the model |
 
 Changed rows:
@@ -1564,7 +1534,10 @@ The owner chose to run without stopping: each question has a recommendation, tak
 - *(c) Exact text only.* Consequence: the safest and the least useful; the frame's "commands starting
   npm install" cannot be offered.
 - **Recommendation: (a).**
-- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.** **Changed in the second review round
+  (2026-12-01), on the owner's behalf, pending review: (c), exact text only, and only for a plain command** (section
+  4.3). Every denylist that kept (a) safe leaked in review; prefix rules wait for a positive allowlist of safe forms
+  (a later slice). The frame's "Always allow `npm install` in this thread" cannot be offered (DQ-47).
 
 **O-3 Do agent commands get network access in 2b?**
 - *(a) None.* The sandbox's default (an empty `allowedDomains`). Consequence: `npm install`, `pip
@@ -1651,6 +1624,11 @@ copied into the Saffron collection's designer-questions note.
 - **DQ-45** (from the UI build) How the card's buttons wrap in a narrow thread (as built: CSS flex-wrap with an 8 px
   gap both ways; "The agent is paused" moves to a line of its own, right-aligned, once less than 120 px is left
   beside Deny).
+- **DQ-47** (second review round) The frame's Always allow names a prefix ("Always allow `npm install` in this thread"),
+  which 2b no longer offers: every Always allow is "this exact command" (section 4.3). As built: the UI still draws the
+  prefix label if given one, and the `waiting-approval` fixture keeps it so the WsApproval geometry check measures the
+  frame's button; the engine never produces it. Question: redraw the frame with the exact variant, or keep the
+  prefix design for a later slice's allowlist.
 - **DQ-46** (from the UI build) The card between an answer and its going (as built: all three buttons disabled, the
   placeholder half opacity of DQ-7, until the engine moves the card to the next request or removes it).
 
@@ -1679,7 +1657,7 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-7 | Spawn contract v5 (section 3): `--mcp-config` bridge only, `--permission-prompt-tool`, no `--permission-prompts`, `ask` for all six tools, sandbox keys, bridge tool denied by name | O-1; S3's recommended set; the scrub forces the sandbox | Supersedes ADR 0020 points 1 to 3 |
 | D-8 | `init` must show the bridge connected and the sandbox on, and the run claimed | A CLI that dropped the bridge or the sandbox fails before the model runs | Slice 1's "mcp_servers empty" |
 | D-9 | Evaluation order: fixed rules (granted, verdict, unsandboxed, background), then file tools allowed in the folder, then thread rules for commands, then the user (section 4.2) | One place decides, before the call runs | Nothing |
-| D-10 | Always allow: conservative prefix or exact rules (O-2) | A rule cannot be stretched by shell syntax | Nothing |
+| D-10 | Always allow: conservative prefix or exact rules (O-2). **Second review round: exact text only, for a plain command** (section 4.3) | A rule cannot be stretched by shell syntax or by arguments | Nothing |
 | D-11 | `tool_call` and `decision` flushed before every answer; `request` only when asked; one `tool_call` per call id whichever channel arrives first | ADR 0011's rule restored | Supersedes ADR 0021 point 1 for hub-decided calls |
 | D-12 | No timer while a request waits; the tool ceiling from the allow; progress every 60 s; server `timeout` at its maximum; a runtime give-up is `expired` | AC-5; S3's two fixes | 2a's ceiling from `tool_use` |
 | D-13 | Quit or crash with a request waiting: Failed with Retry, `app_closed` (O-4) | The CLI cannot outlive the app | Nothing |

@@ -43,7 +43,7 @@ public sealed class PermissionEngineTests
     {
         PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "ls", flags: PermissionFlags.UnsandboxedRequested);
 
-        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Prefix("r1", "Bash", ["ls"])]);
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r1", "Bash", "ls")]);
 
         evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.Unsandboxed, PermissionMessages.Unsandboxed));
     }
@@ -73,8 +73,7 @@ public sealed class PermissionEngineTests
 
         evaluation.Outcome.ShouldBe(PermissionOutcome.Ask);
         evaluation.Rule.ShouldBe(PermissionRules.EveryCommand);
-        evaluation.Offer!.Kind.ShouldBe(ApprovalOfferKind.Prefix);
-        evaluation.Offer.Words.ShouldBe(["npm", "install"]);
+        evaluation.Offer.ShouldBe(new CommandOffer(ApprovalOfferKind.Exact, null));
     }
 
     [Fact]
@@ -82,17 +81,17 @@ public sealed class PermissionEngineTests
     {
         PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "ls -la");
 
-        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Prefix("r-ls", "Bash", ["ls"])]);
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r-ls", "Bash", "ls -la")]);
 
         evaluation.ShouldBe(PermissionEvaluation.Allow(PermissionBy.ThreadRule, "r-ls"));
     }
 
     [Fact]
-    public void A_compound_command_after_a_matching_prefix_still_asks()
+    public void A_longer_command_than_an_exact_rule_still_asks()
     {
         PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "ls; touch x");
 
-        PermissionEngine.Evaluate(request, Granted, [CommandRule.Prefix("r-ls", "Bash", ["ls"])]).Outcome.ShouldBe(PermissionOutcome.Ask);
+        PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r-ls", "Bash", "ls")]).Outcome.ShouldBe(PermissionOutcome.Ask);
     }
 
     [Fact]

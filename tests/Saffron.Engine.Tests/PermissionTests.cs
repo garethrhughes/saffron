@@ -71,8 +71,8 @@ public sealed class PermissionTests : IAsyncDisposable
             card.Input.ShouldBe(Npm);
             card.Reason.ShouldBe("Add msw for mocking");
             card.RuleSentence.ShouldBe("Every command asks first in this thread.");
-            card.Offer.ShouldBe(ApprovalOfferKind.Prefix);
-            card.OfferLabel.ShouldBe("npm install");
+            card.Offer.ShouldBe(ApprovalOfferKind.Exact);
+            card.OfferLabel.ShouldBeNull();
             card.MoreWaiting.ShouldBe(0);
             view.ToolCalls.Single(call => call.Seq == card.CallSeq).Status.ShouldBe(ToolCallStatus.WaitingForYou);
             _fixture.Notifier.Showing.ShouldHaveSingleItem().Thread.ShouldBe(thread);
@@ -84,7 +84,7 @@ public sealed class PermissionTests : IAsyncDisposable
             later.ToolCalls.Single(call => call.Seq == card.CallSeq).Status.ShouldBe(ToolCallStatus.WaitingForYou);
         }
 
-        _fixture.Column("SELECT json_extract(payload_json, '$.rule') || '/' || json_extract(payload_json, '$.offer') FROM event WHERE kind = 'request'").ShouldBe(["ask:every_command/prefix"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.rule') || '/' || json_extract(payload_json, '$.offer') FROM event WHERE kind = 'request'").ShouldBe(["ask:every_command/exact"]);
         _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["needs_you/approval"]);
         ask.Decided.IsCompleted.ShouldBeFalse();
     }
@@ -128,22 +128,22 @@ public sealed class PermissionTests : IAsyncDisposable
             (await first.Decided.WaitAsync(Token)).ShouldBeOfType<PermissionAllowed>();
             await view.WaitForStateAsync(ThreadState.Done);
 
-            // Later in the same thread: a command the rule covers runs without asking.
-            FakeAsk covered = FakeAsk.Command("c2", "npm install lodash");
+            // Later in the same thread: the same command runs without asking (the rule is exact, section 4.3).
+            FakeAsk covered = FakeAsk.Command("c2", Npm);
             _fixture.Provider.Enqueue(Asking(covered));
             await _fixture.Engine.Threads.SendAsync(thread, "And lodash", Token);
             (await covered.Decided.WaitAsync(Token)).ShouldBeOfType<PermissionAllowed>();
             await view.WaitForTurnAsync(2, ThreadState.Done);
         }
 
-        _fixture.Column("SELECT match_kind || ':' || words_json FROM permission_rule").ShouldBe(["prefix:[\"npm\",\"install\"]"]);
+        _fixture.Column("SELECT match_kind || ':' || exact_text FROM permission_rule").ShouldBe(["exact:" + Npm]);
         string ruleId = _fixture.Column("SELECT id FROM permission_rule").Single();
         _fixture.Column("SELECT json_extract(payload_json, '$.by') || '/' || coalesce(json_extract(payload_json, '$.rule'), '') FROM event WHERE kind = 'decision' ORDER BY seq")
             .ShouldBe(["user/" + ruleId, "thread_rule/" + ruleId]);
         Count("request").ShouldBe(1);
 
         // Another thread still asks.
-        FakeAsk other = FakeAsk.Command("c3", "npm install lodash");
+        FakeAsk other = FakeAsk.Command("c3", Npm);
         _fixture.Provider.Enqueue(Asking(other));
         ThreadId second = await _fixture.StartThreadAsync("Another");
         await using ThreadView otherView = _fixture.Observe(second);
@@ -273,6 +273,32 @@ public sealed class PermissionTests : IAsyncDisposable
         await Should.ThrowAsync<StoreWriteException>(() => fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token));
 
         (await ask.Decided.WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBe(new PermissionDenied("Saffron could not record your answer, so nothing ran."));
+    }
+
+    /// <summary>Second review round, infosec N3: an Always allow whose write failed leaves no rule behind, so the same command asks again.</summary>
+    [Fact]
+    public async Task An_always_allow_that_could_not_be_written_adds_no_rule_and_the_same_command_asks_again()
+    {
+        InterceptingStore? intercepting = null;
+        await using EngineFixture fixture = new() { WrapStore = inner => intercepting = new InterceptingStore(inner) };
+        await fixture.StartAsync();
+        FakeAsk first = FakeAsk.Command("c1", Npm);
+        fixture.Provider.Enqueue(Asking(first));
+        ThreadId thread = await fixture.StartThreadAsync("Install msw");
+        await using ThreadView view = fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        intercepting!.FailWrite = command => command.Ops.OfType<AddPermissionRule>().Any();
+        await Should.ThrowAsync<StoreWriteException>(() => fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, note: null, Token));
+        await first.Decided.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await view.WaitForAsync(seen => seen.Header?.State is not (ThreadState.Working or ThreadState.NeedsYou));
+
+        FakeAsk again = FakeAsk.Command("c2", Npm);
+        fixture.Provider.Enqueue(Asking(again));
+        await fixture.Engine.Threads.SendAsync(thread, "Try again", Token);
+        await again.Asked.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+
+        again.Decided.IsCompleted.ShouldBeFalse();
     }
 
     /// <summary>AC-8: the tool_call and its decision are committed before the answer is returned.</summary>
