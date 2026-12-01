@@ -1,0 +1,64 @@
+using System.Security.Cryptography;
+using System.Text;
+using Saffron.Core.Diagnostics;
+
+namespace Saffron.Engine.Testing;
+
+/// <summary>
+/// File identities for the engine tests (feature 0004, section 2.2) over real folders: whether a path is a folder, a file
+/// or a link comes from the file system; the owner is the user unless a test says otherwise; the device and inode come
+/// from the path, until <see cref="Replace"/> makes the folder at a path a different one (O-9).
+/// </summary>
+public sealed class FakeFileIdentityReader : IFileIdentityReader
+{
+    public const uint UserId = 1000;
+    public const uint SomeoneElse = 1001;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, uint> _owners = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ulong> _generations = new(StringComparer.Ordinal);
+
+    public bool IsSupported => true;
+
+    public uint CurrentUserId => UserId;
+
+    /// <summary>Makes <paramref name="path"/> owned by someone else.</summary>
+    public void OwnedBySomeoneElse(string path)
+    {
+        lock (_gate)
+        {
+            _owners[path] = SomeoneElse;
+        }
+    }
+
+    /// <summary>The folder at <paramref name="path"/> is now another folder: its inode changes.</summary>
+    public void Replace(string path)
+    {
+        lock (_gate)
+        {
+            _generations[path] = _generations.GetValueOrDefault(path) + 1;
+        }
+    }
+
+    public FileIdentity? Read(string path) => Lookup(path).Identity;
+
+    public FileLookup Lookup(string path)
+    {
+        FileInfo info = new(path);
+        bool link = info.Exists || Directory.Exists(path) ? info.LinkTarget is not null : info.LinkTarget is not null;
+        bool folder = !link && Directory.Exists(path);
+        bool file = !link && File.Exists(path);
+        if (!link && !folder && !file)
+        {
+            return new FileLookup(null, IsAbsent: true);
+        }
+
+        lock (_gate)
+        {
+            ulong inode = BitConverter.ToUInt64(SHA256.HashData(Encoding.UTF8.GetBytes(path)), 0) + _generations.GetValueOrDefault(path);
+            return new FileLookup(new FileIdentity(link, file, folder, _owners.GetValueOrDefault(path, UserId), UserId, 0x1C0, Device: 7, inode, Size: 0, ModifiedUnixMs: 0), IsAbsent: false);
+        }
+    }
+
+    public bool IsPrivateGroup(uint groupId) => groupId == UserId;
+}

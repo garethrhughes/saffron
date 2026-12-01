@@ -25,6 +25,9 @@ public sealed class FakeGitTool : IGitTool
     /// <summary>False: git is missing, so every probe says so and nothing can be made.</summary>
     public bool Available { get; set; } = true;
 
+    /// <summary>True: a worktree's folder is made on disk when it is added and deleted when it is removed, as git does.</summary>
+    public bool MakesFolders { get; set; }
+
     /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
     public string? AddFailure { get; set; }
 
@@ -106,6 +109,11 @@ public sealed class FakeGitTool : IGitTool
             }
 
             WorktreeRecord made = new(threadId, repository.CommonDirectory, path, branch, CommitOf(baseRef));
+            if (MakesFolders)
+            {
+                Directory.CreateDirectory(path);
+            }
+
             _worktrees.Add(made);
             _branches.Add(branch);
             return Task.FromResult(made);
@@ -154,6 +162,11 @@ public sealed class FakeGitTool : IGitTool
             }
 
             bool removed = _worktrees.RemoveAll(made => made.Path == worktree.Path) > 0;
+            if (MakesFolders && Directory.Exists(worktree.Path))
+            {
+                Directory.Delete(worktree.Path, recursive: true);
+            }
+
             bool deleted = deleteBranch && _branches.Remove(worktree.Branch);
             return Task.FromResult(new GitOutcome(removed, deleted, null));
         }

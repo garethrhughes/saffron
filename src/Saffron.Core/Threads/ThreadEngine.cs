@@ -25,7 +25,7 @@ namespace Saffron.Core.Threads;
 internal sealed partial class ThreadEngine(
     IAppPaths paths, IThreadStore store, BlobStore blobs, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
     ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, IBridgeHub hub, IProcessInspector processes, IUserNotifier notifier,
-    ILogger<ThreadEngine> logger) : IThreadService
+    Projects.ProjectService projects, Git.IGitTool git, ILogger<ThreadEngine> logger) : IThreadService
 {
     public const string ScratchpadLabel = "Scratchpad";
 
@@ -77,6 +77,8 @@ internal sealed partial class ThreadEngine(
             long last = highest.GetValueOrDefault(record.Id);
             ThreadEntry entry = new(record.Id, record.Title, record.CreatedAt)
             {
+                ProjectId = record.ProjectId,
+                Workspace = record.ProjectId is null ? null : await store.ReadWorkspaceAsync(record.Id, cancellationToken).ConfigureAwait(false),
                 State = record.State,
                 Reason = record.Reason,
                 ModelAlias = record.ModelAlias,
@@ -114,27 +116,27 @@ internal sealed partial class ThreadEngine(
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        if (source is not ScratchpadSource)
-        {
-            throw new NotSupportedException("Only a Scratchpad thread can be started in this slice.");
-        }
-
-        return Task.Run(() => StartCoreAsync(source, text, cancellationToken), cancellationToken);
+        return source is ProjectSource project
+            ? Task.Run(() => StartProjectAsync(project, text, placement: null, cancellationToken), cancellationToken)
+            : Task.Run(() => StartCoreAsync(source, text, cancellationToken), cancellationToken);
     }
 
     /// <summary>
-    /// Feature 0004, step 0: a Scratchpad placement starts a Scratchpad thread as before. Worktree and checkout
-    /// placements come with projects (stream A).
+    /// Feature 0004, sections 4.1 and 4.2: a project thread in a new worktree or in the project folder. A Scratchpad
+    /// placement is only for the Scratchpad, and a project placement only for a project.
     /// </summary>
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, CancellationToken cancellationToken)
     {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(placement);
-        if (placement.Kind != WorkspaceKind.Scratchpad)
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        return (source, placement.Kind) switch
         {
-            throw new NotSupportedException("Only a Scratchpad thread can be started in this slice.");
-        }
-
-        return StartAsync(source, text, cancellationToken);
+            (ScratchpadSource, WorkspaceKind.Scratchpad) => StartAsync(source, text, cancellationToken),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => Task.Run(() => StartProjectAsync(project, text, placement, cancellationToken), cancellationToken),
+            _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
+        };
     }
 
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
@@ -181,23 +183,28 @@ internal sealed partial class ThreadEngine(
         return entry is null ? Task.CompletedTask : Task.Run(() => StopCoreAsync(entry), cancellationToken);
     }
 
-    public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
+    /// <summary>Keeps a worktree (feature 0004, section 4.5): a caller that did not ask removes nothing of the user's repository.</summary>
+    public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken) => DeleteAsync(thread, WorkspaceRemoval.Keep, cancellationToken);
+
+    /// <summary>Feature 0004, section 4.5: what the delete prompt says. Only a worktree thread has anything to offer.</summary>
+    public async Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        if (catalog.Find(thread)?.Workspace is not { Kind: WorkspaceKind.Worktree } workspace)
+        {
+            return NoWorktree;
+        }
+
+        Git.WorktreeFacts facts = await git.InspectAsync(WorktreeOf(workspace), cancellationToken).ConfigureAwait(false);
+        return new DeletionPrompt(HasWorktree: true, workspace.Branch, facts.HasUncommittedChanges, facts.CommitsAhead, facts.RepositoryReachable, workspace.BaseRef);
+    }
+
+    public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ThreadEntry? entry = catalog.Find(thread);
-        return entry is null ? Task.CompletedTask : Task.Run(() => DeleteCoreAsync(entry), cancellationToken);
+        return entry is null ? Task.CompletedTask : Task.Run(() => DeleteCoreAsync(entry, removal), cancellationToken);
     }
-
-    /// <summary>Feature 0004, step 0: no thread has a worktree yet (stream A makes them), so every prompt is the slice 2b one.</summary>
-    public Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken)
-    {
-        lifecycle.EnsureReady();
-        return Task.FromResult(NoWorktree);
-    }
-
-    /// <summary>Feature 0004, step 0: with no worktree, either choice deletes as the one-argument form does.</summary>
-    public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken) =>
-        DeleteAsync(thread, cancellationToken);
 
     public IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken)
     {
@@ -323,8 +330,8 @@ internal sealed partial class ThreadEngine(
         new ComposerChip(ModelChipId, modelAlias, IsLiteral: true, HasMenu: false),
     ];
 
-    private static ThreadHeader Header(ThreadEntry entry) => new(
-        new ThreadId(entry.Id), entry.Title, new ThreadLocation(ThreadLocationKind.Scratchpad, ScratchpadLabel), entry.State, entry.Reason,
+    private ThreadHeader Header(ThreadEntry entry) => new(
+        new ThreadId(entry.Id), entry.Title, Location(entry), entry.State, entry.Reason,
         CanPause: entry.State is ThreadState.Working or ThreadState.NeedsYou);
 
     private ComposerState Composer(ThreadEntry entry) => new(
@@ -332,7 +339,7 @@ internal sealed partial class ThreadEngine(
         {
             ThreadState.NeedsYou => SendBlock.AwaitingApproval,
             ThreadState.Working => SendBlock.ThreadBusy,
-            _ => settings.Block,
+            _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
         Chips(entry.ModelAlias));
 
@@ -461,18 +468,50 @@ internal sealed partial class ThreadEngine(
 
         DateTimeOffset now = time.GetUtcNow();
         string id = Guid.CreateVersion7(now).ToString("N");
-        ThreadEntry entry = new(id, TitleOf(text), now) { State = ThreadState.Working, ModelAlias = settings.DefaultModelAlias, ProviderId = provider.Id.Value };
+        PrivateFiles.CreateDirectory(paths.ScratchDirectory(id));
+        return await CreateThreadAsync(new NewThread(source, text, approval, id, now, ProjectId: null, Workspace: null, []), () =>
+        {
+            // Nothing was created: the folder made for it goes too, and the caller keeps the draft.
+            PrivateFiles.DeleteDirectory(paths.ScratchDirectory(id));
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>What a new thread is made with: its first message, and for a project thread its workspace and the ops that go with it.</summary>
+    private sealed record NewThread(
+        ThreadSource Source, string Text, RuntimeApproval Approval, string Id, DateTimeOffset At, string? ProjectId, WorkspaceRecord? Workspace, IReadOnlyList<WriteOp> ExtraOps);
+
+    /// <summary>
+    /// One flushed transaction: the thread, its workspace, its first message, the draft cleared and the selection; then
+    /// the turn. When the write fails, <paramref name="undo"/> removes what was made for it and the caller keeps the draft.
+    /// </summary>
+    private async Task<StartThreadResult> CreateThreadAsync(NewThread made, Func<Task> undo)
+    {
+        (ThreadSource source, string text, RuntimeApproval approval, string id, DateTimeOffset now, string? projectId, WorkspaceRecord? workspace, _) = made;
+        ThreadEntry entry = new(id, TitleOf(text), now)
+        {
+            State = ThreadState.Working,
+            ModelAlias = settings.DefaultModelAlias,
+            ProviderId = provider.Id.Value,
+            ProjectId = projectId,
+            Workspace = workspace,
+        };
         ActiveTurn turn = new(new CancellationTokenSource()) { Approval = approval };
         entry.Turn = turn;
         List<WriteOp> ops =
         [
-            new InsertThread(new ThreadRecord(id, ProjectId: null, entry.Title, ThreadState.Working, ThreadStateReason.None, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
+            new InsertThread(new ThreadRecord(id, projectId, entry.Title, ThreadState.Working, ThreadStateReason.None, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
         ];
+        if (workspace is not null)
+        {
+            ops.Add(new InsertWorkspace(workspace));
+        }
+
+        ops.AddRange(made.ExtraOps);
         (string stepExecutionId, RunId runId) = BeginTurn(entry, text, ThreadState.Draft, ops);
         ops.Add(new SetDraft(DraftScopes.Of(source), string.Empty, now));
         ops.Add(new SetSetting(SelectionSettings.Key, SelectionSettings.ToJson(new ThreadSelected(new ThreadId(id))), now));
 
-        PrivateFiles.CreateDirectory(paths.ScratchDirectory(id));
         try
         {
             // Not cancellable: once the write is handed over it may commit, and a caller that gave up at that
@@ -481,13 +520,13 @@ internal sealed partial class ThreadEngine(
         }
         catch
         {
-            // Nothing was created: the folder made for it goes too, and the caller keeps the draft.
-            PrivateFiles.DeleteDirectory(paths.ScratchDirectory(id));
+            await undo().ConfigureAwait(false);
             turn.Dispose();
             throw;
         }
 
         catalog.AddAndSelect(entry);
+        projects.Publish(projectId);
         if (!lifecycle.IsReady)
         {
             // The app began to quit while the thread was being made: its turn is paused like any other.
@@ -602,7 +641,7 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> ContinueAsync(ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text)> decide, string? origin, CancellationToken cancellationToken)
     {
         RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
-        SendBlock block = approval.Block;
+        SendBlock block = approval.Block != SendBlock.None ? approval.Block : WorkspaceBlock(entry);
         string text;
         ActiveTurn turn;
         List<WriteOp> ops = [];
@@ -709,22 +748,33 @@ internal sealed partial class ThreadEngine(
                 }
             }
 
+            TurnFolder folder = await TurnFolderAsync(entry, turn.Token).ConfigureAwait(false);
             TurnRequest request = new()
             {
                 RunId = runId,
                 Session = entry.Session is string handle ? new ResumeSession(handle) : new NewSession(Guid.NewGuid()),
                 UserMessage = text,
                 ModelAlias = entry.ModelAlias,
-                WorkingDirectory = paths.ScratchDirectory(entry.Id),
+                WorkingDirectory = folder.WorkingDirectory,
+                Folder = folder.Kind,
+                WriteProtectedDirectories = folder.WriteProtected,
                 ProviderStateDirectory = paths.ProviderStateDirectory(entry.ProviderId, entry.Id),
                 Credential = settings.Credential,
                 GrantedTools = ScratchpadPolicy.Tools,
                 Runtime = turn.Approval?.Pin,
                 RuntimeUntestedAllowed = turn.Approval?.UntestedAllowed ?? false,
             };
-            TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
-            TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
-            (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
+            if (folder.Problem is string problem)
+            {
+                // Feature 0004, section 2.5: the project folder (My checkout) or the worktree folder is gone. Nothing is started.
+                end = new Failed(RunErrorKind.WorkspaceMissing, Retryable: false, RetryAfter: null, problem);
+            }
+            else
+            {
+                TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
+                TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
+                (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
+            }
         }
         catch (TurnBreachedException breach) when (turn.Token.IsCancellationRequested)
         {

@@ -2,6 +2,7 @@ using System.Text;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
@@ -135,6 +136,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     public DateTimeOffset CreatedAt { get; } = createdAt;
 
+    /// <summary>The project the thread belongs to; null for a Scratchpad thread (feature 0004, section 2.1).</summary>
+    public string? ProjectId { get; init; }
+
+    /// <summary>Where a project thread runs; null for a Scratchpad thread. Read once at load, written once at creation.</summary>
+    public WorkspaceRecord? Workspace { get; init; }
+
     public ThreadState State { get; set; }
 
     public ThreadStateReason Reason { get; set; }
@@ -254,11 +261,23 @@ internal sealed class ThreadCatalog
         }
     }
 
-    public IReadOnlyList<ThreadRow> Rows()
+    /// <summary>The Scratchpad's threads, newest first.</summary>
+    public IReadOnlyList<ThreadRow> Rows() => ProjectRows(null);
+
+    /// <summary>One project's threads (or the Scratchpad's, for null), newest first (feature 0004, section 2.3).</summary>
+    public IReadOnlyList<ThreadRow> ProjectRows(string? projectId)
     {
         lock (Gate)
         {
-            return [.. _ordered.Select(entry => entry.Row)];
+            return [.. _ordered.Where(entry => entry.ProjectId == projectId).Select(entry => entry.Row)];
+        }
+    }
+
+    public bool HasProjectThreads(string projectId)
+    {
+        lock (Gate)
+        {
+            return _ordered.Any(entry => entry.ProjectId == projectId);
         }
     }
 
@@ -293,7 +312,7 @@ internal sealed class ThreadCatalog
             _ordered.Insert(0, entry);
             _byId[entry.Id] = entry;
             Selection = new ThreadSelected(new ThreadId(entry.Id));
-            Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(entry.Row, ProjectId: null, Index: 0), new SelectionChanged(Selection)]));
+            Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(entry.Row, entry.ProjectId, Index: 0), new SelectionChanged(Selection)]));
         }
 
         WorkingChanged.Publish(true);
@@ -303,10 +322,10 @@ internal sealed class ThreadCatalog
     {
         lock (Gate)
         {
-            int index = _ordered.IndexOf(entry);
+            int index = _ordered.Where(listed => listed.ProjectId == entry.ProjectId).ToList().IndexOf(entry);
             if (index >= 0)
             {
-                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(row, ProjectId: null, index)]));
+                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(row, entry.ProjectId, index)]));
             }
         }
 

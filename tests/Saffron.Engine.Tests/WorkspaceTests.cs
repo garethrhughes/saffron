@@ -49,7 +49,6 @@ public sealed class WorkspaceTests : IAsyncDisposable
         (await TurnTests.FirstAsync(workspace.ObserveNewThreadAsync(new ScratchpadSource(), TestContext.Current.CancellationToken))).DraftText.ShouldBe("for the scratchpad");
         NewThreadState project = await TurnTests.FirstAsync(workspace.ObserveNewThreadAsync(new ProjectSource("p1"), TestContext.Current.CancellationToken));
         project.DraftText.ShouldBe("for a project");
-        project.Location.Kind.ShouldBe(ThreadLocationKind.Project);
 
         await workspace.SaveDraftAsync(new ScratchpadSource(), "", TestContext.Current.CancellationToken);
         (await TurnTests.FirstAsync(workspace.ObserveNewThreadAsync(new ScratchpadSource(), TestContext.Current.CancellationToken))).DraftText.ShouldBe("");

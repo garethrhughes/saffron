@@ -41,6 +41,18 @@ public static class EngineServices
             Environment.GetEnvironmentVariable(SessionBusEnvironment.AddressVariable),
             Environment.GetEnvironmentVariable(SessionBusEnvironment.RuntimeDirectoryVariable));
 
+        // Saffron's own git (feature 0004, section 3.2): PATH to find it, HOME and XDG_CONFIG_HOME for the user's global config.
+        Dictionary<string, string> gitPassThrough = new(StringComparer.Ordinal);
+        foreach (string name in Saffron.Git.GitEnvironment.PassThroughNames)
+        {
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
+            {
+                gitPassThrough[name] = value;
+            }
+        }
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
         services.AddSingleton<IFileIdentityReader, StatxFileIdentityReader>();
         services.AddSaffronBridge(paths);
@@ -68,10 +80,15 @@ public static class EngineServices
             EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths))
             {
                 // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
-                HomeDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
+                HomeDirectory = home,
                 BridgeHub = hub,
                 Processes = processes,
                 Notifier = provider.GetRequiredService<IUserNotifier>(),
+                Files = provider.GetRequiredService<IFileIdentityReader>(),
+                Git = new Saffron.Git.GitTool(
+                    new Saffron.Git.GitOptions { PassThroughEnvironment = gitPassThrough }, provider.GetRequiredService<IFileIdentityReader>(),
+                    loggers.CreateLogger<Saffron.Git.GitTool>()),
+                RuntimeFolders = [SpawnContract.LoginDirectory(home)],
             };
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });

@@ -34,6 +34,32 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>The system notification for a thread that waits for the user (section 6.5). None: nothing is sent.</summary>
     public IUserNotifier? Notifier { get; init; }
+
+    /// <summary>Saffron's own git (feature 0004, section 3). None: every project is My checkout only.</summary>
+    public Git.IGitTool? Git { get; init; }
+
+    /// <summary>
+    /// Folders a project may not be or be inside (feature 0004, section 2.2, TooBroad): the runtime's own login folder. Given by
+    /// the head from the adapter, so no vendor name is written in Core.
+    /// </summary>
+    public IReadOnlyList<string> RuntimeFolders { get; init; } = [];
+
+    /// <summary>File identities for projects (feature 0004, section 2.2). None: no folder can be opened as a project.</summary>
+    public IFileIdentityReader? Files { get; init; }
+}
+
+/// <summary>No identity can be read: every folder is refused as a project.</summary>
+internal sealed class NoFileIdentityReader : IFileIdentityReader
+{
+    public bool IsSupported => false;
+
+    public uint CurrentUserId => uint.MaxValue;
+
+    public FileIdentity? Read(string path) => null;
+
+    public FileLookup Lookup(string path) => new(null, IsAbsent: false);
+
+    public bool IsPrivateGroup(uint groupId) => false;
 }
 
 /// <summary>The hub when the head gives none: every run is refused, so nothing is decided and a turn with tools fails closed.</summary>
@@ -93,6 +119,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly ProviderSettingsService _settings;
     private readonly ThreadEngine _threads;
     private readonly WorkspaceService _workspace;
+    private readonly Projects.ProjectService _projects;
+    private readonly Git.IGitTool _git;
     private readonly ILogger<SaffronEngine> _logger;
     private IDisposable? _lock;
     private int _started;
@@ -113,10 +141,13 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         ThreadCatalog catalog = new();
         _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, loggers.CreateLogger<ProviderSettingsService>());
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
+        _git = options.Git ?? new Git.UnavailableGitTool();
+        _projects = new Projects.ProjectService(
+            store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
-            options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), loggers.CreateLogger<ThreadEngine>());
-        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _lifecycle, time);
+            options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, loggers.CreateLogger<ThreadEngine>());
+        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
     public IThreadService Threads => _threads;
@@ -201,6 +232,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
         _store.WriteFailed = _threads.OnStoreWriteFailed;
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
+
+        // Feature 0004: git found and pinned at every start (section 3.1); the projects before the selection that may name one.
+        await _git.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        await _projects.LoadAsync(cancellationToken).ConfigureAwait(false);
         WorkspaceSelection selection = await _workspace.ReadSelectionAsync(cancellationToken).ConfigureAwait(false);
 
         // Feature 0003, section 7.4: what a runtime left running when the app last died goes before anything else.

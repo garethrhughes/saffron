@@ -1,0 +1,330 @@
+using System.Text.Json;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
+using Saffron.Core.Providers;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>Feature 0004, sections 4.1, 4.2, 4.5 and 2.5 (AC-2, AC-3, AC-6): project threads, their workspaces, and deleting them.</summary>
+public sealed class WorktreeThreadTests : IAsyncDisposable
+{
+    private readonly EngineFixture _fixture = new();
+    private string _folder = string.Empty;
+    private string _projectId = string.Empty;
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string Common => Path.Combine(_folder, ".git");
+
+    [Fact]
+    public async Task A_worktree_thread_records_its_workspace_with_the_thread()
+    {
+        await StartWithRepositoryAsync(relativeFolder: "src/app");
+
+        ThreadId thread = await RunAsync("Tidy the notes", new Placement(WorkspaceKind.Worktree, "develop"));
+
+        string path = _fixture.Paths.WorktreeDirectory(_projectId, thread.Value);
+        string branch = "saffron/tidy-the-notes-" + thread.Value[..6];
+        WorktreeRecord made = _fixture.Git.Worktrees.ShouldHaveSingleItem();
+        made.ShouldBe(new WorktreeRecord(thread.Value, Common, path, branch, FakeGitTool.CommitOf("develop")));
+        _fixture.Column("SELECT kind || '|' || working_directory || '|' || repository_root || '|' || git_dir || '|' || common_dir || '|' || branch || '|' || base_ref || '|' || base_commit FROM thread_workspace")
+            .ShouldBe([string.Join('|', "worktree", Path.Combine(path, "src/app"), _folder, Path.Combine(Common, "worktrees", thread.Value), Common, branch, "develop", FakeGitTool.CommitOf("develop"))]);
+        _fixture.Column("SELECT project_id FROM thread").ShouldBe([_projectId]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+        TurnRequest request = _fixture.Provider.Requests.ShouldHaveSingleItem();
+        (request.WorkingDirectory, request.Folder).ShouldBe((Path.Combine(path, "src/app"), FolderKind.Worktree));
+        request.WriteProtectedDirectories.ShouldBe([Path.Combine(Common, "worktrees", thread.Value), Common]);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(_fixture.Paths.WorktreeRoot).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task The_header_shows_the_branch_and_names_the_base()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, null));
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(current => current.Header is not null);
+
+        view.Header!.Location.ShouldBe(new ThreadLocation(ThreadLocationKind.Project, "saffron-project", WorkspaceKind.Worktree, "saffron/hello-" + thread.Value[..6], "main", _folder));
+    }
+
+    [Fact]
+    public async Task A_project_thread_with_no_placement_takes_the_default()
+    {
+        await StartWithRepositoryAsync();
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), "Hello", Token);
+
+        result.ShouldBeOfType<ThreadStarted>();
+        _fixture.Git.Worktrees.ShouldHaveSingleItem().BaseCommit.ShouldBe(FakeGitTool.CommitOf("main"));
+    }
+
+    [Fact]
+    public async Task A_checkout_thread_runs_in_the_project_folder()
+    {
+        await StartWithRepositoryAsync(hooksInsideTree: ".husky");
+
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Checkout, null));
+
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Column("SELECT kind || '|' || working_directory || '|' || git_dir || '|' || ifnull(branch, '-') FROM thread_workspace").ShouldBe([$"checkout|{_folder}|{Common}|-"]);
+        TurnRequest request = _fixture.Provider.Requests.ShouldHaveSingleItem();
+        (request.WorkingDirectory, request.Folder).ShouldBe((_folder, FolderKind.Checkout));
+        request.WriteProtectedDirectories.ShouldBe([Common, Path.Combine(_folder, ".husky")]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(current => current.Header is not null);
+        view.Header!.Location.Workspace.ShouldBe(WorkspaceKind.Checkout);
+    }
+
+    [Fact]
+    public async Task A_failed_worktree_keeps_the_draft_and_makes_no_thread()
+    {
+        await StartWithRepositoryAsync();
+        await _fixture.Engine.Workspace.SaveDraftAsync(new ProjectSource(_projectId), "Hello", Token);
+        _fixture.Git.AddFailure = "git_failed";
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(SendBlock.WorktreeFailed));
+
+        await _fixture.Store.FlushAsync(Token);
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+        _fixture.Column("SELECT text FROM draft WHERE scope = 'project:" + _projectId + "'").ShouldBe(["Hello"]);
+    }
+
+    [Fact]
+    public async Task A_base_that_is_gone_is_refused_before_anything_is_made()
+    {
+        await StartWithRepositoryAsync();
+
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "deleted"), Token)).ShouldBe(new ThreadRefused(SendBlock.BaseBranchGone));
+
+        _fixture.Git.Calls.ShouldNotContain("add");
+    }
+
+    [Fact]
+    public async Task A_worktree_is_not_offered_for_a_folder_that_is_not_a_repository()
+    {
+        await StartWithRepositoryAsync();
+        string plain = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(plain);
+        string id = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(plain, Token)).ProjectId;
+
+        (await Threads.StartAsync(new ProjectSource(id), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(SendBlock.WorktreeFailed));
+        (await Threads.StartAsync(new ProjectSource(id), "Hello", Token)).ShouldBeOfType<ThreadStarted>();
+        _fixture.Column("SELECT kind FROM thread_workspace").ShouldBe(["checkout"]);
+    }
+
+    [Fact]
+    public async Task A_placement_must_match_its_source()
+    {
+        await StartWithRepositoryAsync();
+
+        await Should.ThrowAsync<ArgumentException>(() => Threads.StartAsync(new ScratchpadSource(), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token));
+        await Should.ThrowAsync<ArgumentException>(() => Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Scratchpad, null), Token));
+    }
+
+    [Fact]
+    public async Task A_crash_between_worktree_and_thread_is_cleaned_at_start()
+    {
+        await StartWithRepositoryAsync();
+        string orphan = "0193a6f2c4d84e1b9a7c5d3e2f1a0b9c";
+        string path = _fixture.Paths.WorktreeDirectory(_projectId, orphan);
+        RepositoryFacts facts = new(_folder, Common, Common, string.Empty, "main", null);
+        await _fixture.Git.AddWorktreeAsync(facts, orphan, path, "saffron/x-0193a6", "main", Token);
+        await _fixture.Engine.StopAsync(Token);
+        string pending = JsonSerializer.Serialize(new PendingWorkspace(_projectId, Common, path, "saffron/x-0193a6"), EventJson.Default.PendingWorkspace).Replace("'", "''", StringComparison.Ordinal);
+        _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('workspace.pending.{orphan}', '{pending}', 0)");
+
+        await _fixture.StartAsync();
+
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Git.Branches.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_checkout_thread_of_a_missing_project_cannot_be_sent_to()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Checkout, null));
+        Directory.Move(_folder, _folder + "-moved");
+
+        (await Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.ProjectMissing);
+    }
+
+    [Fact]
+    public async Task A_worktree_thread_whose_folder_is_gone_fails_its_turn_as_workspace_missing()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        Directory.Delete(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), recursive: true);
+        await using ThreadView view = _fixture.Observe(thread);
+
+        (await Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+
+        await view.WaitForStateAsync(ThreadState.Failed);
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'error'").ShouldHaveSingleItem().ShouldContain("workspace_missing");
+    }
+
+    [Fact]
+    public async Task A_worktree_thread_keeps_its_workspace_after_a_restart()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("again"));
+        await using ThreadView view = _fixture.Observe(thread);
+
+        (await Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+
+        await view.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
+        _fixture.Provider.Requests[^1].WorkingDirectory.ShouldBe(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value));
+    }
+
+    [Fact]
+    public async Task The_prompt_names_the_branch_and_warns_about_changes_and_commits()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        _fixture.Git.SetFacts(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), new WorktreeFacts(Present: true, HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true));
+
+        DeletionPrompt prompt = await Threads.DescribeDeletionAsync(thread, Token);
+
+        prompt.ShouldBe(new DeletionPrompt(HasWorktree: true, "saffron/hello-" + thread.Value[..6], HasUncommittedChanges: true, CommitsAhead: 3, RepositoryReachable: true, "main"));
+    }
+
+    [Fact]
+    public async Task A_checkout_thread_offers_nothing_to_remove()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Checkout, null));
+
+        (await Threads.DescribeDeletionAsync(thread, Token)).HasWorktree.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_with_remove_removes_the_worktree_and_branch()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Git.Branches.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM thread_workspace").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
+        _fixture.Provider.Deleted.ShouldHaveSingleItem().WorkingDirectory.ShouldBe(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value));
+    }
+
+    [Fact]
+    public async Task Deleting_with_keep_leaves_both_and_the_sweep_leaves_them()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        string path = _fixture.Paths.WorktreeDirectory(_projectId, thread.Value);
+        Directory.CreateDirectory(path);
+        await File.WriteAllTextAsync(Path.Combine(path, "work.txt"), "kept", Token);
+
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token);
+        await _fixture.RestartAsync();
+
+        _fixture.Git.Worktrees.ShouldHaveSingleItem().Path.ShouldBe(path);
+        _fixture.Git.Branches.ShouldHaveSingleItem();
+        _fixture.Git.Unlocked.ShouldBe([path]);
+        File.ReadAllText(Path.Combine(path, "work.txt")).ShouldBe("kept");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task The_old_delete_keeps_the_worktree()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+
+        await Threads.DeleteAsync(thread, Token);
+
+        _fixture.Git.Worktrees.ShouldHaveSingleItem();
+        _fixture.Git.Calls.ShouldNotContain("remove");
+    }
+
+    [Fact]
+    public async Task An_interrupted_removal_finishes_at_start()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        _fixture.Git.Available = false;
+
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+
+        _fixture.Git.Worktrees.ShouldHaveSingleItem();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["1"]);
+        _fixture.Git.Available = true;
+        await _fixture.RestartAsync();
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Git.Branches.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_checkout_threads_runtime_files_are_named_as_shared()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Checkout, null));
+
+        await Threads.DeleteAsync(thread, Token);
+
+        SessionDataRef deleted = _fixture.Provider.Deleted.ShouldHaveSingleItem();
+        (deleted.WorkingDirectory, deleted.WorkingDirectoryShared).ShouldBe((_folder, true));
+        Directory.Exists(_folder).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task No_branch_or_worktree_path_reaches_a_log()
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Canary title 77e1", new Placement(WorkspaceKind.Worktree, "main"));
+        await Threads.DescribeDeletionAsync(thread, Token);
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+        await _fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "canary-title-77e1").ShouldBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, _fixture.Paths.WorktreeRoot).ShouldBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "saffron-project").ShouldBeEmpty();
+    }
+
+    /// <summary>The engine, and a project whose folder is a repository in the fake git with bases main, develop and origin/main.</summary>
+    private async Task StartWithRepositoryAsync(string relativeFolder = "", string? hooksInsideTree = null)
+    {
+        await _fixture.StartAsync();
+        _folder = Path.Combine(_fixture.Root, "projects", "saffron-project");
+        Directory.CreateDirectory(_folder);
+        _fixture.Git.AddRepository(
+            _folder, new RepositoryFacts(_folder, Common, Common, relativeFolder, "main", hooksInsideTree),
+            [new BaseBranch("main", false), new BaseBranch("develop", false), new BaseBranch("origin/main", true)]);
+        _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_folder, Token)).ProjectId;
+    }
+
+    private async Task<ThreadId> RunAsync(string text, Placement placement)
+    {
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), text, placement, Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        return thread;
+    }
+}

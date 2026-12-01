@@ -49,6 +49,17 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public RecordingNotifier Notifier { get; } = new();
 
+    /// <summary>Git in memory (feature 0004, section 8.3); kept across restarts, as the user's repositories are.</summary>
+    public FakeGitTool Git { get; } = new() { MakesFolders = true };
+
+    public FakeFileIdentityReader Files { get; } = new();
+
+    /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
+    public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
+
+    /// <summary>The runtime's own login folder, which no project may be or be inside.</summary>
+    public string RuntimeFolder => Path.Combine(HomeDirectory, ".runtime");
+
     public SaffronEngine Engine { get; private set; } = null!;
 
     public SqliteThreadStore Store { get; private set; } = null!;
@@ -67,7 +78,10 @@ public sealed class EngineFixture : IAsyncDisposable
         {
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
-            HomeDirectory = FakeProvider.HomeDirectory,
+            HomeDirectory = HomeDirectory,
+            Git = Git,
+            Files = Files,
+            RuntimeFolders = [RuntimeFolder],
             BridgeHub = Hub,
             Processes = Processes,
             Notifier = Notifier,

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Saffron.Contracts.Workspace;
 
 namespace Saffron.Core.Git;
 
@@ -95,5 +96,21 @@ public static class WorktreeBranches
         }
 
         return true;
+    }
+
+    /// <summary>The base chosen first (O-6): the main checkout's branch, else <c>main</c>, else <c>master</c>, else the first.</summary>
+    public static string? DefaultBase(RepositoryFacts repository, IReadOnlyList<BaseBranch> bases)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(bases);
+        foreach (string? wanted in new[] { repository.CurrentBranch, "main", "master" })
+        {
+            if (wanted is not null && bases.Any(listed => !listed.IsRemote && listed.Name == wanted))
+            {
+                return wanted;
+            }
+        }
+
+        return bases.Count == 0 ? null : bases[0].Name;
     }
 }

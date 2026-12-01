@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Core.Workspace;
@@ -38,6 +39,9 @@ internal sealed partial class ThreadEngine
         int orphans = 0;
         int failures = 0;
 
+        // Feature 0004, section 4.1, step 5: worktrees made for threads that were never written.
+        (int workspacesFinished, int workspacesFailed) = await SweepPendingWorkspacesAsync(live, cancellationToken).ConfigureAwait(false);
+
         IReadOnlyDictionary<string, string> pending = await store.ReadSettingsAsync(PendingDeletionPrefix, cancellationToken).ConfigureAwait(false);
         foreach ((string key, string value) in pending)
         {
@@ -47,8 +51,8 @@ internal sealed partial class ThreadEngine
                 continue;
             }
 
-            PendingDeletion? record = ReadPending(value);
-            if (await RemoveFilesAsync(threadId, record?.ProviderId ?? provider.Id.Value, record?.Session).ConfigureAwait(false))
+            PendingDeletion record = ReadPending(value) ?? new PendingDeletion(provider.Id.Value, Session: null, At: 0);
+            if (await RemoveFilesAsync(threadId, record).ConfigureAwait(false))
             {
                 await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
                 unfinished++;
@@ -105,6 +109,11 @@ internal sealed partial class ThreadEngine
         if (unfinished + orphans + failures > 0)
         {
             Swept(logger, unfinished, orphans, failures);
+        }
+
+        if (workspacesFinished + workspacesFailed > 0)
+        {
+            PendingFinished(logger, workspacesFinished, workspacesFailed);
         }
     }
 
@@ -173,7 +182,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Everything a thread owned, in the order of feature brief 0001, section 3.5.</summary>
-    private async Task DeleteCoreAsync(ThreadEntry entry)
+    private async Task DeleteCoreAsync(ThreadEntry entry, WorkspaceRemoval removal)
     {
         ActiveTurn? turn;
         using (entry.Enter())
@@ -205,7 +214,7 @@ internal sealed partial class ThreadEngine
         ops.AddRange(
         [
             new DeleteThread(entry.Id),
-            new SetSetting(pendingKey, JsonSerializer.Serialize(new PendingDeletion(entry.ProviderId, entry.Session, now.ToUnixTimeMilliseconds()), EventJson.Default.PendingDeletion), now),
+            new SetSetting(pendingKey, JsonSerializer.Serialize(Pending(entry, removal, now), EventJson.Default.PendingDeletion), now),
         ]);
         if (catalog.IsSelected(entry))
         {
@@ -230,6 +239,7 @@ internal sealed partial class ThreadEngine
         // The rows are gone, so the thread is: the list and every observer are told now, whatever becomes of
         // the folders.
         catalog.Remove(entry);
+        projects.Publish(entry.ProjectId);
         using (entry.Enter())
         {
             foreach (ThreadSubscription subscriber in entry.Subscribers)
@@ -242,16 +252,31 @@ internal sealed partial class ThreadEngine
         entry.LogRows.CompleteAll();
 
         // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
-        if (await RemoveFilesAsync(entry.Id, entry.ProviderId, entry.Session).ConfigureAwait(false))
+        if (await RemoveFilesAsync(entry.Id, Pending(entry, removal, now)).ConfigureAwait(false))
         {
             await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
             ThreadDeleted(logger, entry.Id);
         }
     }
 
-    /// <summary>Removes a thread's folders. Each is tried whatever became of the other; a failure is logged with the thread's id and the kind of exception, never its message. True when nothing is left.</summary>
-    private async Task<bool> RemoveFilesAsync(string threadId, string providerId, string? session)
+    /// <summary>What a deletion must still do, recorded with the row delete (feature 0004, section 4.5, step 1).</summary>
+    private static PendingDeletion Pending(ThreadEntry entry, WorkspaceRemoval removal, DateTimeOffset at) => new(
+        entry.ProviderId, entry.Session, at.ToUnixTimeMilliseconds(),
+        entry.Workspace is { Kind: WorkspaceKind.Worktree } worktree ? WorktreeOf(worktree) : null,
+        RemoveWorktree: removal == WorkspaceRemoval.Remove,
+        entry.Workspace?.WorkingDirectory,
+        WorkingDirectoryShared: entry.Workspace is { Kind: WorkspaceKind.Checkout });
+
+    /// <summary>
+    /// Removes a thread's folders, and settles its worktree as the user chose (feature 0004, section 4.5). Each is tried
+    /// whatever became of the others; a failure is logged with the thread's id and the kind of exception, never its
+    /// message. True when nothing is left.
+    /// </summary>
+    private async Task<bool> RemoveFilesAsync(string threadId, PendingDeletion record)
     {
+        bool worktreeSettled = record.Worktree is not WorktreeRecord worktree || await SettleWorktreeAsync(threadId, worktree, record.RemoveWorktree).ConfigureAwait(false);
+        string providerId = record.ProviderId;
+        string? session = record.Session;
         bool scratchGone;
         try
         {
@@ -277,10 +302,11 @@ internal sealed partial class ThreadEngine
             blobsGone = false;
         }
 
-        return await RemoveProviderFilesAsync(threadId, providerId, session).ConfigureAwait(false) && scratchGone && blobsGone;
+        return await RemoveProviderFilesAsync(threadId, providerId, session, record.WorkingDirectory, record.WorkingDirectoryShared).ConfigureAwait(false) && scratchGone && blobsGone
+            && worktreeSettled;
     }
 
-    private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session)
+    private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session, string? workingDirectory = null, bool shared = false)
     {
         try
         {
@@ -289,7 +315,7 @@ internal sealed partial class ThreadEngine
             string state = paths.ProviderStateDirectory(providerId, threadId);
             if (providerId == provider.Id.Value)
             {
-                await provider.DeleteSessionDataAsync(new SessionDataRef(session, paths.ScratchDirectory(threadId), state, threadId), CancellationToken.None).ConfigureAwait(false);
+                await provider.DeleteSessionDataAsync(new SessionDataRef(session, workingDirectory ?? paths.ScratchDirectory(threadId), state, threadId, shared), CancellationToken.None).ConfigureAwait(false);
             }
             else
             {

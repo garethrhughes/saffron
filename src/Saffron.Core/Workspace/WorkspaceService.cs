@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
 using Saffron.Core.Hosting;
+using Saffron.Core.Projects;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
@@ -68,31 +71,45 @@ internal static class SelectionSettings
 }
 
 /// <summary>
-/// The side panel and the new-thread form (feature brief 0001, section 2.1). Projects are always empty in
-/// slice 1, and nothing needs the user, so the count is always zero.
+/// The side panel and the new-thread form (feature brief 0001, section 2.1; feature 0004, sections 2 and 9): the
+/// Scratchpad's threads, the projects with theirs, and what a new thread in a project can be placed in.
 /// </summary>
-internal sealed class WorkspaceService : IWorkspaceService
+internal sealed partial class WorkspaceService : IWorkspaceService
 {
     private readonly IThreadStore _store;
     private readonly ThreadCatalog _catalog;
     private readonly ProviderSettingsService _settings;
     private readonly ThreadEngine _threads;
+    private readonly ProjectService _projects;
+    private readonly IGitTool _git;
     private readonly EngineLifecycle _lifecycle;
     private readonly TimeProvider _time;
+    private readonly ILogger<WorkspaceService> _logger;
 
-    public WorkspaceService(IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, EngineLifecycle lifecycle, TimeProvider time)
+    public WorkspaceService(
+        IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects, IGitTool git, EngineLifecycle lifecycle,
+        TimeProvider time, ILogger<WorkspaceService> logger)
     {
         _store = store;
         _catalog = catalog;
         _settings = settings;
         _threads = threads;
+        _projects = projects;
+        _git = git;
         _lifecycle = lifecycle;
         _time = time;
+        _logger = logger;
         _settings.Changed += OnSettingsChanged;
     }
 
-    public async Task<WorkspaceSelection> ReadSelectionAsync(CancellationToken cancellationToken) =>
-        SelectionSettings.FromJson(await _store.ReadSettingAsync(SelectionSettings.Key, cancellationToken).ConfigureAwait(false));
+    /// <summary>The remembered selection; a new-thread form for a project no longer listed is the Scratchpad's.</summary>
+    public async Task<WorkspaceSelection> ReadSelectionAsync(CancellationToken cancellationToken)
+    {
+        WorkspaceSelection selection = SelectionSettings.FromJson(await _store.ReadSettingAsync(SelectionSettings.Key, cancellationToken).ConfigureAwait(false));
+        return selection is NewThreadSelected { Source: ProjectSource project } && _projects.Find(project.ProjectId) is null
+            ? new NewThreadSelected(new ScratchpadSource())
+            : selection;
+    }
 
     public IAsyncEnumerable<WorkspaceDeltaBatch> ObserveAsync(CancellationToken cancellationToken)
     {
@@ -117,13 +134,39 @@ internal sealed class WorkspaceService : IWorkspaceService
         return ObserveNewThreadCoreAsync(source, cancellationToken);
     }
 
-    /// <summary>Stream A of feature 0004 builds this (section 2.2); the UI does not offer Open folder before then.</summary>
-    public Task<AddProjectResult> AddProjectAsync(string folder, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Projects are added from slice 2c stream A on.");
+    /// <summary>Feature 0004, section 2.2: the project is added and selected; a folder already open selects its project instead.</summary>
+    public async Task<AddProjectResult> AddProjectAsync(string folder, CancellationToken cancellationToken)
+    {
+        _lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(folder);
+        AddProjectResult result = await _projects.AddAsync(folder, cancellationToken).ConfigureAwait(false);
+        string? selected = result switch
+        {
+            ProjectAdded added => added.ProjectId,
+            ProjectNotAdded { Reason: ProjectRefusal.AlreadyOpen, ExistingProjectId: string existing } => existing,
+            _ => null,
+        };
+        if (selected is not null)
+        {
+            await SelectAsync(new NewThreadSelected(new ProjectSource(selected)), cancellationToken).ConfigureAwait(false);
+        }
 
-    /// <summary>Stream A of feature 0004 builds this (section 2.4).</summary>
-    public Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Projects are removed from slice 2c stream A on.");
+        return result;
+    }
+
+    /// <summary>Feature 0004, section 2.4 (O-8): the row and its draft only; a project with threads is refused.</summary>
+    public async Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken)
+    {
+        _lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(projectId);
+        RemoveProjectResult result = await _projects.RemoveAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (result == RemoveProjectResult.Removed && _catalog.Selection is NewThreadSelected { Source: ProjectSource source } && source.ProjectId == projectId)
+        {
+            await SelectAsync(new NewThreadSelected(new ScratchpadSource()), cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
 
     public async Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken)
     {
@@ -151,7 +194,7 @@ internal sealed class WorkspaceService : IWorkspaceService
         Channel<WorkspaceDeltaBatch> channel;
         lock (_catalog.Gate)
         {
-            snapshot = new WorkspaceSnapshot(_catalog.Rows(), Projects: [], _catalog.Selection, NeedsYouCount: 0, _settings.Footer);
+            snapshot = new WorkspaceSnapshot(_catalog.Rows(), _projects.Rows(), _catalog.Selection, NeedsYouCount: 0, _settings.Footer);
             channel = _catalog.Deltas.Add();
         }
 
@@ -178,12 +221,10 @@ internal sealed class WorkspaceService : IWorkspaceService
         Channel<bool> ticks = _catalog.WorkingChanged.Add();
         try
         {
-            ThreadLocation location = source is ProjectSource project
-                ? new ThreadLocation(ThreadLocationKind.Project, project.ProjectId)
-                : new ThreadLocation(ThreadLocationKind.Scratchpad, ThreadEngine.ScratchpadLabel);
+            (ThreadLocation location, WorkspaceOptions? options) = await PlacementAsync(source, cancellationToken).ConfigureAwait(false);
             await _store.FlushAsync(cancellationToken).ConfigureAwait(false);
             string draft = await _store.ReadDraftAsync(DraftScopes.Of(source), cancellationToken).ConfigureAwait(false) ?? string.Empty;
-            NewThreadState last = new(source, location, draft, _threads.NewThreadComposer(), _catalog.WorkingCount());
+            NewThreadState last = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options);
             yield return last;
 
             while (await ticks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
@@ -194,7 +235,7 @@ internal sealed class WorkspaceService : IWorkspaceService
 
                 await _store.FlushAsync(cancellationToken).ConfigureAwait(false);
                 draft = await _store.ReadDraftAsync(DraftScopes.Of(source), cancellationToken).ConfigureAwait(false) ?? string.Empty;
-                NewThreadState next = new(source, location, draft, _threads.NewThreadComposer(), _catalog.WorkingCount());
+                NewThreadState next = new(source, location, draft, Composer(options), _catalog.WorkingCount(), options);
                 if (next.Composer.Block != last.Composer.Block || next.OtherWorkingThreads != last.OtherWorkingThreads)
                 {
                     last = next;
@@ -207,4 +248,48 @@ internal sealed class WorkspaceService : IWorkspaceService
             _catalog.WorkingChanged.Remove(ticks);
         }
     }
+
+    /// <summary>The composer, blocked when the project's folder is missing (section 2.5).</summary>
+    private ComposerState Composer(WorkspaceOptions? options)
+    {
+        ComposerState composer = _threads.NewThreadComposer();
+        return options?.Unavailable == WorktreeUnavailable.ProjectMissing && composer.Block == SendBlock.None ? composer with { Block = SendBlock.ProjectMissing } : composer;
+    }
+
+    /// <summary>
+    /// Feature 0004, sections 4.3 and 9.2: where a new thread from this source would run. The folder is probed each time
+    /// the form opens, so one that becomes a repository later offers New worktree.
+    /// </summary>
+    private async Task<(ThreadLocation Location, WorkspaceOptions? Options)> PlacementAsync(ThreadSource source, CancellationToken cancellationToken)
+    {
+        if (source is not ProjectSource { ProjectId: string projectId } || _projects.Find(projectId) is not ProjectRecord project)
+        {
+            return (new ThreadLocation(ThreadLocationKind.Scratchpad, ThreadEngine.ScratchpadLabel), null);
+        }
+
+        string display = _projects.DisplayPath(project.Path);
+        if (!_projects.IsAvailable(project))
+        {
+            WorktreeNotOffered(_logger, "project_missing");
+            return (new ThreadLocation(ThreadLocationKind.Project, project.Name, WorkspaceKind.Checkout, DisplayPath: display), CheckoutOnly(WorktreeUnavailable.ProjectMissing));
+        }
+
+        ProbeResult probe = await _git.ProbeAsync(project.Path, cancellationToken).ConfigureAwait(false);
+        if (probe is not Repository { Facts: RepositoryFacts repository })
+        {
+            NotUsable reason = (NotUsable)probe;
+            WorktreeNotOffered(_logger, reason.Code);
+            return (new ThreadLocation(ThreadLocationKind.Project, project.Name, WorkspaceKind.Checkout, DisplayPath: display), CheckoutOnly(reason.Reason));
+        }
+
+        IReadOnlyList<BaseBranch> bases = await _git.ListBasesAsync(repository, cancellationToken).ConfigureAwait(false);
+        string? defaultBase = WorktreeBranches.DefaultBase(repository, bases);
+        WorkspaceOptions options = new([WorkspaceKind.Worktree, WorkspaceKind.Checkout], WorkspaceKind.Worktree, bases, defaultBase, Unavailable: null);
+        return (new ThreadLocation(ThreadLocationKind.Project, project.Name, WorkspaceKind.Worktree, BaseBranch: defaultBase, DisplayPath: display), options);
+    }
+
+    private static WorkspaceOptions CheckoutOnly(WorktreeUnavailable reason) => new([WorkspaceKind.Checkout], WorkspaceKind.Checkout, [], DefaultBase: null, reason);
+
+    [LoggerMessage(EventId = 1066, Level = LogLevel.Information, Message = "New worktree not offered: {Reason}")]
+    private static partial void WorktreeNotOffered(ILogger logger, string reason);
 }

@@ -107,7 +107,19 @@ public sealed record SelectionSetting(string Kind, string? ThreadId = null, stri
 /// The value of a <c>deletion.pending.&lt;threadId&gt;</c> setting: a thread whose rows are deleted and whose
 /// folders may not be yet. Written with the row delete and removed when the folders are gone.
 /// </summary>
-public sealed record PendingDeletion(string ProviderId, string? Session, long At);
+/// <param name="Worktree">A New worktree thread's worktree (feature 0004, section 4.5), so a cut-short deletion is finished with the same choice.</param>
+/// <param name="RemoveWorktree">True: the user chose to remove the worktree and its branch. False: Keep, which only unlocks.</param>
+/// <param name="WorkingDirectory">A project thread's working folder, for the runtime's files named after it; null for a Scratchpad thread.</param>
+/// <param name="WorkingDirectoryShared">A My checkout thread: the runtime's per-folder files are shared and left (R-041, Z-5).</param>
+public sealed record PendingDeletion(
+    string ProviderId, string? Session, long At, Git.WorktreeRecord? Worktree = null, bool RemoveWorktree = false, string? WorkingDirectory = null,
+    bool WorkingDirectoryShared = false);
+
+/// <summary>
+/// The value of a <c>workspace.pending.&lt;threadId&gt;</c> setting (feature 0004, section 4.1): a worktree being made for a
+/// thread that is not yet written. Removed in the transaction that writes the thread; one left at start is tidied.
+/// </summary>
+public sealed record PendingWorkspace(string ProjectId, string CommonDirectory, string Path, string Branch);
 
 /// <summary>The value of a <c>provider.&lt;id&gt;.auth</c> setting.</summary>
 public sealed record AuthSetting(string Status, long At);
@@ -126,6 +138,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(SelectionSetting))]
 [JsonSerializable(typeof(AuthSetting))]
 [JsonSerializable(typeof(PendingDeletion))]
+[JsonSerializable(typeof(PendingWorkspace))]
 [JsonSerializable(typeof(RuntimeSetting))]
 public sealed partial class EventJson : JsonSerializerContext;
 

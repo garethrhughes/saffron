@@ -170,11 +170,11 @@ public sealed class LifecycleAndRedactionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_project_thread_cannot_be_started_in_this_slice()
+    public async Task A_thread_for_a_project_that_is_not_listed_is_refused()
     {
         await _fixture.StartAsync();
 
-        await Should.ThrowAsync<NotSupportedException>(() => _fixture.Engine.Threads.StartAsync(new ProjectSource("p1"), "Hello", TestContext.Current.CancellationToken));
+        (await _fixture.Engine.Threads.StartAsync(new ProjectSource("p1"), "Hello", TestContext.Current.CancellationToken)).ShouldBe(new ThreadRefused(SendBlock.ProjectMissing));
 
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
     }
