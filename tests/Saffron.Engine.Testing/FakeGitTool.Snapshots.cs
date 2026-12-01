@@ -186,7 +186,8 @@ public sealed partial class FakeGitTool
                 store.Blobs[id] = content;
             }
 
-            return new TreeCapture(treeId, HeadCommit, Skips, seeded ? SnapshotSeeds.Kept : SnapshotSeeds.CheckoutIndex, made);
+            // As the real tool: a store is new until a snapshot is written into it (X2d-I4).
+            return new TreeCapture(treeId, HeadCommit, Skips, seeded ? SnapshotSeeds.Kept : SnapshotSeeds.CheckoutIndex, !store.HoldsSnapshot);
         }
     }
 
@@ -199,6 +200,9 @@ public sealed partial class FakeGitTool
             string? code = !Available ? MissingCode
                 : StoreOf(place) is not FakeStore store ? SnapshotCodes.StoreFailed
                 : !store.Trees.ContainsKey(tree) ? SnapshotCodes.GitFailed
+
+                // As git: a parent the store does not have is "not a valid object" (X2d-I4).
+                : parent is not null && !store.Commits.ContainsKey(parent) ? SnapshotCodes.GitFailed
                 : store.Refs.ContainsKey(number) ? SnapshotCodes.RefExists
                 : null;
             if (code is not null)
@@ -210,6 +214,7 @@ public sealed partial class FakeGitTool
             FakeStore written = StoreOf(place)!;
             written.Commits[commit] = tree;
             written.Refs[number] = commit;
+            written.HoldsSnapshot = true;
             return Task.FromResult(commit);
         }
     }
@@ -507,6 +512,9 @@ public sealed partial class FakeGitTool
     private sealed class FakeStore
     {
         public bool Seeded { get; set; }
+
+        /// <summary>A snapshot has been written into the store.</summary>
+        public bool HoldsSnapshot { get; set; }
 
         public Dictionary<string, SortedDictionary<string, FakeEntry>> Trees { get; } = new(StringComparer.Ordinal);
 

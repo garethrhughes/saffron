@@ -57,9 +57,6 @@ public sealed record GitOptions
     /// <summary>The user's <c>info/exclude</c> is copied into the store up to this size (section 3.4, step 2): 1 MiB.</summary>
     public long MostExcludeBytes { get; init; } = 1L << 20;
 
-    /// <summary>How long a capture waits before its one retry when git died under a changing file (section 4; Z2d-2).</summary>
-    public TimeSpan TreeChangingRetryDelay { get; init; } = TimeSpan.FromMilliseconds(500);
-
     /// <summary>Called with the argument list and the whole environment of every git about to start, for tests only. The heads never set it.</summary>
     internal Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? Starting { get; init; }
 

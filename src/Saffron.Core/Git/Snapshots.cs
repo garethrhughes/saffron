@@ -19,7 +19,10 @@ public sealed record SnapshotSkips(int TooLarge, int Nested, int Other)
 /// <param name="Tree">The tree object's id in the thread's store.</param>
 /// <param name="Head">The checkout's HEAD commit at that moment; null when it has none.</param>
 /// <param name="Seed">One of <see cref="SnapshotSeeds"/>: for the log.</param>
-/// <param name="StoreMade">This capture made the store: any snapshot before it is gone (section 6.3).</param>
+/// <param name="StoreMade">
+/// The store holds no snapshot: this capture made it, or an earlier one did and no snapshot has been written into it since
+/// (that capture failed or was cut short). Any snapshot the thread has a row for is gone (section 6.3; X2d-I4).
+/// </param>
 public sealed record TreeCapture(string Tree, string? Head, SnapshotSkips Skips, string Seed, bool StoreMade);
 
 /// <summary>A raw entry's status (section 8.1). Other: a letter that cannot arise between two trees; drawn as modified, not trusted.</summary>

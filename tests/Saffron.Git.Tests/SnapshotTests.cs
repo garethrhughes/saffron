@@ -354,7 +354,7 @@ public sealed class SnapshotTests : IDisposable
         string repository = Checkout();
         string template = _sandbox.Combine("user-template", "hooks");
         Directory.CreateDirectory(template);
-        File.Copy(_sandbox.MarkerScript("template-hook"), Path.Combine(template, "reference-transaction"));
+        _sandbox.MarkerScript("template-hook", Path.Combine(template, "reference-transaction"));
         File.WriteAllText(Path.Combine(_sandbox.Home, ".gitconfig"), "[init]\n\ttemplateDir = " + _sandbox.Combine("user-template") + "\n");
         SnapshotPlace place = _sandbox.Place(repository);
         GitTool tool = await _sandbox.ToolAsync();
@@ -399,6 +399,15 @@ public sealed class SnapshotTests : IDisposable
         TreeCapture again = await tool.CaptureTreeAsync(place, Token);
         again.ShouldBe(first with { StoreMade = true, Seed = SnapshotSeeds.CheckoutIndex });
         (await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, commit, commit, 10, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
+
+        // X2d-I4: a store is new until a snapshot is written into it, however many captures it has seen. The capture
+        // that made it may have failed or been cut short after making it, and the next must still say that every earlier
+        // snapshot is gone: the engine would otherwise name a parent this store does not have, at every turn from then on.
+        (await tool.CaptureTreeAsync(place, Token)).StoreMade.ShouldBeTrue();
+        (await Should.ThrowAsync<GitOperationException>(() => tool.WriteSnapshotAsync(place, 1, SnapshotKinds.AfterTurn, again.Tree, commit, DateTimeOffset.UnixEpoch, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
+        (await tool.CaptureTreeAsync(place, Token)).StoreMade.ShouldBeTrue();
+        await tool.WriteSnapshotAsync(place, 1, SnapshotKinds.AfterTurn, again.Tree, parent: null, DateTimeOffset.UnixEpoch, Token);
+        (await tool.CaptureTreeAsync(place, Token)).StoreMade.ShouldBeFalse();
 
         // A store left half made (no marker) is made again from nothing too.
         File.Delete(Path.Combine(place.StoreDirectory, "saffron-store"));

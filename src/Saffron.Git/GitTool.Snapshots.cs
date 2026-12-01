@@ -42,7 +42,10 @@ public sealed partial class GitTool
         try
         {
             ConfigFacts source = await ScanFactsAsync(git, GitCommands.ConfigScanAt(place.SourceGitDirectory), cancellationToken).ConfigureAwait(false);
-            bool made = await EnsureStoreAsync(git, place, source.ObjectFormat, cancellationToken).ConfigureAwait(false);
+            await EnsureStoreAsync(git, place, source.ObjectFormat, cancellationToken).ConfigureAwait(false);
+
+            // New until a snapshot is written into it, not only in the capture that made it (X2d-I4).
+            bool made = !SnapshotStoreFiles.HoldsSnapshot(place);
             StoreSession store = await UseStoreAsync(git, place, forCapture: true, cancellationToken).ConfigureAwait(false);
 
             // ADR 0028 point 4: no git is run on a repository whose own configuration Saffron refuses, not even the one
@@ -51,31 +54,23 @@ public sealed partial class GitTool
             string? head = refused ? null : await HeadAsync(git, place, source.LocalFilterDrivers, cancellationToken).ConfigureAwait(false);
             string seed = File.Exists(place.IndexFile) ? SnapshotSeeds.Kept : await SeedAsync(git, store, head, copy: true, cancellationToken).ConfigureAwait(false);
 
-            bool reseeded = false;
-            bool retried = false;
-            while (true)
+            // Z2d-2: a git that died under a file changing while it read it is `tree_changing`, and that is this capture's
+            // answer. The one retry is the engine's (SnapshotRecorder), on its clock and inside its budget; the capture it
+            // then asks for begins, as every capture does, with the sweep of what the dead git left (X2d-I3).
+            try
             {
-                try
-                {
-                    (string tree, SnapshotSkips skips) = await IndexAndTreeAsync(git, store, cancellationToken).ConfigureAwait(false);
-                    return new TreeCapture(tree, head, skips, seed, made);
-                }
-                catch (GitOperationException failure) when (failure.Code == SnapshotCodes.TreeChanging && !retried)
-                {
-                    // Z2d-2: git died under a file that changed while it read it. Once more, after what it left is swept.
-                    retried = true;
-                    await Task.Delay(_options.TreeChangingRetryDelay, cancellationToken).ConfigureAwait(false);
-                    SnapshotStoreFiles.Sweep(place);
-                }
-                catch (GitOperationException failure) when (failure.Code == SnapshotCodes.GitFailed && !reseeded)
-                {
-                    // Z2d-3: an index git cannot use (a split index, a seed that is not an index, an entry whose borrowed
-                    // object has gone) is replaced by HEAD's tree, once.
-                    reseeded = true;
-                    File.Delete(place.IndexFile);
-                    SnapshotStoreFiles.Sweep(place);
-                    seed = await SeedAsync(git, store, head, copy: false, cancellationToken).ConfigureAwait(false);
-                }
+                (string tree, SnapshotSkips skips) = await IndexAndTreeAsync(git, store, cancellationToken).ConfigureAwait(false);
+                return new TreeCapture(tree, head, skips, seed, made);
+            }
+            catch (GitOperationException failure) when (failure.Code == SnapshotCodes.GitFailed)
+            {
+                // Z2d-3: an index git cannot use (a split index, a seed that is not an index, an entry whose borrowed
+                // object has gone) is replaced by HEAD's tree, once.
+                File.Delete(place.IndexFile);
+                SnapshotStoreFiles.Sweep(place);
+                seed = await SeedAsync(git, store, head, copy: false, cancellationToken).ConfigureAwait(false);
+                (string tree, SnapshotSkips skips) = await IndexAndTreeAsync(git, store, cancellationToken).ConfigureAwait(false);
+                return new TreeCapture(tree, head, skips, seed, made);
             }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
@@ -125,6 +120,7 @@ public sealed partial class GitTool
                 throw Fail("ref_write", written.ErrorText.Contains(RefExistsWords, StringComparison.Ordinal) ? SnapshotCodes.RefExists : Code(written));
             }
 
+            SnapshotStoreFiles.MarkSnapshot(place);
             return commit;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
@@ -256,12 +252,12 @@ public sealed partial class GitTool
         return scanned.Succeeded ? GitConfigScan.Parse(scanned.Output) : throw Fail("config_scan", Code(scanned));
     }
 
-    /// <summary>Section 3.4, step 2, first half: the store made from nothing when its marker is not there. True when it was made.</summary>
-    private async Task<bool> EnsureStoreAsync(string git, SnapshotPlace place, string objectFormat, CancellationToken cancellationToken)
+    /// <summary>Section 3.4, step 2, first half: the store made from nothing when its marker is not there.</summary>
+    private async Task EnsureStoreAsync(string git, SnapshotPlace place, string objectFormat, CancellationToken cancellationToken)
     {
         if (SnapshotStoreFiles.Exists(place))
         {
-            return false;
+            return;
         }
 
         if (objectFormat is not (ConfigFacts.Sha1 or ConfigFacts.Sha256))
@@ -285,7 +281,6 @@ public sealed partial class GitTool
         }
 
         StoreMade(_logger, objectFormat, watch.ElapsedMilliseconds);
-        return true;
     }
 
     /// <summary>

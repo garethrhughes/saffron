@@ -166,35 +166,33 @@ public sealed class AwkwardTreeTests : IDisposable
     }
 
     [Fact]
-    public async Task Git_ended_by_a_signal_is_retried_once_after_what_it_left_is_swept()
+    public async Task Git_ended_by_a_signal_fails_the_capture_as_a_changing_tree_and_the_next_capture_sweeps_what_it_left()
     {
         string repository = Checkout();
         SnapshotPlace place = _sandbox.Place(repository);
         string flags = _sandbox.Combine("die");
         Directory.CreateDirectory(flags);
         GitTool tool = await DyingToolAsync(flags, place);
-        (_, string first) = await GitSandbox.SnapshotAsync(tool, place, 0);
+        (TreeCapture before, string first) = await GitSandbox.SnapshotAsync(tool, place, 0);
 
-        // Once: the retry sweeps the lock and the temporary object the dead git left, and the snapshot is written.
+        // One capture is one attempt (X2d-I3): the retry is the engine's, on its own clock and inside its budget.
         File.WriteAllText(Path.Combine(repository, "b.txt"), "changed under a dying git\n");
         File.WriteAllText(Path.Combine(flags, "1"), string.Empty);
+        File.WriteAllText(Path.Combine(flags, "2"), string.Empty);
+        (await Should.ThrowAsync<GitOperationException>(() => tool.CaptureTreeAsync(place, Token))).Code.ShouldBe(SnapshotCodes.TreeChanging);
+        Directory.GetFiles(flags).Length.ShouldBe(1);
+        File.Exists(place.IndexFile + ".lock").ShouldBeTrue();
+
+        // The next capture, as every capture, begins by sweeping the lock and the temporary objects the dead git left.
+        File.Delete(Directory.GetFiles(flags).Single());
         (TreeCapture capture, string second) = await GitSandbox.SnapshotAsync(tool, place, 1, first);
 
         _sandbox.TreeOf(place, second).ShouldContain("100644 " + _sandbox.BlobIdOf(Path.Combine(repository, "b.txt")) + " b.txt");
         File.Exists(place.IndexFile + ".lock").ShouldBeFalse();
         File.Exists(Path.Combine(place.StoreDirectory, "objects", "aa", "tmp_obj_left")).ShouldBeFalse();
         File.Exists(Path.Combine(place.StoreDirectory, "objects", "pack", "tmp_pack_left")).ShouldBeFalse();
-        Directory.GetFiles(flags).ShouldBeEmpty();
-
-        // Twice running: the snapshot fails as a tree that is changing, and the next capture works again.
-        File.WriteAllText(Path.Combine(repository, "b.txt"), "changed again\n");
-        File.WriteAllText(Path.Combine(flags, "1"), string.Empty);
-        File.WriteAllText(Path.Combine(flags, "2"), string.Empty);
-        (await Should.ThrowAsync<GitOperationException>(() => tool.CaptureTreeAsync(place, Token))).Code.ShouldBe(SnapshotCodes.TreeChanging);
-        Directory.GetFiles(flags).ShouldBeEmpty();
-        TreeCapture later = await tool.CaptureTreeAsync(place, Token);
-        later.Tree.ShouldNotBe(capture.Tree);
-        later.Seed.ShouldBe(SnapshotSeeds.Kept);
+        capture.Tree.ShouldNotBe(before.Tree);
+        capture.Seed.ShouldBe(SnapshotSeeds.Kept);
     }
 
     [Fact]
@@ -270,7 +268,7 @@ public sealed class AwkwardTreeTests : IDisposable
         string real = ExecutableSearch.Find("git", _sandbox.PathValue)!;
         string script = _sandbox.Combine("bin", "git");
         Directory.CreateDirectory(Path.GetDirectoryName(script)!);
-        File.WriteAllText(script, $$"""
+        GitSandbox.WriteExecutable(script, $$"""
             #!/bin/sh
             case " $* " in
               *" update-index "*)
@@ -289,12 +287,10 @@ public sealed class AwkwardTreeTests : IDisposable
             exec '{{real}}' "$@"
 
             """);
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return await _sandbox.ToolAsync(change: options => options with
         {
             FindExecutable = (_, _) => script,
             ReadFirstBytes = _ => [0x7F, (byte)'E', (byte)'L', (byte)'F'],
-            TreeChangingRetryDelay = TimeSpan.FromMilliseconds(10),
         });
     }
 

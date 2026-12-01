@@ -15,6 +15,12 @@ internal static class SnapshotStoreFiles
     /// <summary>Written last when a store is made: a store without it is made again from nothing.</summary>
     public const string Marker = "saffron-store";
 
+    /// <summary>
+    /// Written when the first snapshot's ref is in the store. Until then the store is new, whichever capture made it: one
+    /// that made it and then failed, or was cut short, leaves a store that still holds no snapshot (X2d-I4).
+    /// </summary>
+    public const string SnapshotMarker = "saffron-snapshot";
+
     private const string Info = "info";
     private const string Objects = "objects";
     private const string Hooks = "hooks";
@@ -26,6 +32,18 @@ internal static class SnapshotStoreFiles
     private const string TemporaryPack = "tmp_pack_";
 
     public static bool Exists(SnapshotPlace place) => File.Exists(Path.Combine(place.StoreDirectory, Marker));
+
+    /// <summary>A snapshot has been written into this store.</summary>
+    public static bool HoldsSnapshot(SnapshotPlace place) => File.Exists(Path.Combine(place.StoreDirectory, SnapshotMarker));
+
+    /// <summary>Called once a snapshot's ref is written.</summary>
+    public static void MarkSnapshot(SnapshotPlace place)
+    {
+        if (!HoldsSnapshot(place))
+        {
+            WritePrivate(Path.Combine(place.StoreDirectory, SnapshotMarker), []);
+        }
+    }
 
     /// <summary>The empty folder <c>init</c> is given as its template, beside the store, for the length of one <c>init</c>.</summary>
     public static string TemplateDirectory(SnapshotPlace place) => Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(place.StoreDirectory))!, Template);
