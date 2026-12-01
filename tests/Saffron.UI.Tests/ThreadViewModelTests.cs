@@ -303,10 +303,11 @@ public sealed class ThreadViewModelTests : IDisposable
         thread.Activate();
         await _harness.Ui.Until(() => thread.Title.Length > 0);
 
-        thread.RequestDeleteCommand.Execute(null);
+        Task asked = thread.RequestDeleteAsync();
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.World.Threads.Deletes.ShouldBeEmpty();
-        thread.IsConfirmingDelete.ShouldBeTrue();
-        await thread.ConfirmDeleteAsync();
+        _harness.Dialogs.Choose(1);
+        await asked;
         await _harness.Ui.Until(() => removed);
 
         _harness.World.Threads.Deletes.ShouldBe([Id]);
@@ -331,18 +332,6 @@ public sealed class ThreadViewModelTests : IDisposable
         await thread.LoadOlderAsync();
         await _harness.Ui.Until(() => thread.Rows.Count == 450);
         thread.HasOlder.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Opening_the_event_log_toggles_the_panel()
-    {
-        ThreadViewModel thread = Create();
-
-        thread.IsEventLogOpen.ShouldBeFalse();
-        thread.ToggleEventLogCommand.Execute(null);
-
-        thread.IsEventLogOpen.ShouldBeTrue();
-        thread.Dispose();
     }
 
     private sealed record FutureDelta : ThreadDelta;

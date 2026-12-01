@@ -11,6 +11,7 @@ using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Settings;
@@ -89,7 +90,8 @@ public sealed class SaffronApp : Application
                 providers,
                 TimeProvider.System,
                 shell.OpenProviders,
-                _services.GetRequiredService<IChangesService>());
+                _services.GetRequiredService<IChangesService>(),
+                new DialogPresenter(_services.GetRequiredService<IKeyboardService>()));
             return new SessionViewModels(providers, new WorkspaceViewModel(_services.GetRequiredService<IWorkspaceService>(), threads, _services.GetRequiredService<IFolderPicker>()), new SettingsViewModel(providers));
         });
         _ = session.StartAsync(CancellationToken.None);

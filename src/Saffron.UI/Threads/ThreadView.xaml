@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- An open thread (docs/design/Main.dc.html, without what later slices add: the workflow strip, step headers,
-     Terminal and the Commit bar). Header, then two columns under it: the transcript on the virtual panel, the event
-     log panel (PLACEHOLDER, DQ-16) and the composer in its reply form; and, when it is open, the Changes panel
-     (feature 0005, section 10), which runs to the window's foot as the frame's aside does. -->
+<!-- An open thread (docs/design/Main.dc.html and ThreadSingle.dc.html, without what later slices add: the workflow
+     strip, step headers, Terminal and the Commit bar). Header, then two columns under it: the transcript on the virtual
+     panel and the composer in its reply form; and, when it is open, the right-hand panel (DQ-16) on its Changes view
+     (feature 0005, section 10) or its Events view, which runs to the window's foot as the frame's aside does. The ⋯
+     menu (DQ-23) opens over everything under the header. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -11,13 +12,13 @@
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.ThreadView"
              x:DataType="t:ThreadViewModel">
-    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0" ColumnSpacing="0">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0" ColumnSpacing="0">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
-            <ColumnDefinition x:Name="ChangesColumn" Width="0" />
+            <ColumnDefinition x:Name="PanelColumn" Width="0" />
         </Grid.ColumnDefinitions>
 
-        <Grid Grid.Row="0" Grid.ColumnSpan="2" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto,Auto" RowSpacing="0">
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
                   ColumnDefinitions="Auto,Auto,Auto,*,Auto"
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
@@ -52,14 +53,15 @@
                     </HorizontalStackLayout>
                 </Border>
 
-                <!-- A stack, not columns: a hidden button must leave no gap. -->
+                <!-- A stack, not columns: a hidden button must leave no gap. ThreadSingle's order: Pause, Changes (built as
+                     Diff until the designer says which word, build review), Events, Terminal (a later slice), ⋯. -->
                 <HorizontalStackLayout Grid.Column="4" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
                     <Button d:DesignId.Id="button:Pause" Text="Pause"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                             Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" VerticalOptions="Center" />
-                    <!-- Diff (Main.dc.html line 107; feature 0005, section 10.3): opens and closes the Changes panel. Its
-                         border is the accent while the panel is open. The name says when changes could not be recorded. -->
+                    <!-- Diff (Main.dc.html line 107; feature 0005, section 10.3): opens the panel on Changes, or closes it.
+                         Its border is the accent while the panel shows Changes. The name says when changes could not be recorded. -->
                     <c:ContentButton x:Name="DiffButton" Variant="HeaderToggle" d:DesignId.Id="button:Diff"
                                      SemanticProperties.Description="{Binding DiffButtonName}"
                                      Command="{Binding ToggleChangesCommand}" VerticalOptions="Center">
@@ -91,51 +93,54 @@
                             </HorizontalStackLayout>
                         </Border>
                     </c:ContentButton>
-                    <!-- PLACEHOLDER (DQ-16): shows and hides the event log panel. -->
-                    <Button Text="Events" Style="{StaticResource Control.TextButton}"
-                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
-                            Command="{Binding ToggleEventLogCommand}" VerticalOptions="Center" />
-                    <!-- PLACEHOLDER (DQ-23): deleting asks once, in the band under this row. -->
-                    <Button x:Name="Delete" Text="Delete" Style="{StaticResource Control.TextButton}"
-                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
-                            Command="{Binding RequestDeleteCommand}" VerticalOptions="Center" />
+                    <!-- Events (DQ-16, ThreadSingle): opens the panel on Events, or closes it; the accent while it shows Events. -->
+                    <c:ContentButton x:Name="EventsButton" Variant="HeaderToggle" d:DesignId.Id="button:Events"
+                                     SemanticProperties.Description="{Binding EventsButtonText}"
+                                     Command="{Binding ToggleEventsCommand}" VerticalOptions="Center">
+                        <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                Padding="{x:Static d:Metrics+ThreadHeader.ToggleButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.ButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsEventsOpen}" Value="True">
+                                    <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.ToggleButtonGap}">
+                                <Label Text="{Binding EventsButtonText}" Style="{StaticResource Text.BodyMedium}"
+                                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                <Border VerticalOptions="Center"
+                                        StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
+                                        Stroke="{DynamicResource Color.KbdBorder}"
+                                        BackgroundColor="{DynamicResource Color.KbdBg}"
+                                        Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
+                                    </Border.StrokeShape>
+                                    <Label Text="{Binding EventsKeyCap}" Style="{StaticResource Text.KeyCap}"
+                                           TextColor="{DynamicResource Color.KbdInk}" />
+                                </Border>
+                            </HorizontalStackLayout>
+                        </Border>
+                    </c:ContentButton>
+                    <!-- ⋯ (DQ-23, ThreadSingle): 30 square, its menu holds Delete thread…. -->
+                    <c:ContentButton x:Name="MoreButton" Variant="HeaderToggle" d:DesignId.Id="button:More"
+                                     SemanticProperties.Description="More"
+                                     Command="{Binding ToggleMoreMenuCommand}" VerticalOptions="Center">
+                        <Grid WidthRequest="{x:Static d:Metrics+ThreadHeader.MoreButtonSize}"
+                              HeightRequest="{x:Static d:Metrics+ThreadHeader.MoreButtonSize}">
+                            <Path c:Icon.Data="{x:Static c:IconPaths.More}"
+                                  c:Icon.Size="{x:Static d:Metrics+ThreadHeader.MoreIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.MoreIconStroke}"
+                                  Stroke="{DynamicResource Color.TitleInk}"
+                                  HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Grid>
+                    </c:ContentButton>
                 </HorizontalStackLayout>
             </Grid>
-            <!-- PLACEHOLDER (DQ-50, DQ-62): the delete confirmation, a band under the header's row so it never covers the
-                 title. A worktree thread's names the branch, offers three answers and up to two warnings (feature 0004,
-                 sections 4.5 and 9.4). Escape is Cancel. -->
-            <HorizontalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+ThreadHeader.ConfirmPadding}"
-                                   Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" IsVisible="{Binding IsConfirmingDelete}">
-                <VerticalStackLayout VerticalOptions="Center">
-                    <Label Text="{Binding DeleteQuestion}" Style="{StaticResource Text.Body}"
-                           TextColor="{DynamicResource Color.TitleInk}" />
-                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding DeleteWarnings}" IsVisible="{Binding HasDeleteWarnings}">
-                        <BindableLayout.ItemTemplate>
-                            <DataTemplate x:DataType="x:String">
-                                <Label Text="{Binding .}" Style="{StaticResource Text.Caption}"
-                                       TextColor="{DynamicResource Color.TextSecondary}" />
-                            </DataTemplate>
-                        </BindableLayout.ItemTemplate>
-                    </VerticalStackLayout>
-                </VerticalStackLayout>
-                <Button Text="Delete thread" Style="{StaticResource Control.TextButton}"
-                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
-                        Command="{Binding ConfirmDeleteCommand}" IsVisible="{Binding IsPlainDeletePrompt}"
-                        VerticalOptions="Center" />
-                <Button Text="{Binding DeleteThreadAndWorktreeText}" Style="{StaticResource Control.TextButton}"
-                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
-                        Command="{Binding DeleteWithWorktreeCommand}" IsVisible="{Binding HasWorktreePrompt}"
-                        VerticalOptions="Center" />
-                <Button Text="{Binding DeleteThreadKeepWorktreeText}" Style="{StaticResource Control.TextButton}"
-                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
-                        Command="{Binding ConfirmDeleteCommand}" IsVisible="{Binding HasWorktreePrompt}"
-                        VerticalOptions="Center" />
-                <Button x:Name="CancelDelete" Text="Cancel" Style="{StaticResource Control.TextButton}"
-                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
-                        Command="{Binding CancelDeleteCommand}" IsVisible="{Binding IsConfirmingDelete}"
-                        VerticalOptions="Center" />
-            </HorizontalStackLayout>
-            <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
+            <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
                      Color="{DynamicResource Color.BorderColor}" />
         </Grid>
 
@@ -146,23 +151,23 @@
                        TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
                        TakesPagingKeys="True" />
 
-        <Grid Grid.Row="2" d:DesignId.Id="panel:events" RowDefinitions="Auto,*" RowSpacing="0"
-              HeightRequest="{x:Static d:Metrics+EventLog.Height}"
-              BackgroundColor="{DynamicResource Color.Surface}"
-              IsVisible="{Binding IsEventLogOpen}">
-            <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+EventLog.BorderWidth}"
-                     Color="{DynamicResource Color.BorderColor}" />
-            <c:VirtualList Grid.Row="1" SemanticProperties.Description="Event log"
-                           Source="{Binding EventLog.Rows}" NearTopCommand="{Binding EventLog.LoadOlderCommand}"
-                           RowTemplate="{x:Static t:EventLogRowTemplate.Instance}"
-                           FixedRowHeight="{x:Static d:Metrics+EventLog.RowHeight}" />
-        </Grid>
-
-        <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
+        <Grid Grid.Row="2" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
         </Grid>
 
-        <g:ChangesView Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" x:Name="ChangesPanel"
+        <g:ChangesView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="ChangesPanel"
                        BindingContext="{Binding Changes}" IsVisible="False" />
+        <t:EventsView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
+
+        <!-- The ⋯ menu, under the header over the transcript and the panel; a click anywhere else closes it. -->
+        <Grid Grid.Row="0" Grid.RowSpan="3" Grid.ColumnSpan="2" IsVisible="{Binding IsMoreMenuOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding CloseMoreMenuCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
+        <c:PopupMenuView Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
+                         Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
+                         HorizontalOptions="End" VerticalOptions="Start"
+                         Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />
     </Grid>
 </ContentView>

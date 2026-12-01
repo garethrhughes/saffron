@@ -21,6 +21,16 @@ public sealed partial class ChangesView : ContentView
         KeyboardStop.SetKeys(DiffStop, chord => Leaves(chord) || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move)));
     }
 
+    /// <summary>
+    /// What sits where the frame draws the title: the right-hand panel's view switch (DQ-16). Its binding context is
+    /// its owner's, not this panel's.
+    /// </summary>
+    public View? ViewSwitch
+    {
+        get => ViewSwitchSlot.Content;
+        set => ViewSwitchSlot.Content = value;
+    }
+
     /// <summary>Raised when Escape was pressed in the panel: focus belongs in the composer, and the panel stays open.</summary>
     public event Action? LeaveRequested;
 

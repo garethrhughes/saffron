@@ -13,6 +13,15 @@ public static class ControlClasses
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 
+    /// <summary>A dialog's quiet button (Cancel): no border, no fill (docs/design/Dialogs.dc.html).</summary>
+    public const string TextPlain = "text-plain";
+
+    /// <summary>A dialog's destructive button: the danger ink and a danger border (docs/design/Dialogs.dc.html).</summary>
+    public const string TextDanger = "text-danger";
+
+    /// <summary>The Events view's filter field: no frame of its own, its border is drawn around it with the icon.</summary>
+    public const string FilterField = "filter-field";
+
     /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
     public const string Field = "field";
 

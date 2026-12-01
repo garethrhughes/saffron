@@ -28,7 +28,7 @@ public static class KeyboardStop
         BindableProperty.CreateAttached("Keys", typeof(Func<KeyChord, bool>), typeof(KeyboardStop), null);
 
     /// <summary>Every key a stop may be offered, without modifiers: what a head listens for.</summary>
-    public static IReadOnlyList<string> KeyNamesOffered { get; } = [Up, Down, Left, Right, Home, End, PageUp, PageDown, Space, KeyNames.Enter, KeyNames.Escape, KeyNames.Delete];
+    public static IReadOnlyList<string> KeyNamesOffered { get; } = [Up, Down, Left, Right, Home, End, PageUp, PageDown, Space, KeyNames.Enter, KeyNames.Escape];
 
     /// <summary>The stop that has keyboard focus, or null.</summary>
     public static View? Focused { get; private set; }

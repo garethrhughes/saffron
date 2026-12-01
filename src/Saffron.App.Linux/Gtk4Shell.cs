@@ -70,6 +70,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachKeyboardStops(page);
+        AttachDialogs(window);
         AttachDragRegions(page, window);
         if (options.FidelityOutputDirectory is not null && !HasFidelityHooks)
         {
@@ -96,6 +97,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.Raised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
             TextButton(TextButtonKind.Ghost, null, palette.TitleInk, palette),
             TextButton(TextButtonKind.GhostDanger, null, palette.Danger, palette),
+            TextButton(TextButtonKind.Plain, null, palette.TitleInk, palette, border: Transparent),
+            TextButton(TextButtonKind.Danger, null, palette.Danger, palette, border: Css(palette.Danger)),
         ],
         Fields:
         [
@@ -104,6 +107,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 Metrics.Providers.FieldPaddingVertical, Metrics.Providers.FieldPaddingHorizontal, Metrics.Providers.FieldRadius, Metrics.Providers.FieldBorder,
                 BorderHex: Hex(palette.BorderColor), FillHex: Hex(palette.Surface), InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
                 CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Hex(palette.Accent)),
+            new Gtk4FieldStyle(
+                ControlClasses.FilterField,
+                PaddingVertical: 0, PaddingHorizontal: 0, CornerRadius: 0, BorderWidth: 0,
+                BorderHex: Transparent, FillHex: Transparent, InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
+                CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Transparent),
         ],
         TextAreas:
         [
@@ -133,13 +141,16 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private const double InheritedLineHeight = 1.45;
     private const int FactorDecimals = 5;
 
-    private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette)
+    /// <summary>A CSS colour for a border or a fill that is not drawn.</summary>
+    private const string Transparent = "transparent";
+
+    private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette, string? border = null)
     {
         ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
         return new Gtk4TextButtonStyle(
             ButtonStates.ClassOf(kind),
             Metrics.TextButton.PaddingVertical, Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
-            BorderHex: Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
+            BorderHex: border ?? Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
             HoverColour: Css(colours.Hover), PressColour: Css(colours.Pressed));
     }
 
@@ -189,6 +200,14 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             KeyChord chord = new(KeyModifiers.None, key);
             keyboard.Register(chord, () => KeyboardStop.Offer(chord));
         }
+    }
+
+    // A dialog drawn in the window gives keyboard focus back to the widget that had it (frame Dialogs), and Delete on a
+    // focused side-panel row deletes its thread after asking (DQ-23).
+    private void AttachDialogs(Gtk.Window window)
+    {
+        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => widget.GrabFocus() : null;
+        keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Delete), ContentButton.OfferDelete);
     }
 
     private static void AttachDragRegions(Page page, Gtk.Window window)

@@ -46,6 +46,12 @@ public enum TextButtonKind
 
     /// <summary>Disconnect, Delete: a border, no fill, the danger ink.</summary>
     GhostDanger,
+
+    /// <summary>A dialog's Cancel: no border, no fill (docs/design/Dialogs.dc.html).</summary>
+    Plain,
+
+    /// <summary>A dialog's destructive answer: the danger ink and border (docs/design/Dialogs.dc.html).</summary>
+    Danger,
 }
 
 /// <summary>Where a button's pointer is: what its content's fill follows when the content draws the fill.</summary>
@@ -93,6 +99,7 @@ public static class ButtonStates
         new(ButtonVariant.HeaderToggle, "header-toggle", Metrics.ThreadHeader.ButtonRadius, ButtonKind.Transparent),
         new(ButtonVariant.Segment, "segment", Metrics.DiffPanel.ScopeButtonRadius, ButtonKind.Transparent),
         new(ButtonVariant.FileRow, "file-row", Metrics.DiffPanel.FileRowRadius, ButtonKind.Transparent),
+        new(ButtonVariant.MenuRow, "menu-row", Metrics.PopupMenu.RowRadius, ButtonKind.Transparent),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>
@@ -100,6 +107,8 @@ public static class ButtonStates
     {
         TextButtonKind.Raised => ControlClasses.TextRaised,
         TextButtonKind.Ghost => ControlClasses.TextGhost,
+        TextButtonKind.Plain => ControlClasses.TextPlain,
+        TextButtonKind.Danger => ControlClasses.TextDanger,
         _ => ControlClasses.TextGhostDanger,
     };
 
@@ -107,7 +116,7 @@ public static class ButtonStates
     public static ButtonKind KindOf(TextButtonKind kind) => kind switch
     {
         TextButtonKind.Raised => ButtonKind.Raised,
-        TextButtonKind.Ghost => ButtonKind.Transparent,
+        TextButtonKind.Ghost or TextButtonKind.Plain => ButtonKind.Transparent,
         _ => ButtonKind.Danger,
     };
 

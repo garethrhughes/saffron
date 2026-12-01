@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Events view of the right-hand panel (DQ-16; docs/design/ThreadSingle.dc.html, aside "Events"): the view switch
+     and the count, the filter field, then the thread's event log, newest at the bottom, on the panel's surface. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.EventsView"
+             x:DataType="t:ThreadViewModel"
+             d:DesignId.Id="aside:Events"
+             AutomationProperties.IsInAccessibleTree="True"
+             SemanticProperties.Description="Events"
+             BackgroundColor="{DynamicResource Color.Surface}">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
+        <BoxView Grid.Column="0" WidthRequest="{x:Static d:Metrics+DiffPanel.BorderWidth}"
+                 Color="{DynamicResource Color.BorderColor}" />
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="0">
+            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
+                  ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
+                <t:PanelViewSwitch Grid.Column="0" />
+                <Label Grid.Column="2" d:DesignId.Id="span:event count" Text="{Binding EventLog.CountText}"
+                       Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+            </Grid>
+
+            <!-- The filter field: the service has no filter, so the rows read so far are filtered here (EventLogViewModel). -->
+            <Border Grid.Row="1" Margin="{x:Static d:Metrics+EventLog.FilterPadding}"
+                    StrokeThickness="{x:Static d:Metrics+EventLog.FilterFieldBorder}"
+                    Stroke="{DynamicResource Color.BorderColor}"
+                    Padding="{x:Static d:Metrics+EventLog.FilterFieldPadding}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+EventLog.FilterFieldRadius}" />
+                </Border.StrokeShape>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+EventLog.FilterIconGap}">
+                    <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Search}"
+                          c:Icon.Size="{x:Static d:Metrics+EventLog.FilterIconSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+EventLog.FilterIconStroke}"
+                          Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                          AutomationProperties.IsInAccessibleTree="False" />
+                    <Entry Grid.Column="1" x:Name="Filter" d:DesignId.Id="input:Filter by kind"
+                           Style="{StaticResource Control.FilterField}"
+                           c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
+                           Placeholder="{x:Static t:EventLogViewModel.FilterPlaceholder}"
+                           SemanticProperties.Description="{x:Static t:EventLogViewModel.FilterPlaceholder}"
+                           Text="{Binding EventLog.FilterText}" VerticalOptions="Center" />
+                </Grid>
+            </Border>
+
+            <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+EventLog.BorderWidth}"
+                     Color="{DynamicResource Color.BorderLight}" />
+
+            <!-- One stop in the Tab order: the list takes the keys that scroll it, Escape goes back to the composer. -->
+            <ContentView Grid.Row="3" x:Name="ListStop"
+                         AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="Event log">
+                <c:VirtualList x:Name="List" SemanticProperties.Description="Event log"
+                               Source="{Binding EventLog.Rows}" NearTopCommand="{Binding EventLog.LoadOlderCommand}"
+                               RowTemplate="{x:Static t:EventLogRowTemplate.Instance}"
+                               FixedRowHeight="{x:Static d:Metrics+EventLog.RowHeight}" />
+            </ContentView>
+        </Grid>
+    </Grid>
+</ContentView>

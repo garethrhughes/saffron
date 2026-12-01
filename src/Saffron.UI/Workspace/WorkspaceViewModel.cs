@@ -70,6 +70,17 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 
     public IRelayCommand<SidePanelEntry>? SelectCommand { get; } = select;
 
+    /// <summary>
+    /// Deletes the row's thread after asking (DQ-23): the row's context menu and the Delete key while the row has
+    /// keyboard focus. Null for a row that is not a started thread.
+    /// </summary>
+    public IRelayCommand? DeleteCommand { get; init; }
+
+    public bool CanDelete => DeleteCommand is not null;
+
+    /// <summary>The context menu's one item.</summary>
+    public string DeleteItemText { get; } = PlaceSentences.DeleteThreadItem;
+
     public bool IsSectionLabel => Kind == SidePanelEntryKind.SectionLabel;
 
     public bool IsScratchpadThread => Kind == SidePanelEntryKind.ScratchpadThread;
@@ -112,6 +123,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     /// <summary>Whether the Changes panel is open, for every thread this window shows (feature 0005, O-12): in memory, closed at start.</summary>
     public ChangesPanelState ChangesPanel { get; } = new();
+
+    /// <summary>The window's one modal dialog, which the window draws over everything (frame Dialogs).</summary>
+    public DialogPresenter Dialogs => _services.Dialogs;
 
     /// <summary>The Open folder row's words (Main.dc.html lines 74 to 77).</summary>
     public string OpenFolderText { get; } = PlaceSentences.OpenFolder;
@@ -389,6 +403,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     {
         Thread = row.Id,
         IsSelected = row.Id == selected,
+        DeleteCommand = new AsyncRelayCommand(() => ThreadDeletion.AskAndDeleteAsync(_services, row.Id, row.Title)),
         Mark = row.State switch
         {
             ThreadState.Working => StatusMarkKind.Working,

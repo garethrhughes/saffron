@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The segmented control at the top of the right-hand panel (DQ-16; docs/design/ThreadSingle.dc.html, aside "Events"):
+     Changes and Events, drawn as the Changes panel's scope group is. It switches the view and never closes the panel. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.PanelViewSwitch"
+             x:DataType="t:ThreadViewModel">
+    <Border d:DesignId.Id="div:Panel view" StrokeThickness="0" VerticalOptions="Center" HorizontalOptions="Start"
+            Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"
+            BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+            AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="Panel view">
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeRadius}" />
+        </Border.StrokeShape>
+        <HorizontalStackLayout Spacing="{x:Static d:Metrics+DiffPanel.ScopeGap}">
+            <c:ContentButton Variant="Segment" d:DesignId.Id="button:Changes view"
+                             SemanticProperties.Description="{Binding ChangesViewText}"
+                             Command="{Binding ShowChangesViewCommand}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
+                    </Border.StrokeShape>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsChangesView}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Label Text="{Binding ChangesViewText}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TitleInk}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding IsChangesView}" Value="True">
+                                <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Border>
+            </c:ContentButton>
+            <c:ContentButton Variant="Segment" d:DesignId.Id="button:Events view"
+                             SemanticProperties.Description="{Binding EventsViewText}"
+                             Command="{Binding ShowEventsViewCommand}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
+                    </Border.StrokeShape>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsEventsView}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Label Text="{Binding EventsViewText}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TitleInk}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding IsEventsView}" Value="True">
+                                <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Border>
+            </c:ContentButton>
+        </HorizontalStackLayout>
+    </Border>
+</ContentView>
