@@ -124,6 +124,12 @@ public sealed class GitSandbox : IDisposable
     {
         if (Directory.Exists(Root))
         {
+            // A test may leave a folder read-only (an agent's plant); the sandbox goes whatever the test did.
+            foreach (DirectoryInfo folder in new DirectoryInfo(Root).EnumerateDirectories("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = true }).Where(folder => folder.LinkTarget is null))
+            {
+                folder.UnixFileMode |= UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            }
+
             Directory.Delete(Root, recursive: true);
         }
     }

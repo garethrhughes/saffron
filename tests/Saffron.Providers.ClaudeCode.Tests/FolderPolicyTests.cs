@@ -59,7 +59,8 @@ public sealed class FolderPolicyTests
     [InlineData(".g*/HEAD")]
     [InlineData("?GIT/config")]
     [InlineData("*/[.]git/**")]
-    [InlineData("*.*")]
+    [InlineData("{.git,x}/config")]
+    [InlineData(".gi?/HEAD")]
     public void A_glob_pattern_any_part_of_which_matches_dot_git_is_refused_as_repository(string pattern)
     {
         // Review D (reviewer 6): X2c-I8 lets a Glob's names through, so the pattern itself must not name the git folder.
@@ -74,6 +75,11 @@ public sealed class FolderPolicyTests
     [InlineData("**/*.cs")]
     [InlineData("src/**")]
     [InlineData("*")]
+    [InlineData("*.*")]
+    [InlineData("**/*.*")]
+    [InlineData(".*")]
+    [InlineData("*i*")]
+    [InlineData(".github/**")]
     public void A_glob_pattern_of_bare_wildcards_or_other_names_is_not(string pattern)
     {
         Verdict(InCheckout, "Glob", $$"""{"pattern":"{{pattern}}"}""").ShouldNotBe(ToolVerdict.Repository);

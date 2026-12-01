@@ -175,7 +175,6 @@ public sealed class GitGuardTests
     [InlineData("git diff -- \"$FILE\"")]
     [InlineData("git status # just looking")]
     [InlineData("git status # it's clean")]
-    [InlineData("/usr/bin/git status")]
     [InlineData("git log <<< x")]
     [InlineData("cat <<EOF > notes.txt\nplain words\nEOF\ngit status")]
     public void Read_only_git_goes_on_to_the_user(string command)
@@ -200,6 +199,57 @@ public sealed class GitGuardTests
     public void A_git_or_gh_variable_set_anywhere_beside_a_git_command_is_unsure(string command)
     {
         // Review B1 (reviewer 2, F4): refusing VAR=x git must refuse export VAR=x; git too.
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("PATH=.:$PATH; git status")]
+    [InlineData("HOME=/tmp/h; git diff")]
+    [InlineData("XDG_CONFIG_HOME=/tmp/x git diff")]
+    [InlineData("PATH=/tmp/bin git status")]
+    [InlineData("A=1 B=2; git log")]
+    [InlineData("unset HOME; git log")]
+    [InlineData("source ./env.sh; git status")]
+    [InlineData(". ./env.sh && git status")]
+    [InlineData("hash -p /tmp/x git; git status")]
+    [InlineData("alias ls=git; git status")]
+    [InlineData("enable -n echo; git status")]
+    [InlineData("builtin cd sub; git status")]
+    [InlineData("command -v git && git status")]
+    [InlineData("shopt -s expand_aliases; git status")]
+    [InlineData("eval true; git status")]
+    [InlineData("exec 3>out; git status")]
+    [InlineData("function git { true; }; git status")]
+    [InlineData("git() { true; }; git status")]
+    [InlineData("cd() { true; }; git status")]
+    [InlineData("ls() ( true ); git status")]
+    [InlineData("export PATH=/tmp/bin; git status")]
+    [InlineData("declare X=1; git log")]
+    [InlineData("local X=1; git log")]
+    [InlineData("readonly X=1; git log")]
+    [InlineData("typeset X=1; git log")]
+    [InlineData("./git status")]
+    [InlineData("/usr/bin/git status")]
+    [InlineData("bin/git log")]
+    public void Anything_that_could_change_which_git_runs_or_how_is_unsure(string command)
+    {
+        // Review round 2 (reviewer, Major): any assignment, environment or shell-state builtin, function definition, prefix
+        // assignment on the git word, or a git word that is not literally git.
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("git checkout --patch")]
+    [InlineData("git checkout -p")]
+    [InlineData("git add --patch")]
+    [InlineData("git add -i")]
+    [InlineData("git add --interactive")]
+    [InlineData("git add --edit")]
+    [InlineData("git restore --patch src/a.cs")]
+    [InlineData("git checkout --interactive")]
+    public void An_interactive_or_patch_form_is_unsure(string command)
+    {
+        // Review round 2 (Minor): these run an editor or a pager and rewrite the index or the tree hunk by hunk.
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 

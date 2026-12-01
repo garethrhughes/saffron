@@ -131,6 +131,28 @@ public sealed class HostileRepositoryTests : IDisposable
         _sandbox.MarkersLeft().ShouldContain("worktree-include-fsmonitor");
     }
 
+    [Fact]
+    public async Task A_worktree_git_will_not_remove_is_removed_by_saffron_when_its_record_names_it()
+    {
+        // Infosec, round 2 (Low): git's own removal fails part way (here an agent made a folder read-only; on git 2.53 a
+        // submodule's .git folder at a gitlink path does not stop --force). The folder is Saffron's, in its data folder.
+        string repository = _sandbox.Repository("stuck");
+        GitTool tool = await _sandbox.ToolAsync();
+        RepositoryFacts facts = (await tool.ProbeAsync(repository, Token)).ShouldBeOfType<Repository>().Facts;
+        WorktreeRecord made = await tool.AddWorktreeAsync(facts, "t1", _sandbox.Combine("wt"), "saffron/x-000008", "refs/heads/main", Token);
+        string locked = Path.Combine(made.Path, "locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "f"), "x");
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        GitOutcome outcome = await tool.RemoveAsync(made, deleteBranch: true, Token);
+
+        outcome.ShouldBe(new GitOutcome(WorktreeRemoved: true, BranchDeleted: true, null));
+        Directory.Exists(made.Path).ShouldBeFalse();
+        Directory.Exists(Path.Combine(repository, ".git", "worktrees", "wt")).ShouldBeFalse();
+        _sandbox.Git(repository, "branch", "--list", "saffron/x-000008").ShouldBeEmpty();
+    }
+
     /// <summary>
     /// F1's plant: a committed gitlink <c>sub</c>, and in the worktree <c>sub/.git</c> naming <c>.x</c>, a git folder whose
     /// own config has a required clean filter that a committed <c>.gitattributes</c> applies to a modified file.

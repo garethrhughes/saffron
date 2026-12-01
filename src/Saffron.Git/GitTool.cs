@@ -401,6 +401,22 @@ public sealed partial class GitTool : IGitTool
             GitRun removed = await _runner.RunAsync(git, "worktree_remove", GitCommands.Remove(worktree.CommonDirectory, worktree.Path), readOnly: false, drivers, _options.WorktreeTimeout, cancellationToken).ConfigureAwait(false);
             worktreeGone = removed.Succeeded || (!Directory.Exists(worktree.Path) && removed.ErrorText.Contains("is not a working tree", StringComparison.Ordinal));
             code = worktreeGone ? null : Code(removed);
+            if (!worktreeGone)
+            {
+                // Infosec, round 2: git's removal failed part way (an agent made a folder it cannot delete). The folder is
+                // Saffron's, in its data folder: removed directly, git's record only when it names it back.
+                try
+                {
+                    RemoveDirectly(worktree);
+                    worktreeGone = !Directory.Exists(worktree.Path);
+                    code = worktreeGone ? null : code;
+                    WorktreeRemovedDirectly(_logger, "git_remove_failed");
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    // Kept pending: the next start tries again.
+                }
+            }
         }
 
         bool branchDeleted = false;
@@ -514,6 +530,21 @@ public sealed partial class GitTool : IGitTool
         }
     }
 
+    /// <summary>Gives the owner write on every folder under <paramref name="folder"/> that is not a link, so it can be emptied; never follows a link.</summary>
+    private static void MakeFoldersWritable(DirectoryInfo folder)
+    {
+        if (!folder.Exists || folder.LinkTarget is not null || OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        folder.UnixFileMode |= UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        foreach (DirectoryInfo child in folder.EnumerateDirectories("*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0 }))
+        {
+            MakeFoldersWritable(child);
+        }
+    }
+
     /// <summary>
     /// The worktree's folder deleted as it is (a link is unlinked, never followed), and git's record of it only after its
     /// <c>gitdir</c> is checked to name this worktree (review F3).
@@ -528,6 +559,7 @@ public sealed partial class GitTool : IGitTool
         }
         else
         {
+            MakeFoldersWritable(new DirectoryInfo(worktree.Path));
             PrivateFiles.DeleteDirectory(worktree.Path);
         }
 

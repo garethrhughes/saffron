@@ -21,11 +21,15 @@ public enum GitGuardVerdict
 /// <summary>
 /// Refuses commit, push and pull requests, and refuses when unsure (feature 0004, section 6.2; AC-5; D-23 to D-25; review B).
 /// Pure, and **not the lock**: the sandbox's read-only git folders (section 5.3) and no network are. What the guard
-/// guarantees is narrower: a command it calls Plain names git only as top-level command words, sets no <c>GIT_*</c> or
-/// <c>GH_*</c> variable anywhere, and each git command is a built-in from a short list, in a form whose every option is on
-/// that subcommand's known-safe list (none of which, on its own, rewrites a ref or config or names a program to run). It
-/// does not prove the command harmless: a listed form still reads the repository's own configuration (a <c>textconv</c>
-/// driver, a pager), which the sandbox contains.
+/// guarantees is narrower: a command it calls Plain names git only as the literal word <c>git</c> (no path) in top-level
+/// command words; holds no assignment of any variable, no builtin that changes the shell's state (<c>export</c>,
+/// <c>unset</c>, <c>source</c>, <c>alias</c>, <c>hash</c>, <c>exec</c> and the rest of <see cref="StateBuiltins"/>) and no
+/// function definition, so nothing in it changes which program <c>git</c> is or which configuration it reads from the
+/// environment; and each git command is a built-in from a short list, in a form whose every option is on that
+/// subcommand's known-safe list (none of which, on its own, rewrites a ref or config or names a program to run). It does
+/// not prove the command harmless: the environment the CLI started with, earlier commands in the same session (a
+/// <c>cd</c>, R-030), and the repository's own configuration (a <c>textconv</c> driver, a pager) still apply, and the
+/// sandbox contains them.
 /// <list type="number">
 /// <item>Mentions: with every quote and backslash (and line continuation) removed, a run of name characters whose last
 /// <c>/</c>-part is <c>git</c>, starts with <c>git-</c>, or is a forge CLI (<c>gh</c>, <c>hub</c>, <c>glab</c>), in any case.</item>
@@ -96,11 +100,19 @@ public static partial class GitGuard
     /// <summary>Per subcommand, the short letters that mean something else there and so are not safe (review B2).</summary>
     private static readonly Dictionary<string, string> UnsafeLetters = new(StringComparer.Ordinal)
     {
-        ["checkout"] = "bBp",
+        ["checkout"] = "bBpi",
         ["switch"] = "cC",
-        ["add"] = "pe",
-        ["restore"] = "p",
+        ["add"] = "pei",
+        ["restore"] = "pi",
         ["hash-object"] = "w",
+    };
+
+    /// <summary>Per subcommand, the long options on the safe list that are not safe there: hunk-by-hunk and editor forms (review round 2).</summary>
+    private static readonly Dictionary<string, string[]> UnsafeLongOptions = new(StringComparer.Ordinal)
+    {
+        ["checkout"] = ["--patch", "--interactive", "--edit"],
+        ["add"] = ["--patch", "--interactive", "--edit"],
+        ["restore"] = ["--patch", "--interactive", "--edit"],
     };
 
     /// <summary>
@@ -137,7 +149,7 @@ public static partial class GitGuard
         Parsed parsed = Shell.Parse(command);
 
         bool unsure = parsed.Malformed && mentions > 0;
-        unsure |= mentions > 0 && SetsGitVariable(command);
+        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0);
 
         bool publish = false;
@@ -158,6 +170,9 @@ public static partial class GitGuard
             else if (name == "git")
             {
                 accounted++;
+
+                // Review round 2: a path (./git, /usr/bin/git) may name another program than the git on PATH.
+                unsure |= simple[0].Value != "git";
                 switch (ClassifyGit(simple))
                 {
                     case GitGuardVerdict.Publish:
@@ -272,7 +287,7 @@ public static partial class GitGuard
             if (value.StartsWith("--", StringComparison.Ordinal))
             {
                 string name = value.Split('=', 2)[0];
-                if (!SafeLongOptions.Contains(name))
+                if (!SafeLongOptions.Contains(name) || UnsafeLongOptions.GetValueOrDefault(subcommand, []).Contains(name, StringComparer.Ordinal))
                 {
                     return false;
                 }
@@ -324,6 +339,44 @@ public static partial class GitGuard
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\{[^{}]*\}")]
     private static partial System.Text.RegularExpressions.Regex BraceGroup();
+
+    /// <summary>
+    /// Builtins that change the shell's state for the commands after them: the environment, what a name runs, how words
+    /// are read (review round 2). With a git mention, any of them is unsure.
+    /// </summary>
+    private static readonly HashSet<string> StateBuiltins = new(StringComparer.Ordinal)
+    {
+        "export", "declare", "typeset", "readonly", "local", "unset", "source", ".", "hash", "alias", "enable", "builtin",
+        "command", "shopt", "eval", "exec", "function",
+    };
+
+    /// <summary>
+    /// Review round 2 (Major): a simple command that is only assignments (<c>PATH=.:$PATH; git status</c>), one whose
+    /// command word is a state builtin, or an assignment before any command word: each can change which program a later
+    /// <c>git</c> is, or what it reads (PATH, HOME, XDG_CONFIG_HOME, a shell function).
+    /// </summary>
+    private static bool ChangesShellState(Parsed parsed)
+    {
+        foreach (IReadOnlyList<Word> simple in parsed.Commands)
+        {
+            if (simple.Count == 0)
+            {
+                continue;
+            }
+
+            Word? commandWord = simple.FirstOrDefault(word => !word.IsAssignment);
+            if (commandWord is null || simple[0].IsAssignment || StateBuiltins.Contains(commandWord.Value))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A shell function definition, <c>name()</c> with or without the <c>function</c> keyword (review round 2).</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"(^|[\s;&|(){}])[A-Za-z_.][A-Za-z0-9_.:-]*[ \t]*\([ \t]*\)")]
+    private static partial System.Text.RegularExpressions.Regex DefinesFunction();
 
     /// <summary>
     /// Review B1: with a mention, a <c>GIT_*</c> or <c>GH_*</c> name assigned, exported or declared anywhere (any case).
