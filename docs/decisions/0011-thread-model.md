@@ -12,7 +12,11 @@ deferred to slice 2b; the Failed card and Retry; pending review);
 [0025](0025-slice-2b-permissions-and-approval.md) ("durable before it runs" restored for every
 hub-decided call; `request` and `decision` payloads; `needs_you` for approval; pending review);
 [0027](0027-projects-and-worktrees.md) (where a thread runs, a `workspace` event kind, deletion
-that asks about a worktree; pending review)
+that asks about a worktree; pending review);
+[0032](0032-how-a-snapshot-is-made-and-when.md) (a turn waits for a snapshot before it starts; a
+snapshot's failure never changes a turn; `ChangesNotRecorded`) and
+[0034](0034-the-snapshot-record-and-retention.md) (the `snapshot` event's payload and failed
+outcome; not an item); both pending review
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** none raised
 **Proposal:** [0001 §11](../proposals/0001-architecture-plan.md#11-workflows-and-running-create-feature),
 [§7](../proposals/0001-architecture-plan.md#7-app-data)

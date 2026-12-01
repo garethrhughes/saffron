@@ -15,6 +15,8 @@ version (5, now 8) and its points 1 and 3 gain what is below (environment, polic
 placeholder deny rules and before-spawn check hold for the Scratchpad only; point 4 gains the
 `Repository` verdict; point 7's preflight gains the canary runs, and with it point 6's override is
 offered only after the canary passes.
+**Amended by:** [0032](0032-how-a-snapshot-is-made-and-when.md) (point 8: the engine can ask for a
+cut-short turn's tidy-up before a catch-up snapshot, through `IProvider.TidyAsync`; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (the canary folder; in My checkout the
 names of paths under `.git/` a Glob lists reach Anthropic, X2c-I8; with O-13 no git status snapshot
 is sent) · **Risks:** R-033, R-034, R-036, R-039, R-041, R-042 raised; R-004, R-017, R-026, R-031

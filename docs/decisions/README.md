@@ -32,3 +32,9 @@
 | [0028](0028-saffron-runs-git-against-untrusted-repositories.md) | Saffron runs git itself against repositories it does not trust | Proposed, pending review | 2026-12-01 |
 | [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) | Slice 2c: the spawn contract in a project, read-only and pinned git for agents, the isolation canary | Proposed, pending review | 2026-12-01 |
 | [0030](0030-git-guard-refuses-commit-and-publish.md) | The git guard: commits, pushes and pull requests refused, and anything Saffron cannot read | Proposed, pending review | 2026-12-01 |
+| [0031](0031-snapshots-live-in-saffrons-own-store-per-thread.md) | Snapshots live in Saffron's own store per thread, not in the user's repository | Proposed, pending review | 2026-12-01 |
+| [0032](0032-how-a-snapshot-is-made-and-when.md) | How a shadow snapshot is made, and when | Proposed, pending review | 2026-12-01 |
+| [0033](0033-the-diff-and-its-bounds.md) | The diff: two snapshots compared in the store, bounded, made safe to draw, sent in batches | Proposed, pending review | 2026-12-01 |
+| [0034](0034-the-snapshot-record-and-retention.md) | The snapshot record: the `git_snapshot` table, the `snapshot` event, kept until the thread is deleted | Proposed, pending review | 2026-12-01 |
+| [0035](0035-the-changes-panel-as-built.md) | The Changes panel as built against the frame: no Commit bar, undrawn states, one open flag, three keyboard stops | Proposed, pending review | 2026-12-01 |
+| [0036](0036-exception-slice-2d-residual-security-risks.md) | Security exception: three residual risks of snapshots and the diff (R-051, R-052, R-046) | Proposed, pending review | 2026-12-01 |

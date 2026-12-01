@@ -26,7 +26,10 @@ is built on branch `slice-2a-tools`, in review, not merged. 2b, the agent asks b
 ([feature 0003](docs/features/0003-slice-2b-permissions.md)), is built on branch
 `slice-2b-permissions`, based on the unmerged `slice-2a-tools`, in review. 2c, a thread in a real project
 ([feature 0004](docs/features/0004-slice-2c-projects.md)), is built on branch `slice-2c-projects`,
-based on `slice-2b-permissions`, in review. None of 2a, 2b and 2c is merged.
+based on `slice-2b-permissions`, in review. 2d, snapshots and the diff panel
+([feature 0005](docs/features/0005-slice-2d-snapshots-and-diff.md)), is built on branch
+`slice-2d-snapshots-diff`, based on `slice-2c-projects`, in review, not merged. None of 2a, 2b, 2c
+and 2d is merged.
 The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
@@ -130,6 +133,14 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   refines 0012), contract 8 and the canary ([0029](docs/decisions/0029-slice-2c-spawn-contract-and-isolation-canary.md),
   supersedes 0023 in part, amends 0020), the git guard ([0030](docs/decisions/0030-git-guard-refuses-commit-and-publish.md),
   amends 0025); owner items Z-1, Z-3, R-042, V2c-18, V2c-19.
+- Slice 2d, pending the owner's review: O-1, snapshots in Saffron's own store per thread, not in the
+  user's repository ([0031](docs/decisions/0031-snapshots-live-in-saffrons-own-store-per-thread.md),
+  amends 0012, 0005); how a snapshot is made and when ([0032](docs/decisions/0032-how-a-snapshot-is-made-and-when.md),
+  amends 0028, 0012, 0011, 0029); the diff and its bounds ([0033](docs/decisions/0033-the-diff-and-its-bounds.md));
+  the record and retention ([0034](docs/decisions/0034-the-snapshot-record-and-retention.md),
+  amends 0005, 0011); the panel as built ([0035](docs/decisions/0035-the-changes-panel-as-built.md),
+  DQ-65 to DQ-84 pending); the exception for R-051, R-052 and R-046, not yet confirmed by infosec
+  ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
@@ -225,6 +236,10 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
   error in its project file, `BannedSymbols.txt`, and `tests/Saffron.Architecture.Tests`.
 - `src/Saffron.Git` (references `Saffron.Core` only) is the only place git arguments appear
   (feature 0004, D-6); `GitArgumentsTests` holds it.
+- A thread's snapshots live only in `<data>/snapshots/<thread>/` (Saffron's own store; nothing of
+  a snapshot is written into a user's repository). Snapshot and diff logic is `src/Saffron.Git` (git)
+  and `src/Saffron.Core/Changes` (engine)
+  ([0031](docs/decisions/0031-snapshots-live-in-saffrons-own-store-per-thread.md), pending review).
 - Colour comes only from `src/Saffron.UI/Design/Generated` (built from `tokens.css` by
   `tools/Saffron.Tokens.Generator`), sizes only from `Metrics`, fonts only from
   `TextStyles`. A raw colour in C# or XAML fails the build.

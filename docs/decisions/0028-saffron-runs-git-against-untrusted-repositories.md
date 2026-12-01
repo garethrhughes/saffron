@@ -11,6 +11,10 @@ point is pending review.
 CLI itself"): which git, with what environment and configuration, and the one place its arguments
 appear. Departs, for 2c, from the plan's Alternative F ("hooks as in a terminal"): Saffron's git runs
 no hook.
+**Amended by:** [0032](0032-how-a-snapshot-is-made-and-when.md) (for calls on a thread's snapshot
+store only: every filter driver in any scope emptied and every conversion off, so point 3's "global
+config stays" does not hold there; point 8's runner gains standard input, a cap per call and the
+private index; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (git's output is never logged; no
 transport, so nothing leaves the machine) · **Risks:** R-032 raised (with its review-fix residuals),
 R-037 touched; all pending the owner
