@@ -90,7 +90,7 @@ public static class EventProjection
         try
         {
             ToolResultPayload payload = JsonSerializer.Deserialize(result.PayloadJson, EventJson.Default.ToolResultPayload)!;
-            return call with { Status = StatusOf(payload.Outcome), Tail = payload.Tail };
+            return call with { Status = StatusOf(payload.Outcome), Tail = payload.Tail, Decision = ToolDecisions.Parse(payload.Decision) };
         }
         catch (JsonException)
         {
@@ -111,6 +111,7 @@ public static class EventProjection
         ToolOutcomes.Succeeded => ToolCallStatus.Succeeded,
         ToolOutcomes.Denied => ToolCallStatus.Denied,
         ToolOutcomes.Interrupted => ToolCallStatus.Interrupted,
+        ToolOutcomes.Refused => ToolCallStatus.Refused,
         _ => ToolCallStatus.Failed,
     };
 

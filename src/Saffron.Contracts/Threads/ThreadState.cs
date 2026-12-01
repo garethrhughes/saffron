@@ -38,6 +38,9 @@ public enum RunErrorKind
     /// Z-3). Not retryable; a New worktree thread can run commands.
     /// </summary>
     SandboxCheckoutGit,
+
+    /// <summary>Saffron was closed, or stopped, while the agent waited for the user (feature 0003, section 9; delta 2026-12-01, DQ-42). Retry asks again.</summary>
+    ClosedWhileWaiting,
 }
 
 /// <summary>

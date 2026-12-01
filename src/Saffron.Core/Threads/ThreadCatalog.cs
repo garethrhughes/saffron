@@ -187,6 +187,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The tail a denied call's row shows, by call id, set when the hub denied it (section 6.4).</summary>
     public Dictionary<string, string> DeniedTails { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Who decided an open call, by call id, when the user was asked or a rule they made allowed it (DQ-41).</summary>
+    public Dictionary<string, ToolCallDecision> Decisions { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Open calls a fixed rule refused, by call id: their result is written <c>refused</c> (DQ-58).</summary>
+    public HashSet<string> Refused { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The failure card while the thread is Failed; null otherwise (section 5.2).</summary>
     public FailureCard? Failure { get; set; }
 

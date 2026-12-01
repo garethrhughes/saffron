@@ -438,8 +438,11 @@ internal sealed partial class ThreadEngine(
             ops.Add(new CloseInFlight(new StoredEvent(entry.Id, message.Seq, message.StepExecutionId, EventKinds.Message, time.GetUtcNow(), payload)));
         }
 
-        // A request the user was never given an answer for is decided app_closed (feature 0003, section 9).
-        foreach ((StoredEvent request, string callId) in await UnansweredRequestsAsync(entry.Id, cancellationToken).ConfigureAwait(false))
+        // A request the user was never given an answer for is decided app_closed (feature 0003, section 9), and the
+        // thread fails as closed while waiting (DQ-42).
+        List<(StoredEvent Request, string CallId)> unanswered = await UnansweredRequestsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+        RunErrorKind kind = unanswered.Count > 0 ? RunErrorKind.ClosedWhileWaiting : RunErrorKind.Interrupted;
+        foreach ((StoredEvent request, string callId) in unanswered)
         {
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(callId, request.Seq, Deny, Permissions.PermissionBy.AppClosed, null, null, null), request.StepExecutionId, refSeq: request.RefSeq)));
         }
@@ -450,10 +453,10 @@ internal sealed partial class ThreadEngine(
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call), call.StepExecutionId, refSeq: call.Seq)));
         }
 
-        entry.Failure = Card(RunErrorKind.Interrupted, retryable: true, retryAfter: null, tools.Finished);
+        entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished);
 
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(StepOutcomes.Interrupted), stepExecutionId)));
-        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Error, Error(RunErrorKind.Interrupted, retryable: true, retryAfter: null, "app_exited"), stepExecutionId)));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Error, Error(kind, retryable: true, retryAfter: null, "app_exited"), stepExecutionId)));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.Failed), stepExecutionId: null)));
         ops.Add(new UpdateThreadState(entry.Id, ThreadState.Failed, ThreadStateReason.None, time.GetUtcNow()));
         entry.State = ThreadState.Failed;
@@ -1145,22 +1148,28 @@ internal sealed partial class ThreadEngine(
         BlobWrite? blob = WriteBlob(entry, result.Text);
         string outcome = Outcome(result.Outcome);
         string? denied;
+        ToolCallDecision decision;
         lock (entry.Gate)
         {
             entry.DeniedTails.Remove(result.CallId, out denied);
+            entry.Decisions.Remove(result.CallId, out decision);
+            if (entry.Refused.Remove(result.CallId) && result.Outcome == ToolOutcome.Denied)
+            {
+                outcome = ToolOutcomes.Refused;
+            }
         }
 
         // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
         string? tail = result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied || open.Kind == ToolKind.Command ? TailOf(result.Text) : null;
-        ToolResultPayload payload = new(result.CallId, outcome, result.Text.Length, blob is null ? result.Text : null, blob?.Truncated ?? false, result.OmittedBlocks, tail, result.ExitCode);
+        ToolResultPayload payload = new(result.CallId, outcome, result.Text.Length, blob is null ? result.Text : null, blob?.Truncated ?? false, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision));
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision)));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
@@ -1175,15 +1184,18 @@ internal sealed partial class ThreadEngine(
     {
         foreach (OpenToolCall open in entry.OpenCalls.Values.OrderBy(call => call.Seq))
         {
-            ToolResultPayload payload = new(open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0);
+            ToolCallDecision decision = entry.Decisions.GetValueOrDefault(open.CallId);
+            ToolResultPayload payload = new(open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision));
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null)));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision)));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
             ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);
         }
 
         entry.OpenCalls.Clear();
+        entry.Decisions.Clear();
+        entry.Refused.Clear();
     }
 
     private static string InterruptedResult(StoredEvent call)
@@ -1259,8 +1271,8 @@ internal sealed partial class ThreadEngine(
         {
             if (CloseWaitingRequests(entry, turn, stepExecutionId, ops) && end is Stopped)
             {
-                // Section 9: the app quit while the agent waited for the user. Not a pause: Failed, with Retry.
-                end = new Failed(RunErrorKind.Interrupted, Retryable: true, RetryAfter: null, "app_exited");
+                // Section 9: the app quit while the agent waited for the user. Not a pause: Failed, with Retry (DQ-42).
+                end = new Failed(RunErrorKind.ClosedWhileWaiting, Retryable: true, RetryAfter: null, "app_exited");
             }
 
             entry.DeniedTails.Clear();

@@ -133,6 +133,42 @@ public sealed class ToolRowTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce, "allowed once · done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, "always allowed · done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, "allowed once · failed", "Color.Danger")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, "always allowed · interrupted", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Running, ToolCallDecision.AllowedOnce, "allowed once · running", "Color.Warn")]
+    [InlineData(ToolCallStatus.Denied, ToolCallDecision.DeniedByYou, "denied by you", "Color.Warn")]
+    [InlineData(ToolCallStatus.Refused, ToolCallDecision.None, "refused", "Color.Warn")]
+    public void The_status_word_says_who_decided(ToolCallStatus status, ToolCallDecision decision, string text, string role)
+    {
+        ToolCallRow row = new(Call(1, "Bash", status, "npm test", kind: ToolKind.Command) with { Decision = decision }, GroupPosition.Only);
+
+        row.StatusText.ShouldBe(text);
+        row.StatusColourRole.ShouldBe(role);
+        row.AccessibleName.ShouldBe($"Bash npm test, {text}");
+    }
+
+    [Fact]
+    public void A_refused_file_call_shows_why_as_its_tail()
+    {
+        ToolCallRow row = new(Call(1, "Edit", ToolCallStatus.Refused, ".git/config", "The repository's git folder is out of an agent's reach in Saffron."), GroupPosition.Only);
+
+        row.TailLines.ShouldBe(["The repository's git folder is out of an agent's reach in Saffron."]);
+    }
+
+    [Fact]
+    public void An_answer_that_arrives_later_changes_the_rows_word()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Call(1, "Bash", ToolCallStatus.WaitingForYou, "ls", kind: ToolKind.Command)));
+
+        thread.Apply(Batch(new ItemReplaced(Call(1, "Bash", ToolCallStatus.Running, "ls", kind: ToolKind.Command) with { Decision = ToolCallDecision.AllowedOnce })));
+
+        ((ToolCallRow)thread.Rows[0]).StatusText.ShouldBe("allowed once · running");
+    }
+
+    [Theory]
     [InlineData(ToolKind.File, "Color.Ok")]
     [InlineData(ToolKind.Command, "Color.Warn")]
     [InlineData(ToolKind.Other, "Color.TextSecondary")]

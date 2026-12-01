@@ -75,6 +75,7 @@ public static class RunSentences
         RunErrorKind.WorkspaceMissing => "This thread's folder was moved or deleted.",
         RunErrorKind.SandboxCheckoutGit => $"{words.Runtime} can't run commands in your own checkout with this version. Start a New worktree thread to run commands.",
         RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",
+        RunErrorKind.ClosedWhileWaiting => "Saffron was closed while the agent was waiting for you. Retry asks again.",
         _ => "The run stopped.",
     };
 
@@ -132,7 +133,20 @@ public static class RunSentences
         ToolCallStatus.Denied => "denied",
         ToolCallStatus.Interrupted => "interrupted",
         ToolCallStatus.WaitingForYou => "waiting for you",
+        ToolCallStatus.Refused => "refused",
         _ => string.Empty,
+    };
+
+    /// <summary>
+    /// The status word led by who decided (DQ-41, ThreadCards "Once answered"): "allowed once · done",
+    /// "always allowed · failed"; the user's no is "denied by you" alone.
+    /// </summary>
+    public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision) => decision switch
+    {
+        ToolCallDecision.DeniedByYou when status == ToolCallStatus.Denied => "denied by you",
+        ToolCallDecision.AllowedOnce => "allowed once · " + ToolStatus(status),
+        ToolCallDecision.AlwaysAllowed => "always allowed · " + ToolStatus(status),
+        _ => ToolStatus(status),
     };
 
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
@@ -167,7 +181,8 @@ public static class RunSentences
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 
     /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
-    public static string ToolRowName(string tool, string target, ToolCallStatus status) => $"{tool} {target}, {ToolStatus(status)}";
+    public static string ToolRowName(string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None) =>
+        $"{tool} {target}, {ToolStatus(status, decision)}";
 
     /// <summary>
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched

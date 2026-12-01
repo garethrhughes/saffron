@@ -22,8 +22,14 @@ public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks,
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
-/// <summary>Where a tool call has got to (feature 0002, section 6.1). WaitingForYou: the call asks the user first (feature 0003, section 6.2).</summary>
-public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, WaitingForYou }
+/// <summary>
+/// Where a tool call has got to (feature 0002, section 6.1). WaitingForYou: the call asks the user first (feature 0003,
+/// section 6.2). Refused: a fixed rule said no, such as the git guard or a path outside the folder (delta 2026-12-01, DQ-58).
+/// </summary>
+public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, WaitingForYou, Refused }
+
+/// <summary>Who decided a call that was asked about, for the row's status word (delta 2026-12-01, DQ-41). None: no one was asked, or it is not known.</summary>
+public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou }
 
 /// <summary>Decides the name's colour: the frames draw reads and writes in ok, commands in warn. The UI never matches a tool name (D-15).</summary>
 public enum ToolKind { File, Command, Other }
@@ -32,7 +38,8 @@ public enum ToolKind { File, Command, Other }
 /// <param name="Tool">The tool's name as the runtime gives it; drawn in Geist Mono.</param>
 /// <param name="Target">A relative path, a pattern or a first line; drawn in Geist Mono. At most 200 characters.</param>
 /// <param name="Tail">Only for Failed and Denied: up to two lines that say why.</param>
-public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail) : ThreadItem(Seq);
+/// <param name="Decision">Who decided the call, when the user was asked or a thread rule the user made allowed it (DQ-41).</param>
+public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string Target, ToolCallStatus Status, string? Tail, ToolCallDecision Decision = ToolCallDecision.None) : ThreadItem(Seq);
 
 /// <summary>What the WsFailed card shows while a thread is Failed. A projection of the last error, not an item (D-11).</summary>
 /// <param name="CanRetry">False for a kind that cannot be retried; the card then offers Open Providers instead.</param>

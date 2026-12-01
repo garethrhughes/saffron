@@ -48,6 +48,34 @@ public static class ToolOutcomes
     public const string Failed = "failed";
     public const string Denied = "denied";
     public const string Interrupted = "interrupted";
+
+    /// <summary>A fixed rule said no, such as the git guard (delta 2026-12-01, DQ-58). Written by Core for a call the runtime reports denied.</summary>
+    public const string Refused = "refused";
+}
+
+/// <summary>A <c>tool_result</c>'s <c>decision</c>: who decided a call the user was asked about, or a rule the user made (DQ-41).</summary>
+public static class ToolDecisions
+{
+    public const string AllowedOnce = "allowed_once";
+    public const string AlwaysAllowed = "always_allowed";
+    public const string DeniedByYou = "denied_by_you";
+
+    public static string? Of(ToolCallDecision decision) => decision switch
+    {
+        ToolCallDecision.AllowedOnce => AllowedOnce,
+        ToolCallDecision.AlwaysAllowed => AlwaysAllowed,
+        ToolCallDecision.DeniedByYou => DeniedByYou,
+        _ => null,
+    };
+
+    /// <summary>A name this build does not know, or none, is <see cref="ToolCallDecision.None"/>.</summary>
+    public static ToolCallDecision Parse(string? name) => name switch
+    {
+        AllowedOnce => ToolCallDecision.AllowedOnce,
+        AlwaysAllowed => ToolCallDecision.AlwaysAllowed,
+        DeniedByYou => ToolCallDecision.DeniedByYou,
+        _ => ToolCallDecision.None,
+    };
 }
 
 /// <summary>Where a user <c>message</c> came from, when not typed and sent (feature 0002, section 5.3).</summary>
@@ -83,7 +111,8 @@ public sealed record ToolCallPayload(string CallId, string Tool, string Effect, 
 /// <param name="Output">The result's text, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
 /// <param name="Tail">Only for failed and denied: the last two non-empty lines, at most 200 characters.</param>
 /// <param name="ExitCode">Null from an adapter that reports no exit codes.</param>
-public sealed record ToolResultPayload(string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null);
+/// <param name="Decision">One of <see cref="ToolDecisions"/> when the user decided the call, or a rule they made allowed it; else null (DQ-41).</param>
+public sealed record ToolResultPayload(string CallId, string Outcome, int OutputChars, string? Output, bool OutputTruncated, int OmittedBlocks, string? Tail = null, int? ExitCode = null, string? Decision = null);
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Reason">Why the thread needs the user: <c>approval</c>.</param>

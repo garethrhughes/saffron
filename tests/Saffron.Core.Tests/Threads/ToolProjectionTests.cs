@@ -34,6 +34,7 @@ public sealed class ToolProjectionTests
     [InlineData("failed", ToolCallStatus.Failed)]
     [InlineData("denied", ToolCallStatus.Denied)]
     [InlineData("interrupted", ToolCallStatus.Interrupted)]
+    [InlineData("refused", ToolCallStatus.Refused)]
     public void A_result_sets_the_status_and_tail_of_its_call(string outcome, ToolCallStatus status)
     {
         string? tail = outcome is "failed" or "denied" ? "why it stopped" : null;
@@ -45,6 +46,21 @@ public sealed class ToolProjectionTests
             new ToolCallItem(5, "Write", ToolKind.File, "notes.md", status, tail),
             new ToolCallItem(8, "Write", ToolKind.File, "notes.md", ToolCallStatus.Running, Tail: null),
         ]);
+    }
+
+    [Theory]
+    [InlineData("allowed_once", ToolCallDecision.AllowedOnce)]
+    [InlineData("always_allowed", ToolCallDecision.AlwaysAllowed)]
+    [InlineData("denied_by_you", ToolCallDecision.DeniedByYou)]
+    [InlineData("a_later_name", ToolCallDecision.None)]
+    public void A_results_decision_says_who_decided_its_call(string name, ToolCallDecision decision)
+    {
+        StoredEvent result = new(
+            "t", 9, "step", EventKinds.ToolResult, At,
+            $$"""{"call_id":"c5","outcome":"succeeded","output_chars":0,"output":"","output_truncated":false,"omitted_blocks":0,"decision":"{{name}}"}""",
+            RefSeq: 5);
+
+        EventProjection.ToItems([Call(5)], [result]).ShouldHaveSingleItem().ShouldBeOfType<ToolCallItem>().Decision.ShouldBe(decision);
     }
 
     [Fact]

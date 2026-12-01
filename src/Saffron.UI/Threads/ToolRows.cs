@@ -40,6 +40,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Target = item.Target;
         Status = item.Status;
         Tail = item.Tail;
+        Decision = item.Decision;
         Position = position;
     }
 
@@ -57,12 +58,20 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height))]
     public partial string? Tail { get; private set; }
 
+    /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(AccessibleName))]
+    public partial ToolCallDecision Decision { get; private set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Top), nameof(Bottom), nameof(Height))]
     public partial GroupPosition Position { get; set; }
 
-    /// <summary>The word at the right (DQ-34): "done", "running", "failed", "denied", "interrupted", "waiting for you".</summary>
-    public string StatusText => RunSentences.ToolStatus(Status);
+    /// <summary>
+    /// The word at the right (DQ-34), led by who decided (DQ-41): "done", "allowed once · done", "denied by you",
+    /// "refused", "waiting for you".
+    /// </summary>
+    public string StatusText => RunSentences.ToolStatus(Status, Decision);
 
     /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn.</summary>
     public string StatusColourRole => Status switch
@@ -87,7 +96,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// </summary>
     public bool HasTail => !string.IsNullOrWhiteSpace(Tail) && (Kind == ToolKind.Command
         ? Status is not (ToolCallStatus.Running or ToolCallStatus.WaitingForYou)
-        : Status is ToolCallStatus.Failed or ToolCallStatus.Denied);
+        : Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
     /// <summary>
     /// The lines under the target: a command's last two non-empty lines, each on a line of its own (DQ-39); a file
@@ -126,7 +135,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status);
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision);
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)
@@ -134,6 +143,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         double before = Height;
         Status = item.Status;
         Tail = item.Tail;
+        Decision = item.Decision;
         return Height != before;
     }
 }

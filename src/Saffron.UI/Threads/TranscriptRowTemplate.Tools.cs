@@ -149,7 +149,7 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
-            if (args.PropertyName is nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail))
+            if (args.PropertyName is nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision))
             {
                 ShowStatus(_row);
                 ShowPosition(_row);
