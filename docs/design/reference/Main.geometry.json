@@ -24,14 +24,6 @@
    "h": 28
   },
   {
-   "tag": "svg",
-   "label": "Saffron mark",
-   "x": 52,
-   "y": 12.5,
-   "w": 19,
-   "h": 19
-  },
-  {
    "tag": "button",
    "label": "Search threads, agents and commands",
    "x": 455.5,
@@ -123,7 +115,7 @@
    "tag": "button",
    "label": "Settings",
    "x": 9,
-   "y": 816,
+   "y": 850,
    "w": 38,
    "h": 38
   },
@@ -153,7 +145,7 @@
   },
   {
    "tag": "button",
-   "label": "Open folder⌘O",
+   "label": "Open folder⌘OCtrl O",
    "x": 64,
    "y": 378.5,
    "w": 231,
@@ -218,25 +210,25 @@
   {
    "tag": "button",
    "label": "Pause",
-   "x": 1149,
+   "x": 1017.5,
    "y": 56,
    "w": 63.5,
    "h": 33
   },
   {
    "tag": "button",
-   "label": "Diff⌘D",
-   "x": 1224.5,
+   "label": "Diff⌘DCtrl Shift D",
+   "x": 1092.5,
    "y": 57,
-   "w": 76.5,
+   "w": 142.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Terminal⌘T",
-   "x": 1313,
+   "label": "Terminal⌘TCtrl Shift T",
+   "x": 1247,
    "y": 57,
-   "w": 107,
+   "w": 173,
    "h": 31
   },
   {

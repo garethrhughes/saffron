@@ -1,0 +1,275 @@
+{
+ "frame": "SettingsProjects.dc.html",
+ "title": "Settings: Projects",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1340,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1340,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1372,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1404,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 856
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 850,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 856
+  },
+  {
+   "tag": "main",
+   "label": "ProjectsFolders Saffron can work in, and where n",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 856
+  },
+  {
+   "tag": "header",
+   "label": "ProjectsFolders Saffron can work in, and where n",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 83
+  },
+  {
+   "tag": "h1",
+   "label": "Projects",
+   "x": 328,
+   "y": 62,
+   "w": 760,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "Projectsold-site~/code/old-site · 1 threadMissin",
+   "x": 328,
+   "y": 151,
+   "w": 760,
+   "h": 303.5
+  },
+  {
+   "tag": "h2",
+   "label": "Projects",
+   "x": 328,
+   "y": 151,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "New worktree",
+   "x": 871.5,
+   "y": 193.5,
+   "w": 115,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove…",
+   "x": 998.5,
+   "y": 194.5,
+   "w": 72.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "New worktree",
+   "x": 871.5,
+   "y": 256.5,
+   "w": 115,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove…",
+   "x": 998.5,
+   "y": 257.5,
+   "w": 72.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "New worktree",
+   "x": 871.5,
+   "y": 320,
+   "w": 115,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove…",
+   "x": 998.5,
+   "y": 321,
+   "w": 72.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "In this folder",
+   "x": 879.5,
+   "y": 383,
+   "w": 107,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove…",
+   "x": 998.5,
+   "y": 384,
+   "w": 72.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Open folder…",
+   "x": 328,
+   "y": 476.5,
+   "w": 124,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "WorktreesKept in~/.local/share/saffron/worktrees",
+   "x": 328,
+   "y": 529.5,
+   "w": 760,
+   "h": 151.5
+  },
+  {
+   "tag": "h2",
+   "label": "Worktrees",
+   "x": 328,
+   "y": 529.5,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Open",
+   "x": 1012.5,
+   "y": 570,
+   "w": 58.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Checkout's branch",
+   "x": 930.5,
+   "y": 635,
+   "w": 140.5,
+   "h": 27.5
+  }
+ ]
+}

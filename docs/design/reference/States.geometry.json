@@ -1,0 +1,859 @@
+{
+ "frame": "States.dc.html",
+ "title": "Component states",
+ "viewport": {
+  "w": 1440,
+  "h": 2640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Component statesHover, pressed, focus and disabl",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Component states",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "Item 1 · DQ-7Buttons, chips and rows: five state",
+   "x": 48,
+   "y": 129,
+   "w": 1344,
+   "h": 385
+  },
+  {
+   "tag": "h2",
+   "label": "Buttons, chips and rows: five states",
+   "x": 144,
+   "y": 129,
+   "w": 238,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 175,
+   "y": 231.5,
+   "w": 113.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 417.5,
+   "y": 231.5,
+   "w": 113.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 660,
+   "y": 231.5,
+   "w": 113.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 902,
+   "y": 231.5,
+   "w": 113.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 1144.5,
+   "y": 231.5,
+   "w": 113.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 175,
+   "y": 276.5,
+   "w": 77.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 417.5,
+   "y": 276.5,
+   "w": 77.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 660,
+   "y": 276.5,
+   "w": 77.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 902,
+   "y": 276.5,
+   "w": 77.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 1144.5,
+   "y": 276.5,
+   "w": 77.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 175,
+   "y": 321.5,
+   "w": 99.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 417.5,
+   "y": 321.5,
+   "w": 99.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 660,
+   "y": 321.5,
+   "w": 99.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 902,
+   "y": 321.5,
+   "w": 99.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 1144.5,
+   "y": 321.5,
+   "w": 99.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 175,
+   "y": 366.5,
+   "w": 66,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 417.5,
+   "y": 366.5,
+   "w": 66,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 660,
+   "y": 366.5,
+   "w": 66,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 902,
+   "y": 366.5,
+   "w": 66,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 1144.5,
+   "y": 366.5,
+   "w": 66,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 175,
+   "y": 411.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 417.5,
+   "y": 411.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 660,
+   "y": 411.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 902,
+   "y": 411.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1144.5,
+   "y": 411.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "Item 1 · DQ-7Top bar, rail and window buttonsThe",
+   "x": 48,
+   "y": 538,
+   "w": 1344,
+   "h": 558
+  },
+  {
+   "tag": "h2",
+   "label": "Top bar, rail and window buttons",
+   "x": 144,
+   "y": 538,
+   "w": 215,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 293,
+   "y": 626.5,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 433,
+   "y": 626.5,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 573,
+   "y": 626.5,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 713,
+   "y": 626.5,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 288,
+   "y": 689,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 428,
+   "y": 689,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 568,
+   "y": 689,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 708,
+   "y": 689,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 288,
+   "y": 761.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 428,
+   "y": 761.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 568,
+   "y": 761.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 708,
+   "y": 761.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 288,
+   "y": 834,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 428,
+   "y": 834,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 568,
+   "y": 834,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 708,
+   "y": 834,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 263,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 295,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 327,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 403,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 435,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 467,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 543,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 575,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 607,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 683,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 715,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 747,
+   "y": 906.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 261,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 307,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 401,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 447,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 541,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 587,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 681,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 727,
+   "y": 965,
+   "w": 46,
+   "h": 44
+  },
+  {
+   "tag": "section",
+   "label": "DQ-20 · DQ-53 · DQ-63 · DQ-64ChipsThe disabled l",
+   "x": 48,
+   "y": 1120,
+   "w": 656,
+   "h": 287.5
+  },
+  {
+   "tag": "h2",
+   "label": "Chips",
+   "x": 249.5,
+   "y": 1120,
+   "w": 38.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 69,
+   "y": 1193,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 171,
+   "y": 1193,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 273,
+   "y": 1193,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 375,
+   "y": 1193,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 477,
+   "y": 1193,
+   "w": 92,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "saffron/fix-login-3fa2c1 · worktree",
+   "x": 69,
+   "y": 1256,
+   "w": 290,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "my checkout",
+   "x": 369,
+   "y": 1256,
+   "w": 117,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Scratchpad",
+   "x": 496,
+   "y": 1256,
+   "w": 102.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 280.5,
+   "y": 1319.5,
+   "w": 79,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Ask before commands",
+   "x": 366,
+   "y": 1319.5,
+   "w": 161.5,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "Item 3 · Item 5 · DQ-21 · DQ-6KeysOn Linux and W",
+   "x": 736,
+   "y": 1120,
+   "w": 656,
+   "h": 179.5
+  },
+  {
+   "tag": "h2",
+   "label": "Keys",
+   "x": 944,
+   "y": 1120,
+   "w": 32,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 757,
+   "y": 1193,
+   "w": 132.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "Item 6Scroll barsOne overlay bar for every pane ",
+   "x": 48,
+   "y": 1431.5,
+   "w": 656,
+   "h": 364.5
+  },
+  {
+   "tag": "h2",
+   "label": "Scroll bars",
+   "x": 97.5,
+   "y": 1431.5,
+   "w": 72,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 182.5,
+   "y": 1615.5,
+   "w": 79,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Send",
+   "x": 638,
+   "y": 1614.5,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "section",
+   "label": "DQ-34 · DQ-4 · DQ-5Status words and marksEvery m",
+   "x": 736,
+   "y": 1431.5,
+   "w": 656,
+   "h": 319.5
+  },
+  {
+   "tag": "h2",
+   "label": "Status words and marks",
+   "x": 871.5,
+   "y": 1431.5,
+   "w": 162,
+   "h": 20.5
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 758,
+   "y": 1507,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Working",
+   "x": 760,
+   "y": 1532.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Needs you",
+   "x": 759,
+   "y": 1555,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Paused",
+   "x": 760,
+   "y": 1579.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "span",
+   "label": "Stopped",
+   "x": 760,
+   "y": 1602.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "svg",
+   "label": "Failed",
+   "x": 758,
+   "y": 1624,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "section",
+   "label": "DQ-30 · DQ-31 · DQ-39 · DQ-33Tool rows, their la",
+   "x": 48,
+   "y": 1820,
+   "w": 656,
+   "h": 479
+  },
+  {
+   "tag": "h2",
+   "label": "Tool rows, their last lines, and a retry",
+   "x": 249.5,
+   "y": 1820,
+   "w": 244.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-9ResizingA 1 px line with a 6 px hit area; af",
+   "x": 736,
+   "y": 1820,
+   "w": 656,
+   "h": 231
+  },
+  {
+   "tag": "h2",
+   "label": "Resizing",
+   "x": 772.5,
+   "y": 1820,
+   "w": 57.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "Item 2 · Item 22Window cornersLinux, with Saffro",
+   "x": 48,
+   "y": 2323,
+   "w": 656,
+   "h": 241
+  },
+  {
+   "tag": "h2",
+   "label": "Window corners",
+   "x": 163.5,
+   "y": 2323,
+   "w": 108,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-1 · Item 17 · Item 18Colour roles that were r",
+   "x": 736,
+   "y": 2323,
+   "w": 656,
+   "h": 251.5
+  },
+  {
+   "tag": "h2",
+   "label": "Colour roles that were raw",
+   "x": 904.5,
+   "y": 2323,
+   "w": 176.5,
+   "h": 20.5
+  },
+  {
+   "tag": "span",
+   "label": "",
+   "x": 757,
+   "y": 2395.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "",
+   "x": 803,
+   "y": 2395.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "a",
+   "label": "Release notes",
+   "x": 757,
+   "y": 2459,
+   "w": 84,
+   "h": 19
+  },
+  {
+   "tag": "a",
+   "label": "Release notes",
+   "x": 855,
+   "y": 2459,
+   "w": 84,
+   "h": 19
+  }
+ ]
+}

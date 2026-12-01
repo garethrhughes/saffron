@@ -27,6 +27,14 @@
       "x": 0,
       "y": 2040
     },
+    "Icon.dc.html": {
+      "h": 660,
+      "page": "icon",
+      "title": "Saffron icon: three options",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
     "Main.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -198,13 +206,116 @@
       "x": 1520,
       "y": 4500
     },
-    "Icon.dc.html": {
+    "CommandBar.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "Command bar",
+      "w": 1440,
       "x": 0,
       "y": 0,
+      "expand": "fill"
+    },
+    "FirstRun.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "First run: no provider yet",
       "w": 1440,
-      "h": 660,
-      "title": "Saffron icon: three options",
-      "page": "icon"
+      "x": 0,
+      "y": 1020,
+      "expand": "fill"
+    },
+    "ThreadSingle.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "A single-agent thread, with the event log",
+      "w": 1440,
+      "x": 0,
+      "y": 2040,
+      "expand": "fill"
+    },
+    "RunHistory.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "Run history",
+      "w": 1440,
+      "x": 0,
+      "y": 3060,
+      "expand": "fill"
+    },
+    "SettingsGeneral.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "Settings: General",
+      "w": 1440,
+      "x": 0,
+      "y": 4080,
+      "expand": "fill"
+    },
+    "SettingsProjects.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "Settings: Projects",
+      "w": 1440,
+      "x": 0,
+      "y": 5100,
+      "expand": "fill"
+    },
+    "SettingsAppearance.dc.html": {
+      "h": 900,
+      "page": "answers",
+      "title": "Settings: Appearance",
+      "w": 1440,
+      "x": 0,
+      "y": 6120,
+      "expand": "fill"
+    },
+    "SettingsKeyboard.dc.html": {
+      "h": 1000,
+      "page": "answers",
+      "title": "Settings: Keyboard",
+      "w": 1440,
+      "x": 0,
+      "y": 7140
+    },
+    "ProvidersCard.dc.html": {
+      "h": 1600,
+      "page": "answers",
+      "title": "Providers card: every state",
+      "w": 1440,
+      "x": 0,
+      "y": 8260
+    },
+    "States.dc.html": {
+      "h": 2640,
+      "page": "answers",
+      "title": "Component states",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "ThreadCards.dc.html": {
+      "h": 2200,
+      "page": "answers",
+      "title": "Cards in a thread",
+      "w": 1440,
+      "x": 1520,
+      "y": 2760
+    },
+    "Projects.dc.html": {
+      "h": 2140,
+      "page": "answers",
+      "title": "Projects: chips, lists and folder states",
+      "w": 1440,
+      "x": 1520,
+      "y": 5080
+    },
+    "Dialogs.dc.html": {
+      "h": 1840,
+      "page": "answers",
+      "title": "Deleting, start-up and other pages",
+      "w": 1440,
+      "x": 1520,
+      "y": 7340
     }
   },
   "createdOnFiles": {
@@ -252,7 +363,11 @@
     "b-runview-2",
     "b-main-0",
     "b-main-1",
-    "topbar-heading"
+    "topbar-heading",
+    "a-0",
+    "a-1",
+    "a-2",
+    "answers-heading"
   ],
   "notes": {
     "b-agents-0": {
@@ -367,7 +482,7 @@
     "b-wsapproval-1": {
       "fill": "blue",
       "page": "workspace",
-      "text": "Build note: Three answers. Allow once. Always allow stores a rule on this thread only (here, commands starting npm install). Deny goes back to the agent as a refusal, with your note if you type one in the composer.",
+      "text": "Build note: Three answers. Allow once. Always allow stores this exact command as a rule on this thread only. Deny goes back to the agent as a refusal, with your note if you type one in the composer.",
       "w": 440,
       "x": 2020,
       "y": 960
@@ -541,6 +656,39 @@
       "w": 240,
       "x": 0,
       "y": -300
+    },
+    "answers-heading": {
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "answers",
+      "text": "Answers to the open design questions, 2026-12-01",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a-0": {
+      "fill": "blue",
+      "page": "answers",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-01-design-answers.md, by question number. Its first section lists the eleven places the build has to change; everything else confirms what was built or is new.",
+      "w": 440,
+      "x": 3040,
+      "y": 0
+    },
+    "a-1": {
+      "fill": "blue",
+      "page": "answers",
+      "text": "Build note: New roles in tokens.css: hover and press washes, primary and New thread fills, focus ring, bar states, links, switch thumb, four tag colours, attention-bar, the mark colours, Windows close, scroll thumb, scrim and popover shadow. No raw colour is left in a frame body except the macOS lights and the mark.",
+      "w": 440,
+      "x": 3040,
+      "y": 360
+    },
+    "a-2": {
+      "fill": "blue",
+      "page": "answers",
+      "text": "Build note: The avatar is gone from every frame (Saffron has no account); Settings sits at the rail's foot. Key caps follow the platform prop: switch a frame to mac to see the ⌘ keys.",
+      "w": 440,
+      "x": 3040,
+      "y": 720
     }
   },
   "order": [
@@ -567,7 +715,20 @@
     "TopBarB.dc.html",
     "TopBarCPlatforms.dc.html",
     "TopBarC.dc.html",
-    "Icon.dc.html"
+    "Icon.dc.html",
+    "CommandBar.dc.html",
+    "FirstRun.dc.html",
+    "ThreadSingle.dc.html",
+    "RunHistory.dc.html",
+    "SettingsGeneral.dc.html",
+    "SettingsProjects.dc.html",
+    "SettingsAppearance.dc.html",
+    "SettingsKeyboard.dc.html",
+    "ProvidersCard.dc.html",
+    "States.dc.html",
+    "ThreadCards.dc.html",
+    "Projects.dc.html",
+    "Dialogs.dc.html"
   ],
   "pages": [
     {
@@ -585,6 +746,10 @@
     {
       "id": "icon",
       "name": "Icon options"
+    },
+    {
+      "id": "answers",
+      "name": "Answers 2026-12-01"
     }
   ],
   "title": "Saffron: agent workbench"

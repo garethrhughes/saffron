@@ -1,0 +1,619 @@
+{
+ "frame": "ProvidersCard.dc.html",
+ "title": "Providers card: every state",
+ "viewport": {
+  "w": 1440,
+  "h": 1600
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1340,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1340,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1372,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1404,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 1556
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 1550,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 1556
+  },
+  {
+   "tag": "main",
+   "label": "ProvidersWhere models come from. Agents and work",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 1556
+  },
+  {
+   "tag": "header",
+   "label": "ProvidersWhere models come from. Agents and work",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 83
+  },
+  {
+   "tag": "h1",
+   "label": "Providers",
+   "x": 328,
+   "y": 62,
+   "w": 760,
+   "h": 27.5
+  },
+  {
+   "tag": "h2",
+   "label": "Ready",
+   "x": 328,
+   "y": 151,
+   "w": 600,
+   "h": 16
+  },
+  {
+   "tag": "section",
+   "label": "AnthropicDefaultConnectedClaude tokenKept in you",
+   "x": 328,
+   "y": 181,
+   "w": 600,
+   "h": 349
+  },
+  {
+   "tag": "h2",
+   "label": "Anthropic",
+   "x": 345,
+   "y": 196,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Replace token",
+   "x": 691,
+   "y": 258.5,
+   "w": 113.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Disconnect",
+   "x": 816.5,
+   "y": 258.5,
+   "w": 94.5,
+   "h": 31
+  },
+  {
+   "tag": "h2",
+   "label": "Credential",
+   "x": 328,
+   "y": 603,
+   "w": 600,
+   "h": 16
+  },
+  {
+   "tag": "section",
+   "label": "DQ-12First run: no token yetAnthropicDefaultNot ",
+   "x": 328,
+   "y": 633,
+   "w": 600,
+   "h": 192
+  },
+  {
+   "tag": "h3",
+   "label": "First run: no token yet",
+   "x": 369,
+   "y": 633,
+   "w": 136.5,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "AnthropicDefaultNot connectedClaude tokenPaste t",
+   "x": 328,
+   "y": 659.5,
+   "w": 600,
+   "h": 165
+  },
+  {
+   "tag": "h2",
+   "label": "Anthropic",
+   "x": 345,
+   "y": 674.5,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Save token",
+   "x": 817,
+   "y": 752.5,
+   "w": 94,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-12Replace tokenAnthropicDefaultConnectedClaud",
+   "x": 328,
+   "y": 838.5,
+   "w": 600,
+   "h": 192
+  },
+  {
+   "tag": "h3",
+   "label": "Replace token",
+   "x": 369,
+   "y": 838.5,
+   "w": 89.5,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "AnthropicDefaultConnectedClaude tokenPaste the t",
+   "x": 328,
+   "y": 865.5,
+   "w": 600,
+   "h": 165
+  },
+  {
+   "tag": "h2",
+   "label": "Anthropic",
+   "x": 345,
+   "y": 880.5,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Save token",
+   "x": 740.5,
+   "y": 958.5,
+   "w": 94,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 842.5,
+   "y": 958.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-14Token rejectedAnthropicDefaultToken rejecte",
+   "x": 328,
+   "y": 1044.5,
+   "w": 600,
+   "h": 192
+  },
+  {
+   "tag": "h3",
+   "label": "Token rejected",
+   "x": 369,
+   "y": 1044.5,
+   "w": 92,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "AnthropicDefaultToken rejectedClaude tokenPaste ",
+   "x": 328,
+   "y": 1071.5,
+   "w": 600,
+   "h": 165
+  },
+  {
+   "tag": "h2",
+   "label": "Anthropic",
+   "x": 345,
+   "y": 1086.5,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Save token",
+   "x": 817,
+   "y": 1164,
+   "w": 94,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-13Keychain lockedAnthropicDefaultKeychain loc",
+   "x": 328,
+   "y": 1250.5,
+   "w": 600,
+   "h": 143.5
+  },
+  {
+   "tag": "h3",
+   "label": "Keychain locked",
+   "x": 369,
+   "y": 1250.5,
+   "w": 101,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "AnthropicDefaultKeychain lockedClaude tokenYour ",
+   "x": 328,
+   "y": 1277,
+   "w": 600,
+   "h": 116.5
+  },
+  {
+   "tag": "h2",
+   "label": "Anthropic",
+   "x": 345,
+   "y": 1292,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Unlock",
+   "x": 842.5,
+   "y": 1346,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-13No keychainAnthropicDefaultKeychain unavail",
+   "x": 328,
+   "y": 1407.5,
+   "w": 600,
+   "h": 160.5
+  },
+  {
+   "tag": "h3",
+   "label": "No keychain",
+   "x": 369,
+   "y": 1407.5,
+   "w": 76,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "AnthropicDefaultKeychain unavailableClaude token",
+   "x": 328,
+   "y": 1434.5,
+   "w": 600,
+   "h": 134
+  },
+  {
+   "tag": "h2",
+   "label": "Anthropic",
+   "x": 345,
+   "y": 1449.5,
+   "w": 74.5,
+   "h": 23
+  },
+  {
+   "tag": "button",
+   "label": "Try again",
+   "x": 829.5,
+   "y": 1512,
+   "w": 81.5,
+   "h": 31
+  },
+  {
+   "tag": "h2",
+   "label": "Claude Code and Git rows",
+   "x": 960,
+   "y": 151,
+   "w": 456,
+   "h": 16
+  },
+  {
+   "tag": "section",
+   "label": "DQ-29A version Saffron wasn't tested withClaude ",
+   "x": 960,
+   "y": 181,
+   "w": 456,
+   "h": 192.5
+  },
+  {
+   "tag": "h3",
+   "label": "A version Saffron wasn't tested with",
+   "x": 1001,
+   "y": 181,
+   "w": 225,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "Claude Code 2.1.340~/.local/bin/claude → ~/.loca",
+   "x": 960,
+   "y": 208,
+   "w": 456,
+   "h": 165.5
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 977,
+   "y": 329.5,
+   "w": 102,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Use this version anyway",
+   "x": 1087,
+   "y": 329.5,
+   "w": 172,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-56Blocked: the isolation check failedClaude C",
+   "x": 960,
+   "y": 387.5,
+   "w": 456,
+   "h": 192.5
+  },
+  {
+   "tag": "h3",
+   "label": "Blocked: the isolation check failed",
+   "x": 1001,
+   "y": 387.5,
+   "w": 214.5,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "Claude Code 2.1.341~/.local/bin/claude → ~/.loca",
+   "x": 960,
+   "y": 414.5,
+   "w": 456,
+   "h": 165.5
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 977,
+   "y": 536,
+   "w": 102,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-29Changed since it was checkedClaude Code 2.1",
+   "x": 960,
+   "y": 594,
+   "w": 456,
+   "h": 192.5
+  },
+  {
+   "tag": "h3",
+   "label": "Changed since it was checked",
+   "x": 1001,
+   "y": 594,
+   "w": 188,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "Claude Code 2.1.332~/.local/bin/claude → ~/.loca",
+   "x": 960,
+   "y": 620.5,
+   "w": 456,
+   "h": 165.5
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 977,
+   "y": 742.5,
+   "w": 102,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-14Not foundClaude Code Looked in your PATHNot",
+   "x": 960,
+   "y": 800,
+   "w": 456,
+   "h": 157
+  },
+  {
+   "tag": "h3",
+   "label": "Not found",
+   "x": 1001,
+   "y": 800,
+   "w": 62,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "Claude Code Looked in your PATHNot foundClaude C",
+   "x": 960,
+   "y": 827,
+   "w": 456,
+   "h": 130
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 977,
+   "y": 913,
+   "w": 102,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-53Git not foundGit Looked in your PATHNot fou",
+   "x": 960,
+   "y": 971,
+   "w": 456,
+   "h": 175
+  },
+  {
+   "tag": "h3",
+   "label": "Git not found",
+   "x": 1001,
+   "y": 971,
+   "w": 81,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "Git Looked in your PATHNot foundScratchpad threa",
+   "x": 960,
+   "y": 998,
+   "w": 456,
+   "h": 148
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 977,
+   "y": 1102,
+   "w": 102,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-53Git not safe to runGit 2.47.1/opt/tools/bin",
+   "x": 960,
+   "y": 1160,
+   "w": 456,
+   "h": 175
+  },
+  {
+   "tag": "h3",
+   "label": "Git not safe to run",
+   "x": 1001,
+   "y": 1160,
+   "w": 112,
+   "h": 19
+  },
+  {
+   "tag": "section",
+   "label": "Git 2.47.1/opt/tools/bin/gitNot safe to runAnoth",
+   "x": 960,
+   "y": 1187,
+   "w": 456,
+   "h": 148
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 977,
+   "y": 1291,
+   "w": 102,
+   "h": 31
+  }
+ ]
+}

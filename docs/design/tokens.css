@@ -91,3 +91,50 @@
   --kbd-ink:#b7b5ac;
   --term-bg:#1c1b1a;
 }
+
+/* Added 2026-12-01 (DELTA-2026-12-01-design-answers.md). Derived roles use color-mix over the roles above. */
+.dr {
+  --hover-wash:color-mix(in srgb, var(--title-ink) 8%, transparent);
+  --press-wash:color-mix(in srgb, var(--title-ink) 14%, transparent);
+  --primary-hover:color-mix(in srgb, var(--primary) 86%, var(--title-ink));
+  --primary-press:color-mix(in srgb, var(--primary) 74%, var(--title-ink));
+  --rail-action-hover:color-mix(in srgb, var(--rail-action) 86%, var(--rail-icon-active));
+  --rail-action-press:color-mix(in srgb, var(--rail-action) 80%, var(--rail-bg));
+  --focus-ring:var(--accent);
+  --bar-hover:rgba(255,255,255,0.10);   /* the bar is dark in every theme */
+  --bar-press:rgba(255,255,255,0.16);
+  --bar-focus:var(--rail-indicator);
+  --link:var(--accent);
+  --link-hover:color-mix(in srgb, var(--accent) 75%, var(--title-ink));
+  --switch-thumb:#ffffff;
+  --tag-1:#56b6c2;
+  --tag-2:#d19a66;
+  --tag-3:#c678dd;
+  --tag-4:#98c379;
+  --attention-bar:#fbbf24;
+  --mark-petal-centre:#a78bfa;          /* brand: the same in every theme */
+  --mark-petal-side:#8b5cf6;
+  --saffron-gold:#fbbf24;
+  --win-close-hover:#c42b1c;            /* Windows platform colours */
+  --win-close-press:#a72414;
+  --win-close-ink:#ffffff;
+  --scroll-thumb:color-mix(in srgb, var(--text-secondary) 40%, transparent);
+  --scroll-thumb-hover:color-mix(in srgb, var(--text-secondary) 65%, transparent);
+  --scrim:color-mix(in srgb, var(--rail-bg) 55%, transparent);
+  --pop-shadow:color-mix(in srgb, var(--rail-bg) 50%, transparent);
+}
+
+.dr[data-theme="light"] {
+  --tag-1:#0e7490;
+  --tag-2:#b45309;
+  --tag-3:#7c3aed;
+  --tag-4:#15803d;
+}
+
+.dr[data-theme="flexoki-dark"] {
+  --switch-thumb:#f2f0e5;
+  --tag-1:#3aa99f;
+  --tag-2:#da702c;
+  --tag-3:#8b7ec8;
+  --tag-4:#879a39;
+}

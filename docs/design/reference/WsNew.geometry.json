@@ -24,14 +24,6 @@
    "h": 28
   },
   {
-   "tag": "svg",
-   "label": "Saffron mark",
-   "x": 52,
-   "y": 12.5,
-   "w": 19,
-   "h": 19
-  },
-  {
    "tag": "button",
    "label": "Search threads, agents and commands",
    "x": 455.5,
@@ -123,7 +115,7 @@
    "tag": "button",
    "label": "Settings",
    "x": 9,
-   "y": 816,
+   "y": 850,
    "w": 38,
    "h": 38
   },
@@ -138,7 +130,7 @@
   {
    "tag": "span",
    "label": "Working",
-   "x": 276,
+   "x": 278,
    "y": 291,
    "w": 8,
    "h": 8
@@ -146,10 +138,18 @@
   {
    "tag": "span",
    "label": "Needs you",
-   "x": 275.5,
+   "x": 277.5,
    "y": 323,
    "w": 10,
    "h": 10
+  },
+  {
+   "tag": "button",
+   "label": "Open folder…⌘OCtrl O",
+   "x": 64,
+   "y": 411,
+   "w": 231,
+   "h": 31
   },
   {
    "tag": "span",
@@ -161,7 +161,7 @@
   },
   {
    "tag": "main",
-   "label": "New thread saffron Diff⌘D Terminal⌘T Send a mess",
+   "label": "New thread saffron Diff⌘DCtrl Shift D Terminal⌘T",
    "x": 304,
    "y": 44,
    "w": 1136,
@@ -169,7 +169,7 @@
   },
   {
    "tag": "header",
-   "label": "New thread saffron Diff⌘D Terminal⌘T",
+   "label": "New thread saffron Diff⌘DCtrl Shift D Terminal⌘T",
    "x": 304,
    "y": 44,
    "w": 1136,
@@ -185,18 +185,18 @@
   },
   {
    "tag": "button",
-   "label": "Diff⌘D",
-   "x": 1224.5,
+   "label": "Diff⌘DCtrl Shift D",
+   "x": 1092.5,
    "y": 56,
-   "w": 76.5,
+   "w": 142.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Terminal⌘T",
-   "x": 1313,
+   "label": "Terminal⌘TCtrl Shift T",
+   "x": 1247,
    "y": 56,
-   "w": 107,
+   "w": 173,
    "h": 31
   },
   {

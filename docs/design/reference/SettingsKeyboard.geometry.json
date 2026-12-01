@@ -1,0 +1,203 @@
+{
+ "frame": "SettingsKeyboard.dc.html",
+ "title": "Settings: Keyboard",
+ "viewport": {
+  "w": 1440,
+  "h": 1000
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1340,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1340,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1372,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1404,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 956
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 950,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 956
+  },
+  {
+   "tag": "main",
+   "label": "KeyboardSwitch the frame's platform to see the m",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 956
+  },
+  {
+   "tag": "header",
+   "label": "KeyboardSwitch the frame's platform to see the m",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 83
+  },
+  {
+   "tag": "h1",
+   "label": "Keyboard",
+   "x": 328,
+   "y": 62,
+   "w": 760,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "EverywhereCommand bar⌘KCtrl KCommand bar, from t",
+   "x": 328,
+   "y": 151,
+   "w": 760,
+   "h": 215
+  },
+  {
+   "tag": "h2",
+   "label": "Everywhere",
+   "x": 328,
+   "y": 151,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "section",
+   "label": "In a threadSend, or start the threadSend (also)⌘",
+   "x": 328,
+   "y": 388,
+   "w": 760,
+   "h": 253
+  },
+  {
+   "tag": "h2",
+   "label": "In a thread",
+   "x": 328,
+   "y": 388,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "section",
+   "label": "In the terminalBack to the composer⌃`Ctrl `While",
+   "x": 328,
+   "y": 663,
+   "w": 760,
+   "h": 88.5
+  },
+  {
+   "tag": "h2",
+   "label": "In the terminal",
+   "x": 328,
+   "y": 663,
+   "w": 760,
+   "h": 16
+  }
+ ]
+}

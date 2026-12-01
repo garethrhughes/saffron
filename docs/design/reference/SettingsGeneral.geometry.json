@@ -1,0 +1,275 @@
+{
+ "frame": "SettingsGeneral.dc.html",
+ "title": "Settings: General",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Saffron Search threads, agents and commands⌘KCtr",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 455.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 1340,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 1340,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1372,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1404,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 856
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 850,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 856
+  },
+  {
+   "tag": "main",
+   "label": "GeneralHow Saffron starts, runs and tells you th",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 856
+  },
+  {
+   "tag": "header",
+   "label": "GeneralHow Saffron starts, runs and tells you th",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 83
+  },
+  {
+   "tag": "h1",
+   "label": "General",
+   "x": 328,
+   "y": 62,
+   "w": 760,
+   "h": 27.5
+  },
+  {
+   "tag": "a",
+   "label": "Release notes",
+   "x": 449.5,
+   "y": 185,
+   "w": 77.5,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Download",
+   "x": 984,
+   "y": 168,
+   "w": 87,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "RunningStart Saffron when you log inSchedules on",
+   "x": 328,
+   "y": 237.5,
+   "w": 760,
+   "h": 214.5
+  },
+  {
+   "tag": "h2",
+   "label": "Running",
+   "x": 328,
+   "y": 237.5,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "",
+   "x": 1035,
+   "y": 283.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "",
+   "x": 1035,
+   "y": 346.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Fewer",
+   "x": 976,
+   "y": 405,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1040,
+   "y": 405,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "section",
+   "label": "When a thread needs youSend a notificationOnly w",
+   "x": 328,
+   "y": 474,
+   "w": 760,
+   "h": 88
+  },
+  {
+   "tag": "h2",
+   "label": "When a thread needs you",
+   "x": 328,
+   "y": 474,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "",
+   "x": 1035,
+   "y": 520,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "section",
+   "label": "DataData folder~/.local/share/saffronOpenSaffron",
+   "x": 328,
+   "y": 584,
+   "w": 760,
+   "h": 151.5
+  },
+  {
+   "tag": "h2",
+   "label": "Data",
+   "x": 328,
+   "y": 584,
+   "w": 760,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Open",
+   "x": 1012.5,
+   "y": 625,
+   "w": 58.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Copy details",
+   "x": 969.5,
+   "y": 688,
+   "w": 101.5,
+   "h": 31
+  }
+ ]
+}

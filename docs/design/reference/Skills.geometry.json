@@ -24,14 +24,6 @@
    "h": 28
   },
   {
-   "tag": "svg",
-   "label": "Saffron mark",
-   "x": 52,
-   "y": 12.5,
-   "w": 19,
-   "h": 19
-  },
-  {
    "tag": "button",
    "label": "Search threads, agents and commands",
    "x": 455.5,
@@ -123,7 +115,7 @@
    "tag": "button",
    "label": "Settings",
    "x": 9,
-   "y": 816,
+   "y": 850,
    "w": 38,
    "h": 38
   },

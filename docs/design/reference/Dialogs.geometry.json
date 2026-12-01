@@ -1,0 +1,355 @@
+{
+ "frame": "Dialogs.dc.html",
+ "title": "Deleting, start-up and other pages",
+ "viewport": {
+  "w": 1440,
+  "h": 1840
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Deleting, start-up and other pagesDialogs, the s",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Deleting, start-up and other pages",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-23Deleting a threadFrom the thread header's ⋯",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 404
+  },
+  {
+   "tag": "h2",
+   "label": "Deleting a thread",
+   "x": 91,
+   "y": 129,
+   "w": 115.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Rename…Copy thread linkDelete thread…Del",
+   "x": 69,
+   "y": 219,
+   "w": 240,
+   "h": 120.5
+  },
+  {
+   "tag": "div",
+   "label": "Rename…",
+   "x": 74,
+   "y": 224,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Copy thread link",
+   "x": 74,
+   "y": 258,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Delete thread…Del",
+   "x": 74,
+   "y": 302,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Delete this thread?Compare embedding models. Its",
+   "x": 69,
+   "y": 360,
+   "w": 440,
+   "h": 154.5
+  },
+  {
+   "tag": "h3",
+   "label": "Delete this thread?",
+   "x": 90,
+   "y": 379,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 345.5,
+   "y": 464.5,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 422,
+   "y": 464.5,
+   "w": 66,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-50 · DQ-62Deleting a thread in a worktreeA di",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 340
+  },
+  {
+   "tag": "h2",
+   "label": "Deleting a thread in a worktree",
+   "x": 832,
+   "y": 129,
+   "w": 206.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Delete this thread?Add a cancel test for the pro",
+   "x": 757,
+   "y": 219,
+   "w": 520,
+   "h": 231
+  },
+  {
+   "tag": "h3",
+   "label": "Delete this thread?",
+   "x": 778,
+   "y": 238,
+   "w": 478,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 776,
+   "y": 400,
+   "w": 68.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete thread, keep worktree",
+   "x": 852.5,
+   "y": 400,
+   "w": 202.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Delete thread and worktree",
+   "x": 1063,
+   "y": 400,
+   "w": 193,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-24Start-up: data couldn't be updatedA page in",
+   "x": 48,
+   "y": 557,
+   "w": 656,
+   "h": 411
+  },
+  {
+   "tag": "h2",
+   "label": "Start-up: data couldn't be updated",
+   "x": 91,
+   "y": 557,
+   "w": 231,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Copy details",
+   "x": 295.5,
+   "y": 856.5,
+   "w": 101.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Quit",
+   "x": 405,
+   "y": 856.5,
+   "w": 51.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-24Start-up: data from a newer SaffronDownload",
+   "x": 736,
+   "y": 557,
+   "w": 656,
+   "h": 393.5
+  },
+  {
+   "tag": "h2",
+   "label": "Start-up: data from a newer Saffron",
+   "x": 779,
+   "y": 557,
+   "w": 238,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Download",
+   "x": 991,
+   "y": 839,
+   "w": 87,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Quit",
+   "x": 1086,
+   "y": 839,
+   "w": 51.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "Already runningStart-up: Saffron is already open",
+   "x": 48,
+   "y": 992.5,
+   "w": 656,
+   "h": 393.5
+  },
+  {
+   "tag": "h2",
+   "label": "Start-up: Saffron is already open",
+   "x": 157,
+   "y": 992.5,
+   "w": 218.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Quit",
+   "x": 350.5,
+   "y": 1274.5,
+   "w": 51.5,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-25A destination that isn't built yetIts rail ",
+   "x": 736,
+   "y": 992.5,
+   "w": 656,
+   "h": 353.5
+  },
+  {
+   "tag": "h2",
+   "label": "A destination that isn't built yet",
+   "x": 779,
+   "y": 992.5,
+   "w": 209.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-3Update availableA quiet dot on the rail's Se",
+   "x": 48,
+   "y": 1410,
+   "w": 1344,
+   "h": 367.5
+  },
+  {
+   "tag": "h2",
+   "label": "Update available",
+   "x": 84.5,
+   "y": 1410,
+   "w": 112,
+   "h": 20.5
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 78,
+   "y": 1492.5,
+   "w": 40,
+   "h": 256
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 79,
+   "y": 1492.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 79,
+   "y": 1542.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 79,
+   "y": 1584.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 79,
+   "y": 1626.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 79,
+   "y": 1668.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 79,
+   "y": 1710.5,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "a",
+   "label": "Release notes",
+   "x": 264.5,
+   "y": 1516.5,
+   "w": 77.5,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Download",
+   "x": 1267,
+   "y": 1499.5,
+   "w": 87,
+   "h": 31
+  }
+ ]
+}

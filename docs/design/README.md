@@ -1,6 +1,10 @@
 # Saffron design handoff
 
-Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30. Read this file first, then open the frame you are building.
+Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30 and 2026-12-01. Read this file first, then open the frame you are building.
+
+## Answered on 2026-12-01
+
+Every open question in the designer-questions list (items 1 to 23, DQ-1 to DQ-64) has an answer in `DELTA-2026-12-01-design-answers.md`. Its first section lists what the build has to change; the rest confirms what was built or is new. Thirteen new frames carry the answers that needed a picture: `States`, `CommandBar`, `FirstRun`, `ProvidersCard`, `ThreadSingle`, `ThreadCards`, `Projects`, `Dialogs`, `SettingsGeneral`, `SettingsProjects`, `SettingsAppearance`, `SettingsKeyboard` and `RunHistory`. `tokens.css` gains the new roles. The slice 2d questions (DQ-65 to DQ-78) are not covered yet.
 
 ## Changed on 2026-11-30
 
@@ -27,7 +31,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-All seventeen frames were re-exported on 2026-11-30 with the top bar, and match the reference renders. `canvas.json` also lists six `TopBar*` option frames from the canvas's "Top bar options" page; they are not exported here, and option A is what the seventeen frames use.
+Thirty frames are exported: the seventeen screens, re-exported on 2026-12-01 without the avatar and with platform key caps, and the thirteen answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 
