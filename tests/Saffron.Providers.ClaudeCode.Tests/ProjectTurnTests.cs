@@ -271,6 +271,47 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task A_turn_cut_short_is_tidied_when_the_engine_asks_before_a_caught_up_snapshot()
+    {
+        // Feature 0005, section 6.2 (D-12): the pending record is run without a turn, so the leftovers are not recorded as changes.
+        string env = Path.Combine(_checkout, ".env");
+        string pending = Path.Combine(_fixture.StateDirectory, "leftovers.pending.json");
+        long started = _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        Core.Workspace.LeftoverRecord earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common])) with { StartedAtUnixMs = started };
+        Directory.CreateDirectory(_fixture.StateDirectory);
+        Tools.CliLeftovers.WritePending(pending, earlier);
+        File.WriteAllBytes(env, []);
+        _fixture.Files.File(env, size: 0, changed: started + 500);
+        string made = Path.Combine(_checkout, ".env.local");
+        File.WriteAllBytes(made, []);
+        _fixture.Files.File(made, size: 0, changed: started + 3_600_000);
+
+        await ((IProvider)_fixture.Provider).TidyAsync(new SessionDataRef(null, _checkout, _fixture.StateDirectory, AdapterFixture.ThreadKey, WorkingDirectoryShared: true), TestContext.Current.CancellationToken);
+
+        File.Exists(env).ShouldBeFalse();
+
+        // Review G still holds: an empty listed file made long after that turn started is the user's, and is left.
+        File.Exists(made).ShouldBeTrue();
+
+        // The record is spent: the thread's next turn does not replay it.
+        File.Exists(pending).ShouldBeFalse();
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI leftovers tidied: 1 entries removed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task With_no_turn_cut_short_there_is_nothing_to_tidy()
+    {
+        string env = Path.Combine(_checkout, ".env");
+        File.WriteAllBytes(env, []);
+
+        await ((IProvider)_fixture.Provider).TidyAsync(new SessionDataRef(null, _checkout, _fixture.StateDirectory, AdapterFixture.ThreadKey), TestContext.Current.CancellationToken);
+
+        File.Exists(env).ShouldBeTrue();
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("CLI leftovers tidied", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_listed_entry_made_after_a_cut_short_turns_start_up_is_left()
     {
         // Review G (F6): an empty .env the user made after the app died is not the CLI's.

@@ -173,6 +173,38 @@ public sealed partial class ClaudeCodeProvider : IProvider
             cancellationToken);
     }
 
+    /// <summary>
+    /// Feature 0005, section 6.2 (D-12): the pending record of a turn cut short is run now, as it would be before the
+    /// thread's next turn (X2c-B4, review G: only what changed as that turn started), and then it is spent. With no record
+    /// there is nothing to do.
+    /// </summary>
+    public Task TidyAsync(SessionDataRef data, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return Task.Run(
+            () =>
+            {
+                string pending = Path.Combine(data.ProviderStateDirectory, PendingLeftoversFile);
+                if (CliLeftovers.ReadPending(pending) is not LeftoverRecord earlier)
+                {
+                    return;
+                }
+
+                try
+                {
+                    TidyResult tidied = CliLeftovers.TidyLate(earlier, path => _files.Lookup(path).Identity?.ChangedUnixMs);
+                    LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
+                    File.Delete(pending);
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    // The record stays: the thread's next turn tidies again, which is safe to repeat.
+                    LeftoversTidied(_logger, -1, ExcludeOutcome.Unchanged);
+                }
+            },
+            cancellationToken);
+    }
+
     /// <summary>The version at the start of what the CLI prints for <c>--version</c>, as in "2.1.332 (Claude Code)".</summary>
     public static string? VersionIn(string? line)
     {
