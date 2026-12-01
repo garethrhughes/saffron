@@ -46,15 +46,28 @@ public sealed class FakeGitToolSnapshotTests : IDisposable
     }
 
     [Fact]
-    public async Task The_first_capture_makes_the_store_folder_and_says_so_and_later_ones_keep_it()
+    public async Task The_first_capture_makes_the_store_folder_and_the_store_is_new_until_a_snapshot_is_written_into_it()
     {
         TreeCapture first = await _git.CaptureTreeAsync(_place, Token);
         TreeCapture second = await _git.CaptureTreeAsync(_place, Token);
+        await _git.WriteSnapshotAsync(_place, 0, SnapshotKinds.Baseline, second.Tree, parent: null, DateTimeOffset.UnixEpoch, Token);
+        TreeCapture third = await _git.CaptureTreeAsync(_place, Token);
 
+        // As the real tool (X2d-I4): the capture that made the store may never have had its snapshot written.
         Directory.Exists(_place.StoreDirectory).ShouldBeTrue();
         (first.StoreMade, first.Seed).ShouldBe((true, SnapshotSeeds.CheckoutIndex));
-        (second.StoreMade, second.Seed).ShouldBe((false, SnapshotSeeds.Kept));
-        _git.Calls.ShouldBe(["capture", "capture"]);
+        (second.StoreMade, second.Seed).ShouldBe((true, SnapshotSeeds.Kept));
+        (third.StoreMade, third.Seed).ShouldBe((false, SnapshotSeeds.Kept));
+        _git.Calls.ShouldBe(["capture", "capture", "snapshot", "capture"]);
+    }
+
+    [Fact]
+    public async Task A_parent_the_store_does_not_have_is_refused_as_git_refuses_it()
+    {
+        TreeCapture capture = await _git.CaptureTreeAsync(_place, Token);
+
+        (await Should.ThrowAsync<GitOperationException>(() => _git.WriteSnapshotAsync(_place, 0, SnapshotKinds.AfterTurn, capture.Tree, new string('a', 40), DateTimeOffset.UnixEpoch, Token)))
+            .Code.ShouldBe(SnapshotCodes.GitFailed);
     }
 
     [Fact]

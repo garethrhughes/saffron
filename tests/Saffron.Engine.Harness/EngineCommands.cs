@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Changes;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
@@ -131,6 +132,7 @@ internal static class EngineCommands
             "project-add" => await AddProjectAsync(engine, arguments),
             "projects" => await ProjectsAsync(engine),
             "project-remove" => await RemoveProjectAsync(engine, arguments),
+            "changes" => await ChangesAsync(engine, paths, arguments),
             _ => await TurnAsync(engine, paths, arguments, launcher),
         };
     }
@@ -375,12 +377,148 @@ internal static class EngineCommands
 
         Console.WriteLine();
         Console.WriteLine($"state: {state}; {batches} batches; first text after {(firstText?.ToString(CultureInfo.InvariantCulture) ?? "-")} ms; turn took {watch.ElapsedMilliseconds} ms");
+
+        // Feature 0005: the snapshot of the turn's end is taken after the turn, and waited for by nobody but the next turn.
+        // The harness ends when the turn does, so it waits here; were it not to, the next run of it would catch up at start.
+        Console.WriteLine($"snapshot of the turn's end: {await WaitForSnapshotAsync(engine, thread, watch)}");
         await PrintEventLogAsync(engine, thread);
         launcher.Report();
         string configFolder = paths.ProviderStateDirectory("claude", thread.Value);
         Console.WriteLine($"config folder: {FolderSize(configFolder)} bytes in {FileCount(configFolder)} files");
         Console.WriteLine($"temp folders naming the thread: {TempFolders(thread.Value).Count}");
         return state is ThreadState.Done or ThreadState.Stopped ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Waits, for a project thread, until the event log's newest <c>snapshot</c> event is after its newest
+    /// <c>step_finished</c> (feature 0005, section 6.1), at most two minutes. Says what it saw.
+    /// </summary>
+    private static async Task<string> WaitForSnapshotAsync(SaffronEngine engine, ThreadId thread, Stopwatch watch)
+    {
+        ThreadSnapshot snapshot = await FirstAsync(engine.Threads.ObserveAsync(thread, 1, CancellationToken.None), batch => ((ThreadReset)batch.Deltas[0]).Snapshot);
+        if (snapshot.Header.Location.Kind == ThreadLocationKind.Scratchpad)
+        {
+            return "none (the Scratchpad has no repository)";
+        }
+
+        long started = watch.ElapsedMilliseconds;
+        while (watch.ElapsedMilliseconds - started < 120_000)
+        {
+            EventLogBatch log = await FirstAsync(engine.Threads.ObserveEventLogAsync(thread, 40, CancellationToken.None), batch => batch);
+            EventLogRow? end = log.Rows.LastOrDefault(row => row.Kind == "step_finished");
+            EventLogRow? taken = log.Rows.LastOrDefault(row => row.Kind == "snapshot");
+            if (end is not null && taken is not null && taken.Seq > end.Seq)
+            {
+                return $"{string.Join(' ', taken.Fields.Select(field => field.Name + "=" + field.Value))}, {watch.ElapsedMilliseconds - started} ms after the turn's end was seen";
+            }
+
+            await Task.Delay(50);
+        }
+
+        return "NOT SEEN within 120 s";
+    }
+
+    /// <summary>
+    /// Feature 0005: what the Changes panel would be told for a thread, read through <see cref="IChangesService"/> as the
+    /// panel reads it: both scopes' lists, and with <c>--open N</c> the Nth file of <c>--scope</c> (round, the default, or
+    /// whole) with its lines. Waits first for a snapshot that is being taken or caught up. A file's lines are file
+    /// content: use a throwaway repository.
+    /// </summary>
+    private static async Task<int> ChangesAsync(SaffronEngine engine, AppPaths paths, string[] arguments)
+    {
+        if (Option(arguments, "--thread") is not string id)
+        {
+            Console.Error.WriteLine(Usage.Text);
+            return 2;
+        }
+
+        ThreadId thread = new(id);
+        ThreadSnapshot header = await FirstAsync(engine.Threads.ObserveAsync(thread, 1, CancellationToken.None), batch => ((ThreadReset)batch.Deltas[0]).Snapshot);
+        Console.WriteLine($"state: {header.Header.State}/{header.Header.Reason}; changes not recorded: {header.ChangesNotRecorded}");
+        string folder = paths.SnapshotDirectory(id);
+        Console.WriteLine($"snapshot folder: {(Directory.Exists(folder) ? $"{FolderSize(folder)} bytes in {FileCount(folder)} files" : "none")}");
+        ChangesScope open = Option(arguments, "--scope") == "whole" ? ChangesScope.WholeThread : ChangesScope.ThisRound;
+        foreach (ChangesScope scope in (ChangesScope[])[ChangesScope.ThisRound, ChangesScope.WholeThread])
+        {
+            Stopwatch watch = Stopwatch.StartNew();
+            ChangesSnapshot? listed = null;
+            using CancellationTokenSource patience = new(TimeSpan.FromSeconds(150));
+            await foreach (ChangesBatch batch in engine.Changes.ObserveAsync(thread, scope, patience.Token))
+            {
+                listed = batch.Deltas.OfType<ChangesReset>().LastOrDefault()?.Snapshot ?? listed;
+                RecordingState recording = batch.Deltas.OfType<RecordingChanged>().LastOrDefault()?.Recording ?? listed?.Recording ?? RecordingState.Idle;
+                if (listed is not null && recording != RecordingState.Recording)
+                {
+                    break;
+                }
+            }
+
+            if (listed is null)
+            {
+                Console.WriteLine($"{scope}: no answer (no such thread)");
+                return 1;
+            }
+
+            ChangesNotes notes = listed.Notes;
+            Console.WriteLine(
+                $"{scope}: {(listed.Empty == ChangesEmpty.None ? $"{listed.Files.Count} files" : listed.Empty.ToString())}, {listed.MoreFiles} more; recording {listed.Recording}; "
+                + $"working {listed.ThreadIsWorking}; shared folder {listed.SharedFolder}; {watch.ElapsedMilliseconds} ms");
+            Console.WriteLine(
+                $"  notes: recorded from {notes.RecordedFrom?.ToString("O", CultureInfo.InvariantCulture) ?? "-"}; outside changes {notes.OutsideChanges}; gap {notes.Gap}; "
+                + $"skipped {notes.SkippedLarge} too large, {notes.SkippedNested} nested, {notes.SkippedOther} other");
+            for (int index = 0; index < listed.Files.Count; index++)
+            {
+                Console.WriteLine($"  {index,3} {Mark(listed.Files[index].Kind)} {listed.Files[index].Path}");
+            }
+
+            if (scope == open && Option(arguments, "--open") is string chosen && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int ordinal) && ordinal < listed.Files.Count)
+            {
+                await PrintFileAsync(engine, thread, scope, listed.Files[ordinal]);
+            }
+        }
+
+        return 0;
+
+        static char Mark(ChangeKind kind) => kind switch { ChangeKind.Added => 'A', ChangeKind.Deleted => 'D', _ => 'M' };
+    }
+
+    private static async Task PrintFileAsync(SaffronEngine engine, ThreadId thread, ChangesScope scope, ChangedFile file)
+    {
+        Stopwatch watch = Stopwatch.StartNew();
+        long? first = null;
+        int batches = 0;
+        await foreach (FileDiffBatch batch in engine.Changes.ObserveFileAsync(thread, scope, file.Id, CancellationToken.None))
+        {
+            foreach (FileDiffDelta delta in batch.Deltas)
+            {
+                switch (delta)
+                {
+                    case FileDiffOpened opened:
+                        FileDiffHeader header = opened.Header;
+                        Console.WriteLine(
+                            $"  file: {header.Path} {header.Change} {header.Kind}; {header.OldBytes?.ToString(CultureInfo.InvariantCulture) ?? "-"} to "
+                            + $"{header.NewBytes?.ToString(CultureInfo.InvariantCulture) ?? "-"} bytes; link {header.IsLink}; mode {header.OldMode ?? "-"} to {header.NewMode ?? "-"}");
+                        break;
+                    case DiffLinesAppended appended:
+                        first ??= watch.ElapsedMilliseconds;
+                        batches++;
+                        foreach (DiffLine line in appended.Lines)
+                        {
+                            string marker = line.Kind switch { DiffLineKind.Added => "+ ", DiffLineKind.Removed => "- ", DiffLineKind.Hunk => string.Empty, DiffLineKind.Note => "\\ ", _ => "  " };
+                            Console.WriteLine("    " + marker + line.Text);
+                        }
+
+                        break;
+                    case FileDiffCompleted completed:
+                        Console.WriteLine(
+                            $"  {completed.ShownLines} lines in {batches} batches, {completed.OmittedLines} omitted (at least: {completed.OmittedAtLeast}); line endings only {completed.LineEndingsOnly}; "
+                            + $"first lines after {first?.ToString(CultureInfo.InvariantCulture) ?? "-"} ms, all after {watch.ElapsedMilliseconds} ms");
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
     }
 
     /// <summary>Answers <paramref name="card"/> with the next scripted answer. True when the answer is to quit.</summary>

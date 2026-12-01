@@ -23,6 +23,7 @@ switch (args[0])
     case "project-add":
     case "projects":
     case "project-remove":
+    case "changes":
         return await EngineCommands.RunAsync(args[0], rest, environment);
     default:
         Console.Error.WriteLine(Usage.Text);
@@ -43,6 +44,7 @@ internal static class Usage
         saffron-harness project-add    --data <folder> --folder <path>
         saffron-harness projects       --data <folder>
         saffron-harness project-remove --data <folder> --project <id>
+        saffron-harness changes        --data <folder> --thread <id> [--scope round|whole] [--open <number in the list>]
         saffron-harness secrets <get|set|delete> <kind> <id> [--prompt]     (private bus only)
 
         turn reads the token from CLAUDE_CODE_OAUTH_TOKEN in this terminal's environment, keeps it in memory, and
