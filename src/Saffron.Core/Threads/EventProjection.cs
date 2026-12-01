@@ -12,6 +12,9 @@ namespace Saffron.Core.Threads;
 /// </summary>
 public static class EventProjection
 {
+    /// <summary>How much of a snapshot's commit id the event log shows (feature 0005, section 7.2).</summary>
+    private const int ShownCommitLength = 12;
+
     /// <summary>The row the thread view draws for an event, or null for a kind it does not draw.</summary>
     public static ThreadItem? ToItem(StoredEvent stored)
     {
@@ -207,6 +210,27 @@ public static class EventProjection
                     fields.Add(new EventLogField("kind", error.Kind));
                     fields.Add(new EventLogField("code", error.Code));
                     fields.Add(new EventLogField("retryable", error.Retryable ? "true" : "false"));
+                    break;
+                case EventKinds.Snapshot:
+                    // Feature 0005, section 7.2: never a path, a file name or a count of files.
+                    SnapshotPayload snapshot = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.SnapshotPayload)!;
+                    fields.Add(new EventLogField("kind", snapshot.Kind));
+                    fields.Add(new EventLogField("outcome", snapshot.Outcome));
+                    if (snapshot.N is int number)
+                    {
+                        fields.Add(Number("n", number));
+                    }
+
+                    if (snapshot.Commit is string commit)
+                    {
+                        fields.Add(new EventLogField("commit", commit.Length <= ShownCommitLength ? commit : commit[..ShownCommitLength]));
+                    }
+
+                    if (snapshot.Code is string code)
+                    {
+                        fields.Add(new EventLogField("code", code));
+                    }
+
                     break;
                 default:
                     break;

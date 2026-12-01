@@ -25,7 +25,7 @@ namespace Saffron.Core.Threads;
 internal sealed partial class ThreadEngine(
     IAppPaths paths, IThreadStore store, BlobStore blobs, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
     ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, IBridgeHub hub, IProcessInspector processes, IUserNotifier notifier,
-    Projects.ProjectService projects, Git.IGitTool git, ILogger<ThreadEngine> logger) : IThreadService
+    Projects.ProjectService projects, Git.IGitTool git, Changes.SnapshotRecorder recorder, Changes.ChangesOptions changes, ILogger<ThreadEngine> logger) : IThreadService
 {
     public const string ScratchpadLabel = "Scratchpad";
 
@@ -99,6 +99,8 @@ internal sealed partial class ThreadEngine(
                 entry.Failure = await FailureFromStoreAsync(entry.Id, cancellationToken).ConfigureAwait(false);
             }
 
+            // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
+            await LoadSnapshotsAsync(entry, cancellationToken).ConfigureAwait(false);
             entries.Add(entry);
         }
 
@@ -313,6 +315,7 @@ internal sealed partial class ThreadEngine(
             }
 
             entry.LogRows.CompleteAll();
+            entry.ChangeTicks.CompleteAll();
         }
     }
 
@@ -495,6 +498,7 @@ internal sealed partial class ThreadEngine(
             ProviderId = provider.Id.Value,
             ProjectId = projectId,
             Workspace = workspace,
+            AwaitsBaseline = true,
         };
         ActiveTurn turn = new(new CancellationTokenSource()) { Approval = approval };
         entry.Turn = turn;
@@ -783,6 +787,8 @@ internal sealed partial class ThreadEngine(
             }
             else
             {
+                // Feature 0005, section 6.1: the folder as it is before the provider is given it. A failure lets the turn start.
+                await SnapshotBeforeTurnAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
                 TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                 TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                 (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
@@ -823,6 +829,9 @@ internal sealed partial class ThreadEngine(
         {
             turn.MarkDone();
             turn.Dispose();
+
+            // Feature 0005, section 6.3: after the turn's end is committed, and never part of the turn.
+            StartAfterTurnSnapshot(entry, turn, stepExecutionId);
         }
     }
 
@@ -1289,6 +1298,7 @@ internal sealed partial class ThreadEngine(
             entry.State = to;
             entry.Reason = reason;
             entry.Turn = null;
+            OweAfterTurnSnapshot(entry, turn);
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
@@ -1300,6 +1310,7 @@ internal sealed partial class ThreadEngine(
         try
         {
             await written.ConfigureAwait(false);
+            turn.EndCommitted = true;
             switch (end)
             {
                 case Completed:
@@ -1346,9 +1357,11 @@ internal sealed partial class ThreadEngine(
         AgentMessageItem? live;
         long watermark;
         bool removed;
+        bool changesNotRecorded;
         lock (entry.Gate)
         {
             removed = entry.Deleted;
+            changesNotRecorded = entry.ChangesNotRecorded;
             header = Header(entry);
             composer = Composer(entry);
             failure = entry.Failure;
@@ -1394,7 +1407,7 @@ internal sealed partial class ThreadEngine(
                     }
                 }
 
-                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval))]);
+                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded))]);
                 subscription.MarkSent();
             }
             else

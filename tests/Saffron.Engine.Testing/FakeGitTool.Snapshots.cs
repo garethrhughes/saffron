@@ -26,7 +26,11 @@ public sealed partial class FakeGitTool
     private static readonly string AbsentId = new('0', IdLength);
 
     private readonly Dictionary<string, FakeStore> _stores = new(StringComparer.Ordinal);
-    private string? _captureFailure;
+    private readonly List<int> _callThreads = [];
+    private readonly List<SnapshotPlace> _places = [];
+    private readonly Queue<GitOperationException> _captureFailures = new();
+    private int _capturesCancelled;
+    private int _patchesCancelled;
 
     /// <summary>How long every capture takes before it answers. Cancelling ends the wait, as killing git does.</summary>
     public TimeSpan CaptureDelay { get; set; }
@@ -34,11 +38,55 @@ public sealed partial class FakeGitTool
     /// <summary>When set, the next capture waits for it before it answers; then it is cleared.</summary>
     public Task? CaptureWaitsFor { get; set; }
 
+    /// <summary>True: every list answers that its raw output passed the bound (section 8.3).</summary>
+    public bool ListsTooLarge { get; set; }
+
+    /// <summary>When set, the next patch waits for it before it answers; then it is cleared.</summary>
+    public Task? PatchWaitsFor { get; set; }
+
+    /// <summary>Patches that were cancelled while they waited, as a git that was killed.</summary>
+    public int PatchesCancelled => Volatile.Read(ref _patchesCancelled);
+
     /// <summary>What a capture reports as the checkout's HEAD; null: it has none.</summary>
     public string? HeadCommit { get; set; }
 
-    /// <summary>The next <see cref="CaptureTreeAsync"/> fails with <paramref name="code"/> (one of <see cref="SnapshotCodes"/>) and writes nothing.</summary>
-    public void FailNextCapture(string code) => Locked(() => _captureFailure = code);
+    /// <summary>What every capture reports as left out.</summary>
+    public SnapshotSkips Skips { get; set; } = SnapshotSkips.None;
+
+    /// <summary>The place every capture was given, in order.</summary>
+    public IReadOnlyList<SnapshotPlace> Places => Locked(() => (IReadOnlyList<SnapshotPlace>)[.. _places]);
+
+    /// <summary>Captures that were cancelled while they waited, as a git that was killed.</summary>
+    public int CapturesCancelled => Volatile.Read(ref _capturesCancelled);
+
+    /// <summary>The managed thread each snapshot or diff call was made on, in order: a test can see that none was the caller's.</summary>
+    public IReadOnlyList<int> CallThreads => Locked(() => (IReadOnlyList<int>)[.. _callThreads]);
+
+    /// <summary>
+    /// The next <paramref name="times"/> calls of <see cref="CaptureTreeAsync"/> fail with <paramref name="code"/> (one of
+    /// <see cref="SnapshotCodes"/>) and write nothing. <paramref name="inner"/> stands for what git itself said.
+    /// </summary>
+    public void FailNextCapture(string code, int times = 1, Exception? inner = null)
+    {
+        lock (_gate)
+        {
+            for (int index = 0; index < times; index++)
+            {
+                _captureFailures.Enqueue(inner is null ? new GitOperationException(code) : new GitOperationException(code, inner));
+            }
+        }
+    }
+
+    /// <summary>A ref with no row, as a crash between the ref and its row leaves (section 3.4, step 10). The store must exist.</summary>
+    public void PlantRef(SnapshotPlace place, int number)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        lock (_gate)
+        {
+            FakeStore store = StoreOf(place) ?? throw new InvalidOperationException("No capture has made the store.");
+            store.Refs[number] = IdOf(Encoding.UTF8.GetBytes("planted " + number.ToString(CultureInfo.InvariantCulture)));
+        }
+    }
 
     /// <summary>The snapshot refs in the place's store: number to commit.</summary>
     public IReadOnlyDictionary<int, string> SnapshotRefs(SnapshotPlace place)
@@ -52,28 +100,41 @@ public sealed partial class FakeGitTool
     public async Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        Record("capture");
-        if (CaptureDelay > TimeSpan.Zero)
+        RecordSnapshotCall("capture");
+        lock (_gate)
         {
-            await Task.Delay(CaptureDelay, cancellationToken).ConfigureAwait(false);
+            _places.Add(place);
         }
 
-        if (CaptureWaitsFor is Task held)
+        try
         {
-            CaptureWaitsFor = null;
-            await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (CaptureDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(CaptureDelay, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (CaptureWaitsFor is Task held)
+            {
+                CaptureWaitsFor = null;
+                await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Increment(ref _capturesCancelled);
+            throw;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        string? failure = Locked(() =>
+        GitOperationException? failure = Locked(() =>
         {
-            string? code = !Available ? MissingCode : _captureFailure;
-            _captureFailure = null;
-            return code;
+            bool queued = _captureFailures.TryDequeue(out GitOperationException? next);
+            return !Available ? new GitOperationException(MissingCode) : queued ? next : null;
         });
         if (failure is not null)
         {
-            throw new GitOperationException(failure);
+            throw failure;
         }
 
         string top = place.Scope.Length == 0 ? place.WorkTree : Path.Combine(place.WorkTree, place.Scope.Replace('/', Path.DirectorySeparatorChar));
@@ -104,14 +165,14 @@ public sealed partial class FakeGitTool
                 store.Blobs[id] = content;
             }
 
-            return new TreeCapture(treeId, HeadCommit, SnapshotSkips.None, seeded ? SnapshotSeeds.Kept : SnapshotSeeds.CheckoutIndex, made);
+            return new TreeCapture(treeId, HeadCommit, Skips, seeded ? SnapshotSeeds.Kept : SnapshotSeeds.CheckoutIndex, made);
         }
     }
 
     public Task<string> WriteSnapshotAsync(SnapshotPlace place, int number, string kind, string tree, string? parent, DateTimeOffset at, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        Record("snapshot");
+        RecordSnapshotCall("snapshot");
         lock (_gate)
         {
             string? code = !Available ? MissingCode
@@ -136,7 +197,7 @@ public sealed partial class FakeGitTool
     {
         ArgumentNullException.ThrowIfNull(place);
         ArgumentNullException.ThrowIfNull(keep);
-        Record("prune");
+        RecordSnapshotCall("prune");
         lock (_gate)
         {
             if (!Available)
@@ -162,7 +223,7 @@ public sealed partial class FakeGitTool
     public Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        Record("changes");
+        RecordSnapshotCall("changes");
         lock (_gate)
         {
             if (!Available)
@@ -193,16 +254,35 @@ public sealed partial class FakeGitTool
                 entries.Add(new ChangedEntry(change, old?.Mode ?? AbsentMode, now?.Mode ?? AbsentMode, old?.Blob ?? AbsentId, now?.Blob ?? AbsentId, Encoding.UTF8.GetBytes(path)));
             }
 
-            return Task.FromResult(new ChangeList([.. entries.Take(mostFiles)], entries.Count, TooLargeToList: false));
+            return Task.FromResult(ListsTooLarge ? new ChangeList([], 0, TooLargeToList: true) : new ChangeList([.. entries.Take(mostFiles)], entries.Count, TooLargeToList: false));
         }
     }
 
-    public Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken)
+    public async Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(limits);
-        Record("patch");
+        RecordSnapshotCall("patch");
+        if (PatchWaitsFor is Task held)
+        {
+            PatchWaitsFor = null;
+            try
+            {
+                await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Interlocked.Increment(ref _patchesCancelled);
+                throw;
+            }
+        }
+
+        return await PatchAsync(place, entry, limits).ConfigureAwait(false);
+    }
+
+    private Task<FilePatch> PatchAsync(SnapshotPlace place, ChangedEntry entry, DiffLimits limits)
+    {
         byte[]? old;
         byte[]? now;
         lock (_gate)
@@ -372,6 +452,15 @@ public sealed partial class FakeGitTool
         string text = Encoding.UTF8.GetString(content);
         bool endsOpen = text[^1] != '\n';
         return ((endsOpen ? text : text[..^1]).Split('\n'), endsOpen);
+    }
+
+    private void RecordSnapshotCall(string verb)
+    {
+        lock (_gate)
+        {
+            _calls.Add(verb);
+            _callThreads.Add(Environment.CurrentManagedThreadId);
+        }
     }
 
     /// <summary>The place's store, or null when no capture made one or its folder has gone.</summary>

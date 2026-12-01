@@ -168,7 +168,21 @@ public sealed partial class FakeGitTool : IGitTool
     /// <summary>Worktrees unlocked and kept (Keep).</summary>
     public IReadOnlyList<string> Unlocked => Locked(() => (IReadOnlyList<string>)[.. _unlocked]);
 
-    public Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    /// <summary>When set, the next unlock waits for it before it does anything; then it is cleared. A test kills the app there, mid-deletion.</summary>
+    public Task? UnlockWaitsFor { get; set; }
+
+    public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        if (UnlockWaitsFor is Task held)
+        {
+            UnlockWaitsFor = null;
+            await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return await UnlockNowAsync(worktree).ConfigureAwait(false);
+    }
+
+    private Task<GitOutcome> UnlockNowAsync(WorktreeRecord worktree)
     {
         Record("unlock");
         if (RemoveThrows is Exception thrown)

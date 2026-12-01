@@ -29,7 +29,7 @@ internal sealed partial class ThreadEngine
         new(workspace.ThreadId, workspace.CommonDirectory!, WorktreeRoot(workspace), workspace.Branch!, workspace.BaseCommit!);
 
     /// <summary>The worktree's root: the working folder less the project's folder under the top level (D-14).</summary>
-    private static string WorktreeRoot(WorkspaceRecord workspace)
+    internal static string WorktreeRoot(WorkspaceRecord workspace)
     {
         string root = workspace.WorkingDirectory;
         while (Path.GetFileName(root) != workspace.ThreadId && Path.GetDirectoryName(root) is string parent)
