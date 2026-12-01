@@ -13,6 +13,9 @@ public static class ControlClasses
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 
+    /// <summary>A filled text button: Quit on a start-up page.</summary>
+    public const string TextFilled = "text-filled";
+
     /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
     public const string Field = "field";
 

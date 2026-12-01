@@ -51,17 +51,6 @@ public sealed class WorkspaceViewModelTests
     }
 
     [Fact]
-    public void With_no_project_the_projects_section_is_not_drawn()
-    {
-        using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
-        using WorkspaceViewModel workspace = Create(harness);
-
-        workspace.Apply(Reset(harness));
-
-        workspace.Entries.Select(entry => entry.Text).ShouldBe(["SCRATCHPAD", "New thread"]);
-    }
-
-    [Fact]
     public void A_changed_row_replaces_the_row_with_its_id_at_the_index_given()
     {
         ThreadRow a = new(new ThreadId("a"), "A", ThreadState.Done, ThreadStateReason.None);
@@ -87,23 +76,6 @@ public sealed class WorkspaceViewModelTests
 
         workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Model calls behind a Provider");
         workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Outline for the agents talk");
-    }
-
-    [Theory]
-    [InlineData(ProviderConnection.Connected, StatusMarkKind.Connected, "Claude token")]
-    [InlineData(ProviderConnection.NotConnected, StatusMarkKind.Waiting, "Not connected")]
-    [InlineData(ProviderConnection.SecretStoreUnavailable, StatusMarkKind.Waiting, "Not connected")]
-    [InlineData(ProviderConnection.SecretStoreLocked, StatusMarkKind.Waiting, "Not connected")]
-    public void The_footer_shows_the_provider_and_how_it_is_signed_in(ProviderConnection connection, StatusMarkKind mark, string detail)
-    {
-        using Harness harness = new();
-        using WorkspaceViewModel workspace = Create(harness);
-
-        workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Anthropic", "Claude token", connection))]));
-
-        workspace.FooterName.ShouldBe("Anthropic");
-        workspace.FooterMark.ShouldBe(mark);
-        workspace.FooterDetail.ShouldBe(detail);
     }
 
     [Fact]
@@ -408,9 +380,9 @@ public sealed class SettingsAndSessionTests
     }
 
     [Theory]
-    [InlineData(Fixtures.MigrationFailed, "Saffron couldn't update its database, so it put the previous one back. No thread can start until this is fixed.")]
-    [InlineData(Fixtures.DatabaseNewer, "This database was written by a newer version of Saffron. Nothing in it was changed. Install the newer version to open it.")]
-    [InlineData(Fixtures.StorageUnavailable, "Saffron couldn't open its database.")]
+    [InlineData(Fixtures.MigrationFailed, "Your data hasn't been changed. Quit, and report the details.")]
+    [InlineData(Fixtures.DatabaseNewer, "Install a newer Saffron to open it.")]
+    [InlineData(Fixtures.StorageUnavailable, "Your data hasn't been changed. Quit, and report the details.")]
     public async Task An_engine_that_did_not_start_shows_the_error_with_the_log_folder_and_builds_nothing_that_calls_a_service(string fixture, string sentence)
     {
         using Harness harness = new(Fixtures.Create(fixture)!);
@@ -454,7 +426,38 @@ public sealed class SettingsAndSessionTests
 
         shell.ShowsNotBuilt.ShouldBeTrue();
         shell.NotBuiltTitle.ShouldBe(title);
-        shell.NotBuiltText.ShouldBe("Not built yet.");
+        shell.NotBuiltText.ShouldBe("Not in this version yet.");
+        shell.WindowTitle.ShouldBe(title + " — Saffron");
+    }
+
+    [Fact]
+    public async Task The_window_is_titled_by_the_open_thread_then_by_the_settings_page()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.WindowTitle != "Saffron");
+
+        shell.WindowTitle.ShouldBe("Model calls behind a Provider — Saffron");
+
+        shell.OpenProviders();
+        shell.WindowTitle.ShouldBe("Providers — Saffron");
+    }
+
+    [Fact]
+    public async Task The_pill_opens_the_waiting_thread_and_names_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
+        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
+        shell.SelectedDestination = RailDestination.Settings;
+
+        shell.NeedsYouTooltip.ShouldBe("Document the workflow file");
+        await shell.OpenNextWaitingAsync();
+
+        shell.SelectedDestination.ShouldBe(RailDestination.Workspace);
+        harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
 }
 

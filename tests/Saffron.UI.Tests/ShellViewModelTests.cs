@@ -1,3 +1,4 @@
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Shell;
@@ -71,7 +72,9 @@ public sealed class ShellViewModelTests
     [Theory]
     [InlineData(1, "1 needs you")]
     [InlineData(2, "2 need you")]
-    [InlineData(12, "12 need you")]
+    [InlineData(9, "9 need you")]
+    [InlineData(10, "9+ need you")]
+    [InlineData(12, "9+ need you")]
     public void The_pill_says_how_many_threads_are_waiting(int count, string text)
     {
         ShellViewModel shell = Create();
@@ -104,6 +107,94 @@ public sealed class ShellViewModelTests
     public void The_command_field_shows_the_shortcut_as_the_platform_writes_it()
     {
         Create().CommandBarShortcut.ShouldBe("described:Primary+K");
+    }
+
+    [Fact]
+    public void The_fixture_banner_comes_after_the_pill_and_keeps_its_words()
+    {
+        ShellViewModel shell = Create();
+
+        shell.FixtureName = "waiting-approval";
+
+        shell.FixtureBanner.ShouldBe("FIXTURE waiting-approval: not your real data");
+    }
+
+    [Fact]
+    public void The_window_is_titled_saffron_before_the_engine_is_ready()
+    {
+        Create().WindowTitle.ShouldBe("Saffron");
+    }
+
+    [Fact]
+    public void A_destination_that_is_not_built_says_not_in_this_version_yet_under_its_rail_icon()
+    {
+        ShellViewModel shell = Create();
+
+        shell.SelectedDestination = RailDestination.RunHistory;
+
+        shell.NotBuiltText.ShouldBe("Not in this version yet.");
+        shell.NotBuiltIcon.ShouldBe(shell.Destinations.Single(item => item.Destination == RailDestination.RunHistory).IconData);
+    }
+
+    public static TheoryData<EngineStartOutcome, string, string, bool> StartupPages => new()
+    {
+        { EngineStartOutcome.MigrationFailedAndRestored, "Saffron couldn't update its data", "Your data hasn't been changed. Quit, and report the details.", true },
+        { EngineStartOutcome.DatabaseNewerThanApp, "This data is from a newer Saffron", "Install a newer Saffron to open it.", false },
+        { EngineStartOutcome.AlreadyRunning, "Saffron is already open", "Switch to the window that's open, or close it and try again.", false },
+        { EngineStartOutcome.StorageUnavailable, "Saffron couldn't open its data", "Your data hasn't been changed. Quit, and report the details.", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(StartupPages))]
+    public void A_start_up_page_has_a_title_a_sentence_and_its_buttons(EngineStartOutcome outcome, string title, string sentence, bool copiesDetails)
+    {
+        ShellViewModel shell = new(_chrome, new FakeKeyboard(), new FakeClipboard());
+
+        shell.ShowStartupError(new EngineStart(outcome, "/logs"));
+
+        (shell.StartupTitle, shell.StartupErrorText, shell.ShowsCopyDetails).ShouldBe((title, sentence, copiesDetails));
+        shell.ShowsDestinations.ShouldBeFalse();
+        shell.WindowTitle.ShouldBe("Saffron");
+    }
+
+    [Fact]
+    public void Quit_on_a_start_up_page_closes_the_window()
+    {
+        ShellViewModel shell = Create();
+        shell.ShowStartupError(new EngineStart(EngineStartOutcome.AlreadyRunning, "/logs"));
+
+        shell.QuitCommand.Execute(null);
+
+        _chrome.Calls.ShouldBe(["close"]);
+    }
+
+    [Fact]
+    public void Copy_details_puts_the_error_the_version_and_the_log_folder_on_the_clipboard()
+    {
+        FakeClipboard clipboard = new();
+        ShellViewModel shell = new(_chrome, new FakeKeyboard(), clipboard) { AppVersion = "0.4.0" };
+        shell.ShowStartupError(new EngineStart(EngineStartOutcome.MigrationFailedAndRestored, "/logs"));
+
+        shell.CopyDetailsCommand.Execute(null);
+
+        clipboard.Text.ShouldBe("Saffron 0.4.0\nStart-up: MigrationFailedAndRestored\nLog folder: /logs");
+    }
+
+    [Fact]
+    public void Without_a_clipboard_there_is_no_copy_details()
+    {
+        ShellViewModel shell = Create();
+
+        shell.ShowStartupError(new EngineStart(EngineStartOutcome.MigrationFailedAndRestored, "/logs"));
+
+        shell.ShowsCopyDetails.ShouldBeFalse();
+    }
+
+    private sealed class FakeClipboard : IClipboardWriter
+    {
+        public string? Text { get; private set; }
+
+        public void SetText(string text) => Text = text;
     }
 
     private sealed class FakeWindowChrome : IWindowChrome

@@ -96,6 +96,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.Raised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
             TextButton(TextButtonKind.Ghost, null, palette.TitleInk, palette),
             TextButton(TextButtonKind.GhostDanger, null, palette.Danger, palette),
+            TextButton(TextButtonKind.Filled, Hex(palette.Primary), palette.PrimaryFg, palette, borderHex: Hex(palette.Primary)),
         ],
         Fields:
         [
@@ -133,13 +134,13 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private const double InheritedLineHeight = 1.45;
     private const int FactorDecimals = 5;
 
-    private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette)
+    private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette, string? borderHex = null)
     {
         ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
         return new Gtk4TextButtonStyle(
             ButtonStates.ClassOf(kind),
             Metrics.TextButton.PaddingVertical, Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
-            BorderHex: Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
+            BorderHex: borderHex ?? Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
             HoverColour: Css(colours.Hover), PressColour: Css(colours.Pressed));
     }
 

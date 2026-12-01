@@ -46,6 +46,9 @@ public enum TextButtonKind
 
     /// <summary>Disconnect, Delete: a border, no fill, the danger ink.</summary>
     GhostDanger,
+
+    /// <summary>Quit on a start-up page: the primary fill and ink, a border of its own fill (DQ-24, frame Dialogs).</summary>
+    Filled,
 }
 
 /// <summary>Where a button's pointer is: what its content's fill follows when the content draws the fill.</summary>
@@ -93,6 +96,7 @@ public static class ButtonStates
         new(ButtonVariant.HeaderToggle, "header-toggle", Metrics.ThreadHeader.ButtonRadius, ButtonKind.Transparent),
         new(ButtonVariant.Segment, "segment", Metrics.DiffPanel.ScopeButtonRadius, ButtonKind.Transparent),
         new(ButtonVariant.FileRow, "file-row", Metrics.DiffPanel.FileRowRadius, ButtonKind.Transparent),
+        new(ButtonVariant.TopBarPill, "top-bar-pill", Metrics.FullyRounded, ButtonKind.Bar),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>
@@ -100,6 +104,7 @@ public static class ButtonStates
     {
         TextButtonKind.Raised => ControlClasses.TextRaised,
         TextButtonKind.Ghost => ControlClasses.TextGhost,
+        TextButtonKind.Filled => ControlClasses.TextFilled,
         _ => ControlClasses.TextGhostDanger,
     };
 
@@ -108,6 +113,7 @@ public static class ButtonStates
     {
         TextButtonKind.Raised => ButtonKind.Raised,
         TextButtonKind.Ghost => ButtonKind.Transparent,
+        TextButtonKind.Filled => ButtonKind.Filled,
         _ => ButtonKind.Danger,
     };
 

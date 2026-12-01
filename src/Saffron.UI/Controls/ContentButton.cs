@@ -46,6 +46,9 @@ public enum ButtonVariant
 
     /// <summary>A row of the Changes panel's file list (Main.dc.html lines 198 to 200).</summary>
     FileRow,
+
+    /// <summary>The top bar's needs-you pill: opens the thread that has waited longest (items 18, 19).</summary>
+    TopBarPill,
 }
 
 /// <summary>
