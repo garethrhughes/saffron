@@ -92,6 +92,35 @@ public sealed class LeftoverTidyTests : IDisposable
     }
 
     [Fact]
+    public void A_late_replay_removes_only_entries_changed_within_the_turns_start_up_window()
+    {
+        // Review G (F6): a turn cut short is tidied later; an entry the user made since, of a listed name, stays.
+        Directory.CreateDirectory(Folder);
+        LeftoverRecord record = LeftoverTidy.Record([Place()], excludeFile: null) with { StartedAtUnixMs = 1_000_000 };
+        File.WriteAllText(Path.Combine(Folder, "a.txt"), string.Empty);
+        File.WriteAllText(Path.Combine(Folder, "b.txt"), string.Empty);
+        Dictionary<string, long> changed = new() { [Path.Combine(Folder, "a.txt")] = 1_002_000, [Path.Combine(Folder, "b.txt")] = 9_000_000 };
+
+        TidyResult result = LeftoverTidy.TidyLate(record, Block, path => changed.TryGetValue(path, out long at) ? at : null, TimeSpan.FromSeconds(10));
+
+        result.Removed.ShouldBe(1);
+        File.Exists(Path.Combine(Folder, "a.txt")).ShouldBeFalse();
+        File.Exists(Path.Combine(Folder, "b.txt")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_late_replay_with_no_start_time_or_no_change_time_removes_nothing()
+    {
+        Directory.CreateDirectory(Folder);
+        LeftoverRecord record = LeftoverTidy.Record([Place()], excludeFile: null);
+        File.WriteAllText(Path.Combine(Folder, "a.txt"), string.Empty);
+
+        LeftoverTidy.TidyLate(record, Block, _ => 1_000_000, TimeSpan.FromSeconds(10)).Removed.ShouldBe(0);
+        LeftoverTidy.TidyLate(record with { StartedAtUnixMs = 1_000_000 }, Block, _ => null, TimeSpan.FromSeconds(10)).Removed.ShouldBe(0);
+        File.Exists(Path.Combine(Folder, "a.txt")).ShouldBeTrue();
+    }
+
+    [Fact]
     public void A_folder_with_something_in_it_stays()
     {
         Directory.CreateDirectory(Folder);

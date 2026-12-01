@@ -584,11 +584,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
             PrivateFiles.CreateDirectory(request.ProviderStateDirectory);
             if (CliLeftovers.ReadPending(pending) is LeftoverRecord earlier)
             {
-                TidyResult tidied = CliLeftovers.Tidy(earlier);
+                // Review G: only what changed as that turn started; its end is not known.
+                TidyResult tidied = CliLeftovers.TidyLate(earlier, path => _files.Lookup(path).Identity?.ChangedUnixMs);
                 LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
             }
 
-            LeftoverRecord snapshot = CliLeftovers.Record(FolderPolicy.For(request));
+            LeftoverRecord snapshot = CliLeftovers.Record(FolderPolicy.For(request)) with { StartedAtUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds() };
             CliLeftovers.WritePending(pending, snapshot);
             return snapshot;
         }

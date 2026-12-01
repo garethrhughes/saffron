@@ -7,7 +7,8 @@ public sealed record LeftoverPlace(string Folder, IReadOnlyList<string> Entries)
 /// What was recorded before a spawn: the listed entries that were absent, and the bytes of the exclude file (null when it
 /// did not exist). Serialisable as it is, so the adapter can keep it as a pending record and tidy a turn cut short at the next start.
 /// </summary>
-public sealed record LeftoverRecord(IReadOnlyList<string> AbsentPaths, string? ExcludeFile, byte[]? ExcludeBytes);
+/// <param name="StartedAtUnixMs">When the turn started (review G): a late replay removes only what changed in its start-up window.</param>
+public sealed record LeftoverRecord(IReadOnlyList<string> AbsentPaths, string? ExcludeFile, byte[]? ExcludeBytes, long? StartedAtUnixMs = null);
 
 /// <summary>What the tidy-up did to the exclude file (log 4024).</summary>
 public enum ExcludeOutcome { Unchanged, Stripped, ExcludeChanged }
@@ -49,6 +50,30 @@ public static class LeftoverTidy
 
         byte[]? bytes = excludeFile is not null && File.Exists(excludeFile) ? File.ReadAllBytes(excludeFile) : null;
         return new LeftoverRecord(absent, excludeFile, bytes);
+    }
+
+    /// <summary>Allowed before the recorded start: the record is written just before the spawn, on the same clock to the millisecond.</summary>
+    private static readonly TimeSpan StartSlack = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Review G (F6): a turn cut short, tidied before the thread's next turn. Its end is not known, so only an entry whose
+    /// status-change time (ctime, <paramref name="changedAt"/>) falls within <paramref name="window"/> after the recorded
+    /// start is removed: what the CLI makes as it starts. Anything else of a listed name, or with no start or ctime known,
+    /// is left: the user may have made it since. The exclude file is handled as in <see cref="Tidy"/>.
+    /// </summary>
+    public static TidyResult TidyLate(LeftoverRecord record, ReadOnlySpan<byte> excludeBlock, Func<string, long?> changedAt, TimeSpan window)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(changedAt);
+        if (record.StartedAtUnixMs is not long started)
+        {
+            return new TidyResult(0, record.ExcludeFile is null ? ExcludeOutcome.Unchanged : TidyExclude(record.ExcludeFile, record.ExcludeBytes, excludeBlock));
+        }
+
+        long from = started - (long)StartSlack.TotalMilliseconds;
+        long until = started + (long)window.TotalMilliseconds;
+        List<string> inWindow = [.. record.AbsentPaths.Where(path => changedAt(path) is long at && at >= from && at <= until)];
+        return Tidy(record with { AbsentPaths = inWindow }, excludeBlock);
     }
 
     public static TidyResult Tidy(LeftoverRecord record, ReadOnlySpan<byte> excludeBlock)

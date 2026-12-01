@@ -92,6 +92,15 @@ public static class CliLeftovers
     /// <summary>After the turn, the CLI gone (Core's <see cref="LeftoverTidy.Tidy"/> with the recorded block).</summary>
     public static TidyResult Tidy(LeftoverRecord record) => LeftoverTidy.Tidy(record, ExcludeBlockBytes);
 
+    /// <summary>
+    /// What CLI 2.1.333 makes as it starts is made within this of the spawn (V2c-16: about 0.7 s to <c>init</c>); a late
+    /// replay removes nothing changed later (review G).
+    /// </summary>
+    public static TimeSpan StartUpWindow { get; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>A turn cut short, before the thread's next turn (review G; Core's <see cref="LeftoverTidy.TidyLate"/>).</summary>
+    public static TidyResult TidyLate(LeftoverRecord record, Func<string, long?> changedAt) => LeftoverTidy.TidyLate(record, ExcludeBlockBytes, changedAt, StartUpWindow);
+
     /// <summary>The pending record (as section 4.1's): written before the spawn so a turn cut short is tidied before the thread's next.</summary>
     public static void WritePending(string path, LeftoverRecord record)
     {
@@ -117,6 +126,11 @@ public static class CliLeftovers
                 writer.WriteBase64String("excludeBytes", bytes);
             }
 
+            if (record.StartedAtUnixMs is long started)
+            {
+                writer.WriteNumber("startedAt", started);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -135,7 +149,8 @@ public static class CliLeftovers
             List<string> absent = [.. root.GetProperty("absent").EnumerateArray().Select(entry => entry.GetString()!)];
             string? exclude = root.TryGetProperty("exclude", out JsonElement file) ? file.GetString() : null;
             byte[]? bytes = root.TryGetProperty("excludeBytes", out JsonElement recorded) ? recorded.GetBytesFromBase64() : null;
-            return new LeftoverRecord(absent, exclude, bytes);
+            long? started = root.TryGetProperty("startedAt", out JsonElement at) ? at.GetInt64() : null;
+            return new LeftoverRecord(absent, exclude, bytes, started);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

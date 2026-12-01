@@ -245,16 +245,35 @@ public sealed class ProjectTurnTests : IDisposable
     {
         // The pending record of a turn whose app died: what was absent then, and is now an empty CLI entry, goes.
         string env = Path.Combine(_checkout, ".env");
-        Core.Workspace.LeftoverRecord earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common]));
+        long started = _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        Core.Workspace.LeftoverRecord earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common])) with { StartedAtUnixMs = started };
         Directory.CreateDirectory(_fixture.StateDirectory);
         Tools.CliLeftovers.WritePending(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json"), earlier);
         File.WriteAllBytes(env, []);
-        _fixture.Files.File(env, size: 0);
+        _fixture.Files.File(env, size: 0, changed: started + 500);
         _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
 
         await _fixture.RunAsync(CheckoutRequest());
 
         File.Exists(env).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_listed_entry_made_after_a_cut_short_turns_start_up_is_left()
+    {
+        // Review G (F6): an empty .env the user made after the app died is not the CLI's.
+        string env = Path.Combine(_checkout, ".env");
+        long started = _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        Core.Workspace.LeftoverRecord earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common])) with { StartedAtUnixMs = started };
+        Directory.CreateDirectory(_fixture.StateDirectory);
+        Tools.CliLeftovers.WritePending(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json"), earlier);
+        File.WriteAllBytes(env, []);
+        _fixture.Files.File(env, size: 0, changed: started + 3_600_000);
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        await _fixture.RunAsync(CheckoutRequest());
+
+        File.Exists(env).ShouldBeTrue();
     }
 
     [Fact]
