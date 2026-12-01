@@ -11,28 +11,43 @@
              x:DataType="t:ThreadViewModel">
     <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
 
-        <Grid Grid.Row="0" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
+        <Grid Grid.Row="0" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto,Auto" RowSpacing="0">
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
-                  ColumnDefinitions="Auto,Auto,*,Auto"
+                  ColumnDefinitions="Auto,Auto,Auto,*,Auto"
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
-                <BoxView Grid.Column="2" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
+                <BoxView Grid.Column="3" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
                          Opacity="0" InputTransparent="True" HorizontalOptions="End" />
                 <Label Grid.Column="0" d:DesignId.Id="h1:thread-title" Text="{Binding Title}"
                        Style="{StaticResource Text.ThreadTitle}"
                        TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                <!-- PLACEHOLDER (DQ-28): where the thread lives, as the New thread frame's pill. -->
-                <Border Grid.Column="1" VerticalOptions="Center" StrokeThickness="0"
+                <!-- The project's path, the home folder as ~ (Main.dc.html line 102). The Scratchpad has none. -->
+                <Label Grid.Column="1" Text="{Binding HeaderPath}" Style="{StaticResource Text.Mono12}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                       IsVisible="{Binding HasHeaderPath}" />
+                <!-- Where the thread runs (Main.dc.html line 103; feature 0004, section 9.3): "<branch> · worktree" with
+                     the branch icon, "my checkout", or the Scratchpad's pill (PLACEHOLDER, DQ-28). The base is in the
+                     accessible name only (O-12, DQ-49). -->
+                <Border Grid.Column="2" VerticalOptions="Center" StrokeThickness="0"
                         Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
-                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                        BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                        AutomationProperties.IsInAccessibleTree="True"
+                        SemanticProperties.Description="{Binding LocationChipName}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
                     </Border.StrokeShape>
-                    <Label Text="{Binding LocationLabel}" Style="{StaticResource Text.Mono11}"
-                           TextColor="{DynamicResource Color.TitleInk}" />
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.BranchPillGap}">
+                        <Path c:Icon.Data="{x:Static c:IconPaths.Branch}"
+                              c:Icon.Size="{x:Static d:Metrics+ThreadHeader.BranchIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.BranchIconStroke}"
+                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                              IsVisible="{Binding ShowsBranchIcon}" />
+                        <Label Text="{Binding LocationChipText}" Style="{StaticResource Text.Mono11}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
                 </Border>
 
                 <!-- A stack, not columns: a hidden button must leave no gap. -->
-                <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
+                <HorizontalStackLayout Grid.Column="4" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
                     <Button d:DesignId.Id="button:Pause" Text="Pause"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
@@ -41,24 +56,47 @@
                     <Button Text="Events" Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
                             Command="{Binding ToggleEventLogCommand}" VerticalOptions="Center" />
-                    <!-- PLACEHOLDER (DQ-23): deleting asks once, here. -->
+                    <!-- PLACEHOLDER (DQ-23): deleting asks once, in the band under this row. -->
                     <Button x:Name="Delete" Text="Delete" Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
                             Command="{Binding RequestDeleteCommand}" VerticalOptions="Center" />
-                    <Label Text="Delete this thread and everything it stored?"
-                           Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TitleInk}"
-                           IsVisible="{Binding IsConfirmingDelete}" VerticalOptions="Center" />
-                    <Button Text="Delete thread" Style="{StaticResource Control.TextButton}"
-                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
-                            Command="{Binding ConfirmDeleteCommand}" IsVisible="{Binding IsConfirmingDelete}"
-                            VerticalOptions="Center" />
-                    <Button Text="Cancel" Style="{StaticResource Control.TextButton}"
-                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
-                            Command="{Binding CancelDeleteCommand}" IsVisible="{Binding IsConfirmingDelete}"
-                            VerticalOptions="Center" />
                 </HorizontalStackLayout>
             </Grid>
-            <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
+            <!-- PLACEHOLDER (DQ-50, DQ-62): the delete confirmation, a band under the header's row so it never covers the
+                 title. A worktree thread's names the branch, offers three answers and up to two warnings (feature 0004,
+                 sections 4.5 and 9.4). Escape is Cancel. -->
+            <HorizontalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+ThreadHeader.ConfirmPadding}"
+                                   Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" IsVisible="{Binding IsConfirmingDelete}">
+                <VerticalStackLayout VerticalOptions="Center">
+                    <Label Text="{Binding DeleteQuestion}" Style="{StaticResource Text.Body}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding DeleteWarnings}" IsVisible="{Binding HasDeleteWarnings}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Label Text="{Binding .}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+                <Button Text="Delete thread" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
+                        Command="{Binding ConfirmDeleteCommand}" IsVisible="{Binding IsPlainDeletePrompt}"
+                        VerticalOptions="Center" />
+                <Button Text="{Binding DeleteThreadAndWorktreeText}" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
+                        Command="{Binding DeleteWithWorktreeCommand}" IsVisible="{Binding HasWorktreePrompt}"
+                        VerticalOptions="Center" />
+                <Button Text="{Binding DeleteThreadKeepWorktreeText}" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
+                        Command="{Binding ConfirmDeleteCommand}" IsVisible="{Binding HasWorktreePrompt}"
+                        VerticalOptions="Center" />
+                <Button x:Name="CancelDelete" Text="Cancel" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                        Command="{Binding CancelDeleteCommand}" IsVisible="{Binding IsConfirmingDelete}"
+                        VerticalOptions="Center" />
+            </HorizontalStackLayout>
+            <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+ThreadHeader.BorderWidth}"
                      Color="{DynamicResource Color.BorderColor}" />
         </Grid>
 

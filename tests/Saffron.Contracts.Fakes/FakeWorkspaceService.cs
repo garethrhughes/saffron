@@ -233,8 +233,9 @@ public sealed class FakeWorkspaceService : IWorkspaceService
             return state;
         }
 
+        // A project is labelled with its name, as the engine does; one the snapshot does not list, with its id.
         ThreadLocation location = source is ProjectSource project
-            ? new ThreadLocation(ThreadLocationKind.Project, project.ProjectId)
+            ? new ThreadLocation(ThreadLocationKind.Project, _snapshot.Projects.FirstOrDefault(row => row.Id == project.ProjectId)?.Name ?? project.ProjectId)
             : new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad");
         return new NewThreadState(source, location, string.Empty, DefaultComposer, 0);
     }
