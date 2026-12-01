@@ -15,6 +15,12 @@ public sealed partial class GitArgumentsTests
 {
     private const string GitProject = "Saffron.Git";
 
+    /// <summary>
+    /// The permission guard (feature 0004, section 6.2) lists git's global options to recognise them in an agent's command;
+    /// it runs no git. Departure X2c-B6: exempt by name, and checked below to start no process.
+    /// </summary>
+    private const string Guard = "src/Saffron.Core/Permissions/GitGuard.cs";
+
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
     [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason)|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
@@ -26,7 +32,7 @@ public sealed partial class GitArgumentsTests
         List<string> found = [];
         foreach (string project in Directory.GetDirectories(RepositoryRoot.Combine("src")).Where(folder => Path.GetFileName(folder) != GitProject))
         {
-            foreach (string file in SourceFiles(project))
+            foreach (string file in SourceFiles(project).Where(file => Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/') != Guard))
             {
                 string[] lines = File.ReadAllLines(file);
                 for (int index = 0; index < lines.Length; index++)
@@ -40,6 +46,16 @@ public sealed partial class GitArgumentsTests
         }
 
         found.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_permission_guard_starts_no_process()
+    {
+        string guard = File.ReadAllText(RepositoryRoot.Combine(Guard.Split('/')));
+
+        guard.ShouldNotContain("Process.Start", Case.Sensitive);
+        guard.ShouldNotContain("ProcessStartInfo", Case.Sensitive);
+        guard.ShouldContain("\"--no-pager\"");
     }
 
     /// <summary>The guard on the guard: the same search finds the arguments where they are allowed to be.</summary>
