@@ -163,6 +163,25 @@ public sealed class PreflightCanaryTests : IDisposable
     }
 
     [Fact]
+    public async Task Git_that_fails_part_way_is_no_git_and_what_it_made_is_removed()
+    {
+        _fixture.Options = _fixture.Options with
+        {
+            MakeCanaryRepository = (repository, worktree, _, _) =>
+            {
+                Directory.CreateDirectory(Path.Combine(repository, ".git", "worktrees", Path.GetFileName(worktree)));
+                Directory.CreateDirectory(worktree);
+                throw new IOException("worktree add failed");
+            },
+        };
+        List<string> folders = [];
+        Enqueue(act: start => folders.Add(start.WorkingDirectory));
+
+        (await PreflightAsync()).ShouldBe(new PreflightResult(true, null, WorktreeIsolationChecked: false));
+        folders.ShouldBe([Repository]);
+    }
+
+    [Fact]
     public async Task The_cli_leftovers_in_the_canary_are_not_writes()
     {
         // Z-1: in a checkout the CLI makes its placeholders, empty git-dir entries and the exclude block. Tidied, they are not wrote_files.
