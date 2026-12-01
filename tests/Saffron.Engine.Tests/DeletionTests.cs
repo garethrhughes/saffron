@@ -1,6 +1,9 @@
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -24,6 +27,7 @@ public sealed class DeletionTests : IAsyncDisposable
         TurnGate hold = new();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("An answer about the " + Canary))
             .Emit(ToolEventTests.Write("c1", "notes.txt", Canary + new string('z', Saffron.Core.Storage.BlobStore.InlineLimitBytes))).Emit(ToolEventTests.Done("c1"))
+            .Host(async (host, token) => await host.NoteProcessAsync(new ProcessMark(new RunId("ignored"), 4343, 4343, 88, "boot-0001"), token))
             .Wait(hold));
         ThreadId doomed = await _fixture.StartThreadAsync("A question with the " + Canary);
         await using ThreadView view = _fixture.Observe(doomed);
@@ -34,6 +38,13 @@ public sealed class DeletionTests : IAsyncDisposable
         string blobs = _fixture.Paths.BlobDirectory(doomed.Value);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
         Directory.GetFiles(blobs).ShouldHaveSingleItem();
+
+        // Feature 0003 (review fixes F2): a thread rule whose words name the canary, and the running CLI's process mark.
+        await _fixture.Store.WriteAsync(
+            new WriteCommand([new AddPermissionRule(new PermissionRuleRecord(doomed.Value, CommandRule.Exact("rule-doomed", "Bash", "echo " + Canary), DateTimeOffset.UnixEpoch, 1))], Flush: true),
+            TestContext.Current.CancellationToken);
+        _fixture.Column($"SELECT count(*) FROM permission_rule WHERE thread_id = '{doomed.Value}'").ShouldBe(["1"]);
+        _fixture.Column($"SELECT count(*) FROM live_process WHERE thread_id = '{doomed.Value}'").ShouldBe(["1"]);
         string session = _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>().Id.ToString();
         Directory.Exists(scratch).ShouldBeTrue();
         File.Exists(Path.Combine(state, FakeProvider.TranscriptFileName)).ShouldBeTrue();
@@ -48,6 +59,10 @@ public sealed class DeletionTests : IAsyncDisposable
         _fixture.Column("SELECT id FROM thread").ShouldBe([kept.Value]);
         _fixture.Column($"SELECT count(*) FROM event WHERE thread_id = '{doomed.Value}'").ShouldBe(["0"]);
         _fixture.Column("SELECT count(*) FROM message_in_flight").ShouldBe(["0"]);
+
+        // 2b. Its permission rules and its process marks (feature 0003, section 5.3).
+        _fixture.Column("SELECT count(*) FROM permission_rule").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM live_process").ShouldBe(["0"]);
 
         // 3. The selection that named it.
         _fixture.Column("SELECT count(*) FROM setting WHERE key = 'workspace.selection'").ShouldBe(["0"]);
