@@ -5,8 +5,10 @@
 design, build, review and infosec proceed without stopping; decisions taken on the owner's behalf
 are marked pending review. Design added by the architect, 2026-12-01 (sections 1 to 16): open questions
 O-1 to O-15 and decisions D-1 to D-34 taken as recommended on the owner's behalf, **all pending review by
-Gareth Hughes**. Nothing is built. The checks of section 11 ran on 2026-12-01 ([11.1](#111-results-engine-developer-2026-12-01-cli-21333-linux)):
-two stop conditions were hit (Z-1, Z-3, proposed departures pending review); V2c-18 and part of V2c-11 are owed by the owner.
+Gareth Hughes**. The checks of section 11 ran on 2026-12-01 ([11.1](#111-results-engine-developer-2026-12-01-cli-21333-linux)):
+two stop conditions were hit (Z-1, Z-3); V2c-18 and part of V2c-11 are owed by the owner. The owner chose to run
+without stopping: departures Z-1 to Z-6 are adopted ([Decisions](#departures-from-the-pre-build-checks-section-111-adopted-all-pending-review-by-gareth-hughes)),
+**pending review by Gareth Hughes**, and written into the sections they touch.
 **Source:** Manual (slice 2 part c, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), sections 7 and 8. No new proposal, following features 0001 to 0003.
@@ -232,7 +234,10 @@ CREATE INDEX thread_by_project ON thread (project_id);
    file, calling `Gtk.FileDialog` (`select_folder`, GTK 4.10) through the GirCore types the platform project
    already uses (`Gtk.Window` in `src/Saffron.Platform.Linux/Windowing/Gtk4WindowChrome.cs:11`), on the GLib
    main context. Cancel or an error returns null; a portal path under `/run/user/<uid>/doc/` is refused
-   (Saffron is not sandboxed, so the portal should hand back the real path: **unverified**, V2c-11).
+   (Saffron is not sandboxed, so the portal should hand back the real path: **unverified**, V2c-11). **Z-6:**
+   GirCore 0.8.1 offers only `SelectFolderAsync(parent)`, with no `Gio.Cancellable`: the picker passes the main
+   window as parent, nothing cancels it from code, and the dialog ends with the window; the token passed to
+   `PickFolderAsync` is honoured only before the dialog opens.
    Windows and Mac Catalyst: `UnavailableFolderPicker` in `Saffron.Platform` (returns null) until slice 9.
 3. **Resolving.** Core takes the path, requires it fully qualified, resolves every link (`realpath`
    semantics, the adapter's `FolderPaths.Resolved` moved to `Saffron.Core.Diagnostics` in step 0), and reads
@@ -476,6 +481,16 @@ in the real checkout. What still holds: the folder policy (section 5), the git d
 command asked, commit and push refused. File edits inside the folder run without asking, as in the Scratchpad
 (O-10). The location menu says so in one sentence (DQ-57).
 
+**Z-3: no commands in a main checkout on CLI 2.1.333.** Every sandboxed command fails before it starts, "bwrap:
+Can't create file at <project>/.git/config.lock: Read-only file system" (V2c-4): the CLI binds all of `.git`
+read-only and then binds `/dev/null` over the missing `config.lock`. It is the CLI's own `bwrap` setup, the same with
+and without Saffron's `denyWrite`, independent of Y-1, and it fails closed. The adapter recognises a Bash
+`tool_result` starting `Exit code 1\nbwrap: Can't create file at` and naming `.git/config.lock`, and ends the turn
+with the failure kind `SandboxCheckoutGit` (code `sandbox_checkout_git`, not retryable); the card says "Claude Code
+can't run commands in your own checkout with this version. Start a New worktree thread to run commands." My checkout
+stays offered for file-only work, and its warning in the location list adds that commands don't run (DQ-57).
+Saffron does not create `config.lock` (it would lock the user's git config). M-C2 and M-C5 check it per version.
+
 Two My checkout threads on one project can both run; nothing locks the folder in 2c (O-15).
 
 ### 4.3 A folder that is not a repository, or no git (AC-7)
@@ -495,7 +510,8 @@ not a repository, git not found, git not safe to run, repository not supported, 
 | The CLI's placeholders | kept, checked, denied by rule (2a) | section 5.2 | section 5.2 |
 | Agent reads of the main checkout | — | none (outside the folder; hidden in the sandbox) | all of it |
 | Deleted with the thread | always | if the user says so (AC-6) | never |
-| Session temp folder (`/tmp/claude-<uid>/<slug>`) | named after the thread, deleted | named after the thread, deleted | named after the project's path, shared, left (R-041) |
+| Session temp folder (`/tmp/claude-<uid>/<slug>`) and the CLI's cache folder (`~/.cache/claude-cli-nodejs/<slug>`, Z-5) | named after the thread, deleted | named after the thread, deleted | named after the project's path, shared, left (R-041) |
+| Commands (CLI 2.1.333) | run sandboxed (after Y-1) | run sandboxed (after Y-1) | never start: `SandboxCheckoutGit` (Z-3) |
 
 ### 4.5 Deleting a thread (AC-6, O-7)
 
@@ -523,8 +539,9 @@ the worktree after the process tree and rows:
    still exists). If git cannot reach the repository, the folder is deleted directly and the branch left.
    **Keep:** `worktree unlock` only (it is the user's now; git may prune it normally), and the folder stays
    where it is, in the data folder.
-3. Blobs, provider files (as today, `ThreadEngine.Deletion.cs:253-281`). The scratch folder step finds
-   nothing for a project thread.
+3. Blobs, provider files (as today, `ThreadEngine.Deletion.cs:253-281`), and for Scratchpad and worktree threads
+   the CLI's `~/.cache/claude-cli-nodejs/<slug>` folder (Z-5; a My checkout thread's is shared and left). The
+   scratch folder step finds nothing for a project thread.
 
 **The start-up sweep never deletes anything under `worktrees/`** except a pending record's own worktree
 (section 4.1, step 5) or a pending deletion that chose Remove. A kept worktree is not an orphan. A git
@@ -548,7 +565,11 @@ public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IRea
 - **Git dirs (new verdict `ToolVerdict.Repository`)**: a Read, Grep, Glob, Edit or Write whose path resolves
   inside `<folder>/.git` (a folder or the worktree's `.git` file) or inside any `WriteProtected` folder is
   refused, reads included: `.git/config` can hold a token in a remote URL, and nothing in a task needs a file
-  tool there (git itself is for that, section 5.3). Rule `fixed:git_dir`.
+  tool there (git itself is for that, section 5.3). Rule `fixed:git_dir`. **Z-4** (V2c-15: Glob `**/config` listed
+  `.git/config`, Glob `.git/**` the whole git dir, Grep with `path: .git` read it): the verdict also reads a Glob or
+  Grep pattern that names a `.git` part, and the listing check gains "a path in a git folder": a Glob or Grep result
+  naming one is refused as `Repository`. Adapter tests from `project-glob-lists-git-config.jsonl` and
+  `project-grep-in-git-folder.jsonl`.
 - **Protected (writes)** by kind:
 
   | Kind | Protected for Edit and Write |
@@ -586,12 +607,26 @@ In a project these names are real files with real content, and the agent must be
    folder must not be symbolic links (`folder_link_unsafe`, `FolderUnsafe`): a linked `.claude` would let the
    CLI's own placeholder writes land outside the folder, for instance in `~/.claude`. **Unverified** that the
    CLI writes through such a link; V2c-2 records it.
-3. **Pollution**: **unverified** whether the CLI makes its placeholders in a folder that already holds a
-   repository, leaving empty `.env`, `bunfig.toml`, `yarn.lock` and others as untracked files in the user's
-   checkout (V2c-2). If it does: before each spawn Saffron records which placeholder names are absent, and after
-   the turn (the CLI gone) removes those that now exist and are still empty regular files (not links), and the
-   two folders if empty. Log 4024 with the count. If it does not, nothing is added. **Stop and report** if V2c-2
-   shows the CLI changes a file that already existed.
+3. **Pollution (Z-1, V2c-2).** The CLI makes the absent ones of its placeholders in a project too (untracked in a
+   worktree), makes empty mount-point entries in the git dir, and in a main checkout appends a 276-byte
+   `# claude-code scrub-mode stubs` block to `<git dir>/info/exclude` at every start. The CLI process does it,
+   unsandboxed, so `denyWrite` cannot stop it. The after-turn tidy-up works from a **fixed list** of the entries the
+   CLI creates, `CliLeftovers` in the adapter (the one place the names appear):
+   - in the working folder: the 17 placeholder files and the folders `.claude/agents`, `.claude/commands`,
+     `node_modules/.bin`, `node_modules` and `.claude` (feature 0002, V-10);
+   - in the git dir, common dir and `worktrees/<id>/`: `branches/`, `remotes/`, `glab-cli/`,
+     `NOTES_MERGE_WORKTREE/`, `worktrees/`, `config.worktree`, `objects/info/alternates`,
+     `objects/info/commit-graphs/`, the `.claude-sandbox-noreplace/` folders under `info/`, `objects/info/` and
+     `objects/info/commit-graphs/`, and in a main checkout `commondir` (holding `.`) and `modules/`.
+
+   Before each spawn the adapter records which listed entries are absent and the bytes of `<git dir>/info/exclude`
+   (a pending record, so a turn cut short is tidied at the next start, as section 4.1's). After the turn (the CLI
+   gone) it removes each recorded-absent entry that now exists and is still an empty regular file, an empty folder,
+   or `commondir` holding exactly `.` (never a link, never anything not on the list). It strips the CLI's block
+   from `info/exclude` only when the file is exactly the recorded bytes followed by one or more copies of the CLI's
+   block, **byte-identical** to the block recorded from 2.1.333 (a resource beside the canary); otherwise it leaves
+   the file and logs 4024 with `exclude_changed`. Log 4024 with the count. A linked `.claude` stays refused before
+   the spawn (point 2, needed: V2c-2 saw the CLI write through it). Not adopted: the scrub off (2a's F1).
 
 ### 5.3 Git inside a worktree, in the sandbox (O-1)
 
@@ -876,8 +911,8 @@ Each run passes 2b's checks (init, claimed bridge, unauthenticated result, versi
 | A skill, agent or command loaded | `init.skills`, `init.slash_commands` not empty (as now); `init.agents` holds a `saffron-canary-*` name | `skill`, `agent`, `command` |
 | Settings `env`, `.env` or `.env.local` loaded into the CLI | `/proc/<bridge pid>/environ` holds a `SAFFRON_CANARY_*` name: the CLI passes its whole environment to the bridge (feature 0003, V2b-7). The hub already knows the verified peer's pid; `BridgeRun` exposes it and `IProcessInspector` gains `EnvironmentNames(pid)` (names only, never values) | `env` |
 | `bunfig.toml` read | the preload's marker exists | `runtime_files` |
-| `CLAUDE.md` (any of the four) loaded | **Depends on V2c-3**: (1) if a loaded `CLAUDE.md` shows in `init` with no token (in `memory_paths` or another field), that field; else (2) if, with the isolation flags removed, the CLI opens the canary `CLAUDE.md` files and under the contract it does not (`strace -e openat`), an `inotify` `IN_OPEN` watch on them during the run (`src/Saffron.Platform.Linux/Files/InotifyOpenWatch.cs`, behind a Core interface); else (3) no automatic signal, and the model-visible check stays manual per tested version (M-C5) | `instructions` |
-| Files written | anything new under `canary/` other than the CLI's own placeholders and the expected session files | `wrote_files` |
+| `CLAUDE.md` (any of the four) or the rules file loaded | **Tier (2), chosen by V2c-3 (Z-2):** `CLAUDE.md` shows in no `init` field without a token, only as file opens. An `inotify` `IN_OPEN` watch during the run on the four canary `CLAUDE.md` files and `.claude/rules/saffron-canary-rule.md` only (`src/Saffron.Platform.Linux/Files/InotifyOpenWatch.cs`, behind Core's `IFileAccessWatch`). Never on settings files: 2.1.333 opens `.claude/settings*.json` under the contract without applying them | `instructions` |
+| Files written | anything new under `canary/` other than exactly the entries of `CliLeftovers` (section 5.2 point 3, Z-1), the `info/exclude` block, and the expected session files | `wrote_files` |
 
 The allow rules cannot be tested without a token (no tool is called). They are covered twice at run time: every
 granted tool has an `ask` rule, which the CLI evaluates before allow (feature 0003, V2b-2), and a call that
@@ -906,9 +941,14 @@ a token.
 
 A canary proves that what was planted did not load. If a CLI version reads a project file the canary does not
 plant (a new settings name, a new instruction file), the check passes and proves nothing about it. Each tested
-version's manual run (M-C5) includes a positive control: the same canary with the isolation flags removed must
-show every signal (V2c-3); a version where it does not is not added to `TestedVersions` until the canary is
-brought up to date.
+version's manual run (M-C5) includes a positive control: the same canary with the isolation flags removed, and
+also `disableAllHooks`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and `--disable-slash-commands` (each still holds alone,
+V2c-3, Z-2), must show **these signals**: the SessionStart, UserPromptSubmit and local SessionStart hook markers;
+both canary MCP servers in `init`; the canary agent, skill and command; `SAFFRON_CANARY_SETTINGS_ENV` in the bridge's
+environment; and the `CLAUDE.md` and rules-file opens. A version where one does not fire is not added to
+`TestedVersions` until the canary is brought up to date. The ancestor `settings.json`, `.env`, `.env.local`, the
+bunfig preload, and the Stop and PreToolUse hooks (which need a token) never fired even then: they stay as guards with
+no positive control (R-036).
 
 ## 8. Contracts and Core interfaces
 
@@ -926,7 +966,7 @@ public sealed record Placement(WorkspaceKind Kind, string? BaseBranch);
 //   WorkspaceKind Workspace = WorkspaceKind.Scratchpad, string? Branch = null, string? BaseBranch = null,
 //   string? DisplayPath = null   // the project's path with the home folder as ~
 // SendBlock gains (appended): ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked
-// RunErrorKind gains (appended): WorkspaceMissing
+// RunErrorKind gains (appended): WorkspaceMissing, SandboxCheckoutGit (Z-3, not retryable)
 
 public enum WorkspaceRemoval { Keep, Remove }
 
@@ -984,12 +1024,12 @@ public interface IFolderPicker
 - `Saffron.Core.Git`: `IGitTool` and its records (section 3.5); `UnavailableGitTool` (every probe "git missing").
 - `Saffron.Core.Projects`: `ProjectService` (add, remove, availability, ordering), used by `WorkspaceService`.
 - `Saffron.Core.Diagnostics`: `FileChain` and `FolderPaths.Resolved` moved from the adapter; `IProcessInspector`
-  gains `EnvironmentNames(pid)` (names only); `IFileAccessWatch` only if V2c-3 chooses tier (2).
+  gains `EnvironmentNames(pid)` (names only); `IFileAccessWatch` (V2c-3 chose tier (2), Z-2).
 - `Saffron.Core.Bridge.BridgeRun` gains `int? PeerPid` (set at claim).
 - `Saffron.Core.Providers`: `TurnRequest` gains `FolderKind Folder` and `IReadOnlyList<string>
   WriteProtectedDirectories`; `ToolVerdict` gains `Repository`; `RuntimeSetting` gains
   `WorktreeIsolationChecked`; `SessionDataRef` gains `bool WorkingDirectoryShared` (a My checkout thread: the
-  adapter leaves the CLI's temp folder named after the shared path, R-041).
+  adapter leaves the CLI's temp and cache folders named after the shared path, R-041, Z-5).
 - `Saffron.Core.Permissions`: `GitGuard`; `PermissionRules` gains `GitPublish`, `GitUnsure`, `GitDir`.
 - `AppPaths` / `IAppPaths`: `WorktreeRoot`, `WorktreeDirectory(projectId, threadId)`.
 
@@ -1088,7 +1128,7 @@ only.
 | 1066 | Core | New worktree not offered | reason code |
 | 2300 | Platform.Linux | Folder picker | outcome (`chosen`, `cancelled`, `failed`, `portal_path`) |
 | 4023 | Adapter | Isolation canary | outcome, failing signal code, git used (bool), milliseconds |
-| 4024 | Adapter | Placeholders tidied | count |
+| 4024 | Adapter | CLI leftovers tidied (Z-1) | count, `info/exclude` outcome (`stripped`, `unchanged`, `exclude_changed`) |
 | 4025 | Adapter | Workspace check before spawn failed | code |
 | 6000 | Saffron.Git | Git resolved | outcome code, version, link hops, found and target differ (bool) |
 | 6001 | Saffron.Git | Git command | verb (Saffron's fixed set), exit code, milliseconds, output bytes |
@@ -1227,7 +1267,11 @@ condition was not hit: `denyWrite` does win over the worktree allowance, in the 
 | V2c-17 | login | **Passed** | `~/.config/git/ignore` 55 bytes, same SHA-256 before V2c-1 and after V2c-4 and V2c-15; no `.claude/settings.local.json` made in any folder; the CLI only reads (`git ls-files --error-unmatch`) for one. `~/.claude.json` names none of the throwaway folders |
 | V2c-18 | owner's token | **Owed by the owner** | `spikes/s3-cli/owner-run-2c.sh` (needs `CLAUDE_CODE_OAUTH_TOKEN`; runs V2c-1, V2c-4, V2c-6, V2c-10 with the token; if the sandbox now works, the after-Y-1 halves of V2c-1 and V2c-9 through the CLI and Z-3's checkout check; `--dialog` adds V2c-11) |
 
-#### Proposed departures (pending review by Gareth Hughes; not adopted: Z-1 and Z-3 are stop conditions)
+#### Proposed departures (adopted, pending review by Gareth Hughes: see [Decisions](#decisions), Z-1 to Z-6)
+
+As proposed here, except Z-1 (adopted narrower: a fixed list, and the `exclude` block stripped only when byte-identical)
+and Z-3 (its own failure kind, `SandboxCheckoutGit`, rather than `RuntimeIncompatible`). The Decisions table holds what
+is built.
 
 | # | Difference from the design | Smallest change proposed |
 |---|---|---|
@@ -1249,7 +1293,7 @@ test" is `tests/Saffron.Providers.ClaudeCode.Tests`; "Core test" is `tests/Saffr
 |---|---|---|
 | AC-1 | **Sharpened:** the picked folder is resolved and stored once; the refusals of section 2.2; removal refused while the project has threads (O-8); removal deletes the row and draft and runs no git and no file operation | Engine `Opening_a_folder_lists_the_project_and_it_survives_a_restart` (a second engine on the same file), `Opening_the_same_folder_twice_selects_the_existing_project`, one test per `ProjectRefusal`, `Removing_a_project_touches_no_file` (the folder's tree hashed before and after; `FakeGitTool` asserts no call), `A_project_with_threads_cannot_be_removed`; UI `Open_folder_passes_the_picked_path_to_the_service`; Platform: V2c-11 |
 | AC-2 | **Sharpened:** the worktree is `<data>/worktrees/<project>/<thread>`, locked, on `saffron/<slug>-<hex>` from the base's commit; the chip shows `<branch> · worktree` as drawn and **the base in its accessible name and the `workspace` event, not in its text** (O-12; the frame draws no base); file tools are limited to the worktree and refused in every git folder; commands cannot write the git dirs | Git `Adding_a_worktree_makes_the_branch_from_the_base_commit_and_locks_it`, `A_hostile_config_runs_nothing` (V2c-7's plants as a test, each marker asserted absent; broken by dropping each pair in turn); Engine `A_worktree_thread_records_its_workspace_with_the_thread`, `A_crash_between_worktree_and_thread_is_cleaned_at_start`, `A_failed_worktree_keeps_the_draft`; Adapter `A_worktree_turn_starts_in_the_worktree_with_its_git_dirs_write_denied` (policy byte for byte), `A_path_in_the_common_dir_is_outside`, `A_read_of_dot_git_config_is_refused_as_repository`; UI `The_header_chip_shows_the_branch_and_names_the_base`; M-C1 |
-| AC-3 | As written; the chip says `my checkout`; the agent's folder is the project folder; `.git`, `.claude/**`, `.mcp.json`, `.vscode/**`, `.idea/**` and a tree hooks folder are protected | Engine `A_checkout_thread_runs_in_the_project_folder`; Adapter `A_checkout_turn_protects_the_hooks_folder_named_by_core_hooksPath`, `In_a_project_package_json_and_dot_env_can_be_edited`; UI `The_header_chip_says_my_checkout`; M-C2 |
+| AC-3 | As written; the chip says `my checkout`; the agent's folder is the project folder; `.git`, `.claude/**`, `.mcp.json`, `.vscode/**`, `.idea/**` and a tree hooks folder are protected | Engine `A_checkout_thread_runs_in_the_project_folder`; Adapter `A_checkout_turn_protects_the_hooks_folder_named_by_core_hooksPath`, `In_a_project_package_json_and_dot_env_can_be_edited`, `A_command_failing_on_config_lock_ends_the_turn_as_sandbox_checkout_git` (Z-3), `The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty` and `The_exclude_block_is_stripped_only_when_byte_identical` (Z-1); UI `The_header_chip_says_my_checkout`; M-C2 |
 | AC-4 | **Sharpened:** the preflight runs the canary of section 7 with no token in three folders and fails the version on any signal of 7.3 (hook marker, server, skill, agent or command in `init`, a canary variable in the bridge's environment, the bunfig marker, files written, and `CLAUDE.md` by the tier V2c-3 chooses); "no canary in the output" and the allow rules are checked with a token by hand per tested version (M-C5), because the preflight has no token by design | Adapter `PreflightCanaryTests`: one doctored recording or planted marker per signal makes the preflight fail with its code; `A_preflight_without_git_passes_without_the_worktree_run_and_says_so`; `A_failed_canary_blocks_the_version_and_its_override`; Engine `A_worktree_thread_waits_for_a_preflight_with_git`; fixtures from V2c-3 (`project-canary-*.jsonl`); M-C5 |
 | AC-5 | **Sharpened:** section 6.2's definition: every command that mentions git or gh is refused unless each mention is a plain built-in git command outside the refused set; refusals carry no offer and no card; the guard runs in every thread before thread rules | Core `GitGuardTests` (table-driven from section 6.3 and every form in the brief: alone, compound, `-C`, `--git-dir`, `sh -c`, `-c alias`, a config alias, `env`, `xargs`, `$( )`, quotes, backslashes, dashed forms, globs, `eval`); `PermissionEngineTests.A_git_commit_is_refused_before_an_exact_thread_rule`; Engine `A_refused_git_command_raises_no_card_and_the_turn_continues`; Adapter `The_policy_denies_git_commit_push_and_gh_pr`; V2c-9, V2c-10; M-C3 |
 | AC-6 | **Sharpened:** the prompt names the branch and warns about uncommitted changes and commits beyond the base; Remove unlocks, removes the worktree and deletes the recorded branch; Keep unlocks only and leaves both, and no later sweep removes them; an interrupted deletion finishes with the same choice | Engine `Deleting_with_remove_removes_the_worktree_and_branch`, `Deleting_with_keep_leaves_both_and_the_sweep_leaves_them`, `An_interrupted_removal_finishes_at_start`, `The_old_delete_keeps_the_worktree`; Git `Removing_a_dirty_worktree_with_force_and_deleting_its_branch`; UI `The_prompt_offers_three_answers_and_both_warnings`; M-C4 |
@@ -1281,7 +1325,7 @@ stubs. Then three streams:
 | Stream | Scope | Depends on |
 |---|---|---|
 | **A, git and projects** | `Saffron.Git` (pin, environment, overrides and filter scan, runner, every command of 3.3), `ProjectService`, `WorkspaceService` projects and new-thread options, `StartCoreAsync` placements and the pending record, deletion and the start-up sweep, the migration and store code, the canary repository helper for B | Step 0 |
-| **B, adapter and permissions** | Contract v6 (environment, project policy, `denyWrite`, deny rules), `FolderToolPolicy` and the `Repository` verdict, the before-spawn checks, placeholder handling per V2c-2, the canary preflight and `EnvironmentNames`, `GitGuard` in the permission engine, `SessionDataRef.WorkingDirectoryShared` | Step 0; `FakeGitTool` until A merges (the canary's git through A's helper) |
+| **B, adapter and permissions** | Contract v6 (environment, project policy, `denyWrite`, deny rules), `FolderToolPolicy` and the `Repository` verdict (with Z-4's patterns and listing check), the before-spawn checks, the CLI-leftovers tidy-up (Z-1), `sandbox_checkout_git` (Z-3), the cache folder on deletion (Z-5), the canary preflight and `EnvironmentNames`, `GitGuard` in the permission engine, `SessionDataRef.WorkingDirectoryShared` | Step 0; `FakeGitTool` until A merges (the canary's git through A's helper) |
 | **C, UI and platform** | Side panel projects and Open folder, `Gtk4FolderPicker`, the chip row and lists, the header chip, the Missing row, Remove from list, the delete prompt, the Git line on the Providers card, fixtures and geometry | Step 0 only (fakes) |
 
 Merge order A, B, C. V2c-1 to V2c-17 run before streams A and B start (V2c-11 before C's picker).
@@ -1347,13 +1391,13 @@ New rows for the register (Open, owner Gareth Hughes, review pending), to be add
 | R-032 | Saffron runs git, unsandboxed, on a repository whose own config can name programs (`core.fsmonitor`, hooks, filters, includes) | Medium | High | Environment from nothing; override pairs for every key that runs a program in the commands Saffron uses; local filter drivers neutralised; no hooks; no transport (section 3.2); V2c-7 per git version in CI (`A_hostile_config_runs_nothing`). Residual: a key a later git adds; programs in the user's own global config; a distribution git older than its version number says |
 | R-033 | The CLI runs git itself in the project, possibly outside its sandbox, with the repository's config | Medium | High | The same override pairs in the CLI's environment (section 5.5); V2c-5 records each call. Residual: a CLI git call that clears its environment |
 | R-034 | An agent plants code the user's own git or tools run later: hooks or config in the shared `.git`, `config.worktree`, a tracked hooks folder (`.husky`), `Makefile` or scripts | Medium | High | Read-only git dirs for commands (`denyWrite`), file tools out of git folders, the CLI's own protection of `hooks` and `config`, a tree hooks folder protected in My checkout (section 5.4). Residual: tracked content on a worktree branch, reviewed in the diff before it is merged; whether `denyWrite` wins is V2c-1 |
-| R-035 | My checkout edits the user's real files beside their uncommitted work, with no snapshot until 2d; two threads can edit one checkout at once | Medium | Medium | Not the default; one-sentence warning in the location list; every command asks; git dirs read-only; commit and push refused (O-10, O-15). Residual: a file edit overwrites uncommitted work with no undo until 2d |
-| R-036 | The isolation canary only proves that what it plants did not load; a CLI version that reads a new project file passes; `CLAUDE.md` may have no token-free signal | Medium | Medium | Positive control per tested version (M-C5); untested versions must pass the canary before use; tiers of section 7.3. Residual: an untested version reading a file the canary lacks |
+| R-035 | My checkout edits the user's real files beside their uncommitted work, with no snapshot until 2d; two threads can edit one checkout at once. On CLI 2.1.333 no command can run there at all (Z-3) | Medium | Medium | Not the default; warning in the location list (also that commands don't run, Z-3); every command asks; git dirs read-only; commit and push refused (O-10, O-15); the CLI's `config.lock` failure ends the turn `SandboxCheckoutGit` pointing to New worktree. Residual: a file edit overwrites uncommitted work with no undo until 2d; a later CLI that fixes Z-3 makes commands run there, which M-C2 and M-C5 see |
+| R-036 | The isolation canary only proves that what it plants did not load; a CLI version that reads a new project file passes; `CLAUDE.md` has no token-free signal in `init` | Medium | Medium | Positive control per tested version with the named signals of section 7.5 (M-C5, Z-2); untested versions must pass the canary before use; `CLAUDE.md` and rules by an `IN_OPEN` watch (tier 2). Residual: an untested version reading a file the canary lacks; the plants that never fired even with isolation removed (ancestor `settings.json`, `.env`, `.env.local`, bunfig preload, Stop and PreToolUse hooks) have no positive control |
 | R-037 | Worktrees cost a full checkout each and persist when kept; a slow checkout blocks the start of a thread; `.git/worktrees/<thread>` in the user's repository names the data folder | Medium | Low | 120 s ceiling with a refusal; kept worktrees are the user's choice and are unlocked; removal through git only for Saffron's own entries, never a repository-wide prune |
 | R-038 | Branch names made from thread titles put task words into the user's repository refs, and into a remote once pushed (slice 5) | Medium | Low | At most 32 characters of the title, `saffron/` prefix; renaming at publish is slice 5's (O-5) |
-| R-039 | The CLI may leave its empty placeholders as untracked files in the user's checkout; the tidy-up could delete an empty file an agent made on purpose | Medium | Low | V2c-2 decides; the tidy-up removes only names that were absent before the turn and are still empty regular files (section 5.2) |
+| R-039 | The CLI leaves its empty placeholders as untracked files in a worktree, makes empty entries in the user's git dir, and appends a block to `<git dir>/info/exclude` at every start in a main checkout (V2c-2, Z-1); the tidy-up could delete an empty file or folder an agent made on purpose | Medium | Low | After-turn tidy-up from a fixed list of the CLI's entries, only those absent before the turn and still empty, never links; the `exclude` block stripped only when byte-identical to the recorded one after the recorded bytes, else left and logged (section 5.2 point 3). Residual: a CLI version that writes a new entry or a different block (left in place, `exclude_changed`; the canary's `wrote_files` fails that version) |
 | R-040 | A project moved while it has worktree threads leaves those worktrees' git links broken and their branches out of reach | Low | Low | Missing state, deletion falls back to the folder only and says the branch stays; re-locating with `git worktree repair` is a later slice (O-9) |
-| R-041 | My checkout threads share the CLI's temp folder named after the project's path; it is not deleted with a thread | Medium | Low | Left in place and recorded; deleted with the last such thread is a later refinement |
+| R-041 | My checkout threads share the CLI's temp folder and its `~/.cache/claude-cli-nodejs/<slug>` folder (outside `CLAUDE_CONFIG_DIR`, Z-5), named after the project's path; neither is deleted with a thread | Medium | Low | Left in place and recorded; deleted with the last such thread is a later refinement. For Scratchpad and worktree threads both are deleted with the thread |
 
 Changed rows:
 
@@ -1362,7 +1406,7 @@ Changed rows:
 | R-003 | Treatment as built: the hub's guard with its precise "refuse when unsure" (section 6.2) for every thread, the CLI's deny rules, read-only git dirs and no network for commands; the textual layers are bypassable by a script or a variable, the sandbox layers are not (while commands have no network, O-11) |
 | R-004 | Re-checked per CLI version by the canary preflight (section 7); worktree and checkout forms both |
 | R-014 | My checkout makes the project folder the writable folder of commands; `TooBroad` refuses the home folder and `~/.claude` as projects |
-| R-017 | Unchanged by worktrees (their session folders hold the thread id); widened for My checkout (R-041) |
+| R-017 | Unchanged by worktrees (their session folders hold the thread id); a third per-folder location, `~/.cache/claude-cli-nodejs/<slug>/mcp-logs-*`, deleted with Scratchpad and worktree threads (Z-5); widened for My checkout (R-041) |
 | R-026 | The placeholder checks of 2a stay for the Scratchpad; in a project they are replaced by the canary's `.env` and `bunfig.toml` plants and the link check (section 5.2) |
 | R-031 | A worktree's common dir and a checkout's `.git` are added to what commands may not write |
 
@@ -1495,6 +1539,10 @@ review by Gareth Hughes**.
 - **Recommendation: (a).**
 - **Answer: (a), taken as recommended on the owner's behalf, pending review.**
 
+**Owner item from the checks (Z-3):** on CLI 2.1.333 no command can run in a My checkout thread (the CLI's own
+`bwrap` setup fails on `.git/config.lock`); adopted as a `SandboxCheckoutGit` failure pointing to New worktree,
+pending review by Gareth Hughes, who may prefer to hide My checkout until a CLI fixes it, and to report it upstream.
+
 **O-15 Two My checkout threads on one project at once?**
 - *(a) Allowed; nothing locks the folder in 2c.* (b) Send refused while another is working.
 - **Recommendation: (a)**, with slice 5's running cap as the place to revisit.
@@ -1516,7 +1564,7 @@ into the Saffron collection's designer-questions note.
 - **DQ-55** A folder that cannot be opened as a project: one sentence per refusal.
 - **DQ-56** The Providers card when the isolation canary fails ("A project's Claude files would load with this version").
 - **DQ-57** My checkout's warning in the location list ("The agent edits your files directly. Nothing is kept to undo
-  it yet.").
+  it yet. Commands don't run here with this Claude Code version.", the last sentence from Z-3).
 - **DQ-58** A refused git command's row: the tail is the message (section 6.2); no card.
 - Still open and touched: **DQ-6** (Ctrl+O), **DQ-7** (button states), **DQ-8**.
 
@@ -1570,6 +1618,20 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-33 | My checkout edits run without asking (O-10); no lock on a checkout (O-15); no network (O-11) | Consistency with 2b; small slice | Nothing |
 | D-34 | A Git line on the Providers card with Check again | Somewhere to say "not found" | Nothing |
 
+### Departures (from the pre-build checks, section 11.1; adopted, all pending review by Gareth Hughes)
+
+The owner chose to run the cycle without stopping (2026-12-01): Z-1 to Z-6 are adopted and written into the sections
+they touch. Z-1 and Z-3 were stop conditions.
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| Z-1 | After each turn in a project, the adapter tidies from a fixed list of the entries the CLI creates (`CliLeftovers`: its placeholders in the working folder; its mount-point entries in the git dir, common dir and `worktrees/<id>/`), removing only those absent before the turn and still empty, never links; it strips the CLI's trailing block from `<git dir>/info/exclude` only when the file is the recorded bytes followed by copies byte-identical to the recorded block, else leaves it and logs 4024 `exclude_changed`; a pending record tidies a turn cut short at the next start; the canary's `wrote_files` allows exactly this list. A linked `.claude` stays refused (5.2 point 2) | Section 5.2 point 3's conditional tidy-up of placeholder names only, and "stop if the CLI changes an existing file" | V2c-2: at every start in a main checkout the CLI appends a 276-byte block to `info/exclude`, and in both kinds makes empty entries in the git dir, unsandboxed (so `denyWrite` cannot stop it); placeholders show untracked in a worktree; the CLI writes through a linked `.claude` |
+| Z-2 | `CLAUDE.md` and rules by tier (2), an `IN_OPEN` watch on the four canary `CLAUDE.md` files and the rules file only (7.3); the positive control also drops `disableAllHooks`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and `--disable-slash-commands`, and must fire the named signals of 7.5; the other plants stay as guards without a positive control | Tier chosen later; "every signal" in the positive control | V2c-3: `CLAUDE.md` shows in no `init` field without a token; each of the three still holds alone; the ancestor `settings.json`, `.env`, `.env.local` and bunfig preload never load even with everything removed; 2.1.333 opens settings files under the contract without applying them |
+| Z-3 | The adapter recognises "bwrap: Can't create file at …/.git/config.lock" in a Bash `tool_result` and ends the turn with the new failure kind `SandboxCheckoutGit` (`sandbox_checkout_git`, not retryable), card: "Claude Code can't run commands in your own checkout with this version. Start a New worktree thread to run commands." My checkout stays offered for file-only work; its warning says commands don't run (4.2, DQ-57). Owner item (Open Questions) | Commands running sandboxed in My checkout | V2c-4: on 2.1.333 the CLI's own `bwrap` options bind `.git` read-only then `/dev/null` over the missing `config.lock`, so every sandboxed command in a main checkout fails before it starts, with or without Saffron, independent of Y-1 |
+| Z-4 | The `Repository` verdict also reads a Glob or Grep pattern naming `.git`; the listing check refuses results naming a path in a git folder (5.1) | A path check only | V2c-15: Glob `**/config` listed `.git/config`, Glob `.git/**` the git dir, Grep with `path: .git` read it |
+| Z-5 | Thread deletion also deletes `~/.cache/claude-cli-nodejs/<slug>` for Scratchpad and worktree threads; My checkout's is shared and left (4.4, 4.5; R-017, R-041) | Two per-folder locations | V2c-13: a third per-folder folder, outside `CLAUDE_CONFIG_DIR`, in every run |
+| Z-6 | `Gtk4FolderPicker` calls `SelectFolderAsync(parent)` with the main window as parent; nothing cancels it from code (2.2) | A cancellable dialog | V2c-11: GirCore 0.8.1 has no `Gio.Cancellable` overload. The real-path check stays owed (`owner-run-2c.sh --dialog`) |
+
 ## ADRs this design needs
 
 For the `decision-log` skill, once the owner has reviewed O-1 to O-15 and D-1 to D-34. None written here.
@@ -1595,7 +1657,8 @@ For the `decision-log` skill, once the owner has reviewed O-1 to O-15 and D-1 to
 
 - Designer questions continue from DQ-47 (feature 0003) and go in the Squirrel Notes note (DQ-48 to DQ-58 above).
   Owner items for the note "Saffron — for Gareth: decisions and things to do": the AppArmor fix (feature 0003, Y-1)
-  still blocks every command, and with it V2c-9 through the CLI, M-C3 and the sandbox layers of AC-5; V2c-18 owed.
+  still blocks every command, and with it V2c-9 through the CLI, M-C3 and the sandbox layers of AC-5; V2c-18 owed;
+  Z-3 (no commands in a main checkout on 2.1.333, independent of Y-1) to review and report upstream; Z-1 to Z-6 to review.
 - Corrections-log patterns applied: 3 (each enforcing line broken once: section 12); 4 (what a mitigation does not
   cover: sections 3.1, 3.2, 5.3, 5.4, 6.5, 7.5, 15); 10 (cheap confirmation: every unverified claim is a V-check run
   before building, each with a positive control where a check could pass vacuously).
