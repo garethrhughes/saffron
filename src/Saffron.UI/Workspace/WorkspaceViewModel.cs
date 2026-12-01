@@ -5,6 +5,7 @@ using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.UI.Changes;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Threads;
@@ -108,6 +109,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
     }
+
+    /// <summary>Whether the Changes panel is open, for every thread this window shows (feature 0005, O-12): in memory, closed at start.</summary>
+    public ChangesPanelState ChangesPanel { get; } = new();
 
     /// <summary>The Open folder row's words (Main.dc.html lines 74 to 77).</summary>
     public string OpenFolderText { get; } = PlaceSentences.OpenFolder;
@@ -297,7 +301,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         switch (selection)
         {
             case ThreadSelected selected:
-                ThreadViewModel thread = new(_services, selected.Id);
+                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel);
                 thread.Removed += () =>
                 {
                     // The engine moves the selection when a thread goes; until that arrives, show nothing stale.

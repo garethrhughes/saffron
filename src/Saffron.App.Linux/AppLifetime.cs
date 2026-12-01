@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Dispatching;
+using Saffron.Contracts.Changes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
@@ -37,7 +38,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             return;
         }
 
-        MauiUiDispatcher ui = new(dispatcher);
+        IUiDispatcher ui = new MauiUiDispatcher(dispatcher);
+        WrapDispatcher(ref ui);
         Subscription.Faulted = exception => StreamFailed(logger, exception.GetType().Name);
         if (services.GetService<IEngineHost>() is not { } host)
         {
@@ -77,7 +79,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         }
     }
 
-    private async Task StartAsync(AppSession session, MauiUiDispatcher ui)
+    private async Task StartAsync(AppSession session, IUiDispatcher ui)
     {
         try
         {
@@ -91,6 +93,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         }
     }
 
+    /// <summary>A build with the fidelity hooks times each post to the UI thread (feature 0005, V2d-16); no other build wraps it.</summary>
+    static partial void WrapDispatcher(ref IUiDispatcher ui);
+
     private SessionViewModels Compose(IUiDispatcher ui)
     {
         ProviderDirectory providers = new(services.GetRequiredService<IProviderSettings>(), ui);
@@ -100,7 +105,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             services.GetRequiredService<IKeyboardService>(),
             providers,
             TimeProvider.System,
-            shell.OpenProviders);
+            shell.OpenProviders,
+            services.GetRequiredService<IChangesService>());
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>()),

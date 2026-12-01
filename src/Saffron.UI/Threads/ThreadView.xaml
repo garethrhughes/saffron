@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- An open thread (docs/design/Main.dc.html, without what later slices add: the Changes panel, the workflow
-     strip, step headers, tool boxes, Diff and Terminal). Header, the transcript on the virtual panel, the event
-     log panel (PLACEHOLDER, DQ-16) and the composer in its reply form. -->
+<!-- An open thread (docs/design/Main.dc.html, without what later slices add: the workflow strip, step headers,
+     Terminal and the Commit bar). Header, then two columns under it: the transcript on the virtual panel, the event
+     log panel (PLACEHOLDER, DQ-16) and the composer in its reply form; and, when it is open, the Changes panel
+     (feature 0005, section 10), which runs to the window's foot as the frame's aside does. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:g="clr-namespace:Saffron.UI.Changes"
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.ThreadView"
              x:DataType="t:ThreadViewModel">
-    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="0" ColumnSpacing="0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="ChangesColumn" Width="0" />
+        </Grid.ColumnDefinitions>
 
-        <Grid Grid.Row="0" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto,Auto" RowSpacing="0">
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto,Auto" RowSpacing="0">
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
                   ColumnDefinitions="Auto,Auto,Auto,*,Auto"
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
@@ -52,6 +58,39 @@
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                             Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" VerticalOptions="Center" />
+                    <!-- Diff (Main.dc.html line 107; feature 0005, section 10.3): opens and closes the Changes panel. Its
+                         border is the accent while the panel is open. The name says when changes could not be recorded. -->
+                    <c:ContentButton x:Name="DiffButton" Variant="HeaderToggle" d:DesignId.Id="button:Diff"
+                                     SemanticProperties.Description="{Binding DiffButtonName}"
+                                     Command="{Binding ToggleChangesCommand}" VerticalOptions="Center">
+                        <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                Padding="{x:Static d:Metrics+ThreadHeader.ToggleButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.ButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsChangesOpen}" Value="True">
+                                    <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.ToggleButtonGap}">
+                                <Label Text="{Binding DiffButtonText}" Style="{StaticResource Text.BodyMedium}"
+                                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                <Border VerticalOptions="Center"
+                                        StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
+                                        Stroke="{DynamicResource Color.KbdBorder}"
+                                        BackgroundColor="{DynamicResource Color.KbdBg}"
+                                        Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
+                                    </Border.StrokeShape>
+                                    <Label Text="{Binding DiffKeyCap}" Style="{StaticResource Text.KeyCap}"
+                                           TextColor="{DynamicResource Color.KbdInk}" />
+                                </Border>
+                            </HorizontalStackLayout>
+                        </Border>
+                    </c:ContentButton>
                     <!-- PLACEHOLDER (DQ-16): shows and hides the event log panel. -->
                     <Button Text="Events" Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
@@ -120,7 +159,10 @@
         </Grid>
 
         <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
-            <t:ComposerView BindingContext="{Binding Composer}" />
+            <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
         </Grid>
+
+        <g:ChangesView Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" x:Name="ChangesPanel"
+                       BindingContext="{Binding Changes}" IsVisible="False" />
     </Grid>
 </ContentView>

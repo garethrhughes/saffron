@@ -36,7 +36,7 @@ public sealed class Gtk4KeyTests
 
     [Theory]
     [InlineData(0xffe3u)] // Control_L on its own
-    [InlineData(0xff51u)] // Left
+    [InlineData(0xffbeu)] // F1
     public void A_key_saffron_has_no_name_for_is_no_chord(uint keyValue)
     {
         Gtk4KeyMap.ToChord(keyValue, control: true, shift: false, alt: false).ShouldBeNull();
@@ -120,9 +120,26 @@ public sealed class Gtk4KeyTests
     [InlineData(0xff56u, "PageDown")]
     [InlineData(0xff50u, "Home")]
     [InlineData(0xff57u, "End")]
+    [InlineData(0xff52u, "Up")]
+    [InlineData(0xff54u, "Down")]
+    [InlineData(0xff51u, "Left")]
+    [InlineData(0xff53u, "Right")]
+    [InlineData(0x20u, "Space")]
+    [InlineData(0xff97u, "Up")]
+    [InlineData(0xff99u, "Down")]
     public void The_keys_that_move_a_list_have_names(uint keyValue, string name)
     {
         Gtk4KeyMap.ToChord(keyValue, control: false, shift: false, alt: false).ShouldBe(new KeyChord(KeyModifiers.None, name));
+    }
+
+    [Fact]
+    public void A_keyboard_stop_draws_its_focus_ring_inside_its_edge_and_only_for_keyboard_focus()
+    {
+        string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 0.35, 2);
+
+        css.ShouldContain(".sf-key-stop:focus-visible { outline: 2px solid alpha(#61afef, 0.35); outline-offset: -2px; }");
+        css.ShouldContain(".sf-key-stop { outline: none; }");
+        css.ShouldNotContain(":focus {");
     }
 
     [Fact]

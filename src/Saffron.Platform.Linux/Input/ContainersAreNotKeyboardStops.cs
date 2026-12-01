@@ -1,0 +1,59 @@
+using System.Globalization;
+
+namespace Saffron.Platform.Linux.Input;
+
+/// <summary>
+/// A MAUI layout, border or scroll view on this backend is a GTK widget that takes no keyboard focus, and every
+/// button inside it is a Tab stop of its own: a file list of thirty rows is thirty stops, and a diff cannot be reached
+/// from the keyboard at all (feature 0005, section 10.4). This makes one such widget a single stop: the widget itself
+/// is focusable, nothing inside it can take focus (a click still activates a button), a focus ring is drawn inside
+/// its edge while it has keyboard focus, and the head is told when focus enters and leaves it. The keys themselves
+/// arrive through <see cref="Gtk4KeyboardService"/>, which sees every key before the focused widget does.
+/// Delete when MAUI has a focusable container and a key API the backend maps.
+/// </summary>
+public static class ContainersAreNotKeyboardStops
+{
+    /// <summary>The stylesheet class a stop carries.</summary>
+    public const string CssClass = "sf-key-stop";
+
+    /// <summary>Just above the corrections' stylesheet, whose reset would otherwise take the ring away.</summary>
+    private const uint Priority = Corrections.Gtk4Stylesheet.Priority + 1;
+
+    /// <summary>Makes <paramref name="widget"/> one keyboard stop. Call once per widget, on the UI thread.</summary>
+    /// <param name="focusChanged">Told true when keyboard focus enters the widget, false when it leaves.</param>
+    public static void Attach(Gtk.Widget widget, Action<bool> focusChanged)
+    {
+        ArgumentNullException.ThrowIfNull(widget);
+        ArgumentNullException.ThrowIfNull(focusChanged);
+        widget.SetFocusable(true);
+        widget.SetCanFocus(true);
+        for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
+        {
+            child.SetCanFocus(false);
+        }
+
+        widget.AddCssClass(CssClass);
+        Gtk.EventControllerFocus focus = Gtk.EventControllerFocus.New();
+        focus.OnEnter += (_, _) => focusChanged(true);
+        focus.OnLeave += (_, _) => focusChanged(false);
+        widget.AddController(focus);
+    }
+
+    /// <summary>
+    /// The one rule a stop needs: the focus ring, drawn inside the widget's edge so a list that reaches the window's
+    /// edge still shows it. The colour, alpha and width are the head's (the placeholder focus ring, DQ-7).
+    /// </summary>
+    public static string BuildCss(string ringHex, double ringAlpha, double ringWidth) => string.Create(
+        CultureInfo.InvariantCulture,
+        $".{CssClass} {{ outline: none; }}\n.{CssClass}:focus-visible {{ outline: {ringWidth}px solid alpha({ringHex}, {ringAlpha}); outline-offset: -{ringWidth}px; }}\n");
+
+    /// <summary>Loads <paramref name="css"/> for the default display. Call once, on the UI thread.</summary>
+    public static void LoadCss(string css, Action<string> onParsingError)
+    {
+        ArgumentNullException.ThrowIfNull(onParsingError);
+        Gtk.CssProvider provider = Gtk.CssProvider.New();
+        provider.OnParsingError += (_, args) => onParsingError(args.Error.Message ?? string.Empty);
+        provider.LoadFromString(css);
+        Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, provider, Priority);
+    }
+}

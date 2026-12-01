@@ -16,6 +16,16 @@ public static class Gtk4KeyMap
     private const uint EndKey = 0xff57;
     private const uint PageUpKey = 0xff55;
     private const uint PageDownKey = 0xff56;
+    private const uint LeftKey = 0xff51;
+    private const uint UpKey = 0xff52;
+    private const uint RightKey = 0xff53;
+    private const uint DownKey = 0xff54;
+    private const uint KeypadLeft = 0xff96;
+    private const uint KeypadUp = 0xff97;
+    private const uint KeypadRight = 0xff98;
+    private const uint KeypadDown = 0xff99;
+    private const uint SpaceKey = 0x20;
+    private const uint KeypadSpace = 0xff80;
 
     /// <summary>Key names Saffron.Contracts has no constant for yet: the keys that move a list.</summary>
     public const string PageUp = "PageUp";
@@ -23,10 +33,17 @@ public static class Gtk4KeyMap
     public const string Home = "Home";
     public const string End = "End";
 
+    /// <summary>The keys that move within a keyboard stop (feature 0005, section 10.4; <see cref="ContainersAreNotKeyboardStops"/>).</summary>
+    public const string Up = "Up";
+    public const string Down = "Down";
+    public const string Left = "Left";
+    public const string Right = "Right";
+    public const string Space = "Space";
+
     /// <summary>The return key as a key cap draws it on Linux and Windows, beside the modifier's word.</summary>
     public const string ReturnGlyph = "\u21b5";
 
-    /// <summary>The chord for a key press, or null for a key Saffron has no name for (a bare modifier, an arrow, ...).</summary>
+    /// <summary>The chord for a key press, or null for a key Saffron has no name for (a bare modifier, a function key, ...).</summary>
     public static KeyChord? ToChord(uint keyValue, bool control, bool shift, bool alt)
     {
         string? key = keyValue switch
@@ -38,6 +55,11 @@ public static class Gtk4KeyMap
             PageDownKey => PageDown,
             HomeKey => Home,
             EndKey => End,
+            UpKey or KeypadUp => Up,
+            DownKey or KeypadDown => Down,
+            LeftKey or KeypadLeft => Left,
+            RightKey or KeypadRight => Right,
+            SpaceKey or KeypadSpace => Space,
             >= 'a' and <= 'z' => ((char)(keyValue - 'a' + 'A')).ToString(),
             (>= 'A' and <= 'Z') or (>= '0' and <= '9') => ((char)keyValue).ToString(),
             _ => null,

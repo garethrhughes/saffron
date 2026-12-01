@@ -25,6 +25,13 @@ public static partial class Fixtures
     /// <summary>The line bound of section 8.3: what the cut fixture shows and the long one holds.</summary>
     public const int MostDiffLines = 20000;
 
+    /// <summary>The file bound of section 8.3: what the long fixture lists in Whole thread.</summary>
+    public const int MostFilesListed = 2000;
+
+    /// <summary>The long fixture's one line far wider than the panel (V2d-16), and where it is among the file's lines.</summary>
+    public const int LongLineCharacters = 5000;
+    public const int LongLineIndex = 3;
+
     /// <summary>The cut fixture's "4,512 more lines not shown." and "and 312 more files" (section 10.2).</summary>
     public const int CutOmittedLines = 4512;
     public const int CutMoreFiles = 312;
@@ -212,17 +219,31 @@ public static partial class Fixtures
         return world;
     }
 
-    // The performance fixture (AC-6, V2d-16): one file of exactly the line bound, not cut.
+    // The performance fixture (AC-6, V2d-16): one file of exactly the line bound, not cut, with one line far wider than
+    // the panel. Whole thread lists the file bound: that file, then generated ones, each a few lines.
     private static FakeWorld LongDiff(TimeProvider? time)
     {
         FakeWorld world = InWorktree(time);
         const string path = "data/fixtures.generated.ts";
-        foreach (ChangesScope scope in Enum.GetValues<ChangesScope>())
+        ChangedFile first = new(FileId(0), ChangeKind.Modified, path);
+        List<ChangedFile> whole = [first];
+        for (int ordinal = 1; ordinal < MostFilesListed; ordinal++)
         {
-            world.Changes.Set(MainThread, FakeChangesService.Listing(scope, new ChangedFile(FileId(0), ChangeKind.Modified, path)));
+            ChangeKind kind = (ordinal % 5) switch { 0 => ChangeKind.Added, 3 => ChangeKind.Deleted, _ => ChangeKind.Modified };
+            string generated = string.Create(CultureInfo.InvariantCulture, $"src/generated/module-{ordinal / 40:D2}/part-{ordinal:D4}.ts");
+            whole.Add(new ChangedFile(FileId(ordinal), kind, generated));
+            world.Changes.SetFile(TextHeader(ordinal, generated, kind, kind == ChangeKind.Added ? null : 96, kind == ChangeKind.Deleted ? null : 104),
+            [
+                new DiffLine(DiffLineKind.Hunk, "@@ -1 +1 @@"),
+                kind == ChangeKind.Added ? new DiffLine(DiffLineKind.Added, generated, NewNumber: 1) : new DiffLine(DiffLineKind.Removed, generated, OldNumber: 1),
+            ]);
         }
 
-        world.Changes.SetFile(TextHeader(0, path, ChangeKind.Modified, 612_000, 640_000), GeneratedLines(MostDiffLines));
+        world.Changes.Set(MainThread, FakeChangesService.Listing(ChangesScope.ThisRound, first));
+        world.Changes.Set(MainThread, FakeChangesService.Listing(ChangesScope.WholeThread, [.. whole]));
+        List<DiffLine> lines = GeneratedLines(MostDiffLines);
+        lines[LongLineIndex] = lines[LongLineIndex] with { Text = string.Concat(Enumerable.Repeat("0123456789", LongLineCharacters / 10)) };
+        world.Changes.SetFile(TextHeader(0, path, ChangeKind.Modified, 612_000, 640_000), lines);
         return world;
     }
 

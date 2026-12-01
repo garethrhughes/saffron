@@ -1,0 +1,154 @@
+{
+  "frame": "Main.dc.html",
+  "note": "Feature 0005, section 10.6, on the thread-with-changes fixture: slice 2c's list, then the Changes panel. aside:Changes x and w only: 2d has no workflow strip (slice 3), so the panel starts 46 higher than the frame and is that much taller. h2:Changes x and h: its width follows the scope group. The scope group and its two buttons x, w and h: every y is as the panel's. button:Diff h only: Terminal is absent and two placeholder buttons follow it, so its x differs, and its key cap reads Ctrl D on Linux where the frame draws the command key, so its width does (ADR 0003, amendment of 2026-11-30). Left out by name: button:Commit, button:Open PR and the sentence beside them (the Commit bar is slice 5's), button:Terminal, the workflow strip, the step headers, the tool box, and what slice 2c left out. The file rows and the diff lines have no boxes in the reference: they are reviewed by eye against reference/Main.*.png (check-slice2d.sh writes the captures).",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "svg:Saffron mark"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Projects and threads"
+    },
+    {
+      "id": "span:Working",
+      "reference": "span:Running#1"
+    },
+    {
+      "id": "span:Needs you",
+      "reference": "span:Needs your approval"
+    },
+    {
+      "id": "span:Connected"
+    },
+    {
+      "id": "main",
+      "reference": "main:Model calls behind a Provider ~/Documents/saffro"
+    },
+    {
+      "id": "h1:thread-title",
+      "reference": "h1:Model calls behind a Provider"
+    },
+    {
+      "id": "button:Pause",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "input:#dr-msg",
+      "compare": [
+        "x",
+        "y",
+        "h"
+      ]
+    },
+    {
+      "id": "button:developer"
+    },
+    {
+      "id": "button:sonnet"
+    },
+    {
+      "id": "button:Ask before edits"
+    },
+    {
+      "id": "button:Send",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Open folder",
+      "reference": "button:Open folder⌘O"
+    },
+    {
+      "id": "aside:Changes",
+      "compare": [
+        "x",
+        "w"
+      ]
+    },
+    {
+      "id": "h2:Changes",
+      "compare": [
+        "x",
+        "h"
+      ]
+    },
+    {
+      "id": "div:Diff scope",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:This round",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Whole thread",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:Diff",
+      "reference": "button:Diff⌘D",
+      "compare": [
+        "h"
+      ]
+    }
+  ]
+}
