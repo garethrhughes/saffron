@@ -163,11 +163,8 @@ public static class RunSentences
 
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";
-    public const string AlwaysAllowLead = "Always allow ";
-    public const string AlwaysAllowTrail = " in this thread";
-
-    /// <summary>Always allow for a command that gets an exact rule (section 4.3, DQ-37).</summary>
-    public const string AlwaysAllowExact = "Always allow this exact command in this thread";
+    /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>
+    public const string AlwaysAllowExact = "Always allow this exact command";
 
     /// <summary>The filler at the end of the card's buttons (the frame's "The developer is paused").</summary>
     public const string AgentPaused = "The agent is paused";
@@ -181,11 +178,7 @@ public static class RunSentences
     /// <summary>The command box's accessible name: "Command: " and the command (section 6.3).</summary>
     public static string CommandName(string command) => $"Command: {command}";
 
-    /// <summary>The card's paragraph: the agent's own words when it gave any, then which rule caught the call.</summary>
-    public static string ApprovalBody(string? reason, string ruleSentence) =>
-        string.IsNullOrWhiteSpace(reason) ? ruleSentence : $"{reason.Trim()} {ruleSentence}";
-
-    /// <summary>PLACEHOLDER (DQ-38): the requests queued behind the one shown, under the buttons; empty when none.</summary>
+    /// <summary>The requests queued behind the one shown, in the paused text's place (DQ-38); empty when none.</summary>
     public static string MoreWaiting(int count) =>
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 

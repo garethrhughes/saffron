@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
+using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -13,22 +14,26 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of the card's needs-you diamond, compared with the WsApproval frame's fourth (section 6.2).</summary>
     public const string CardNeedsYouId = "span:card-needs-you";
 
+    /// <summary>The design id of the rule line's shield (ThreadCards, DQ-36).</summary>
+    public const string RuleShieldId = "svg:rule-shield";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
-    /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. Its hover, pressed, focus and disabled looks are the
-    /// placeholders of DQ-7.
+    /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
+    /// until the button is the one pressed (DQ-46).
     /// </summary>
-    private static ContentButton PrimaryButton(string text)
+    private static ContentButton PrimaryButton(string text, ActivityIndicator? spinner = null)
     {
-        Label label = new() { Text = text };
+        Label label = new() { Text = text, VerticalOptions = LayoutOptions.Center };
         label.SetDynamicResource(VisualElement.StyleProperty, TextStyles.BodySemibold);
         label.SetDynamicResource(Label.TextColorProperty, "Color.PrimaryFg");
+        spinner?.SetDynamicResource(ActivityIndicator.ColorProperty, "Color.PrimaryFg");
         Border face = new()
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = Metrics.FailureCard.PrimaryRadius },
             Padding = Metrics.FailureCard.PrimaryPadding,
-            Content = label,
+            Content = spinner is null ? label : WithSpinner(spinner, label),
         };
         face.SetDynamicResource(VisualElement.BackgroundColorProperty, "Color.Primary");
         ContentButton button = new() { Variant = ButtonVariant.Primary, VerticalOptions = LayoutOptions.Center, Content = face };
@@ -37,11 +42,26 @@ public sealed partial class TranscriptRowTemplate
         return button;
     }
 
+    /// <summary>The 12px spinner a pressed button shows before its label (ThreadCards, DQ-46); hidden until then.</summary>
+    private static ActivityIndicator Spinner() => new()
+    {
+        WidthRequest = Metrics.ApprovalCard.SpinnerSize,
+        HeightRequest = Metrics.ApprovalCard.SpinnerSize,
+        VerticalOptions = LayoutOptions.Center,
+        IsVisible = false,
+        IsRunning = false,
+        InputTransparent = true,
+    };
+
+    private static HorizontalStackLayout WithSpinner(ActivityIndicator spinner, Label label) =>
+        new() { Spacing = Metrics.ApprovalCard.SpinnerGap, Children = { spinner, label } };
+
     /// <summary>
-    /// The approval card (WsApproval lines 94 to 103): the diamond and title, the command in its box, the agent's reason
-    /// and the rule's sentence, then Allow once, Always allow (when offered), Deny and "The agent is paused", and under
-    /// them how many more requests wait. It is a group named by its title. It never takes focus by itself (D-19): Tab
-    /// reaches its buttons in the order drawn, and nothing answers from the keyboard but a focused button.
+    /// The approval card (ThreadCards and WsApproval): the diamond and title, the command in its box, the agent's reason,
+    /// the rule on its own line with a shield (DQ-36), then Allow once, Always allow this exact command (when offered),
+    /// Deny and, at the right, "The agent is paused" or how many more requests wait (DQ-38). It is a group named by its
+    /// title. It never takes focus by itself (D-19): Tab reaches its buttons in the order drawn, and nothing answers from
+    /// the keyboard but a focused button. Once answered, every button is disabled and the pressed one spins (DQ-46).
     /// </summary>
     private sealed class ApprovalCardView : ContentView
     {
@@ -50,12 +70,14 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _commandBox;
         private readonly SelectableLabel _command = new() { LineBreakMode = LineBreakMode.CharacterWrap };
         private readonly Label _body = new();
-        private readonly ContentButton _allowOnce = PrimaryButton(RunSentences.AllowOnce);
-        private readonly Label _alwaysAllowText = new();
+        private readonly Label _rule = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly ActivityIndicator _allowOnceSpinner = Spinner();
+        private readonly ActivityIndicator _alwaysAllowSpinner = Spinner();
+        private readonly ActivityIndicator _denySpinner = Spinner();
+        private readonly ContentButton _allowOnce;
         private readonly ContentButton _alwaysAllow;
         private readonly ContentButton _deny;
-        private readonly Label _paused = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
-        private readonly Label _moreWaiting = new();
+        private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
         private ApprovalCardRow? _row;
 
         public ApprovalCardView()
@@ -89,35 +111,38 @@ public sealed partial class TranscriptRowTemplate
             _body.SetDynamicResource(StyleProperty, TextStyles.ThreadText);
             _body.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
 
-            _alwaysAllowText.SetDynamicResource(StyleProperty, TextStyles.BodyMedium);
-            _alwaysAllowText.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _alwaysAllow = RaisedButton(_alwaysAllowText);
-            Label denyText = new() { Text = RunSentences.Deny };
-            denyText.SetDynamicResource(StyleProperty, TextStyles.BodyMedium);
-            denyText.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _deny = RaisedButton(denyText);
-            SemanticProperties.SetDescription(_deny, RunSentences.Deny);
-            DesignId.SetId(_deny, $"button:{RunSentences.Deny}");
+            // DQ-36: the rule on its own 12px line, after a 12px shield, in secondary ink.
+            _rule.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            _rule.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Microsoft.Maui.Controls.Shapes.Path shield = TranscriptIcon(IconPaths.Shield, Metrics.ApprovalCard.RuleIconSize, Metrics.ApprovalCard.RuleIconStroke, "Color.TextSecondary");
+            DesignId.SetId(shield, RuleShieldId);
+            Grid ruleLine = new()
+            {
+                ColumnSpacing = Metrics.ApprovalCard.RuleGap,
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+            };
+            ruleLine.Add(shield, 0, 0);
+            ruleLine.Add(_rule, 1, 0);
 
-            _paused.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _paused.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            _allowOnce = PrimaryButton(RunSentences.AllowOnce, _allowOnceSpinner);
+            _alwaysAllow = RaisedButton(RunSentences.AlwaysAllowExact, _alwaysAllowSpinner);
+            _deny = RaisedButton(RunSentences.Deny, _denySpinner);
+
+            _filler.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             WrapRow buttons = new()
             {
                 Spacing = Metrics.ApprovalCard.ButtonGap,
                 FillerMinWidth = Metrics.ApprovalCard.PausedMinWidth,
-                Children = { _allowOnce, _alwaysAllow, _deny, _paused },
+                Children = { _allowOnce, _alwaysAllow, _deny, _filler },
             };
-
-            // PLACEHOLDER (DQ-38): the count of requests behind this one, under the buttons.
-            _moreWaiting.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _moreWaiting.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
 
             _card = new Border
             {
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _body, buttons, _moreWaiting } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _body, ruleLine, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -127,18 +152,25 @@ public sealed partial class TranscriptRowTemplate
         }
 
         /// <summary>Always allow and Deny (WsApproval line 100): 1px border, radius 8, the raised surface, padding 6 by 12.</summary>
-        private static ContentButton RaisedButton(Label label)
+        private static ContentButton RaisedButton(string text, ActivityIndicator spinner)
         {
+            Label label = new() { Text = text, VerticalOptions = LayoutOptions.Center };
+            label.SetDynamicResource(StyleProperty, TextStyles.BodyMedium);
+            label.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+            spinner.SetDynamicResource(ActivityIndicator.ColorProperty, "Color.TitleInk");
             Border face = new()
             {
                 StrokeThickness = Metrics.ApprovalCard.RaisedBorder,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.RaisedRadius },
                 Padding = Metrics.ApprovalCard.RaisedPadding,
-                Content = label,
+                Content = WithSpinner(spinner, label),
             };
             face.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             face.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceRaised");
-            return new ContentButton { Variant = ButtonVariant.Raised, VerticalOptions = LayoutOptions.Center, Content = face };
+            ContentButton button = new() { Variant = ButtonVariant.Raised, VerticalOptions = LayoutOptions.Center, Content = face };
+            SemanticProperties.SetDescription(button, text);
+            DesignId.SetId(button, $"button:{text}");
+            return button;
         }
 
         protected override void OnBindingContextChanged()
@@ -161,41 +193,14 @@ public sealed partial class TranscriptRowTemplate
             _command.Text = row.Command;
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
             _body.Text = row.Body;
-            ShowAlwaysAllow(row);
+            _body.IsVisible = row.HasBody;
+            _rule.Text = row.RuleSentence;
+            _alwaysAllow.IsVisible = row.OffersAlwaysAllow;
             _allowOnce.Command = row.AllowOnceCommand;
             _alwaysAllow.Command = row.AlwaysAllowCommand;
             _deny.Command = row.DenyCommand;
-            _paused.Text = row.PausedText;
-            _moreWaiting.Text = row.MoreWaitingText;
-            _moreWaiting.IsVisible = row.HasMoreWaiting;
+            _filler.Text = row.FillerText;
             ShowPending(row);
-        }
-
-        // "Always allow <words> in this thread", the words in Geist Mono 12 (a span: a label style cannot be given to one).
-        private void ShowAlwaysAllow(ApprovalCardRow row)
-        {
-            _alwaysAllow.IsVisible = row.OffersAlwaysAllow;
-            SemanticProperties.SetDescription(_alwaysAllow, row.AlwaysAllowLabel);
-            DesignId.SetId(_alwaysAllow, $"button:{row.AlwaysAllowLabel}");
-            if (row.AlwaysAllowWords is not { } words)
-            {
-                _alwaysAllowText.FormattedText = null;
-                _alwaysAllowText.Text = row.AlwaysAllowLabel;
-                return;
-            }
-
-            Span mono = new() { Text = words, FontFamily = Fonts.GeistMono400, FontSize = Metrics.ApprovalCard.OfferWordsSize };
-            mono.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
-            Span lead = new() { Text = row.AlwaysAllowLead };
-            Span trail = new() { Text = row.AlwaysAllowTrail };
-            foreach (Span sans in new[] { lead, trail })
-            {
-                sans.FontFamily = Fonts.Geist500;
-                sans.FontSize = Metrics.TextButton.FontSize;
-                sans.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
-            }
-
-            _alwaysAllowText.FormattedText = new FormattedString { Spans = { lead, mono, trail } };
         }
 
         private void ShowPending(ApprovalCardRow row)
@@ -203,11 +208,20 @@ public sealed partial class TranscriptRowTemplate
             _allowOnce.IsEnabled = row.IsPending;
             _alwaysAllow.IsEnabled = row.IsPending && row.OffersAlwaysAllow;
             _deny.IsEnabled = row.IsPending;
+            Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce);
+            Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow);
+            Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny);
+        }
+
+        private static void Spin(ActivityIndicator spinner, bool pressed)
+        {
+            spinner.IsVisible = pressed;
+            spinner.IsRunning = pressed;
         }
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (_row is not null && args.PropertyName == nameof(ApprovalCardRow.IsPending))
+            if (_row is not null && args.PropertyName is nameof(ApprovalCardRow.IsPending) or nameof(ApprovalCardRow.Pressed))
             {
                 ShowPending(_row);
             }

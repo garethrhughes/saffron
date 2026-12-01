@@ -24,8 +24,8 @@ public sealed class ApprovalCardViewTests
 
     private static IEnumerable<Element> Tree(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();
 
-    private static ApprovalCardRow CardRow(ApprovalOfferKind offer = ApprovalOfferKind.Prefix, string? label = "npm install", int more = 0) =>
-        new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", "It adds a dev dependency.", "Every command asks first in this thread.", offer, label, more),
+    private static ApprovalCardRow CardRow(ApprovalOfferKind offer = ApprovalOfferKind.Exact, int more = 0, string? reason = "It adds a dev dependency.") =>
+        new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", reason, "Every command asks first in this thread.", offer, OfferLabel: null, more),
             (_, _) => Task.CompletedTask);
 
     private static ContentButton Button(View view, string name) =>
@@ -53,48 +53,62 @@ public sealed class ApprovalCardViewTests
         View view = Bound(CardRow());
 
         DesignId.GetId(Button(view, "Allow once")).ShouldBe("button:Allow once");
-        DesignId.GetId(Button(view, "Always allow npm install in this thread")).ShouldBe("button:Always allow npm install in this thread");
+        DesignId.GetId(Button(view, "Always allow this exact command")).ShouldBe("button:Always allow this exact command");
         DesignId.GetId(Button(view, "Deny")).ShouldBe("button:Deny");
         DesignId.GetId(Tree(view).OfType<StatusMark>().Single()).ShouldBe("span:card-needs-you");
     }
 
     [Fact]
-    public void Always_allows_words_are_a_mono_span_between_its_sentence()
+    public void The_rule_sits_on_its_own_line_with_a_twelve_pixel_shield()
     {
-        Label label = Tree(Button(Bound(CardRow()), "Always allow npm install in this thread")).OfType<Label>().Single();
+        View view = Bound(CardRow());
 
-        label.FormattedText.Spans.Select(span => span.Text).ShouldBe(["Always allow ", "npm install", " in this thread"]);
-        label.FormattedText.Spans[1].FontFamily.ShouldBe(Fonts.GeistMono400);
-        label.FormattedText.Spans[1].FontSize.ShouldBe(12);
+        Tree(view).OfType<Label>().Single(label => label.Text == "Every command asks first in this thread.").IsVisible.ShouldBeTrue();
+        Tree(view).OfType<Label>().Single(label => label.Text == "It adds a dev dependency.").IsVisible.ShouldBeTrue();
+        Microsoft.Maui.Controls.Shapes.Path shield = Tree(view).OfType<Microsoft.Maui.Controls.Shapes.Path>().Single(path => DesignId.GetId(path) == TranscriptRowTemplate.RuleShieldId);
+        shield.WidthRequest.ShouldBe(12);
+    }
+
+    [Fact]
+    public void With_no_reason_the_body_line_is_hidden()
+    {
+        View view = Bound(CardRow(reason: null));
+
+        Tree(view).OfType<Label>().Where(label => label.IsVisible).Select(label => label.Text).ShouldNotContain(string.Empty);
     }
 
     [Fact]
     public void With_no_offer_always_allow_is_hidden()
     {
-        View view = Bound(CardRow(ApprovalOfferKind.None, null));
+        View view = Bound(CardRow(ApprovalOfferKind.None));
 
         Tree(view).OfType<ContentButton>().Where(button => button.IsVisible).Select(SemanticProperties.GetDescription).ShouldBe(["Allow once", "Deny"]);
     }
 
     [Fact]
-    public async Task Once_answered_the_buttons_are_disabled()
+    public async Task Once_answered_the_buttons_are_disabled_and_only_the_pressed_one_spins()
     {
         ApprovalCardRow row = CardRow();
         View view = Bound(row);
+        Tree(view).OfType<ActivityIndicator>().ShouldAllBe(spinner => !spinner.IsVisible);
 
-        await row.AllowOnceCommand.ExecuteAsync(null);
+        await row.DenyCommand.ExecuteAsync(null);
 
         Tree(view).OfType<ContentButton>().ShouldAllBe(button => !button.IsEnabled);
+        ActivityIndicator spinning = Tree(view).OfType<ActivityIndicator>().Single(spinner => spinner.IsVisible);
+        (spinning.IsRunning, spinning.WidthRequest, spinning.HeightRequest).ShouldBe((true, 12d, 12d));
+        Tree(Button(view, "Deny")).OfType<ActivityIndicator>().Single().ShouldBeSameAs(spinning);
     }
 
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, true)]
-    public void The_more_waiting_line_shows_only_when_requests_wait_behind(int more, bool shown)
+    [InlineData(0, "The agent is paused")]
+    [InlineData(1, "1 more waiting")]
+    public void More_waiting_takes_the_paused_texts_place(int more, string text)
     {
         View view = Bound(CardRow(more: more));
 
-        Tree(view).OfType<Label>().Any(label => label.Text == "1 more waiting" && label.IsVisible).ShouldBe(shown);
+        Tree(view).OfType<Label>().Count(label => label.Text is "The agent is paused" or "1 more waiting").ShouldBe(1);
+        Tree(view).OfType<Label>().Single(label => label.Text == text).IsVisible.ShouldBeTrue();
     }
 
     [Fact]

@@ -7,7 +7,7 @@
 #
 # Writes under <out-dir>:
 #   <scenario>/     AT-SPI roles and names of the waiting row, the approval card, its command box and buttons, and
-#                   each answer from the keyboard (drive.json): allow, always, deny-note, enter-empty, queue, exact,
+#                   each answer from the keyboard (drive.json): allow, always, deny-note, enter-empty, queue,
 #                   no-offer (scripts/fidelity/drive_slice2b.py says what each checks)
 #   captures/       the slice 2b fixtures in every theme at 2x, for the review by eye against
 #                   docs/design/reference/WsApproval.*.png                               (<fixture>.<theme>.png)
@@ -25,7 +25,7 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-PARTS="${PARTS:-allow always deny-note enter-empty queue exact no-offer captures}"
+PARTS="${PARTS:-allow always deny-note enter-empty queue no-offer captures}"
 STATUS=0
 
 has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
@@ -33,7 +33,6 @@ has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 fixture_of() {
   case "$1" in
     queue) echo "two-waiting" ;;
-    exact) echo "waiting-approval-exact" ;;
     no-offer) echo "waiting-approval-no-offer" ;;
     *) echo "waiting-approval" ;;
   esac
@@ -46,7 +45,7 @@ drive() {
     "$HERE/run-headless.sh" "$OUT/$1" --fidelity-fixture "$(fixture_of "$1")" --theme dark > "$OUT/$1.log" 2>&1
 }
 
-for SCENARIO in allow always deny-note enter-empty queue exact no-offer; do
+for SCENARIO in allow always deny-note enter-empty queue no-offer; do
   if has "$SCENARIO"; then
     if drive "$SCENARIO"; then
       echo "$SCENARIO: $(tail -n 1 "$OUT/$SCENARIO.log")"
@@ -60,7 +59,7 @@ done
 
 if has captures; then
   mkdir -p "$OUT/captures/run"
-  for FIXTURE in ${FIXTURES:-waiting-approval waiting-approval-exact waiting-approval-no-offer two-waiting}; do
+  for FIXTURE in ${FIXTURES:-waiting-approval waiting-approval-no-offer two-waiting}; do
     for THEME in ${THEMES:-dark light flexoki-dark}; do
       RUN="$OUT/captures/run/$FIXTURE.$THEME"
       if SCREEN_W=2880 SCREEN_H=1800 GDK_SCALE=2 "$HERE/run-headless.sh" "$RUN" --fidelity-fixture "$FIXTURE" --theme "$THEME" > "$RUN.log" 2>&1; then

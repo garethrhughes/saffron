@@ -413,7 +413,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private Task SendAsync(string text)
     {
-        if (_approval is { } approval && approval.TryTakeAnswer())
+        if (_approval is { } approval && approval.TryTakeAnswer(ApprovalAnswer.Deny))
         {
             return AnswerAsync(approval.Card.RequestSeq, ApprovalAnswer.Deny, text);
         }

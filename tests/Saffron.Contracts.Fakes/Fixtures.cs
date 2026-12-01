@@ -35,7 +35,6 @@ public static partial class Fixtures
     public const string RuntimeChanged = "runtime-changed";
     public const string RuntimeUntested = "runtime-untested";
     public const string WaitingApproval = "waiting-approval";
-    public const string WaitingApprovalExact = "waiting-approval-exact";
     public const string WaitingApprovalNoOffer = "waiting-approval-no-offer";
     public const string TwoWaiting = "two-waiting";
     public const string NewThreadProject = "new-thread-project";
@@ -79,7 +78,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalExact, WaitingApprovalNoOffer, TwoWaiting,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
     ];
@@ -109,10 +108,10 @@ public static partial class Fixtures
             FailedAfterTools => FailedPartWay(time),
             RuntimeChanged => UntrustedRuntime(time, RuntimeTrust.Changed),
             RuntimeUntested => UntrustedRuntime(time, RuntimeTrust.Untested),
-            WaitingApproval => Waiting(time, [new WaitingCommand("npm install --save-dev msw", ApprovalOfferKind.Prefix, "npm install")]),
-            WaitingApprovalExact => Waiting(time, [new WaitingCommand("npm test 2>&1 | tail -5", ApprovalOfferKind.Exact, null)]),
-            WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None, null)]),
-            TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact, null), new WaitingCommand("echo b", ApprovalOfferKind.Exact, null)]),
+            // DQ-37/47: Always allow is always the exact command; no fixture offers a prefix any more.
+            WaitingApproval => Waiting(time, [new WaitingCommand("npm install --save-dev msw", ApprovalOfferKind.Exact)]),
+            WaitingApprovalNoOffer => Waiting(time, [new WaitingCommand("python3 scripts/stall.py", ApprovalOfferKind.None)]),
+            TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact), new WaitingCommand("echo b", ApprovalOfferKind.Exact)]),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
             ThreadInWorktree => InWorktree(time),
@@ -352,7 +351,7 @@ public static partial class Fixtures
         return world;
     }
 
-    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer, string? OfferLabel);
+    private sealed record WaitingCommand(string Command, ApprovalOfferKind Offer);
 
     /// <summary>Core's sentence for the one catching rule of slice 2b (feature 0003, section 4.4, DQ-36).</summary>
     private const string EveryCommandAsks = "Every command asks first in this thread.";
@@ -379,7 +378,7 @@ public static partial class Fixtures
             cards.Add(new ApprovalCard(
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 "It adds a dev dependency so the contract tests can fake a provider that stalls.",
-                EveryCommandAsks, command.Offer, command.OfferLabel, MoreWaiting: 0));
+                EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0));
         }
 
         world.Threads.AddThread(

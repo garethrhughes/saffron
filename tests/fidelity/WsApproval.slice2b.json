@@ -1,13 +1,13 @@
 {
   "frame": "WsApproval.dc.html",
-  "note": "Feature 0003, section 6.2, on the waiting-approval fixture: x and size of Allow once, Always allow npm install in this thread and Deny, and of the card's needs-you diamond (the fourth span:Needs you in the frame). The side panel's diamond is compared on Main; this fixture's side panel has two rows that need you, so the id is not one box here. Every y is left out: the frame's workflow strip, step headers and the first step's output sit above the card, and a Scratchpad thread has none. Left out by name: the workflow strip, the step headers, the Changes panel, the developer and Ask before edits chips, and every position that depends on them. The card box and the tool box have no design id: they are reviewed by eye against reference/WsApproval.*.png (check-slice2b.sh writes the captures).",
+  "note": "Feature 0003, section 6.2, on the waiting-approval fixture: x and size of Allow once, Always allow this exact command (DQ-37/47) and Deny, and of the card's needs-you diamond (the fourth span:Needs you in the frame). The side panel's diamond is compared on Main; this fixture's side panel has two rows that need you, so the id is not one box here. Every y is left out: the frame's workflow strip, step headers and the first step's output sit above the card, and a Scratchpad thread has none. Left out by name: the workflow strip, the step headers, the Changes panel, the developer and Ask before edits chips, and every position that depends on them. The card box and the tool box have no design id: they are reviewed by eye against reference/WsApproval.*.png (check-slice2b.sh writes the captures).",
   "elements": [
     {
       "id": "button:Allow once",
       "compare": ["x", "w", "h"]
     },
     {
-      "id": "button:Always allow npm install in this thread",
+      "id": "button:Always allow this exact command",
       "compare": ["x", "w", "h"]
     },
     {

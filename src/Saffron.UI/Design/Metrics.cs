@@ -400,18 +400,23 @@ public static class Metrics
         public const double RaisedPaddingVertical = 6;
         public const double RaisedPaddingHorizontal = 12;
 
-        /// <summary>Always allow's words, in Geist Mono at 12px.</summary>
-        public const double OfferWordsSize = 12;
-
-        /// <summary>"The agent is paused": flex 1, at least 120 wide, right-aligned.</summary>
+        /// <summary>"The agent is paused", or "1 more waiting" in its place (DQ-38): flex 1, at least 120 wide, right-aligned.</summary>
         public const double PausedMinWidth = 120;
+
+        /// <summary>The rule's own line (ThreadCards, DQ-36): a 12px shield at stroke 2.2, 6 before the sentence.</summary>
+        public const double RuleGap = 6;
+        public const double RuleIconSize = 12;
+        public const double RuleIconStroke = 2.2;
+
+        /// <summary>The pressed button's spinner (ThreadCards, DQ-46): 12px, 6 before the label.</summary>
+        public const double SpinnerSize = 12;
+        public const double SpinnerGap = 6;
 
         public static readonly Thickness MarkMargin = new((MarkSlot - SidePanel.DiamondBox) / 2, 0);
         public static readonly Thickness CommandPadding = new(CommandPaddingHorizontal, CommandPaddingVertical);
         public static readonly Thickness RaisedPadding = new(RaisedPaddingHorizontal, RaisedPaddingVertical);
     }
 
-    /// <summary>PLACEHOLDER (DQ-33): the compact "Retried" row: a caption and the note, 8 apart.</summary>
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
     public static class RetriedRow
     {
