@@ -768,6 +768,8 @@ internal sealed partial class ThreadEngine(
                 WorkingDirectory = folder.WorkingDirectory,
                 Folder = folder.Kind,
                 WriteProtectedDirectories = folder.WriteProtected,
+                GitDirectory = folder.GitDirectory,
+                GitWorkTree = folder.GitWorkTree,
                 ProviderStateDirectory = paths.ProviderStateDirectory(entry.ProviderId, entry.Id),
                 Credential = settings.Credential,
                 GrantedTools = ScratchpadPolicy.Tools,

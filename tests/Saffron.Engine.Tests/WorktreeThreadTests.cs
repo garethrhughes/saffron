@@ -43,6 +43,9 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         TurnRequest request = _fixture.Provider.Requests.ShouldHaveSingleItem();
         (request.WorkingDirectory, request.Folder).ShouldBe((Path.Combine(path, "src/app"), FolderKind.Worktree));
         request.WriteProtectedDirectories.ShouldBe([Path.Combine(Common, "worktrees", thread.Value), Common]);
+
+        // Review round 3: the agent's git is pinned to the worktree's own git folder and root.
+        (request.GitDirectory, request.GitWorkTree).ShouldBe((Path.Combine(Common, "worktrees", thread.Value), path));
         if (!OperatingSystem.IsWindows())
         {
             File.GetUnixFileMode(_fixture.Paths.WorktreeRoot).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -159,6 +162,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         TurnRequest request = _fixture.Provider.Requests.ShouldHaveSingleItem();
         (request.WorkingDirectory, request.Folder).ShouldBe((_folder, FolderKind.Checkout));
         request.WriteProtectedDirectories.ShouldBe([Common, Path.Combine(_folder, ".husky")]);
+        (request.GitDirectory, request.GitWorkTree).ShouldBe((Common, _folder));
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(current => current.Header is not null);
         view.Header!.Location.Workspace.ShouldBe(WorkspaceKind.Checkout);

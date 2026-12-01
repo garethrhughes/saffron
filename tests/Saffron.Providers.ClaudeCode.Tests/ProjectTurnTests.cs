@@ -73,6 +73,18 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task A_worktree_turns_process_has_its_git_pinned()
+    {
+        // Review round 3: the CLI and every command it runs use the thread's own repository.
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _worktree));
+
+        await _fixture.RunAsync(WorktreeRequest() with { GitDirectory = _gitDirectory, GitWorkTree = _worktree });
+
+        IReadOnlyDictionary<string, string> environment = _fixture.Launcher.Starts.ShouldHaveSingleItem().Environment;
+        (environment["GIT_DIR"], environment["GIT_WORK_TREE"]).ShouldBe((_gitDirectory, _worktree));
+    }
+
+    [Fact]
     public async Task A_project_turn_does_not_require_the_placeholders_to_be_as_the_cli_makes_them()
     {
         // In a project these are the project's own files (section 5.2, point 1).

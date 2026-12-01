@@ -685,7 +685,7 @@ carry a command (git ignores `update = !cmd` from `.gitmodules`; `ext::` transpo
 ### 5.5 The 2c spawn contract (version 6)
 
 `SpawnContract.Version` goes from 5 (`src/Saffron.Providers.ClaudeCode/SpawnContract.cs:33`) to **6**, so every
-pin's preflight runs again, now with the canary (section 7).
+pin's preflight runs again, now with the canary (section 7). **As built after review round 3: 7**, adding the git pin of section 12.3, R3-2.
 
 **Environment**, added to `FixedEnvironment` (`SpawnContract.cs:61-82`) for every turn with tools:
 
@@ -1505,6 +1505,15 @@ broken once and seen red. **All changes pending review by Gareth Hughes.**
 | R2-3 | [Suggestion, adopted] Round 1's D refused `*.*`, `.*`, `*i*` | A part is refused when it matches `.git` as a glob **and** holds a literal `git` or starts `.g` (any case); `*.*`, `**/*.*`, `.*`, `*i*`, `.github/**` are given back | Adapter `A_glob_pattern_any_part_of_which_matches_dot_git_is_refused_as_repository` (`?git`, `*git`, `[.]git`, `.g*`, `{.git,x}` among 10), `A_glob_pattern_of_bare_wildcards_or_other_names_is_not` (9) |
 | R2-4 | [Low, infosec] Link intact but `worktree remove --force` failed: the worktree stayed | Fall back to `RemoveDirectly` (Saffron makes its own folders writable, never through a link; git's record removed only when its `gitdir` names the worktree) | Git `A_worktree_git_will_not_remove_is_removed_by_saffron_when_its_record_names_it`. The suggested plant (an agent-made `sub/.git` folder at a gitlink path) does not make `--force` fail on git 2.53 (checked by hand, corrections log 28); the test plants a read-only folder, which does |
 | R2-5 | Corrections log | Entries 27 and 28 | — |
+
+**Round 3** (reviewer BLOCK on one Major: pointing git at another repository puts agent-written config behind the `git` word):
+
+| # | Finding | Change | Tests (mutant seen red) |
+|---|---|---|---|
+| R3-1 | [Major] `git -C x diff` after the agent writes `x/.git/config` with `diff.external`; `git --git-dir=x/.git --work-tree=. diff`; `cd x && git log -p`; `(cd x; git diff)` | With a git or gh mention, `cd`, `pushd`, `popd` are unsure (state builtins). The allowed globals are only the inert ones: `--no-pager`, `-P`, `--no-replace-objects`, `--literal-pathspecs`, `--glob-pathspecs`, `--noglob-pathspecs`, `--icase-pathspecs`, `--no-optional-locks`. `-C`, `--git-dir`, `--work-tree`, `--namespace`, `--super-prefix`, `--exec-path`, `--config-env`, `-c` and `--bare` make the command unsure; their value is skipped so a publishing subcommand behind them is still Publish | Core `Pointing_git_at_another_repository_or_folder_is_unsure` (15 rows, the reviewer's four among them); `git -C sub log`, `git --git-dir=.git --work-tree=. status` and `cd sub && git status` moved there from the Plain table |
+| R3-2 | Same, across Bash calls: the CLI keeps the working folder between calls (R-030), so `cd x` in one call and `git diff` in the next passes a per-command guard (and an exact Always-allow for `git diff`) | **Contract 7:** a project turn's process gets absolute `GIT_DIR` (a worktree's administrative folder, a checkout's git dir), `GIT_WORK_TREE` (the worktree root or the repository root) and `GIT_CEILING_DIRECTORIES` (the work tree's parent), from `TurnRequest.GitDirectory`/`GitWorkTree` set by Core. The canary's runs A and B are pinned the same way. Git run in a nested `x/.git` reached by any `cd` reads the thread's repository; a subfolder of the worktree still works (`--show-prefix`, `status`). The version bump makes every pin's preflight run again | Adapter `A_project_turns_git_is_pinned_to_its_own_repository`, `A_scratchpad_turn_has_no_git_pin`, `A_worktree_turns_process_has_its_git_pinned`, `With_git_the_three_runs_pass_and_say_the_worktree_was_checked` (the canary's environments); real git `GitPinTests.Git_in_a_nested_repository_reads_the_pinned_repository_and_a_subfolder_still_works` (positive control: without the pin the nested config is read); Engine `A_worktree_thread_records_its_workspace_with_the_thread`, `A_checkout_thread_runs_in_the_project_folder` |
+| R3-3 | Residual | **Unverified, V2c-19, owed after Y-1's fix:** whether an environment change made in one Bash call (`unset GIT_DIR`, `export GIT_DIR=x/.git`) persists into the CLI's next Bash call. No command can run on the owner's machine (Y-1), so it cannot be checked here. If it persists, R3-2's pin can be undone across calls (the guard refuses both spellings within one call). Added to R-034 | — |
+| R3-4 | Corrections log | Entry 29 | — |
 
 **Infosec condition, recorded:** V2c-1 (the command half) and V2c-9 through the CLI must pass before any CLI version that
 can run commands on the owner's machine (after Y-1's fix) joins `TestedVersions`.

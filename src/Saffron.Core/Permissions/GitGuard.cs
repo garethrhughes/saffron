@@ -131,15 +131,21 @@ public static partial class GitGuard
     /// <summary>Forge command-line tools: every use is refused as publish (step 3; <c>hub</c> and <c>glab</c>: departure X2c-B1).</summary>
     private static readonly HashSet<string> Forges = new(StringComparer.Ordinal) { "gh", "hub", "glab" };
 
-    /// <summary>Global options that take no value (rule 4).</summary>
+    /// <summary>
+    /// Global options that take no value and change nothing about which repository or program git uses (rule 4; review
+    /// round 3): output and pathspec reading only. <c>--bare</c> is not here: it makes git read another layout.
+    /// </summary>
     private static readonly HashSet<string> GlobalFlags = new(StringComparer.Ordinal)
     {
-        "--no-pager", "-P", "--bare", "--no-replace-objects", "--literal-pathspecs", "--glob-pathspecs",
-        "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks",
+        "--no-pager", "-P", "--no-replace-objects", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+        "--icase-pathspecs", "--no-optional-locks",
     };
 
-    /// <summary>Global options that take a value, separately or after <c>=</c> (rule 4). <c>-C</c> only separately.</summary>
-    private static readonly string[] GlobalValueOptions = ["--git-dir", "--work-tree", "--namespace"];
+    /// <summary>
+    /// Global options that point git at another repository, folder or program (review round 3): their value is skipped so
+    /// a publishing subcommand is still seen, but the command is unsure. Any other option is unsure too.
+    /// </summary>
+    private static readonly string[] RedirectingValueOptions = ["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env", "-c"];
 
     public static GitGuardVerdict Check(string command)
     {
@@ -202,6 +208,7 @@ public static partial class GitGuard
     private static GitGuardVerdict ClassifyGit(IReadOnlyList<Word> words)
     {
         int index = 1;
+        bool redirected = false;
         while (index < words.Count)
         {
             Word word = words[index];
@@ -211,16 +218,22 @@ public static partial class GitGuard
             }
 
             string value = word.Value;
-            if (value == "-C" || GlobalValueOptions.Contains(value, StringComparer.Ordinal))
+            if (RedirectingValueOptions.Contains(value, StringComparer.Ordinal))
             {
                 if (index + 1 >= words.Count || !words[index + 1].IsLiteral)
                 {
                     return GitGuardVerdict.Unsure;
                 }
 
+                redirected = true;
                 index += 2;
             }
-            else if (GlobalFlags.Contains(value) || GlobalValueOptions.Any(option => value.StartsWith(option + "=", StringComparison.Ordinal)))
+            else if (RedirectingValueOptions.Any(option => option.StartsWith("--", StringComparison.Ordinal) && value.StartsWith(option + "=", StringComparison.Ordinal)) || value == "--bare")
+            {
+                redirected = true;
+                index++;
+            }
+            else if (GlobalFlags.Contains(value))
             {
                 index++;
             }
@@ -237,6 +250,12 @@ public static partial class GitGuard
         if (index >= words.Count)
         {
             return GitGuardVerdict.Unsure;
+        }
+
+        if (redirected)
+        {
+            // Review round 3: another repository's config (one the agent wrote) would be behind git. Publish still wins.
+            return PublishSubcommands.Contains(words[index].Value) ? GitGuardVerdict.Publish : GitGuardVerdict.Unsure;
         }
 
         string subcommand = words[index].Value;
@@ -347,7 +366,7 @@ public static partial class GitGuard
     private static readonly HashSet<string> StateBuiltins = new(StringComparer.Ordinal)
     {
         "export", "declare", "typeset", "readonly", "local", "unset", "source", ".", "hash", "alias", "enable", "builtin",
-        "command", "shopt", "eval", "exec", "function",
+        "command", "shopt", "eval", "exec", "function", "cd", "pushd", "popd",
     };
 
     /// <summary>

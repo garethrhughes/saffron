@@ -34,7 +34,7 @@ public static class SpawnContract
     /// slice 2c's git environment, the git deny rules, the project policy and <c>denyWrite</c> (feature 0004, section 5.5),
     /// and the isolation canary in the preflight (section 7).
     /// </summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -153,7 +153,7 @@ public static class SpawnContract
     }
 
     /// <summary>The whole environment of a turn's process; with <paramref name="bridge"/>, the hub's endpoint and the run's capability too.</summary>
-    public static Dictionary<string, string> Environment(IReadOnlyDictionary<string, string> passThrough, string configDirectory, string? token, BridgeLaunch? bridge = null)
+    public static Dictionary<string, string> Environment(IReadOnlyDictionary<string, string> passThrough, string configDirectory, string? token, BridgeLaunch? bridge = null, GitPin? git = null)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         Dictionary<string, string> environment = new(StringComparer.Ordinal);
@@ -180,6 +180,15 @@ public static class SpawnContract
         {
             environment[BridgeEndpointVariable] = bridge.Endpoint;
             environment[BridgeCapabilityVariable] = bridge.Capability;
+        }
+
+        if (git is not null)
+        {
+            // Review round 3 (contract 7): the agent's git, and the CLI's own, use the thread's repository whatever folder
+            // a command runs in; discovery never climbs above the work tree's folder.
+            environment["GIT_DIR"] = git.GitDirectory;
+            environment["GIT_WORK_TREE"] = git.WorkTree;
+            environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(git.WorkTree)) ?? git.WorkTree;
         }
 
         return environment;
@@ -288,16 +297,17 @@ public static class SpawnContract
         ArgumentNullException.ThrowIfNull(request);
         bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
-            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge), Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null),
+            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge),
+            Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree) : null),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
     }
 
     /// <summary>The preflight (feature 0002, section 2.5; feature 0003, section 3.6): the turn contract with the six tools and the bridge, fresh folders, and no token variable at all.</summary>
-    public static ProcessStart Preflight(RuntimePin pin, NewSession session, string modelAlias, string configDirectory, string workDirectory, IReadOnlyDictionary<string, string> passThrough, BridgeLaunch bridge)
+    public static ProcessStart Preflight(RuntimePin pin, NewSession session, string modelAlias, string configDirectory, string workDirectory, IReadOnlyDictionary<string, string> passThrough, BridgeLaunch bridge, GitPin? git = null)
     {
         ArgumentNullException.ThrowIfNull(pin);
         return new ProcessStart(
-            pin.ResolvedPath, Arguments(modelAlias, session, Tools, bridge), Environment(passThrough, configDirectory, token: null, bridge), workDirectory, OwnSession: true, KillOnParentExit: true);
+            pin.ResolvedPath, Arguments(modelAlias, session, Tools, bridge), Environment(passThrough, configDirectory, token: null, bridge, git), workDirectory, OwnSession: true, KillOnParentExit: true);
     }
 
     /// <summary>The inline <c>--mcp-config</c> (section 3.2): the bridge, by its absolute path, with the progress interval and the largest timeout.</summary>
@@ -514,3 +524,6 @@ public static class SpawnContract
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 }
+
+/// <summary>A project turn's git, pinned (review round 3): its git folder and its work tree's root, both absolute.</summary>
+public sealed record GitPin(string GitDirectory, string WorkTree);

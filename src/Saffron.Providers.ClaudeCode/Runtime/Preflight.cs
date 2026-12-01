@@ -321,7 +321,11 @@ public sealed partial class ClaudeCodeProvider
         try
         {
             BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(folder));
-            process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch));
+            // Review round 3: a canary run with git is pinned to the canary's repository, as a project turn is to its own.
+            GitPin? git = canary is null || folder.WriteProtected.Count == 0 ? null
+                : folder.Kind == FolderKind.Worktree ? new GitPin(canary.WorktreeGitDirectory, canary.Worktree)
+                : new GitPin(canary.GitDirectory, canary.Repository);
+            process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch, git));
         }
         catch (Win32Exception)
         {

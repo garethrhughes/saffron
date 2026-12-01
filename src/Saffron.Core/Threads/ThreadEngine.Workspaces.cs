@@ -59,7 +59,8 @@ internal sealed partial class ThreadEngine
             : SendBlock.None;
 
     /// <summary>Where a turn runs, the folder policy's kind, what it may not write, and why it cannot run, if it cannot.</summary>
-    private sealed record TurnFolder(string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem);
+    /// <param name="GitDirectory">The thread's own git folder, and <paramref name="GitWorkTree"/> its root: the agent's git is pinned to them (review round 3).</param>
+    private sealed record TurnFolder(string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null);
 
     private async Task<TurnFolder> TurnFolderAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
@@ -73,7 +74,7 @@ internal sealed partial class ThreadEngine
         if (workspace.Kind == WorkspaceKind.Worktree)
         {
             string? problem = Directory.Exists(workspace.WorkingDirectory) ? null : WorkspaceMissingCode;
-            return new TurnFolder(workspace.WorkingDirectory, FolderKind.Worktree, protectedFolders, problem);
+            return new TurnFolder(workspace.WorkingDirectory, FolderKind.Worktree, protectedFolders, problem, workspace.GitDirectory, WorktreeRoot(workspace));
         }
 
         if (projects.Find(entry.ProjectId) is not ProjectRecord project || !projects.IsAvailable(project))
@@ -87,7 +88,8 @@ internal sealed partial class ThreadEngine
             protectedFolders.Add(Path.Combine(repository.Facts.TopLevel, hooks));
         }
 
-        return new TurnFolder(workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null);
+        return new TurnFolder(
+            workspace.WorkingDirectory, FolderKind.Checkout, protectedFolders, null, workspace.GitDirectory, workspace.GitDirectory is null ? null : workspace.RepositoryRoot);
     }
 
     private async Task<StartThreadResult> StartProjectAsync(ProjectSource source, string text, Placement? placement, CancellationToken cancellationToken)

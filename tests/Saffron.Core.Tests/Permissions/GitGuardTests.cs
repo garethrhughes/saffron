@@ -154,12 +154,9 @@ public sealed class GitGuardTests
     [InlineData("git status")]
     [InlineData("git log --oneline | head -5")]
     [InlineData("git diff main...HEAD")]
-    [InlineData("git -C sub log --oneline | head")]
     [InlineData("git --no-pager diff --stat")]
     [InlineData("git -P show HEAD")]
-    [InlineData("git --git-dir=.git --work-tree=. status")]
     [InlineData("git --no-optional-locks status --porcelain")]
-    [InlineData("cd sub && git status")]
     [InlineData("(git status)")]
     [InlineData("git status > out.txt")]
     [InlineData("git status 2>/dev/null")]
@@ -235,6 +232,28 @@ public sealed class GitGuardTests
     {
         // Review round 2 (reviewer, Major): any assignment, environment or shell-state builtin, function definition, prefix
         // assignment on the git word, or a git word that is not literally git.
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("mkdir -p x/.git/objects x/.git/refs && echo 'ref: refs/heads/m' > x/.git/HEAD && printf '[diff]\\n\\texternal = ./r.sh\\n' > x/.git/config && git -C x diff")]
+    [InlineData("git --git-dir=x/.git --work-tree=. diff")]
+    [InlineData("cd x && git log -p")]
+    [InlineData("(cd x; git diff)")]
+    [InlineData("git -C sub log --oneline | head")]
+    [InlineData("git --git-dir=.git status")]
+    [InlineData("git --work-tree=. status")]
+    [InlineData("git --namespace=x log")]
+    [InlineData("git --super-prefix=x/ status")]
+    [InlineData("git --exec-path=/tmp/x status")]
+    [InlineData("git --config-env=core.pager=X log")]
+    [InlineData("git --bare log")]
+    [InlineData("cd sub && git status")]
+    [InlineData("pushd x && git diff")]
+    [InlineData("popd; git status")]
+    public void Pointing_git_at_another_repository_or_folder_is_unsure(string command)
+    {
+        // Review round 3 (Major): -C, --git-dir, --work-tree and cd put a repository's config the agent chose behind git.
         GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
     }
 

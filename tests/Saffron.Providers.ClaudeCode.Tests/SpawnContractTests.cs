@@ -76,8 +76,28 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(6);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(6);
+        SpawnContract.Version.ShouldBe(7);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(7);
+    }
+
+    [Fact]
+    public void A_project_turns_git_is_pinned_to_its_own_repository()
+    {
+        // Review round 3: GIT_DIR and GIT_WORK_TREE, absolute, so a persisted cd into an agent-made x/.git is not used.
+        Dictionary<string, string> environment = SpawnContract.Environment(
+            new Dictionary<string, string>(), "/cfg", token: null, bridge: null, new GitPin("/home/someone/src/app/.git/worktrees/t1", "/data/worktrees/p1/t1"));
+
+        (environment["GIT_DIR"], environment["GIT_WORK_TREE"], environment["GIT_CEILING_DIRECTORIES"])
+            .ShouldBe(("/home/someone/src/app/.git/worktrees/t1", "/data/worktrees/p1/t1", "/data/worktrees/p1"));
+    }
+
+    [Fact]
+    public void A_scratchpad_turn_has_no_git_pin()
+    {
+        Dictionary<string, string> environment = SpawnContract.Environment(new Dictionary<string, string>(), "/cfg", token: null);
+
+        environment.Keys.ShouldNotContain("GIT_DIR");
+        environment.Keys.ShouldNotContain("GIT_WORK_TREE");
     }
 
     [Fact]

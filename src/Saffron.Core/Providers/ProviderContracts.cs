@@ -139,6 +139,16 @@ public sealed record TurnRequest
     /// </summary>
     public IReadOnlyList<string> WriteProtectedDirectories { get; init; } = [];
 
+    /// <summary>
+    /// The thread's own git folder (a worktree's administrative folder, or a checkout's git dir) and its work tree's root,
+    /// absolute: the agent's git is pinned to them whatever folder a command runs in (review round 3). Null for the
+    /// Scratchpad and a folder that is not a repository.
+    /// </summary>
+    public string? GitDirectory { get; init; }
+
+    /// <summary>See <see cref="GitDirectory"/>.</summary>
+    public string? GitWorkTree { get; init; }
+
     // Slice 2 and later, each an optional init property: InstructionsFile, ExtraReadableDirectories,
     // McpEndpoint, PermissionMode, PermissionRules, OutputSchema, Limits.
 }
