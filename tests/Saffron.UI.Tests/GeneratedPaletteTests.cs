@@ -31,7 +31,7 @@ public sealed class GeneratedPaletteTests
     {
         SaffronPalette palette = Themes.Find(theme)!;
 
-        Css[theme].Count.ShouldBe(27);
+        Css[theme].Count.ShouldBe(39);
         foreach ((string role, string hex) in Css[theme])
         {
             PropertyInfo? property = typeof(SaffronPalette).GetProperty(Pascal(role));
@@ -62,7 +62,7 @@ public sealed class GeneratedPaletteTests
         Hex(palette.DiffAddBg).ShouldBe(Css[theme]["ok"] + "29");
         Hex(palette.DiffDelBg).ShouldBe(Css[theme]["danger"] + "29");
         Hex(palette.SelectionBg).ShouldBe(Css[theme]["accent"] + "47");
-        Hex(palette.FocusRing).ShouldBe(Css[theme]["accent"] + "59");
+        Hex(palette.FocusRing).ShouldBe(Css[theme]["accent"] + "ff");
         Hex(palette.WarnWash).ShouldBe(Css[theme]["warn"] + "24");
         Hex(palette.WarnMark).ShouldBe(Css[theme]["warn"] + "38");
         Hex(palette.MarkPetalCentre).ShouldBe("#a78bfaff");

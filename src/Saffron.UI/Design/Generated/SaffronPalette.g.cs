@@ -96,6 +96,90 @@ public sealed record SaffronPalette
     /// <summary>Color.TermBg.</summary>
     public required Color TermBg { get; init; }
 
+    /// <summary>Color.HoverWash.</summary>
+    public required Color HoverWash { get; init; }
+
+    /// <summary>Color.PressWash.</summary>
+    public required Color PressWash { get; init; }
+
+    /// <summary>Color.PrimaryHover.</summary>
+    public required Color PrimaryHover { get; init; }
+
+    /// <summary>Color.PrimaryPress.</summary>
+    public required Color PrimaryPress { get; init; }
+
+    /// <summary>Color.RailActionHover.</summary>
+    public required Color RailActionHover { get; init; }
+
+    /// <summary>Color.RailActionPress.</summary>
+    public required Color RailActionPress { get; init; }
+
+    /// <summary>Color.FocusRing.</summary>
+    public required Color FocusRing { get; init; }
+
+    /// <summary>Color.BarHover.</summary>
+    public required Color BarHover { get; init; }
+
+    /// <summary>Color.BarPress.</summary>
+    public required Color BarPress { get; init; }
+
+    /// <summary>Color.BarFocus.</summary>
+    public required Color BarFocus { get; init; }
+
+    /// <summary>Color.Link.</summary>
+    public required Color Link { get; init; }
+
+    /// <summary>Color.LinkHover.</summary>
+    public required Color LinkHover { get; init; }
+
+    /// <summary>Color.SwitchThumb.</summary>
+    public required Color SwitchThumb { get; init; }
+
+    /// <summary>Color.Tag1.</summary>
+    public required Color Tag1 { get; init; }
+
+    /// <summary>Color.Tag2.</summary>
+    public required Color Tag2 { get; init; }
+
+    /// <summary>Color.Tag3.</summary>
+    public required Color Tag3 { get; init; }
+
+    /// <summary>Color.Tag4.</summary>
+    public required Color Tag4 { get; init; }
+
+    /// <summary>Color.AttentionBar.</summary>
+    public required Color AttentionBar { get; init; }
+
+    /// <summary>Color.MarkPetalCentre.</summary>
+    public required Color MarkPetalCentre { get; init; }
+
+    /// <summary>Color.MarkPetalSide.</summary>
+    public required Color MarkPetalSide { get; init; }
+
+    /// <summary>Color.SaffronGold.</summary>
+    public required Color SaffronGold { get; init; }
+
+    /// <summary>Color.WinCloseHover.</summary>
+    public required Color WinCloseHover { get; init; }
+
+    /// <summary>Color.WinClosePress.</summary>
+    public required Color WinClosePress { get; init; }
+
+    /// <summary>Color.WinCloseInk.</summary>
+    public required Color WinCloseInk { get; init; }
+
+    /// <summary>Color.ScrollThumb.</summary>
+    public required Color ScrollThumb { get; init; }
+
+    /// <summary>Color.ScrollThumbHover.</summary>
+    public required Color ScrollThumbHover { get; init; }
+
+    /// <summary>Color.Scrim.</summary>
+    public required Color Scrim { get; init; }
+
+    /// <summary>Color.PopShadow.</summary>
+    public required Color PopShadow { get; init; }
+
     /// <summary>Color.DiffAddBg.</summary>
     public required Color DiffAddBg { get; init; }
 
@@ -105,14 +189,26 @@ public sealed record SaffronPalette
     /// <summary>Color.SelectionBg.</summary>
     public required Color SelectionBg { get; init; }
 
-    /// <summary>Color.FocusRing.</summary>
-    public required Color FocusRing { get; init; }
-
     /// <summary>Color.WarnWash.</summary>
     public required Color WarnWash { get; init; }
 
     /// <summary>Color.WarnMark.</summary>
     public required Color WarnMark { get; init; }
+
+    /// <summary>Color.DangerHover.</summary>
+    public required Color DangerHover { get; init; }
+
+    /// <summary>Color.DangerPress.</summary>
+    public required Color DangerPress { get; init; }
+
+    /// <summary>Color.WindowEdge.</summary>
+    public required Color WindowEdge { get; init; }
+
+    /// <summary>Color.RaisedHover.</summary>
+    public required Color RaisedHover { get; init; }
+
+    /// <summary>Color.RaisedPress.</summary>
+    public required Color RaisedPress { get; init; }
 
     /// <summary>Color.TopBarFieldBorder.</summary>
     public required Color TopBarFieldBorder { get; init; }
@@ -126,14 +222,11 @@ public sealed record SaffronPalette
     /// <summary>Color.TopBarControlFill.</summary>
     public required Color TopBarControlFill { get; init; }
 
-    /// <summary>Color.MarkPetalCentre.</summary>
-    public required Color MarkPetalCentre { get; init; }
+    /// <summary>Color.TopBarControlHover.</summary>
+    public required Color TopBarControlHover { get; init; }
 
-    /// <summary>Color.MarkPetalSide.</summary>
-    public required Color MarkPetalSide { get; init; }
-
-    /// <summary>Color.SaffronGold.</summary>
-    public required Color SaffronGold { get; init; }
+    /// <summary>Color.TopBarControlPress.</summary>
+    public required Color TopBarControlPress { get; init; }
 
     public static SaffronPalette Dark { get; } = new()
     {
@@ -165,19 +258,50 @@ public sealed record SaffronPalette
         KbdBg = Color.FromRgba(0x2c, 0x31, 0x3a, 0xff), // --kbd-bg in tokens.css
         KbdInk = Color.FromRgba(0xab, 0xb2, 0xbf, 0xff), // --kbd-ink in tokens.css
         TermBg = Color.FromRgba(0x21, 0x25, 0x2b, 0xff), // --term-bg in tokens.css
+        HoverWash = Color.FromRgba(0xd7, 0xdc, 0xe5, 0x14), // --hover-wash in tokens.css: color-mix(in srgb, var(--title-ink) 8%, transparent)
+        PressWash = Color.FromRgba(0xd7, 0xdc, 0xe5, 0x24), // --press-wash in tokens.css: color-mix(in srgb, var(--title-ink) 14%, transparent)
+        PrimaryHover = Color.FromRgba(0x5c, 0x83, 0xcc, 0xff), // --primary-hover in tokens.css: color-mix(in srgb, var(--primary) 86%, var(--title-ink))
+        PrimaryPress = Color.FromRgba(0x6d, 0x8f, 0xd0, 0xff), // --primary-press in tokens.css: color-mix(in srgb, var(--primary) 74%, var(--title-ink))
+        RailActionHover = Color.FromRgba(0x74, 0xb7, 0xef, 0xff), // --rail-action-hover in tokens.css: color-mix(in srgb, var(--rail-action) 86%, var(--rail-icon-active))
+        RailActionPress = Color.FromRgba(0x53, 0x92, 0xc6, 0xff), // --rail-action-press in tokens.css: color-mix(in srgb, var(--rail-action) 80%, var(--rail-bg))
+        FocusRing = Color.FromRgba(0x61, 0xaf, 0xef, 0xff), // --focus-ring in tokens.css: var(--accent)
+        BarHover = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // --bar-hover in tokens.css: rgba(255,255,255,0.10)
+        BarPress = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // --bar-press in tokens.css: rgba(255,255,255,0.16)
+        BarFocus = Color.FromRgba(0x61, 0xaf, 0xef, 0xff), // --bar-focus in tokens.css: var(--rail-indicator)
+        Link = Color.FromRgba(0x61, 0xaf, 0xef, 0xff), // --link in tokens.css: var(--accent)
+        LinkHover = Color.FromRgba(0x7f, 0xba, 0xed, 0xff), // --link-hover in tokens.css: color-mix(in srgb, var(--accent) 75%, var(--title-ink))
+        SwitchThumb = Color.FromRgba(0xff, 0xff, 0xff, 0xff), // --switch-thumb in tokens.css
+        Tag1 = Color.FromRgba(0x56, 0xb6, 0xc2, 0xff), // --tag-1 in tokens.css
+        Tag2 = Color.FromRgba(0xd1, 0x9a, 0x66, 0xff), // --tag-2 in tokens.css
+        Tag3 = Color.FromRgba(0xc6, 0x78, 0xdd, 0xff), // --tag-3 in tokens.css
+        Tag4 = Color.FromRgba(0x98, 0xc3, 0x79, 0xff), // --tag-4 in tokens.css
+        AttentionBar = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // --attention-bar in tokens.css
+        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // --mark-petal-centre in tokens.css
+        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // --mark-petal-side in tokens.css
+        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // --saffron-gold in tokens.css
+        WinCloseHover = Color.FromRgba(0xc4, 0x2b, 0x1c, 0xff), // --win-close-hover in tokens.css
+        WinClosePress = Color.FromRgba(0xa7, 0x24, 0x14, 0xff), // --win-close-press in tokens.css
+        WinCloseInk = Color.FromRgba(0xff, 0xff, 0xff, 0xff), // --win-close-ink in tokens.css
+        ScrollThumb = Color.FromRgba(0x9d, 0xa5, 0xb4, 0x66), // --scroll-thumb in tokens.css: color-mix(in srgb, var(--text-secondary) 40%, transparent)
+        ScrollThumbHover = Color.FromRgba(0x9d, 0xa5, 0xb4, 0xa6), // --scroll-thumb-hover in tokens.css: color-mix(in srgb, var(--text-secondary) 65%, transparent)
+        Scrim = Color.FromRgba(0x1b, 0x1e, 0x24, 0x8c), // --scrim in tokens.css: color-mix(in srgb, var(--rail-bg) 55%, transparent)
+        PopShadow = Color.FromRgba(0x1b, 0x1e, 0x24, 0x80), // --pop-shadow in tokens.css: color-mix(in srgb, var(--rail-bg) 50%, transparent)
         DiffAddBg = Color.FromRgba(0x98, 0xc3, 0x79, 0x29), // --ok at 16% alpha
         DiffDelBg = Color.FromRgba(0xe0, 0x6c, 0x75, 0x29), // --danger at 16% alpha
         SelectionBg = Color.FromRgba(0x61, 0xaf, 0xef, 0x47), // --accent at 28% alpha
-        FocusRing = Color.FromRgba(0x61, 0xaf, 0xef, 0x59), // --accent at 35% alpha
         WarnWash = Color.FromRgba(0xe5, 0xc0, 0x7b, 0x24), // --warn at 14% alpha
         WarnMark = Color.FromRgba(0xe5, 0xc0, 0x7b, 0x38), // --warn at 22% alpha
+        DangerHover = Color.FromRgba(0xe0, 0x6c, 0x75, 0x1f), // --danger at 12% alpha
+        DangerPress = Color.FromRgba(0xe0, 0x6c, 0x75, 0x33), // --danger at 20% alpha
+        WindowEdge = Color.FromRgba(0xd7, 0xdc, 0xe5, 0x1a), // --title-ink at 10% alpha
+        RaisedHover = Color.FromRgba(0x4a, 0x50, 0x5d, 0xff), // --hover-wash over --surface-raised
+        RaisedPress = Color.FromRgba(0x54, 0x59, 0x66, 0xff), // --press-wash over --surface-raised
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
         TopBarControlFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1f), // rgba(255, 255, 255, 0.12), Linux window buttons
-        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // #a78bfa, the app mark's centre petal at small sizes
-        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // #8b5cf6, the app mark's side petals at small sizes
-        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, the app mark's threads and the status pill's diamond
+        TopBarControlHover = Color.FromRgba(0xff, 0xff, 0xff, 0x33), // rgba(255, 255, 255, 0.20), Linux window buttons, hovered
+        TopBarControlPress = Color.FromRgba(0xff, 0xff, 0xff, 0x47), // rgba(255, 255, 255, 0.28), Linux window buttons, pressed
     };
 
     public static SaffronPalette Light { get; } = new()
@@ -210,19 +334,50 @@ public sealed record SaffronPalette
         KbdBg = Color.FromRgba(0xf8, 0xfa, 0xfc, 0xff), // --kbd-bg in tokens.css
         KbdInk = Color.FromRgba(0x33, 0x41, 0x55, 0xff), // --kbd-ink in tokens.css
         TermBg = Color.FromRgba(0xf8, 0xfa, 0xfc, 0xff), // --term-bg in tokens.css
+        HoverWash = Color.FromRgba(0x0f, 0x17, 0x2a, 0x14), // --hover-wash in tokens.css: color-mix(in srgb, var(--title-ink) 8%, transparent)
+        PressWash = Color.FromRgba(0x0f, 0x17, 0x2a, 0x24), // --press-wash in tokens.css: color-mix(in srgb, var(--title-ink) 14%, transparent)
+        PrimaryHover = Color.FromRgba(0x22, 0x58, 0xd0, 0xff), // --primary-hover in tokens.css: color-mix(in srgb, var(--primary) 86%, var(--title-ink))
+        PrimaryPress = Color.FromRgba(0x1f, 0x4f, 0xb9, 0xff), // --primary-press in tokens.css: color-mix(in srgb, var(--primary) 74%, var(--title-ink))
+        RailActionHover = Color.FromRgba(0x3b, 0x66, 0xdd, 0xff), // --rail-action-hover in tokens.css: color-mix(in srgb, var(--rail-action) 86%, var(--rail-icon-active))
+        RailActionPress = Color.FromRgba(0x1a, 0x43, 0xb5, 0xff), // --rail-action-press in tokens.css: color-mix(in srgb, var(--rail-action) 80%, var(--rail-bg))
+        FocusRing = Color.FromRgba(0x1d, 0x4e, 0xd8, 0xff), // --focus-ring in tokens.css: var(--accent)
+        BarHover = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // --bar-hover in tokens.css: rgba(255,255,255,0.10)
+        BarPress = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // --bar-press in tokens.css: rgba(255,255,255,0.16)
+        BarFocus = Color.FromRgba(0x48, 0x7c, 0xee, 0xff), // --bar-focus in tokens.css: var(--rail-indicator)
+        Link = Color.FromRgba(0x1d, 0x4e, 0xd8, 0xff), // --link in tokens.css: var(--accent)
+        LinkHover = Color.FromRgba(0x1a, 0x40, 0xad, 0xff), // --link-hover in tokens.css: color-mix(in srgb, var(--accent) 75%, var(--title-ink))
+        SwitchThumb = Color.FromRgba(0xff, 0xff, 0xff, 0xff), // --switch-thumb in tokens.css
+        Tag1 = Color.FromRgba(0x0e, 0x74, 0x90, 0xff), // --tag-1 in tokens.css
+        Tag2 = Color.FromRgba(0xb4, 0x53, 0x09, 0xff), // --tag-2 in tokens.css
+        Tag3 = Color.FromRgba(0x7c, 0x3a, 0xed, 0xff), // --tag-3 in tokens.css
+        Tag4 = Color.FromRgba(0x15, 0x80, 0x3d, 0xff), // --tag-4 in tokens.css
+        AttentionBar = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // --attention-bar in tokens.css
+        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // --mark-petal-centre in tokens.css
+        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // --mark-petal-side in tokens.css
+        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // --saffron-gold in tokens.css
+        WinCloseHover = Color.FromRgba(0xc4, 0x2b, 0x1c, 0xff), // --win-close-hover in tokens.css
+        WinClosePress = Color.FromRgba(0xa7, 0x24, 0x14, 0xff), // --win-close-press in tokens.css
+        WinCloseInk = Color.FromRgba(0xff, 0xff, 0xff, 0xff), // --win-close-ink in tokens.css
+        ScrollThumb = Color.FromRgba(0x47, 0x55, 0x69, 0x66), // --scroll-thumb in tokens.css: color-mix(in srgb, var(--text-secondary) 40%, transparent)
+        ScrollThumbHover = Color.FromRgba(0x47, 0x55, 0x69, 0xa6), // --scroll-thumb-hover in tokens.css: color-mix(in srgb, var(--text-secondary) 65%, transparent)
+        Scrim = Color.FromRgba(0x0f, 0x17, 0x2a, 0x8c), // --scrim in tokens.css: color-mix(in srgb, var(--rail-bg) 55%, transparent)
+        PopShadow = Color.FromRgba(0x0f, 0x17, 0x2a, 0x80), // --pop-shadow in tokens.css: color-mix(in srgb, var(--rail-bg) 50%, transparent)
         DiffAddBg = Color.FromRgba(0x15, 0x80, 0x3d, 0x29), // --ok at 16% alpha
         DiffDelBg = Color.FromRgba(0x99, 0x1b, 0x1b, 0x29), // --danger at 16% alpha
         SelectionBg = Color.FromRgba(0x1d, 0x4e, 0xd8, 0x47), // --accent at 28% alpha
-        FocusRing = Color.FromRgba(0x1d, 0x4e, 0xd8, 0x59), // --accent at 35% alpha
         WarnWash = Color.FromRgba(0x92, 0x40, 0x0e, 0x24), // --warn at 14% alpha
         WarnMark = Color.FromRgba(0x92, 0x40, 0x0e, 0x38), // --warn at 22% alpha
+        DangerHover = Color.FromRgba(0x99, 0x1b, 0x1b, 0x1f), // --danger at 12% alpha
+        DangerPress = Color.FromRgba(0x99, 0x1b, 0x1b, 0x33), // --danger at 20% alpha
+        WindowEdge = Color.FromRgba(0x0f, 0x17, 0x2a, 0x1a), // --title-ink at 10% alpha
+        RaisedHover = Color.FromRgba(0xd1, 0xd8, 0xe0, 0xff), // --hover-wash over --surface-raised
+        RaisedPress = Color.FromRgba(0xc4, 0xca, 0xd4, 0xff), // --press-wash over --surface-raised
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
         TopBarControlFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1f), // rgba(255, 255, 255, 0.12), Linux window buttons
-        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // #a78bfa, the app mark's centre petal at small sizes
-        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // #8b5cf6, the app mark's side petals at small sizes
-        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, the app mark's threads and the status pill's diamond
+        TopBarControlHover = Color.FromRgba(0xff, 0xff, 0xff, 0x33), // rgba(255, 255, 255, 0.20), Linux window buttons, hovered
+        TopBarControlPress = Color.FromRgba(0xff, 0xff, 0xff, 0x47), // rgba(255, 255, 255, 0.28), Linux window buttons, pressed
     };
 
     public static SaffronPalette FlexokiDark { get; } = new()
@@ -255,19 +410,50 @@ public sealed record SaffronPalette
         KbdBg = Color.FromRgba(0x1c, 0x1b, 0x1a, 0xff), // --kbd-bg in tokens.css
         KbdInk = Color.FromRgba(0xb7, 0xb5, 0xac, 0xff), // --kbd-ink in tokens.css
         TermBg = Color.FromRgba(0x1c, 0x1b, 0x1a, 0xff), // --term-bg in tokens.css
+        HoverWash = Color.FromRgba(0xe6, 0xe4, 0xd9, 0x14), // --hover-wash in tokens.css: color-mix(in srgb, var(--title-ink) 8%, transparent)
+        PressWash = Color.FromRgba(0xe6, 0xe4, 0xd9, 0x24), // --press-wash in tokens.css: color-mix(in srgb, var(--title-ink) 14%, transparent)
+        PrimaryHover = Color.FromRgba(0x52, 0xb1, 0xa7, 0xff), // --primary-hover in tokens.css: color-mix(in srgb, var(--primary) 86%, var(--title-ink))
+        PrimaryPress = Color.FromRgba(0x67, 0xb8, 0xae, 0xff), // --primary-press in tokens.css: color-mix(in srgb, var(--primary) 74%, var(--title-ink))
+        RailActionHover = Color.FromRgba(0x54, 0xb3, 0xa9, 0xff), // --rail-action-hover in tokens.css: color-mix(in srgb, var(--rail-action) 86%, var(--rail-icon-active))
+        RailActionPress = Color.FromRgba(0x32, 0x8a, 0x82, 0xff), // --rail-action-press in tokens.css: color-mix(in srgb, var(--rail-action) 80%, var(--rail-bg))
+        FocusRing = Color.FromRgba(0x3a, 0xa9, 0x9f, 0xff), // --focus-ring in tokens.css: var(--accent)
+        BarHover = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // --bar-hover in tokens.css: rgba(255,255,255,0.10)
+        BarPress = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // --bar-press in tokens.css: rgba(255,255,255,0.16)
+        BarFocus = Color.FromRgba(0x3a, 0xa9, 0x9f, 0xff), // --bar-focus in tokens.css: var(--rail-indicator)
+        Link = Color.FromRgba(0x3a, 0xa9, 0x9f, 0xff), // --link in tokens.css: var(--accent)
+        LinkHover = Color.FromRgba(0x65, 0xb8, 0xae, 0xff), // --link-hover in tokens.css: color-mix(in srgb, var(--accent) 75%, var(--title-ink))
+        SwitchThumb = Color.FromRgba(0xf2, 0xf0, 0xe5, 0xff), // --switch-thumb in tokens.css
+        Tag1 = Color.FromRgba(0x3a, 0xa9, 0x9f, 0xff), // --tag-1 in tokens.css
+        Tag2 = Color.FromRgba(0xda, 0x70, 0x2c, 0xff), // --tag-2 in tokens.css
+        Tag3 = Color.FromRgba(0x8b, 0x7e, 0xc8, 0xff), // --tag-3 in tokens.css
+        Tag4 = Color.FromRgba(0x87, 0x9a, 0x39, 0xff), // --tag-4 in tokens.css
+        AttentionBar = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // --attention-bar in tokens.css
+        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // --mark-petal-centre in tokens.css
+        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // --mark-petal-side in tokens.css
+        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // --saffron-gold in tokens.css
+        WinCloseHover = Color.FromRgba(0xc4, 0x2b, 0x1c, 0xff), // --win-close-hover in tokens.css
+        WinClosePress = Color.FromRgba(0xa7, 0x24, 0x14, 0xff), // --win-close-press in tokens.css
+        WinCloseInk = Color.FromRgba(0xff, 0xff, 0xff, 0xff), // --win-close-ink in tokens.css
+        ScrollThumb = Color.FromRgba(0xb7, 0xb5, 0xac, 0x66), // --scroll-thumb in tokens.css: color-mix(in srgb, var(--text-secondary) 40%, transparent)
+        ScrollThumbHover = Color.FromRgba(0xb7, 0xb5, 0xac, 0xa6), // --scroll-thumb-hover in tokens.css: color-mix(in srgb, var(--text-secondary) 65%, transparent)
+        Scrim = Color.FromRgba(0x10, 0x0f, 0x0f, 0x8c), // --scrim in tokens.css: color-mix(in srgb, var(--rail-bg) 55%, transparent)
+        PopShadow = Color.FromRgba(0x10, 0x0f, 0x0f, 0x80), // --pop-shadow in tokens.css: color-mix(in srgb, var(--rail-bg) 50%, transparent)
         DiffAddBg = Color.FromRgba(0x87, 0x9a, 0x39, 0x29), // --ok at 16% alpha
         DiffDelBg = Color.FromRgba(0xd1, 0x4d, 0x41, 0x29), // --danger at 16% alpha
         SelectionBg = Color.FromRgba(0x3a, 0xa9, 0x9f, 0x47), // --accent at 28% alpha
-        FocusRing = Color.FromRgba(0x3a, 0xa9, 0x9f, 0x59), // --accent at 35% alpha
         WarnWash = Color.FromRgba(0xd0, 0xa2, 0x15, 0x24), // --warn at 14% alpha
         WarnMark = Color.FromRgba(0xd0, 0xa2, 0x15, 0x38), // --warn at 22% alpha
+        DangerHover = Color.FromRgba(0xd1, 0x4d, 0x41, 0x1f), // --danger at 12% alpha
+        DangerPress = Color.FromRgba(0xd1, 0x4d, 0x41, 0x33), // --danger at 20% alpha
+        WindowEdge = Color.FromRgba(0xe6, 0xe4, 0xd9, 0x1a), // --title-ink at 10% alpha
+        RaisedHover = Color.FromRgba(0x42, 0x41, 0x3e, 0xff), // --hover-wash over --surface-raised
+        RaisedPress = Color.FromRgba(0x4d, 0x4c, 0x49, 0xff), // --press-wash over --surface-raised
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
         TopBarControlFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1f), // rgba(255, 255, 255, 0.12), Linux window buttons
-        MarkPetalCentre = Color.FromRgba(0xa7, 0x8b, 0xfa, 0xff), // #a78bfa, the app mark's centre petal at small sizes
-        MarkPetalSide = Color.FromRgba(0x8b, 0x5c, 0xf6, 0xff), // #8b5cf6, the app mark's side petals at small sizes
-        SaffronGold = Color.FromRgba(0xfb, 0xbf, 0x24, 0xff), // #fbbf24, the app mark's threads and the status pill's diamond
+        TopBarControlHover = Color.FromRgba(0xff, 0xff, 0xff, 0x33), // rgba(255, 255, 255, 0.20), Linux window buttons, hovered
+        TopBarControlPress = Color.FromRgba(0xff, 0xff, 0xff, 0x47), // rgba(255, 255, 255, 0.28), Linux window buttons, pressed
     };
 
     /// <summary>Every theme, in the order tokens.css declares them.</summary>

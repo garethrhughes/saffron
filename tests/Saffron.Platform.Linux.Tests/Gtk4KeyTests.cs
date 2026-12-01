@@ -135,9 +135,9 @@ public sealed class Gtk4KeyTests
     [Fact]
     public void A_keyboard_stop_draws_its_focus_ring_inside_its_edge_and_only_for_keyboard_focus()
     {
-        string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 0.35, 2);
+        string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 2);
 
-        css.ShouldContain(".sf-key-stop:focus-visible { outline: 2px solid alpha(#61afef, 0.35); outline-offset: -2px; }");
+        css.ShouldContain(".sf-key-stop:focus-visible { outline: 2px solid #61afef; outline-offset: -2px; }");
         css.ShouldContain(".sf-key-stop { outline: none; }");
         css.ShouldNotContain(":focus {");
     }

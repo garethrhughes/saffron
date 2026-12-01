@@ -22,11 +22,12 @@ public sealed class ShellMarkTests
     private static string Static(string member) => "{x:Static " + member + "}";
 
     [Fact]
-    public void The_mark_keeps_the_old_19_by_19_box_and_its_accessible_name()
+    public void The_mark_keeps_the_old_19_by_19_box_and_is_hidden_from_assistive_tech()
     {
         Mark.Attribute("WidthRequest")!.Value.ShouldBe(Static("d:Metrics+TopBar.MarkSize"));
         Mark.Attribute("HeightRequest")!.Value.ShouldBe(Static("d:Metrics+TopBar.MarkSize"));
-        Mark.Attribute("SemanticProperties.Description")!.Value.ShouldBe("Saffron mark");
+        Mark.Attribute("SemanticProperties.Description").ShouldBeNull();
+        Mark.Attribute("AutomationProperties.IsInAccessibleTree")!.Value.ShouldBe("False");
     }
 
     [Fact]
@@ -80,10 +81,10 @@ public sealed class ShellMarkTests
     }
 
     [Fact]
-    public void The_pill_diamond_shares_the_threads_gold()
+    public void The_pill_diamond_is_the_attention_role_not_the_brand_gold()
     {
         XDocument.Load(RepositoryRoot.Combine("src", "Saffron.UI", "Shell", "ShellPage.xaml"))
             .Descendants(Maui + "Rectangle").Single()
-            .Attribute("Fill")!.Value.ShouldBe("{DynamicResource Color.SaffronGold}");
+            .Attribute("Fill")!.Value.ShouldBe("{DynamicResource Color.AttentionBar}");
     }
 }

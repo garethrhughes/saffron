@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui.Controls;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Shouldly;
@@ -46,12 +47,67 @@ public sealed class ContentButtonTests
     }
 
     [Fact]
-    public void Every_variant_has_one_placeholder_shape_with_a_distinct_name()
+    public void Every_variant_has_one_shape_with_a_distinct_name()
     {
         ButtonVariant[] variants = Enum.GetValues<ButtonVariant>();
 
-        PlaceholderButtonStates.Shapes.Select(shape => shape.Variant).ShouldBe(variants);
-        PlaceholderButtonStates.Shapes.Select(shape => shape.Name).Distinct().Count().ShouldBe(variants.Length);
-        PlaceholderButtonStates.ShapeOf(ButtonVariant.Rail).CornerRadius.ShouldBe(Metrics.Rail.ButtonRadius);
+        ButtonStates.Shapes.Select(shape => shape.Variant).ShouldBe(variants);
+        ButtonStates.Shapes.Select(shape => shape.Name).Distinct().Count().ShouldBe(variants.Length);
+        ButtonStates.ShapeOf(ButtonVariant.Rail).CornerRadius.ShouldBe(Metrics.Rail.ButtonRadius);
     }
+
+    [Theory]
+    [InlineData(ButtonVariant.Primary, ButtonPointerState.Rest, "Primary")]
+    [InlineData(ButtonVariant.Primary, ButtonPointerState.Hover, "PrimaryHover")]
+    [InlineData(ButtonVariant.Primary, ButtonPointerState.Pressed, "PrimaryPress")]
+    [InlineData(ButtonVariant.RailAction, ButtonPointerState.Hover, "RailActionHover")]
+    [InlineData(ButtonVariant.RailAction, ButtonPointerState.Pressed, "RailActionPress")]
+    [InlineData(ButtonVariant.Raised, ButtonPointerState.Hover, "RaisedHover")]
+    [InlineData(ButtonVariant.Raised, ButtonPointerState.Rest, "SurfaceRaised")]
+    public void A_button_whose_content_draws_its_fill_takes_the_states_fill_on_its_content(ButtonVariant variant, ButtonPointerState state, string expected)
+    {
+        Border face = new();
+        ContentButton button = new() { Variant = variant, Content = face };
+        ContentView host = new() { Content = button };
+        Themes.Apply(host.Resources, Saffron.UI.Design.Generated.SaffronPalette.Dark);
+
+        button.PointerState = state;
+
+        face.BackgroundColor.ShouldBe(Role(Saffron.UI.Design.Generated.SaffronPalette.Dark, expected));
+    }
+
+    [Theory]
+    [InlineData(ButtonVariant.Chip)]
+    [InlineData(ButtonVariant.Rail)]
+    [InlineData(ButtonVariant.SidePanelRow)]
+    public void A_transparent_variant_leaves_its_content_alone_because_the_native_button_paints_its_states(ButtonVariant variant)
+    {
+        Border face = new();
+        ContentButton button = new() { Variant = variant, Content = face };
+
+        button.PointerState = ButtonPointerState.Hover;
+
+        face.BackgroundColor.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(ButtonKind.Transparent, "HoverWash", "PressWash", "FocusRing")]
+    [InlineData(ButtonKind.Filled, "PrimaryHover", "PrimaryPress", "FocusRing")]
+    [InlineData(ButtonKind.Raised, "RaisedHover", "RaisedPress", "FocusRing")]
+    [InlineData(ButtonKind.Danger, "DangerHover", "DangerPress", "FocusRing")]
+    [InlineData(ButtonKind.Bar, "BarHover", "BarPress", "BarFocus")]
+    [InlineData(ButtonKind.RailAction, "RailActionHover", "RailActionPress", "BarFocus")]
+    [InlineData(ButtonKind.WindowControl, "TopBarControlHover", "TopBarControlPress", "BarFocus")]
+    public void Each_kind_takes_the_states_table_roles(ButtonKind kind, string hover, string pressed, string focus)
+    {
+        Saffron.UI.Design.Generated.SaffronPalette palette = Saffron.UI.Design.Generated.SaffronPalette.Dark;
+        ButtonStateColours colours = ButtonStates.ColoursOf(kind, palette);
+
+        colours.Hover.ShouldBe(Role(palette, hover));
+        colours.Pressed.ShouldBe(Role(palette, pressed));
+        colours.Focus.ShouldBe(Role(palette, focus));
+    }
+
+    private static Microsoft.Maui.Graphics.Color Role(Saffron.UI.Design.Generated.SaffronPalette palette, string name) =>
+        (Microsoft.Maui.Graphics.Color)typeof(Saffron.UI.Design.Generated.SaffronPalette).GetProperty(name)!.GetValue(palette)!;
 }

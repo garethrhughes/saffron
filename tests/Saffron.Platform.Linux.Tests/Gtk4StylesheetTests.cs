@@ -7,14 +7,18 @@ namespace Saffron.Platform.Linux.Tests;
 public sealed class Gtk4StylesheetTests
 {
     private static readonly Gtk4StylesheetSpec Spec = new(
-        Buttons: [new Gtk4ButtonStyle("rail", 10, "#e6e9ef"), new Gtk4ButtonStyle("window-control", 999, "#e6e9ef")],
-        FocusRingHex: "#61afef",
-        FocusRingAlpha: 0.35,
+        Buttons:
+        [
+            new Gtk4ButtonStyle("rail", 10, HoverColour: "rgba(255, 255, 255, 0.1)", PressColour: "rgba(255, 255, 255, 0.16)", FocusColour: "#61afef"),
+            new Gtk4ButtonStyle("window-control", 999, HoverColour: "rgba(255, 255, 255, 0.2)", PressColour: "rgba(255, 255, 255, 0.28)", FocusColour: "#61afef", FocusInset: true),
+            new Gtk4ButtonStyle("primary", 8, HoverColour: null, PressColour: null, FocusColour: "#61afee"),
+        ],
+        FocusRingColour: "#61afef",
         FocusRingWidth: 2,
-        HoverWashAlpha: 0.08,
-        PressedWashAlpha: 0.16,
+        FocusRingGap: 3,
         DisabledOpacity: 0.5,
-        WindowCornerRadius: 10);
+        WindowCornerRadius: 10,
+        WindowEdgeColour: "rgba(215, 220, 229, 0.1)");
 
     private static readonly string[] Rules = Gtk4Stylesheet.Build(Spec).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
@@ -27,7 +31,7 @@ public sealed class Gtk4StylesheetTests
     [Fact]
     public void Makes_the_window_background_transparent_and_rounds_it_by_the_given_radius()
     {
-        Rules.ShouldContain("window.sf-window { background: none; background-color: transparent; border-radius: 10px; }");
+        Rules.ShouldContain("window.sf-window { background: none; background-color: transparent; border-radius: 10px; outline: 1px solid rgba(215, 220, 229, 0.1); outline-offset: -1px; }");
     }
 
     [Theory]
@@ -38,7 +42,7 @@ public sealed class Gtk4StylesheetTests
     [InlineData("solid-csd")]
     public void Squares_the_window_when_it_is_maximised_tiled_fullscreen_or_not_composited(string state)
     {
-        string square = Rules.Single(rule => rule.EndsWith("{ border-radius: 0; }", StringComparison.Ordinal));
+        string square = Rules.Single(rule => rule.EndsWith("{ border-radius: 0; outline: none; }", StringComparison.Ordinal));
 
         square.ShouldContain($"window.sf-window.{state}");
     }
@@ -55,14 +59,27 @@ public sealed class Gtk4StylesheetTests
     }
 
     [Fact]
-    public void Gives_each_variant_its_radius_and_placeholder_states_from_the_spec()
+    public void Gives_each_variant_its_radius_and_states_from_the_spec()
     {
         Rules.ShouldContain("button.sf.rail { border-radius: 10px; }");
-        Rules.ShouldContain("button.sf.rail:hover { background-color: alpha(#e6e9ef, 0.08); }");
-        Rules.ShouldContain("button.sf.rail:active { background-color: alpha(#e6e9ef, 0.16); }");
-        Rules.ShouldContain("button.sf.rail:focus-visible { box-shadow: 0 0 0 2px alpha(#61afef, 0.35); }");
+        Rules.ShouldContain("button.sf.rail:hover { background-color: rgba(255, 255, 255, 0.1); }");
+        Rules.ShouldContain("button.sf.rail:active { background-color: rgba(255, 255, 255, 0.16); }");
+        Rules.ShouldContain("button.sf.rail:focus-visible { outline: 2px solid #61afef; outline-offset: 3px; }");
         Rules.ShouldContain("button.sf.window-control { border-radius: 999px; }");
         Rules.ShouldContain("button.sf:disabled { opacity: 0.5; }");
+    }
+
+    [Fact]
+    public void Draws_the_ring_inside_a_button_that_touches_the_windows_edge()
+    {
+        Rules.ShouldContain("button.sf.window-control:focus-visible { outline: 2px solid #61afef; outline-offset: -2px; }");
+    }
+
+    [Fact]
+    public void Paints_no_hover_or_pressed_under_a_button_whose_content_draws_its_own_fill()
+    {
+        Rules.ShouldNotContain(rule => rule.StartsWith("button.sf.primary:hover", StringComparison.Ordinal) || rule.StartsWith("button.sf.primary:active", StringComparison.Ordinal));
+        Rules.ShouldContain("button.sf.primary:focus-visible { outline: 2px solid #61afee; outline-offset: 3px; }");
     }
 
     [Fact]
@@ -72,7 +89,7 @@ public sealed class Gtk4StylesheetTests
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
-            Gtk4Stylesheet.Build(Spec).ShouldContain("alpha(#e6e9ef, 0.08)");
+            Gtk4Stylesheet.Build(Spec).ShouldContain("rgba(255, 255, 255, 0.16)");
         }
         finally
         {

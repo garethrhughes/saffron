@@ -110,8 +110,9 @@
             </c:ContentButton>
 
             <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+TopBar.MarkNameGap}" VerticalOptions="Center">
-                <!-- The saffron crocus: side petals turned about the base, the centre petal on top, then the threads. -->
-                <Grid d:DesignId.Id="svg:Saffron mark" SemanticProperties.Description="Saffron mark"
+                <!-- The saffron crocus: side petals turned about the base, the centre petal on top, then the threads.
+                     Hidden from assistive tech: the name beside it is what is read (DELTA-2026-12-01, item 9). -->
+                <Grid d:DesignId.Id="svg:Saffron mark" AutomationProperties.IsInAccessibleTree="False"
                       WidthRequest="{x:Static d:Metrics+TopBar.MarkSize}"
                       HeightRequest="{x:Static d:Metrics+TopBar.MarkSize}"
                       VerticalOptions="Center">
@@ -208,7 +209,7 @@
                                RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
                                RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
                                Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
-                               Fill="{DynamicResource Color.SaffronGold}" VerticalOptions="Center" />
+                               Fill="{DynamicResource Color.AttentionBar}" VerticalOptions="Center" />
                     <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
                            TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
                 </HorizontalStackLayout>

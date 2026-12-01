@@ -14,7 +14,8 @@ namespace Saffron.Platform.Linux.Corrections;
 /// <param name="Activate">Called when the native button is clicked, or activated with Space or Enter.</param>
 /// <param name="CssClass">The stylesheet class of the button's variant (see <see cref="Gtk4Stylesheet"/>).</param>
 /// <param name="MappedProperties">Names of the view's properties that change the class or the name.</param>
-public sealed record ContentButtonAdapter<TButton>(Action<TButton> Activate, Func<TButton, string> CssClass, IReadOnlyList<string> MappedProperties)
+/// <param name="PointerChanged">Told whether the pointer is over the button and whether it is pressed, each time either changes.</param>
+public sealed record ContentButtonAdapter<TButton>(Action<TButton> Activate, Func<TButton, string> CssClass, IReadOnlyList<string> MappedProperties, Action<TButton, bool, bool>? PointerChanged = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -74,11 +75,13 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     {
         base.ConnectHandler(platformView);
         platformView.OnClicked += OnClicked;
+        platformView.OnStateFlagsChanged += OnStateFlagsChanged;
     }
 
     protected override void DisconnectHandler(Gtk.Button platformView)
     {
         platformView.OnClicked -= OnClicked;
+        platformView.OnStateFlagsChanged -= OnStateFlagsChanged;
         base.DisconnectHandler(platformView);
     }
 
@@ -135,6 +138,17 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         if (SemanticProperties.GetDescription(view) is { Length: > 0 } name)
         {
             Gtk4Accessibility.SetLabel(handler.PlatformView, name);
+        }
+    }
+
+    // GTK's own hover (prelight) and pressed (active) flags, so the content follows exactly what the stylesheet's
+    // :hover and :active would; a filled button's content hides anything the stylesheet paints under it.
+    private void OnStateFlagsChanged(Gtk.Widget sender, Gtk.Widget.StateFlagsChangedSignalArgs args)
+    {
+        if (VirtualView is { } view && _adapter.PointerChanged is { } changed)
+        {
+            Gtk.StateFlags flags = sender.GetStateFlags();
+            changed(view, flags.HasFlag(Gtk.StateFlags.Prelight), flags.HasFlag(Gtk.StateFlags.Active));
         }
     }
 

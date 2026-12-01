@@ -41,11 +41,12 @@ public static class ContainersAreNotKeyboardStops
 
     /// <summary>
     /// The one rule a stop needs: the focus ring, drawn inside the widget's edge so a list that reaches the window's
-    /// edge still shows it. The colour, alpha and width are the head's (the placeholder focus ring, DQ-7).
+    /// edge still shows it. The colour (a CSS colour) and width are the head's (DELTA-2026-12-01-design-answers.md,
+    /// item 1: inset, as for a control that touches the window's edge).
     /// </summary>
-    public static string BuildCss(string ringHex, double ringAlpha, double ringWidth) => string.Create(
+    public static string BuildCss(string ringColour, double ringWidth) => string.Create(
         CultureInfo.InvariantCulture,
-        $".{CssClass} {{ outline: none; }}\n.{CssClass}:focus-visible {{ outline: {ringWidth}px solid alpha({ringHex}, {ringAlpha}); outline-offset: -{ringWidth}px; }}\n");
+        $".{CssClass} {{ outline: none; }}\n.{CssClass}:focus-visible {{ outline: {ringWidth}px solid {ringColour}; outline-offset: -{ringWidth}px; }}\n");
 
     /// <summary>Loads <paramref name="css"/> for the default display. Call once, on the UI thread.</summary>
     public static void LoadCss(string css, Action<string> onParsingError)

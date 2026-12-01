@@ -22,22 +22,73 @@ public sealed partial class GeneratedOutputTests
         ("DiffAddBg", "ok", 16),
         ("DiffDelBg", "danger", 16),
         ("SelectionBg", "accent", 28),
-        ("FocusRing", "accent", 35),
         ("WarnWash", "warn", 14),
         ("WarnMark", "warn", 22),
+        ("DangerHover", "danger", 12),
+        ("DangerPress", "danger", 20),
+        ("WindowEdge", "title-ink", 10),
     ];
 
-    // DELTA-2026-11-30-top-bar.md sections 2, 3 and 8: literal on purpose, the same in every theme.
+    // Item 1 of the delta: "hover-wash over the fill" for a raised button, as one opaque colour.
+    private static readonly (string Role, string Expected)[] DarkOverRoles =
+    [
+        ("RaisedHover", "#4a505dff"),
+        ("RaisedPress", "#545966ff"),
+    ];
+
+    // DELTA-2026-11-30-top-bar.md sections 2 and 3, and the Linux window buttons' states in
+    // DELTA-2026-12-01-design-answers.md item 1: literal on purpose, the same in every theme.
     private static readonly (string Role, string Rgba)[] FixedLiterals =
     [
         ("TopBarFieldBorder", "#ffffff29"),
         ("TopBarFieldFill", "#ffffff0f"),
         ("TopBarPillFill", "#ffffff1a"),
         ("TopBarControlFill", "#ffffff1f"),
-        ("MarkPetalCentre", "#a78bfaff"),
-        ("MarkPetalSide", "#8b5cf6ff"),
-        ("SaffronGold", "#fbbf24ff"),
+        ("TopBarControlHover", "#ffffff33"),
+        ("TopBarControlPress", "#ffffff47"),
     ];
+
+    // The roles tokens.css writes as color-mix, var or rgba (DELTA-2026-12-01-design-answers.md), worked out by
+    // hand outside this code base (premultiplied sRGB, CSS Color 5) and written down: the naive reader skips them.
+    public static TheoryData<string, string, string> ExpressionRoles => new()
+    {
+        { "dark", "HoverWash", "#d7dce514" },
+        { "dark", "PressWash", "#d7dce524" },
+        { "dark", "PrimaryHover", "#5c83ccff" },
+        { "dark", "PrimaryPress", "#6d8fd0ff" },
+        { "dark", "RailActionHover", "#74b7efff" },
+        { "dark", "RailActionPress", "#5392c6ff" },
+        { "dark", "FocusRing", "#61afefff" },
+        { "dark", "BarHover", "#ffffff1a" },
+        { "dark", "BarPress", "#ffffff29" },
+        { "dark", "BarFocus", "#61afefff" },
+        { "dark", "Link", "#61afefff" },
+        { "dark", "LinkHover", "#7fbaedff" },
+        { "dark", "ScrollThumb", "#9da5b466" },
+        { "dark", "ScrollThumbHover", "#9da5b4a6" },
+        { "dark", "Scrim", "#1b1e248c" },
+        { "dark", "PopShadow", "#1b1e2480" },
+        { "light", "HoverWash", "#0f172a14" },
+        { "light", "PrimaryHover", "#2258d0ff" },
+        { "light", "PrimaryPress", "#1f4fb9ff" },
+        { "light", "RailActionHover", "#3b66ddff" },
+        { "light", "RailActionPress", "#1a43b5ff" },
+        { "light", "BarFocus", "#487ceeff" },
+        { "light", "LinkHover", "#1a40adff" },
+        { "light", "ScrollThumb", "#47556966" },
+        { "light", "Scrim", "#0f172a8c" },
+        { "flexoki-dark", "PressWash", "#e6e4d924" },
+        { "flexoki-dark", "PrimaryHover", "#52b1a7ff" },
+        { "flexoki-dark", "PrimaryPress", "#67b8aeff" },
+        { "flexoki-dark", "RailActionHover", "#54b3a9ff" },
+        { "flexoki-dark", "RailActionPress", "#328a82ff" },
+        { "flexoki-dark", "FocusRing", "#3aa99fff" },
+        { "flexoki-dark", "LinkHover", "#65b8aeff" },
+        { "flexoki-dark", "ScrollThumbHover", "#b7b5aca6" },
+        { "flexoki-dark", "PopShadow", "#100f0f80" },
+    };
+
+    private const int ExpressionRoleCount = 16;
 
     public static TheoryData<string, string> Themes => new()
     {
@@ -59,10 +110,17 @@ public sealed partial class GeneratedOutputTests
     }
 
     [Fact]
-    public void The_css_this_test_reads_has_three_themes_of_twenty_seven_roles()
+    public void The_css_this_test_reads_has_three_themes_of_thirty_nine_hex_roles()
     {
         Css.Keys.ShouldBe(DesignTokensCss.ThemeNames);
-        Css.Values.ShouldAllBe(roles => roles.Count == 27);
+        Css.Values.ShouldAllBe(roles => roles.Count == 39);
+    }
+
+    [Theory]
+    [MemberData(nameof(ExpressionRoles))]
+    public void A_role_written_as_an_expression_has_its_worked_out_value(string theme, string role, string rgba)
+    {
+        ReadPalette(Pascal(theme))[role].ShouldBe(rgba, $"{theme} {role}");
     }
 
     [Theory]
@@ -116,6 +174,17 @@ public sealed partial class GeneratedOutputTests
         }
     }
 
+    [Fact]
+    public void A_raised_buttons_hover_and_pressed_are_the_wash_composited_over_surface_raised()
+    {
+        Dictionary<string, string> palette = ReadPalette("Dark");
+
+        foreach ((string role, string expected) in DarkOverRoles)
+        {
+            palette[role].ShouldBe(expected, role);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Themes))]
     public void The_fixed_literals_are_the_same_in_every_theme(string theme, string fileName)
@@ -132,7 +201,7 @@ public sealed partial class GeneratedOutputTests
     [MemberData(nameof(Themes))]
     public void A_theme_holds_nothing_but_the_css_derived_and_top_bar_roles(string theme, string fileName)
     {
-        int expected = Css[theme].Count + PlanDerivedRoles.Length + FixedLiterals.Length;
+        int expected = Css[theme].Count + ExpressionRoleCount + PlanDerivedRoles.Length + DarkOverRoles.Length + FixedLiterals.Length;
 
         ReadDictionary(fileName).Count.ShouldBe(expected);
         ReadPalette(ClassSuffix(fileName)).Count.ShouldBe(expected);

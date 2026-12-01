@@ -25,6 +25,19 @@ public readonly record struct Rgba(byte R, byte G, byte B, byte A)
     public Rgba WithAlphaPercent(int percent) =>
         this with { A = (byte)Math.Round(percent * PercentToByte, MidpointRounding.AwayFromZero) };
 
+    /// <summary>This colour drawn over an opaque <paramref name="below"/> (source-over compositing).</summary>
+    public Rgba Over(Rgba below)
+    {
+        if (!below.IsOpaque)
+        {
+            throw new TokensFormatException("A colour can only be composited over an opaque one.");
+        }
+
+        double alpha = A / 255.0;
+        byte Channel(byte top, byte bottom) => (byte)Math.Round((top * alpha) + (bottom * (1 - alpha)), MidpointRounding.AwayFromZero);
+        return new Rgba(Channel(R, below.R), Channel(G, below.G), Channel(B, below.B), byte.MaxValue);
+    }
+
     /// <summary>"#rrggbb" when opaque, else "#aarrggbb" (the order MAUI's XAML colour converter reads).</summary>
     public string ToXamlHex() => IsOpaque
         ? string.Create(CultureInfo.InvariantCulture, $"#{R:x2}{G:x2}{B:x2}")

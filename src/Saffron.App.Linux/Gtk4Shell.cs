@@ -84,14 +84,13 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
 
     /// <summary>Colours come from the generated palette and sizes from Metrics: nothing is written by hand.</summary>
     public static Gtk4StylesheetSpec StylesheetFor(SaffronPalette palette) => new(
-        Buttons: [.. PlaceholderButtonStates.Shapes.Select(shape => new Gtk4ButtonStyle(shape.Name, shape.CornerRadius, Hex(InkOf(shape.Ink, palette))))],
-        FocusRingHex: Hex(palette.FocusRing),
-        FocusRingAlpha: Math.Round(palette.FocusRing.Alpha, 2),
-        FocusRingWidth: PlaceholderButtonStates.FocusRingWidth,
-        HoverWashAlpha: PlaceholderButtonStates.HoverWashAlpha,
-        PressedWashAlpha: PlaceholderButtonStates.PressedWashAlpha,
-        DisabledOpacity: PlaceholderButtonStates.DisabledOpacity,
+        Buttons: [.. ButtonStates.Shapes.Select(shape => ButtonStyle(shape, palette))],
+        FocusRingColour: Css(palette.FocusRing),
+        FocusRingWidth: ButtonStates.FocusRingWidth,
+        FocusRingGap: ButtonStates.FocusRingGap,
+        DisabledOpacity: ButtonStates.DisabledOpacity,
         WindowCornerRadius: Metrics.Window.CornerRadius,
+        WindowEdgeColour: Css(palette.WindowEdge),
         TextButtons:
         [
             TextButton(TextButtonKind.Raised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
@@ -116,13 +115,33 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         ],
         EditorScrollBar: new Gtk4ScrollBarStyle(Hex(palette.SurfaceRaised), Metrics.Composer.ScrollBarWidth, Metrics.Composer.ScrollBarRadius));
 
+    /// <summary>
+    /// A variant whose content draws its own fill changes that fill itself (<see cref="ContentButton.PointerState"/>),
+    /// so the stylesheet paints no hover or pressed under it.
+    /// </summary>
+    private static Gtk4ButtonStyle ButtonStyle(ButtonVariantShape shape, SaffronPalette palette)
+    {
+        ButtonStateColours colours = ButtonStates.ColoursOf(shape.Kind, palette);
+        return new Gtk4ButtonStyle(
+            shape.Name,
+            shape.CornerRadius,
+            HoverColour: colours.ContentDrawsFill ? null : Css(colours.Hover),
+            PressColour: colours.ContentDrawsFill ? null : Css(colours.Pressed),
+            FocusColour: Css(colours.Focus));
+    }
+
     private const double InheritedLineHeight = 1.45;
     private const int FactorDecimals = 5;
 
-    private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette) => new(
-        PlaceholderButtonStates.ClassOf(kind),
-        Metrics.TextButton.PaddingVertical, Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
-        BorderHex: Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight));
+    private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette)
+    {
+        ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
+        return new Gtk4TextButtonStyle(
+            ButtonStates.ClassOf(kind),
+            Metrics.TextButton.PaddingVertical, Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
+            BorderHex: Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
+            HoverColour: Css(colours.Hover), PressColour: Css(colours.Pressed));
+    }
 
     private static Gtk4SelectionStyle Selection(SaffronPalette palette) =>
         new(Hex(palette.SelectionBg), Math.Round(palette.SelectionBg.Alpha, 2), Hex(palette.TitleInk));
@@ -130,13 +149,6 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // Pango's factor multiplies the font's own line height, not the font size (backend gap 5).
     private static double Factor(double cssLineHeight) =>
         Math.Round(TextStyles.LineHeightFactor(cssLineHeight, TextRendering.Gtk4Pango), FactorDecimals);
-
-    private static Color InkOf(ButtonInk ink, SaffronPalette palette) => ink switch
-    {
-        ButtonInk.Title => palette.TitleInk,
-        ButtonInk.PrimaryFg => palette.PrimaryFg,
-        _ => palette.RailIconActive,
-    };
 
     // Page Up and Page Down page the thread; Home and End go to its ends with the primary modifier, so the
     // bare keys stay with the composer's text.
@@ -161,7 +173,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private void AttachKeyboardStops(Page page)
     {
         ContainersAreNotKeyboardStops.LoadCss(
-            ContainersAreNotKeyboardStops.BuildCss(Hex(_palette.FocusRing), Math.Round(_palette.FocusRing.Alpha, 2), PlaceholderButtonStates.FocusRingWidth),
+            ContainersAreNotKeyboardStops.BuildCss(Css(_palette.FocusRing), ButtonStates.FocusRingWidth),
             error => StylesheetRejected(logger, error));
         foreach (IVisualTreeElement element in ((IVisualTreeElement)page).GetVisualTreeDescendants())
         {
@@ -203,6 +215,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private static string Hex(Color color) => string.Create(
         CultureInfo.InvariantCulture,
         $"#{Channel(color.Red):x2}{Channel(color.Green):x2}{Channel(color.Blue):x2}");
+
+    /// <summary>A CSS colour: "#rrggbb" when opaque, else "rgba(r, g, b, a)".</summary>
+    private static string Css(Color color) => color.Alpha >= 1
+        ? Hex(color)
+        : string.Create(CultureInfo.InvariantCulture, $"rgba({Channel(color.Red)}, {Channel(color.Green)}, {Channel(color.Blue)}, {Math.Round(color.Alpha, 3)})");
 
     private static int Channel(float value) => (int)Math.Round(value * ChannelMax, MidpointRounding.AwayFromZero);
 

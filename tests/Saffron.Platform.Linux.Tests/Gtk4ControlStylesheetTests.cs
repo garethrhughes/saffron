@@ -14,18 +14,17 @@ public sealed partial class Gtk4ControlStylesheetTests
     private static readonly Gtk4SelectionStyle Selection = new(BackgroundHex: "#61afef", BackgroundAlpha: 0.28, InkHex: "#f0f1f2");
 
     private static readonly Gtk4StylesheetSpec Spec = new(
-        Buttons: [new Gtk4ButtonStyle("rail", 10, "#e6e9ef")],
-        FocusRingHex: "#61afee",
-        FocusRingAlpha: 0.35,
+        Buttons: [new Gtk4ButtonStyle("rail", 10, HoverColour: "rgba(255, 255, 255, 0.1)", PressColour: "rgba(255, 255, 255, 0.16)", FocusColour: "#61afef")],
+        FocusRingColour: "#61afee",
         FocusRingWidth: 2,
-        HoverWashAlpha: 0.08,
-        PressedWashAlpha: 0.16,
+        FocusRingGap: 3,
         DisabledOpacity: 0.5,
         WindowCornerRadius: 11,
+        WindowEdgeColour: "rgba(215, 220, 229, 0.1)",
         TextButtons:
         [
-            new Gtk4TextButtonStyle("raised", PaddingVertical: 6, PaddingHorizontal: 12, CornerRadius: 8, BorderWidth: 1, BorderHex: "#3a3f4b", FillHex: "#3e4451", InkHex: "#e6e9ee", LabelLineHeight: 1.25),
-            new Gtk4TextButtonStyle("ghost", PaddingVertical: 5, PaddingHorizontal: 13, CornerRadius: 7, BorderWidth: 1.5, BorderHex: "#3a3f4c", FillHex: null, InkHex: "#e06c75", LabelLineHeight: 1.125),
+            new Gtk4TextButtonStyle("raised", PaddingVertical: 6, PaddingHorizontal: 12, CornerRadius: 8, BorderWidth: 1, BorderHex: "#3a3f4b", FillHex: "#3e4451", InkHex: "#e6e9ee", LabelLineHeight: 1.25, HoverColour: "#4a505d", PressColour: "#545966"),
+            new Gtk4TextButtonStyle("ghost", PaddingVertical: 5, PaddingHorizontal: 13, CornerRadius: 7, BorderWidth: 1.5, BorderHex: "#3a3f4c", FillHex: null, InkHex: "#e06c75", LabelLineHeight: 1.125, HoverColour: "rgba(224, 108, 117, 0.12)", PressColour: "rgba(224, 108, 117, 0.2)"),
         ],
         Fields:
         [
@@ -63,25 +62,19 @@ public sealed partial class Gtk4ControlStylesheetTests
     }
 
     [Theory]
-    [InlineData("hover", "0.08")]
-    [InlineData("active", "0.16")]
-    public void A_filled_text_button_mixes_its_ink_into_its_fill_when_hovered_and_pressed(string state, string amount)
+    [InlineData("raised", "hover", "#4a505d")]
+    [InlineData("raised", "active", "#545966")]
+    [InlineData("ghost", "hover", "rgba(224, 108, 117, 0.12)")]
+    [InlineData("ghost", "active", "rgba(224, 108, 117, 0.2)")]
+    public void A_text_button_takes_its_hover_and_pressed_fills_from_the_spec(string cssClass, string state, string fill)
     {
-        Rules.ShouldContain($"button.sf.raised:{state} {{ background-color: mix(#3e4451, #e6e9ee, {amount}); }}");
-    }
-
-    [Theory]
-    [InlineData("hover", "0.08")]
-    [InlineData("active", "0.16")]
-    public void A_transparent_text_button_is_washed_with_its_ink_when_hovered_and_pressed(string state, string amount)
-    {
-        Rules.ShouldContain($"button.sf.ghost:{state} {{ background-color: alpha(#e06c75, {amount}); }}");
+        Rules.ShouldContain($"button.sf.{cssClass}:{state} {{ background-color: {fill}; }}");
     }
 
     [Fact]
     public void A_text_button_shows_the_focus_ring_for_keyboard_focus_only()
     {
-        Rules.ShouldContain("button.sf.raised:focus-visible { box-shadow: 0 0 0 2px alpha(#61afee, 0.35); }");
+        Rules.ShouldContain("button.sf.raised:focus-visible { outline: 2px solid #61afee; outline-offset: 3px; }");
     }
 
     [Fact]
@@ -117,7 +110,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void A_focused_field_takes_the_focus_border_colour_and_the_focus_ring()
     {
-        Rules.ShouldContain("entry.sf.field:focus-within { border-color: #61afed; box-shadow: 0 0 0 2px alpha(#61afee, 0.35); }");
+        Rules.ShouldContain("entry.sf.field:focus-within { border-color: #61afed; outline: 2px solid #61afee; outline-offset: 3px; }");
     }
 
     [Fact]
@@ -153,7 +146,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void Every_colour_in_the_stylesheet_was_supplied_by_the_spec()
     {
-        string[] supplied = ["#e6e9ef", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afed", "#e6e9ec", "#528bfe", "#5c6370"];
+        string[] supplied = ["#4a505d", "#545966", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afed", "#e6e9ec", "#528bfe", "#5c6370"];
 
         Hex().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
     }

@@ -10,25 +10,39 @@ public static class DerivedRoles
 
     /// <summary>
     /// Each <c>color-mix(in srgb, X n%, transparent)</c> in the frames: the role's RGB at that alpha
-    /// (proposal 0001, section 5).
+    /// (proposal 0001, section 5). The danger washes are DELTA-2026-12-01-design-answers.md, item 1. The plan's
+    /// focus-ring (accent at 35%) went when the delta made focus-ring a role in tokens.css: solid accent.
     /// </summary>
     public static IReadOnlyList<(string CssName, string BaseRole, int AlphaPercent)> AlphaOfRole { get; } =
     [
         ("diff-add-bg", "ok", 16),
         ("diff-del-bg", "danger", 16),
         ("selection-bg", "accent", 28),
-        ("focus-ring", "accent", 35),
         ("warn-wash", "warn", 14),
         ("warn-mark", "warn", 22),
+        ("danger-hover", "danger", 12),
+        ("danger-press", "danger", 20),
+        ("window-edge", "title-ink", 10),
+    ];
+
+    /// <summary>
+    /// A wash composited over an opaque fill: the raised button's hover and pressed ("hover-wash over the fill",
+    /// DELTA-2026-12-01-design-answers.md, item 1). A button's content draws its own fill, so it needs the result
+    /// as one colour.
+    /// </summary>
+    public static IReadOnlyList<(string CssName, string TopRole, string BottomRole)> Over { get; } =
+    [
+        ("raised-hover", "hover-wash", "surface-raised"),
+        ("raised-press", "press-wash", "surface-raised"),
     ];
 
     /// <summary>
     /// Colours the design fixes as literals, the same value in every theme, with no custom property in
     /// tokens.css. The top bar's white washes are literal on purpose (DELTA-2026-11-30-top-bar.md, section 2:
     /// the bar is always on rail-bg, which is dark in all three themes; a light rail would need real tokens).
-    /// The app mark's colours (section 8, the "Small mark" column) are fixed too. saffron-gold is one value
-    /// for two uses, as the delta directs: the mark's threads and the status pill's diamond.
-    /// All of these still need roles from the designer if they are ever to differ by theme.
+    /// The Linux window buttons' hover and pressed fills are the states table of DELTA-2026-12-01-design-answers.md
+    /// (item 1), which gives them as literals beside the resting .12. The app mark's colours, once here, are
+    /// roles in tokens.css since that delta.
     /// </summary>
     public static IReadOnlyList<(string CssName, Rgba Value, string Origin)> FixedLiterals { get; } =
     [
@@ -36,9 +50,8 @@ public static class DerivedRoles
         ("top-bar-field-fill", White.WithAlphaPercent(6), "rgba(255, 255, 255, 0.06), command field fill"),
         ("top-bar-pill-fill", White.WithAlphaPercent(10), "rgba(255, 255, 255, 0.1), status pill fill"),
         ("top-bar-control-fill", White.WithAlphaPercent(12), "rgba(255, 255, 255, 0.12), Linux window buttons"),
-        ("mark-petal-centre", Rgba.ParseHex("#a78bfa"), "#a78bfa, the app mark's centre petal at small sizes"),
-        ("mark-petal-side", Rgba.ParseHex("#8b5cf6"), "#8b5cf6, the app mark's side petals at small sizes"),
-        ("saffron-gold", Rgba.ParseHex("#fbbf24"), "#fbbf24, the app mark's threads and the status pill's diamond"),
+        ("top-bar-control-hover", White.WithAlphaPercent(20), "rgba(255, 255, 255, 0.20), Linux window buttons, hovered"),
+        ("top-bar-control-press", White.WithAlphaPercent(28), "rgba(255, 255, 255, 0.28), Linux window buttons, pressed"),
     ];
 
     public static ThemeTokens Extend(ThemeTokens theme)
@@ -48,7 +61,16 @@ public static class DerivedRoles
             theme.ValueOf(derived.BaseRole).WithAlphaPercent(derived.AlphaPercent),
             $"--{derived.BaseRole} at {derived.AlphaPercent}% alpha"));
         IEnumerable<TokenRole> topBar = FixedLiterals.Select(literal => new TokenRole(literal.CssName, literal.Value, literal.Origin));
+        IEnumerable<TokenRole> over = Over.Select(derived => new TokenRole(
+            derived.CssName,
+            theme.ValueOf(derived.TopRole).Over(theme.ValueOf(derived.BottomRole)),
+            $"--{derived.TopRole} over --{derived.BottomRole}"));
+        string[] clash = [.. AlphaOfRole.Select(derived => derived.CssName).Concat(FixedLiterals.Select(literal => literal.CssName)).Concat(Over.Select(derived => derived.CssName)).Where(name => theme.Roles.Any(role => role.CssName == name))];
+        if (clash.Length > 0)
+        {
+            throw new TokensFormatException($"tokens.css now declares [{string.Join(", ", clash)}]; take it out of the generator's derived roles.");
+        }
 
-        return theme with { Roles = [.. theme.Roles, .. alpha, .. topBar] };
+        return theme with { Roles = [.. theme.Roles, .. alpha, .. over, .. topBar] };
     }
 }

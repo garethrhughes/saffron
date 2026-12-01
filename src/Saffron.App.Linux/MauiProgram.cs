@@ -104,8 +104,10 @@ public static partial class MauiProgram
     /// <summary>How the native button handler talks to the UI's button type, which Saffron.Platform.Linux never sees.</summary>
     private static ContentButtonAdapter<ContentButton> ContentButtons { get; } = new(
         Activate: button => button.Activate(),
-        CssClass: button => PlaceholderButtonStates.ShapeOf(button.Variant).Name,
-        MappedProperties: [nameof(ContentButton.Variant)]);
+        CssClass: button => ButtonStates.ShapeOf(button.Variant).Name,
+        MappedProperties: [nameof(ContentButton.Variant)],
+        PointerChanged: static (button, hovered, pressed) =>
+            button.PointerState = pressed ? ButtonPointerState.Pressed : hovered ? ButtonPointerState.Hover : ButtonPointerState.Rest);
 
     /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
     private static Gtk4ControlAdapters ControlAdapters { get; } = new(

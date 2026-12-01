@@ -1,6 +1,8 @@
 using System.Windows.Input;
 using Microsoft.Maui.Controls;
 
+using Saffron.UI.Design;
+
 namespace Saffron.UI.Controls;
 
 /// <summary>
@@ -64,6 +66,10 @@ public sealed class ContentButton : ContentView
     public static readonly BindableProperty VariantProperty =
         BindableProperty.Create(nameof(Variant), typeof(ButtonVariant), typeof(ContentButton), ButtonVariant.Rail);
 
+    public static readonly BindableProperty PointerStateProperty = BindableProperty.Create(
+        nameof(PointerState), typeof(ButtonPointerState), typeof(ContentButton), ButtonPointerState.Rest,
+        propertyChanged: (button, _, _) => ((ContentButton)button).ApplyFill());
+
     public ContentButton()
     {
         if (ActivatesOnTap)
@@ -100,6 +106,34 @@ public sealed class ContentButton : ContentView
     {
         get => (ButtonVariant)GetValue(VariantProperty);
         set => SetValue(VariantProperty, value);
+    }
+
+    /// <summary>
+    /// Hovered or pressed, as the platform's native button reports it. A variant whose content draws its own fill
+    /// (filled, raised, the New thread tile) takes the state's fill on its content (<see cref="ButtonStates.FillKeyOf"/>);
+    /// any other variant's states are painted by the native button under its transparent content.
+    /// </summary>
+    public ButtonPointerState PointerState
+    {
+        get => (ButtonPointerState)GetValue(PointerStateProperty);
+        set => SetValue(PointerStateProperty, value);
+    }
+
+    protected override void OnPropertyChanged(string? propertyName = null)
+    {
+        base.OnPropertyChanged(propertyName);
+        if (propertyName == nameof(Content) || propertyName == nameof(Variant))
+        {
+            ApplyFill();
+        }
+    }
+
+    private void ApplyFill()
+    {
+        if (Content is VisualElement face && ButtonStates.FillKeyOf(Variant, PointerState) is { } key)
+        {
+            face.SetDynamicResource(BackgroundColorProperty, key);
+        }
     }
 
     /// <summary>What a click does. Called by the platform's native button.</summary>

@@ -3,8 +3,13 @@ using System.Text;
 
 namespace Saffron.Platform.Linux.Corrections;
 
-/// <summary>One button variant: its stylesheet class, its corner radius and the ink its state washes use.</summary>
-public sealed record Gtk4ButtonStyle(string CssClass, double CornerRadius, string InkHex);
+/// <summary>
+/// One content-button variant: its stylesheet class, its corner radius and its state colours, each a CSS colour.
+/// A null <paramref name="HoverColour"/> or <paramref name="PressColour"/> writes no rule: the variant's content
+/// draws a fill over the native button, so the content changes its own fill instead (a filled or raised button).
+/// <paramref name="FocusInset"/> draws the ring inside the button, for one that touches the window's edge.
+/// </summary>
+public sealed record Gtk4ButtonStyle(string CssClass, double CornerRadius, string? HoverColour, string? PressColour, string FocusColour, bool FocusInset = false);
 
 /// <summary>
 /// One text-only stock <c>Button</c> variant (Pause, Save token, Disconnect): unlike a content button, the
@@ -20,7 +25,9 @@ public sealed record Gtk4TextButtonStyle(
     string BorderHex,
     string? FillHex,
     string InkHex,
-    double LabelLineHeight);
+    double LabelLineHeight,
+    string HoverColour,
+    string PressColour);
 
 /// <summary>Selected text: the background colour and its alpha, and the ink drawn over it.</summary>
 public sealed record Gtk4SelectionStyle(string BackgroundHex, double BackgroundAlpha, string InkHex);
@@ -61,18 +68,19 @@ public sealed record Gtk4ScrollBarStyle(string ThumbHex, double Width, double Co
 
 /// <summary>
 /// Everything the stylesheet draws, handed over by the head from the generated tokens and <c>Metrics</c>, so
-/// no colour or size is written here. The four state values are placeholders: the frames draw no hover,
-/// pressed, focused or disabled state (design question DQ-7). An optional part that is absent writes no rule.
+/// no colour or size is written here. The states are the designer's (DELTA-2026-12-01-design-answers.md,
+/// item 1): a solid ring <paramref name="FocusRingWidth"/> wide, <paramref name="FocusRingGap"/> outside the
+/// control, for keyboard focus only. <paramref name="WindowEdgeColour"/> is the 1 px line inside the window's
+/// rounded edge (item 2). An optional part that is absent writes no rule.
 /// </summary>
 public sealed record Gtk4StylesheetSpec(
     IReadOnlyList<Gtk4ButtonStyle> Buttons,
-    string FocusRingHex,
-    double FocusRingAlpha,
+    string FocusRingColour,
     double FocusRingWidth,
-    double HoverWashAlpha,
-    double PressedWashAlpha,
+    double FocusRingGap,
     double DisabledOpacity,
     double WindowCornerRadius,
+    string WindowEdgeColour,
     IReadOnlyList<Gtk4TextButtonStyle>? TextButtons = null,
     IReadOnlyList<Gtk4FieldStyle>? Fields = null,
     IReadOnlyList<Gtk4TextAreaStyle>? TextAreas = null,
@@ -116,25 +124,35 @@ public static class Gtk4Stylesheet
         // The app's own window frame: nothing of the theme's window background may show outside the rounded
         // corners, and a maximised, tiled or fullscreen window is square. Without a compositor (solid-csd)
         // there is no transparency to round into, so the window stays square there too.
-        css.Append(invariant, $"window.{WindowClass} {{ background: none; background-color: transparent; border-radius: {spec.WindowCornerRadius}px; }}\n");
-        css.Append(invariant, $"window.{WindowClass}.maximized, window.{WindowClass}.tiled, window.{WindowClass}.tiled-top, window.{WindowClass}.tiled-bottom, window.{WindowClass}.tiled-left, window.{WindowClass}.tiled-right, window.{WindowClass}.fullscreen, window.{WindowClass}.solid-csd {{ border-radius: 0; }}\n");
+        // The 1 px edge is an outline drawn inward: GTK draws an outline after the window's children, so it
+        // stays visible over them and follows the corner radius.
+        css.Append(invariant, $"window.{WindowClass} {{ background: none; background-color: transparent; border-radius: {spec.WindowCornerRadius}px; outline: 1px solid {spec.WindowEdgeColour}; outline-offset: -1px; }}\n");
+        css.Append(invariant, $"window.{WindowClass}.maximized, window.{WindowClass}.tiled, window.{WindowClass}.tiled-top, window.{WindowClass}.tiled-bottom, window.{WindowClass}.tiled-left, window.{WindowClass}.tiled-right, window.{WindowClass}.fullscreen, window.{WindowClass}.solid-csd {{ border-radius: 0; outline: none; }}\n");
 
         // Buttons: every piece of theme chrome is named, because 'all: unset' would also drop the font MAUI sets.
         css.Append(invariant, $"button.{ButtonClass} {{ min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; background-image: none; background-color: transparent; box-shadow: none; text-shadow: none; outline: none; -gtk-icon-shadow: none; }}\n");
         css.Append(invariant, $"button.{ButtonClass}:disabled {{ opacity: {spec.DisabledOpacity}; }}\n");
-        string focusRing = string.Create(invariant, $"box-shadow: 0 0 0 {spec.FocusRingWidth}px alpha({spec.FocusRingHex}, {spec.FocusRingAlpha});");
+        string focusRing = FocusRing(spec, spec.FocusRingColour, inset: false);
         foreach (Gtk4ButtonStyle button in spec.Buttons)
         {
             string selector = $"button.{ButtonClass}.{button.CssClass}";
             css.Append(invariant, $"{selector} {{ border-radius: {button.CornerRadius}px; }}\n");
-            css.Append(invariant, $"{selector}:hover {{ background-color: alpha({button.InkHex}, {spec.HoverWashAlpha}); }}\n");
-            css.Append(invariant, $"{selector}:active {{ background-color: alpha({button.InkHex}, {spec.PressedWashAlpha}); }}\n");
-            css.Append(invariant, $"{selector}:focus-visible {{ {focusRing} }}\n");
+            if (button.HoverColour is { } hover)
+            {
+                css.Append(invariant, $"{selector}:hover {{ background-color: {hover}; }}\n");
+            }
+
+            if (button.PressColour is { } press)
+            {
+                css.Append(invariant, $"{selector}:active {{ background-color: {press}; }}\n");
+            }
+
+            css.Append(invariant, $"{selector}:focus-visible {{ {FocusRing(spec, button.FocusColour, button.FocusInset)} }}\n");
         }
 
         foreach (Gtk4TextButtonStyle button in spec.TextButtons ?? [])
         {
-            AppendTextButton(css, button, spec, focusRing);
+            AppendTextButton(css, button, focusRing);
         }
 
         foreach (Gtk4FieldStyle field in spec.Fields ?? [])
@@ -164,25 +182,25 @@ public static class Gtk4Stylesheet
         Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, provider, Priority);
     }
 
+    /// <summary>The keyboard focus ring: an outline, so it takes no room and follows the control's radius.</summary>
+    private static string FocusRing(Gtk4StylesheetSpec spec, string colour, bool inset) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"outline: {spec.FocusRingWidth}px solid {colour}; outline-offset: {(inset ? -spec.FocusRingWidth : spec.FocusRingGap)}px;");
+
     /// <summary>
-    /// A text-only stock button draws its own resting look, over the reset every <c>button.sf</c> gets. A
-    /// filled one mixes its ink into the fill when hovered or pressed; a transparent one is washed with it.
-    /// The disabled look is the rule every <c>button.sf</c> has.
+    /// A text-only stock button draws its own resting look, over the reset every <c>button.sf</c> gets, and its
+    /// hover and pressed fills. The disabled look is the rule every <c>button.sf</c> has.
     /// </summary>
-    private static void AppendTextButton(StringBuilder css, Gtk4TextButtonStyle button, Gtk4StylesheetSpec spec, string focusRing)
+    private static void AppendTextButton(StringBuilder css, Gtk4TextButtonStyle button, string focusRing)
     {
         CultureInfo invariant = CultureInfo.InvariantCulture;
         string selector = $"button.{ButtonClass}.{button.CssClass}";
         css.Append(invariant, $"{selector} {{ padding: {button.PaddingVertical}px {button.PaddingHorizontal}px; border: {button.BorderWidth}px solid {button.BorderHex}; border-radius: {button.CornerRadius}px; background-color: {button.FillHex ?? "transparent"}; color: {button.InkHex}; }}\n");
         css.Append(invariant, $"{selector} > label {{ line-height: {button.LabelLineHeight}; padding: 0; margin: 0; }}\n");
-        css.Append(invariant, $"{selector}:hover {{ background-color: {Wash(button, spec.HoverWashAlpha)}; }}\n");
-        css.Append(invariant, $"{selector}:active {{ background-color: {Wash(button, spec.PressedWashAlpha)}; }}\n");
+        css.Append(invariant, $"{selector}:hover {{ background-color: {button.HoverColour}; }}\n");
+        css.Append(invariant, $"{selector}:active {{ background-color: {button.PressColour}; }}\n");
         css.Append(invariant, $"{selector}:focus-visible {{ {focusRing} }}\n");
     }
-
-    private static string Wash(Gtk4TextButtonStyle button, double amount) => button.FillHex is { } fill
-        ? string.Create(CultureInfo.InvariantCulture, $"mix({fill}, {button.InkHex}, {amount})")
-        : string.Create(CultureInfo.InvariantCulture, $"alpha({button.InkHex}, {amount})");
 
     private static void AppendField(StringBuilder css, Gtk4FieldStyle field, string focusRing)
     {
