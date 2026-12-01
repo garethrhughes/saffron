@@ -13,6 +13,9 @@ public static class ControlClasses
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 
+    /// <summary>"Use this version anyway" (docs/design/ProvidersCard.dc.html, DQ-29): no fill, no visible border, warn ink.</summary>
+    public const string TextGhostWarn = "text-ghost-warn";
+
     /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
     public const string Field = "field";
 
