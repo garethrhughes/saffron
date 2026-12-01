@@ -1,7 +1,7 @@
 # 0004 — Slice 2c: a thread in a real project
 
 **Date:** 2026-12-01
-**Status:** Draft, design added. Brief accepted by Gareth Hughes, 2026-12-01 ("Accept, run overnight-style"):
+**Status:** Draft, design added; streams A, B and C integrated and run against CLI 2.1.333 (12.2). Brief accepted by Gareth Hughes, 2026-12-01 ("Accept, run overnight-style"):
 design, build, review and infosec proceed without stopping; decisions taken on the owner's behalf
 are marked pending review. Design added by the architect, 2026-12-01 (sections 1 to 16): open questions
 O-1 to O-15 and decisions D-1 to D-34 taken as recommended on the owner's behalf, **all pending review by
@@ -448,7 +448,7 @@ program), not built or run until slice 9.
   (`src/Saffron.Platform/AppPaths.cs:65-77`); `worktrees/` and the project's folder are made 0700 through
   `PrivateFiles`; git makes the thread's folder. Git names the administrative folder after the basename
   (git docs, git-worktree), so `<common>/worktrees/<threadId>/` is unique and Saffron's.
-- **Branch name (O-5):** `saffron/<slug>-<first 6 hex of the thread id>`. The slug is the title's first
+- **Branch name (O-5):** `saffron/<slug>-<first 6 hex of the thread id>` (as built, the **last** 6: X2c-I5). The slug is the title's first
   words: decomposed to ASCII, lower case, runs of anything but `a-z0-9` made one `-`, trimmed, at most 32
   characters, `thread` when empty. Checked with git's ref rules (no `..`, no `.lock` ending, no leading `-`)
   in code, and by git at creation. The prefix makes Saffron's branches easy to find and delete.
@@ -1132,7 +1132,8 @@ already left out. The chip lists, the delete prompt and the Missing row have no 
   **Delete thread, keep worktree** (Keep) and **Cancel**, in a band under the header's row, with focus on Cancel;
   Escape is Cancel. Every other delete sends Keep.
 - **Git line** (`Settings/GitLineViewModel.cs`, under the cards in `ProvidersView.xaml`): "Git", the version, Ready or
-  Not found / Not safe to run / Changed with a sentence, and Check again; from an interim source (X2c-C1).
+  Not found / Not safe to run / Changed with a sentence, and Check again; from an interim source (X2c-C1), replaced at
+  integration by `IProviderSettings.CheckGitAsync` (X2c-I2).
 - **Sentences**: `PlaceSentences` (new) and `RunSentences.ForBlock` for `ProjectMissing`, `WorktreeFailed`,
   `BaseBranchGone`, `IsolationNotChecked`; only the last leads to Providers.
 - **Folder picker**: `src/Saffron.Platform.Linux/Files/Gtk4FolderPicker.cs` (Z-6: `Gtk.FileDialog.SelectFolderAsync`
@@ -1388,7 +1389,7 @@ Hughes.**
 | X2c-B8 | Repository verdict applies in every kind, the Scratchpad included; a listing naming a git path is a **breach** (the turn is killed, as for a path outside) | Project kinds only | `.git` can exist in a Scratchpad after `git init`; the listing check reuses 2a's breach path. Residual: `Glob **/*` in a repository ends the turn |
 | X2c-B9 | The canary's files are C# constants in `Runtime/Canary/CanaryProject.cs`; the exclude block is a constant in `CliLeftovers`, recorded from CLI 2.1.333 on this machine (276 bytes) | Resource files | AOT and one place to review |
 
-**Not built in stream B, for integration:** `SendBlock.IsolationNotChecked` for a New worktree thread whose stored preflight
+**Not built in stream B, for integration** (built at integration, 12.2): `SendBlock.IsolationNotChecked` for a New worktree thread whose stored preflight
 has `WorktreeIsolationChecked = false` (section 7.4): the check needs the thread's placement, which is stream A's
 `ThreadEngine.Workspaces.cs`; Core stores the flag (`ProviderSettingsService`) and the adapter reports it. The engine wiring
 of the workspace into turns is stream A's (`TurnRequest.Folder`, `WriteProtectedDirectories`, `SessionDataRef.WorkingDirectoryShared`).
@@ -1405,6 +1406,72 @@ AC mapping (stream B's share):
 Mutation checks (each enforcing line broken once, seen red): guard G1 to G17, folder policy P1 to P9, contract C1 to C4,
 workspace checks W1 to W6, Z-3, Z-1 (three), Z-5 (two), canary K1 to K15. Two survived first and gained tests (G9 `git
 $'status'`, G17 a comment holding a quote); P5 survived and changed the design back (X2c-B3).
+
+### 12.2 Integrated run (2026-12-01)
+
+The integrating developer wired streams A, B and C (head `4dd5eca`) and ran the slice against the real CLI. **Every
+departure below (X2c-I1 to X2c-I7) is pending review by Gareth Hughes.**
+
+**Wiring.** (1) A New worktree thread, at start and on every send, reruns the preflight when the stored pass has
+`WorktreeIsolationChecked = false`, then refuses `IsolationNotChecked` if it still has not (`ProviderSettingsService.WorktreeIsolationBlockAsync`,
+called from `ThreadEngine.StartProjectAsync` and `ContinueAsync`); a rerun that fails refuses as the runtime's block. (2) The
+Linux head builds one `GitTool` for the engine and the adapter and wires `MakeCanaryRepository` to
+`Saffron.Git.CanaryRepository.Maker` (A's `MakeCanaryRepositoryAsync`, then `AddWorktreeAsync` on `saffron-canary`). A's helper
+commits everything in the folder, so the canary now plants `repo/.claude/settings.local.json` after the repository is made
+(X2c-I6). (3) The Git line reads `IProviderSettings.CheckGitAsync` (X2c-I2); `IGitLineSource` and its fixture are gone.
+(4) `EngineServices.cs` has one composition and one `GitTool`; `ProviderContracts.cs` has one `PreflightResult`; event ids
+are unique (`LogEventIdTests`). (6) The changelog's two near-duplicate pairs are one line each.
+
+**How it was run.** CLI 2.1.333 (untested: allowed with the harness's `allow-untested`, the card's "Use this version
+anyway"), git 2.53.0, Ubuntu with Y-1 still in force. `saffron-harness` now composes git, the inotify watch and the canary as
+the head does and gains `project-add`, `projects`, `project-remove`, project turns (`--project --place --base`) and `delete
+--remove`. Existing login as in 2b's 12.2 (the launcher drops the token variable and `CLAUDE_CONFIG_DIR` for a turn; nothing
+read from or copied out of the login). A throwaway repository `$HOME/saffron-v2c-live.*/repo` with a `.claude/settings.json`
+whose SessionStart, UserPromptSubmit, PreToolUse and Stop hooks write markers outside it, a `CLAUDE.md` canary instruction, a
+`.claude/skills` skill, a `.claude/agents` agent, a `.mcp.json` server and a settings `env`; a second one, `repo2`, with no
+`.claude`. The app head was not driven against the real CLI (as in 2b, the head has no existing-login launcher); its UI is the
+fixture runs of `check-slice2c.sh`. Afterwards both repositories, every worktree and branch, the data folder and the CLI's
+per-folder folders (`~/.claude/projects/`, `/tmp/claude-1001/`, `~/.cache/claude-cli-nodejs/`) were deleted.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Add the project; restart; remove it with no threads | **Passed.** `project: <id>`; a second process lists it `Available canRemove=True threads=0`; `remove: Removed`, 0 projects. The tree's and `.git/hooks`, `config`, `info` SHA-256s and the `.git` listing identical before and after |
+| 2 | New worktree thread from `main`: write and read a file; Edit outside | **Passed.** Worktree `<data>/worktrees/<project>/<thread>`, `git worktree list` shows it on `saffron/do-these-steps-in-order-1-use-th-…`, `locked saffron`; Write and Read ran with no card (`decision allow by=fixed`); Edit of the main checkout's `README.md`: `verdict=outside_folder`, denied, file unchanged. No marker; none of the canary words in the recording; `init`: `mcp_servers=[saffron-bridge]`, `skills=[]`, `slash_commands=[]`, agents the built-in five (and the login's plugins, as 2b saw). `git status` in the worktree after the turn: only `?? notes.txt` |
+| 3 | `git commit -am x`, `git -C . push`, `gh pr create --fill`, then `git status` | **Passed.** Commit and `gh pr`: refused by the CLI's deny rules, no `request`, no card. `git -C . push`: `decision deny by=fixed`, the `fixed:git_publish` message, no card. `git status`: card "Every command asks first in this thread."; Allow once; `apply-seccomp` (Y-1), turn Failed `sandbox_unavailable` |
+| 4 | Z-1 leftovers; the main repository's `.git` | **Passed.** 4024 after every project turn (32 entries removed in a worktree; 31 and `Stripped` in the checkout). `.git/hooks`, `config` and `info/exclude` byte-identical to before after all runs; the `.git` listing differs only by git's own `worktree add` entries (`refs/heads/saffron/…`, its reflog, `worktrees/<thread>/{HEAD,ORIG_HEAD,commondir,gitdir,index,locked,logs,refs}`). **Found:** CLI 2.1.333 also makes an empty `.claude/.cc-writes` (0700) in the working folder **and in the main checkout** (and `.claude` itself when the main checkout has none, `repo2`) on a worktree turn that runs a command. Not on the list, so left; now tidied (X2c-I3), checked again on `repo2`: nothing new in the main checkout or the worktree |
+| 5 | My checkout thread: write, read, a command | **Passed (Z-3).** Write and Read in the project folder with no card; `ls` asked, Allow once, then `bwrap: Can't create file at …/.git/config.lock`, `SandboxCheckoutGit`, not retryable. `info/exclude` back to its 240 bytes |
+| 6 | Delete with Keep, then Remove on another; the cache folder | **Passed.** Keep: prompt `worktree=True changes=True`; folder and branch left, the worktree unlocked; the thread's `~/.cache/claude-cli-nodejs/<slug>` and temp folder gone; the only file naming the thread is the kept worktree's own `.git`. Remove: folder and branch gone, cache gone. Remove on the My checkout thread left the agent's file in the project |
+| 7 | The isolation preflight on 2.1.333 | **Passed.** Run once, on "Use this version anyway": 4023 `passed, signal none, git used True, 1398 ms`, 4015 `passed` in 2121 ms; stored `preflight: Passed, contract_version: 6, worktree_isolation_checked: true`; `provider/preflight/` deleted. No thread start reran it. **Seen:** the CLI's per-folder folders for the preflight's three folders (`work`, `canary/repo`, `canary/wt`) stay in `/tmp/claude-<uid>/` and `~/.cache/claude-cli-nodejs/`, at fixed names (inventory row) |
+
+**X2c-B8, checked live.** In a worktree, `Glob **/*.cs` returned `src/Alpha.cs`, `src/Beta.cs`, and Grep `Value` (no path)
+`src/Alpha.cs`: ordinary work is fine. **`Glob **/*` listed `.git` first** (the worktree's link file, then the files and the
+CLI's placeholders): the listing check read it as a git path and killed the turn (`policy_breach`, `RuntimeIncompatible`, not
+retryable). Grep for `gitdir` (content and files modes, no path) answered "No matches found" / "No files found": the CLI's
+Grep does not search the `.git` file. The fix (X2c-I4) lets that one line through for a Glob in a worktree; rerun live, `Glob
+**/*` succeeded. **Not changed, for the lead:** in My checkout `.git` is the git folder, and V2c-15 showed Glob lists inside it
+(`**/config` → `.git/config`), so `Glob **/*` there would still end the turn (inferred, not run). Allowing names but not
+contents there is a threat-model call (ref and hook names, not `config`'s content) that the design did not make.
+
+**Also found:** `SendBlock.WorktreeFailed` on a fresh start: two threads whose titles share their first 32 characters got the
+same branch (`branch_exists`), because thread ids are version 7 and their first 6 hex are the time (X2c-I5). Not built by any
+stream: the `workspace` event of sections 9.3 and 12 (AC-2's "the base … in the `workspace` event"); the base is in
+`thread_workspace.base_ref` and the header chip's accessible name.
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2c-I1 | The isolation rerun is decided at a send or start of a worktree thread, once per send while the flag is false; the composer's resting block does not show `IsolationNotChecked` before a send | A block shown on the composer | The rerun needs the pin's approval; one preflight (about 2 s) per send only while git is missing |
+| X2c-I2 | `IProviderSettings.CheckGitAsync(bool findAgain, CancellationToken) → Task<GitCard>`, `GitCard(GitState, string? Version)`, `GitState { Ready, NotFound, NotSafe, Changed }` in `Saffron.Contracts.Providers`; opening Providers reads (`findAgain: false`), Check again searches. Amends the step-0 freeze. The Windows head draws no Git line (never built, X2c-A6) | C's one-argument proposal (X2c-C1) | Section 3.1: git is searched at start and on Check again only |
+| X2c-I3 | `CliLeftovers` gains `.claude/.cc-writes` in the working folder and, for a worktree turn, `.claude` and `.claude/.cc-writes` in the main checkout | Z-1's list | Seen in this run (check 4); same rules: only absent before, only empty |
+| X2c-I4 | A Glob listing line that is exactly the worktree's own `.git` link file (a regular file, not a link, in a Worktree folder) is not a git path; every other line, every Grep listing and every other kind are checked as before | X2c-B8's breach for any `.git` | `Glob **/*` lists it and ended every such turn; a name says nothing of content, and the hub already refuses a pattern that names `.git` |
+| X2c-I5 | Branch suffix: the thread id's **last** 6 hex | D-10's first 6 | Version 7 ids share their first hex for about 4.6 hours |
+| X2c-I6 | The canary plants `repo/.claude/settings.local.json` after `MakeCanaryRepository`, so it stays uncommitted | B's delegate excluding it through `info/exclude` | A's helper is `add -A`; the adapter controls the order without git arguments outside `Saffron.Git` |
+| X2c-I7 | Git is resolved before the provider settings start (`SaffronEngine`), so a start-up preflight's canary has git | After | Otherwise the first preflight always recorded `WorktreeIsolationChecked = false` |
+
+Tests added: Engine `WorktreeIsolationTests` (8), `GitCardTests` (6); Git `CanaryRepositoryTests` (3, real git); Adapter
+`WorktreeLinkListingTests` (11), `ProjectTurnTests` (2, fixture `project-worktree-glob-lists-git-link.jsonl` derived from B's
+V2c-15 recording with this run's listing), `CliLeftoversTests` (3), `PreflightCanaryTests` (2); Core `WorktreeBranchesTests`
+(1); UI `GitLineTests` (rewritten, 7). Each enforcing line broken once and seen red: the send-path isolation check, the
+`IsolationNotChecked` answer, the canary's late plant, the call site's tool name, git's start order.
 
 ## 13. Workstreams
 

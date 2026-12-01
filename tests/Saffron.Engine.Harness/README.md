@@ -77,6 +77,24 @@ launcher removes the token variable and `CLAUDE_CONFIG_DIR` from the CLI's envir
 of the login. The CLI then writes its session under `~/.claude/projects/`; delete those folders afterwards. The preflight
 is run as built (no token, a fresh folder).
 
+## Slice 2c: projects and worktrees (feature 0004, section 12.2)
+
+The harness composes Saffron's git, the inotify watch and the isolation canary as the Linux head does.
+
+```sh
+$H allow-untested --data $D                 # "Use this version anyway": allows the pinned untested CLI and runs its preflight
+$H project-add --data $D --folder <repository>              # Open folder, with the path the picker would hand on
+$H projects --data $D                                        # projects, their threads, Missing and Remove from list
+$H turn --data $D --existing-login --project <id> --place worktree --base main --message "..."
+$H turn --data $D --existing-login --project <id> --place checkout --message "..."
+$H delete --data $D --thread <id> [--remove]               # the prompt's facts, then Keep (default) or Remove
+$H project-remove --data $D --project <id>
+```
+
+Use a throwaway repository: a My checkout thread writes in it. Delete afterwards the worktrees and `saffron/` branches a
+Keep left, and the CLI's folders named after the repository and the data folder under `~/.claude/projects/`,
+`/tmp/claude-<uid>/` and `~/.cache/claude-cli-nodejs/`.
+
 ## The keychain
 
 `secrets` drives the real `LibsecretSecretStore`. It runs only on a private bus, from
