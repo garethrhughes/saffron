@@ -145,7 +145,7 @@ public sealed class SidePanelProjectTests
     [Fact]
     public void A_changed_project_is_put_at_its_index_and_a_removed_one_goes()
     {
-        WorkspaceSnapshot snapshot = new([], [new ProjectRow("a", "a", []), new ProjectRow("b", "b", [])], new NewThreadSelected(new ScratchpadSource()), 0, null);
+        WorkspaceSnapshot snapshot = new([], [new ProjectRow("a", "a", []), new ProjectRow("b", "b", [])], new NewThreadSelected(new ScratchpadSource()), [], null);
 
         WorkspaceSnapshot moved = WorkspaceViewModel.Reduce(snapshot, new ProjectChanged(new ProjectRow("b", "b", [], ProjectAvailability.Missing), 0));
         WorkspaceSnapshot added = WorkspaceViewModel.Reduce(moved, new ProjectChanged(new ProjectRow("c", "c", []), 2));

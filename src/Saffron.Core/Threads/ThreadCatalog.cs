@@ -273,13 +273,16 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 }
 
 /// <summary>
-/// The threads and the selection, as the side panel shows them. Scratchpad rows are newest first. Everything
-/// here changes under <see cref="Gate"/>, and each change is published as a workspace delta.
+/// The threads and the selection, as the side panel shows them. Scratchpad rows are ordered by their latest activity,
+/// a project's threads newest first. The threads waiting on the user are kept in the order they started waiting
+/// (the top bar's pill, delta 2026-12-01 items 18 and 19). Everything here changes under <see cref="Gate"/>, and each
+/// change is published as a workspace delta.
 /// </summary>
 internal sealed class ThreadCatalog
 {
     private readonly List<ThreadEntry> _ordered = [];
     private readonly Dictionary<string, ThreadEntry> _byId = new(StringComparer.Ordinal);
+    private readonly List<ThreadEntry> _waiting = [];
 
     public Lock Gate { get; } = new();
 
@@ -306,8 +309,17 @@ internal sealed class ThreadCatalog
         }
     }
 
-    /// <summary>The Scratchpad's threads, newest first.</summary>
+    /// <summary>The Scratchpad's threads, the one with the latest activity first.</summary>
     public IReadOnlyList<ThreadRow> Rows() => ProjectRows(null);
+
+    /// <summary>The threads waiting on the user, the one that has waited longest first.</summary>
+    public IReadOnlyList<ThreadId> NeedsYou()
+    {
+        lock (Gate)
+        {
+            return WaitingIds();
+        }
+    }
 
     /// <summary>One project's threads (or the Scratchpad's, for null), newest first (feature 0004, section 2.3).</summary>
     public IReadOnlyList<ThreadRow> ProjectRows(string? projectId)
@@ -343,6 +355,10 @@ internal sealed class ThreadCatalog
             {
                 _ordered.Add(entry);
                 _byId[entry.Id] = entry;
+                if (entry.State == ThreadState.NeedsYou)
+                {
+                    _waiting.Add(entry);
+                }
             }
 
             Selection = selection is ThreadSelected selected && !_byId.ContainsKey(selected.Id.Value) ? new NewThreadSelected(new ScratchpadSource()) : selection;
@@ -363,14 +379,26 @@ internal sealed class ThreadCatalog
         WorkingChanged.Publish(true);
     }
 
+    /// <summary>A Scratchpad thread whose row changed has had activity, so it moves to the top of its list (DQ-19).</summary>
     public void RowChanged(ThreadEntry entry, ThreadRow row)
     {
         lock (Gate)
         {
+            if (entry.ProjectId is null && _ordered.Remove(entry))
+            {
+                _ordered.Insert(0, entry);
+            }
+
             int index = _ordered.Where(listed => listed.ProjectId == entry.ProjectId).ToList().IndexOf(entry);
             if (index >= 0)
             {
-                Deltas.Publish(new WorkspaceDeltaBatch([new ThreadRowChanged(row, entry.ProjectId, index)]));
+                List<WorkspaceDelta> deltas = [new ThreadRowChanged(row, entry.ProjectId, index)];
+                if (row.State == ThreadState.NeedsYou ? AddWaiting(entry) : _waiting.Remove(entry))
+                {
+                    deltas.Add(new NeedsYouChanged(WaitingIds()));
+                }
+
+                Deltas.Publish(new WorkspaceDeltaBatch(deltas));
             }
         }
 
@@ -390,6 +418,11 @@ internal sealed class ThreadCatalog
 
             _ordered.Remove(entry);
             List<WorkspaceDelta> deltas = [new ThreadRowRemoved(new ThreadId(entry.Id))];
+            if (_waiting.Remove(entry))
+            {
+                deltas.Add(new NeedsYouChanged(WaitingIds()));
+            }
+
             wasSelected = Selection is ThreadSelected selected && selected.Id.Value == entry.Id;
             if (wasSelected)
             {
@@ -427,4 +460,18 @@ internal sealed class ThreadCatalog
             return true;
         }
     }
+
+    /// <summary>Adds a thread that has just started waiting at the end; returns false when it was already waiting.</summary>
+    private bool AddWaiting(ThreadEntry entry)
+    {
+        if (_waiting.Contains(entry))
+        {
+            return false;
+        }
+
+        _waiting.Add(entry);
+        return true;
+    }
+
+    private List<ThreadId> WaitingIds() => [.. _waiting.Select(entry => new ThreadId(entry.Id))];
 }

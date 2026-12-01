@@ -21,7 +21,6 @@ public sealed class ShellViewModelTests
         shell.Destinations.Single(item => item.IsSelected).Label.ShouldBe("Workspace");
         shell.IsSidePanelVisible.ShouldBeTrue();
         shell.HasThreadsNeedingYou.ShouldBeFalse();
-        shell.HasAvatar.ShouldBeFalse();
     }
 
     [Fact]
@@ -85,16 +84,6 @@ public sealed class ShellViewModelTests
         shell.HasThreadsNeedingYou.ShouldBeTrue();
         changed.ShouldContain(nameof(ShellViewModel.NeedsYouText));
         changed.ShouldContain(nameof(ShellViewModel.HasThreadsNeedingYou));
-    }
-
-    [Fact]
-    public void The_avatar_shows_only_when_there_are_initials()
-    {
-        ShellViewModel shell = Create();
-
-        shell.AvatarInitials = "GH";
-
-        shell.HasAvatar.ShouldBeTrue();
     }
 
     [Fact]

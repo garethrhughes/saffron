@@ -43,9 +43,6 @@ public sealed class FakeWorld
 
     public FixtureScreen Screen { get; set; } = FixtureScreen.Workspace;
 
-    /// <summary>Initials for the rail's avatar, as the frames draw it. Empty: no avatar.</summary>
-    public string AvatarInitials { get; set; } = string.Empty;
-
     /// <summary>The reply every accepted turn streams. Null: a turn stays working until a test publishes.</summary>
     public IReadOnlyList<ScriptedBlock>? Reply { get; set; }
 

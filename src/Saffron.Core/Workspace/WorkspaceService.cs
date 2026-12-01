@@ -194,7 +194,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         Channel<WorkspaceDeltaBatch> channel;
         lock (_catalog.Gate)
         {
-            snapshot = new WorkspaceSnapshot(_catalog.Rows(), _projects.Rows(), _catalog.Selection, NeedsYouCount: 0, _settings.Footer);
+            snapshot = new WorkspaceSnapshot(_catalog.Rows(), _projects.Rows(), _catalog.Selection, _catalog.NeedsYou(), _settings.Footer);
             channel = _catalog.Deltas.Add();
         }
 

@@ -98,7 +98,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     private Subscription? _subscription;
     private IDisposable? _openFolderKey;
     private int _picking;
-    private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+    private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
     private bool _hasSnapshot;
 
     public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders)
@@ -253,7 +253,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         ThreadRowChanged changed => Insert(Without(snapshot, changed.Row.Id), changed),
         ThreadRowRemoved removed => Without(snapshot, removed.Id),
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
-        NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
+        NeedsYouChanged changed => snapshot with { NeedsYou = changed.OldestFirst },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
         ProjectChanged changed => WithProject(snapshot, changed),
         ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(project => project.Id != removed.ProjectId)] },

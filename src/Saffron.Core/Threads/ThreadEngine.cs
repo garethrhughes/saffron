@@ -70,7 +70,7 @@ internal sealed partial class ThreadEngine(
         IReadOnlyList<ThreadRecord> records = await store.ReadThreadsAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<InFlightMessage> inFlight = await store.ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<string, long> highest = await store.ReadHighestSeqAsync(cancellationToken).ConfigureAwait(false);
-        List<ThreadEntry> entries = [];
+        List<(ThreadEntry Entry, DateTimeOffset UpdatedAt)> entries = [];
         int recovered = 0;
         foreach (ThreadRecord record in records)
         {
@@ -101,11 +101,12 @@ internal sealed partial class ThreadEngine(
 
             // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
             await LoadSnapshotsAsync(entry, cancellationToken).ConfigureAwait(false);
-            entries.Add(entry);
+            entries.Add((entry, record.UpdatedAt));
         }
 
+        // Newest first: a Scratchpad thread by its latest activity (DQ-19), a project's by when it was made.
         entries.Reverse();
-        catalog.Load(entries, selection);
+        catalog.Load(entries.OrderByDescending(loaded => loaded.Entry.ProjectId is null ? loaded.UpdatedAt : loaded.Entry.CreatedAt).Select(loaded => loaded.Entry), selection);
         settings.Changed += OnSettingsChanged;
         if (recovered > 0)
         {

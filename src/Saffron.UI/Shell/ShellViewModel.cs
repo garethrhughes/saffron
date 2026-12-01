@@ -74,17 +74,10 @@ public sealed partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(NeedsYouText))]
     public partial int ThreadsNeedingYou { get; set; }
 
-    /// <summary>Initials on the rail's avatar. Empty hides it: Saffron has no account (design question DQ-11).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAvatar))]
-    public partial string AvatarInitials { get; set; } = string.Empty;
-
     public bool HasThreadsNeedingYou => ThreadsNeedingYou > 0;
 
     /// <summary>"1 needs you", as the frame writes it; "2 need you" for any other count.</summary>
     public string NeedsYouText => string.Create(CultureInfo.CurrentCulture, $"{ThreadsNeedingYou} {(ThreadsNeedingYou == 1 ? "needs" : "need")} you");
-
-    public bool HasAvatar => AvatarInitials.Length > 0;
 
     /// <summary>
     /// The fixture this window is showing in place of the real engine or the real data; empty for the real

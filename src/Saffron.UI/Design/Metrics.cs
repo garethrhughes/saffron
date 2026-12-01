@@ -107,8 +107,6 @@ public static class Metrics
         public const double IndicatorRadius = 3;
         public const double IndicatorTop = 9;
 
-        public const double AvatarSize = 30;
-
         public static readonly Thickness Padding = new(0, PaddingVertical);
         public static readonly Thickness NewThreadMargin = new(0, 0, 0, NewThreadBottomMargin);
         public static readonly Thickness IndicatorMargin = new(0, IndicatorTop, 0, 0);

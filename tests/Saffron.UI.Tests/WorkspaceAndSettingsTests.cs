@@ -66,7 +66,7 @@ public sealed class WorkspaceViewModelTests
     {
         ThreadRow a = new(new ThreadId("a"), "A", ThreadState.Done, ThreadStateReason.None);
         ThreadRow b = new(new ThreadId("b"), "B", ThreadState.Done, ThreadStateReason.None);
-        WorkspaceSnapshot snapshot = new([a, b], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+        WorkspaceSnapshot snapshot = new([a, b], [], new NewThreadSelected(new ScratchpadSource()), [], null);
 
         WorkspaceSnapshot moved = WorkspaceViewModel.Reduce(snapshot, new ThreadRowChanged(b with { State = ThreadState.Working }, null, 0));
         WorkspaceSnapshot added = WorkspaceViewModel.Reduce(moved, new ThreadRowChanged(new ThreadRow(new ThreadId("c"), "C", ThreadState.Working, ThreadStateReason.None), null, 1));
@@ -129,7 +129,7 @@ public sealed class WorkspaceViewModelTests
         workspace.Apply(Reset(harness));
         ThreadViewModel open = workspace.OpenThread!;
 
-        workspace.Apply(new WorkspaceDeltaBatch([new NeedsYouCountChanged(0)]));
+        workspace.Apply(new WorkspaceDeltaBatch([new NeedsYouChanged([])]));
 
         workspace.OpenThread.ShouldBeSameAs(open);
     }

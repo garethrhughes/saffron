@@ -25,9 +25,14 @@ public sealed record ThreadSelected(ThreadId Id) : WorkspaceSelection;
 /// <summary>The side panel's footer line: the default provider and how it is signed in.</summary>
 public sealed record ProviderFooter(string ProviderName, string CredentialLabel, ProviderConnection Connection);
 
+/// <param name="Scratchpad">The Scratchpad's threads, the one with the latest activity first (DQ-19).</param>
+/// <param name="NeedsYou">The threads waiting on the user, the one that has waited longest first: the top bar's pill (items 18, 19).</param>
 public sealed record WorkspaceSnapshot(
     IReadOnlyList<ThreadRow> Scratchpad, IReadOnlyList<ProjectRow> Projects,
-    WorkspaceSelection Selection, int NeedsYouCount, ProviderFooter? Footer);
+    WorkspaceSelection Selection, IReadOnlyList<ThreadId> NeedsYou, ProviderFooter? Footer)
+{
+    public int NeedsYouCount => NeedsYou.Count;
+}
 
 public abstract record WorkspaceDelta;
 
@@ -41,7 +46,8 @@ public sealed record ThreadRowRemoved(ThreadId Id) : WorkspaceDelta;
 
 public sealed record SelectionChanged(WorkspaceSelection Selection) : WorkspaceDelta;
 
-public sealed record NeedsYouCountChanged(int Count) : WorkspaceDelta;
+/// <summary>The threads waiting on the user changed: all of them, the one that has waited longest first.</summary>
+public sealed record NeedsYouChanged(IReadOnlyList<ThreadId> OldestFirst) : WorkspaceDelta;
 
 public sealed record ProviderFooterChanged(ProviderFooter? Footer) : WorkspaceDelta;
 

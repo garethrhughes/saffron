@@ -75,7 +75,7 @@ public sealed class WorkspaceTests : IAsyncDisposable
 
         snapshot.Scratchpad.ShouldBeEmpty();
         snapshot.Projects.ShouldBeEmpty();
-        snapshot.NeedsYouCount.ShouldBe(0);
+        snapshot.NeedsYou.ShouldBeEmpty();
         snapshot.Selection.ShouldBe(new NewThreadSelected(new ScratchpadSource()));
         snapshot.Footer.ShouldBe(new ProviderFooter("Fake Provider", "Fake token", ProviderConnection.Connected));
     }
@@ -103,7 +103,26 @@ public sealed class WorkspaceTests : IAsyncDisposable
 
         await _fixture.Engine.Threads.SendAsync(older, "Again", TestContext.Current.CancellationToken);
         (await deltas.MoveNextAsync()).ShouldBeTrue();
-        deltas.Current.Deltas.OfType<ThreadRowChanged>().ShouldHaveSingleItem().ShouldBe(new ThreadRowChanged(new ThreadRow(older, "Older", ThreadState.Working, ThreadStateReason.None), ProjectId: null, Index: 1));
+        deltas.Current.Deltas.OfType<ThreadRowChanged>().ShouldHaveSingleItem().ShouldBe(new ThreadRowChanged(new ThreadRow(older, "Older", ThreadState.Working, ThreadStateReason.None), ProjectId: null, Index: 0));
+    }
+
+    [Fact]
+    public async Task Scratchpad_threads_are_ordered_by_their_latest_activity_and_stay_so_after_a_restart()
+    {
+        await _fixture.StartAsync();
+        ThreadId older = await _fixture.RunThreadAsync("Older");
+        ThreadId newer = await _fixture.RunThreadAsync("Newer");
+        (await SnapshotAsync(_fixture)).Scratchpad.Select(row => row.Id).ShouldBe([newer, older]);
+
+        await _fixture.Engine.Threads.SendAsync(older, "Again", TestContext.Current.CancellationToken);
+        await using (ThreadView view = _fixture.Observe(older))
+        {
+            await view.WaitForTurnAsync(2, ThreadState.Done);
+        }
+
+        (await SnapshotAsync(_fixture)).Scratchpad.Select(row => row.Id).ShouldBe([older, newer]);
+        await _fixture.RestartAsync();
+        (await SnapshotAsync(_fixture)).Scratchpad.Select(row => row.Id).ShouldBe([older, newer]);
     }
 
     [Fact]

@@ -278,19 +278,6 @@
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Rail.ItemGap}"
                                          BindableLayout.ItemsSource="{Binding BottomDestinations}"
                                          BindableLayout.ItemTemplate="{StaticResource RailItemTemplate}" />
-                    <Border d:DesignId.Id="span:avatar"
-                            WidthRequest="{x:Static d:Metrics+Rail.AvatarSize}"
-                            HeightRequest="{x:Static d:Metrics+Rail.AvatarSize}"
-                            HorizontalOptions="Center" StrokeThickness="0"
-                            BackgroundColor="{DynamicResource Color.Primary}"
-                            IsVisible="{Binding HasAvatar}">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
-                        </Border.StrokeShape>
-                        <Label Text="{Binding AvatarInitials}" Style="{StaticResource Text.Avatar}"
-                               TextColor="{DynamicResource Color.PrimaryFg}"
-                               HorizontalOptions="Center" VerticalOptions="Center" />
-                    </Border>
                 </VerticalStackLayout>
             </Grid>
 
