@@ -136,6 +136,14 @@ public static class GitCommands
     public static IReadOnlyList<string> ChangedTracked(string store, string workTree, string scope) => Scoped(
         [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "diff-files", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all"], scope);
 
+    /// <summary>
+    /// Command 5a (review R1; measured by V2d-13 and V2d-24): gives every unchanged entry of the private index its stat
+    /// data, so command 5 lists only what differs. Quiet and exit 0 when files differ, unmerged entries passed over, a
+    /// missing file no error, never into a submodule. It opens neither a path behind a link nor a special file (V2d-24).
+    /// </summary>
+    public static IReadOnlyList<string> RefreshIndex(string store, string workTree) =>
+        [NoPager, In, workTree, GitDir + store, WorkTree + workTree, "update-index", "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh"];
+
     /// <summary>Command 6: untracked files that are not ignored.</summary>
     public static IReadOnlyList<string> Untracked(string store, string workTree, string scope) => Scoped(
         [NoPager, LiteralPathspecs, In, workTree, GitDir + store, WorkTree + workTree, "ls-files", "-z", "--others", "--exclude-standard"], scope);

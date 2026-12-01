@@ -19,6 +19,7 @@ public sealed partial class GitTool
     private const string RefExistsWords = "reference already exists";
     private const string FailedToReadWords = "failed to read";
     private const string PermissionDeniedWords = "Permission denied";
+    private const string IgnoringPathWords = "Ignoring path ";
 
     /// <summary>What a shell reports for a child a signal ended, and .NET with it: 128 plus the signal's number. 129 is also git's own usage error, so a signal is read from 130 up.</summary>
     internal const int FirstSignalExitCode = 130;
@@ -26,7 +27,8 @@ public sealed partial class GitTool
     private readonly IFileIdentityReader _files;
 
     /// <summary>A store that is there and unchanged, and the filter drivers every call on it empties.</summary>
-    private sealed record StoreSession(SnapshotPlace Place, IReadOnlyList<string> Drivers);
+    /// <param name="ExcludesFile">The user's <c>core.excludesFile</c> as they wrote it, for the listing of untracked files; null when unset.</param>
+    private sealed record StoreSession(SnapshotPlace Place, IReadOnlyList<string> Drivers, string? ExcludesFile = null);
 
     public async Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken)
     {
@@ -296,12 +298,14 @@ public sealed partial class GitTool
             throw Fail("store_check", SnapshotCodes.StoreChanged);
         }
 
-        if (forCapture && !SnapshotStoreFiles.CopyExclude(place, _options.MostExcludeBytes))
+        if (forCapture)
         {
-            throw Fail("store_check", SnapshotCodes.StoreFailed);
+            // Review R10: the sweep walks the whole store, so it runs before a capture only. A diff writes nothing, and
+            // a snapshot's commit and ref follow a capture that has just swept.
+            SnapshotStoreFiles.CopyExclude(place, _files, _options.MostExcludeBytes);
+            SnapshotStoreFiles.Sweep(place);
         }
 
-        SnapshotStoreFiles.Sweep(place);
         ConfigFacts config = await ScanFactsAsync(git, GitCommands.ConfigScanAt(place.StoreDirectory), cancellationToken).ConfigureAwait(false);
         if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > 0)
         {
@@ -313,7 +317,7 @@ public sealed partial class GitTool
             throw Fail("store_check", SnapshotCodes.TooManyFilters);
         }
 
-        return new StoreSession(place, config.AllFilterDrivers);
+        return new StoreSession(place, config.AllFilterDrivers, config.UserExcludesFile);
     }
 
     /// <summary>Command 2: the checkout's <c>HEAD</c> commit, read only; null when it has none (an unborn branch) or it cannot be read.</summary>
@@ -357,17 +361,108 @@ public sealed partial class GitTool
         return seed;
     }
 
+    /// <summary>What the two listings gave and what Saffron's look at every path made of them.</summary>
+    /// <param name="OverBound">The fixed code when there is more to add than a snapshot takes; else null.</param>
+    private sealed record Listing(IReadOnlyList<ChangedEntry> Tracked, byte[] Untracked, VettedPaths Paths, string? OverBound);
+
     /// <summary>Section 3.4, steps 4 to 8: list, look at every path, remove, add, write the tree.</summary>
     private async Task<(string Tree, SnapshotSkips Skips)> IndexAndTreeAsync(string git, StoreSession store, CancellationToken cancellationToken)
+    {
+        SnapshotPlace place = store.Place;
+        Listing listing = await ListAsync(git, store, cancellationToken).ConfigureAwait(false);
+        if (listing.OverBound is not null)
+        {
+            // Review R1: the bounds are on new or changed content. A private index with no stat data (seeded from HEAD's
+            // tree, or left so by a capture that failed) makes command 5 list every tracked file, changed or not. The
+            // refresh gives the unchanged ones their stat data, so they are no longer listed; then the lists are made
+            // once more. It runs only here, so an index that is over the bound for that reason cures itself at the next
+            // capture, and one that really holds too much still fails.
+            GitRun refreshed = await IndexRunAsync(
+                git, "snapshot_refresh", GitCommands.RefreshIndex(place.StoreDirectory, place.WorkTree), store, _options.SnapshotUpdateTimeout, cancellationToken).ConfigureAwait(false);
+            if (!refreshed.Succeeded)
+            {
+                throw Fail("snapshot_refresh", CaptureCode(refreshed));
+            }
+
+            listing = await ListAsync(git, store, cancellationToken).ConfigureAwait(false);
+            if (listing.OverBound is string code)
+            {
+                throw Fail("snapshot_update", code);
+            }
+        }
+
+        VettedPaths paths = listing.Paths;
+        GitRun? added = await UpdateIndexAsync(git, store, paths, cancellationToken).ConfigureAwait(false);
+        if (added is { Succeeded: false, TimedOut: false } && added.ErrorText.Contains(PermissionDeniedWords, StringComparison.Ordinal))
+        {
+            // A file of another owner that this user cannot read after all (its group was not resolved): once more, with
+            // every such file left out and counted.
+            paths = Vet(place, listing.Tracked, listing.Untracked, ownedFilesOnly: true);
+            if (BoundCode(paths) is string code)
+            {
+                throw Fail("snapshot_update", code);
+            }
+
+            added = await UpdateIndexAsync(git, store, paths, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (added is { Succeeded: false })
+        {
+            throw Fail("snapshot_update", CaptureCode(added));
+        }
+
+        // Infosec F-1: a path git passed over for a rule of its own that Saffron's look does not know (V2d-17: a link
+        // named as the submodule file) is in no snapshot. It is counted, never taken as recorded.
+        int ignored = added is null ? 0 : IgnoredPaths(added.ErrorText);
+        if (ignored > 0)
+        {
+            PathsIgnored(_logger, ignored);
+        }
+
+        GitRun written = await IndexRunAsync(git, "write_tree", GitCommands.WriteTree(place.StoreDirectory), store, _options.SnapshotTreeTimeout, cancellationToken).ConfigureAwait(false);
+        string tree = written.Text.Trim();
+        if (!written.Succeeded || !IsObjectId(tree))
+        {
+            throw Fail("write_tree", CaptureCode(written));
+        }
+
+        return (tree, new SnapshotSkips(paths.TooLarge, paths.Nested, paths.Other + ignored));
+    }
+
+    /// <summary>How many paths command 8 said it ignored: one line each on standard error, read only to be counted.</summary>
+    internal static int IgnoredPaths(string errorText)
+    {
+        int count = 0;
+        foreach (ReadOnlySpan<char> line in errorText.AsSpan().EnumerateLines())
+        {
+            if (line.StartsWith(IgnoringPathWords, StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Steps 4 to 6: commands 5 and 6, then Saffron's look at every path. More than a snapshot takes is an answer here,
+    /// not a failure: the caller refreshes the index once and asks again.
+    /// </summary>
+    private async Task<Listing> ListAsync(string git, StoreSession store, CancellationToken cancellationToken)
     {
         SnapshotPlace place = store.Place;
         GitRun changed = await IndexRunAsync(
             git, "snapshot_changed", GitCommands.ChangedTracked(place.StoreDirectory, place.WorkTree, place.Scope), store, _options.SnapshotListTimeout, cancellationToken,
             readOnly: true, mostOutputBytes: _options.MostListOutputBytes).ConfigureAwait(false);
+        if (changed is { OutputTooLarge: true, TimedOut: false })
+        {
+            return new Listing([], [], new VettedPaths([], [], 0, 0, 0, 0), SnapshotCodes.TooManyFiles);
+        }
+
         IReadOnlyList<ChangedEntry>? tracked = changed.Succeeded ? RawDiffParser.Parse(changed.Output) : null;
         if (tracked is null)
         {
-            throw Fail("snapshot_changed", ListCode(changed));
+            throw Fail("snapshot_changed", CaptureCode(changed));
         }
 
         GitRun others = await IndexRunAsync(
@@ -379,31 +474,16 @@ public sealed partial class GitTool
         }
 
         VettedPaths paths = Vet(place, tracked, others.Output, ownedFilesOnly: false);
-        GitRun? added = await UpdateIndexAsync(git, store, paths, cancellationToken).ConfigureAwait(false);
-        if (added is { Succeeded: false, TimedOut: false } && added.ErrorText.Contains(PermissionDeniedWords, StringComparison.Ordinal))
-        {
-            // A file of another owner that this user cannot read after all (its group was not resolved): once more, with
-            // every such file left out and counted.
-            paths = Vet(place, tracked, others.Output, ownedFilesOnly: true);
-            added = await UpdateIndexAsync(git, store, paths, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (added is { Succeeded: false })
-        {
-            throw Fail("snapshot_update", CaptureCode(added));
-        }
-
-        GitRun written = await IndexRunAsync(git, "write_tree", GitCommands.WriteTree(place.StoreDirectory), store, _options.SnapshotTreeTimeout, cancellationToken).ConfigureAwait(false);
-        string tree = written.Text.Trim();
-        if (!written.Succeeded || !IsObjectId(tree))
-        {
-            throw Fail("write_tree", CaptureCode(written));
-        }
-
-        return (tree, new SnapshotSkips(paths.TooLarge, paths.Nested, paths.Other));
+        return new Listing(tracked, others.Output, paths, BoundCode(paths));
     }
 
-    /// <summary>Step 6 and its bounds. A submodule's entry is never touched (the flag on command 5 already leaves it out).</summary>
+    /// <summary>O-8: more paths to add or update than a snapshot takes, or more bytes in them.</summary>
+    private string? BoundCode(VettedPaths paths) =>
+        paths.Add.Count > _options.MostSnapshotPaths ? SnapshotCodes.TooManyFiles
+        : paths.AddBytes > _options.MostSnapshotBytes ? SnapshotCodes.TooMuchData
+        : null;
+
+    /// <summary>Step 6. A submodule's entry is never touched (the flag on command 5 already leaves it out).</summary>
     private VettedPaths Vet(SnapshotPlace place, IReadOnlyList<ChangedEntry> tracked, byte[] untracked, bool ownedFilesOnly)
     {
         PathVetting vetting = new(_files, place.WorkTree, _options.MostSnapshotFileBytes, ownedFilesOnly);
@@ -430,16 +510,6 @@ public sealed partial class GitTool
 
         VettedPaths paths = vetting.Result;
         SnapshotPaths(_logger, paths.Add.Count, paths.Remove.Count, paths.TooLarge, paths.Nested, paths.Other);
-        if (paths.Add.Count > _options.MostSnapshotPaths)
-        {
-            throw Fail("snapshot_update", SnapshotCodes.TooManyFiles);
-        }
-
-        if (paths.AddBytes > _options.MostSnapshotBytes)
-        {
-            throw Fail("snapshot_update", SnapshotCodes.TooMuchData);
-        }
-
         return paths;
     }
 
@@ -469,7 +539,7 @@ public sealed partial class GitTool
     private Task<GitRun> IndexRunAsync(
         string git, string verb, IReadOnlyList<string> arguments, StoreSession store, TimeSpan timeout, CancellationToken cancellationToken, bool readOnly = false,
         byte[]? input = null, int? mostOutputBytes = null) =>
-        _runner.RunAsync(git, verb, arguments, readOnly, store.Drivers, timeout, cancellationToken, new GitCall(new StoreCall(store.Place.IndexFile), input, mostOutputBytes));
+        _runner.RunAsync(git, verb, arguments, readOnly, store.Drivers, timeout, cancellationToken, new GitCall(new StoreCall(store.Place.IndexFile, ExcludesFile: store.ExcludesFile), input, mostOutputBytes));
 
     private static byte[] NulSeparated(IReadOnlyList<string> paths)
     {
@@ -500,6 +570,9 @@ public sealed partial class GitTool
 
     [LoggerMessage(EventId = 6007, Level = LogLevel.Information, Message = "Git private index seeded: {Seed}")]
     private static partial void IndexSeeded(ILogger logger, string seed);
+
+    [LoggerMessage(EventId = 6009, Level = LogLevel.Warning, Message = "Git snapshot: {Count} paths git passed over, counted as not recorded")]
+    private static partial void PathsIgnored(ILogger logger, int count);
 
     [LoggerMessage(EventId = 6008, Level = LogLevel.Debug, Message = "Git snapshot paths: {ToAdd} to add, {ToRemove} to remove, {TooLarge} too large, {Nested} nested, {Other} other")]
     private static partial void SnapshotPaths(ILogger logger, int toAdd, int toRemove, int tooLarge, int nested, int other);

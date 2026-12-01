@@ -142,6 +142,41 @@ public sealed class StatxFileIdentityReaderTests : IDisposable
         _reader.IsPrivateGroup(4_000_000_000).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task A_small_regular_file_is_read_and_nothing_else_is()
+    {
+        // Feature 0005, infosec F-2. Were the open to wait on the FIFO this test would never end, so that case runs on
+        // another thread with a bound, and a writer lets the blocked open go.
+        string file = Path.Combine(_root, "small");
+        File.WriteAllText(file, "twelve bytes");
+        string link = Path.Combine(_root, "link");
+        File.CreateSymbolicLink(link, file);
+        string fifo = Path.Combine(_root, "fifo");
+        Run("mkfifo", fifo);
+        string folder = Path.Combine(_root, "folder");
+        Directory.CreateDirectory(folder);
+        string device = Path.Combine(_root, "zero");
+        File.CreateSymbolicLink(device, "/dev/zero");
+
+        Task<byte[]?> fromFifo = Task.Run(() => _reader.ReadSmallRegularFile(fifo, 100), TestContext.Current.CancellationToken);
+        bool returned = await Task.WhenAny(fromFifo, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)) == fromFifo;
+        if (!returned)
+        {
+            using Process writer = Process.Start(new ProcessStartInfo("timeout") { ArgumentList = { "2", "sh", "-c", ": > \"$1\"", "sh", fifo }, UseShellExecute = false })!;
+            writer.WaitForExit(TimeSpan.FromSeconds(5));
+        }
+
+        returned.ShouldBeTrue();
+        (await fromFifo).ShouldBeNull();
+        _reader.ReadSmallRegularFile(file, 12).ShouldBe("twelve bytes"u8.ToArray());
+        _reader.ReadSmallRegularFile(file, 11).ShouldBeNull();
+        _reader.ReadSmallRegularFile(link, 100).ShouldBeNull();
+        _reader.ReadSmallRegularFile(device, 100).ShouldBeNull();
+        _reader.ReadSmallRegularFile(folder, 100).ShouldBeNull();
+        _reader.ReadSmallRegularFile("/dev/zero", 100).ShouldBeNull();
+        _reader.ReadSmallRegularFile(Path.Combine(_root, "absent"), 100).ShouldBeNull();
+    }
+
     private static void ShouldMatchStat(FileIdentity identity, string path)
     {
         // %d device number, %i inode, %s size, %u owner, %g group, %a mode in octal, %.3Y mtime and %.3Z ctime with milliseconds.

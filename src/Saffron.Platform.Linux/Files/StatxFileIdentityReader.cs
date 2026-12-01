@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Saffron.Core.Diagnostics;
 
 namespace Saffron.Platform.Linux.Files;
@@ -15,6 +16,15 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private const int AtCurrentDirectory = -100;
     private const int AtSymlinkNoFollow = 0x100;
     private const uint StatxBasicStats = 0x7ff;
+    private const int AtEmptyPath = 0x1000;
+
+    // open(2) flags from asm-generic/fcntl.h. O_NOFOLLOW is the one whose value differs by architecture.
+    private const int ReadOnly = 0;
+    private const int NoControllingTerminal = 0x100;
+    private const int NonBlocking = 0x800;
+    private const int CloseOnExec = 0x80000;
+
+    private static readonly int NoFollow = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x8000 : 0x20000;
 
     // What the reader needs back: type, mode, owner, group, inode, size, and the modification and status-change times.
     private const uint Needed = 0x1 | 0x2 | 0x8 | 0x10 | 0x40 | 0x80 | 0x100 | 0x200;
@@ -61,6 +71,52 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
                 buffer.OwnerId, buffer.GroupId, buffer.Mode & PermissionMask,
                 Device(buffer.DeviceMajor, buffer.DeviceMinor), buffer.Inode, (long)buffer.Size, modified, changed),
             IsAbsent: false);
+    }
+
+    /// <summary>
+    /// Feature 0005, infosec F-2. The open follows no link (<c>O_NOFOLLOW</c>) and waits on nothing
+    /// (<c>O_NONBLOCK</c>: a FIFO with no writer opens at once instead of blocking for ever); then the open file itself
+    /// is looked at, so what is read is the regular file that was opened, whatever the path names a moment later.
+    /// </summary>
+    public byte[]? ReadSmallRegularFile(string path, long most)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (most is < 0 or >= int.MaxValue)
+        {
+            return null;
+        }
+
+        int descriptor = open(path, ReadOnly | NonBlocking | NoControllingTerminal | CloseOnExec | NoFollow);
+        if (descriptor < 0)
+        {
+            return null;
+        }
+
+        using SafeFileHandle handle = new(descriptor, ownsHandle: true);
+        Statx buffer;
+        if (statx(descriptor, string.Empty, AtEmptyPath, StatxBasicStats, &buffer) != 0 || (buffer.Mask & Needed) != Needed
+            || (buffer.Mode & TypeMask) != RegularType || buffer.Size > (ulong)most)
+        {
+            return null;
+        }
+
+        try
+        {
+            // One byte more than the bound: a file that grew past it after the look is not returned cut short.
+            byte[] content = new byte[(int)most + 1];
+            int total = 0;
+            int read;
+            while (total < content.Length && (read = RandomAccess.Read(handle, content.AsSpan(total), total)) > 0)
+            {
+                total += read;
+            }
+
+            return total <= most ? content[..total] : null;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -133,6 +189,9 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     [LibraryImport(LibC, EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int statx(int directory, string path, int flags, uint mask, Statx* buffer);
+
+    [LibraryImport(LibC, EntryPoint = "open", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int open(string path, int flags);
 
     [LibraryImport(LibC, EntryPoint = "geteuid")]
     private static partial uint geteuid();

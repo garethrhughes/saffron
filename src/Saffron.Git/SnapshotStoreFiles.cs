@@ -31,6 +31,8 @@ internal static class SnapshotStoreFiles
     private const string TemporaryObject = "tmp_obj_";
     private const string TemporaryPack = "tmp_pack_";
 
+    private static readonly string[] Redirects = ["commondir", "gitdir"];
+
     public static bool Exists(SnapshotPlace place) => File.Exists(Path.Combine(place.StoreDirectory, Marker));
 
     /// <summary>A snapshot has been written into this store.</summary>
@@ -89,42 +91,36 @@ internal static class SnapshotStoreFiles
         return true;
     }
 
-    /// <summary>The alternates file still names the user's object folder, and the attributes file is still Saffron's line.</summary>
+    /// <summary>
+    /// The alternates file still names the user's object folder, the attributes file is still Saffron's line, and the store
+    /// has no file that sends git elsewhere for its objects, refs or configuration (infosec F-9): <c>init --bare</c> makes
+    /// neither a <c>commondir</c> nor a <c>gitdir</c>.
+    /// </summary>
     public static bool IsIntact(SnapshotPlace place) =>
         AlternatesText(place) is string alternates
+        && !Redirects.Any(name => Path.Exists(Path.Combine(place.StoreDirectory, name)))
         && ReadSmall(Path.Combine(place.StoreDirectory, Objects, Info, "alternates")) == alternates
         && ReadSmall(Path.Combine(place.StoreDirectory, Info, "attributes")) == GitCommands.StoreAttributes + "\n";
 
     /// <summary>
-    /// The user's <c>info/exclude</c> copied into the store, where git looks for it; removed from the store when the user
-    /// has none.
+    /// The user's <c>info/exclude</c> copied into the store, where git looks for it. Only a regular file within
+    /// <paramref name="most"/> is copied, read without following a link and without waiting on what it is (infosec F-2):
+    /// a FIFO there would block a capture for ever with the thread's gate held, a link would copy its target (any file
+    /// the user can read) into the store, a device would fail every capture. Anything else is "the user has none", and
+    /// the store's copy is removed.
     /// </summary>
-    /// <returns>False when the file is larger than <paramref name="most"/>: what it ignores is then not known.</returns>
-    public static bool CopyExclude(SnapshotPlace place, long most)
+    public static void CopyExclude(SnapshotPlace place, IFileIdentityReader files, long most)
     {
         string source = Path.Combine(place.CommonDirectory, Info, Exclude);
         string target = Path.Combine(place.StoreDirectory, Info, Exclude);
-        FileInfo file = new(source);
-        if (!file.Exists)
+        if (files.ReadSmallRegularFile(source, most) is byte[] content)
+        {
+            WritePrivate(target, content);
+        }
+        else
         {
             File.Delete(target);
-            return true;
         }
-
-        byte[] buffer = new byte[(int)most + 1];
-        int read;
-        using (FileStream stream = new(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        {
-            read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-        }
-
-        if (read > most)
-        {
-            return false;
-        }
-
-        WritePrivate(target, buffer.AsSpan(0, read));
-        return true;
     }
 
     /// <summary>

@@ -61,6 +61,42 @@ public sealed class PathVettingTests : IDisposable
         untracked.ShouldBe(new VettedPaths([], [], TooLarge: 0, Nested: 0, Other: refused.Length - 1, AddBytes: 0), Same);
     }
 
+    [Theory]
+    [InlineData("GIT~1/a", true)]
+    [InlineData("git~1", true)]
+    [InlineData(".git./a", true)]
+    [InlineData(".git /a", true)]
+    [InlineData(".GIT. ./a", true)]
+    [InlineData("sub/.git.../a", true)]
+    [InlineData(".git:stream", true)]
+    [InlineData("x\\.git", true)]
+    [InlineData("x\\.git\\y", true)]
+    [InlineData("sub\\git~1", true)]
+    [InlineData("sub/deep\\GiT~1 .", true)]
+    [InlineData("git~2", false)]
+    [InlineData(".gitx", false)]
+    [InlineData("x\\y", false)]
+    [InlineData(".gitmodules ", false)]
+    [InlineData("a.git", false)]
+    [InlineData("git~10", false)]
+    [InlineData(".git.x/a", false)]
+    [InlineData("x\\.gitignore", false)]
+    public void A_name_git_reads_as_a_git_folder_on_another_file_system_is_never_given_to_git(string name, bool refused)
+    {
+        // Infosec F-1: git's own rule (verify_path under core.protectNTFS; V2d-17 ran each of these against git 2.53.0).
+        // The file is really there, so only the name decides.
+        string tree = Tree();
+        string file = Path.Combine(tree, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "1");
+
+        VettedPaths untracked = Vet(tree, [], [name]);
+        VettedPaths tracked = Vet(tree, [name], []);
+
+        untracked.ShouldBe(refused ? new VettedPaths([], [], 0, 0, Other: 1, AddBytes: 0) : new VettedPaths([name], [], 0, 0, 0, AddBytes: 1), Same);
+        tracked.ShouldBe(untracked, Same);
+    }
+
     [Fact]
     public void Each_kind_of_path_goes_to_the_list_the_design_gives_it()
     {

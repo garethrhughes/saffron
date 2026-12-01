@@ -54,6 +54,11 @@ public static class GitEnvironment
     public const string AuthorDateVariable = "GIT_AUTHOR_DATE";
     public const string CommitterDateVariable = "GIT_COMMITTER_DATE";
     public const string NoSystemAttributesVariable = "GIT_ATTR_NOSYSTEM";
+    public const string GlobalConfigVariable = "GIT_CONFIG_GLOBAL";
+    public const string NoSystemConfigVariable = "GIT_CONFIG_NOSYSTEM";
+    public const string ExcludesFileKey = "core.excludesFile";
+
+    private const string NoFile = "/dev/null";
 
     private static readonly string[] FilterCommands = ["smudge", "clean", "process"];
 
@@ -103,7 +108,18 @@ public static class GitEnvironment
         {
             // Z2d-5: /etc/gitattributes plays no part; core.attributesFile does not cover it.
             environment[NoSystemAttributesVariable] = "1";
+
+            // Infosec F-4, V2d-18: neither the user's global configuration nor the system's is read on a store call. In
+            // them core.checkStat, core.trustctime and core.ignoreStat made a snapshot miss a changed file, and a key a
+            // later git adds could do the same. The one global key kept on purpose follows as a pair.
+            environment[GlobalConfigVariable] = NoFile;
+            environment[NoSystemConfigVariable] = "1";
             pairs.AddRange(StorePairs);
+            if (!string.IsNullOrEmpty(store.ExcludesFile))
+            {
+                pairs.Add(new KeyValuePair<string, string>(ExcludesFileKey, store.ExcludesFile));
+            }
+
             if (store.Diff)
             {
                 pairs.Add(DiffPair);
@@ -142,4 +158,9 @@ public static class GitEnvironment
 /// <param name="IndexFile">The thread's private index: on every command that reads or writes an index.</param>
 /// <param name="CommitDate">The author and committer date of a snapshot commit, as <c>@&lt;unix seconds&gt; +0000</c>.</param>
 /// <param name="Diff">A diff call: <see cref="GitEnvironment.DiffPair"/> is added.</param>
-public sealed record StoreCall(string? IndexFile = null, string? CommitDate = null, bool Diff = false);
+/// <param name="ExcludesFile">
+/// The user's own <c>core.excludesFile</c>, as the scan read it from their global or the system configuration and as they
+/// wrote it (git expands a leading <c>~/</c> itself): a store call reads neither file, and what the user ignores
+/// everywhere is theirs to say. Null when unset: git then looks in its default place under the home folder.
+/// </param>
+public sealed record StoreCall(string? IndexFile = null, string? CommitDate = null, bool Diff = false, string? ExcludesFile = null);

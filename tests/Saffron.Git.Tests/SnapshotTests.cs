@@ -440,6 +440,15 @@ public sealed class SnapshotTests : IDisposable
         File.WriteAllText(Path.Combine(attributes.StoreDirectory, "info", "attributes"), "* filter=evil\n");
         await ShouldBeChangedAsync(attributes);
 
+        // Infosec F-9: a file that would send a call on the store to another folder's objects, refs or configuration.
+        foreach (string redirect in new[] { "commondir", "gitdir" })
+        {
+            SnapshotPlace redirected = _sandbox.Place(repository, redirect);
+            await GitSandbox.SnapshotAsync(tool, redirected, 0);
+            File.WriteAllText(Path.Combine(redirected.StoreDirectory, redirect), Path.Combine(repository, ".git") + "\n");
+            await ShouldBeChangedAsync(redirected);
+        }
+
         _sandbox.MarkersLeft().ShouldBeEmpty();
 
         async Task ShouldBeChangedAsync(SnapshotPlace place)

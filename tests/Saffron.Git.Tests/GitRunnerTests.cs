@@ -49,6 +49,32 @@ public sealed class GitRunnerTests
     }
 
     [Fact]
+    public async Task A_cancelled_run_returns_only_when_its_three_streams_have_ended()
+    {
+        // Review R17: on cancellation the process was disposed while the tasks reading its output and writing its input
+        // were still running, and nothing ever awaited them. A stream is seen to have ended here by what still holds it:
+        // a process the kill does not reach (its parent has gone, so it is no longer in the tree) keeps the pipes open
+        // for a second and leaves a file just before it lets go of them.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
+        try
+        {
+            string left = Path.Combine(folder, "let-go");
+            using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            cancel.CancelAfter(TimeSpan.FromMilliseconds(200));
+
+            await Should.ThrowAsync<OperationCanceledException>(() => Runner().RunAsync(
+                Shell, "test", ["-c", "( ( sleep 1; : > \"$1\" ) & ); sleep 30", "sh", left], readOnly: true, [], Patience, cancel.Token));
+
+            File.Exists(left).ShouldBeTrue();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task The_output_cap_is_the_calls_own_when_it_names_one()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");

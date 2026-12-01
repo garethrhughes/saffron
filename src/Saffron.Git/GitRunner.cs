@@ -98,7 +98,13 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         {
             Kill(process);
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // Review R17: the three stream tasks are seen to their end before the process is disposed under them.
+                await ObserveAsync(input, output, error).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             timedOut = true;
         }
 
@@ -135,6 +141,19 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
         catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // The pipe broke: git has gone.
+        }
+    }
+
+    /// <summary>Waits for the stream tasks of a run that is being abandoned. What one of them failed with is of no use to the caller: the run was cancelled.</summary>
+    private static async Task ObserveAsync(params Task[] streams)
+    {
+        try
+        {
+            await Task.WhenAll(streams).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The pipe broke: the process has gone.
         }
     }
 
