@@ -99,8 +99,30 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(OffersProviders))]
     [NotifyPropertyChangedFor(nameof(IsAwaitingApproval))]
     [NotifyPropertyChangedFor(nameof(Placeholder))]
+    [NotifyPropertyChangedFor(nameof(IsProjectMissing), nameof(ShowsInput))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial SendBlock Block { get; set; }
+
+    /// <summary>The project's folder is missing: the sentence and Remove project take the composer's place (DQ-51).</summary>
+    public bool IsProjectMissing => Block == SendBlock.ProjectMissing;
+
+    /// <summary>The input, the chips and the send tile: everywhere but in place of a missing project's composer.</summary>
+    public bool ShowsInput => !IsProjectMissing;
+
+    /// <summary>Where the project's folder was, with the home folder as <c>~</c>; set by the form or the thread.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProjectMissingSentence))]
+    public partial string ProjectPath { get; set; } = string.Empty;
+
+    public string ProjectMissingSentence => PlaceSentences.ProjectMissing(ProjectPath);
+
+    /// <summary>Remove project, where the project can be removed (it has no threads, O-8); null where it never can.</summary>
+    public IRelayCommand? RemoveProjectCommand { get; set; }
+
+    [ObservableProperty]
+    public partial bool OffersRemoveProject { get; set; }
+
+    public string RemoveProjectText { get; } = PlaceSentences.RemoveProject;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
@@ -112,7 +134,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval) && !IsSubmitting && !IsHeld && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>The one line above a blocked composer, or empty.</summary>
-    public string BlockSentence => RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
+    public string BlockSentence => IsProjectMissing ? string.Empty : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
 
     public bool HasBlockSentence => BlockSentence.Length > 0;
 

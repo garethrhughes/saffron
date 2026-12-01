@@ -16,11 +16,17 @@ public static class PlaceSentences
     public const string Scratchpad = "Scratchpad";
     public const string InA = "in a";
     public const string From = "from";
-    public const string OpenFolder = "Open folder";
+    public const string OpenFolder = "Open folder…";
+
+    /// <summary>Under an empty Scratchpad (DQ-19).</summary>
+    public const string NoThreadsYet = "No threads yet";
+
+    /// <summary>The ghost button in place of a missing project's composer (DQ-51).</summary>
+    public const string RemoveProject = "Remove project";
     public const string RemoveFromList = "Remove from list";
 
-    /// <summary>The word after a missing project's name in the side panel (DQ-51).</summary>
-    public const string Missing = "missing";
+    /// <summary>The label after a missing project's name in the side panel (DQ-51): 10px, upper case, warn.</summary>
+    public const string Missing = "Missing";
 
     /// <summary>Under the composer while a New worktree thread's worktree is being made (DQ-54).</summary>
     public const string MakingWorktree = "Making a worktree…";
@@ -53,15 +59,22 @@ public static class PlaceSentences
         _ => "New worktree needs the project's folder.",
     };
 
-    /// <summary>PLACEHOLDER (DQ-55): why a folder was not opened as a project, under Open folder.</summary>
-    public static string ForRefusal(ProjectRefusal refusal) => refusal switch
+    /// <summary>Why a folder was not opened as a project, under Open folder (DQ-55, DQ-60).</summary>
+    /// <param name="openAs">For a folder already open: its project's name.</param>
+    public static string ForRefusal(ProjectRefusal refusal, string? openAs = null) => refusal switch
     {
-        ProjectRefusal.NotAFolder => "Saffron can't open that as a folder.",
-        ProjectRefusal.NotYours => "That folder belongs to another user, so Saffron won't open it.",
-        ProjectRefusal.TooBroad => "That folder is too broad to be a project. Choose a project folder inside it.",
-        ProjectRefusal.SaffronData => "That folder holds Saffron's own data, so it can't be a project.",
+        ProjectRefusal.NotAFolder => "Saffron couldn't read that folder.",
+        ProjectRefusal.NotYours => "That folder isn't yours, so Saffron won't open it.",
+        ProjectRefusal.TooBroad => "That's too broad a folder. Pick a project folder inside it.",
+        ProjectRefusal.SaffronData => "That's Saffron's own data folder.",
+        _ when openAs is not null => $"That folder is already open as {openAs}.",
         _ => "That folder is already open.",
     };
+
+    /// <summary>In place of the composer when a project's folder is missing (DQ-51).</summary>
+    public static string ProjectMissing(string displayPath) => displayPath.Length > 0
+        ? $"This project's folder isn't at {displayPath} any more. Put it back, or remove the project."
+        : "This project's folder isn't where it was any more. Put it back, or remove the project.";
 
     /// <summary>A side-panel project row's accessible name (section 9.5).</summary>
     public static string ProjectRowName(string name, bool missing) => missing ? $"{name}, folder missing" : name;

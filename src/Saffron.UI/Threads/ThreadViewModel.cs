@@ -506,6 +506,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Title = header.Title;
         LocationLabel = header.Location.Label;
         HeaderPath = header.Location.DisplayPath ?? string.Empty;
+        Composer.ProjectPath = HeaderPath;
         LocationChipText = PlaceSentences.ChipText(header.Location);
         LocationChipName = PlaceSentences.ChipName(header.Location);
         ShowsBranchIcon = header.Location.Workspace == WorkspaceKind.Worktree;
