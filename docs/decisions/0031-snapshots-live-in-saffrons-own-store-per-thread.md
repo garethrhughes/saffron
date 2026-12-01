@@ -3,9 +3,11 @@
 **Date:** 2026-12-01
 **Status:** Proposed. Taken by the architect while designing slice 2d (O-1, D-1, D-25, D-27), with
 what the pre-build checks and the build changed (Z2d-6, Z2d-7, X2d-A3 to X2d-A5, X2d-A12, X2d-B14,
-X2d-I4, X2d-I5), and **pending review by Gareth Hughes**. Infosec's review of slice 2d stands at
-REQUIRES CHANGES at `c394fb6`, fixes in progress: this record describes that commit, and a fix that
-changes a point is to be written into it.
+X2d-I4, X2d-I5) and what review round 1 changed (X2d-R4, X2d-R5; the review's R10, infosec's F-2
+and F-9), and **pending review by Gareth Hughes**. This record describes the code at `89f3ece`,
+with the fixes of review round 1 written in (feature 0005 section 14.2). Infosec's re-audit at that
+commit: APPROVED WITH EXCEPTION ([0036](0036-exception-slice-2d-residual-security-risks.md)),
+conditional on these records being corrected; a confirmation pass is to follow.
 **Decided by:** Gareth Hughes said "Continue with 2d" on 2026-12-01. That is permission to design,
 build and review without stopping, not an answer to O-1 or to any point below. The architect took
 O-1 (b) as he recommended it, on the owner's behalf. Every point is pending review.
@@ -24,7 +26,7 @@ table still says "in the user's repository"; the paragraph under it corrects the
 answer) · **Risks:** R-043 and R-044 raised; R-040 changed; R-052 named by
 [0036](0036-exception-slice-2d-residual-security-risks.md); all pending the owner
 **Proposal:** none; feature [0005](../features/0005-slice-2d-snapshots-and-diff.md) sections 2, 7.3
-and 11, O-1, checks V2d-1, V2d-2, V2d-14, V2d-15, and 14.1 (checks 4, 5 and 8), under
+and 11, O-1, checks V2d-1, V2d-2, V2d-14, V2d-15, V2d-20, 14.1 (checks 4, 5 and 8) and 14.2, under
 [0019](0019-slice-2-in-four-parts.md)
 
 ## Context
@@ -88,23 +90,41 @@ the place had to be chosen now.
    git sets the modification time of the borrowed loose object, or of the pack that holds it. No
    byte, name or size changes. Git has no switch for it.
 4. **What is read from the user's repository.** Its objects, through alternates; its index, copied
-   once to seed the private index; `info/exclude`, copied at every capture; the checkout's `HEAD`,
+   once to seed the private index; `info/exclude`, copied into the store before every capture, and
+   only when it is a regular file, not a link, of at most 1 MiB: it is opened without following a
+   link and without blocking, and the open file itself is checked (infosec F-2, V2d-20: a FIFO
+   there blocked the copy for ever with the thread's gate held, and a link copied its target into
+   the store). Anything else is read as "the user has none" and the store's copy is removed, so
+   what that file ignores is recorded (X2d-R4;
+   [0032](0032-how-a-snapshot-is-made-and-when.md) point 1); and the checkout's `HEAD`,
    for the row. Its config is not opened by any snapshot or diff command (V2d-15, under `strace`);
    only the `HEAD` read opens it, and that read is not run on a repository whose config
    [0028](0028-saffron-runs-git-against-untrusted-repositories.md) refuses (X2d-A3).
-5. **The store is checked before every call (X2d-A4, X2d-A5).** Its config is scanned as 0028 point 4
-   scans a user's, more strictly: an include, `core.worktree` or a local filter driver there, or an
-   `info/attributes` or alternates file that is not what Saffron wrote, is `store_changed`, and no
-   git runs on that store until the thread is deleted. A place is refused before any git when a
+5. **The store is checked before every use (X2d-A4, X2d-A5, infosec F-9, the review's R10).** Before
+   a capture, a commit, a diff and a prune, its config is scanned as 0028 point 4
+   scans a user's, more strictly: an include, `core.worktree` or a local filter driver there, an
+   `info/attributes` or alternates file that is not what Saffron wrote, or a `commondir` or
+   `gitdir` file in the store (either would send git elsewhere for its objects, refs or config),
+   is `store_changed`, and no git runs on that store until the thread is deleted. The copy of the
+   exclude file and the sweep of what a dead git left run before a capture only, not before a
+   diff. Not caught by this check: the store's own `info/exclude` (a FIFO there blocks git's
+   listing until its timeout, a link is followed, V2d-20; Saffron replaces or removes the file
+   before every capture, so it takes a writer acting after that) and keys in the store's config
+   other than the three scanned for, the stat keys among them; both need write access to the data
+   folder (point 8, R-052). A place is refused before any git when a
    path is not absolute, the thread id is not letters, digits, `-` or `_`, or the store or index is
    in, around or equal to the work tree or either git folder.
 6. **A store that vanished (X2d-I4).** The next capture makes a new one. A store is new until a
    snapshot has been written into it (a second marker, `saffron-snapshot`); its first snapshot has
    no parent and is marked `gap`. Older rows name commits that no longer exist, and their diffs say
    "can no longer be read".
-7. **Deletion (D-25, X2d-B14).** Deleting a thread cancels its snapshot and diff work, takes the
-   thread's gate, deletes the rows by cascade, and deletes `<data>/snapshots/<thread>/` after the
-   blobs. No git runs and the repository is not needed. This holds whether the worktree is kept or
+7. **Deletion (D-25, X2d-B14, X2d-R5).** Deleting a thread cancels its snapshot and diff work, takes
+   the thread's gate, deletes the rows by cascade, and deletes `<data>/snapshots/<thread>/` after
+   the blobs. It waits for the gate at most 30 s of real time (`ChangesOptions.DeletionGateWait`;
+   not the engine's clock). Past that, something may still be in the store (a git that will not
+   end), so the rows are deleted, the thread is gone from the list, and the folders are left
+   untouched: the pending-deletion record written with the rows carries them to the next start
+   (infosec F-2). No git runs and the repository is not needed. This holds whether the worktree is kept or
    removed, for a deletion cut short and finished at the next start (the path comes from the thread
    id; the pending record gains no field), and for a repository that moved. A folder under
    `snapshots/` with no thread and no pending deletion is swept at start. A failure is logged and
@@ -162,7 +182,8 @@ the user discards committed history, and which fails as a sentence in the panel 
   residual passes to slice 4's restore). R-043 (a second copy of changing content, and of My
   checkout's uncommitted files, kept for the thread's life; smaller here than under Option A).
   R-040 (a moved repository: captures fail `repository_unreachable`; deletion still removes every
-  snapshot). R-052 (point 8 not run live). Not verified: anything on git 2.35.2, Windows or macOS.
+  snapshot). R-052 (point 8 not run live; what a writer in the data folder could do that point 5
+  does not catch). R-047 (an exclude file that is not honoured). Not verified: anything on git 2.35.2, Windows or macOS.
 
 ## Related Decisions
 

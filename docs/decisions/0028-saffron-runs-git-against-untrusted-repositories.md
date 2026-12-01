@@ -12,9 +12,13 @@ CLI itself"): which git, with what environment and configuration, and the one pl
 appear. Departs, for 2c, from the plan's Alternative F ("hooks as in a terminal"): Saffron's git runs
 no hook.
 **Amended by:** [0032](0032-how-a-snapshot-is-made-and-when.md) (for calls on a thread's snapshot
-store only: every filter driver in any scope emptied and every conversion off, so point 3's "global
-config stays" does not hold there; point 8's runner gains standard input, a cap per call and the
-private index; pending review)
+store only: point 3's "system and global config stay" does not hold there. Since review round 1 of
+slice 2d (X2d-R3, infosec F-4) a store call reads neither, with `GIT_CONFIG_GLOBAL=/dev/null` and
+`GIT_CONFIG_NOSYSTEM=1`: Option B below, rejected here for the user's repositories, is adopted for
+store calls alone, with the user's `core.excludesFile` handed over as a pair so their excludes are
+not lost. Every filter driver in any scope is still emptied and every conversion off. Point 8's
+runner gains standard input, a cap per call and the private index. Calls on the user's own
+repository are unchanged; pending review)
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (git's output is never logged; no
 transport, so nothing leaves the machine) · **Risks:** R-032 raised (with its review-fix residuals),
 R-037 touched; all pending the owner
@@ -43,7 +47,9 @@ repository an agent planted; and git followed a `.git` link the agent could rewr
 
 ### Option B — No config at all (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) (O-3 b)
 - **Cons:** LFS files come out as pointers, line-ending settings and the user's excludes are lost,
-  for no gain against an untrusted repository, whose config is local.
+  for no gain against an untrusted repository, whose config is local. (Adopted later for calls on
+  a snapshot store only, where content is byte-exact anyway and the excludes file is handed over:
+  [0032](0032-how-a-snapshot-is-made-and-when.md) point 4.)
 
 ### Option C — Git as a terminal runs it (O-3 c)
 - **Cons:** a hostile repository runs code when Saffron makes a worktree.
@@ -78,7 +84,8 @@ repository an agent planted; and git followed a `.git` link the agent could rewr
    `maintenance.auto=false`, `protocol.allow=never`, `credential.helper=`; and for every filter
    driver defined in local or worktree scope, `smudge`, `clean` and `process` emptied and
    `required=false` (without it git fails the checkout). More than 64 local drivers is
-   `repository_unsupported`. `--no-pager` on every call. System and global config stay (Git LFS).
+   `repository_unsupported`. `--no-pager` on every call. System and global config stay (Git LFS),
+   except on a call on a snapshot store (see **Amended by**).
 4. **Includes refused (review A1).** Any `include.*` or `includeIf.*` key in local or worktree scope
    makes the repository `repository_unsupported` (`config_includes`): at the probe, and in the scan
    that runs before every command that could start a program (`status`, `worktree add`, `worktree
