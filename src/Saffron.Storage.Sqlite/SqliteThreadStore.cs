@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Threads;
 using Saffron.Core.Permissions;
 using Saffron.Core.Storage;
 using Saffron.Core.Timing;
@@ -19,6 +20,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
     private const int SqliteError = 1;
     private const string MatchPrefix = "prefix";
     private const string MatchExact = "exact";
+    private const string KindWorktree = "worktree";
+    private const string KindCheckout = "checkout";
     private const string EventColumns = "thread_id, seq, step_execution_id, kind, ts, payload_json, blob_ref, ref_seq";
 
     private readonly SqliteStoreOptions _options;
@@ -228,6 +231,40 @@ public sealed partial class SqliteThreadStore : IThreadStore
             }
 
             return processes;
+        },
+        cancellationToken);
+
+    public Task<IReadOnlyList<ProjectRecord>> ReadProjectsAsync(CancellationToken cancellationToken) => Read<IReadOnlyList<ProjectRecord>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT id, path, name, device, inode, position, added_at FROM project ORDER BY position, id";
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<ProjectRecord> projects = [];
+            while (reader.Read())
+            {
+                projects.Add(new ProjectRecord(
+                    reader.GetString(0), reader.GetString(1), reader.GetString(2), unchecked((ulong)reader.GetInt64(3)), unchecked((ulong)reader.GetInt64(4)), reader.GetInt32(5),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))));
+            }
+
+            return projects;
+        },
+        cancellationToken);
+
+    public Task<WorkspaceRecord?> ReadWorkspaceAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT kind, working_directory, repository_root, git_dir, common_dir, branch, base_ref, base_commit, created_at FROM thread_workspace WHERE thread_id = $thread";
+            command.Parameters.AddWithValue("$thread", threadId);
+            using SqliteDataReader reader = command.ExecuteReader();
+            return reader.Read()
+                ? new WorkspaceRecord(
+                    threadId, reader.GetString(0) == KindWorktree ? WorkspaceKind.Worktree : WorkspaceKind.Checkout, reader.GetString(1), NullableString(reader, 2),
+                    NullableString(reader, 3), NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6), NullableString(reader, 7),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8)))
+                : null;
         },
         cancellationToken);
 
@@ -628,6 +665,22 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     transaction,
                     "INSERT INTO live_process (run_id, thread_id, pid, session_id, start_ticks, boot_id, recorded_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (run_id) DO UPDATE SET pid = excluded.pid, session_id = excluded.session_id, start_ticks = excluded.start_ticks, boot_id = excluded.boot_id, recorded_at = excluded.recorded_at",
                     mark.RunId, mark.ThreadId, mark.Pid, mark.SessionId, unchecked((long)mark.StartTicks), mark.BootId, mark.RecordedAt.ToUnixTimeMilliseconds());
+                break;
+            case InsertProject { Project: var project }:
+                Execute(
+                    transaction, "INSERT INTO project (id, path, name, device, inode, position, added_at) VALUES ($a, $b, $c, $d, $e, $f, $g)",
+                    project.Id, project.Path, project.Name, unchecked((long)project.Device), unchecked((long)project.Inode), project.Position, project.AddedAt.ToUnixTimeMilliseconds());
+                break;
+            case DeleteProject deleteProject:
+                Execute(transaction, "DELETE FROM project WHERE id = $a", deleteProject.ProjectId);
+                break;
+            case InsertWorkspace { Workspace: var workspace }:
+                Execute(
+                    transaction,
+                    "INSERT INTO thread_workspace (thread_id, kind, working_directory, repository_root, git_dir, common_dir, branch, base_ref, base_commit, created_at) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j)",
+                    workspace.ThreadId, workspace.Kind == WorkspaceKind.Worktree ? KindWorktree : workspace.Kind == WorkspaceKind.Checkout ? KindCheckout : workspace.Kind.ToString(),
+                    workspace.WorkingDirectory, workspace.RepositoryRoot, workspace.GitDirectory, workspace.CommonDirectory, workspace.Branch, workspace.BaseRef, workspace.BaseCommit,
+                    workspace.CreatedAt.ToUnixTimeMilliseconds());
                 break;
             case ForgetLiveProcess forget:
                 Execute(transaction, "DELETE FROM live_process WHERE run_id = $a", forget.RunId);

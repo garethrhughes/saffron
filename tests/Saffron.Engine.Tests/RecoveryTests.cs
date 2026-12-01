@@ -210,6 +210,10 @@ public sealed class RecoveryTests : IAsyncDisposable
 
         public Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken) => inner.ReadLiveProcessesAsync(cancellationToken);
 
+        public Task<IReadOnlyList<ProjectRecord>> ReadProjectsAsync(CancellationToken cancellationToken) => inner.ReadProjectsAsync(cancellationToken);
+
+        public Task<WorkspaceRecord?> ReadWorkspaceAsync(string threadId, CancellationToken cancellationToken) => inner.ReadWorkspaceAsync(threadId, cancellationToken);
+
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

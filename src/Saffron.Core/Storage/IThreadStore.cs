@@ -62,6 +62,28 @@ public sealed record NoteLiveProcess(LiveProcessRecord Process) : WriteOp;
 /// <summary>Forgets a run's process tree once it is confirmed gone (or swept).</summary>
 public sealed record ForgetLiveProcess(string RunId) : WriteOp;
 
+/// <summary>A row of <c>project</c> (feature 0004, section 2.1). Its path and name are personal data: never logged.</summary>
+/// <param name="Path">Resolved and absolute; one row per path.</param>
+/// <param name="Device">With <paramref name="Inode"/>, the folder's identity when it was added: a folder that moved or was replaced is Missing (section 2.5).</param>
+public sealed record ProjectRecord(string Id, string Path, string Name, ulong Device, ulong Inode, int Position, DateTimeOffset AddedAt);
+
+/// <summary>
+/// A row of <c>thread_workspace</c>: where a project thread runs (feature 0004, section 2.1). A Scratchpad thread has none.
+/// A worktree row carries its branch, base commit and git folders; a checkout row carries git folders only when the
+/// project is a repository.
+/// </summary>
+public sealed record WorkspaceRecord(
+    string ThreadId, WorkspaceKind Kind, string WorkingDirectory, string? RepositoryRoot, string? GitDirectory, string? CommonDirectory,
+    string? Branch, string? BaseRef, string? BaseCommit, DateTimeOffset CreatedAt);
+
+public sealed record InsertProject(ProjectRecord Project) : WriteOp;
+
+/// <summary>Removes the project's row only. Refused by Core while the project has threads (O-8).</summary>
+public sealed record DeleteProject(string ProjectId) : WriteOp;
+
+/// <summary>Written in the same command as the thread's <see cref="InsertThread"/>; goes with the thread (cascade).</summary>
+public sealed record InsertWorkspace(WorkspaceRecord Workspace) : WriteOp;
+
 /// <param name="Flush">Commit at once; the write completes after the commit (feature brief 0001, section 3.3).</param>
 /// <param name="ThreadId">The thread whose run is stopped if this cannot be written. Null when no run depends on it.</param>
 public sealed record WriteCommand(IReadOnlyList<WriteOp> Ops, bool Flush, string? ThreadId = null);
@@ -148,4 +170,10 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>Every recorded runtime process tree, for the start-up sweep and for deletion (section 7.4).</summary>
     Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Every project, in <c>position</c> order (feature 0004, section 2.3).</summary>
+    Task<IReadOnlyList<ProjectRecord>> ReadProjectsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Where the thread runs, or null for a Scratchpad thread (feature 0004, section 2.1).</summary>
+    Task<WorkspaceRecord?> ReadWorkspaceAsync(string threadId, CancellationToken cancellationToken);
 }

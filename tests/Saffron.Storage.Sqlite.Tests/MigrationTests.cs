@@ -10,8 +10,8 @@ namespace Saffron.Storage.Sqlite.Tests;
 /// <summary>Feature brief 0001, section 3.4 and AC-21.</summary>
 public sealed class MigrationTests : IAsyncDisposable
 {
-    private static readonly MigrationScript AddsATable = new(4, "0004_adds_a_table", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT;");
-    private static readonly MigrationScript Fails = new(4, "0004_fails", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT; INSERT INTO no_such_table VALUES (1);");
+    private static readonly MigrationScript AddsATable = new(5, "0005_adds_a_table", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT;");
+    private static readonly MigrationScript Fails = new(5, "0005_fails", "CREATE TABLE added (id INTEGER PRIMARY KEY) STRICT; INSERT INTO no_such_table VALUES (1);");
 
     private readonly StoreFixture _fixture = new();
 
@@ -23,7 +23,7 @@ public sealed class MigrationTests : IAsyncDisposable
         StoreOpenOutcome outcome = await _fixture.Create().OpenAsync(TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(StoreOpenOutcome.Ready);
-        Tables().ShouldBe(["draft", "event", "live_process", "message_in_flight", "permission_rule", "schema_version", "setting", "thread"]);
+        Tables().ShouldBe(["draft", "event", "live_process", "message_in_flight", "permission_rule", "project", "schema_version", "setting", "thread", "thread_workspace"]);
         _fixture.Count("schema_version", "version = 1 AND script_sha256 = '" + MigrationScripts.Embedded[0].Sha256 + "'").ShouldBe(1);
         File.Exists(_fixture.Options().PreMigrationCopy).ShouldBeFalse();
     }
@@ -51,7 +51,7 @@ public sealed class MigrationTests : IAsyncDisposable
 
         outcome.ShouldBe(StoreOpenOutcome.Ready);
         Tables().ShouldContain("added");
-        _fixture.Count("schema_version").ShouldBe(4);
+        _fixture.Count("schema_version").ShouldBe(5);
         _fixture.Count("thread").ShouldBe(1);
         Tables(_fixture.Options().PreMigrationCopy).ShouldNotContain("added");
     }
@@ -81,7 +81,7 @@ public sealed class MigrationTests : IAsyncDisposable
 
         outcome.ShouldBe(StoreOpenOutcome.MigrationFailedAndRestored);
         Tables().ShouldNotContain("added");
-        _fixture.Count("schema_version").ShouldBe(3);
+        _fixture.Count("schema_version").ShouldBe(4);
         _fixture.Count("thread").ShouldBe(1);
     }
 

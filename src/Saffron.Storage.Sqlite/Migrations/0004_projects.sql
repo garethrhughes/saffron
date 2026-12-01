@@ -1,6 +1,4 @@
 -- Slice 2c (feature 0004, section 2.1). An applied script is never edited.
--- Pending: kept out of the app's scripts until stream A ships the store code that uses it, then moved up to
--- Migrations/ and its hash added to MigrationScripts.ShippedSha256.
 CREATE TABLE project (
     id        TEXT    PRIMARY KEY,
     path      TEXT    NOT NULL UNIQUE,
