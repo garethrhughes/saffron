@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Platform;
+using Saffron.Platform.Linux.Processes;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Startup;
 
@@ -27,6 +28,10 @@ public sealed class Program : GtkMauiApplication
 
     public static int Main(string[] args)
     {
+        // Before anything else, so every child inherits it: no core file of Saffron or of the git it runs (feature 0005,
+        // Z2d-2). Git can die with SIGBUS under a snapshot, and a dump of it would hold file paths and content.
+        CoreFileLimit.SetToZero();
+
         if (LaunchOptions.Parse(args, out string? error) is not { } options)
         {
             // The one place a console write is right: the process is refusing to start and there is no window.
