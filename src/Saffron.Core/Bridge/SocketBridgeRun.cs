@@ -49,8 +49,17 @@ internal sealed class SocketBridgeRun : BridgeRun
         Volatile.Write(ref _expectedParent, pid);
     }
 
-    /// <summary>Claims the run for one connection. False when it is revoked or another connection won.</summary>
-    public bool TryClaim() => !IsRevoked && Interlocked.CompareExchange(ref _claimFlag, 1, 0) == 0;
+    /// <summary>Claims the run for one connection from the verified <paramref name="peerPid"/>. False when it is revoked or another connection won.</summary>
+    public bool TryClaim(int peerPid)
+    {
+        if (IsRevoked || Interlocked.CompareExchange(ref _claimFlag, 1, 0) != 0)
+        {
+            return false;
+        }
+
+        SetPeer(peerPid);
+        return true;
+    }
 
     /// <summary>The claimed bridge is gone (its connection ended, or a second bridge asked for the run). Not raised once revoked.</summary>
     public void RaiseLost()

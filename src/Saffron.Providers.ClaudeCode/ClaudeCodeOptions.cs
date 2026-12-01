@@ -23,6 +23,12 @@ public sealed record ClaudeCodeOptions
     public IReadOnlyList<string>? TempRoots { get; init; }
 
     /// <summary>
+    /// Where the CLI keeps a per-folder cache outside its configuration folder (Z-5, V2c-13): <c>~/.cache/claude-cli-nodejs</c>.
+    /// Null means that folder under the captured HOME.
+    /// </summary>
+    public IReadOnlyList<string>? CacheRoots { get; init; }
+
+    /// <summary>
     /// The folder the preflight makes its configuration and work folders in, and removes after (feature 0002,
     /// section 2.5): <c>&lt;data&gt;/provider/preflight</c>. Everything in it is deleted before each preflight.
     /// </summary>
@@ -42,6 +48,21 @@ public sealed record ClaudeCodeOptions
 
     /// <summary>The first bytes of a file (up to four), or null when it cannot be read. Replaced in tests.</summary>
     public Func<string, byte[]?> ReadFirstBytes { get; init; } = FileStart.Read;
+
+    /// <summary>
+    /// Makes the isolation canary's repository and worktree with Saffron's own git (feature 0004, section 7.1; stream A's
+    /// helper in <c>Saffron.Git</c>, wired by the head): in the first folder, <c>init</c>, <c>.claude/settings.local.json</c>
+    /// excluded, <c>add -A</c>, a commit with a fixed identity; then <c>worktree add</c> of the second folder on the branch
+    /// named third. True when both exist. Null, false or a throw: no git, so the worktree run is skipped and the result
+    /// says the worktree was not checked (D-29).
+    /// </summary>
+    public Func<string, string, string, CancellationToken, Task<bool>>? MakeCanaryRepository { get; init; }
+
+    /// <summary>The <c>IN_OPEN</c> watch for the canary's <c>instructions</c> signal (Z-2). Null or unsupported: that signal is the manual M-C5.</summary>
+    public IFileAccessWatch? FileAccessWatch { get; init; }
+
+    /// <summary>Reads a worktree's <c>.git</c> file before a spawn (feature 0004, section 5.6): its text, at most 4 KiB, or null.</summary>
+    public Func<string, string?> ReadWorktreeLink { get; init; } = FileStart.ReadSmallText;
 
     /// <summary>How long the CLI has to answer when asked its version.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(10);
@@ -110,6 +131,25 @@ public static class FileDigest
 /// <summary>Reads the start of a file, to tell a native executable from a script (feature 0002, section 2.2, step 3).</summary>
 public static class FileStart
 {
+    /// <summary>The most a worktree's <c>.git</c> file is read: one <c>gitdir:</c> line.</summary>
+    private const int MostLinkBytes = 4096;
+
+    /// <summary>A small text file's contents as UTF-8; null when it cannot be read or is larger than 4 KiB.</summary>
+    public static string? ReadSmallText(string path)
+    {
+        try
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            byte[] buffer = new byte[MostLinkBytes + 1];
+            int read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            return read > MostLinkBytes ? null : System.Text.Encoding.UTF8.GetString(buffer, 0, read);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private const int Length = 4;
 
     public static byte[]? Read(string path)

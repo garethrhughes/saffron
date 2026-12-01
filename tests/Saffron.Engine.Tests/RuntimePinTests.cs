@@ -334,6 +334,20 @@ public sealed class RuntimePinTests : IAsyncDisposable
         Provider.CheckCalls.ShouldBe(checks);
     }
 
+    /// <summary>Feature 0004, section 7.4 (D-29): whether the passed preflight ran the worktree canary is stored with it.</summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task Whether_the_preflight_checked_worktree_isolation_is_stored_with_its_result(bool passed, bool checkedWorktree, bool stored)
+    {
+        Provider.PreflightResult = new PreflightResult(passed, passed ? null : "preflight_isolation_hook", checkedWorktree);
+
+        await _fixture.StartAsync();
+
+        StoredSetting().WorktreeIsolationChecked.ShouldBe(stored);
+    }
+
     private RuntimeSetting StoredSetting() =>
         JsonSerializer.Deserialize(_fixture.Column("SELECT value_json FROM setting WHERE key = 'provider.fake.runtime'").Single(), EventJson.Default.RuntimeSetting)!;
 

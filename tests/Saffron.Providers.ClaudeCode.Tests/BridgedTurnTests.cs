@@ -5,6 +5,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
 using Saffron.Providers.ClaudeCode.Bridge;
+using Saffron.Providers.ClaudeCode.Tools;
 using Shouldly;
 using Xunit;
 
@@ -110,7 +111,7 @@ public sealed class BridgedTurnTests : IDisposable
         string input = extra.Insert(1, "\"command\":\"ls\"" + (extra == "{}" ? string.Empty : ","));
         using JsonDocument arguments = JsonDocument.Parse($$"""{"tool_name":"Bash","input":{{input}},"tool_use_id":"t1"}""");
 
-        PermissionTool.Parse(arguments.RootElement, Recorded.WorkingDirectory, SpawnContract.Tools)!.Flags.ShouldBe(flags);
+        PermissionTool.Parse(arguments.RootElement, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.Tools)!.Flags.ShouldBe(flags);
     }
 
     [Theory]
@@ -136,7 +137,7 @@ public sealed class BridgedTurnTests : IDisposable
     {
         using JsonDocument arguments = JsonDocument.Parse("""{"tool_name":"Edit","input":{"file_path":"/etc/hosts","old_string":"a","new_string":"b"},"tool_use_id":"t1"}""");
 
-        PermissionRequest request = PermissionTool.Parse(arguments.RootElement, Recorded.WorkingDirectory, SpawnContract.Tools)!;
+        PermissionRequest request = PermissionTool.Parse(arguments.RootElement, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.Tools)!;
 
         (request.Effect, request.Verdict, request.Command).ShouldBe((ToolEffect.Writes, ToolVerdict.OutsideFolder, (string?)null));
     }

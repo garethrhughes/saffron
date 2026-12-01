@@ -1,0 +1,284 @@
+using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
+using Saffron.Providers.ClaudeCode.Processes;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Providers.ClaudeCode.Tests;
+
+/// <summary>
+/// A turn in a worktree or a checkout (feature 0004, sections 5.2, 5.6 and 4.2): the checks before the spawn, the
+/// placeholder check left to the Scratchpad, and Z-3's <c>config.lock</c> failure.
+/// </summary>
+public sealed class ProjectTurnTests : IDisposable
+{
+    private const string ThreadId = "0193a6f0c0de7000a000000000000001";
+
+    private readonly AdapterFixture _fixture = new();
+    private readonly string _worktree;
+    private readonly string _common;
+    private readonly string _gitDirectory;
+    private readonly string _checkout;
+
+    public ProjectTurnTests()
+    {
+        _worktree = Path.Combine(_fixture.Root, "data", "worktrees", "0193a6f0c0de7000a000000000000002", ThreadId);
+        _checkout = Path.Combine(_fixture.Root, "home", "app");
+        _common = Path.Combine(_checkout, ".git");
+        _gitDirectory = Path.Combine(_common, "worktrees", ThreadId);
+        foreach (string folder in (string[])[_worktree, _checkout, _common, _gitDirectory])
+        {
+            Directory.CreateDirectory(folder);
+            _fixture.Files.Folder(folder);
+            _fixture.Files.Ancestors(folder);
+        }
+
+        WriteGitLink(_worktree, _gitDirectory);
+    }
+
+    public void Dispose() => _fixture.Dispose();
+
+    private void WriteGitLink(string worktree, string gitDirectory)
+    {
+        string link = Path.Combine(worktree, ".git");
+        File.WriteAllText(link, "gitdir: " + gitDirectory + "\n");
+        _fixture.Files.File(link, mode: 0x1A4 /* 0644 */, size: new FileInfo(link).Length);
+    }
+
+    private TurnRequest WorktreeRequest() => _fixture.ToolRequest() with
+    {
+        WorkingDirectory = _worktree,
+        Folder = FolderKind.Worktree,
+        WriteProtectedDirectories = [_gitDirectory, _common],
+    };
+
+    private TurnRequest CheckoutRequest() => _fixture.ToolRequest() with
+    {
+        WorkingDirectory = _checkout,
+        Folder = FolderKind.Checkout,
+        WriteProtectedDirectories = [_common],
+    };
+
+    private static TurnFailed Refused(RunErrorKind kind, string code) => new(kind, Retryable: false, RetryAfter: null, code);
+
+    [Fact]
+    public async Task A_worktree_turn_starts_in_the_worktree()
+    {
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _worktree));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest());
+
+        events[^1].ShouldBe(new TurnCompleted());
+        _fixture.Launcher.Starts.ShouldHaveSingleItem().WorkingDirectory.ShouldBe(_worktree);
+    }
+
+    [Fact]
+    public async Task A_project_turn_does_not_require_the_placeholders_to_be_as_the_cli_makes_them()
+    {
+        // In a project these are the project's own files (section 5.2, point 1).
+        _fixture.Files.File(Path.Combine(_checkout, ".env"), size: 12);
+        _fixture.Files.File(Path.Combine(_checkout, "package.json"), size: 120);
+        _fixture.Files.File(Path.Combine(_checkout, ".nvmrc"), size: 6);
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
+    [Fact]
+    public async Task A_missing_working_folder_starts_nothing()
+    {
+        _fixture.Files.Identities.Remove(_checkout);
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.WorkspaceMissing, "workspace_missing")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_working_folder_reached_through_a_link_starts_nothing()
+    {
+        _fixture.Files.Link(Path.GetDirectoryName(_checkout)!, "/elsewhere");
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.WorkspaceMissing, "workspace_missing")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(".claude")]
+    [InlineData(".git")]
+    [InlineData("node_modules")]
+    [InlineData(".mcp.json")]
+    public async Task A_linked_runtime_folder_starts_nothing(string name)
+    {
+        // V2c-2: the CLI writes its placeholders through a linked .claude.
+        _fixture.Files.Link(Path.Combine(_checkout, name), "/home/someone/.claude");
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.FolderUnsafe, "folder_link_unsafe")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unreadable_runtime_folder_starts_nothing()
+    {
+        _fixture.Files.Unreadable.Add(Path.Combine(_checkout, ".claude"));
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.FolderUnsafe, "folder_link_unsafe")]);
+    }
+
+    [Fact]
+    public async Task A_missing_write_protected_folder_starts_nothing()
+    {
+        // A denyWrite entry for a path that does not exist has no effect (CLI docs), so the turn does not start.
+        _fixture.Files.Identities.Remove(_gitDirectory);
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.WorkspaceMissing, "workspace_changed")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_worktree_whose_git_link_names_another_folder_starts_nothing()
+    {
+        string other = Path.Combine(_common, "worktrees", "0193a6f0c0de7000a0000000000000ff");
+        WriteGitLink(_worktree, other);
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.WorkspaceMissing, "workspace_changed")]);
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_worktree_whose_git_link_is_a_folder_starts_nothing()
+    {
+        _fixture.Files.Folder(Path.Combine(_worktree, ".git"));
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.WorkspaceMissing, "workspace_changed")]);
+    }
+
+    [Fact]
+    public async Task A_worktree_with_no_git_dir_among_its_protected_folders_starts_nothing()
+    {
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest() with { WriteProtectedDirectories = [_common] });
+
+        events.ShouldBe([Refused(RunErrorKind.WorkspaceMissing, "workspace_changed")]);
+    }
+
+    [Fact]
+    public async Task A_worktree_opened_at_a_subfolder_finds_its_git_link_at_the_worktree_root()
+    {
+        // D-14: the agent's folder is the worktree root plus the project's relative folder.
+        string sub = Path.Combine(_worktree, "packages", "web");
+        Directory.CreateDirectory(sub);
+        _fixture.Files.Folder(sub);
+        _fixture.Files.Folder(Path.GetDirectoryName(sub)!);
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: sub));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WorktreeRequest() with { WorkingDirectory = sub });
+
+        events[^1].ShouldBe(new TurnCompleted());
+    }
+
+    [Fact]
+    public async Task A_command_failing_on_config_lock_ends_the_turn_as_sandbox_checkout_git()
+    {
+        // Z-3, recorded (V2c-4): in a main checkout every sandboxed command fails before it starts.
+        _fixture.EnqueueBridged(Recorded.Lines("project-checkout-sandbox-config-lock", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Failed);
+        events[^1].ShouldBe(Refused(RunErrorKind.SandboxCheckoutGit, "sandbox_checkout_git"));
+        events.OfType<UsageReported>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_the_cli_leaves_in_a_checkout_is_tidied_after_the_turn()
+    {
+        // Z-1 (V2c-2), done by the stand-in CLI as it starts: an empty placeholder, a git-dir entry and the exclude block.
+        Directory.CreateDirectory(Path.Combine(_common, "info"));
+        string exclude = Path.Combine(_common, "info", "exclude");
+        File.WriteAllText(exclude, "# git's own\n");
+        Action<FakeChildProcess, ProcessStart>? started = _fixture.Launcher.Started;
+        _fixture.Launcher.Started = (process, start) =>
+        {
+            started?.Invoke(process, start);
+            File.WriteAllBytes(Path.Combine(_checkout, ".env"), []);
+            Directory.CreateDirectory(Path.Combine(_common, "branches"));
+            File.AppendAllText(exclude, Tools.CliLeftovers.ExcludeBlock);
+        };
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events[^1].ShouldBe(new TurnCompleted());
+        File.Exists(Path.Combine(_checkout, ".env")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(_common, "branches")).ShouldBeFalse();
+        File.ReadAllText(exclude).ShouldBe("# git's own\n");
+        File.Exists(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json")).ShouldBeFalse();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("CLI leftovers tidied: 2 entries removed, info/exclude Stripped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_turn_cut_short_is_tidied_before_the_threads_next_turn()
+    {
+        // The pending record of a turn whose app died: what was absent then, and is now an empty CLI entry, goes.
+        string env = Path.Combine(_checkout, ".env");
+        Core.Workspace.LeftoverRecord earlier = Tools.CliLeftovers.Record(new Tools.FolderPolicy(_checkout, FolderKind.Checkout, [_common]));
+        Directory.CreateDirectory(_fixture.StateDirectory);
+        Tools.CliLeftovers.WritePending(Path.Combine(_fixture.StateDirectory, "leftovers.pending.json"), earlier);
+        File.WriteAllBytes(env, []);
+        _fixture.Files.File(env, size: 0);
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        await _fixture.RunAsync(CheckoutRequest());
+
+        File.Exists(env).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_glob_that_lists_a_path_in_the_git_folder_is_a_breach()
+    {
+        // Z-4, recorded (V2c-15): Glob **/config, allowed at the hub, listed .git/config.
+        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("project-glob-lists-git-config", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events.OfType<ToolResult>().ShouldHaveSingleItem().ShouldBe(new ToolResult("toolu_fixture", ToolOutcome.Failed, string.Empty, 0));
+        events[^1].ShouldBe(Refused(RunErrorKind.RuntimeIncompatible, "policy_breach"));
+        process.WasKilled.ShouldBeTrue();
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("verdict Repository", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_scratchpad_turn_keeps_the_placeholder_check()
+    {
+        _fixture.Files.File(Path.Combine(Recorded.WorkingDirectory, ".env"), size: 12);
+        _fixture.Launcher.Enqueue(Recorded.Turn("completed"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        events.ShouldBe([Refused(RunErrorKind.FolderUnsafe, "folder_placeholder_unsafe")]);
+    }
+}

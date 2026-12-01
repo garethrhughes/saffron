@@ -17,7 +17,7 @@ public abstract record StreamLine;
 public sealed record InitLine(
     string? Cwd, string? SessionId, string? Version,
     IReadOnlyList<McpServer>? McpServers, IReadOnlyList<string>? Tools, int? Skills, int? SlashCommands, bool HasMemoryPaths,
-    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null) : StreamLine;
+    IReadOnlyList<string>? Plugins, bool? SandboxEnabled, bool? AnalyticsDisabled, string? PermissionMode = null, IReadOnlyList<string>? Agents = null) : StreamLine;
 
 /// <summary>One entry of <c>init.mcp_servers</c>.</summary>
 public sealed record McpServer(string Name, string Status);
@@ -152,7 +152,7 @@ public static class StreamLineParser
         return new InitLine(
             Text(root, "cwd"), Text(root, "session_id"), Text(root, "claude_code_version"),
             Servers(root), Strings(root, "tools"), Count(root, "skills"), Count(root, "slash_commands"),
-            HasContent(root, "memory_paths"), plugins, Flag(root, "sandbox_enabled"), Flag(root, "analytics_disabled"), Text(root, "permissionMode"));
+            HasContent(root, "memory_paths"), plugins, Flag(root, "sandbox_enabled"), Flag(root, "analytics_disabled"), Text(root, "permissionMode"), Strings(root, "agents"));
     }
 
     /// <summary><c>mcp_servers</c> as name and status; null when it is missing, not a list, or holds an entry of another shape.</summary>

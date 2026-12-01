@@ -73,6 +73,17 @@ public sealed class FakeProcessInspector : IProcessInspector
         }
     }
 
+    /// <summary>Each process's environment names, as the canary's <c>env</c> signal reads them (feature 0004, section 7.3).</summary>
+    public Dictionary<int, IReadOnlyList<string>> Environments { get; } = [];
+
+    public IReadOnlyList<string>? EnvironmentNames(int pid)
+    {
+        lock (_gate)
+        {
+            return Environments.GetValueOrDefault(pid);
+        }
+    }
+
     public IReadOnlyList<string>? MappedFiles(int pid)
     {
         lock (_gate)

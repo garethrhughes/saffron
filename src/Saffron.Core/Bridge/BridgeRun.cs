@@ -16,6 +16,7 @@ public abstract class BridgeRun : IDisposable
     private readonly byte[] _capability = RandomNumberGenerator.GetBytes(CapabilityBytes);
     private readonly Lock _gate = new();
     private bool _disposed;
+    private int _peerPid;
 
     protected BridgeRun(RunId run, string endpoint)
     {
@@ -44,11 +45,24 @@ public abstract class BridgeRun : IDisposable
     /// <summary>Completes when a bridge passed every check of section 2.4 and claimed the run.</summary>
     public abstract Task Claimed { get; }
 
+    /// <summary>
+    /// The verified bridge's pid, once it has claimed the run (feature 0004, section 7.3: the preflight's canary reads the
+    /// names in its environment, which the CLI passes it whole). Null before a claim.
+    /// </summary>
+    public int? PeerPid => Volatile.Read(ref _peerPid) is var pid and > 0 ? pid : null;
+
     /// <summary>Completes when the claimed bridge's connection ended before the run was revoked (Y-4: <c>bridge_lost</c>).</summary>
     public abstract Task Lost { get; }
 
     /// <summary>The runtime's pid: a claim is accepted only from its child (section 2.4, check 6).</summary>
     public abstract void ExpectParent(int pid);
+
+    /// <summary>Records the claiming bridge's pid; called once, by the hub, when every check passed.</summary>
+    protected void SetPeer(int pid)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pid);
+        Volatile.Write(ref _peerPid, pid);
+    }
 
     /// <summary>The capability as base64url, for the runtime's environment only. Throws once the run is revoked.</summary>
     public string FormatCapability()

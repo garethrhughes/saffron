@@ -73,7 +73,8 @@ public sealed record RuntimeSetting(
 public sealed record RuntimeResolution(RuntimePin? Pin, string? RefusedCode, string? FoundPath, string? ResolvedPath, string? Version);
 
 /// <param name="Code">Null when it passed; otherwise a short machine code such as <c>preflight_timeout</c> or <c>init_tools</c>.</param>
-public sealed record PreflightResult(bool Passed, string? Code);
+/// <param name="WorktreeIsolationChecked">The isolation canary's worktree run, which needs git, ran and passed (feature 0004, section 7.4, D-29).</param>
+public sealed record PreflightResult(bool Passed, string? Code, bool WorktreeIsolationChecked = false);
 
 public readonly record struct RunId(string Value);
 

@@ -74,6 +74,9 @@ public static class EngineServices
                     BridgeHub = hub,
                     Processes = processes,
                     DataDirectory = paths.DataDirectory,
+
+                    // The canary's instructions signal (feature 0004, section 7.3, Z-2).
+                    FileAccessWatch = new InotifyOpenWatch(),
                 },
                 new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());

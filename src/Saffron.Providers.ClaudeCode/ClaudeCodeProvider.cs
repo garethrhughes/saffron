@@ -11,6 +11,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Core.Timing;
+using Saffron.Core.Workspace;
 using Saffron.Providers.ClaudeCode.Bridge;
 using Saffron.Providers.ClaudeCode.Processes;
 using Saffron.Providers.ClaudeCode.Tools;
@@ -22,7 +23,7 @@ namespace Saffron.Providers.ClaudeCode;
 /// brief 0001, section 4). This project is the only place a CLI flag, a CLI environment variable or a model
 /// alias appears. A failure is a <see cref="TurnFailed"/> event; cancelling stops the process tree before the
 /// stream ends. Slice 2a (feature 0002): a turn starts only the pinned program, after re-checking it, with the
-/// five file tools and the fixed policy; every tool call is checked again by <see cref="ScratchpadToolPolicy"/>.
+/// five file tools and the fixed policy; every tool call is checked again by <see cref="FolderToolPolicy"/>.
 /// Slice 2b (feature 0003): a turn with tools gets the bridge, every call is asked about through it before it runs, the
 /// running image is hashed before the message, and the CLI's whole tree is killed at the turn's end.
 /// </summary>
@@ -56,6 +57,20 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// </summary>
     private const string SandboxHelperFailure = "Exit code 1\napply-seccomp:";
 
+    /// <summary>
+    /// Z-3 (V2c-4): what a Bash result starts with in a main checkout on CLI 2.1.333, where the CLI's own <c>bwrap</c> options
+    /// bind <c>.git</c> read-only and then fail to bind over the missing <c>config.lock</c>: no command can start there.
+    /// </summary>
+    private const string SandboxBindFailure = "Exit code 1\nbwrap: Can't create file at ";
+
+    /// <summary>The file Z-3's failure names, which tells it from any other bind failure.</summary>
+    private const string CheckoutConfigLock = "/.git/config.lock";
+
+    private const string SandboxCheckoutGit = "sandbox_checkout_git";
+
+    /// <summary>Z-1's pending record, in the thread's state folder: what was absent before a project turn that has not been tidied yet.</summary>
+    private const string PendingLeftoversFile = "leftovers.pending.json";
+
     /// <summary>The control requests the CLI is known to send; any other subtype is logged as <c>other</c>.</summary>
     private static readonly HashSet<string> KnownControlSubtypes = new(StringComparer.Ordinal) { "can_use_tool", "interrupt", "initialize", "set_permission_mode", "mcp_message", "hook_callback" };
 
@@ -65,6 +80,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private readonly TimeProvider _time;
     private readonly ILogger<ClaudeCodeProvider> _logger;
     private readonly IReadOnlyList<string> _tempRoots;
+    private readonly IReadOnlyList<string> _cacheRoots;
 
     public ClaudeCodeProvider(ClaudeCodeOptions options, IProcessLauncher launcher, IFileIdentityReader files, TimeProvider time, ILogger<ClaudeCodeProvider> logger)
     {
@@ -79,6 +95,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         _time = time;
         _logger = logger;
         _tempRoots = options.TempRoots ?? SessionFiles.DefaultTempRoots(options.PassThroughEnvironment);
+        _cacheRoots = options.CacheRoots ?? SessionFiles.DefaultCacheRoots(options.PassThroughEnvironment);
     }
 
     public ProviderId Id { get; } = new("claude");
@@ -150,7 +167,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         return Task.Run(
             () =>
             {
-                int removed = SessionFiles.Delete(data, _tempRoots);
+                int removed = SessionFiles.Delete(data, _tempRoots, _cacheRoots);
                 SessionDataDeleted(_logger, removed);
             },
             cancellationToken);
@@ -210,9 +227,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
         bool bridged = request.GrantedTools.Count > 0;
         TurnClock clock = new(_time);
         PermissionTool? tool = bridged ? new PermissionTool(host, request, clock, _logger, cancellationToken) : null;
+        LeftoverRecord? leftovers = RecordLeftovers(request);
         (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool);
         if (process is null)
         {
+            TidyLeftovers(request, leftovers);
             TurnFailedWith(_logger, refused!.Kind, refused.Code, apiErrorStatus: 0, exitCode: -1);
             yield return refused;
             yield break;
@@ -383,12 +402,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         // On the line that carries the whole call: its input is complete, and the tool has not run (V-7).
                         foreach (ToolUseBlock use in assistant.ToolUses)
                         {
-                            ToolVerdict verdict = ScratchpadToolPolicy.Verdict(use.Name, use.InputJson, request.WorkingDirectory, request.GrantedTools);
-                            ToolEffect effect = ScratchpadToolPolicy.Effect(use.Name);
+                            ToolVerdict verdict = FolderToolPolicy.Verdict(use.Name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
+                            ToolEffect effect = FolderToolPolicy.Effect(use.Name);
                             string loggedName = ToolNames.ForLog(use.Name, KnownToolNames);
-                            open.Add(new OpenCall(use.Id, use.Name, loggedName, verdict, ScratchpadToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
+                            open.Add(new OpenCall(use.Id, use.Name, loggedName, verdict, FolderToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
-                            yield return new ToolCallStarted(use.Id, use.Name, effect, ScratchpadToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
+                            yield return new ToolCallStarted(use.Id, use.Name, effect, FolderToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
                         }
 
                         break;
@@ -409,19 +428,20 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             bool hubAllowed = tool?.TakeAnswer(call.Id) == true;
                             clock.Finished(call.Id);
 
-                            // Infosec F4: a listing that names a path outside the folder shows the search left it.
-                            bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, request.WorkingDirectory);
+                            // Infosec F4: a listing that names a path outside the folder shows the search left it; Z-4: or went into a git folder.
+                            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, FolderPolicy.For(request)) : ToolVerdict.Allowed;
+                            bool listedOutside = listed != ToolVerdict.Allowed;
 
                             // Feature 0003, section 4.5: a success the hub never allowed ran without asking.
                             bool unasked = bridged && !block.IsError && !hubAllowed;
-                            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
+                            if (FolderToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
                             {
                                 // The call ran outside the policy (section 3.4). Killed at once, not asked to stop.
                                 Kill(process, tree);
                                 breached = true;
                                 killReason = PolicyBreachReason;
                                 TreeKilled(_logger, killReason);
-                                PolicyBreach(_logger, call.LoggedName, listedOutside ? nameof(ToolVerdict.OutsideFolder) : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
+                                PolicyBreach(_logger, call.LoggedName, listedOutside ? listed.ToString() : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
                                 ToolResultSeen(_logger, call.LoggedName, ToolOutcome.Failed, 0, 0, openMilliseconds);
 
                                 // Its output is not passed on: it is what the policy should have kept out.
@@ -435,7 +455,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             }
 
                             // An error for a call the hub never allowed: the CLI refused it itself, or the hub denied it.
-                            ToolOutcome outcome = bridged && block.IsError && !hubAllowed ? ToolOutcome.Denied : ScratchpadToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
+                            ToolOutcome outcome = bridged && block.IsError && !hubAllowed ? ToolOutcome.Denied : FolderToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
                             ToolResultSeen(_logger, call.LoggedName, outcome, block.Text.Length, block.OmittedBlocks, openMilliseconds);
                             yield return new ToolResult(call.Id, outcome, block.Text, block.OmittedBlocks);
                             if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && block.Text.StartsWith(SandboxHelperFailure, StringComparison.Ordinal))
@@ -443,6 +463,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                                 // Y-1: the sandbox cannot start a command on this machine. The agent is not left to retry.
                                 killReason = SandboxUnavailable;
                                 failure = new TurnFailed(RunErrorKind.SandboxUnavailable, Retryable: false, RetryAfter: null, SandboxUnavailable);
+                                break;
+                            }
+
+                            if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && IsCheckoutConfigLockFailure(block.Text))
+                            {
+                                // Z-3: no command can start in this checkout with this CLI version. The agent is not left to retry.
+                                killReason = SandboxCheckoutGit;
+                                failure = new TurnFailed(RunErrorKind.SandboxCheckoutGit, Retryable: false, RetryAfter: null, SandboxCheckoutGit);
                                 break;
                             }
                         }
@@ -520,7 +548,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
             // Section 7.2: what the CLI started is noted before it is reaped, so a re-parented one is found after.
             tree?.Remember();
-            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, request.WorkingDirectory, tool), tree).ConfigureAwait(false))
+            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, FolderPolicy.For(request), tool), tree).ConfigureAwait(false))
             {
                 breached = true;
                 stop.Breached = true;
@@ -529,11 +557,80 @@ public sealed partial class ClaudeCodeProvider : IProvider
             await EndTreeAsync(request, host, tree, killReason).ConfigureAwait(false);
             bridge?.Dispose();
             await AfterStopAsync(process, errors).ConfigureAwait(false);
+
+            // Z-1: once the CLI has gone, what it left in the project.
+            TidyLeftovers(request, leftovers);
             if (breached)
             {
                 ForgetBreachedSession(request);
             }
         }
+    }
+
+    /// <summary>
+    /// Z-1, before a project turn's spawn: a turn cut short is tidied first from its pending record, then what is absent now
+    /// is recorded and written as the new pending record. Null for the Scratchpad, whose folder is Saffron's.
+    /// </summary>
+    private LeftoverRecord? RecordLeftovers(TurnRequest request)
+    {
+        if (request.Folder == FolderKind.Scratchpad)
+        {
+            return null;
+        }
+
+        string pending = Path.Combine(request.ProviderStateDirectory, PendingLeftoversFile);
+        try
+        {
+            PrivateFiles.CreateDirectory(request.ProviderStateDirectory);
+            if (CliLeftovers.ReadPending(pending) is LeftoverRecord earlier)
+            {
+                TidyResult tidied = CliLeftovers.Tidy(earlier);
+                LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
+            }
+
+            LeftoverRecord snapshot = CliLeftovers.Record(FolderPolicy.For(request));
+            CliLeftovers.WritePending(pending, snapshot);
+            return snapshot;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Without a pending record a turn cut short is not tidied later; this turn's own tidy-up still runs.
+            LeftoversTidied(_logger, -1, ExcludeOutcome.Unchanged);
+            return CliLeftovers.Record(FolderPolicy.For(request));
+        }
+    }
+
+    /// <summary>Z-1, after the turn: the tidy-up, logged with its count and the exclude outcome; then the pending record goes.</summary>
+    private void TidyLeftovers(TurnRequest request, LeftoverRecord? snapshot)
+    {
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        TidyResult tidied = CliLeftovers.Tidy(snapshot);
+        LeftoversTidied(_logger, tidied.Removed, tidied.Exclude);
+        try
+        {
+            File.Delete(Path.Combine(request.ProviderStateDirectory, PendingLeftoversFile));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Tidied again before the thread's next turn: removing only what is still empty and listed is safe to repeat.
+        }
+    }
+
+    /// <summary>Z-3: the first line of the result is the CLI's bind failure on a checkout's <c>.git/config.lock</c>.</summary>
+    private static bool IsCheckoutConfigLockFailure(string text)
+    {
+        if (!text.StartsWith(SandboxBindFailure, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int end = text.IndexOf('\n', SandboxBindFailure.Length);
+        string line = end < 0 ? text : text[..end];
+        return line.Contains(CheckoutConfigLock + ":", StringComparison.Ordinal);
     }
 
     /// <summary>Set by the turn when its stop found a breach; read once the turn's enumerator has ended.</summary>
@@ -552,7 +649,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         string state = Path.TrimEndingDirectorySeparator(request.ProviderStateDirectory);
         try
         {
-            int removed = SessionFiles.Delete(new SessionDataRef(null, request.WorkingDirectory, state, Path.GetFileName(state)), _tempRoots);
+            int removed = SessionFiles.Delete(new SessionDataRef(null, request.WorkingDirectory, state, Path.GetFileName(state), WorkingDirectoryShared: request.Folder == FolderKind.Checkout), _tempRoots, _cacheRoots);
             SessionDataDeleted(_logger, removed);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
@@ -598,10 +695,19 @@ public sealed partial class ClaudeCodeProvider : IProvider
             return Refuse(RunErrorKind.RuntimeManaged, ManagedSettings);
         }
 
-        // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
-        if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
+        if (request.Folder == FolderKind.Scratchpad)
         {
-            return Refuse(RunErrorKind.FolderUnsafe, FolderPlaceholderUnsafe);
+            // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
+            if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
+            {
+                return Refuse(RunErrorKind.FolderUnsafe, FolderPlaceholderUnsafe);
+            }
+        }
+        else if (WorkspaceChecks.Check(FolderPolicy.For(request), _files, _options.ReadWorktreeLink) is WorkspaceRefusal workspace)
+        {
+            // Feature 0004, section 5.6: in a project those names are the project's own; the folder itself is checked instead.
+            WorkspaceCheckFailed(_logger, workspace.Code);
+            return Refuse(workspace.Kind, workspace.Code);
         }
 
         BridgeRun? run = null;
@@ -632,7 +738,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 return Refuse(RunErrorKind.RuntimeNotTrusted, BridgeUnavailable);
             }
 
-            launch = new BridgeLaunch(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(request.WorkingDirectory));
+            launch = new BridgeLaunch(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(FolderPolicy.For(request)));
         }
 
         try
@@ -669,11 +775,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
         return same ? null : BridgeChanged;
     }
 
-    /// <summary>The policy's paths (section 3.3): the data folder, the user's own CLI folder, and the thread's folder.</summary>
-    private PolicyPaths PathsFor(string workingDirectory)
+    /// <summary>The policy's paths (section 3.3): the data folder, the user's own CLI folder, the thread's folder, its kind and its write-protected folders.</summary>
+    private PolicyPaths PathsFor(FolderPolicy folder)
     {
         string home = _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.HomeVariable) is { Length: > 0 } set ? set : "~";
-        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : Path.Combine(home, ".claude"), workingDirectory);
+        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : SpawnContract.LoginDirectory(home), folder.WorkingDirectory, folder.Kind, folder.WriteProtected);
     }
 
     /// <summary>
@@ -871,13 +977,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 continue;
             }
 
-            bool listedOutside = call.ListsPaths && !block.IsError && ScratchpadToolPolicy.ListsPathOutside(block.Text, calls.WorkingDirectory);
+            ToolVerdict listed = call.ListsPaths && !block.IsError ? FolderToolPolicy.ListingVerdict(block.Text, calls.Folder) : ToolVerdict.Allowed;
+            bool listedOutside = listed != ToolVerdict.Allowed;
 
             // Feature 0003, section 4.5: a success the hub never allowed ran without asking, here as anywhere.
             bool unasked = calls.Tool is PermissionTool tool && !block.IsError && tool.TakeAnswer(call.Id) != true;
-            if (ScratchpadToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
+            if (FolderToolPolicy.IsBreach(call.Verdict, block.IsError) || listedOutside || unasked)
             {
-                PolicyBreach(_logger, call.LoggedName, listedOutside ? nameof(ToolVerdict.OutsideFolder) : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
+                PolicyBreach(_logger, call.LoggedName, listedOutside ? listed.ToString() : call.Verdict != ToolVerdict.Allowed ? call.Verdict.ToString() : Undecided);
                 return true;
             }
         }
@@ -1011,6 +1118,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
     [LoggerMessage(EventId = 4022, Level = LogLevel.Warning, Message = "Unexpected control request from the CLI: {Subtype}; the turn is stopped")]
     private static partial void UnexpectedControlRequest(ILogger logger, string subtype);
 
+    // Feature 0004, section 10: counts and codes only, never a path or a name.
+    [LoggerMessage(EventId = 4024, Level = LogLevel.Information, Message = "CLI leftovers tidied: {Count} entries removed, info/exclude {Outcome}")]
+    private static partial void LeftoversTidied(ILogger logger, int count, ExcludeOutcome outcome);
+
+    [LoggerMessage(EventId = 4025, Level = LogLevel.Warning, Message = "Workspace check before spawn failed: {Code}")]
+    private static partial void WorkspaceCheckFailed(ILogger logger, string code);
+
     [LoggerMessage(EventId = 4016, Level = LogLevel.Warning, Message = "Tool ceiling reached with {OpenCalls} calls open")]
     private static partial void ToolCeilingReached(ILogger logger, int openCalls);
 
@@ -1021,7 +1135,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <param name="ListsPaths">Its result is a list of paths, checked against the folder (infosec F4).</param>
     /// <summary>The calls still open when a turn is being stopped, and the folder they were checked against.</summary>
     /// <param name="Tool">The turn's permission tool, whose answers the tripwire checks; null for a text-only turn.</param>
-    private sealed record OpenCalls(List<OpenCall> Open, string WorkingDirectory, PermissionTool? Tool = null);
+    private sealed record OpenCalls(List<OpenCall> Open, FolderPolicy Folder, PermissionTool? Tool = null);
 
     /// <param name="Name">The tool's name as the runtime gave it; compared, never logged.</param>
     /// <param name="LoggedName">The tool's name as the log may carry it (infosec F6).</param>

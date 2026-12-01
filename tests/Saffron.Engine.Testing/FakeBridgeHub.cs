@@ -77,10 +77,15 @@ public sealed class FakeBridgeRun : BridgeRun
 
     public override void ExpectParent(int pid) => ExpectedParent = pid;
 
-    /// <summary>A verified bridge claims the run, as the real hub's checks would let it.</summary>
-    public void Claim()
+    /// <summary>A verified bridge claims the run, as the real hub's checks would let it; with <paramref name="peerPid"/>, as that process.</summary>
+    public void Claim(int? peerPid = null)
     {
         ObjectDisposedException.ThrowIf(IsRevoked, this);
+        if (peerPid is int pid)
+        {
+            SetPeer(pid);
+        }
+
         _claimed.TrySetResult();
     }
 

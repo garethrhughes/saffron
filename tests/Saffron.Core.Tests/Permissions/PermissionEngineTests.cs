@@ -96,6 +96,53 @@ public sealed class PermissionEngineTests
     }
 
     [Fact]
+    public void A_git_commit_is_refused_before_an_exact_thread_rule()
+    {
+        // Feature 0004, section 6.2: the guard runs before the thread's rules, so an Always allow made in 2b cannot let it through.
+        PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "git commit -m x");
+
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r1", "Bash", "git commit -m x")]);
+
+        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitPublish, PermissionMessages.GitPublish));
+    }
+
+    [Fact]
+    public void A_command_naming_git_in_a_way_saffron_cannot_read_is_refused_as_unsure_before_a_thread_rule()
+    {
+        PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "sh -c 'git push'");
+
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r1", "Bash", "sh -c 'git push'")]);
+
+        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure));
+    }
+
+    [Fact]
+    public void A_background_git_push_is_refused_as_background_first()
+    {
+        // Section 6.2: the guard comes after the unsandboxed and background checks.
+        PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "git push", flags: PermissionFlags.Background);
+
+        Evaluate(request).Rule.ShouldBe(PermissionRules.Background);
+    }
+
+    [Fact]
+    public void Read_only_git_asks_the_user_as_any_command()
+    {
+        PermissionEvaluation evaluation = Evaluate(Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "git status"));
+
+        evaluation.Outcome.ShouldBe(PermissionOutcome.Ask);
+        evaluation.Rule.ShouldBe(PermissionRules.EveryCommand);
+    }
+
+    [Fact]
+    public void Read_only_git_with_an_exact_thread_rule_is_allowed_by_it()
+    {
+        PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "git status");
+
+        PermissionEngine.Evaluate(request, Granted, [CommandRule.Exact("r-st", "Bash", "git status")]).ShouldBe(PermissionEvaluation.Allow(PermissionBy.ThreadRule, "r-st"));
+    }
+
+    [Fact]
     public void A_command_with_no_text_is_denied()
     {
         Evaluate(Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: null)).Rule.ShouldBe(PermissionRules.NotGranted);

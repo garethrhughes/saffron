@@ -73,6 +73,7 @@ public sealed class AdapterFixture : IDisposable
             PreflightDirectory = Path.Combine(Root, "provider", "preflight"),
             ManagedSettingsPaths = [Path.Combine(Root, "etc", "managed-settings.json"), Path.Combine(Root, "etc", "managed-settings.d")],
             TempRoots = [TempRoot],
+            CacheRoots = [CacheRoot],
             FindExecutable = (name, path) =>
             {
                 PathSearches++;
@@ -93,6 +94,9 @@ public sealed class AdapterFixture : IDisposable
     public string StateDirectory { get; }
 
     public string TempRoot { get; }
+
+    /// <summary>Stands for <c>~/.cache/claude-cli-nodejs</c> (Z-5).</summary>
+    public string CacheRoot => Path.Combine(Root, "cache", "claude-cli-nodejs");
 
     /// <summary>Saffron's data folder as the policy names it.</summary>
     public static string DataDirectory => "/home/someone/.local/share/saffron";

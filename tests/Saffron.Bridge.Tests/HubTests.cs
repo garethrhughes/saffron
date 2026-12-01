@@ -64,6 +64,17 @@ public sealed class HubTests : IAsyncLifetime
         (await bridge.ReadAsync()).ShouldBeOfType<WelcomeFrame>().V.ShouldBe(FrameCodec.Version);
         await run.Claimed.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
         (await _log.WaitForAsync(1051)).ShouldNotContain(run.FormatCapability());
+
+        // Feature 0004, section 7.3: the verified peer's pid, for the canary's environment check.
+        run.PeerPid.ShouldBe(BridgePid);
+    }
+
+    [Fact]
+    public void A_run_no_bridge_has_claimed_has_no_peer()
+    {
+        using BridgeRun run = OpenRun();
+
+        run.PeerPid.ShouldBeNull();
     }
 
     [Fact]

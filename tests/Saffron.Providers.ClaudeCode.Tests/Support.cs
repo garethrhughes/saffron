@@ -32,6 +32,25 @@ public static class Recorded
     public static string[] Turn(string name) => [Init(), .. Lines(name)];
 }
 
+/// <summary>Single parts of a recorded fixture, read through the adapter's own parser (feature 0004's project fixtures).</summary>
+public static class Fixture
+{
+    /// <summary>The input of the first complete tool call in <paramref name="file"/> (a <c>*.jsonl</c> name) whose input holds <paramref name="holding"/>.</summary>
+    public static string ToolUseInput(string file, string holding = "") =>
+        Parsed(file).OfType<AssistantLine>().SelectMany(line => line.ToolUses).First(use => use.InputJson.Contains(holding, StringComparison.Ordinal)).InputJson;
+
+    /// <summary>The text of the first tool result in <paramref name="file"/>.</summary>
+    public static string ToolResultText(string file) =>
+        Parsed(file).OfType<ToolResultLine>().SelectMany(line => line.Results).First().Text;
+
+    /// <summary>The first tool result in <paramref name="file"/>.</summary>
+    public static ToolResultBlock ToolResult(string file) =>
+        Parsed(file).OfType<ToolResultLine>().SelectMany(line => line.Results).First();
+
+    private static IEnumerable<StreamLine> Parsed(string file) =>
+        Recorded.Lines(Path.GetFileNameWithoutExtension(file)).Select(StreamLineParser.Parse);
+}
+
 /// <summary>Captures what the adapter would have started, and hands back a process the test scripts.</summary>
 public sealed class FakeProcessLauncher : IProcessLauncher
 {

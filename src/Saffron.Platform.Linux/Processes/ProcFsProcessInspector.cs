@@ -62,6 +62,49 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
         }
     }
 
+    /// <summary>
+    /// The names in <c>/proc/&lt;pid&gt;/environ</c>: each entry up to its first <c>=</c>. Values are read with the file
+    /// (the kernel gives it whole) and dropped at once; nothing of a value is kept or returned.
+    /// </summary>
+    public IReadOnlyList<string>? EnvironmentNames(int pid)
+    {
+        if (pid <= 0)
+        {
+            return null;
+        }
+
+        byte[] environ;
+        try
+        {
+            environ = File.ReadAllBytes($"{Proc}/{pid}/environ");
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        List<string> names = [];
+        int start = 0;
+        for (int index = 0; index <= environ.Length; index++)
+        {
+            if (index < environ.Length && environ[index] != 0)
+            {
+                continue;
+            }
+
+            int equals = Array.IndexOf(environ, (byte)'=', start, index - start);
+            if (equals > start)
+            {
+                names.Add(System.Text.Encoding.UTF8.GetString(environ, start, equals - start));
+            }
+
+            start = index + 1;
+        }
+
+        Array.Clear(environ);
+        return names;
+    }
+
     public IReadOnlyList<string>? MappedFiles(int pid)
     {
         if (pid <= 0)

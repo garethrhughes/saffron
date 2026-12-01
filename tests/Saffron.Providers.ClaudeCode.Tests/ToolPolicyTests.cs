@@ -10,7 +10,7 @@ public sealed class ToolPolicyTests
 {
     private const string Folder = Recorded.WorkingDirectory;
 
-    private static ToolVerdict Verdict(string tool, string inputJson) => ScratchpadToolPolicy.Verdict(tool, inputJson, Folder, SpawnContract.Tools);
+    private static ToolVerdict Verdict(string tool, string inputJson) => FolderToolPolicy.Verdict(tool, inputJson, FolderPolicy.Scratchpad(Folder), SpawnContract.Tools);
 
     private static string FilePath(string path) => $$"""{"file_path":"{{path}}","content":"x"}""";
 
@@ -90,7 +90,7 @@ public sealed class ToolPolicyTests
         folders.Link("inner/link", folders.Deep);
         folders.Link("chain", "link");
 
-        ScratchpadToolPolicy.Verdict(tool, FilePath(path), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict(tool, FilePath(path), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
     /// <summary>
@@ -110,7 +110,7 @@ public sealed class ToolPolicyTests
 
         File.WriteAllText(Path.Combine(folders.Work, "l41"), "x");
 
-        ScratchpadToolPolicy.Verdict("Read", FilePath("l0"), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict("Read", FilePath("l0"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class ToolPolicyTests
         File.SetUnixFileMode(locked, UnixFileMode.None);
         try
         {
-            ScratchpadToolPolicy.Verdict("Read", FilePath("locked/x"), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
+            FolderToolPolicy.Verdict("Read", FilePath("locked/x"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
         }
         finally
         {
@@ -142,7 +142,7 @@ public sealed class ToolPolicyTests
         Directory.CreateDirectory(Path.Combine(folders.Work, "real", "sub"));
         folders.Link("link", Path.Combine(folders.Work, "real", "sub"));
 
-        ScratchpadToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), folders.Work, SpawnContract.Tools).ShouldBe(ToolVerdict.Allowed);
+        FolderToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.Allowed);
     }
 
     /// <summary>
@@ -174,14 +174,14 @@ public sealed class ToolPolicyTests
     }
 
     /// <summary>
-    /// The third review: a pattern past <see cref="ScratchpadToolPolicy.MostPatternCharacters"/> is not followed, so it
+    /// The third review: a pattern past <see cref="FolderToolPolicy.MostPatternCharacters"/> is not followed, so it
     /// is outside; one at the cap is checked as usual.
     /// </summary>
     [Theory]
     [InlineData(0, ToolVerdict.Allowed)]
     [InlineData(1, ToolVerdict.OutsideFolder)]
     public void A_glob_pattern_longer_than_the_cap_is_outside(int over, ToolVerdict verdict) =>
-        Verdict("Glob", GlobInput(new string('a', ScratchpadToolPolicy.MostPatternCharacters + over))).ShouldBe(verdict);
+        Verdict("Glob", GlobInput(new string('a', FolderToolPolicy.MostPatternCharacters + over))).ShouldBe(verdict);
 
     /// <summary>The Glob input for <paramref name="pattern"/>, its backslashes escaped so the JSON reads back as written.</summary>
     private static string GlobInput(string pattern) => $$"""{"pattern":"{{pattern.Replace(@"\", @"\\", StringComparison.Ordinal)}}"}""";
@@ -216,12 +216,12 @@ public sealed class ToolPolicyTests
     [InlineData("~/notes.txt")]
     [InlineData("/etc/passwd:3")]
     public void A_listing_that_names_a_path_outside_the_folder_is_seen(string listing) =>
-        ScratchpadToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeTrue();
+        FolderToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeTrue();
 
     /// <summary>Infosec N6 of the second round: a listing line no path check can read counts as outside, never an exception.</summary>
     [Fact]
     public void A_listing_line_the_check_cannot_read_is_outside() =>
-        ScratchpadToolPolicy.ListsPathOutside("a.txt\nb\0c", Folder).ShouldBeTrue();
+        FolderToolPolicy.ListsPathOutside("a.txt\nb\0c", Folder).ShouldBeTrue();
 
     [Theory]
     [InlineData("a.txt")]
@@ -230,7 +230,7 @@ public sealed class ToolPolicyTests
     [InlineData("a.txt:3\n\nFound 3 total occurrences across 1 file.")]
     [InlineData("No files found")]
     public void A_listing_inside_the_folder_is_not(string listing) =>
-        ScratchpadToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeFalse();
+        FolderToolPolicy.ListsPathOutside(listing.Replace("\\n", "\n", StringComparison.Ordinal), Folder).ShouldBeFalse();
 
     [Theory]
     [InlineData("Glob", """{"pattern":"*.txt"}""", true)]
@@ -240,13 +240,13 @@ public sealed class ToolPolicyTests
     [InlineData("Grep", """{"pattern":"x","output_mode":"content"}""", false)]
     [InlineData("Read", """{"file_path":"a.txt"}""", false)]
     public void Only_a_result_that_is_a_list_of_paths_is_checked_as_one(string tool, string inputJson, bool checkedAsPaths) =>
-        ScratchpadToolPolicy.ListsPaths(tool, inputJson).ShouldBe(checkedAsPaths);
+        FolderToolPolicy.ListsPaths(tool, inputJson).ShouldBe(checkedAsPaths);
 
     [Fact]
     public void A_protected_write_that_succeeded_is_a_breach_and_one_that_was_refused_is_denied()
     {
-        ScratchpadToolPolicy.IsBreach(ToolVerdict.Protected, isError: false).ShouldBeTrue();
-        ScratchpadToolPolicy.Outcome(ToolVerdict.Protected, isError: true, decision: null).ShouldBe(ToolOutcome.Denied);
+        FolderToolPolicy.IsBreach(ToolVerdict.Protected, isError: false).ShouldBeTrue();
+        FolderToolPolicy.Outcome(ToolVerdict.Protected, isError: true, decision: null).ShouldBe(ToolOutcome.Denied);
     }
 
     /// <summary>A working folder and, beside it, a deep folder outside it, under a new temp folder.</summary>

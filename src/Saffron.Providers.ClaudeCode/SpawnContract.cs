@@ -6,11 +6,13 @@ using Saffron.Providers.ClaudeCode.Tools;
 
 namespace Saffron.Providers.ClaudeCode;
 
-/// <summary>The absolute paths the 2b policy names (feature 0003, section 3.3, O-6). Built per spawn.</summary>
+/// <summary>The absolute paths the policy names (feature 0003, section 3.3, O-6; feature 0004, section 5.5). Built per spawn.</summary>
 /// <param name="DataDirectory">Saffron's data folder: hidden from commands.</param>
 /// <param name="ClaudeHome">The user's own CLI folder (<c>~/.claude</c>): hidden from commands (R-014's login file).</param>
 /// <param name="WorkingDirectory">The thread's folder: readable again inside the hidden data folder.</param>
-public sealed record PolicyPaths(string DataDirectory, string ClaudeHome, string WorkingDirectory);
+/// <param name="Kind">Which protected set the deny rules name (feature 0004, section 5.1).</param>
+/// <param name="WriteProtected">The git dir, the common dir and a tree hooks folder: commands may not write them (<c>denyWrite</c>, section 5.3).</param>
+public sealed record PolicyPaths(string DataDirectory, string ClaudeHome, string WorkingDirectory, FolderKind Kind = FolderKind.Scratchpad, IReadOnlyList<string>? WriteProtected = null);
 
 /// <summary>What a turn with tools needs to reach the hub (feature 0003, sections 2.4 and 3.1). The capability is secret: never logged or written.</summary>
 public sealed record BridgeLaunch(string ExecutablePath, string Endpoint, string Capability, PolicyPaths Paths);
@@ -28,9 +30,11 @@ public static class SpawnContract
     /// Raised by any change to the arguments, the environment or the init check. A preflight that passed under
     /// another value counts as not run (feature 0002, section 2.1). 2: slice 2a's file tools and policy. 3: the
     /// placeholder deny rules (infosec F1, V-15). 4: the version-manager files' deny rules (infosec C2 of the
-    /// second round). 5: slice 2b's bridge, prompt tool, Bash, ask rules and sandbox keys (feature 0003, section 3).
+    /// second round). 5: slice 2b's bridge, prompt tool, Bash, ask rules and sandbox keys (feature 0003, section 3). 6:
+    /// slice 2c's git environment, the git deny rules, the project policy and <c>denyWrite</c> (feature 0004, section 5.5),
+    /// and the isolation canary in the preflight (section 7).
     /// </summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -79,7 +83,43 @@ public static class SpawnContract
         ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
         ["DISABLE_TELEMETRY"] = "1",
         ["DISABLE_ERROR_REPORTING"] = "1",
+
+        // Feature 0004, section 5.5 (O-13): no commit and pull-request workflow instructions, which contradict ADR 0012, and
+        // no git status snapshot, which would send branch names and commit subjects to the provider unasked (V2c-6).
+        ["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"] = "1",
+
+        // A fence against the repository, not the agent (a command can unset them): its own config cannot make git run a
+        // program through the CLI's git calls or the agent's (V2c-5, V2c-7). Command scope overrides every file.
+        ["GIT_CONFIG_COUNT"] = "7",
+        ["GIT_CONFIG_KEY_0"] = "core.hooksPath",
+        ["GIT_CONFIG_VALUE_0"] = "/dev/null",
+        ["GIT_CONFIG_KEY_1"] = "core.fsmonitor",
+        ["GIT_CONFIG_VALUE_1"] = "false",
+        ["GIT_CONFIG_KEY_2"] = "submodule.recurse",
+        ["GIT_CONFIG_VALUE_2"] = "false",
+        ["GIT_CONFIG_KEY_3"] = "gc.auto",
+        ["GIT_CONFIG_VALUE_3"] = "0",
+        ["GIT_CONFIG_KEY_4"] = "maintenance.auto",
+        ["GIT_CONFIG_VALUE_4"] = "false",
+        ["GIT_CONFIG_KEY_5"] = "protocol.allow",
+        ["GIT_CONFIG_VALUE_5"] = "never",
+        ["GIT_CONFIG_KEY_6"] = "credential.helper",
+        ["GIT_CONFIG_VALUE_6"] = "",
+
+        // Reading commands do not write the index (the git folders are read-only, section 5.3); no credential prompt waits.
+        ["GIT_OPTIONAL_LOCKS"] = "0",
+        ["GIT_TERMINAL_PROMPT"] = "0",
     };
+
+    /// <summary>
+    /// The CLI-side second lock on commits, pushes and pull requests, for every thread (feature 0004, section 6.4). S3's
+    /// measured syntax; V2c-10 found them applied to compound commands but not to <c>git -C x push</c>, which the hub's
+    /// guard refuses.
+    /// </summary>
+    public static IReadOnlyList<string> GitDenyRules { get; } = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(gh pr:*)"];
+
+    /// <summary>What an agent may not edit in a worktree or checkout, before a tree hooks folder (feature 0004, section 5.5).</summary>
+    private static readonly string[] ProjectDenyRules = ["Edit(./.git)", "Edit(./.git/**)", "Edit(./.mcp.json)", "Edit(./.vscode/**)", "Edit(./.idea/**)"];
 
     /// <summary>Passed through by name when the app's own environment has them, and nothing else.</summary>
     public static IReadOnlyList<string> PassThroughNames { get; } =
@@ -314,7 +354,20 @@ public static class SpawnContract
             }
 
             writer.WriteStringValue(PromptTool);
-            WritePlaceholderRules(writer);
+            foreach (string rule in GitDenyRules)
+            {
+                writer.WriteStringValue(rule);
+            }
+
+            if (paths.Kind == FolderKind.Scratchpad)
+            {
+                WritePlaceholderRules(writer);
+            }
+            else
+            {
+                WriteProjectRules(writer, paths);
+            }
+
             writer.WriteEndArray();
             writer.WriteBoolean("blockReadsOutsideWorkingDirectories", true);
             writer.WriteBoolean("blockWritesOutsideWorkingDirectories", true);
@@ -332,6 +385,20 @@ public static class SpawnContract
             writer.WriteStartArray("allowRead");
             writer.WriteStringValue(paths.WorkingDirectory);
             writer.WriteEndArray();
+
+            // Section 5.3 (O-1 a): commands get read-only git. Absent when there is nothing to protect: the CLI ignores an
+            // entry for a path that does not exist, and the before-spawn check makes sure each one does.
+            if (paths.WriteProtected is { Count: > 0 } writeProtected)
+            {
+                writer.WriteStartArray("denyWrite");
+                foreach (string folder in writeProtected)
+                {
+                    writer.WriteStringValue(folder);
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteBoolean("disableAllHooks", true);
@@ -388,6 +455,28 @@ public static class SpawnContract
         foreach (string file in FolderPlaceholders.Files.Concat(FolderPlaceholders.AbsentFiles))
         {
             writer.WriteStringValue("Edit(./" + file + ")");
+        }
+
+        foreach (string folder in FolderPlaceholders.KeptFolders)
+        {
+            writer.WriteStringValue("Edit(./" + folder + "/**)");
+        }
+    }
+
+    /// <summary>
+    /// A worktree's or checkout's deny rules (section 5.5): the git folder, the user's Claude Code and editor configuration,
+    /// a hooks folder inside the tree (section 5.4), and the CLI's own folders. The project's other files are its own (D-18).
+    /// </summary>
+    private static void WriteProjectRules(Utf8JsonWriter writer, PolicyPaths paths)
+    {
+        foreach (string rule in ProjectDenyRules)
+        {
+            writer.WriteStringValue(rule);
+        }
+
+        foreach (string hooks in new FolderPolicy(paths.WorkingDirectory, paths.Kind, paths.WriteProtected ?? []).HooksFolders())
+        {
+            writer.WriteStringValue("Edit(./" + hooks + "/**)");
         }
 
         foreach (string folder in FolderPlaceholders.KeptFolders)
