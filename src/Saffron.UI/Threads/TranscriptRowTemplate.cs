@@ -336,8 +336,8 @@ public sealed class EventLogRowTemplate : IVirtualRowTemplate
                     new ColumnDefinition(GridLength.Star),
                 ],
             };
-            Grid.SetColumnSpan(rule, 4);
             grid.Add(rule, 0, 0);
+            Grid.SetColumnSpan(rule, 4);
             grid.Add(_seq, 0, 0);
             grid.Add(_time, 1, 0);
             grid.Add(_kind, 2, 0);

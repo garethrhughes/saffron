@@ -1,6 +1,6 @@
 {
   "frame": "Main.dc.html",
-  "note": "Feature 0005, section 10.6, on the thread-with-changes fixture: slice 2c's list, then the Changes panel. aside:Changes x and w only: 2d has no workflow strip (slice 3), so the panel starts 46 higher than the frame and is that much taller. h2:Changes x and h: its width follows the scope group. The scope group and its two buttons x, w and h: every y is as the panel's. button:Diff h only: Terminal is absent and two placeholder buttons follow it, so its x differs, and its key cap reads Ctrl D on Linux where the frame draws the command key, so its width does (ADR 0003, amendment of 2026-11-30). Left out by name: button:Commit, button:Open PR and the sentence beside them (the Commit bar is slice 5's), button:Terminal, the workflow strip, the step headers, the tool box, and what slice 2c left out. The file rows and the diff lines have no boxes in the reference: they are reviewed by eye against reference/Main.*.png (check-slice2d.sh writes the captures).",
+  "note": "Feature 0005, section 10.6, on the thread-with-changes fixture: slice 2c's list, then the Changes panel. aside:Changes x and w only: 2d has no workflow strip (slice 3), so the panel starts 46 higher than the frame and is that much taller. h2:Changes x and h: its width follows the scope group. The scope group and its two buttons x, w and h: every y is as the panel's. button:Diff h only: Terminal is absent and two placeholder buttons follow it, so its x differs, and its key cap reads Ctrl D on Linux where the frame draws the command key, so its width does (ADR 0003, amendment of 2026-11-30). Left out by name: button:Commit, button:Open PR and the sentence beside them (the Commit bar is slice 5's), button:Terminal, the workflow strip, the step headers, the tool box, and what slice 2c left out. The file rows and the diff lines have no boxes in the reference: they are reviewed by eye against reference/Main.*.png (check-slice2d.sh writes the captures). DQ-16 (ThreadSingle): the panel's view switch, Changes and Events, takes the place of the title h2:Changes, so only its x is compared with the title's.",
   "elements": [
     {
       "id": "header:top-bar",
@@ -113,10 +113,10 @@
       ]
     },
     {
-      "id": "h2:Changes",
+      "id": "div:Panel view",
+      "reference": "h2:Changes",
       "compare": [
-        "x",
-        "h"
+        "x"
       ]
     },
     {

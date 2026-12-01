@@ -15,8 +15,10 @@ Scenarios (the fixture each needs is in check-slice2c.sh):
                which hides "from" and the base chip
   base         Space opens the base list; Escape closes it and focus is back on the chip; a base chosen with the
                arrows and Enter is shown on the chip
-  delete       delete-worktree-thread: the prompt names the branch, has three answers and both warnings; Escape is
-               Cancel; Delete thread, keep worktree deletes the thread
+  delete       delete-worktree-thread: the ⋯ menu's Delete thread… opens the dialog (DQ-23, DQ-50): the thread's title,
+               three answers, both warnings with their counts, focus on Cancel; Tab stays in the dialog; Escape is
+               Cancel and focus goes back to ⋯; Delete on the focused side-panel row asks too; Delete thread, keep
+               worktree deletes the thread
   missing      project-missing: the row is named "fragile, folder missing"; the composer says the folder was moved
                or deleted; Remove from list is offered; the location chip is My checkout with no list
   not-a-repo   new-thread-not-a-repo: My checkout only, with the reason in place of the runs line
@@ -190,29 +192,54 @@ def scenario_base():
     check("Enter chooses it: the chip shows origin/main", wait_for(lambda: button("Base branch: origin/main") is not None))
 
 
+TITLE = "Model calls behind a Provider"
+DIALOG_BODY = TITLE + " runs in its own worktree. Your project's folder isn't touched either way."
+ANSWERS = ("Cancel", "Delete thread, keep worktree", "Delete thread and worktree")
+
+
+def open_delete_dialog():
+    """The thread header's ⋯ button, then Delete thread… in its menu (DQ-23): the dialog of frame Dialogs (DQ-50)."""
+    if tab_to("More") < 0:
+        return False
+    xinput.key("Return")
+    if not wait_for(lambda: focused_name() == "Delete thread\u2026"):
+        return False
+    xinput.key("Return")
+    return wait_for(lambda: button("Delete thread, keep worktree") is not None)
+
+
 def scenario_delete():
     time.sleep(1.0)
     check("the header chip names the branch and its base",
           named("Worktree on branch feat/provider-interface from main", GROUPS) is not None)
-    check("Tab reaches Delete", tab_to("Delete") >= 0)
-    xinput.key("Return")
-    question = "Delete this thread? Its worktree and the branch feat/provider-interface can go too."
-    check("the prompt names the branch", wait_for(lambda: question in labels()), labels())
-    for name in ("Delete thread and worktree", "Delete thread, keep worktree", "Cancel"):
+    check("the ⋯ menu's Delete thread… opens the dialog", open_delete_dialog(), focused_name())
+    check("the dialog asks", "Delete this thread?" in labels(), labels())
+    check("its body names the thread", DIALOG_BODY in labels(), labels())
+    for name in ANSWERS:
         check(f"{name} is a button", button(name) is not None)
-    check("the plain Delete thread is not offered", button("Delete thread") is None)
+    check("the plain Delete is not offered", button("Delete") is None)
     check("focus rests on Cancel, not on a delete", focused_name() == "Cancel", focused_name())
-    check("it warns about uncommitted changes", "The worktree has changes that are not committed; removing it loses them." in labels())
-    check("it warns about the commits not on main", "The branch has 3 commits that are not on main." in labels())
+    check("it counts the uncommitted changes", "The worktree has 3 changes that aren't committed." in labels(), labels())
+    check("it warns about the branch's commits", "Branch feat/provider-interface has 3 commits that aren't on any other branch." in labels(), labels())
+    order = []
+    for _ in range(3):
+        xinput.key("Tab")
+        time.sleep(0.15)
+        order.append(focused_name())
+    check("Tab cycles the three answers and stays in the dialog", order == ["Delete thread, keep worktree", "Delete thread and worktree", "Cancel"], order)
     xinput.key("Escape")
-    check("Escape is Cancel", wait_for(lambda: question not in labels() and button("Cancel") is None))
-    check("the thread is still there", button("Model calls behind a Provider") is not None)
-    check("Tab reaches Delete again", tab_to("Delete") >= 0)
+    check("Escape is Cancel", wait_for(lambda: button("Cancel") is None and "Delete this thread?" not in labels()))
+    check("focus is back on the ⋯ button", wait_for(lambda: focused_name() == "More"), focused_name())
+    check("the thread is still there", button(TITLE) is not None)
+    check("Tab reaches the thread's side-panel row", tab_to(TITLE) >= 0)
+    xinput.key("Delete")
+    check("Delete on the focused row asks", wait_for(lambda: button("Delete thread, keep worktree") is not None))
+    xinput.key("Escape")
+    check("Escape closes it again", wait_for(lambda: button("Cancel") is None))
+    check("the dialog opens once more", open_delete_dialog())
+    check("Tab reaches Delete thread, keep worktree", tab_to("Delete thread, keep worktree", limit=3) >= 0)
     xinput.key("Return")
-    check("the prompt is back", wait_for(lambda: button("Delete thread, keep worktree") is not None))
-    check("Tab reaches Delete thread, keep worktree", tab_to("Delete thread, keep worktree") >= 0)
-    xinput.key("Return")
-    check("the thread is deleted", wait_for(lambda: button("Model calls behind a Provider") is None))
+    check("the thread is deleted", wait_for(lambda: button(TITLE) is None))
 
 
 def scenario_missing():
@@ -243,9 +270,7 @@ def scenario_open_location_list():
 
 def scenario_open_delete_prompt():
     time.sleep(1.0)
-    check("Tab reaches Delete", tab_to("Delete") >= 0)
-    xinput.key("Return")
-    check("the prompt is open for the capture", wait_for(lambda: button("Delete thread, keep worktree") is not None))
+    check("the dialog is open for the capture", open_delete_dialog())
 
 
 SCENARIOS = {
