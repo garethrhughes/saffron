@@ -13,6 +13,10 @@ public sealed class ToolRowTests : IDisposable
     private static readonly ThreadId Id = new("t1");
     private static readonly ComposerState Free = new(SendBlock.None, []);
 
+    /// <summary>DQ-31/39 (States): the 3 between lines, 1 above the tail, 17.25 a line (11.5 at 1.5), 4 under it.</summary>
+    private const double OneTailLine = 3 + 1 + 17.25 + 4;
+    private const double TwoTailLines = 3 + 1 + 17.25 + 17.25 + 4;
+
     private readonly Harness _harness = new();
 
     public void Dispose() => _harness.Dispose();
@@ -114,13 +118,13 @@ public sealed class ToolRowTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ToolCallStatus.Succeeded, "", null)]
-    [InlineData(ToolCallStatus.Running, "running", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Succeeded, "done", "Color.Ok")]
+    [InlineData(ToolCallStatus.Running, "running", "Color.Warn")]
     [InlineData(ToolCallStatus.Failed, "failed", "Color.Danger")]
-    [InlineData(ToolCallStatus.Denied, "denied", "Color.Danger")]
+    [InlineData(ToolCallStatus.Denied, "denied", "Color.Warn")]
     [InlineData(ToolCallStatus.Interrupted, "interrupted", "Color.TextSecondary")]
     [InlineData(ToolCallStatus.WaitingForYou, "waiting for you", "Color.Warn")]
-    public void The_status_at_the_right_is_a_word_in_its_colour_and_nothing_for_a_success(ToolCallStatus status, string text, string? role)
+    public void The_status_at_the_right_is_a_word_in_its_colour(ToolCallStatus status, string text, string role)
     {
         ToolCallRow row = new(Call(1, status: status), GroupPosition.Only);
 
@@ -146,7 +150,7 @@ public sealed class ToolRowTests : IDisposable
 
         row.HasTail.ShouldBeTrue();
         row.TailText.ShouldBe("Path is outside the thread's folder. Nothing was read.");
-        row.Height.ShouldBe(11 + 20 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
     }
 
     [Theory]
@@ -176,7 +180,7 @@ public sealed class ToolRowTests : IDisposable
 
         thread.Rows[0].ShouldBeSameAs(first);
         first.Status.ShouldBe(ToolCallStatus.Succeeded);
-        first.StatusText.ShouldBe(string.Empty);
+        first.StatusText.ShouldBe("done");
         removed.ShouldBe(0);
         invalidated.ShouldBeEmpty();
     }
@@ -204,7 +208,7 @@ public sealed class ToolRowTests : IDisposable
     [InlineData(ToolCallStatus.Running, "Edit notes.md, running")]
     [InlineData(ToolCallStatus.Failed, "Edit notes.md, failed")]
     [InlineData(ToolCallStatus.Interrupted, "Edit notes.md, interrupted")]
-    [InlineData(ToolCallStatus.Succeeded, "Edit notes.md, succeeded")]
+    [InlineData(ToolCallStatus.Succeeded, "Edit notes.md, done")]
     [InlineData(ToolCallStatus.WaitingForYou, "Edit notes.md, waiting for you")]
     public void A_rows_accessible_name_is_the_tool_the_target_and_the_status(ToolCallStatus status, string name)
     {
@@ -236,7 +240,7 @@ public sealed class ToolRowTests : IDisposable
         row.HasTail.ShouldBeTrue();
         row.TailLines.ShouldBe(["added 12 packages", "found 0 vulnerabilities"]);
         row.Lines.ShouldBe(3);
-        row.Height.ShouldBe(11 + 20 + 20 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + TwoTailLines + 11 + 14);
     }
 
     [Fact]
@@ -253,7 +257,7 @@ public sealed class ToolRowTests : IDisposable
         ToolCallRow row = new(Call(1, "Bash", ToolCallStatus.Denied, "rm -rf build", "Denied by you", ToolKind.Command), GroupPosition.Only);
 
         row.TailLines.ShouldBe(["Denied by you"]);
-        row.Height.ShouldBe(11 + 20 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
     }
 
     [Theory]

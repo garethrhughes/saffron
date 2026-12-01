@@ -123,9 +123,10 @@ public static class RunSentences
         return $"{kind} {finished}{retry}";
     }
 
-    /// <summary>The status word at the right of a tool row; nothing for a success (DQ-34).</summary>
+    /// <summary>The status word at the right of a tool row (DQ-34).</summary>
     public static string ToolStatus(ToolCallStatus status) => status switch
     {
+        ToolCallStatus.Succeeded => "done",
         ToolCallStatus.Running => "running",
         ToolCallStatus.Failed => "failed",
         ToolCallStatus.Denied => "denied",
@@ -165,9 +166,8 @@ public static class RunSentences
     public static string MoreWaiting(int count) =>
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 
-    /// <summary>A tool row's accessible name, "{tool} {target}, {status}". A success, which draws no word, is named "succeeded".</summary>
-    public static string ToolRowName(string tool, string target, ToolCallStatus status) =>
-        $"{tool} {target}, {(status == ToolCallStatus.Succeeded ? "succeeded" : ToolStatus(status))}";
+    /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
+    public static string ToolRowName(string tool, string target, ToolCallStatus status) => $"{tool} {target}, {ToolStatus(status)}";
 
     /// <summary>
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched

@@ -36,7 +36,7 @@ SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "retry"
 BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group")
 # The failed-after-tools fixture: the WsFailed frame's two rows, then the card.
-TOOL_ROWS = ("Edit src/core/session.ts, succeeded", "Bash npm test -- providers, failed")
+TOOL_ROWS = ("Edit src/core/session.ts, done", "Bash npm test -- providers, failed")
 CARD = "The run stopped part-way through"
 RETRY = "Retry from here"
 STOP = "Stop the thread"

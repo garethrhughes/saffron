@@ -335,6 +335,23 @@ public static class Metrics
         /// <summary>From the box's outer edge to its text: the border and the padding.</summary>
         public const double Inset = Border + PaddingVertical;
         public const double SideInset = Border + PaddingHorizontal;
+
+        /// <summary>The target's size: what the characters that fit are counted in (DQ-30).</summary>
+        public const double TargetFontSize = 12.5;
+
+        /// <summary>Geist Mono's advance: every glyph is 600 of the font's 1000 units, so a character is 0.6 em wide (DQ-30).</summary>
+        public const double MonoAdvanceEm = 0.6;
+
+        /// <summary>
+        /// States, DQ-31/39: the tail under a row, 11.5px at line height 1.5, 1 above and 4 under, indented 52 (the name's
+        /// column and its gap), behind a 2px border-color rule with 10 between the rule and the text.
+        /// </summary>
+        public const double TailLineHeight = 17.25;
+        public const double TailMarginTop = 1;
+        public const double TailMarginBottom = 4;
+        public const double TailRule = 2;
+        public const double TailRuleGap = 10;
+        public const double TailIndent = NameColumn + ColumnGap;
     }
 
     /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>

@@ -13,10 +13,13 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of the card's cross mark, compared with the WsFailed frame's (section 6.3).</summary>
     public const string CardStoppedId = "svg:card-stopped";
 
-    private static Label ToolText(string colourRole, LineBreakMode lineBreak)
+    /// <summary>The design id of a tool row's tail rule (States, DQ-31/39).</summary>
+    public const string ToolTailRuleId = "box:tool-tail-rule";
+
+    private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
-        Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Start };
-        label.SetDynamicResource(VisualElement.StyleProperty, TextStyles.ToolRow);
+        Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Center };
+        label.SetDynamicResource(VisualElement.StyleProperty, style);
         label.SetDynamicResource(Label.TextColorProperty, colourRole);
         return label;
     }
@@ -25,7 +28,8 @@ public sealed partial class TranscriptRowTemplate
     /// One tool call: its slice of the box its neighbours share (Main lines 163 to 169). The box is one bordered,
     /// filled shape per row: the first row rounds its top corners, the last its bottom, and a strip of the fill
     /// covers the border where a row meets the next, so the rows read as one box. Its height is the row's,
-    /// fixed, never measured from the text.
+    /// fixed, never measured from the text. Under the line, the tail (States, DQ-31/39): Geist Mono 11.5 behind a
+    /// 2px border-color rule, indented to the target.
     /// </summary>
     private sealed class ToolRowView : ContentView
     {
@@ -33,11 +37,12 @@ public sealed partial class TranscriptRowTemplate
         private readonly BoxView _joinAbove = Join(LayoutOptions.Start);
         private readonly BoxView _joinBelow = Join(LayoutOptions.End);
         private readonly Grid _lines;
+        private readonly Grid _tailBlock;
         private readonly Label _name = ToolText("Color.Ok", LineBreakMode.NoWrap);
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
-        private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap);
-        private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation);
-        private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation);
+        private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
+        private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
+        private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
         private ToolCallRow? _row;
 
         public ToolRowView()
@@ -46,6 +51,21 @@ public sealed partial class TranscriptRowTemplate
             AutomationProperties.SetIsInAccessibleTree(this, true);
             _box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             _box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+            BoxView rule = new() { WidthRequest = Metrics.ToolBox.TailRule, InputTransparent = true };
+            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            DesignId.SetId(rule, ToolTailRuleId);
+            _tailBlock = new Grid
+            {
+                ColumnSpacing = Metrics.ToolBox.TailRuleGap,
+                RowSpacing = 0,
+                Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap + Metrics.ToolBox.TailMarginTop, 0, Metrics.ToolBox.TailMarginBottom),
+                ColumnDefinitions = [new ColumnDefinition(Metrics.ToolBox.TailRule), new ColumnDefinition(GridLength.Star)],
+                RowDefinitions = [new RowDefinition(Metrics.ToolBox.TailLineHeight), new RowDefinition(Metrics.ToolBox.TailLineHeight)],
+            };
+            _tailBlock.Add(rule, 0, 0);
+            Grid.SetRowSpan(rule, 2);
+            _tailBlock.Add(_tail, 1, 0);
+            _tailBlock.Add(_tail2, 1, 1);
             _lines = new Grid
             {
                 ColumnSpacing = Metrics.ToolBox.ColumnGap,
@@ -59,17 +79,15 @@ public sealed partial class TranscriptRowTemplate
                 RowDefinitions =
                 [
                     new RowDefinition(Metrics.ToolBox.LineHeight),
-                    new RowDefinition(Metrics.ToolBox.LineHeight),
-                    new RowDefinition(Metrics.ToolBox.LineHeight),
+                    new RowDefinition(0),
                 ],
             };
             _lines.Add(_name, 0, 0);
             _lines.Add(_target, 1, 0);
             _lines.Add(_status, 2, 0);
-            _lines.Add(_tail, 1, 1);
-            Grid.SetColumnSpan(_tail, 2);
-            _lines.Add(_tail2, 1, 2);
-            Grid.SetColumnSpan(_tail2, 2);
+            _lines.Add(_tailBlock, 0, 1);
+            Grid.SetColumnSpan(_tailBlock, 3);
+            _target.SizeChanged += (_, _) => ShowTarget();
             Content = new Grid { Children = { _box, _joinAbove, _joinBelow, _lines } };
         }
 
@@ -90,7 +108,11 @@ public sealed partial class TranscriptRowTemplate
             _row.PropertyChanged += OnRowChanged;
             _name.Text = _row.Tool;
             _name.SetDynamicResource(Label.TextColorProperty, _row.NameColourRole);
-            _target.Text = _row.Target;
+
+            // DQ-30: a path keeps its file name when even its shortest cut is too long; a command is cut at its end.
+            _target.LineBreakMode = _row.Kind == Contracts.Threads.ToolKind.File ? LineBreakMode.HeadTruncation : LineBreakMode.TailTruncation;
+            ToolTipProperties.SetText(_target, _row.Target);
+            ShowTarget();
             ShowStatus(_row);
             ShowPosition(_row);
         }
@@ -106,6 +128,18 @@ public sealed partial class TranscriptRowTemplate
             };
             join.SetDynamicResource(BoxView.ColorProperty, "Color.TermBg");
             return join;
+        }
+
+        /// <summary>The target cut to the characters its column holds (DQ-30); whole until the column has a width.</summary>
+        private void ShowTarget()
+        {
+            if (_row is null)
+            {
+                return;
+            }
+
+            int fits = ToolTargets.CharactersThatFit(_target.Width, Metrics.ToolBox.TargetFontSize);
+            _target.Text = ToolTargets.Cut(_row.Target, _row.Kind, fits);
         }
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
@@ -129,10 +163,7 @@ public sealed partial class TranscriptRowTemplate
         private void ShowStatus(ToolCallRow row)
         {
             _status.Text = row.StatusText;
-            if (row.StatusColourRole is { } role)
-            {
-                _status.SetDynamicResource(Label.TextColorProperty, role);
-            }
+            _status.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
 
             // A file call's tail is one line; a command's is its last two (D-17).
             IReadOnlyList<string> tail = row.TailLines;
@@ -142,12 +173,13 @@ public sealed partial class TranscriptRowTemplate
                 bool shown = index < tail.Count;
                 tailLabels[index].Text = shown ? tail[index] : string.Empty;
                 tailLabels[index].IsVisible = shown;
-                _lines.RowDefinitions[index + 1].Height = shown ? Metrics.ToolBox.LineHeight : 0;
+                _tailBlock.RowDefinitions[index].Height = shown ? Metrics.ToolBox.TailLineHeight : 0;
             }
 
+            _tailBlock.IsVisible = tail.Count > 0;
+            _lines.RowDefinitions[1].Height = row.TailHeight;
             SemanticProperties.SetDescription(this, row.AccessibleName);
         }
-
         // The whole height is the row's: the box's edge at the top of the first row, the lines, then the box's
         // edge and the transcript's gap under the last row, or the 3 between rows on any other.
         private void ShowPosition(ToolCallRow row)

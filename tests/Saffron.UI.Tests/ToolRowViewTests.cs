@@ -55,7 +55,38 @@ public sealed class ToolRowViewTests
 
         row.Update(new ToolCallItem(1, "Read", ToolKind.File, "a.txt", ToolCallStatus.Succeeded, null));
 
-        SemanticProperties.GetDescription(view).ShouldBe("Read a.txt, succeeded");
+        SemanticProperties.GetDescription(view).ShouldBe("Read a.txt, done");
+    }
+
+    [Fact]
+    public void A_commands_target_is_cut_at_its_end_and_its_tooltip_is_the_whole_command()
+    {
+        const string command = "npm test -- providers --reporter=dot --bail";
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Bash", ToolKind.Command, command, ToolCallStatus.Succeeded, "Done in 3.2s"), GroupPosition.Only));
+        Label target = Tree(view).OfType<Label>().Single(label => label.Text == command);
+
+        target.LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
+        ToolTipProperties.GetText(target).ShouldBe(command);
+    }
+
+    [Fact]
+    public void A_paths_tooltip_is_the_whole_path()
+    {
+        const string path = "src/providers/anthropic/provider.ts";
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, path, ToolCallStatus.Succeeded, null), GroupPosition.Only));
+
+        Tree(view).OfType<Label>().Count(label => ToolTipProperties.GetText(label) as string == path).ShouldBe(1);
+    }
+
+    [Fact]
+    public void The_tail_sits_beside_a_two_pixel_rule()
+    {
+        View view = Bound(new ToolCallRow(new ToolCallItem(1, "Bash", ToolKind.Command, "npm test", ToolCallStatus.Failed, "1 failed\nDone"), GroupPosition.Only));
+
+        Tree(view).OfType<Label>().Single(label => label.Text == "1 failed").LineBreakMode.ShouldBe(LineBreakMode.TailTruncation);
+        BoxView rule = Tree(view).OfType<BoxView>().Single(box => DesignId.GetId(box) == TranscriptRowTemplate.ToolTailRuleId);
+        rule.WidthRequest.ShouldBe(2);
+        rule.IsVisible.ShouldBeTrue();
     }
 
     [Fact]

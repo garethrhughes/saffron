@@ -111,8 +111,8 @@ public sealed class ApprovalCardViewTests
         View view = Bound(new ToolCallRow(new ToolCallItem(1, "Bash", ToolKind.Command, "npm test", ToolCallStatus.Succeeded, "12 passing\n0 failing"), GroupPosition.Only));
         Label[] labels = [.. Tree(view).OfType<Label>().Where(label => label.IsVisible)];
 
-        labels.Select(label => label.Text).ShouldBe(["Bash", "npm test", string.Empty, "12 passing", "0 failing"]);
-        view.HeightRequest.ShouldBe(11 + 20 + 20 + 20 + 11 + 14);
+        labels.Select(label => label.Text).ShouldBe(["Bash", "npm test", "done", "12 passing", "0 failing"]);
+        view.HeightRequest.ShouldBe(11 + 20 + 3 + 1 + 17.25 + 17.25 + 4 + 11 + 14);
     }
 
     [Fact]
