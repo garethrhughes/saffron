@@ -31,10 +31,11 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         card.IsDefault.ShouldBeTrue();
         card.Connection.ShouldBe(ProviderConnection.Connected);
         card.StoreProblem.ShouldBe(SecretStoreProblem.None);
-        card.Credential.ShouldBe(new CredentialCard("fake-token", "Fake token", "Paste the fake token", IsStored: true));
+        card.Credential.ShouldBe(new CredentialCard("fake-token", "Fake token", "Paste the fake token", IsStored: true, SetupCommand: "fake setup"));
         card.Runtime.ShouldBe(new RuntimeCard(
             "Fake Runtime", RuntimeState.Found, "1.0.0", IsTestedVersion: true,
-            "~/.local/bin/fake", "~/.local/share/fake/versions/1.0.0", RuntimeTrust.Trusted, ProblemCode: null, CanAllowUntested: false));
+            "~/.local/bin/fake", "~/.local/share/fake/versions/1.0.0", RuntimeTrust.Trusted, ProblemCode: null, CanAllowUntested: false,
+            TestedVersion: "1.0.0", ProjectFiles: FakeProvider.ProjectFilesWords));
         card.Models.ShouldBe([new ModelChip("fake-large", IsDefault: false), new ModelChip("fake-default", IsDefault: true)]);
     }
 

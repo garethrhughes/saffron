@@ -7,7 +7,8 @@ public enum GitStatus { Found, Missing, Refused, Changed }
 
 /// <param name="Version">What <c>git --version</c> printed, when it got that far.</param>
 /// <param name="Code">A short machine code for the log and the Providers card's Git line; null when found.</param>
-public sealed record GitAvailability(GitStatus Status, string? Version, string? Code)
+/// <param name="FoundPath">Where git was found on PATH, for the card's path line (DQ-53); null when nothing was found. Never logged.</param>
+public sealed record GitAvailability(GitStatus Status, string? Version, string? Code, string? FoundPath = null)
 {
     public static GitAvailability NotResolved { get; } = new(GitStatus.Missing, null, "git_not_resolved");
 }

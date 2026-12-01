@@ -116,6 +116,15 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     public bool IsTestedVersion(string version) => TestedVersions.Contains(version);
 
+    /// <summary>The newest tested version, which the card's Not a tested version sentence names (DQ-29).</summary>
+    string? IProvider.TestedVersion => TestedVersions[^1];
+
+    /// <summary>What a version that fails the isolation canary would load from a project (DQ-56).</summary>
+    string? IProvider.RuntimeProjectFiles => "Claude files (CLAUDE.md, settings, hooks)";
+
+    /// <summary>An isolation canary failure: the CLI read a project's own files, which no check again changes (DQ-56).</summary>
+    bool IProvider.PreflightBlocks(string code) => code.StartsWith(IsolationPrefix, StringComparison.Ordinal);
+
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

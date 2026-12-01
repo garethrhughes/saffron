@@ -60,6 +60,8 @@ public static partial class Fixtures
     private const string NewerRuntimeVersion = "2.1.340";
     private const string RuntimeFoundPath = "~/.local/bin/claude";
     private const string RuntimeVersionsFolder = "~/.local/share/claude/versions/";
+    private const string ProjectFiles = "Claude files (CLAUDE.md, settings, hooks)";
+    private const string SetupCommand = "claude setup-token";
     private const int LongThreadSeed = 20261130;
     private const int LongReplyParagraphs = 400;
     private const int ScriptedReplyRepeats = 12;
@@ -426,7 +428,8 @@ public static partial class Fixtures
         RuntimeCard runtime = new(
             RuntimeName, RuntimeState.Found, NewerRuntimeVersion, IsTestedVersion: !untested,
             RuntimeFoundPath, RuntimeVersionsFolder + NewerRuntimeVersion, trust,
-            ProblemCode: untested ? "runtime_untested" : "runtime_changed", CanAllowUntested: untested);
+            ProblemCode: untested ? "runtime_untested" : "runtime_changed", CanAllowUntested: untested,
+            TestedVersion: RuntimeVersion, ProjectFiles: ProjectFiles);
         world.Providers.Publish(Card(ProviderConnection.RuntimeNotTrusted, SecretStoreProblem.None, isStored: true, runtime));
 
         void Trust(ProviderId provider)
@@ -583,12 +586,13 @@ public static partial class Fixtures
     private static IReadOnlyList<ComposerChip> ReplyChips { get; } = [Chip("agent", "developer"), Chip("model", "sonnet", isLiteral: true), Chip("permissions", "Ask before edits")];
 
     private static RuntimeCard Runtime(RuntimeState state) => state == RuntimeState.Found
-        ? new(RuntimeName, state, RuntimeVersion, IsTestedVersion: true, RuntimeFoundPath, RuntimeVersionsFolder + RuntimeVersion, RuntimeTrust.Trusted)
-        : new(RuntimeName, state, null, IsTestedVersion: true);
+        ? new(RuntimeName, state, RuntimeVersion, IsTestedVersion: true, RuntimeFoundPath, RuntimeVersionsFolder + RuntimeVersion, RuntimeTrust.Trusted,
+            TestedVersion: RuntimeVersion, ProjectFiles: ProjectFiles)
+        : new(RuntimeName, state, null, IsTestedVersion: true, TestedVersion: RuntimeVersion, ProjectFiles: ProjectFiles);
 
     private static ProviderCard Card(ProviderConnection connection, SecretStoreProblem problem, bool isStored, RuntimeCard runtime) => new(
         Provider, ProviderName, IsDefault: true, connection, problem,
-        new CredentialCard("claude-token", CredentialLabel, "Paste the token from `claude setup-token`", isStored),
+        new CredentialCard("claude-token", CredentialLabel, "Paste the token from claude setup-token", isStored, SetupCommand),
         runtime,
         [new ModelChip("opus", false), new ModelChip("sonnet", true), new ModelChip("haiku", false)]);
 

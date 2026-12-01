@@ -16,7 +16,8 @@ public sealed record ProviderCapabilities(bool ExecutesTools, bool StructuredOut
 public sealed record ModelInfo(string Alias, bool IsDefault);
 
 /// <param name="Id">Opaque to Core and the UI, for example the id the Providers card passes back.</param>
-public sealed record CredentialKind(string Id, string Label, string EntryHint, SecretKey Key);
+/// <param name="SetupCommand">The command the user runs to get the credential, for the line under the field (DQ-12); null when there is none.</param>
+public sealed record CredentialKind(string Id, string Label, string EntryHint, SecretKey Key, string? SetupCommand = null);
 
 public enum CredentialShape { Ok, Empty, Malformed }
 
@@ -307,6 +308,18 @@ public interface IProvider
 
     /// <summary>Whether the parser and the checks were written against this version of the program (R-002, R-021).</summary>
     bool IsTestedVersion(string version);
+
+    /// <summary>The version the card names as the one Saffron was tested with (DQ-29); null when the adapter names none.</summary>
+    string? TestedVersion => null;
+
+    /// <summary>The adapter's words for the project files a Blocked version would load (DQ-56), for the card's sentence; null for none.</summary>
+    string? RuntimeProjectFiles => null;
+
+    /// <summary>
+    /// True when a failed preflight's <paramref name="code"/> shows the program would load a project's own files: no
+    /// check again can pass it, so the card says Blocked rather than Check failed (DQ-56). The code is the adapter's.
+    /// </summary>
+    bool PreflightBlocks(string code) => false;
 
     /// <summary>The one PATH search (feature 0002, section 2.2): finds the program, follows every link, applies every refusal, asks its version. Starts no process but the version run.</summary>
     Task<RuntimeResolution> ResolveRuntimeAsync(CancellationToken cancellationToken);

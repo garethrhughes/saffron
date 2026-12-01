@@ -196,7 +196,31 @@ public sealed class PartsTests : IDisposable
         provider.DisplayName.ShouldBe("Anthropic");
         (await provider.ModelsAsync(TestContext.Current.CancellationToken)).ShouldBe([new ModelInfo("sonnet", true), new ModelInfo("opus", false), new ModelInfo("haiku", false)]);
         provider.Capabilities.ShouldBe(new ProviderCapabilities(ExecutesTools: true, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false));
-        provider.Credentials.Kinds.ShouldHaveSingleItem().ShouldBe(new CredentialKind("claude-token", "Claude token", "Paste the token from `claude setup-token`", new SecretKey("claude-token", "default")));
+        provider.Credentials.Kinds.ShouldHaveSingleItem().ShouldBe(new CredentialKind(
+            "claude-token", "Claude token", "Paste the token from claude setup-token", new SecretKey("claude-token", "default"), SetupCommand: "claude setup-token"));
+    }
+
+    /// <summary>DQ-29 and DQ-56: what the card's sentences need from the adapter, which alone knows its program.</summary>
+    [Fact]
+    public void The_provider_names_its_tested_version_and_the_project_files_a_blocked_version_would_load()
+    {
+        IProvider provider = _fixture.Provider;
+
+        provider.TestedVersion.ShouldBe(ClaudeCodeProvider.TestedVersions[^1]);
+        provider.RuntimeProjectFiles.ShouldBe("Claude files (CLAUDE.md, settings, hooks)");
+    }
+
+    /// <summary>DQ-56: only an isolation canary failure is Blocked; any other failed preflight stays Check failed.</summary>
+    [Theory]
+    [InlineData("preflight_isolation_hook", true)]
+    [InlineData("preflight_isolation_instructions", true)]
+    [InlineData("preflight_timeout", false)]
+    [InlineData("init_tools", false)]
+    public void Only_an_isolation_failure_blocks(string code, bool blocks)
+    {
+        IProvider provider = _fixture.Provider;
+
+        provider.PreflightBlocks(code).ShouldBe(blocks);
     }
 
     [Theory]

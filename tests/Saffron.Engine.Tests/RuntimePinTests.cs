@@ -348,6 +348,29 @@ public sealed class RuntimePinTests : IAsyncDisposable
         StoredSetting().WorktreeIsolationChecked.ShouldBe(stored);
     }
 
+    /// <summary>DQ-56: a preflight the adapter says shows the program would load a project's own files is Blocked, not Check failed.</summary>
+    [Fact]
+    public async Task A_preflight_the_adapter_calls_blocking_shows_blocked_with_no_allowance()
+    {
+        Provider.PreflightResult = new PreflightResult(Passed: false, FakeProvider.BlockingPreflightCode);
+
+        await _fixture.StartAsync();
+
+        RuntimeCard card = (await CardAsync()).Runtime!;
+        (card.Trust, card.ProblemCode, card.CanAllowUntested).ShouldBe((RuntimeTrust.Blocked, FakeProvider.BlockingPreflightCode, false));
+        (await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", Token)).ShouldBe(new ThreadRefused(SendBlock.RuntimeNotTrusted));
+    }
+
+    [Fact]
+    public async Task Any_other_failed_preflight_is_check_failed()
+    {
+        Provider.PreflightResult = new PreflightResult(Passed: false, "init_tools");
+
+        await _fixture.StartAsync();
+
+        (await CardAsync()).Runtime!.Trust.ShouldBe(RuntimeTrust.PreflightFailed);
+    }
+
     private RuntimeSetting StoredSetting() =>
         JsonSerializer.Deserialize(_fixture.Column("SELECT value_json FROM setting WHERE key = 'provider.fake.runtime'").Single(), EventJson.Default.RuntimeSetting)!;
 

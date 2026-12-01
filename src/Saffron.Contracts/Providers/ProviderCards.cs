@@ -9,12 +9,19 @@ public enum ProviderConnection { NotConnected, Connected, CredentialRejected, Se
 /// <param name="Kind">Opaque id of the credential kind; pass it back to SaveCredentialAsync.</param>
 /// <param name="Label">What the card calls it. It comes from the adapter.</param>
 /// <param name="EntryHint">The entry field's placeholder, which may name the adapter's own tooling. It comes from the adapter.</param>
-public sealed record CredentialCard(string Kind, string Label, string EntryHint, bool IsStored);
+/// <param name="SetupCommand">
+/// The command the user runs to get the credential, drawn in Geist Mono in the line under the field (DQ-12); null when
+/// the adapter has none. It comes from the adapter.
+/// </param>
+public sealed record CredentialCard(string Kind, string Label, string EntryHint, bool IsStored, string? SetupCommand = null);
 
 public enum RuntimeState { Found, Missing, Unusable }
 
-/// <summary>Whether Saffron will start the pinned program (feature 0002, section 2). Only Trusted lets a turn start.</summary>
-public enum RuntimeTrust { Trusted, NotChecked, Changed, Unsafe, Untested, PreflightFailed, UnsupportedPlatform }
+/// <summary>
+/// Whether Saffron will start the pinned program (feature 0002, section 2). Only Trusted lets a turn start.
+/// Blocked: the preflight showed this version would load a project's own files (DQ-56); only another version helps.
+/// </summary>
+public enum RuntimeTrust { Trusted, NotChecked, Changed, Unsafe, Untested, PreflightFailed, UnsupportedPlatform, Blocked }
 
 /// <summary>A program on the user's machine the provider needs. Null on a provider that needs none.</summary>
 /// <param name="IsTestedVersion">False when the version is outside the range the adapter was tested with (R-002).</param>
@@ -22,10 +29,16 @@ public enum RuntimeTrust { Trusted, NotChecked, Changed, Unsafe, Untested, Prefl
 /// <param name="ResolvedPath">The file actually started, after every link; null when it is the found path.</param>
 /// <param name="ProblemCode">The refusal or preflight code behind a state other than Trusted, for the card's detail line.</param>
 /// <param name="CanAllowUntested">True when the card may offer "Use this version anyway" (O-2 b): the state is Untested.</param>
+/// <param name="TestedVersion">The version the adapter was tested with, for the Not a tested version sentence (DQ-29); null when it names none.</param>
+/// <param name="ProjectFiles">
+/// The adapter's words for the project files a Blocked version would load, such as a product's instruction and
+/// settings files (DQ-56); null when it gives none. It comes from the adapter.
+/// </param>
 public sealed record RuntimeCard(
     string Name, RuntimeState State, string? Version, bool IsTestedVersion,
     string? FoundPath = null, string? ResolvedPath = null,
-    RuntimeTrust Trust = RuntimeTrust.NotChecked, string? ProblemCode = null, bool CanAllowUntested = false);
+    RuntimeTrust Trust = RuntimeTrust.NotChecked, string? ProblemCode = null, bool CanAllowUntested = false,
+    string? TestedVersion = null, string? ProjectFiles = null);
 
 public sealed record ModelChip(string Alias, bool IsDefault);
 

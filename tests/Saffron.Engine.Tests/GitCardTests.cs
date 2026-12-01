@@ -1,5 +1,6 @@
 using Saffron.Contracts.Providers;
 using Saffron.Core.Git;
+using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
 
@@ -27,6 +28,21 @@ public sealed class GitCardTests : IAsyncDisposable
         GitCard card = await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token);
 
         card.ShouldBe(new GitCard(state, shown));
+    }
+
+    /// <summary>DQ-53: the Git row's path line is where git was found, with the home folder as <c>~</c>.</summary>
+    [Theory]
+    [InlineData("/usr/bin/git", "/usr/bin/git")]
+    [InlineData(FakeProvider.HomeDirectory + "/bin/git", "~/bin/git")]
+    [InlineData(null, null)]
+    public async Task The_git_line_says_where_git_was_found(string? found, string? shown)
+    {
+        _fixture.Git.Found = new GitAvailability(GitStatus.Found, "2.53.0", null, found);
+        await _fixture.StartAsync();
+
+        GitCard card = await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token);
+
+        card.Path.ShouldBe(shown);
     }
 
     [Fact]

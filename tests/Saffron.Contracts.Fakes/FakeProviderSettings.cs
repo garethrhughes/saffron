@@ -158,7 +158,7 @@ public sealed class FakeProviderSettings : IProviderSettings
     }
 
     /// <summary>What the Git line is told (feature 0004, section 9.6): git 2.53.0, ready, unless a test says otherwise.</summary>
-    public GitCard Git { get; set; } = new(GitState.Ready, "2.53.0");
+    public GitCard Git { get; set; } = new(GitState.Ready, "2.53.0", "/usr/bin/git");
 
     /// <summary>Every Git line check, true for a Check again.</summary>
     public IReadOnlyList<bool> GitChecks
