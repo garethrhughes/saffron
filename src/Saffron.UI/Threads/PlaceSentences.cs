@@ -102,7 +102,12 @@ public static class PlaceSentences
             lines.Add("The branch stays in the repository, which Saffron cannot reach.");
         }
 
-        if (prompt.HasUncommittedChanges)
+        if (prompt.ChangesUnknown)
+        {
+            // Review F3 (X2c-I10): git was not run in the worktree. PLACEHOLDER wording (DQ-50).
+            lines.Add("Saffron couldn't check this worktree for changes; removing it may lose some.");
+        }
+        else if (prompt.HasUncommittedChanges)
         {
             lines.Add("The worktree has changes that are not committed; removing it loses them.");
         }

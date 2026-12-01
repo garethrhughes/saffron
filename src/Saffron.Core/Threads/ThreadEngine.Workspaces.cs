@@ -200,7 +200,7 @@ internal sealed partial class ThreadEngine
             string threadId = key[PendingWorkspacePrefix.Length..];
             PendingWorkspace? record = ReadPendingWorkspace(value);
             bool done = live.Contains(threadId) || record is null
-                || (await git.RemoveAsync(new WorktreeRecord(threadId, record.CommonDirectory, record.Path, record.Branch, string.Empty), deleteBranch: true, CancellationToken.None).ConfigureAwait(false)).WorktreeRemoved;
+                || (await RemoveQuietlyAsync(new WorktreeRecord(threadId, record.CommonDirectory, record.Path, record.Branch, string.Empty), CancellationToken.None).ConfigureAwait(false)).WorktreeRemoved;
             if (done)
             {
                 await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
@@ -230,13 +230,36 @@ internal sealed partial class ThreadEngine
     /// <summary>Section 4.5, step 2: Remove takes the worktree and its branch; Keep only unlocks. True when nothing is left to do.</summary>
     private async Task<bool> SettleWorktreeAsync(string threadId, WorktreeRecord worktree, bool remove)
     {
-        GitOutcome outcome = remove
-            ? await git.RemoveAsync(worktree, deleteBranch: true, CancellationToken.None).ConfigureAwait(false)
-            : await git.UnlockAsync(worktree, CancellationToken.None).ConfigureAwait(false);
+        GitOutcome outcome;
+        try
+        {
+            outcome = remove
+                ? await git.RemoveAsync(worktree, deleteBranch: true, CancellationToken.None).ConfigureAwait(false)
+                : await git.UnlockAsync(worktree, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is GitOperationException or IOException or UnauthorizedAccessException)
+        {
+            // Reviewer 4: counted as failed; a Remove stays pending for the next start, which never fails for it.
+            outcome = new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, failure is GitOperationException git ? git.Code : "io_failed");
+        }
+
         WorkspaceRemoved(logger, threadId, outcome.Code ?? "ok", outcome.WorktreeRemoved, outcome.BranchDeleted);
 
         // Keep is best effort: the folder stays whatever git said. Remove is done when the folder is gone.
         return !remove || outcome.WorktreeRemoved;
+    }
+
+    /// <summary>A removal for the start-up sweep: a throw is a failure, kept for the next start (reviewer 4).</summary>
+    private async Task<GitOutcome> RemoveQuietlyAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await git.RemoveAsync(worktree, deleteBranch: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is GitOperationException or IOException or UnauthorizedAccessException)
+        {
+            return new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, failure is GitOperationException git ? git.Code : "io_failed");
+        }
     }
 
     [LoggerMessage(EventId = 1063, Level = LogLevel.Information, Message = "Workspace made: {Kind} in {ElapsedMilliseconds} ms")]

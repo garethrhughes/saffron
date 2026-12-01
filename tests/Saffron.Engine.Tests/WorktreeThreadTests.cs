@@ -326,6 +326,58 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
     }
 
+    [Theory]
+    [InlineData("git")]
+    [InlineData("io")]
+    public async Task A_removal_that_throws_keeps_the_deletion_pending_and_the_engine_still_starts(string failure)
+    {
+        // Reviewer 4: a GitOperationException or IOException from git counts as a failed removal, never a failed start.
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        _fixture.Git.RemoveThrows = failure == "git" ? new GitOperationException("git_failed") : new IOException("disk");
+
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+        await _fixture.RestartAsync();
+
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["1"]);
+        _fixture.Git.RemoveThrows = null;
+        await _fixture.RestartAsync();
+        _fixture.Git.Worktrees.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_pending_worktree_whose_removal_throws_is_kept_and_the_engine_still_starts()
+    {
+        await StartWithRepositoryAsync();
+        string orphan = "0193a6f2c4d84e1b9a7c5d3e2f1a0b9d";
+        string path = _fixture.Paths.WorktreeDirectory(_projectId, orphan);
+        RepositoryFacts facts = new(_folder, Common, Common, string.Empty, "main", null);
+        await _fixture.Git.AddWorktreeAsync(facts, orphan, path, "saffron/x-0193a6", "main", Token);
+        await _fixture.Engine.StopAsync(Token);
+        string pending = JsonSerializer.Serialize(new PendingWorkspace(_projectId, Common, path, "saffron/x-0193a6"), EventJson.Default.PendingWorkspace).Replace("'", "''", StringComparison.Ordinal);
+        _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('workspace.pending.{orphan}', '{pending}', 0)");
+        _fixture.Git.RemoveThrows = new GitOperationException("git_failed");
+
+        await _fixture.StartAsync();
+
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["1"]);
+        _fixture.Git.Worktrees.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_worktree_whose_changes_could_not_be_checked_says_so_in_the_prompt()
+    {
+        // Review F3: git was not run in a worktree whose link an agent changed.
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "main"));
+        _fixture.Git.SetFacts(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value), new WorktreeFacts(Present: true, HasUncommittedChanges: true, CommitsAhead: 0, RepositoryReachable: true, ChangesChecked: false));
+
+        DeletionPrompt prompt = await Threads.DescribeDeletionAsync(thread, Token);
+
+        prompt.ChangesUnknown.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task A_checkout_threads_runtime_files_are_named_as_shared()
     {

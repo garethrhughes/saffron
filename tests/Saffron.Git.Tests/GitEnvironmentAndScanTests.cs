@@ -49,7 +49,7 @@ public sealed class GitEnvironmentAndScanTests
 
         Pairs(environment).ShouldBe(
         [
-            ("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("gc.auto", "0"),
+            ("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("submodule.recurse", "false"), ("diff.ignoreSubmodules", "all"), ("gc.auto", "0"),
             ("maintenance.auto", "false"), ("protocol.allow", "never"), ("credential.helper", string.Empty),
         ]);
     }

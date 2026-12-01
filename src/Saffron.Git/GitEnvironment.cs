@@ -23,6 +23,7 @@ public static class GitEnvironment
         new("core.hooksPath", "/dev/null"),
         new("core.fsmonitor", "false"),
         new("submodule.recurse", "false"),
+        new("diff.ignoreSubmodules", "all"),
         new("gc.auto", "0"),
         new("maintenance.auto", "false"),
         new("protocol.allow", "never"),

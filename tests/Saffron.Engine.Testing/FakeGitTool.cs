@@ -28,6 +28,9 @@ public sealed class FakeGitTool : IGitTool
     /// <summary>True: a worktree's folder is made on disk when it is added and deleted when it is removed, as git does.</summary>
     public bool MakesFolders { get; set; }
 
+    /// <summary>When set, every <see cref="RemoveAsync"/> and <see cref="UnlockAsync"/> throws it (review, reviewer 4).</summary>
+    public Exception? RemoveThrows { get; set; }
+
     /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
     public string? AddFailure { get; set; }
 
@@ -157,6 +160,11 @@ public sealed class FakeGitTool : IGitTool
     public Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
     {
         Record("unlock");
+        if (RemoveThrows is Exception thrown)
+        {
+            return Task.FromException<GitOutcome>(thrown);
+        }
+
         lock (_gate)
         {
             if (!Available)
@@ -172,6 +180,11 @@ public sealed class FakeGitTool : IGitTool
     public Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken)
     {
         Record("remove");
+        if (RemoveThrows is Exception thrown)
+        {
+            return Task.FromException<GitOutcome>(thrown);
+        }
+
         lock (_gate)
         {
             if (!Available)

@@ -24,23 +24,37 @@ public static class GitCommands
     public static IReadOnlyList<string> Probe(string folder) =>
         [NoPager, In, folder, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--is-bare-repository", "--show-prefix", "--abbrev-ref", "HEAD"];
 
+    private const string WorkTree = "--work-tree=";
+
     public static IReadOnlyList<string> ConfigScan(string topLevel) =>
         [NoPager, In, topLevel, "config", "--list", "--includes", "--show-scope", "-z"];
 
-    public static IReadOnlyList<string> Bases(string topLevel) =>
-        [NoPager, In, topLevel, "for-each-ref", "--sort=-committerdate", $"--count={MostBases}", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/remotes"];
+    /// <summary>The configuration as git reads it for one git folder (and work tree), named explicitly: no discovery (review A).</summary>
+    public static IReadOnlyList<string> ConfigScanAt(string gitDirectory, string? workTree = null) =>
+        workTree is null
+            ? [NoPager, GitDir + gitDirectory, "config", "--list", "--includes", "--show-scope", "-z"]
+            : [NoPager, GitDir + gitDirectory, WorkTree + workTree, "config", "--list", "--includes", "--show-scope", "-z"];
 
-    public static IReadOnlyList<string> BaseCommit(string topLevel, string baseRef) =>
-        [NoPager, In, topLevel, "rev-parse", "--verify", EndOfOptions, baseRef + "^{commit}"];
+    public static IReadOnlyList<string> Bases(string commonDirectory) =>
+        [NoPager, GitDir + commonDirectory, "for-each-ref", "--sort=-committerdate", $"--count={MostBases}", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/remotes"];
 
+    public static IReadOnlyList<string> BaseCommit(string commonDirectory, string baseRef) =>
+        [NoPager, GitDir + commonDirectory, "rev-parse", "--verify", EndOfOptions, baseRef + "^{commit}"];
+
+    /// <summary>Without a checkout: the files come after the configuration is read as git sees it in the new worktree (review A2).</summary>
     public static IReadOnlyList<string> AddWorktree(string topLevel, string branch, string path, string baseCommit) =>
-        [NoPager, In, topLevel, "worktree", "add", "--lock", "--reason", LockReason, "-b", branch, path, baseCommit];
+        [NoPager, In, topLevel, "worktree", "add", "--no-checkout", "--lock", "--reason", LockReason, "-b", branch, path, baseCommit];
 
-    public static IReadOnlyList<string> Status(string worktree) =>
-        [NoPager, In, worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal"];
+    /// <summary>The new worktree's files, from its own commit, its git folder and work tree named.</summary>
+    public static IReadOnlyList<string> CheckOut(string gitDirectory, string workTree) =>
+        [NoPager, GitDir + gitDirectory, WorkTree + workTree, "reset", "--hard", "-q"];
 
-    public static IReadOnlyList<string> CommitsAhead(string topLevel, string baseCommit, string branch) =>
-        [NoPager, In, topLevel, "rev-list", "--count", EndOfOptions, baseCommit + ".." + branch];
+    /// <summary>Never into a submodule or a nested repository an agent made (review F1), no optional lock.</summary>
+    public static IReadOnlyList<string> Status(string gitDirectory, string workTree) =>
+        [NoPager, "--no-optional-locks", GitDir + gitDirectory, WorkTree + workTree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"];
+
+    public static IReadOnlyList<string> CommitsAhead(string commonDirectory, string baseCommit, string branch) =>
+        [NoPager, GitDir + commonDirectory, "rev-list", "--count", EndOfOptions, baseCommit + ".." + branch];
 
     public static IReadOnlyList<string> Unlock(string commonDirectory, string path) =>
         [NoPager, GitDir + commonDirectory, "worktree", "unlock", path];

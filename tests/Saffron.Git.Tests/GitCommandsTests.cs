@@ -9,6 +9,7 @@ public sealed class GitCommandsTests
     private const string Top = "/home/someone/project";
     private const string Common = "/home/someone/project/.git";
     private const string Worktree = "/home/someone/.local/share/saffron/worktrees/p1/t1";
+    private const string Admin = Common + "/worktrees/t1";
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
 
     public static TheoryData<string, string[], string[]> Commands => new()
@@ -20,16 +21,25 @@ public sealed class GitCommandsTests
         },
         { "config scan", [.. GitCommands.ConfigScan(Top)], ["--no-pager", "-C", Top, "config", "--list", "--includes", "--show-scope", "-z"] },
         {
-            "bases", [.. GitCommands.Bases(Top)],
-            ["--no-pager", "-C", Top, "for-each-ref", "--sort=-committerdate", "--count=200", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/remotes"]
+            "bases", [.. GitCommands.Bases(Common)],
+            ["--no-pager", "--git-dir=" + Common, "for-each-ref", "--sort=-committerdate", "--count=200", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/remotes"]
         },
-        { "base commit", [.. GitCommands.BaseCommit(Top, "origin/main")], ["--no-pager", "-C", Top, "rev-parse", "--verify", "--end-of-options", "origin/main^{commit}"] },
+        { "base commit", [.. GitCommands.BaseCommit(Common, "origin/main")], ["--no-pager", "--git-dir=" + Common, "rev-parse", "--verify", "--end-of-options", "origin/main^{commit}"] },
         {
             "add worktree", [.. GitCommands.AddWorktree(Top, "saffron/tidy-notes-0193a6", Worktree, Sha)],
-            ["--no-pager", "-C", Top, "worktree", "add", "--lock", "--reason", "saffron", "-b", "saffron/tidy-notes-0193a6", Worktree, Sha]
+            ["--no-pager", "-C", Top, "worktree", "add", "--no-checkout", "--lock", "--reason", "saffron", "-b", "saffron/tidy-notes-0193a6", Worktree, Sha]
         },
-        { "status", [.. GitCommands.Status(Worktree)], ["--no-pager", "-C", Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal"] },
-        { "commits ahead", [.. GitCommands.CommitsAhead(Top, Sha, "saffron/x-000000")], ["--no-pager", "-C", Top, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
+        { "config scan at", [.. GitCommands.ConfigScanAt(Common)], ["--no-pager", "--git-dir=" + Common, "config", "--list", "--includes", "--show-scope", "-z"] },
+        {
+            "config scan in a worktree", [.. GitCommands.ConfigScanAt(Admin, Worktree)],
+            ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "config", "--list", "--includes", "--show-scope", "-z"]
+        },
+        { "check out", [.. GitCommands.CheckOut(Admin, Worktree)], ["--no-pager", "--git-dir=" + Admin, "--work-tree=" + Worktree, "reset", "--hard", "-q"] },
+        {
+            "status", [.. GitCommands.Status(Admin, Worktree)],
+            ["--no-pager", "--no-optional-locks", "--git-dir=" + Admin, "--work-tree=" + Worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all"]
+        },
+        { "commits ahead", [.. GitCommands.CommitsAhead(Common, Sha, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
         { "unlock", [.. GitCommands.Unlock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "unlock", Worktree] },
         { "remove", [.. GitCommands.Remove(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", "--force", Worktree] },
         { "init", [.. GitCommands.Init(Top)], ["--no-pager", "-C", Top, "init", "-q", "-b", "main"] },
@@ -51,7 +61,7 @@ public sealed class GitCommandsTests
     [Fact]
     public void A_ref_that_looks_like_an_option_stays_a_ref()
     {
-        string[] arguments = [.. GitCommands.BaseCommit(Top, "--output=/tmp/x")];
+        string[] arguments = [.. GitCommands.BaseCommit(Common, "--output=/tmp/x")];
 
         arguments[^2].ShouldBe("--end-of-options");
         arguments[^1].ShouldBe("--output=/tmp/x^{commit}");

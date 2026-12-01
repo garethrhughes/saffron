@@ -510,4 +510,13 @@ public sealed class ThreadPlaceTests
         PlaceSentences.DeleteWarnings(prompt with { RepositoryReachable = true, HasUncommittedChanges = false })
             .ShouldBe(["The branch has 1 commit that is not on main."]);
     }
+
+    [Fact]
+    public void A_worktree_saffron_did_not_check_says_its_changes_are_unknown()
+    {
+        // Review F3 (X2c-I10): git was not run in the worktree.
+        DeletionPrompt prompt = new(HasWorktree: true, "saffron/readme-1a2b3c", HasUncommittedChanges: true, CommitsAhead: 0, RepositoryReachable: true, "main", ChangesUnknown: true);
+
+        PlaceSentences.DeleteWarnings(prompt).ShouldBe(["Saffron couldn't check this worktree for changes; removing it may lose some."]);
+    }
 }

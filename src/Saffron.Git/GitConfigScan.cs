@@ -6,7 +6,11 @@ namespace Saffron.Git;
 /// <param name="LocalFilterDrivers">Filter drivers defined in the local or worktree scope, or a file included from them.</param>
 /// <param name="CoreWorktreeSet">The repository's own configuration sets <c>core.worktree</c>.</param>
 /// <param name="HooksPath">The effective <c>core.hooksPath</c>, as written; null when unset.</param>
-public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool CoreWorktreeSet, string? HooksPath);
+/// <param name="HasIncludes">
+/// The local or worktree scope has an <c>include.*</c> or <c>includeIf.*</c> key. A conditional include is evaluated only
+/// where git runs (review, reviewer 1), so no scan from one place can see what it brings in another: refused outright.
+/// </param>
+public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool CoreWorktreeSet, string? HooksPath, bool HasIncludes = false);
 
 /// <summary>
 /// Reads the output of <c>config --list --includes --show-scope -z</c>: entries of a scope, a NUL, the key, then a
@@ -20,6 +24,8 @@ public static class GitConfigScan
     private const string FilterPrefix = "filter.";
     private const string CoreWorktree = "core.worktree";
     private const string HooksPathKey = "core.hookspath";
+    private const string IncludePrefix = "include.";
+    private const string IncludeIfPrefix = "includeif.";
 
     private static readonly HashSet<string> RepositoryScopes = new(StringComparer.Ordinal) { "local", "worktree" };
 
@@ -29,6 +35,7 @@ public static class GitConfigScan
         string[] parts = text.Split('\0');
         List<string> drivers = [];
         bool coreWorktree = false;
+        bool includes = false;
         string? hooksPath = null;
         for (int index = 0; index + 1 < parts.Length; index += 2)
         {
@@ -38,6 +45,11 @@ public static class GitConfigScan
             string key = newline < 0 ? entry : entry[..newline];
             string? value = newline < 0 ? null : entry[(newline + 1)..];
             bool repository = RepositoryScopes.Contains(scope);
+
+            if (repository && (key.StartsWith(IncludePrefix, StringComparison.OrdinalIgnoreCase) || key.StartsWith(IncludeIfPrefix, StringComparison.OrdinalIgnoreCase)))
+            {
+                includes = true;
+            }
 
             // Section and variable names are case-insensitive (git prints them lower case); a subsection keeps its case.
             if (repository && key.StartsWith(FilterPrefix, StringComparison.OrdinalIgnoreCase))
@@ -62,7 +74,7 @@ public static class GitConfigScan
             }
         }
 
-        return new ConfigFacts(drivers, coreWorktree, hooksPath);
+        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes);
     }
 
     /// <summary>
