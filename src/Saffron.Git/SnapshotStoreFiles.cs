@@ -109,18 +109,23 @@ internal static class SnapshotStoreFiles
     /// the user can read) into the store, a device would fail every capture. Anything else is "the user has none", and
     /// the store's copy is removed.
     /// </summary>
-    public static void CopyExclude(SnapshotPlace place, IFileIdentityReader files, long most)
+    /// <returns>
+    /// False when something is there and was not honoured (a link, a special file, a file over the bound, one that cannot
+    /// be read): what it ignores is then recorded, and the caller says so in the log (review round 2, G-3). True when the
+    /// file was copied or the user has none.
+    /// </returns>
+    public static bool CopyExclude(SnapshotPlace place, IFileIdentityReader files, long most)
     {
         string source = Path.Combine(place.CommonDirectory, Info, Exclude);
         string target = Path.Combine(place.StoreDirectory, Info, Exclude);
         if (files.ReadSmallRegularFile(source, most) is byte[] content)
         {
             WritePrivate(target, content);
+            return true;
         }
-        else
-        {
-            File.Delete(target);
-        }
+
+        File.Delete(target);
+        return files.Lookup(source).IsAbsent;
     }
 
     /// <summary>

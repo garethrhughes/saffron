@@ -99,14 +99,14 @@ public sealed class ThreadView : IAsyncDisposable
 
         if (!already)
         {
+            TimeSpan limit = timeout ?? Patience.Limit;
             try
             {
-                await met.Task.WaitAsync(timeout ?? Patience.Limit).ConfigureAwait(false);
+                await met.Task.WaitAsync(limit).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
-                Patience.RanOut();
-                throw;
+                throw Patience.RanOut("a condition on a thread's view", limit);
             }
         }
 

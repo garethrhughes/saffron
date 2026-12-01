@@ -190,8 +190,10 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         }
     }
 
-    [Fact]
-    public async Task Deleting_does_not_wait_for_ever_for_a_git_that_will_not_end_and_the_next_start_removes_what_is_left()
+    [Theory]
+    [InlineData(WorkspaceRemoval.Keep)]
+    [InlineData(WorkspaceRemoval.Remove)]
+    public async Task Deleting_does_not_wait_for_ever_for_a_git_that_will_not_end_and_the_next_start_removes_what_is_left(WorkspaceRemoval removal)
     {
         // Infosec F-2: the wait for the thread's gate has a bound. Past it the rows go, the folders stay while something
         // may still be in the store, and the record of what is still to be removed carries the work to the next start.
@@ -209,7 +211,7 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         {
             await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
 
-            await _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token).WaitAsync(TimeSpan.FromSeconds(2), Token);
+            await _world.Threads.DeleteAsync(thread, removal, Token).WaitAsync(TimeSpan.FromSeconds(2), Token);
 
             _world.Git.Dying.ShouldBe(1);
             Fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);

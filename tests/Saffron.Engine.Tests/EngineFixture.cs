@@ -38,6 +38,8 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>How long an engine is given to stop when a test ends. A clean stop takes milliseconds.</summary>
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(15);
 
+    static EngineFixture() => Patience.TestName ??= static () => Xunit.TestContext.Current.Test?.TestDisplayName;
+
     public TestAppPaths Paths { get; }
 
     public FakeProvider Provider { get; }

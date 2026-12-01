@@ -460,9 +460,11 @@ internal sealed partial class ProviderSettingsService(
 
             Task previous = _preflight ?? Task.CompletedTask;
 
-            // Callers are told on the thread that ends the run, at once (no RunContinuationsAsynchronously): by then the run
-            // is off the service and no lock is held, and it is what lets a test ask again at the very moment of the
-            // answer (review R7 of slice 2d).
+            // Callers are told on the thread that ends the run, at once (no RunContinuationsAsynchronously): their
+            // continuations run inline on that thread, inside TrySetResult or TrySetException. The invariant that makes
+            // this safe, to be kept by whoever changes RunPreflightAsync: the completion is the last thing that method
+            // does (nothing after TrySet*), it is never made under _gate, and the run is already off the service by then.
+            // It is also what lets a test ask again at the very moment of the answer (review R7 of slice 2d).
             TaskCompletionSource<PreflightResult> done = new();
             _preflight = done.Task;
             _preflightPin = pin;

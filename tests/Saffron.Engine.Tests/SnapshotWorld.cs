@@ -170,8 +170,7 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
         {
             if (Environment.TickCount64 - started > limit.TotalMilliseconds)
             {
-                Patience.RanOut();
-                throw new TimeoutException($"Not within {limit.TotalSeconds:0} s: {what}.");
+                throw Patience.RanOut(what, limit);
             }
 
             await Task.Delay(5, Token);
