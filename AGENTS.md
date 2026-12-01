@@ -30,7 +30,8 @@ based on `slice-2b-permissions`, in review. 2d, snapshots and the diff panel
 ([feature 0005](docs/features/0005-slice-2d-snapshots-and-diff.md)), is built on branch
 `slice-2d-snapshots-diff`, based on `slice-2c-projects`, in review, not merged. None of 2a, 2b, 2c
 and 2d is merged.
-The Windows and Mac Catalyst head
+The designer's answers of 2026-12-01 are built on branch `design-answers-2026-12-01`, based on `main`, in
+review ([review](docs/design/DELTA-2026-12-01-build-review.md)). The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
@@ -141,13 +142,11 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   amends 0005, 0011); the panel as built ([0035](docs/decisions/0035-the-changes-panel-as-built.md),
   DQ-65 to DQ-85 pending); the exception for R-051, R-052 and R-046, confirmed by infosec's re-audit, not accepted by the owner
   ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
+- The design answers of 2026-12-01, pending the owner's review: what they change outside the UI
+  ([0037](docs/decisions/0037-applying-the-2026-12-01-design-answers.md), amends 0011, 0021, 0025, 0027, 0030).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
-- Window frame on Linux: the app draws its own (hidden GTK title bar, the top bar's
-  buttons). Undecided by the design: whether the window has rounded corners
-  (`Metrics.Window.CornerRadius` is provisional), and every button's hover, pressed,
-  focused and disabled state.
 
 ## Rules that hold from the start
 
@@ -251,4 +250,7 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
   never writes a desktop entry itself; `scripts/dev/install-desktop-entry.sh` gives a dev
   build one.
 - A button with content is a `ContentButton`. Its hover, pressed, focus and disabled
-  looks are placeholders (`PlaceholderButtonStates`) until the designer draws them.
+  looks follow the designer's states table (`ButtonStates`, delta 2026-12-01 item 1); a
+  variant whose content draws its own fill swaps it from `ContentButton.PointerState`.
+- A dialog is a `DialogRequest` shown through `DialogPresenter`, drawn in the window; a
+  chip list is a `Popover` (both in `src/Saffron.UI/Controls`).

@@ -38,3 +38,4 @@
 | [0034](0034-the-snapshot-record-and-retention.md) | The snapshot record: the `git_snapshot` table, the `snapshot` event, kept until the thread is deleted | Proposed, pending review | 2026-12-01 |
 | [0035](0035-the-changes-panel-as-built.md) | The Changes panel as built against the frame: no Commit bar, undrawn states, one open flag, three keyboard stops | Proposed, pending review | 2026-12-01 |
 | [0036](0036-exception-slice-2d-residual-security-risks.md) | Security exception: three residual risks of snapshots and the diff (R-051, R-052, R-046) | Proposed, pending review | 2026-12-01 |
+| [0037](0037-applying-the-2026-12-01-design-answers.md) | Applying the 2026-12-01 design answers: what changes outside the UI | Proposed, pending review | 2026-12-02 |
