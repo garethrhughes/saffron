@@ -23,7 +23,7 @@ public sealed partial class GitArgumentsTests
 
     private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj", "*.txt", "*.json"];
 
-    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason)|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
+    [GeneratedRegex(@"""--(no-pager|path-format=|show-toplevel|git-common-dir|is-bare-repository|show-prefix|show-scope|porcelain|untracked-files=|sort=-committerdate|reason|literal-pathspecs|no-ext-diff|no-textconv|force-remove|exclude-standard|ignore-submodules=|initial-branch=|object-format=|diff-algorithm=|no-gpg-sign)|""GIT_(INDEX_FILE|ATTR_NOSYSTEM|AUTHOR_DATE|COMMITTER_DATE)""|""worktree"",\s*""(add|remove|unlock|lock|prune|repair)""|(FileName\s*=|ProcessStartInfo\(|Process\.Start\()\s*""git""")]
     private static partial Regex GitArgument();
 
     [Fact]
@@ -64,11 +64,40 @@ public sealed partial class GitArgumentsTests
     {
         string git = string.Concat(SourceFiles(RepositoryRoot.Combine("src", GitProject)).Select(File.ReadAllText));
 
-        GitArgument().Count(git).ShouldBeGreaterThan(5);
+        GitArgument().Count(git).ShouldBeGreaterThan(20);
         foreach (string written in (string[])["\"--no-pager\"", "\"--show-toplevel\"", "\"worktree\", \"add\"", "\"worktree\", \"remove\"", "FileName = \"git\""])
         {
             GitArgument().IsMatch(written).ShouldBeTrue(written);
         }
+
+        // Feature 0005: the snapshot and diff commands' own options, and the variables a store call adds, as they are written there.
+        string[] snapshots =
+        [
+            "\"--literal-pathspecs\"", "\"--no-ext-diff\"", "\"--no-textconv\"", "\"--force-remove\"", "\"--ignore-submodules=all\"", "\"--no-gpg-sign\"",
+            "\"GIT_INDEX_FILE\"", "\"GIT_ATTR_NOSYSTEM\"", "\"GIT_AUTHOR_DATE\"", "\"GIT_COMMITTER_DATE\"",
+        ];
+        foreach (string written in snapshots)
+        {
+            GitArgument().IsMatch(written).ShouldBeTrue(written);
+            git.ShouldContain(written);
+        }
+    }
+
+    /// <summary>
+    /// Feature 0005, Z2d-2: the Linux head sets the core-file limit to zero before it does anything else, so the git it
+    /// later starts inherits it and no dump of git's memory (paths, file content) is kept by the system.
+    /// </summary>
+    [Fact]
+    public void The_linux_head_sets_the_core_file_limit_before_anything_else()
+    {
+        string program = File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App.Linux", "Program.cs"));
+        int main = program.IndexOf("public static int Main(string[] args)", StringComparison.Ordinal);
+        int limit = program.IndexOf("CoreFileLimit.SetToZero();", StringComparison.Ordinal);
+
+        main.ShouldBeGreaterThan(0);
+        limit.ShouldBeGreaterThan(main);
+        string between = program[main..limit];
+        between.Count(character => character == ';').ShouldBe(0, "no statement runs in Main before the limit is set");
     }
 
     private static IEnumerable<string> SourceFiles(string project) => SourcePatterns

@@ -1,0 +1,200 @@
+using System.Text;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
+
+namespace Saffron.Git;
+
+/// <summary>
+/// The files of a thread's snapshot store that Saffron writes itself (feature 0005, section 3.4, steps 2 and 3): the
+/// marker, the attributes line, the alternates file, the copy of the user's exclude file, the sweep of what a killed
+/// git left, and the copy of the checkout's index that seeds the private one. No git runs here. The user's repository
+/// is only read.
+/// </summary>
+internal static class SnapshotStoreFiles
+{
+    /// <summary>Written last when a store is made: a store without it is made again from nothing.</summary>
+    public const string Marker = "saffron-store";
+
+    private const string Info = "info";
+    private const string Objects = "objects";
+    private const string Hooks = "hooks";
+    private const string Template = "template";
+    private const string Exclude = "exclude";
+    private const string LockSuffix = ".lock";
+    private const string TemporarySuffix = ".tmp";
+    private const string TemporaryObject = "tmp_obj_";
+    private const string TemporaryPack = "tmp_pack_";
+
+    public static bool Exists(SnapshotPlace place) => File.Exists(Path.Combine(place.StoreDirectory, Marker));
+
+    /// <summary>The empty folder <c>init</c> is given as its template, beside the store, for the length of one <c>init</c>.</summary>
+    public static string TemplateDirectory(SnapshotPlace place) => Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(place.StoreDirectory))!, Template);
+
+    /// <summary>The user's object folder, which the store borrows from.</summary>
+    public static string BorrowedObjects(SnapshotPlace place) => Path.Combine(place.CommonDirectory, Objects);
+
+    /// <summary>Removes whatever is where the store and the private index go, and makes the folders for a new store, owner only.</summary>
+    public static void Clear(SnapshotPlace place)
+    {
+        PrivateFiles.DeleteDirectory(place.StoreDirectory);
+        PrivateFiles.DeleteDirectory(TemplateDirectory(place));
+        PrivateFiles.CreateDirectory(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(place.StoreDirectory))!);
+        PrivateFiles.CreateDirectory(Path.GetDirectoryName(place.IndexFile)!);
+        File.Delete(place.IndexFile);
+        File.Delete(place.IndexFile + TemporarySuffix);
+        File.Delete(place.IndexFile + LockSuffix);
+        PrivateFiles.CreateDirectory(TemplateDirectory(place));
+        PrivateFiles.CreateDirectory(place.StoreDirectory);
+    }
+
+    /// <summary>
+    /// After <c>init</c>: <c>info/</c> (the empty template gives none, Z2d-7), the attributes line, the alternates file,
+    /// no <c>hooks/</c>, no template folder, and the marker last.
+    /// </summary>
+    /// <returns>False when the user's object folder cannot be named in an alternates file (its path holds a newline).</returns>
+    public static bool Finish(SnapshotPlace place)
+    {
+        if (AlternatesText(place) is not string alternates)
+        {
+            return false;
+        }
+
+        string info = Path.Combine(place.StoreDirectory, Info);
+        PrivateFiles.CreateDirectory(info);
+        WritePrivate(Path.Combine(info, "attributes"), Encoding.UTF8.GetBytes(GitCommands.StoreAttributes + "\n"));
+        string objectsInfo = Path.Combine(place.StoreDirectory, Objects, Info);
+        PrivateFiles.CreateDirectory(objectsInfo);
+        WritePrivate(Path.Combine(objectsInfo, "alternates"), Encoding.UTF8.GetBytes(alternates));
+        PrivateFiles.DeleteDirectory(Path.Combine(place.StoreDirectory, Hooks));
+        PrivateFiles.DeleteDirectory(TemplateDirectory(place));
+        WritePrivate(Path.Combine(place.StoreDirectory, Marker), []);
+        return true;
+    }
+
+    /// <summary>The alternates file still names the user's object folder, and the attributes file is still Saffron's line.</summary>
+    public static bool IsIntact(SnapshotPlace place) =>
+        AlternatesText(place) is string alternates
+        && ReadSmall(Path.Combine(place.StoreDirectory, Objects, Info, "alternates")) == alternates
+        && ReadSmall(Path.Combine(place.StoreDirectory, Info, "attributes")) == GitCommands.StoreAttributes + "\n";
+
+    /// <summary>
+    /// The user's <c>info/exclude</c> copied into the store, where git looks for it; removed from the store when the user
+    /// has none.
+    /// </summary>
+    /// <returns>False when the file is larger than <paramref name="most"/>: what it ignores is then not known.</returns>
+    public static bool CopyExclude(SnapshotPlace place, long most)
+    {
+        string source = Path.Combine(place.CommonDirectory, Info, Exclude);
+        string target = Path.Combine(place.StoreDirectory, Info, Exclude);
+        FileInfo file = new(source);
+        if (!file.Exists)
+        {
+            File.Delete(target);
+            return true;
+        }
+
+        byte[] buffer = new byte[(int)most + 1];
+        int read;
+        using (FileStream stream = new(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        }
+
+        if (read > most)
+        {
+            return false;
+        }
+
+        WritePrivate(target, buffer.AsSpan(0, read));
+        return true;
+    }
+
+    /// <summary>
+    /// What a git that was killed or died left under the thread's snapshot folder (V2d-12, Z2d-2): any <c>*.lock</c>, and
+    /// <c>tmp_obj_*</c> and <c>tmp_pack_*</c> under <c>objects/</c>. Saffron is the store's only writer and the engine
+    /// holds the thread's gate, so nothing live owns them.
+    /// </summary>
+    public static int Sweep(SnapshotPlace place)
+    {
+        int swept = 0;
+        string indexLock = place.IndexFile + LockSuffix;
+        if (File.Exists(indexLock))
+        {
+            File.Delete(indexLock);
+            swept++;
+        }
+
+        if (!Directory.Exists(place.StoreDirectory))
+        {
+            return swept;
+        }
+
+        string objects = Path.Combine(place.StoreDirectory, Objects) + Path.DirectorySeparatorChar;
+        EnumerationOptions everyFile = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+        foreach (string file in Directory.EnumerateFiles(place.StoreDirectory, "*", everyFile))
+        {
+            string name = Path.GetFileName(file);
+            bool left = name.EndsWith(LockSuffix, StringComparison.Ordinal)
+                || (file.StartsWith(objects, StringComparison.Ordinal)
+                    && (name.StartsWith(TemporaryObject, StringComparison.Ordinal) || name.StartsWith(TemporaryPack, StringComparison.Ordinal)));
+            if (left)
+            {
+                File.Delete(file);
+                swept++;
+            }
+        }
+
+        return swept;
+    }
+
+    /// <summary>
+    /// Step 3a: the checkout's own index copied to the private index, when it is a regular file within the bound. The
+    /// copy keeps the original's modification time (git compares file times against it) and is renamed into place. The
+    /// user's git replaces its index by rename, so a copy never holds half of one.
+    /// </summary>
+    public static bool TryCopySeed(SnapshotPlace place, IFileIdentityReader files, long most)
+    {
+        string source = Path.Combine(place.SourceGitDirectory, "index");
+        if (files.Read(source) is not { IsRegularFile: true } identity || identity.Size > most)
+        {
+            return false;
+        }
+
+        string temporary = place.IndexFile + TemporarySuffix;
+        try
+        {
+            File.Copy(source, temporary, overwrite: true);
+            PrivateFiles.Narrow(temporary);
+            File.SetLastWriteTimeUtc(temporary, File.GetLastWriteTimeUtc(source));
+            File.Move(temporary, place.IndexFile, overwrite: true);
+            return true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            File.Delete(temporary);
+            return false;
+        }
+    }
+
+    /// <summary>The user's object folder as one line; null when the path cannot be written as one.</summary>
+    private static string? AlternatesText(SnapshotPlace place)
+    {
+        string borrowed = BorrowedObjects(place);
+        return borrowed.Contains('\n', StringComparison.Ordinal) || borrowed.Contains('\r', StringComparison.Ordinal) || borrowed.StartsWith('"') || borrowed.StartsWith('#')
+            ? null
+            : borrowed + "\n";
+    }
+
+    private static string? ReadSmall(string path)
+    {
+        FileInfo file = new(path);
+        return file.Exists && file.LinkTarget is null && file.Length <= 64 * 1024 ? File.ReadAllText(path, Encoding.UTF8) : null;
+    }
+
+    private static void WritePrivate(string path, ReadOnlySpan<byte> content)
+    {
+        File.Delete(path);
+        PrivateFiles.EnsureFile(path);
+        File.WriteAllBytes(path, content);
+    }
+}

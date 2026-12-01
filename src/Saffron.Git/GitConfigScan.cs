@@ -10,7 +10,20 @@ namespace Saffron.Git;
 /// The local or worktree scope has an <c>include.*</c> or <c>includeIf.*</c> key. A conditional include is evaluated only
 /// where git runs (review, reviewer 1), so no scan from one place can see what it brings in another: refused outright.
 /// </param>
-public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool CoreWorktreeSet, string? HooksPath, bool HasIncludes = false);
+public sealed record ConfigFacts(IReadOnlyList<string> LocalFilterDrivers, bool CoreWorktreeSet, string? HooksPath, bool HasIncludes = false)
+{
+    public const string Sha1 = "sha1";
+    public const string Sha256 = "sha256";
+
+    /// <summary>
+    /// Filter drivers defined in any scope, the user's global and the system's included (feature 0005, section 3.2): a
+    /// snapshot empties every one, as the second lock behind the store's <c>info/attributes</c>.
+    /// </summary>
+    public IReadOnlyList<string> AllFilterDrivers { get; init; } = [];
+
+    /// <summary>The repository's <c>extensions.objectformat</c>: <c>sha1</c> (also when unset) or <c>sha256</c>; anything else as written.</summary>
+    public string ObjectFormat { get; init; } = Sha1;
+}
 
 /// <summary>
 /// Reads the output of <c>config --list --includes --show-scope -z</c>: entries of a scope, a NUL, the key, then a
@@ -24,6 +37,7 @@ public static class GitConfigScan
     private const string FilterPrefix = "filter.";
     private const string CoreWorktree = "core.worktree";
     private const string HooksPathKey = "core.hookspath";
+    private const string ObjectFormatKey = "extensions.objectformat";
     private const string IncludePrefix = "include.";
     private const string IncludeIfPrefix = "includeif.";
 
@@ -34,6 +48,8 @@ public static class GitConfigScan
         string text = Encoding.UTF8.GetString(output);
         string[] parts = text.Split('\0');
         List<string> drivers = [];
+        List<string> everyDriver = [];
+        string objectFormat = ConfigFacts.Sha1;
         bool coreWorktree = false;
         bool includes = false;
         string? hooksPath = null;
@@ -52,17 +68,26 @@ public static class GitConfigScan
             }
 
             // Section and variable names are case-insensitive (git prints them lower case); a subsection keeps its case.
-            if (repository && key.StartsWith(FilterPrefix, StringComparison.OrdinalIgnoreCase))
+            if (key.StartsWith(FilterPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 int last = key.LastIndexOf('.');
                 if (last > FilterPrefix.Length)
                 {
                     string driver = key[FilterPrefix.Length..last];
-                    if (!drivers.Contains(driver, StringComparer.Ordinal))
+                    if (repository && !drivers.Contains(driver, StringComparer.Ordinal))
                     {
                         drivers.Add(driver);
                     }
+
+                    if (!everyDriver.Contains(driver, StringComparer.Ordinal))
+                    {
+                        everyDriver.Add(driver);
+                    }
                 }
+            }
+            else if (repository && string.Equals(key, ObjectFormatKey, StringComparison.OrdinalIgnoreCase))
+            {
+                objectFormat = value ?? string.Empty;
             }
             else if (repository && string.Equals(key, CoreWorktree, StringComparison.OrdinalIgnoreCase))
             {
@@ -74,7 +99,7 @@ public static class GitConfigScan
             }
         }
 
-        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes);
+        return new ConfigFacts(drivers, coreWorktree, hooksPath, includes) { AllFilterDrivers = everyDriver, ObjectFormat = objectFormat };
     }
 
     /// <summary>

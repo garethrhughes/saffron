@@ -1,0 +1,151 @@
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Git.Tests;
+
+/// <summary>
+/// Feature 0005, D-29: what the runner gained for snapshots. Standard input, an output cap per call, the store's
+/// variables, and no index command without the private index. The runner starts whatever it is handed, so a shell
+/// stands in for git where git's own behaviour is not the point.
+/// </summary>
+public sealed class GitRunnerTests
+{
+    private const string Shell = "/bin/sh";
+
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static GitRunner Runner(Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? starting = null, int mostOutputBytes = 1 << 20) => new(
+        new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, Starting = starting, MostOutputBytes = mostOutputBytes },
+        NullLogger.Instance);
+
+    [Fact]
+    public async Task Standard_input_is_written_and_closed_and_its_bytes_arrive_as_they_are()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        byte[] paths = [.. Encoding.UTF8.GetBytes("a b\0new\nline\0"), 0xFF, 0];
+
+        GitRun echoed = await Runner().RunAsync(Shell, "test", ["-c", "cat"], readOnly: true, [], Patience, Token, new GitCall(Input: paths));
+        GitRun nothing = await Runner().RunAsync(Shell, "test", ["-c", "cat; echo closed"], readOnly: true, [], Patience, Token);
+
+        echoed.Succeeded.ShouldBeTrue();
+        echoed.Output.ShouldBe(paths);
+        nothing.Text.ShouldBe("closed\n");
+    }
+
+    [Fact]
+    public async Task A_child_that_ends_without_reading_its_input_is_judged_by_its_exit_alone()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        byte[] large = new byte[4 << 20];
+
+        GitRun run = await Runner().RunAsync(Shell, "test", ["-c", "exit 3"], readOnly: true, [], Patience, Token, new GitCall(Input: large));
+
+        run.ExitCode.ShouldBe(3);
+        run.TimedOut.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_output_cap_is_the_calls_own_when_it_names_one()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        string[] arguments = ["-c", "printf '%0100d' 0"];
+
+        GitRun within = await Runner(mostOutputBytes: 10).RunAsync(Shell, "test", arguments, readOnly: true, [], Patience, Token, new GitCall(MostOutputBytes: 100));
+        GitRun beyond = await Runner(mostOutputBytes: 1000).RunAsync(Shell, "test", arguments, readOnly: true, [], Patience, Token, new GitCall(MostOutputBytes: 99));
+        GitRun byDefault = await Runner(mostOutputBytes: 10).RunAsync(Shell, "test", arguments, readOnly: true, [], Patience, Token);
+
+        (within.Succeeded, within.Output.Length).ShouldBe((true, 100));
+        (beyond.Succeeded, beyond.OutputTooLarge, beyond.Output.Length, beyond.ExitCode).ShouldBe((false, true, 99, 0));
+        (byDefault.OutputTooLarge, byDefault.Output.Length).ShouldBe((true, 10));
+    }
+
+    /// <summary>
+    /// Z2d-2, pinned: .NET reports a child a signal ended as 128 plus the signal's number, as a shell does. Git dies of
+    /// SIGBUS (7) when a file shrinks under it, so Saffron sees 135. The signals sent here are ones the system keeps no
+    /// crash record of; the rule is the same for every signal.
+    /// </summary>
+    [Theory]
+    [InlineData("KILL", 137)]
+    [InlineData("TERM", 143)]
+    [InlineData("INT", 130)]
+    public async Task A_child_ended_by_a_signal_exits_with_128_plus_the_signal(string signal, int expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+
+        GitRun run = await Runner().RunAsync(Shell, "test", ["-c", "kill -" + signal + " $$"], readOnly: true, [], Patience, Token);
+
+        run.ExitCode.ShouldBe(expected);
+        run.ExitCode.ShouldBeGreaterThanOrEqualTo(GitTool.FirstSignalExitCode);
+        (run.TimedOut, run.Succeeded).ShouldBe((false, false));
+    }
+
+    [Fact]
+    public async Task Gits_own_failures_are_below_the_first_signal_exit_code()
+    {
+        using GitSandbox sandbox = new();
+        string git = ExecutableSearch.Find("git", sandbox.PathValue)!;
+
+        GitRun fatal = await Runner().RunAsync(git, "test", ["--no-pager", "--git-dir=" + sandbox.Combine("nowhere"), "rev-parse", "HEAD"], readOnly: true, [], Patience, Token);
+        GitRun usage = await Runner().RunAsync(git, "test", ["--no-pager", "cat-file", "--no-such-option"], readOnly: true, [], Patience, Token);
+
+        fatal.ExitCode.ShouldBe(128);
+        usage.ExitCode.ShouldBe(129);
+        GitTool.FirstSignalExitCode.ShouldBe(130);
+    }
+
+    [Fact]
+    public async Task No_index_command_is_started_without_the_private_index()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        List<string> started = [];
+        GitRunner runner = Runner((arguments, _) => started.Add(string.Join(' ', arguments)));
+        IReadOnlyList<string>[] index =
+        [
+            GitCommands.SeedFromTree("/s", "abc"), GitCommands.SeedEmpty("/s"), GitCommands.ChangedTracked("/s", "/w", string.Empty), GitCommands.Untracked("/s", "/w", "src"),
+            GitCommands.ForceRemove("/s", "/w"), GitCommands.AddAndUpdate("/s", "/w"), GitCommands.WriteTree("/s"),
+        ];
+
+        foreach (IReadOnlyList<string> arguments in index)
+        {
+            // /bin/true would exit 0 whatever it is handed: only the runner's own refusal can fail these.
+            foreach (GitCall? call in (GitCall?[])[null, new GitCall(), new GitCall(new StoreCall()), new GitCall(new StoreCall(IndexFile: string.Empty))])
+            {
+                GitRun refused = await runner.RunAsync("/bin/true", "test", arguments, readOnly: false, [], Patience, Token, call);
+                refused.Succeeded.ShouldBeFalse(string.Join(' ', arguments));
+            }
+        }
+
+        started.ShouldBeEmpty();
+        GitRun allowed = await runner.RunAsync("/bin/true", "test", index[0], readOnly: false, [], Patience, Token, new GitCall(new StoreCall(IndexFile: "/data/index")));
+        allowed.Succeeded.ShouldBeTrue();
+        started.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_store_call_carries_the_stores_variables_and_nothing_inherited()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
+        Environment.SetEnvironmentVariable("SAFFRON_TEST_INHERITED", "leaks");
+        try
+        {
+            GitRun run = await Runner().RunAsync(
+                Shell, "test", ["-c", "env"], readOnly: false, [], Patience, Token, new GitCall(new StoreCall(IndexFile: "/data/index", CommitDate: "@1700000000 +0000")));
+
+            string[] variables = run.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            variables.ShouldContain("GIT_INDEX_FILE=/data/index");
+            variables.ShouldContain("GIT_AUTHOR_DATE=@1700000000 +0000");
+            variables.ShouldContain("GIT_COMMITTER_DATE=@1700000000 +0000");
+            variables.ShouldContain("GIT_ATTR_NOSYSTEM=1");
+            variables.ShouldNotContain(variable => variable.StartsWith("SAFFRON_TEST_INHERITED", StringComparison.Ordinal));
+            variables.ShouldNotContain(variable => variable.StartsWith("HOME=", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SAFFRON_TEST_INHERITED", null);
+        }
+    }
+}

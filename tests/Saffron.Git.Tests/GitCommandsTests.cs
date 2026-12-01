@@ -49,7 +49,107 @@ public sealed class GitCommandsTests
             ["--no-pager", "-c", "user.name=Saffron", "-c", "user.email=saffron@localhost", "-C", Top, "commit", "-q", "--no-verify", "--no-gpg-sign", "-m", "saffron canary"]
         },
         { "delete branch", [.. GitCommands.DeleteBranch(Common, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "branch", "-D", "--end-of-options", "saffron/x-000000"] },
+
+        // Feature 0005, section 3.3: commands 1 to 16 as the table lists them (2 is "base commit" above, with HEAD).
+        {
+            "1 store", [.. GitCommands.InitStore(Store, Template, "sha256")],
+            ["--no-pager", "init", "-q", "--bare", "--template=" + Template, "--object-format=sha256", "--initial-branch=saffron", Store]
+        },
+        { "2 source head", [.. GitCommands.BaseCommit(Admin, "HEAD")], ["--no-pager", "--git-dir=" + Admin, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"] },
+        { "3 seed from a tree", [.. GitCommands.SeedFromTree(Store, Sha)], ["--no-pager", "--git-dir=" + Store, "read-tree", Sha] },
+        { "4 seed empty", [.. GitCommands.SeedEmpty(Store)], ["--no-pager", "--git-dir=" + Store, "read-tree", "--empty"] },
+        {
+            "5 changed tracked", [.. GitCommands.ChangedTracked(Store, Worktree, string.Empty)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "diff-files", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=all"]
+        },
+        {
+            "5 changed tracked, scoped", [.. GitCommands.ChangedTracked(Store, Worktree, "packages/app")],
+            [
+                "--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "diff-files", "-z", "--raw", "--no-abbrev", "--no-renames",
+                "--ignore-submodules=all", "--", "packages/app",
+            ]
+        },
+        {
+            "6 untracked", [.. GitCommands.Untracked(Store, Worktree, string.Empty)],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "ls-files", "-z", "--others", "--exclude-standard"]
+        },
+        {
+            "6 untracked, scoped", [.. GitCommands.Untracked(Store, Worktree, "packages/app")],
+            ["--no-pager", "--literal-pathspecs", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "ls-files", "-z", "--others", "--exclude-standard", "--", "packages/app"]
+        },
+        {
+            "7 force remove", [.. GitCommands.ForceRemove(Store, Worktree)],
+            ["--no-pager", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "update-index", "-z", "--force-remove", "--stdin"]
+        },
+        {
+            "8 add and update", [.. GitCommands.AddAndUpdate(Store, Worktree)],
+            ["--no-pager", "-C", Worktree, "--git-dir=" + Store, "--work-tree=" + Worktree, "update-index", "-z", "--add", "--remove", "--replace", "--stdin"]
+        },
+        { "9 write tree", [.. GitCommands.WriteTree(Store)], ["--no-pager", "--git-dir=" + Store, "write-tree"] },
+        {
+            "10 first commit", [.. GitCommands.SnapshotCommit(Store, 0, "baseline", Sha, parent: null)],
+            ["--no-pager", "-c", "user.name=Saffron", "-c", "user.email=saffron@localhost", "--git-dir=" + Store, "commit-tree", "--no-gpg-sign", "-m", "saffron snapshot 0 baseline", Sha]
+        },
+        {
+            "10 a later commit", [.. GitCommands.SnapshotCommit(Store, 12, "after_turn", Sha, Other)],
+            [
+                "--no-pager", "-c", "user.name=Saffron", "-c", "user.email=saffron@localhost", "--git-dir=" + Store, "commit-tree", "--no-gpg-sign", "-p", Other, "-m",
+                "saffron snapshot 12 after_turn", Sha,
+            ]
+        },
+        {
+            "11 ref", [.. GitCommands.WriteSnapshotRef(Store, GitCommands.SnapshotRef("t1", 12), Sha)],
+            ["--no-pager", "--git-dir=" + Store, "update-ref", "--no-deref", "refs/saffron/threads/t1/12", Sha, string.Empty]
+        },
+        {
+            "12 refs", [.. GitCommands.SnapshotRefs(Store, "t1")],
+            ["--no-pager", "--git-dir=" + Store, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/saffron/threads/t1/"]
+        },
+        { "13 delete refs", [.. GitCommands.DeleteRefs(Store)], ["--no-pager", "--git-dir=" + Store, "update-ref", "--stdin", "-z"] },
+        {
+            "14 changed files", [.. GitCommands.ChangedFiles(Store, Sha, Other, string.Empty)],
+            ["--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", Sha, Other]
+        },
+        {
+            "14 changed files, scoped", [.. GitCommands.ChangedFiles(Store, Sha, Other, "packages/app")],
+            [
+                "--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", Sha, Other,
+                "--", "packages/app",
+            ]
+        },
+        { "15 blob size", [.. GitCommands.BlobSize(Store, Sha)], ["--no-pager", "--git-dir=" + Store, "cat-file", "-s", Sha] },
+        {
+            "16 patch", [.. GitCommands.Patch(Store, Sha, Other, "--output=x")],
+            [
+                "--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-p", "-U3", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
+                "--diff-algorithm=myers", Sha, Other, "--", "--output=x",
+            ]
+        },
     };
+
+    private const string Store = "/home/someone/.local/share/saffron/snapshots/t1/store.git";
+    private const string Template = "/home/someone/.local/share/saffron/snapshots/t1/template";
+    private const string Other = "fedcba9876543210fedcba9876543210fedcba98";
+
+    /// <summary>
+    /// Feature 0005, D-29: the five subcommands that read or write an index are known as such, whatever comes before
+    /// them, so the runner can refuse one that does not name the thread's private index; and no other command is.
+    /// </summary>
+    [Fact]
+    public void Every_index_command_of_a_snapshot_names_the_private_index()
+    {
+        Dictionary<string, string?> subcommands = Commands.ToDictionary(row => (string)row.Data.Item1, row => GitCommands.Subcommand((string[])row.Data.Item2));
+
+        subcommands.Where(pair => pair.Value is not null && GitCommands.IndexCommands.Contains(pair.Value)).Select(pair => pair.Key).ShouldBe(
+            ["3 seed from a tree", "4 seed empty", "5 changed tracked", "5 changed tracked, scoped", "6 untracked", "6 untracked, scoped", "7 force remove", "8 add and update", "9 write tree"],
+            ignoreOrder: true);
+        GitCommands.IndexCommands.ShouldBe(["read-tree", "diff-files", "ls-files", "update-index", "write-tree"], ignoreOrder: true);
+        subcommands["10 a later commit"].ShouldBe("commit-tree");
+        subcommands["5 changed tracked"].ShouldBe("diff-files");
+        subcommands["16 patch"].ShouldBe("diff-tree");
+        subcommands["version"].ShouldBeNull();
+        GitCommands.Subcommand(["--no-pager", "-C", "ls-files", "-c", "update-index", "status"]).ShouldBe("status");
+    }
 
     [Theory]
     [MemberData(nameof(Commands))]

@@ -55,6 +55,55 @@ public sealed class GitEnvironmentAndScanTests
     }
 
     [Fact]
+    public void A_store_call_adds_its_pairs_after_the_fixed_ones_and_no_system_attributes()
+    {
+        Dictionary<string, string> capture = GitEnvironment.Build(Captured, readOnly: false, ["lfs"], new StoreCall(IndexFile: "/data/snapshots/t1/index"));
+        Dictionary<string, string> diff = GitEnvironment.Build(Captured, readOnly: true, [], new StoreCall(Diff: true));
+        Dictionary<string, string> commit = GitEnvironment.Build(Captured, readOnly: false, [], new StoreCall(CommitDate: "@1700000000 +0000"));
+        Dictionary<string, string> plain = GitEnvironment.Build(Captured, readOnly: false, []);
+        (string, string)[] store =
+        [
+            ("core.splitIndex", "false"), ("core.untrackedCache", "false"), ("core.autocrlf", "false"), ("core.safecrlf", "false"), ("core.attributesFile", "/dev/null"),
+            ("core.logAllRefUpdates", "false"), ("commit.gpgSign", "false"), ("i18n.commitEncoding", "UTF-8"),
+        ];
+
+        // Section 3.2's table, in order; the filter drivers of every scope after them.
+        Pairs(capture).Take(GitEnvironment.FixedPairs.Count).ShouldBe(Pairs(plain));
+        Pairs(capture).Skip(GitEnvironment.FixedPairs.Count).ShouldBe(
+            [.. store, ("filter.lfs.smudge", string.Empty), ("filter.lfs.clean", string.Empty), ("filter.lfs.process", string.Empty), ("filter.lfs.required", "false")]);
+        Pairs(diff).Skip(GitEnvironment.FixedPairs.Count).ShouldBe([.. store, ("core.bigFileThreshold", "1m")]);
+        Pairs(commit).Skip(GitEnvironment.FixedPairs.Count).ShouldBe(store);
+
+        capture["GIT_INDEX_FILE"].ShouldBe("/data/snapshots/t1/index");
+        capture["GIT_ATTR_NOSYSTEM"].ShouldBe("1");
+        diff["GIT_ATTR_NOSYSTEM"].ShouldBe("1");
+        diff.Keys.ShouldNotContain("GIT_INDEX_FILE");
+        commit["GIT_AUTHOR_DATE"].ShouldBe("@1700000000 +0000");
+        commit["GIT_COMMITTER_DATE"].ShouldBe("@1700000000 +0000");
+        capture.Keys.ShouldNotContain("GIT_AUTHOR_DATE");
+
+        // A call that is not on a store carries none of it.
+        foreach (string name in (string[])["GIT_INDEX_FILE", "GIT_ATTR_NOSYSTEM", "GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"])
+        {
+            plain.Keys.ShouldNotContain(name);
+        }
+    }
+
+    [Fact]
+    public void The_scan_lists_the_filter_drivers_of_every_scope_and_the_object_format()
+    {
+        ConfigFacts facts = GitConfigScan.Parse(Scan(
+            ("system", "filter.sys.clean\n/s"), ("global", "filter.lfs.clean\ngit-lfs clean -- %f"), ("global", "filter.lfs.smudge\ngit-lfs smudge -- %f"),
+            ("local", "filter.Evil.process\n/x"), ("local", "extensions.objectformat\nsha256"), ("global", "extensions.objectformat\nmd5")));
+
+        facts.AllFilterDrivers.ShouldBe(["sys", "lfs", "Evil"]);
+        facts.LocalFilterDrivers.ShouldBe(["Evil"]);
+        facts.ObjectFormat.ShouldBe("sha256");
+        GitConfigScan.Parse(Scan(("local", "core.bare\ntrue"))).ObjectFormat.ShouldBe("sha1");
+        GitConfigScan.Parse(Scan(("local", "core.bare\ntrue"))).AllFilterDrivers.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void A_local_filter_driver_is_emptied_and_not_required_even_with_odd_characters_in_its_name()
     {
         Dictionary<string, string> environment = GitEnvironment.Build(Captured, readOnly: false, ["e v=il"]);
