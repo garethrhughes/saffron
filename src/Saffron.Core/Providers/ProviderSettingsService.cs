@@ -469,27 +469,39 @@ internal sealed partial class ProviderSettingsService(
 
     private async Task RunPreflightAsync(Task previous, RuntimePin pin, TaskCompletionSource<PreflightResult> done)
     {
+        PreflightResult? result = null;
+        Exception? failure = null;
         try
         {
             await WaitQuietlyAsync(previous).ConfigureAwait(false);
-            done.TrySetResult(await PreflightCoreAsync(pin).ConfigureAwait(false));
+            result = await PreflightCoreAsync(pin).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Whatever ends the run, every caller waiting on it must hear of it.
-        catch (Exception failure)
+        catch (Exception thrown)
 #pragma warning restore CA1031
         {
-            done.TrySetException(failure);
+            failure = thrown;
         }
-        finally
+
+        // The run is taken off the service before its callers hear of it. The other order let a caller that asked just
+        // after the answer share the finished run: a send that needed a new preflight was then judged on the old one
+        // (feature 0005, X2d-I1).
+        lock (_gate)
         {
-            lock (_gate)
+            if (_preflight == done.Task)
             {
-                if (_preflight == done.Task)
-                {
-                    _preflight = null;
-                    _preflightPin = null;
-                }
+                _preflight = null;
+                _preflightPin = null;
             }
+        }
+
+        if (failure is null)
+        {
+            done.TrySetResult(result!);
+        }
+        else
+        {
+            done.TrySetException(failure);
         }
     }
 
