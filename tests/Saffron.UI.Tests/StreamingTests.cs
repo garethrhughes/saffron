@@ -136,29 +136,110 @@ public sealed class StreamingTests : IDisposable
         thread.ActivityText.ShouldBe("Thinking");
     }
 
-    [Fact]
-    public void The_tail_block_draws_three_dots_under_it_until_it_closes()
+    private ThreadViewModel Streaming()
     {
-        AgentBlockRow tail = new(2, 0, TextBlockKind.Paragraph);
-        View view = Bound(tail);
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(ThreadState.Working, new UserMessageItem(1, "Compare three models")));
+        thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(2, [], IsStreaming: true, WasInterrupted: false)])));
+        return thread;
+    }
+
+    [Fact]
+    public void No_dots_show_before_the_first_text()
+    {
+        ThreadViewModel thread = Streaming();
+
+        thread.Rows.Rows.OfType<WritingRow>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_dots_are_a_row_of_their_own_under_the_tail_block()
+    {
+        ThreadViewModel thread = Streaming();
+
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "I'll")));
+
+        thread.Rows[^1].ShouldBeOfType<WritingRow>();
+        thread.Rows[^2].ShouldBeOfType<AgentBlockRow>().BlockIndex.ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_block_closing_leaves_the_dots_where_they_are()
+    {
+        ThreadViewModel thread = Streaming();
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "I'll")));
+        WritingRow dots = thread.Rows.Rows.OfType<WritingRow>().Single();
+
+        thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("I'll start."))));
+
+        thread.Rows[^1].ShouldBeSameAs(dots);
+    }
+
+    [Fact]
+    public void The_next_block_goes_above_the_dots()
+    {
+        ThreadViewModel thread = Streaming();
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "I'll"), new BlockClosed(2, 0, Paragraph("I'll start."))));
+        WritingRow dots = thread.Rows.Rows.OfType<WritingRow>().Single();
+
+        thread.Apply(Batch(new BlockOpened(2, 1, TextBlockKind.ListItem)));
+
+        thread.Rows[^2].ShouldBeOfType<AgentBlockRow>().BlockIndex.ShouldBe(1);
+        thread.Rows[^1].ShouldBeSameAs(dots);
+    }
+
+    [Fact]
+    public void The_dots_go_when_the_message_closes()
+    {
+        ThreadViewModel thread = Streaming();
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "I'll"), new BlockClosed(2, 0, Paragraph("I'll start."))));
+
+        thread.Apply(Batch(new MessageClosed(2, WasInterrupted: true)));
+
+        thread.Rows.Rows.OfType<WritingRow>().ShouldBeEmpty();
+        thread.Rows[^1].ShouldBeOfType<InterruptedRow>();
+        thread.Rows[^2].ShouldBeOfType<AgentBlockRow>();
+    }
+
+    [Fact]
+    public void The_dots_go_when_the_final_text_replaces_the_message()
+    {
+        ThreadViewModel thread = Streaming();
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "I'll")));
+
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [Paragraph("Final.")], IsStreaming: false, WasInterrupted: false))));
+
+        thread.Rows.Rows.OfType<WritingRow>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_dots_sit_twelve_pixels_under_the_text_of_the_block_above()
+    {
+        WritingRow dots = new(2) { GapAbove = Metrics.Transcript.ListItemGap };
+
+        View view = Bound(dots);
+
+        view.TranslationY.ShouldBe(Metrics.Streaming.DotsTop - Metrics.Transcript.ListItemGap);
+    }
+
+    [Fact]
+    public void The_dots_row_draws_three_pulsing_dots_named_writing()
+    {
+        View view = Bound(new WritingRow(2));
         View dots = Tree(view).OfType<View>().Single(element => DesignId.GetId(element) == TranscriptRowTemplate.WritingDotsId);
 
         dots.IsVisible.ShouldBeTrue();
         Tree(dots).OfType<BoxView>().Count().ShouldBe(3);
         Tree(dots).OfType<BoxView>().ShouldAllBe(dot => dot.WidthRequest == 6 && dot.HeightRequest == 6);
         SemanticProperties.GetDescription(dots).ShouldBe("Writing");
-
-        tail.Close(Paragraph("Done."));
-
-        dots.IsVisible.ShouldBeFalse();
     }
 
     [Fact]
-    public void A_closed_block_draws_no_dots()
+    public void A_block_row_never_draws_dots_so_closing_it_cannot_change_its_height()
     {
-        View view = Bound(new AgentBlockRow(2, 0, Paragraph("Done.")));
+        View view = Bound(new AgentBlockRow(2, 0, TextBlockKind.Paragraph));
 
-        Tree(view).OfType<View>().Single(element => DesignId.GetId(element) == TranscriptRowTemplate.WritingDotsId).IsVisible.ShouldBeFalse();
+        Tree(view).OfType<View>().ShouldNotContain(element => DesignId.GetId(element) == TranscriptRowTemplate.WritingDotsId);
     }
 
     [Fact]

@@ -240,7 +240,7 @@ public sealed class ThreadViewModelTests : IDisposable
         int posts = _harness.Ui.Posts;
 
         _harness.World.Threads.Publish(Id, new ItemsAppended([new AgentMessageItem(2, [], true, false)]), new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "x"));
-        await _harness.Ui.Until(() => thread.Rows.Count == 2);
+        await _harness.Ui.Until(() => thread.Rows.Rows.OfType<AgentBlockRow>().Any());
 
         (_harness.Ui.Posts - posts).ShouldBe(1);
     }

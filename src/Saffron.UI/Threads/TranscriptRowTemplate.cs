@@ -35,6 +35,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(FailureCardRow) => new FailureCardView(),
         Type type when type == typeof(ApprovalCardRow) => new ApprovalCardView(),
         Type type when type == typeof(ModelLineRow) => new ModelLineRowView(),
+        Type type when type == typeof(WritingRow) => new WritingRowView(),
         _ => new InterruptedRowView(),
     };
 
@@ -92,21 +93,11 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     /// </summary>
     private sealed class BlockRowView : ContentView
     {
-        private SelectableLabel _text;
-        private Label? _marker;
-        private readonly WritingDots _dots = new();
+        private readonly SelectableLabel _text;
+        private readonly Label? _marker;
         private AgentBlockRow? _row;
 
         public BlockRowView(TextBlockKind kind)
-        {
-            Build(kind);
-
-            // DQ-17: the tail block, while it arrives, draws three pulsing dots under it.
-            Content = new VerticalStackLayout { Spacing = 0, Children = { Content, _dots } };
-        }
-
-        [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_text))]
-        private void Build(TextBlockKind kind)
         {
             switch (kind)
             {
@@ -155,7 +146,6 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
             }
 
             _row = BindingContext as AgentBlockRow;
-            _dots.Show(_row is { IsClosed: false });
             if (_row is null)
             {
                 return;
@@ -191,7 +181,6 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
             }
             else if (args.PropertyName == nameof(AgentBlockRow.Block) && _row.Block is { } block)
             {
-                _dots.Show(false);
                 ShowClosed(block);
             }
         }
@@ -267,6 +256,48 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         }
     }
 
+    /// <summary>The space a block row leaves under its text: a list item its item gap, any other block the row gap.</summary>
+    public static double GapUnder(TextBlockKind kind) =>
+        kind == TextBlockKind.ListItem ? Metrics.Transcript.ListItemGap : Metrics.Transcript.RowGap;
+
+    /// <summary>
+    /// The dots' row (DQ-17): the dots at the transcript's left edge, <c>DotsTop</c> under the text of the block above. It
+    /// is drawn up into that block's gap rather than laid out there, so a new block above changes no height.
+    /// </summary>
+    private sealed class WritingRowView : ContentView
+    {
+        private readonly WritingDots _dots = new();
+        private WritingRow? _row;
+
+        public WritingRowView()
+        {
+            Content = _dots;
+            Padding = Metrics.Transcript.RowPadding;
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            if (_row is not null)
+            {
+                _row.PropertyChanged -= OnRowChanged;
+            }
+
+            _row = BindingContext as WritingRow;
+            if (_row is not null)
+            {
+                _row.PropertyChanged += OnRowChanged;
+            }
+
+            _dots.Show(_row is not null);
+            Place();
+        }
+
+        private void OnRowChanged(object? sender, PropertyChangedEventArgs args) => Place();
+
+        private void Place() => TranslationY = Metrics.Streaming.DotsTop - (_row?.GapAbove ?? Metrics.Transcript.RowGap);
+    }
+
     /// <summary>The model line above a reply's first block (ThreadSingle, DQ-17): "Claude" 12px, then "· sonnet" in Geist Mono 11.</summary>
     private sealed class ModelLineRowView : ContentView
     {
@@ -325,7 +356,6 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         public WritingDots()
         {
             Spacing = Metrics.Streaming.DotGap;
-            Margin = new Thickness(0, Metrics.Streaming.DotsTop, 0, 0);
             HorizontalOptions = LayoutOptions.Start;
             IsVisible = false;
             DesignId.SetId(this, WritingDotsId);

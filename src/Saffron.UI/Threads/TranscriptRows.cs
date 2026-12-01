@@ -82,6 +82,18 @@ public sealed partial class AgentBlockRow : TranscriptRow
     }
 }
 
+/// <summary>
+/// The three dots under a reply's tail block while its text arrives (ThreadSingle, DQ-17): a row of their own after the
+/// message's newest block, from its first block until the message closes. Kept out of the block rows so that a block
+/// closing never changes its height, which would move the view and bring rows already measured back in (AC-24).
+/// </summary>
+public sealed partial class WritingRow(long seq) : TranscriptRow(seq)
+{
+    /// <summary>The space the block above leaves under its text; the dots are drawn <c>DotsTop</c> under that text.</summary>
+    [ObservableProperty]
+    public partial double GapAbove { get; set; }
+}
+
 /// <summary>An interrupted message (ThreadSingle, DQ-17): a 12px line under its last block, after a small square.</summary>
 public sealed class InterruptedRow(long seq) : TranscriptRow(seq)
 {

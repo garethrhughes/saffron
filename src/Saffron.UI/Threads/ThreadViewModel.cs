@@ -246,7 +246,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Replace(replaced.Item);
                     break;
                 case BlockOpened opened:
-                    InsertRows(IndexAfter(opened.Seq), [new AgentBlockRow(opened.Seq, opened.BlockIndex, opened.Kind)]);
+                    OpenBlock(opened);
                     break;
                 case TailTextAppended tail:
                     if (FindBlock(tail.Seq, tail.BlockIndex) is (int index, AgentBlockRow row) && !row.IsClosed)
@@ -264,6 +264,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
                     break;
                 case MessageClosed closed:
+                    RemoveWritingRow(closed.Seq);
                     if (closed.WasInterrupted)
                     {
                         InsertRows(IndexAfter(closed.Seq), [new InterruptedRow(closed.Seq)]);
@@ -607,6 +608,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 {
                     yield return new InterruptedRow(agent.Seq);
                 }
+                else if (agent.IsStreaming && agent.Blocks.Count > 0)
+                {
+                    yield return new WritingRow(agent.Seq) { GapAbove = TranscriptRowTemplate.GapUnder(agent.Blocks[^1].Kind) };
+                }
 
                 break;
             case RunErrorItem error:
@@ -778,6 +783,38 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _card = row;
         Composer.IsRetryNote = card.CanRetry;
         Rows.Add(row);
+    }
+
+    /// <summary>
+    /// A new block goes above the message's dots, which follow it from the first block on (DQ-17); the dots' row is
+    /// told how much space the new block leaves under its text and is never measured again for it.
+    /// </summary>
+    private void OpenBlock(BlockOpened opened)
+    {
+        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind);
+        double gap = TranscriptRowTemplate.GapUnder(opened.Kind);
+        if (FindWritingRow(opened.Seq) is (int index, WritingRow dots))
+        {
+            dots.GapAbove = gap;
+            InsertRows(index, [block]);
+            return;
+        }
+
+        InsertRows(IndexAfter(opened.Seq), [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
+    }
+
+    private void RemoveWritingRow(long seq)
+    {
+        if (FindWritingRow(seq) is (int index, _))
+        {
+            Rows.RemoveRange(index, 1);
+        }
+    }
+
+    private (int Index, WritingRow Row)? FindWritingRow(long seq)
+    {
+        int index = Rows.LastIndexOf(row => row is WritingRow dots && dots.Seq == seq);
+        return index < 0 ? null : (index, (WritingRow)Rows[index]);
     }
 
     /// <summary>The index just past the last row of the item <paramref name="seq"/>, or the end when it has no row yet.</summary>
