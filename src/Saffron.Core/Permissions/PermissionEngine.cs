@@ -129,6 +129,15 @@ public static class PermissionEngine
             return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
         }
 
+        // Feature 0004, section 6.2: before the thread's rules, so no Always allow can let a commit or push through.
+        switch (GitGuard.Check(command))
+        {
+            case GitGuardVerdict.Publish:
+                return PermissionEvaluation.Deny(PermissionRules.GitPublish, PermissionMessages.GitPublish);
+            case GitGuardVerdict.Unsure:
+                return PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure);
+        }
+
         foreach (CommandRule rule in threadRules)
         {
             if (CommandRules.Matches(rule, request.Tool, command))

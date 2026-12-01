@@ -256,6 +256,25 @@ public sealed class PermissionTests : IAsyncDisposable
         Count("request").ShouldBe(0);
     }
 
+    /// <summary>Feature 0004, AC-5: a commit is refused with no card and no Allow, and the turn goes on to its end.</summary>
+    [Theory]
+    [InlineData("ls && git commit -am x", "deny/fixed:git_publish", "Saffron never lets an agent commit, push or open a pull request. Leave your changes in the folder; the user publishes them.")]
+    [InlineData("sh -c 'git push'", "deny/fixed:git_unsure", "Saffron could not tell what this command does with git, so it did not run. Run git on its own as `git <subcommand> …`, with nothing around it.")]
+    public async Task A_refused_git_command_raises_no_card_and_the_turn_continues(string command, string decision, string message)
+    {
+        await _fixture.StartAsync();
+        FakeAsk ask = FakeAsk.Command("c1", command);
+        _fixture.Provider.Enqueue(Asking(ask));
+
+        await _fixture.RunThreadAsync("Commit it");
+
+        (await ask.Decided.WaitAsync(Token)).ShouldBe(new PermissionDenied(message));
+        Count("request").ShouldBe(0);
+        _fixture.Notifier.Showing.ShouldBeEmpty();
+        _fixture.Column("SELECT json_extract(payload_json, '$.outcome') || '/' || json_extract(payload_json, '$.rule') FROM event WHERE kind = 'decision'").ShouldBe([decision]);
+        _fixture.Column("SELECT state FROM thread").ShouldBe(["done"]);
+    }
+
     /// <summary>Review fixes B (reviewer 5, infosec F6): an answer whose decision cannot be written still ends the wait, as a deny.</summary>
     [Fact]
     public async Task An_answer_whose_decision_cannot_be_written_denies_the_call_instead_of_leaving_it_waiting()
