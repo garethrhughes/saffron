@@ -16,6 +16,13 @@
 #   perf/           check V2d-16 on changes-20000-lines: perf.json, printed, not asserted (time to first lines, the
 #                   posts to the UI thread while the batches arrive, frame times while scrolling, the 5,000-character
 #                   line's box, the 2,000-row file list)
+#   real/           only with PARTS=real: the REAL composition (no fixture: the real engine, Saffron's git, the CLI
+#                   adapter, libsecret on a throwaway keyring in a private HOME) on a data folder that already holds a
+#                   thread with real snapshots, made with saffron-harness (feature 0005, section 14.1). The thread is
+#                   opened, Ctrl+D, the scope switch and a file from the keyboard, read back over AT-SPI. No turn is
+#                   started and no token is used. Needs REAL_DATA (the folder given to the harness as --data),
+#                   REAL_THREAD (how the thread's title starts), REAL_ROUND and REAL_WHOLE (the rows expected, as
+#                   "Modified, README.md|Added, notes/new.txt"), REAL_LINE (one diff line's name, "Added: ...").
 # The geometry of the panel's frame, header row and Diff button is checked by check-geometry.sh (Main, MainMinimum).
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), xwininfo, ffmpeg. Environment: PARTS narrows what runs;
 # FIXTURES and THEMES narrow the captures; MEASURE_SECONDS sets how long the diff is scrolled (default 6).
@@ -64,6 +71,19 @@ for SCENARIO in toggle keys long not-recorded scratchpad empty; do
     grep -E '^FAIL ' "$OUT/$SCENARIO.log"
   fi
 done
+
+if has real; then
+  [ -d "${REAL_DATA:-}/saffron" ] || fail "PARTS=real needs REAL_DATA, a folder saffron-harness was given as --data"
+  if GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 PRIVATE_HOME=1 KEYRING=1 SAFFRON_DATA_HOME="$REAL_DATA" \
+      AFTER_READY="python3 '$HERE/drive_slice2d.py' \"\$OUT\" real" \
+      "$HERE/run-headless.sh" "$OUT/real" --theme dark > "$OUT/real.log" 2>&1; then
+    echo "real: $(tail -n 1 "$OUT/real.log")"
+  else
+    echo "real: FAILED ($(grep -E 'checks passed$' "$OUT/real.log" | tail -n 1))"
+    STATUS=1
+  fi
+  grep -E '^FAIL ' "$OUT/real.log"
+fi
 
 if has perf; then
   if "$HERE/run-headless.sh" "$OUT/perf" --fidelity-fixture changes-20000-lines --theme dark --fidelity-measure "${MEASURE_SECONDS:-6}" > "$OUT/perf.log" 2>&1 \

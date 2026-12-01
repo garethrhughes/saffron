@@ -20,6 +20,11 @@ Scenarios (the fixture each needs is in check-slice2d.sh):
   scratchpad    changes-scratchpad: the button is there and the panel says why it is empty
   empty         changes-no-changes: the sentence, and no file list or diff to stop on
   open-whole-thread, open-second-file, open-focus   leave a state for check-slice2d.sh's capture
+  real          no fixture: the real composition on a data folder that holds a thread with real snapshots (section
+                14.1; check-slice2d.sh's REAL_* variables say which). The thread is opened from the side panel, the
+                panel is closed at start, Ctrl+D opens it on This round, the scope switch lists Whole thread, a file
+                is opened from the keyboard and its lines are git's. Two captures: real-this-round.png and
+                real-whole-thread.png
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 """
 import json
@@ -329,7 +334,71 @@ def open_focus():
     check("focus is on the file list", tab_to("Changed files") >= 0, focused_name())
 
 
+def click_button_starting(prefix):
+    """Clicks the first drawn button whose name starts with the prefix. True when there was one."""
+    for node in walk():
+        try:
+            if node.get_role_name() in BUTTONS and (node.get_name() or "").startswith(prefix) and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                box = node.get_extents(Atspi.CoordType.SCREEN)
+                xinput.click(box.x + box.width // 2, box.y + box.height // 2)
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def rows_as_drawn():
+    """The file rows from the top down. The tree lists pooled row views in the order they were made, which is not the order they are drawn in."""
+    return [box["name"] for box in sorted(boxes(("Modified, ", "Added, ", "Deleted, "), BUTTONS), key=lambda box: box["y"])]
+
+
+def listed(variable):
+    """An expectation given as rows separated by '|': "Modified, README.md|Added, notes/new.txt"."""
+    return [row for row in os.environ.get(variable, "").split("|") if row]
+
+
+def scenario_real():
+    title = os.environ.get("REAL_THREAD", "")
+    this_round, whole, line = listed("REAL_ROUND"), listed("REAL_WHOLE"), os.environ.get("REAL_LINE", "")
+    if not (title and this_round and whole and line):
+        sys.exit("drive_slice2d: the real scenario needs REAL_THREAD, REAL_ROUND, REAL_WHOLE and REAL_LINE")
+    time.sleep(2.0)
+    check("the thread is in the side panel", wait_for(lambda: any(name.startswith(title) for name in names(BUTTONS)), 15), names(BUTTONS)[:20])
+    check("and opens from it", click_button_starting(title))
+    check("the thread has the Diff button", wait_for(lambda: button("Diff") is not None, 10), names(BUTTONS)[:20])
+    check("the panel is closed at start (O-12)", not panel_open() and not file_rows(), file_rows())
+    xinput.key("d", ("Control",))
+    check("Ctrl+D opens the panel on This round", wait_for(lambda: button("This round, selected") is not None, 10), names(BUTTONS)[:20])
+    check("This round lists what the last turn changed, from the thread's real snapshots", wait_for(lambda: rows_as_drawn() == this_round, 10), rows_as_drawn())
+    first = this_round[0].split(", ", 1)[1]
+    check("the first file is open and its lines are git's", wait_for(lambda: group("Changes in " + first) is not None and group(line) is not None, 10),
+          [name for name in names(GROUPS) if ":" in name][:12])
+    record["thisRoundLines"] = [name for name in names(GROUPS) if ": " in name][:40]
+    xinput.capture(os.path.join(OUT, "real-this-round.png"))
+    check("Tab reaches the scope group", tab_to("Diff scope") >= 0, focused_name())
+    xinput.key("Right")
+    check("Right chooses Whole thread", wait_for(lambda: button("Whole thread, selected") is not None, 10), names(BUTTONS)[:20])
+    check("Whole thread lists everything since the baseline", wait_for(lambda: rows_as_drawn() == whole, 10), rows_as_drawn())
+    xinput.key("Tab")
+    check("Tab moves to the file list", wait_for(lambda: focused_name() == "Changed files"), focused_name())
+    # The file that was open stays open across the two lists (section 10.8), wherever it now is in the list.
+    check("the file that was open is still open", group("Changes in " + first) is not None, [name for name in names(GROUPS) if "Changes in" in name])
+    xinput.key("Home")
+    check("Home opens the first file", wait_for(lambda: group("Changes in " + whole[0].split(", ", 1)[1]) is not None, 10), [name for name in names(GROUPS) if "Changes in" in name])
+    xinput.key("Down")
+    second = whole[1].split(", ", 1)[1]
+    check("Down opens the second file", wait_for(lambda: group("Changes in " + second) is not None, 10), [name for name in names(GROUPS) if "Changes in" in name])
+    record["wholeThreadLines"] = [name for name in names(GROUPS) if ": " in name][:40]
+    time.sleep(0.5)
+    xinput.capture(os.path.join(OUT, "real-whole-thread.png"))
+    xinput.key("d", ("Control",))
+    check("Ctrl+D closes the panel", wait_for(lambda: not panel_open()))
+    xinput.key("d", ("Control",))
+    check("and opens it again where it was: Whole thread", wait_for(lambda: button("Whole thread, selected") is not None and rows_as_drawn() == whole, 10), rows_as_drawn())
+
+
 SCENARIOS = {
+    "real": scenario_real,
     "toggle": scenario_toggle, "keys": scenario_keys, "long": scenario_long, "not-recorded": scenario_not_recorded,
     "scratchpad": scenario_scratchpad, "empty": scenario_empty,
     "open-whole-thread": open_whole_thread, "open-second-file": open_second_file, "open-focus": open_focus,
