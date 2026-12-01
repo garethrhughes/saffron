@@ -146,7 +146,7 @@ public sealed partial class ClaudeCodeProvider
         IChildProcess process;
         try
         {
-            BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(work));
+            BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(FolderPolicy.Scratchpad(work)));
             process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch));
         }
         catch (Win32Exception)

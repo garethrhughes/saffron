@@ -56,6 +56,17 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// </summary>
     private const string SandboxHelperFailure = "Exit code 1\napply-seccomp:";
 
+    /// <summary>
+    /// Z-3 (V2c-4): what a Bash result starts with in a main checkout on CLI 2.1.333, where the CLI's own <c>bwrap</c> options
+    /// bind <c>.git</c> read-only and then fail to bind over the missing <c>config.lock</c>: no command can start there.
+    /// </summary>
+    private const string SandboxBindFailure = "Exit code 1\nbwrap: Can't create file at ";
+
+    /// <summary>The file Z-3's failure names, which tells it from any other bind failure.</summary>
+    private const string CheckoutConfigLock = "/.git/config.lock";
+
+    private const string SandboxCheckoutGit = "sandbox_checkout_git";
+
     /// <summary>The control requests the CLI is known to send; any other subtype is logged as <c>other</c>.</summary>
     private static readonly HashSet<string> KnownControlSubtypes = new(StringComparer.Ordinal) { "can_use_tool", "interrupt", "initialize", "set_permission_mode", "mcp_message", "hook_callback" };
 
@@ -446,6 +457,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                                 failure = new TurnFailed(RunErrorKind.SandboxUnavailable, Retryable: false, RetryAfter: null, SandboxUnavailable);
                                 break;
                             }
+
+                            if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && IsCheckoutConfigLockFailure(block.Text))
+                            {
+                                // Z-3: no command can start in this checkout with this CLI version. The agent is not left to retry.
+                                killReason = SandboxCheckoutGit;
+                                failure = new TurnFailed(RunErrorKind.SandboxCheckoutGit, Retryable: false, RetryAfter: null, SandboxCheckoutGit);
+                                break;
+                            }
                         }
 
                         break;
@@ -537,6 +556,19 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
     }
 
+    /// <summary>Z-3: the first line of the result is the CLI's bind failure on a checkout's <c>.git/config.lock</c>.</summary>
+    private static bool IsCheckoutConfigLockFailure(string text)
+    {
+        if (!text.StartsWith(SandboxBindFailure, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int end = text.IndexOf('\n', SandboxBindFailure.Length);
+        string line = end < 0 ? text : text[..end];
+        return line.Contains(CheckoutConfigLock + ":", StringComparison.Ordinal);
+    }
+
     /// <summary>Set by the turn when its stop found a breach; read once the turn's enumerator has ended.</summary>
     private sealed class StopOutcome
     {
@@ -599,10 +631,19 @@ public sealed partial class ClaudeCodeProvider : IProvider
             return Refuse(RunErrorKind.RuntimeManaged, ManagedSettings);
         }
 
-        // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
-        if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
+        if (request.Folder == FolderKind.Scratchpad)
         {
-            return Refuse(RunErrorKind.FolderUnsafe, FolderPlaceholderUnsafe);
+            // Infosec F1: a placeholder that is not as the CLI makes it may be read by the runtime on start.
+            if (!FolderPlaceholders.AreAsTheCliMakesThem(request.WorkingDirectory, _files))
+            {
+                return Refuse(RunErrorKind.FolderUnsafe, FolderPlaceholderUnsafe);
+            }
+        }
+        else if (WorkspaceChecks.Check(FolderPolicy.For(request), _files, _options.ReadWorktreeLink) is WorkspaceRefusal workspace)
+        {
+            // Feature 0004, section 5.6: in a project those names are the project's own; the folder itself is checked instead.
+            WorkspaceCheckFailed(_logger, workspace.Code);
+            return Refuse(workspace.Kind, workspace.Code);
         }
 
         BridgeRun? run = null;
@@ -633,7 +674,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 return Refuse(RunErrorKind.RuntimeNotTrusted, BridgeUnavailable);
             }
 
-            launch = new BridgeLaunch(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(request.WorkingDirectory));
+            launch = new BridgeLaunch(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(FolderPolicy.For(request)));
         }
 
         try
@@ -670,11 +711,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
         return same ? null : BridgeChanged;
     }
 
-    /// <summary>The policy's paths (section 3.3): the data folder, the user's own CLI folder, and the thread's folder.</summary>
-    private PolicyPaths PathsFor(string workingDirectory)
+    /// <summary>The policy's paths (section 3.3): the data folder, the user's own CLI folder, the thread's folder, its kind and its write-protected folders.</summary>
+    private PolicyPaths PathsFor(FolderPolicy folder)
     {
         string home = _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.HomeVariable) is { Length: > 0 } set ? set : "~";
-        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : Path.Combine(home, ".claude"), workingDirectory);
+        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : Path.Combine(home, ".claude"), folder.WorkingDirectory, folder.Kind, folder.WriteProtected);
     }
 
     /// <summary>
@@ -1012,6 +1053,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     [LoggerMessage(EventId = 4022, Level = LogLevel.Warning, Message = "Unexpected control request from the CLI: {Subtype}; the turn is stopped")]
     private static partial void UnexpectedControlRequest(ILogger logger, string subtype);
+
+    // Feature 0004, section 10: a code only, never the folder.
+    [LoggerMessage(EventId = 4025, Level = LogLevel.Warning, Message = "Workspace check before spawn failed: {Code}")]
+    private static partial void WorkspaceCheckFailed(ILogger logger, string code);
 
     [LoggerMessage(EventId = 4016, Level = LogLevel.Warning, Message = "Tool ceiling reached with {OpenCalls} calls open")]
     private static partial void ToolCeilingReached(ILogger logger, int openCalls);

@@ -40,7 +40,7 @@ public sealed class PreflightTests : IDisposable
         Guid.Parse(arguments[^1]).ShouldNotBe(Guid.Parse(Recorded.Session));
         start.WorkingDirectory.ShouldBe(Work);
         start.Environment["CLAUDE_CONFIG_DIR"].ShouldBe(Config);
-        start.Environment.Keys.ShouldNotContain(name => name.Contains("TOKEN", StringComparison.Ordinal) || name.Contains("KEY", StringComparison.Ordinal));
+        start.Environment.Keys.ShouldNotContain(name => name.Contains("TOKEN", StringComparison.Ordinal) || (name.Contains("KEY", StringComparison.Ordinal) && !name.StartsWith("GIT_CONFIG_KEY_", StringComparison.Ordinal)));
         start.Environment.Keys.Order(StringComparer.Ordinal).ShouldBe(SpawnContract.Environment(_fixture.Options.PassThroughEnvironment, Config, token: null, bridge).Keys.Order(StringComparer.Ordinal));
         _fixture.Host.Reads.ShouldBe(0);
         FakeChildProcess process = _fixture.Launcher.Processes.ShouldHaveSingleItem();

@@ -43,6 +43,9 @@ public sealed record ClaudeCodeOptions
     /// <summary>The first bytes of a file (up to four), or null when it cannot be read. Replaced in tests.</summary>
     public Func<string, byte[]?> ReadFirstBytes { get; init; } = FileStart.Read;
 
+    /// <summary>Reads a worktree's <c>.git</c> file before a spawn (feature 0004, section 5.6): its text, at most 4 KiB, or null.</summary>
+    public Func<string, string?> ReadWorktreeLink { get; init; } = FileStart.ReadSmallText;
+
     /// <summary>How long the CLI has to answer when asked its version.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -110,6 +113,25 @@ public static class FileDigest
 /// <summary>Reads the start of a file, to tell a native executable from a script (feature 0002, section 2.2, step 3).</summary>
 public static class FileStart
 {
+    /// <summary>The most a worktree's <c>.git</c> file is read: one <c>gitdir:</c> line.</summary>
+    private const int MostLinkBytes = 4096;
+
+    /// <summary>A small text file's contents as UTF-8; null when it cannot be read or is larger than 4 KiB.</summary>
+    public static string? ReadSmallText(string path)
+    {
+        try
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            byte[] buffer = new byte[MostLinkBytes + 1];
+            int read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            return read > MostLinkBytes ? null : System.Text.Encoding.UTF8.GetString(buffer, 0, read);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private const int Length = 4;
 
     public static byte[]? Read(string path)

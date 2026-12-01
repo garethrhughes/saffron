@@ -27,7 +27,19 @@ public sealed class SpawnContractTests : IDisposable
 
     /// <summary>The 2b policy (feature 0003, section 3.3) for the fixture's paths, byte for byte.</summary>
     public const string Policy2b =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/data/scratch/0193a6f0c0de7000a000000000000001"]}},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/data/scratch/0193a6f0c0de7000a000000000000001"]}},"disableAllHooks":true}""";
+
+    /// <summary>Feature 0004, section 5.5: a worktree's policy, byte for byte: the project rules, its git dir and common dir write-denied.</summary>
+    public const string PolicyWorktree =
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/home/someone/.local/share/saffron/worktrees/p1/t1"],"denyWrite":["/home/someone/src/app/.git/worktrees/t1","/home/someone/src/app/.git"]}},"disableAllHooks":true}""";
+
+    /// <summary>Feature 0004, section 5.5: a checkout's policy with a tree hooks folder (section 5.4), byte for byte.</summary>
+    public const string PolicyCheckout =
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.husky/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/home/someone/src/app"],"denyWrite":["/home/someone/src/app/.git","/home/someone/src/app/.husky"]}},"disableAllHooks":true}""";
+
+    /// <summary>Feature 0004, section 5.5: a checkout of a folder that is not a repository: no <c>denyWrite</c> at all.</summary>
+    public const string PolicyNotRepository =
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/home/someone/notes"]}},"disableAllHooks":true}""";
 
     /// <summary>The inline <c>--mcp-config</c> (section 3.2), byte for byte.</summary>
     public const string McpConfig =
@@ -64,8 +76,68 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(5);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(5);
+        SpawnContract.Version.ShouldBe(6);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(6);
+    }
+
+    [Fact]
+    public void A_worktree_turn_starts_in_the_worktree_with_its_git_dirs_write_denied()
+    {
+        PolicyPaths paths = new(
+            "/home/someone/.local/share/saffron", "/home/someone/.claude", "/home/someone/.local/share/saffron/worktrees/p1/t1", FolderKind.Worktree,
+            ["/home/someone/src/app/.git/worktrees/t1", "/home/someone/src/app/.git"]);
+
+        System.Text.Encoding.UTF8.GetBytes(SpawnContract.Policy(paths)).ShouldBe(System.Text.Encoding.UTF8.GetBytes(PolicyWorktree));
+    }
+
+    [Fact]
+    public void A_checkout_turn_protects_its_git_dir_and_the_tree_hooks_folder()
+    {
+        PolicyPaths paths = new(
+            "/home/someone/.local/share/saffron", "/home/someone/.claude", "/home/someone/src/app", FolderKind.Checkout,
+            ["/home/someone/src/app/.git", "/home/someone/src/app/.husky"]);
+
+        System.Text.Encoding.UTF8.GetBytes(SpawnContract.Policy(paths)).ShouldBe(System.Text.Encoding.UTF8.GetBytes(PolicyCheckout));
+    }
+
+    [Fact]
+    public void A_folder_that_is_not_a_repository_has_no_deny_write()
+    {
+        PolicyPaths paths = new("/home/someone/.local/share/saffron", "/home/someone/.claude", "/home/someone/notes", FolderKind.Checkout, []);
+
+        System.Text.Encoding.UTF8.GetBytes(SpawnContract.Policy(paths)).ShouldBe(System.Text.Encoding.UTF8.GetBytes(PolicyNotRepository));
+    }
+
+    [Fact]
+    public async Task A_project_turn_passes_its_kind_and_write_protected_folders_to_the_policy()
+    {
+        string checkout = Path.Combine(_fixture.Root, "repo");
+        string common = Path.Combine(checkout, ".git");
+        _fixture.Files.Folder(common);
+        _fixture.Files.Folder(checkout);
+        _fixture.Files.Ancestors(checkout);
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: checkout));
+
+        await _fixture.RunAsync(_fixture.ToolRequest() with { WorkingDirectory = checkout, Folder = FolderKind.Checkout, WriteProtectedDirectories = [common] });
+
+        List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
+        string policy = arguments[arguments.IndexOf("--settings") + 1];
+        policy.ShouldContain("\"denyWrite\":[\"" + common + "\"]");
+        policy.ShouldContain("\"Edit(./.mcp.json)\"");
+        policy.ShouldNotContain("\"Edit(./package.json)\"");
+    }
+
+    [Fact]
+    public void The_policy_denies_git_commit_push_and_gh_pr_in_every_kind()
+    {
+        foreach (FolderKind kind in Enum.GetValues<FolderKind>())
+        {
+            string policy = SpawnContract.Policy(new PolicyPaths("/d", "/h/.claude", "/w", kind, []));
+            foreach (string rule in (string[])["\"Bash(git commit:*)\"", "\"Bash(git push:*)\"", "\"Bash(gh pr:*)\""])
+            {
+                policy.ShouldContain(rule, customMessage: kind.ToString());
+            }
+        }
     }
 
     /// <summary>Departure X2b-B1: a text-only turn keeps slice 2a's contract exactly, with no bridge.</summary>
@@ -326,12 +398,30 @@ public sealed class SpawnContractTests : IDisposable
         {
             ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1",
             ["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1",
+            ["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"] = "1",
             ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
             ["CLAUDE_CODE_OAUTH_TOKEN"] = StubTurnHost.Token,
             ["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1",
             ["CLAUDE_CONFIG_DIR"] = _fixture.StateDirectory,
             ["DISABLE_ERROR_REPORTING"] = "1",
             ["DISABLE_TELEMETRY"] = "1",
+            ["GIT_CONFIG_COUNT"] = "7",
+            ["GIT_CONFIG_KEY_0"] = "core.hooksPath",
+            ["GIT_CONFIG_KEY_1"] = "core.fsmonitor",
+            ["GIT_CONFIG_KEY_2"] = "submodule.recurse",
+            ["GIT_CONFIG_KEY_3"] = "gc.auto",
+            ["GIT_CONFIG_KEY_4"] = "maintenance.auto",
+            ["GIT_CONFIG_KEY_5"] = "protocol.allow",
+            ["GIT_CONFIG_KEY_6"] = "credential.helper",
+            ["GIT_CONFIG_VALUE_0"] = "/dev/null",
+            ["GIT_CONFIG_VALUE_1"] = "false",
+            ["GIT_CONFIG_VALUE_2"] = "false",
+            ["GIT_CONFIG_VALUE_3"] = "0",
+            ["GIT_CONFIG_VALUE_4"] = "false",
+            ["GIT_CONFIG_VALUE_5"] = "never",
+            ["GIT_CONFIG_VALUE_6"] = "",
+            ["GIT_OPTIONAL_LOCKS"] = "0",
+            ["GIT_TERMINAL_PROMPT"] = "0",
             ["HOME"] = "/home/someone",
             ["PATH"] = "/opt/tools/bin:/usr/bin",
             ["https_proxy"] = "http://proxy.example.test:3128",
