@@ -28,6 +28,9 @@ public static class LeftoverTidy
     private const string CommonDirFile = "commondir";
     private static readonly byte[] CommonDirContent = "."u8.ToArray();
 
+    /// <summary>Tests only: called between the last check of the exclude file and its write (review F).</summary>
+    internal static readonly AsyncLocal<Action<string>?> BeforeExcludeWrite = new();
+
     public static LeftoverRecord Record(IEnumerable<LeftoverPlace> places, string? excludeFile)
     {
         ArgumentNullException.ThrowIfNull(places);
@@ -98,13 +101,42 @@ public static class LeftoverTidy
             }
         }
 
+        // Review F: read again just before writing, and replace the file whole by a rename in its own folder, so a line the
+        // user added meanwhile is never lost and no reader sees it half written. Residual: the moment between the two.
+        BeforeExcludeWrite.Value?.Invoke(file);
+        if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(now))
+        {
+            return ExcludeOutcome.ExcludeChanged;
+        }
+
         if (before is null)
         {
             File.Delete(file);
+            return ExcludeOutcome.Stripped;
         }
-        else
+
+        string temporary = Path.Combine(Path.GetDirectoryName(file)!, "." + Path.GetFileName(file) + ".saffron-" + Guid.NewGuid().ToString("N"));
+        try
         {
-            File.WriteAllBytes(file, recorded);
+            using (FileStream written = new(temporary, FileMode.CreateNew, FileAccess.Write))
+            {
+                written.Write(recorded);
+                written.Flush(flushToDisk: true);
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(temporary, File.GetUnixFileMode(file));
+            }
+
+            File.Move(temporary, file, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
         }
 
         return ExcludeOutcome.Stripped;

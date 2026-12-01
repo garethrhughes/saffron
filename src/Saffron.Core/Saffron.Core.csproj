@@ -5,6 +5,11 @@
     <RootNamespace>Saffron.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Review F: the exclude write-back's test hook (LeftoverTidy.BeforeExcludeWrite). -->
+    <InternalsVisibleTo Include="Saffron.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Saffron.Contracts\Saffron.Contracts.csproj" />
     <ProjectReference Include="..\Saffron.Bridge.Protocol\Saffron.Bridge.Protocol.csproj" />
   </ItemGroup>

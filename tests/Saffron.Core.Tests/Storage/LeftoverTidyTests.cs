@@ -46,6 +46,52 @@ public sealed class LeftoverTidyTests : IDisposable
     }
 
     [Fact]
+    public void An_exclude_file_changed_between_the_check_and_the_write_is_left_as_it_is()
+    {
+        // Review F (reviewer 8): read again just before writing.
+        Directory.CreateDirectory(Path.GetDirectoryName(Exclude)!);
+        File.WriteAllText(Exclude, "# mine\n");
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+        File.AppendAllText(Exclude, Encoding.UTF8.GetString(Block));
+        LeftoverTidy.BeforeExcludeWrite.Value = path => File.AppendAllText(path, "/typed-by-the-user\n");
+
+        try
+        {
+            LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.ExcludeChanged);
+        }
+        finally
+        {
+            LeftoverTidy.BeforeExcludeWrite.Value = null;
+        }
+
+        File.ReadAllText(Exclude).ShouldEndWith("/typed-by-the-user\n");
+    }
+
+    [Fact]
+    public void A_stripped_exclude_file_is_replaced_whole_and_leaves_no_temporary_file()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Exclude)!);
+        File.WriteAllText(Exclude, "# mine\n");
+        LeftoverRecord record = LeftoverTidy.Record([], Exclude);
+        File.AppendAllText(Exclude, Encoding.UTF8.GetString(Block));
+        long before = Inode(Exclude);
+
+        LeftoverTidy.Tidy(record, Block).Exclude.ShouldBe(ExcludeOutcome.Stripped);
+
+        File.ReadAllText(Exclude).ShouldBe("# mine\n");
+        Inode(Exclude).ShouldNotBe(before);
+        Directory.GetFiles(Path.GetDirectoryName(Exclude)!).ShouldBe([Exclude]);
+    }
+
+    private static long Inode(string path)
+    {
+        using System.Diagnostics.Process stat = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("stat", ["-c", "%i", path]) { RedirectStandardOutput = true })!;
+        string text = stat.StandardOutput.ReadToEnd();
+        stat.WaitForExit();
+        return long.Parse(text.Trim(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
     public void A_folder_with_something_in_it_stays()
     {
         Directory.CreateDirectory(Folder);
