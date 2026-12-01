@@ -66,6 +66,18 @@ public sealed class Gtk4KeyTests
     }
 
     [Fact]
+    public void A_shortcut_registered_shell_safe_is_pressed_with_ctrl_and_shift_and_described_so()
+    {
+        Gtk4KeyboardService keyboard = new();
+        KeyChord diff = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
+        using IDisposable registration = keyboard.Register(diff, () => true);
+
+        keyboard.Dispatch(new KeyChord(KeyModifiers.Primary, "D")).ShouldBeFalse();
+        keyboard.Dispatch(new KeyChord(KeyModifiers.Primary | KeyModifiers.Shift, "D")).ShouldBeTrue();
+        keyboard.Describe(diff).ShouldBe("Ctrl Shift D");
+    }
+
+    [Fact]
     public void A_chord_nobody_registered_or_nobody_consumed_is_left_to_the_focused_control()
     {
         Gtk4KeyboardService keyboard = new();

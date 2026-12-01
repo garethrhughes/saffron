@@ -18,7 +18,7 @@ namespace Saffron.UI.Tests;
 /// </summary>
 public sealed class ChangesInThreadTests
 {
-    private static readonly KeyChord DiffChord = new(KeyModifiers.Primary, "D");
+    private static readonly KeyChord DiffChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
 
     private static ThreadViewModel Shown(Harness harness, ThreadId? id = null, ChangesPanelState? panel = null)
     {
@@ -84,7 +84,7 @@ public sealed class ChangesInThreadTests
         using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
 
         thread.DiffKeyCap.ShouldBe(harness.Keyboard.Describe(DiffChord));
-        thread.DiffKeyCap.ShouldBe("Primary D");
+        thread.DiffKeyCap.ShouldBe("Primary, ShiftWhereCtrl D");
     }
 
     [Fact]

@@ -21,7 +21,23 @@ public static class KeyCapText
     private const string WordSeparator = " ";
 
     public static string Describe(KeyChord chord, KeyCapStyle style) =>
-        style == KeyCapStyle.AppleSymbols ? AppleSymbols(chord) : Words(chord);
+        style == KeyCapStyle.AppleSymbols ? AppleSymbols(Resolve(chord, style)) : Words(Resolve(chord, style));
+
+    /// <summary>
+    /// The chord as the platform's keys press it: <see cref="KeyModifiers.ShiftWhereCtrl"/> becomes Shift where
+    /// Primary is Ctrl (the Words style) and goes on macOS.
+    /// </summary>
+    public static KeyChord Resolve(KeyChord chord, KeyCapStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        if (!chord.Modifiers.HasFlag(KeyModifiers.ShiftWhereCtrl))
+        {
+            return chord;
+        }
+
+        KeyModifiers rest = chord.Modifiers & ~KeyModifiers.ShiftWhereCtrl;
+        return chord with { Modifiers = style == KeyCapStyle.Words ? rest | KeyModifiers.Shift : rest };
+    }
 
     private static string Words(KeyChord chord)
     {

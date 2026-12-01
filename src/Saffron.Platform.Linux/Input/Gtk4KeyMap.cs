@@ -76,6 +76,9 @@ public static class Gtk4KeyMap
     }
 
     /// <summary>"Ctrl K", "Ctrl Shift P": Linux shows and uses Ctrl (ADR 0003, amendment of 2026-11-30).</summary>
-    public static string Describe(KeyChord chord) =>
-        KeyCapText.Describe(chord.Key == KeyNames.Enter && chord.Modifiers != KeyModifiers.None ? chord with { Key = ReturnGlyph } : chord, KeyCapStyle.Words);
+    public static string Describe(KeyChord chord)
+    {
+        chord = KeyCapText.Resolve(chord, KeyCapStyle.Words);
+        return KeyCapText.Describe(chord.Key == KeyNames.Enter && chord.Modifiers != KeyModifiers.None ? chord with { Key = ReturnGlyph } : chord, KeyCapStyle.Words);
+    }
 }

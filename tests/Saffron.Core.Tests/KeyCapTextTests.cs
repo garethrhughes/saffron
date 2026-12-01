@@ -26,4 +26,20 @@ public sealed class KeyCapTextTests
     {
         KeyCapText.Describe(new KeyChord(modifiers, key), KeyCapStyle.AppleSymbols).ShouldBe(text);
     }
+
+    [Theory]
+    [InlineData(KeyCapStyle.Words, "Ctrl Shift D")]
+    [InlineData(KeyCapStyle.AppleSymbols, "⌘D")]
+    public void A_shortcut_a_shell_would_take_gains_shift_only_where_primary_is_ctrl(KeyCapStyle style, string text)
+    {
+        KeyCapText.Describe(new KeyChord(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D"), style).ShouldBe(text);
+    }
+
+    [Theory]
+    [InlineData(KeyCapStyle.Words, KeyModifiers.Primary | KeyModifiers.Shift)]
+    [InlineData(KeyCapStyle.AppleSymbols, KeyModifiers.Primary)]
+    public void Resolving_gives_the_chord_the_platforms_keys_press(KeyCapStyle style, KeyModifiers pressed)
+    {
+        KeyCapText.Resolve(new KeyChord(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "T"), style).ShouldBe(new KeyChord(pressed, "T"));
+    }
 }

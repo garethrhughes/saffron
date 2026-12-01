@@ -24,8 +24,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Opening reads the newest 200 items; scrolling to the top pages 200 older ones.</summary>
     public const int PageSize = 200;
 
-    /// <summary>Opens and closes the Changes panel from anywhere in the window while a thread is shown (feature 0005, section 10.3; DQ-76).</summary>
-    public static readonly KeyChord DiffChord = new(KeyModifiers.Primary, "D");
+    /// <summary>
+    /// Opens and closes the Changes panel from anywhere in the window while a thread is shown (feature 0005, section 10.3;
+    /// DQ-76): Ctrl+Shift+D on Linux and Windows, where a shell owns Ctrl+D; ⌘D on macOS (delta 2026-12-01, item 5).
+    /// </summary>
+    public static readonly KeyChord DiffChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
 
     private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
 

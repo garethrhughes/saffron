@@ -8,6 +8,13 @@ public enum KeyModifiers
     Primary = 1,
     Shift = 2,
     Alt = 4,
+
+    /// <summary>
+    /// Shift where <see cref="Primary"/> is Ctrl (Linux and Windows), and nothing on macOS: for a shortcut whose
+    /// Ctrl+letter a shell owns, such as Ctrl+D and Ctrl+T. The key cap is the same everywhere in the app, so it
+    /// never changes under the user (DELTA-2026-12-01-design-answers.md, item 5). Each platform resolves it.
+    /// </summary>
+    ShiftWhereCtrl = 8,
 }
 
 /// <summary>

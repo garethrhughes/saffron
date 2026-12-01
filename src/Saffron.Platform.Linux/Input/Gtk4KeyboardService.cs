@@ -1,4 +1,5 @@
 using Saffron.Contracts.Input;
+using Saffron.Core.Input;
 
 namespace Saffron.Platform.Linux.Input;
 
@@ -15,6 +16,7 @@ public sealed class Gtk4KeyboardService : IKeyboardService
 
     public IDisposable Register(KeyChord chord, Func<bool> handler)
     {
+        chord = KeyCapText.Resolve(chord, KeyCapStyle.Words);
         if (!_handlers.TryGetValue(chord, out List<Func<bool>>? handlers))
         {
             handlers = [];
