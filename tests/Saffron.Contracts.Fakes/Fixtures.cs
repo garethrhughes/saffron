@@ -262,7 +262,7 @@ public static partial class Fixtures
     /// <summary>The frames' side panel, a connected provider and the Main frame's thread.</summary>
     private static FakeWorld Connected(TimeProvider? time, FixtureScreen screen)
     {
-        FakeWorld world = new(time) { Screen = screen, AvatarInitials = "GH", Reply = ExampleReply };
+        FakeWorld world = new(time) { Screen = screen, Reply = ExampleReply };
         world.Use(new FakeProviderSettings(Card(ProviderConnection.Connected, SecretStoreProblem.None, isStored: true, Runtime(RuntimeState.Found))));
         world.Use(new FakeWorkspaceService(new WorkspaceSnapshot(
             [new ThreadRow(OutlineThread, "Outline for the agents talk", ThreadState.Done, ThreadStateReason.None), new ThreadRow(EmbeddingThread, "Compare embedding models", ThreadState.Done, ThreadStateReason.None)],
@@ -276,7 +276,7 @@ public static partial class Fixtures
                 new ProjectRow("fragile", "fragile", []),
             ],
             new NewThreadSelected(new ScratchpadSource()),
-            NeedsYouCount: 1,
+            NeedsYou: [WorkflowFileThread],
             new ProviderFooter(ProviderName, CredentialLabel, ProviderConnection.Connected)))
         {
             DefaultComposer = new ComposerState(SendBlock.None, ReplyChips),
@@ -453,7 +453,7 @@ public static partial class Fixtures
         // A reply long enough to pause by hand, or by a script, before it ends.
         FakeWorld world = new(time) { Reply = [.. Enumerable.Repeat(ExampleReply, ScriptedReplyRepeats).SelectMany(blocks => blocks)] };
         world.Use(new FakeProviderSettings(Card(connection, problem, isStored, Runtime(RuntimeState.Found))));
-        world.Use(new FakeWorkspaceService(new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), 0, new ProviderFooter(ProviderName, CredentialLabel, connection)))
+        world.Use(new FakeWorkspaceService(new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), [], new ProviderFooter(ProviderName, CredentialLabel, connection)))
         {
             DefaultComposer = new ComposerState(block, ReplyChips),
         });

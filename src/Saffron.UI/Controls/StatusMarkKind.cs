@@ -28,4 +28,7 @@ public enum StatusMarkKind
 
     /// <summary>A connected provider: an 8 px dot in the ok colour.</summary>
     Connected,
+
+    /// <summary>A solid danger dot: the provider cannot run (the footer, token rejected or the runtime missing).</summary>
+    Broken,
 }

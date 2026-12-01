@@ -60,6 +60,7 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<IKeyboardService>(services => services.GetRequiredService<Gtk4KeyboardService>());
         builder.Services.AddSingleton<Gtk4FolderPicker>();
         builder.Services.AddSingleton<IFolderPicker>(services => services.GetRequiredService<Gtk4FolderPicker>());
+        builder.Services.AddSingleton<IClipboardWriter, Gtk4Clipboard>();
         builder.Services.AddSingleton<ShellViewModel>();
         builder.Services.AddSingleton<ShellPage>();
         builder.Services.AddSingleton<Gtk4Shell>();

@@ -25,7 +25,7 @@ public sealed class FakeWorkspaceService : IWorkspaceService
 
     public FakeWorkspaceService(WorkspaceSnapshot? snapshot = null)
     {
-        _snapshot = snapshot ?? new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+        _snapshot = snapshot ?? new WorkspaceSnapshot([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
         _feed = new Feed<WorkspaceDeltaBatch>(_gate);
     }
 
@@ -246,7 +246,7 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         ThreadRowChanged changed => Upsert(Remove(snapshot, changed.Row.Id), changed),
         ThreadRowRemoved removed => Remove(snapshot, removed.Id),
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
-        NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
+        NeedsYouChanged changed => snapshot with { NeedsYou = changed.OldestFirst },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
         ProjectChanged changed => snapshot with { Projects = [.. snapshot.Projects.Where(row => row.Id != changed.Project.Id).Take(changed.Index), changed.Project, .. snapshot.Projects.Where(row => row.Id != changed.Project.Id).Skip(changed.Index)] },
         ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(row => row.Id != removed.ProjectId)] },

@@ -8,8 +8,9 @@ using Xunit;
 namespace Saffron.Platform.Linux.Tests.Notifications;
 
 /// <summary>
-/// Feature 0003, section 6.5 and O-7: the notification says only "Saffron" and "A thread is waiting for you.", opens
-/// the thread when clicked, is withdrawn by its id, and is not sent when the app has no registered id.
+/// Feature 0003, section 6.5 and O-7, with DQ-40 (delta 2026-12-01): the notification says only "Saffron" and "An agent
+/// is waiting for you." with the app's icon, opens the thread when clicked, is withdrawn by its id, and is not sent when
+/// the app has no registered id or while the window has focus.
 /// </summary>
 public sealed class GioNotificationsTests
 {
@@ -25,9 +26,25 @@ public sealed class GioNotificationsTests
         GioNotification sent = _gio.Sent.ShouldHaveSingleItem();
         sent.Id.ShouldBe("request-1");
         sent.Title.ShouldBe("Saffron");
-        sent.Body.ShouldBe("A thread is waiting for you.");
+        sent.Body.ShouldBe("An agent is waiting for you.");
         sent.Action.ShouldBe("app.open-thread");
         sent.Target.ShouldBe("thread-7");
+    }
+
+    [Fact]
+    public void The_notification_shows_the_apps_icon()
+    {
+        new GioNotifications(_gio, NullLogger<GioNotifications>.Instance).NeedsYou(Thread, "request-1");
+
+        _gio.Sent.ShouldHaveSingleItem().IconName.ShouldBe("dev.saffron.app");
+    }
+
+    [Fact]
+    public void Nothing_is_sent_while_the_window_has_focus()
+    {
+        new GioNotifications(_gio, NullLogger<GioNotifications>.Instance, windowFocused: () => true).NeedsYou(Thread, "request-1");
+
+        _gio.Sent.ShouldBeEmpty();
     }
 
     [Fact]

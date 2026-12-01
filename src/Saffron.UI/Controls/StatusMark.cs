@@ -59,6 +59,7 @@ public sealed class StatusMark : ContentView
             StatusMarkKind.Queued => Bar(),
             StatusMarkKind.Working => Dot("Color.Warn"),
             StatusMarkKind.Connected => Dot("Color.Ok"),
+            StatusMarkKind.Broken => Dot("Color.Danger"),
             StatusMarkKind.NeedsYou => Filled(Diamond, Metrics.SidePanel.DiamondBox, "Color.Warn"),
             StatusMarkKind.Done => Stroked(Tick, "Color.Ok"),
             StatusMarkKind.Stopped => Stroked(Cross, "Color.Danger"),

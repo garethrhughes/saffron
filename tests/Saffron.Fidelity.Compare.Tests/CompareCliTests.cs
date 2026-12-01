@@ -14,9 +14,9 @@ public sealed class CompareCliTests : IDisposable
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     [Theory]
-    [InlineData("WsNew", 28)]
-    [InlineData("Main", 27)]
-    [InlineData("Providers", 22)]
+    [InlineData("WsNew", 27)]
+    [InlineData("Main", 26)]
+    [InlineData("Providers", 21)]
     public void Every_slice_1_expectation_names_an_element_of_the_real_reference_file(string frame, int elements)
     {
         // A dump with nothing in it: every row must be MISSING because the dump lacks it, never because the

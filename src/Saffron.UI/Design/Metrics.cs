@@ -75,6 +75,13 @@ public static class Metrics
         public const double PillDiamondRadius = 1;
         public const double PillDiamondRotation = 45;
 
+        /// <summary>The fixture banner (frame States): 1px warn border, padding 3 by 9.</summary>
+        public const double FixtureBannerBorder = 1;
+        public const double FixtureBannerPaddingVertical = 3;
+        public const double FixtureBannerPaddingHorizontal = 9;
+
+        public static readonly Thickness FixtureBannerPadding = new(FixtureBannerPaddingHorizontal, FixtureBannerPaddingVertical);
+
         /// <summary>Linux (GTK style): three round buttons at the far right.</summary>
         public const double WindowButtonSize = 24;
         public const double WindowButtonGap = 8;
@@ -106,8 +113,6 @@ public static class Metrics
         public const double IndicatorHeight = 20;
         public const double IndicatorRadius = 3;
         public const double IndicatorTop = 9;
-
-        public const double AvatarSize = 30;
 
         public static readonly Thickness Padding = new(0, PaddingVertical);
         public static readonly Thickness NewThreadMargin = new(0, 0, 0, NewThreadBottomMargin);
@@ -143,8 +148,8 @@ public static class Metrics
         public const double DoneTickSize = 12;
         public const double DoneTickStroke = 3;
 
-        /// <summary>The frames disagree: WsNew gives the marks a 2px side margin, Main gives none. One pixel is within tolerance of both.</summary>
-        public const double MarkSideMargin = 1;
+        /// <summary>No side margin: Main draws the marks flush, and WsNew was redrawn to match (delta 2026-12-01, status marks).</summary>
+        public const double MarkSideMargin = 0;
 
         /// <summary>The needs-you diamond is a 7px square turned 45 degrees: its drawn box is its diagonal.</summary>
         public const double DiamondBox = 10;
@@ -157,6 +162,19 @@ public static class Metrics
         public static readonly Thickness SectionLabelMargin = new(RowPaddingHorizontal, SectionLabelMarginTop, RowPaddingHorizontal, SectionLabelMarginBottom);
         public static readonly Thickness FooterPadding = new(FooterPaddingHorizontal, FooterPaddingVertical);
         public static readonly Thickness MarkMargin = new(MarkSideMargin, 0);
+
+        /// <summary>
+        /// The needs-you diamond: the frames give the 7px square a 7px slot and turn it, so its 10px drawn box overhangs
+        /// the slot by 1.5px each side (Main and WsNew agree at 277.5, delta 2026-12-01).
+        /// </summary>
+        public const double DiamondOverhang = (DiamondBox - Marks.Diamond) / 2;
+
+        public static readonly Thickness DiamondMargin = new(0, 0, -DiamondOverhang, 0);
+
+        /// <summary>"No threads yet" (frame FirstRun): padding 4 by 9 above, 2 below.</summary>
+        public static readonly Thickness EmptyNotePadding = new(RowPaddingHorizontal, EmptyNotePaddingTop, RowPaddingHorizontal, EmptyNotePaddingBottom);
+        public const double EmptyNotePaddingTop = 4;
+        public const double EmptyNotePaddingBottom = 2;
     }
 
     public static class ThreadHeader
@@ -281,8 +299,29 @@ public static class Metrics
     {
         public const double MarkSize = 28;
         public const double MarkStroke = 1.5;
+
+        /// <summary>The crocus, single colour in the secondary ink at 80% (WsNew, delta 2026-12-01).</summary>
+        public const double MarkOpacity = 0.8;
         public const double Gap = 8;
         public const double Padding = 24;
+    }
+
+    /// <summary>
+    /// A start-up page and a destination that is not built (frame Dialogs, DQ-24 and DQ-25): centred, the 40px mark at
+    /// 50% or the rail icon at 80%, 10 between, a sentence at most 360 wide, the buttons 4 further down.
+    /// </summary>
+    public static class StartupPage
+    {
+        public const double MarkSize = 40;
+        public const double MarkOpacity = 0.5;
+        public const double IconStroke = 1.5;
+        public const double IconOpacity = 0.8;
+        public const double Gap = 10;
+        public const double Padding = 20;
+        public const double SentenceMaxWidth = 360;
+        public const double ButtonsTopMargin = 4;
+
+        public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
     }
 
     /// <summary>The transcript (Main, section "Thread").</summary>

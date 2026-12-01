@@ -90,10 +90,23 @@
         <VerticalStackLayout Grid.Row="1" Spacing="{x:Static d:Metrics+EmptyState.Gap}"
                              Padding="{x:Static d:Metrics+EmptyState.Padding}"
                              HorizontalOptions="Center" VerticalOptions="Center">
-            <Path c:Icon.Data="{x:Static c:IconPaths.EmptyThread}"
-                  c:Icon.Size="{x:Static d:Metrics+EmptyState.MarkSize}"
-                  c:Icon.StrokeWidth="{x:Static d:Metrics+EmptyState.MarkStroke}"
-                  Stroke="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
+            <!-- The crocus, single colour (WsNew, delta 2026-12-01): the three petals, no threads. -->
+            <Grid WidthRequest="{x:Static d:Metrics+EmptyState.MarkSize}" HeightRequest="{x:Static d:Metrics+EmptyState.MarkSize}"
+                  Opacity="{x:Static d:Metrics+EmptyState.MarkOpacity}" HorizontalOptions="Center"
+                  AutomationProperties.IsInAccessibleTree="False">
+                <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}" c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                      c:Icon.Size="{x:Static d:Metrics+EmptyState.MarkSize}" c:Icon.Filled="True" c:Icon.Rotation="-30"
+                      c:Icon.PivotX="{x:Static d:Metrics+TopBar.MarkPivotX}" c:Icon.PivotY="{x:Static d:Metrics+TopBar.MarkPivotY}"
+                      Fill="{DynamicResource Color.TextSecondary}" />
+                <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}" c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                      c:Icon.Size="{x:Static d:Metrics+EmptyState.MarkSize}" c:Icon.Filled="True"
+                      c:Icon.Rotation="{x:Static d:Metrics+TopBar.MarkSidePetalRotation}"
+                      c:Icon.PivotX="{x:Static d:Metrics+TopBar.MarkPivotX}" c:Icon.PivotY="{x:Static d:Metrics+TopBar.MarkPivotY}"
+                      Fill="{DynamicResource Color.TextSecondary}" />
+                <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}" c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                      c:Icon.Size="{x:Static d:Metrics+EmptyState.MarkSize}" c:Icon.Filled="True"
+                      Fill="{DynamicResource Color.TextSecondary}" />
+            </Grid>
             <Label Text="{Binding EmptyStateText}" Style="{StaticResource Text.EmptyState}"
                    TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
         </VerticalStackLayout>

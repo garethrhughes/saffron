@@ -32,11 +32,23 @@ public sealed partial class ShellViewModel : ObservableObject
 {
     public static readonly KeyChord CommandBarChord = new(KeyModifiers.Primary, "K");
 
-    private readonly IWindowChrome _windowChrome;
+    /// <summary>The window's title alone, and its end after a thread's or a page's name (item 7).</summary>
+    public const string AppName = "Saffron";
 
-    public ShellViewModel(IWindowChrome windowChrome, IKeyboardService keyboard)
+    /// <summary>Above nine the pill stops counting (item 18).</summary>
+    public const int NeedsYouCountShown = 9;
+
+    private const string TitleSeparator = " — ";
+
+    private readonly IWindowChrome _windowChrome;
+    private readonly IClipboardWriter? _clipboard;
+    private EngineStart? _start;
+
+    /// <param name="clipboard">Where Copy details puts its text; a head without a clipboard passes none and the button is not offered.</param>
+    public ShellViewModel(IWindowChrome windowChrome, IKeyboardService keyboard, IClipboardWriter? clipboard = null)
     {
         _windowChrome = windowChrome;
+        _clipboard = clipboard;
         CommandBarShortcut = keyboard.Describe(CommandBarChord);
         RelayCommand<RailItem> select = new(item => SelectedDestination = item!.Destination);
         Destinations =
@@ -66,7 +78,11 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial RailDestination SelectedDestination { get; set; } = RailDestination.Workspace;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsSidePanel))]
     public partial bool IsSidePanelVisible { get; set; } = true;
+
+    /// <summary>The side panel: toggled by the user, and never on a start-up page.</summary>
+    public bool ShowsSidePanel => IsSidePanelVisible && ShowsDestinations;
 
     /// <summary>How many threads are waiting on the user. The status pill is hidden at zero.</summary>
     [ObservableProperty]
@@ -74,17 +90,19 @@ public sealed partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(NeedsYouText))]
     public partial int ThreadsNeedingYou { get; set; }
 
-    /// <summary>Initials on the rail's avatar. Empty hides it: Saffron has no account (design question DQ-11).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAvatar))]
-    public partial string AvatarInitials { get; set; } = string.Empty;
-
     public bool HasThreadsNeedingYou => ThreadsNeedingYou > 0;
 
-    /// <summary>"1 needs you", as the frame writes it; "2 need you" for any other count.</summary>
-    public string NeedsYouText => string.Create(CultureInfo.CurrentCulture, $"{ThreadsNeedingYou} {(ThreadsNeedingYou == 1 ? "needs" : "need")} you");
+    /// <summary>"1 needs you", as the frame writes it; "2 need you" for any other count; "9+ need you" above nine (item 18).</summary>
+    public string NeedsYouText => ThreadsNeedingYou > NeedsYouCountShown
+        ? string.Create(CultureInfo.CurrentCulture, $"{NeedsYouCountShown}+ need you")
+        : string.Create(CultureInfo.CurrentCulture, $"{ThreadsNeedingYou} {(ThreadsNeedingYou == 1 ? "needs" : "need")} you");
 
-    public bool HasAvatar => AvatarInitials.Length > 0;
+    /// <summary>The pill's tooltip: the thread a click opens (item 19).</summary>
+    [ObservableProperty]
+    public partial string NeedsYouTooltip { get; private set; } = string.Empty;
+
+    /// <summary>The app's version, set by the head: Copy details carries it.</summary>
+    public string AppVersion { get; set; } = string.Empty;
 
     /// <summary>
     /// The fixture this window is showing in place of the real engine or the real data; empty for the real
@@ -97,12 +115,16 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsFixture => FixtureName.Length > 0;
 
-    /// <summary>PLACEHOLDER: how a window that is not showing real data says so is not designed.</summary>
+    /// <summary>A pill after the needs-you pill: warn border and text, no fill, Geist Mono 11 (frame States, fixture banner).</summary>
     public string FixtureBanner => $"FIXTURE {FixtureName}: not your real data";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsStartupError), nameof(ShowsWorkspace), nameof(ShowsSettings), nameof(ShowsNotBuilt))]
+    [NotifyPropertyChangedFor(nameof(IsStartupError), nameof(ShowsWorkspace), nameof(ShowsSettings), nameof(ShowsNotBuilt), nameof(ShowsDestinations), nameof(ShowsSidePanel))]
     public partial AppStage Stage { get; private set; } = AppStage.Starting;
+
+    /// <summary>The window's title: the open thread's or the page's name, then " — Saffron"; "Saffron" alone otherwise (item 7).</summary>
+    [ObservableProperty]
+    public partial string WindowTitle { get; private set; } = AppName;
 
     /// <summary>The Workspace destination, once the engine is ready.</summary>
     [ObservableProperty]
@@ -112,30 +134,41 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     public partial SettingsViewModel? Settings { get; private set; }
 
-    /// <summary>PLACEHOLDER (design question DQ-24): the start-up error page's sentence.</summary>
+    /// <summary>The start-up page's title (DQ-24, frame Dialogs).</summary>
+    [ObservableProperty]
+    public partial string StartupTitle { get; private set; } = string.Empty;
+
+    /// <summary>The start-up page's one sentence.</summary>
     [ObservableProperty]
     public partial string StartupErrorText { get; private set; } = string.Empty;
 
-    /// <summary>Where the log is, so the user can find it.</summary>
+    /// <summary>The start-up page offers Copy details: its page asks for one and the head has a clipboard.</summary>
+    [ObservableProperty]
+    public partial bool ShowsCopyDetails { get; private set; }
+
+    /// <summary>Where the log is: Copy details carries it.</summary>
     [ObservableProperty]
     public partial string LogDirectory { get; private set; } = string.Empty;
 
-    public string StartupErrorTitle { get; } = "Saffron couldn't start";
-
-    public string LogDirectoryLabel { get; } = "The log is in";
-
     public bool IsStartupError => Stage == AppStage.StartupError;
+
+    /// <summary>The rail, the side panel and the command field: not on a start-up page, which has the top bar and no destinations.</summary>
+    public bool ShowsDestinations => Stage != AppStage.StartupError;
 
     public bool ShowsWorkspace => Stage == AppStage.Ready && SelectedDestination == RailDestination.Workspace;
 
     public bool ShowsSettings => Stage == AppStage.Ready && SelectedDestination == RailDestination.Settings;
 
-    /// <summary>PLACEHOLDER (design question DQ-25): a destination that is not built shows its name and "Not built yet."</summary>
-    public bool ShowsNotBuilt => Stage == AppStage.Ready && SelectedDestination is RailDestination.Workflows or RailDestination.AgentsAndSkills or RailDestination.RunHistory;
+    /// <summary>A destination that is not built: its rail icon at 40px, its name and "Not in this version yet." (DQ-25, frame Dialogs).</summary>
+    public bool ShowsNotBuilt => Stage == AppStage.Ready && IsNotBuilt(SelectedDestination);
 
-    public string NotBuiltTitle => Destinations.Concat(BottomDestinations).First(item => item.Destination == SelectedDestination).Label;
+    public string NotBuiltTitle => Selected.Label;
 
-    public string NotBuiltText { get; } = "Not built yet.";
+    public string NotBuiltIcon => Selected.IconData;
+
+    public string NotBuiltText { get; } = "Not in this version yet.";
+
+    private RailItem Selected => Destinations.Concat(BottomDestinations).First(item => item.Destination == SelectedDestination);
 
     /// <summary>The engine started: the destinations get their view models. Call on the UI thread.</summary>
     public void ShowReady(WorkspaceViewModel workspace, SettingsViewModel settings)
@@ -144,21 +177,72 @@ public sealed partial class ShellViewModel : ObservableObject
         Settings = settings;
         workspace.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(WorkspaceViewModel.NeedsYouCount))
+            switch (args.PropertyName)
             {
-                ThreadsNeedingYou = workspace.NeedsYouCount;
+                case nameof(WorkspaceViewModel.NeedsYouCount):
+                    ThreadsNeedingYou = workspace.NeedsYouCount;
+                    break;
+                case nameof(WorkspaceViewModel.NextWaitingTitle):
+                    NeedsYouTooltip = workspace.NextWaitingTitle;
+                    break;
+                case nameof(WorkspaceViewModel.OpenThreadTitle):
+                    UpdateWindowTitle();
+                    break;
+            }
+        };
+        settings.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SettingsViewModel.SelectedSection))
+            {
+                UpdateWindowTitle();
             }
         };
         ThreadsNeedingYou = workspace.NeedsYouCount;
+        NeedsYouTooltip = workspace.NextWaitingTitle;
         Stage = AppStage.Ready;
+        UpdateWindowTitle();
     }
 
-    /// <summary>The engine did not start. Call on the UI thread.</summary>
+    /// <summary>The engine did not start: its start-up page, and no service is ever called. Call on the UI thread.</summary>
     public void ShowStartupError(EngineStart start)
     {
-        StartupErrorText = RunSentences.ForStartup(start.Outcome);
+        _start = start;
+        StartupPage page = StartupPage.For(start.Outcome);
+        StartupTitle = page.Title;
+        StartupErrorText = page.Sentence;
+        ShowsCopyDetails = page.CopiesDetails && _clipboard is not null;
         LogDirectory = start.LogDirectory;
         Stage = AppStage.StartupError;
+        UpdateWindowTitle();
+    }
+
+    /// <summary>The pill: the Workspace, with the thread that has waited longest, or the next one (item 19).</summary>
+    [RelayCommand]
+    public Task OpenNextWaitingAsync()
+    {
+        if (Workspace is not { } workspace)
+        {
+            return Task.CompletedTask;
+        }
+
+        SelectedDestination = RailDestination.Workspace;
+        return workspace.OpenNextWaitingAsync();
+    }
+
+    /// <summary>Quit on a start-up page: closing the one window ends the app.</summary>
+    [RelayCommand]
+    private void Quit() => _windowChrome.Close();
+
+    /// <summary>Copy details: the version, the outcome and the log folder, on the clipboard. Nothing is sent anywhere.</summary>
+    [RelayCommand]
+    private void CopyDetails()
+    {
+        if (_clipboard is null || _start is null)
+        {
+            return;
+        }
+
+        _clipboard.SetText($"{AppName} {AppVersion}\nStart-up: {_start.Outcome}\nLog folder: {_start.LogDirectory}");
     }
 
     /// <summary>Opens Settings on Providers: where a blocked composer and an error row send the user.</summary>
@@ -175,6 +259,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowsSettings));
         OnPropertyChanged(nameof(ShowsNotBuilt));
         OnPropertyChanged(nameof(NotBuiltTitle));
+        OnPropertyChanged(nameof(NotBuiltIcon));
+        UpdateWindowTitle();
         if (value == RailDestination.Settings && Settings is { IsProviders: true } settings)
         {
             _ = settings.RefreshAsync();
@@ -205,6 +291,19 @@ public sealed partial class ShellViewModel : ObservableObject
 
     [RelayCommand]
     private void CloseWindow() => _windowChrome.Close();
+
+    private static bool IsNotBuilt(RailDestination destination) => destination is RailDestination.Workflows or RailDestination.AgentsAndSkills or RailDestination.RunHistory;
+
+    private void UpdateWindowTitle()
+    {
+        string name = Stage != AppStage.Ready ? string.Empty : SelectedDestination switch
+        {
+            RailDestination.Workspace => Workspace?.OpenThreadTitle ?? string.Empty,
+            RailDestination.Settings => Settings?.SelectedSection ?? string.Empty,
+            _ => Selected.Label,
+        };
+        WindowTitle = name.Length > 0 ? name + TitleSeparator + AppName : AppName;
+    }
 
     private void MarkSelection()
     {

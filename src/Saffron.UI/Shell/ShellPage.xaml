@@ -151,6 +151,7 @@
             <c:ContentButton Grid.Column="2" d:DesignId.Id="button:Search threads, agents and commands"
                              SemanticProperties.Description="Search threads, agents and commands"
                              Variant="CommandField" VerticalOptions="Center"
+                             IsVisible="{Binding ShowsDestinations}"
                              MaximumWidthRequest="{x:Static d:Metrics+TopBar.CommandFieldMaxWidth}">
             <Border HeightRequest="{x:Static d:Metrics+TopBar.CommandFieldHeight}"
                     Padding="{x:Static d:Metrics+TopBar.CommandFieldPadding}"
@@ -180,40 +181,49 @@
             </Border>
             </c:ContentButton>
 
-            <!-- PLACEHOLDER (no frame): a development fixture is on screen, not the user's data. It overlays the
-                 free space left of the command field, so it moves nothing the frames position. -->
+            <!-- A development fixture is on screen, not the user's data: warn border and text, no fill, Geist Mono 11 (frame
+                 States). The frame puts it after the pill; it is drawn just before it, over the free end of the command
+                 field's column, because a column of its own would move the field the frames centre. -->
             <Border Grid.Column="2" d:DesignId.Id="span:fixture-banner" InputTransparent="True"
-                    HorizontalOptions="Start" VerticalOptions="Center" StrokeThickness="0"
-                    Padding="{x:Static d:Metrics+TopBar.PillPadding}"
-                    BackgroundColor="{DynamicResource Color.Warn}"
+                    HorizontalOptions="End" VerticalOptions="Center"
+                    StrokeThickness="{x:Static d:Metrics+TopBar.FixtureBannerBorder}"
+                    Stroke="{DynamicResource Color.Warn}"
+                    Padding="{x:Static d:Metrics+TopBar.FixtureBannerPadding}"
                     SemanticProperties.Description="{Binding FixtureBanner}"
                     IsVisible="{Binding IsFixture}">
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
                 </Border.StrokeShape>
-                <Label Text="{Binding FixtureBanner}" Style="{StaticResource Text.TopBarPill}"
-                       TextColor="{DynamicResource Color.Surface}" />
+                <Label Text="{Binding FixtureBanner}" Style="{StaticResource Text.Mono11}"
+                       TextColor="{DynamicResource Color.Warn}" />
             </Border>
 
-            <Border Grid.Column="3" d:DesignId.Id="span:status-pill" c:WindowRegion.Kind="Interactive"
-                    Padding="{x:Static d:Metrics+TopBar.PillPadding}"
-                    VerticalOptions="Center" StrokeThickness="0"
-                    BackgroundColor="{DynamicResource Color.TopBarPillFill}"
-                    IsVisible="{Binding HasThreadsNeedingYou}">
-                <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
-                </Border.StrokeShape>
-                <HorizontalStackLayout Spacing="{x:Static d:Metrics+TopBar.PillGap}">
-                    <Rectangle WidthRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
-                               HeightRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
-                               RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
-                               RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
-                               Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
-                               Fill="{DynamicResource Color.AttentionBar}" VerticalOptions="Center" />
-                    <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
-                           TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
-                </HorizontalStackLayout>
-            </Border>
+            <!-- The needs-you pill is a button: it opens the thread that has waited longest, then the next, and its
+                 tooltip names it (items 18, 19). -->
+            <c:ContentButton Grid.Column="3" d:DesignId.Id="span:status-pill" c:WindowRegion.Kind="Interactive"
+                             Variant="TopBarPill" VerticalOptions="Center"
+                             SemanticProperties.Description="{Binding NeedsYouText}"
+                             SemanticProperties.Hint="{Binding NeedsYouTooltip}"
+                             ToolTipProperties.Text="{Binding NeedsYouTooltip}"
+                             Command="{Binding OpenNextWaitingCommand}"
+                             IsVisible="{Binding HasThreadsNeedingYou}">
+                <Border Padding="{x:Static d:Metrics+TopBar.PillPadding}" StrokeThickness="0"
+                        BackgroundColor="{DynamicResource Color.TopBarPillFill}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                    </Border.StrokeShape>
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+TopBar.PillGap}">
+                        <Rectangle WidthRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
+                                   HeightRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
+                                   RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
+                                   RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
+                                   Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
+                                   Fill="{DynamicResource Color.AttentionBar}" VerticalOptions="Center" />
+                        <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
+                               TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+                </Border>
+            </c:ContentButton>
 
             <!-- Linux (GTK style): shown only where the app draws its own window frame. -->
             <HorizontalStackLayout Grid.Column="4" d:DesignId.Id="div:Window controls"
@@ -247,6 +257,7 @@
 
             <!-- Rail -->
             <Grid Grid.Column="0" d:DesignId.Id="nav:Destinations" SemanticProperties.Description="Destinations"
+                  IsVisible="{Binding ShowsDestinations}"
                   WidthRequest="{x:Static d:Metrics+Rail.Width}"
                   Padding="{x:Static d:Metrics+Rail.Padding}"
                   RowDefinitions="Auto,*,Auto" RowSpacing="0"
@@ -278,28 +289,14 @@
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Rail.ItemGap}"
                                          BindableLayout.ItemsSource="{Binding BottomDestinations}"
                                          BindableLayout.ItemTemplate="{StaticResource RailItemTemplate}" />
-                    <Border d:DesignId.Id="span:avatar"
-                            WidthRequest="{x:Static d:Metrics+Rail.AvatarSize}"
-                            HeightRequest="{x:Static d:Metrics+Rail.AvatarSize}"
-                            HorizontalOptions="Center" StrokeThickness="0"
-                            BackgroundColor="{DynamicResource Color.Primary}"
-                            IsVisible="{Binding HasAvatar}">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
-                        </Border.StrokeShape>
-                        <Label Text="{Binding AvatarInitials}" Style="{StaticResource Text.Avatar}"
-                               TextColor="{DynamicResource Color.PrimaryFg}"
-                               HorizontalOptions="Center" VerticalOptions="Center" />
-                    </Border>
                 </VerticalStackLayout>
             </Grid>
 
             <!-- Side panel: 248 wide with its 1px right border inside it. What it lists follows the destination. -->
-            <Grid Grid.Column="1" x:Name="SidePanel"
+            <Grid Grid.Column="1" x:Name="SidePanel" IsVisible="{Binding ShowsSidePanel}"
                   WidthRequest="{x:Static d:Metrics+SidePanel.Width}"
                   ColumnDefinitions="*,Auto" ColumnSpacing="0"
-                  BackgroundColor="{DynamicResource Color.PanelBg}"
-                  IsVisible="{Binding IsSidePanelVisible}">
+                  BackgroundColor="{DynamicResource Color.PanelBg}">
                 <Grid Grid.Column="0" IsVisible="{Binding ShowsWorkspace}">
                     <w:SidePanelView BindingContext="{Binding Workspace}" />
                 </Grid>
@@ -341,28 +338,75 @@
                     </Grid>
                 </Grid>
 
-                <!-- PLACEHOLDER (DQ-25): a destination that is not built. -->
-                <VerticalStackLayout IsVisible="{Binding ShowsNotBuilt}"
-                                     Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
-                                     Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
-                    <Label Text="{Binding NotBuiltTitle}" Style="{StaticResource Text.PageTitle}"
-                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                <!-- DQ-25 (frame Dialogs): a destination that is not built: its rail icon at 40px, its name, one line. -->
+                <VerticalStackLayout IsVisible="{Binding ShowsNotBuilt}" d:DesignId.Id="page:not-built"
+                                     Padding="{x:Static d:Metrics+StartupPage.Padding}"
+                                     Spacing="{x:Static d:Metrics+StartupPage.Gap}"
+                                     HorizontalOptions="Center" VerticalOptions="Center">
+                    <Path c:Icon.Data="{Binding NotBuiltIcon}"
+                          c:Icon.Size="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+StartupPage.IconStroke}"
+                          Opacity="{x:Static d:Metrics+StartupPage.IconOpacity}"
+                          Stroke="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center"
+                          AutomationProperties.IsInAccessibleTree="False" />
+                    <Label Text="{Binding NotBuiltTitle}" Style="{StaticResource Text.ThreadTitle}"
+                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Center" />
                     <Label Text="{Binding NotBuiltText}" Style="{StaticResource Text.Body}"
-                           TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                           TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
                 </VerticalStackLayout>
 
-                <!-- PLACEHOLDER (DQ-24): the engine did not start. Nothing else is shown and nothing is called. -->
+                <!-- DQ-24 and "already running" (frame Dialogs): the engine did not start. A page in the window, the top bar
+                     and no destinations: the mark at 50%, a title, one sentence, the buttons. Nothing else is called. -->
                 <VerticalStackLayout IsVisible="{Binding IsStartupError}" d:DesignId.Id="page:startup-error"
-                                     Padding="{x:Static d:Metrics+Providers.HeaderPadding}"
-                                     Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
-                    <Label Text="{Binding StartupErrorTitle}" Style="{StaticResource Text.PageTitle}"
-                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                                     Padding="{x:Static d:Metrics+StartupPage.Padding}"
+                                     Spacing="{x:Static d:Metrics+StartupPage.Gap}"
+                                     HorizontalOptions="Center" VerticalOptions="Center">
+                    <Grid WidthRequest="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          HeightRequest="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          Opacity="{x:Static d:Metrics+StartupPage.MarkOpacity}"
+                          HorizontalOptions="Center" AutomationProperties.IsInAccessibleTree="False">
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          c:Icon.Filled="True"
+                          c:Icon.Rotation="-30"
+                          c:Icon.PivotX="{x:Static d:Metrics+TopBar.MarkPivotX}"
+                          c:Icon.PivotY="{x:Static d:Metrics+TopBar.MarkPivotY}"
+                          Fill="{DynamicResource Color.MarkPetalSide}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          c:Icon.Filled="True"
+                          c:Icon.Rotation="{x:Static d:Metrics+TopBar.MarkSidePetalRotation}"
+                          c:Icon.PivotX="{x:Static d:Metrics+TopBar.MarkPivotX}"
+                          c:Icon.PivotY="{x:Static d:Metrics+TopBar.MarkPivotY}"
+                          Fill="{DynamicResource Color.MarkPetalSide}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusPetal}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          c:Icon.Filled="True"
+                          Fill="{DynamicResource Color.MarkPetalCentre}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.CrocusThreads}"
+                          c:Icon.ViewBox="{x:Static d:Metrics+TopBar.MarkViewBox}"
+                          c:Icon.Size="{x:Static d:Metrics+StartupPage.MarkSize}"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+TopBar.MarkThreadStroke}"
+                          Stroke="{DynamicResource Color.SaffronGold}" />
+                    </Grid>
+                    <Label Text="{Binding StartupTitle}" Style="{StaticResource Text.ThreadTitle}"
+                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Center" />
                     <Label Text="{Binding StartupErrorText}" Style="{StaticResource Text.BodyWrap}"
-                           TextColor="{DynamicResource Color.TextPrimary}" HorizontalOptions="Start" />
-                    <Label Text="{Binding LogDirectoryLabel}" Style="{StaticResource Text.Body}"
-                           TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
-                    <c:SelectableLabel Text="{Binding LogDirectory}" Style="{StaticResource Text.Mono12}"
-                                       TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                           MaximumWidthRequest="{x:Static d:Metrics+StartupPage.SentenceMaxWidth}"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" />
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}" HorizontalOptions="Center"
+                                           Margin="{x:Static d:Metrics+StartupPage.ButtonsMargin}">
+                        <Button Text="Copy details" Style="{StaticResource Control.TextButton}"
+                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                Command="{Binding CopyDetailsCommand}" IsVisible="{Binding ShowsCopyDetails}" />
+                        <Button Text="Quit" Style="{StaticResource Control.TextButton}"
+                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextFilled}"
+                                Command="{Binding QuitCommand}" />
+                    </HorizontalStackLayout>
                 </VerticalStackLayout>
             </Grid>
         </Grid>

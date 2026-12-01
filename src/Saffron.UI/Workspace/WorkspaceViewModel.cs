@@ -1,12 +1,14 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Threads;
 
@@ -26,6 +28,9 @@ public enum SidePanelEntryKind
 
     /// <summary>A thread under a project, indented.</summary>
     ProjectThread,
+
+    /// <summary>"No threads yet" under an empty Scratchpad (DQ-19): 12px, the secondary ink.</summary>
+    EmptyNote,
 }
 
 /// <summary>One line of the side panel (docs/design/WsNew.dc.html, aside "Projects and threads").</summary>
@@ -65,6 +70,9 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 
     public bool HasMark => Mark != StatusMarkKind.None;
 
+    /// <summary>Where the mark sits: the diamond overhangs its slot as the frames draw it; the others are flush.</summary>
+    public Thickness MarkMargin => Mark == StatusMarkKind.NeedsYou ? Metrics.SidePanel.DiamondMargin : Metrics.SidePanel.MarkMargin;
+
     /// <summary>The mark's accessible name, as the frames label it.</summary>
     public string MarkLabel => Mark == StatusMarkKind.NeedsYou ? "Needs you" : "Working";
 
@@ -88,6 +96,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     public const string NewThreadRowText = "New thread";
     private const string NotConnectedText = "Not connected";
 
+    /// <summary>How long a refusal stays under Open folder when nothing else is picked (DQ-55, DQ-60).</summary>
+    public static readonly TimeSpan RefusalShownFor = TimeSpan.FromSeconds(10);
+
     /// <summary>Opens the folder chooser from anywhere in the window (feature 0004, section 9.5; DQ-6).</summary>
     public static readonly KeyChord OpenFolderChord = new(KeyModifiers.Primary, "O");
 
@@ -98,7 +109,8 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     private Subscription? _subscription;
     private IDisposable? _openFolderKey;
     private int _picking;
-    private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), 0, null);
+    private ITimer? _refusalTimer;
+    private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
     private bool _hasSnapshot;
 
     public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders)
@@ -108,6 +120,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         _folders = folders;
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
+        services.Providers.Changed += OnProvidersChanged;
     }
 
     /// <summary>Whether the Changes panel is open, for every thread this window shows (feature 0005, O-12): in memory, closed at start.</summary>
@@ -147,9 +160,32 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     public bool IsThread => Current is ThreadViewModel;
 
-    /// <summary>How many threads wait on the user: the top bar's pill. Always zero from the engine in slice 1.</summary>
+    /// <summary>How many threads wait on the user: the top bar's pill.</summary>
     [ObservableProperty]
     public partial int NeedsYouCount { get; private set; }
+
+    /// <summary>
+    /// The thread the pill opens (items 18 and 19): the one that has waited longest, or, while a waiting thread is open,
+    /// the one after it, round to the first. Null when nothing waits.
+    /// </summary>
+    [ObservableProperty]
+    public partial ThreadId? NextWaitingThread { get; private set; }
+
+    /// <summary>The title of <see cref="NextWaitingThread"/>: the pill's tooltip. Empty when nothing waits.</summary>
+    [ObservableProperty]
+    public partial string NextWaitingTitle { get; private set; } = string.Empty;
+
+    /// <summary>The open thread's title, for the window's title (item 7); empty on the new-thread form.</summary>
+    [ObservableProperty]
+    public partial string OpenThreadTitle { get; private set; } = string.Empty;
+
+    /// <summary>The pill: opens <see cref="NextWaitingThread"/>. Does nothing when nothing waits.</summary>
+    [RelayCommand]
+    public Task OpenNextWaitingAsync() => NextWaitingThread is { } thread ? SelectAsync(new ThreadSelected(thread)) : Task.CompletedTask;
+
+    /// <summary>The footer row: the whole row opens Providers (delta 2026-12-01, footer when not connected).</summary>
+    [RelayCommand]
+    private void OpenProviders() => _services.OpenProviders();
 
     [ObservableProperty]
     public partial bool HasFooter { get; private set; }
@@ -168,7 +204,14 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     /// <summary>The footer mark's accessible name.</summary>
     public string FooterMarkLabel => FooterMark == StatusMarkKind.Connected ? "Connected" : NotConnectedText;
 
+    /// <summary>The footer button's accessible name: what it says, and where it goes.</summary>
+    public string FooterAccessibleName => $"{FooterName}, {FooterDetail}. Open Providers";
+
     partial void OnFooterMarkChanged(StatusMarkKind value) => OnPropertyChanged(nameof(FooterMarkLabel));
+
+    partial void OnFooterNameChanged(string value) => OnPropertyChanged(nameof(FooterAccessibleName));
+
+    partial void OnFooterDetailChanged(string value) => OnPropertyChanged(nameof(FooterAccessibleName));
 
     public void Activate()
     {
@@ -195,6 +238,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
         try
         {
+            _services.Ui.Post(() => ShowRefusal(string.Empty));
             string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
             if (folder is null)
             {
@@ -202,8 +246,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
             }
 
             AddProjectResult result = await Task.Run(() => _workspace.AddProjectAsync(folder, CancellationToken.None)).ConfigureAwait(false);
-            string refusal = result is ProjectNotAdded refused ? PlaceSentences.ForRefusal(refused.Reason) : string.Empty;
-            _services.Ui.Post(() => RefusalText = refusal);
+            _services.Ui.Post(() => ShowRefusal(result is ProjectNotAdded refused ? PlaceSentences.ForRefusal(refused.Reason, ProjectName(refused.ExistingProjectId)) : string.Empty));
             if (result is ProjectNotAdded { Reason: ProjectRefusal.AlreadyOpen, ExistingProjectId: { } existing })
             {
                 await SelectAsync(new NewThreadSelected(new ProjectSource(existing))).ConfigureAwait(false);
@@ -227,6 +270,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         _hasSnapshot = true;
         NeedsYouCount = _snapshot.NeedsYouCount;
         ApplyFooter(_snapshot.Footer);
+        ApplyTitles();
         if (first || !Equals(before, _snapshot.Selection))
         {
             Show(_snapshot.Selection);
@@ -241,6 +285,8 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _services.Providers.Changed -= OnProvidersChanged;
+        _refusalTimer?.Dispose();
         _openFolderKey?.Dispose();
         _subscription?.Dispose();
         (Current as IDisposable)?.Dispose();
@@ -253,7 +299,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         ThreadRowChanged changed => Insert(Without(snapshot, changed.Row.Id), changed),
         ThreadRowRemoved removed => Without(snapshot, removed.Id),
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
-        NeedsYouCountChanged changed => snapshot with { NeedsYouCount = changed.Count },
+        NeedsYouChanged changed => snapshot with { NeedsYou = changed.OldestFirst },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
         ProjectChanged changed => WithProject(snapshot, changed),
         ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(project => project.Id != removed.ProjectId)] },
@@ -325,6 +371,10 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Connected: the provider at the left and the credential at the right. Otherwise "Not connected" at the left and the
+    /// reason at the right (frame FirstRun, delta 2026-12-01).
+    /// </summary>
     private void ApplyFooter(ProviderFooter? footer)
     {
         HasFooter = footer is not null;
@@ -333,10 +383,62 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
             return;
         }
 
-        bool connected = footer.Connection == ProviderConnection.Connected;
-        FooterName = footer.ProviderName;
-        FooterDetail = connected ? footer.CredentialLabel : NotConnectedText;
-        FooterMark = connected ? StatusMarkKind.Connected : StatusMarkKind.Waiting;
+        if (footer.Connection == ProviderConnection.Connected)
+        {
+            (FooterMark, FooterName, FooterDetail) = (StatusMarkKind.Connected, footer.ProviderName, footer.CredentialLabel);
+            return;
+        }
+
+        ProviderWords words = _services.Providers.Words;
+        (FooterMark, FooterName, FooterDetail) = footer.Connection switch
+        {
+            ProviderConnection.CredentialRejected => (StatusMarkKind.Broken, NotConnectedText, "Token rejected"),
+            ProviderConnection.RuntimeMissing => (StatusMarkKind.Broken, NotConnectedText, $"{words.Runtime} not found"),
+
+            // PLACEHOLDER (no frame): the three reasons the answer does not word.
+            ProviderConnection.RuntimeNotTrusted => (StatusMarkKind.Broken, NotConnectedText, $"{words.Runtime} not checked"),
+            ProviderConnection.SecretStoreUnavailable => (StatusMarkKind.Waiting, NotConnectedText, "Keychain unavailable"),
+            ProviderConnection.SecretStoreLocked => (StatusMarkKind.Waiting, NotConnectedText, "Keychain locked"),
+            _ => (StatusMarkKind.Waiting, NotConnectedText, "Add a token"),
+        };
+    }
+
+    private void OnProvidersChanged() => ApplyFooter(_snapshot.Footer);
+
+    /// <summary>The open thread's title and the pill's target, from the rows and the waiting list as they now are.</summary>
+    private void ApplyTitles()
+    {
+        ThreadId? open = (_snapshot.Selection as ThreadSelected)?.Id;
+        OpenThreadTitle = open is { } id ? TitleOf(id) : string.Empty;
+
+        IReadOnlyList<ThreadId> waiting = _snapshot.NeedsYou;
+        if (waiting.Count == 0)
+        {
+            (NextWaitingThread, NextWaitingTitle) = (null, string.Empty);
+            return;
+        }
+
+        int current = open is { } selected ? waiting.ToList().IndexOf(selected) : -1;
+        ThreadId next = waiting[(current + 1) % waiting.Count];
+        (NextWaitingThread, NextWaitingTitle) = (next, TitleOf(next));
+    }
+
+    private string TitleOf(ThreadId id) =>
+        _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).FirstOrDefault(row => row.Id == id)?.Title ?? string.Empty;
+
+    private string? ProjectName(string? projectId) =>
+        projectId is null ? null : _snapshot.Projects.FirstOrDefault(project => project.Id == projectId)?.Name ?? projectId;
+
+    /// <summary>Shows a refusal until the next pick or for ten seconds, whichever comes first; empty clears it. On the UI thread.</summary>
+    private void ShowRefusal(string refusal)
+    {
+        _refusalTimer?.Dispose();
+        _refusalTimer = null;
+        RefusalText = refusal;
+        if (refusal.Length > 0)
+        {
+            _refusalTimer = _services.Time.CreateTimer(_ => _services.Ui.Post(() => ShowRefusal(string.Empty)), null, RefusalShownFor, Timeout.InfiniteTimeSpan);
+        }
     }
 
     private void Rebuild()
@@ -344,19 +446,21 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         ThreadId? selected = (_snapshot.Selection as ThreadSelected)?.Id;
         ThreadSource? fresh = (_snapshot.Selection as NewThreadSelected)?.Source;
         List<SidePanelEntry> entries = [new SidePanelEntry(SidePanelEntryKind.SectionLabel, "SCRATCHPAD") { IsFirst = true }];
-        if (fresh is ScratchpadSource)
+        if (_snapshot.Scratchpad.Count == 0)
         {
-            // PLACEHOLDER (DQ-19): the frame draws the unsent thread's row under its project; a Scratchpad one goes first.
+            // DQ-19 (frame FirstRun): an empty Scratchpad says so, and draws no row for the unsent thread.
+            entries.Add(new SidePanelEntry(SidePanelEntryKind.EmptyNote, PlaceSentences.NoThreadsYet));
+        }
+        else if (fresh is ScratchpadSource)
+        {
+            // The frames draw the unsent thread's row under its project; a Scratchpad one goes first.
             entries.Add(new SidePanelEntry(SidePanelEntryKind.ScratchpadThread, NewThreadRowText) { IsSelected = true });
         }
 
         entries.AddRange(_snapshot.Scratchpad.Select(row => ThreadEntry(SidePanelEntryKind.ScratchpadThread, row, selected)));
 
-        // An empty section is not drawn; Open folder, below the list, is always there.
-        if (_snapshot.Projects.Count > 0)
-        {
-            entries.Add(new SidePanelEntry(SidePanelEntryKind.SectionLabel, "PROJECTS"));
-        }
+        // DQ-59: the label is always drawn; with no project, Open folder (below the list) is its only row.
+        entries.Add(new SidePanelEntry(SidePanelEntryKind.SectionLabel, "PROJECTS"));
 
         foreach (ProjectRow project in _snapshot.Projects)
         {

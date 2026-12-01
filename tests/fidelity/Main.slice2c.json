@@ -9,9 +9,6 @@
       "id": "button:Toggle side panel"
     },
     {
-      "id": "svg:Saffron mark"
-    },
-    {
       "id": "button:Search threads, agents and commands"
     },
     {
@@ -102,7 +99,7 @@
     },
     {
       "id": "button:Open folder",
-      "reference": "button:Open folder⌘O"
+      "reference": "button:Open folder⌘OCtrl O"
     }
   ]
 }

@@ -72,7 +72,6 @@ public static class TextStyles
     public const string Mono12 = "Text.Mono12";
     public const string MonoChip = "Text.MonoChip";
     public const string KeyCap = "Text.KeyCap";
-    public const string Avatar = "Text.Avatar";
     public const string TopBarName = "Text.TopBarName";
     public const string TopBarCommand = "Text.TopBarCommand";
     public const string TopBarShortcut = "Text.TopBarShortcut";
@@ -135,7 +134,6 @@ public static class TextStyles
         new(Mono12, Fonts.GeistMono400, 12, InheritedLineHeight),
         new(MonoChip, Fonts.GeistMono400, 12, InheritedLineHeight),
         new(KeyCap, Fonts.GeistMono400, 11, KeyCapLineHeight),
-        new(Avatar, Fonts.Geist600, 11, InheritedLineHeight),
         new(TopBarName, Fonts.Geist600, 13, InheritedLineHeight, TrackingEm: -0.005),
         new(TopBarCommand, Fonts.Geist400, 12, InheritedLineHeight),
         new(TopBarShortcut, Fonts.GeistMono400, 11, KeyCapLineHeight),

@@ -74,7 +74,6 @@ public sealed partial class Gtk4Shell
 
         // With no fixture the head runs on the engine, and the dump is of whatever that shows.
         FakeWorld? world = _services.GetService<FakeWorld>();
-        shell.AvatarInitials = world?.AvatarInitials ?? string.Empty;
         WhenStarted(shell, () =>
         {
             if (world?.Screen == FixtureScreen.Providers)

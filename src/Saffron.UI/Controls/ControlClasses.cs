@@ -15,6 +15,8 @@ public static class ControlClasses
 
     /// <summary>"Use this version anyway" (docs/design/ProvidersCard.dc.html, DQ-29): no fill, no visible border, warn ink.</summary>
     public const string TextGhostWarn = "text-ghost-warn";
+    /// <summary>A filled text button: Quit on a start-up page.</summary>
+    public const string TextFilled = "text-filled";
 
     /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
     public const string Field = "field";

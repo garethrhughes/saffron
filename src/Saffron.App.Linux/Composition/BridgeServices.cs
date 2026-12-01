@@ -6,6 +6,7 @@ using Saffron.Core.Notifications;
 using Saffron.Platform.Linux.Bridge;
 using Saffron.Platform.Linux.Notifications;
 using Saffron.Platform.Linux.Processes;
+using Saffron.Platform.Linux.Windowing;
 
 namespace Saffron.App.Linux.Composition;
 
@@ -29,7 +30,8 @@ public static class BridgeServices
         services.AddSingleton(bridge);
         services.AddSingleton<IPeerCredentialReader, SoPeerCredReader>();
         services.AddSingleton<IProcessInspector, ProcFsProcessInspector>();
-        services.AddSingleton<IUserNotifier>(provider => new GioNotifications(provider.GetRequiredService<ILoggerFactory>().CreateLogger<GioNotifications>()));
+        services.AddSingleton<IUserNotifier>(provider => new GioNotifications(
+            provider.GetRequiredService<ILoggerFactory>().CreateLogger<GioNotifications>(), provider.GetRequiredService<Gtk4WindowChrome>().HasFocus));
         services.AddSingleton(provider =>
         {
             IFileIdentityReader files = provider.GetRequiredService<IFileIdentityReader>();

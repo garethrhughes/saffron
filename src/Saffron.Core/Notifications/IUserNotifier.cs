@@ -4,7 +4,8 @@ namespace Saffron.Core.Notifications;
 
 /// <summary>
 /// The system notification for a thread that waits for the user (feature 0003, section 6.5). It carries no content:
-/// "Saffron" and "A thread is waiting for you." only (O-7). Platforms without one do nothing.
+/// "Saffron" and "An agent is waiting for you." only (O-7, DQ-40), and only while the window does not have focus.
+/// Platforms without one do nothing.
 /// </summary>
 public interface IUserNotifier
 {

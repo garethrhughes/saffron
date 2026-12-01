@@ -68,6 +68,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders);
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
+        Composer.RemoveProjectCommand = RemoveProjectCommand;
     }
 
     /// <summary>Raised on the UI thread when a chip's list closes; true when Escape closed it, so focus goes back to the chip.</summary>
@@ -173,6 +174,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     public void Apply(NewThreadState state)
     {
         LocationLabel = state.Location.Label;
+        Composer.ProjectPath = state.Location.DisplayPath ?? string.Empty;
         RunsLine = RunSentences.RunsLine(state.OtherWorkingThreads);
         ApplyOptions(state.Workspace);
         Composer.Apply(state.Composer);
@@ -192,6 +194,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         _projects = projects;
         CanRemoveProject = Source is ProjectSource source
             && projects.FirstOrDefault(project => project.Id == source.ProjectId) is { CanRemove: true };
+        Composer.OffersRemoveProject = CanRemoveProject;
     }
 
     /// <summary>Only a kind the engine offers can be chosen, and only before the thread starts.</summary>

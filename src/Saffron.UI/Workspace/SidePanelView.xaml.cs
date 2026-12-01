@@ -15,6 +15,8 @@ public sealed class SidePanelTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? SectionLabel { get; set; }
 
+    public DataTemplate? EmptyNote { get; set; }
+
     public DataTemplate? ScratchpadThread { get; set; }
 
     public DataTemplate? Project { get; set; }
@@ -24,6 +26,7 @@ public sealed class SidePanelTemplateSelector : DataTemplateSelector
     protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => ((SidePanelEntry)item).Kind switch
     {
         SidePanelEntryKind.SectionLabel => SectionLabel!,
+        SidePanelEntryKind.EmptyNote => EmptyNote!,
         SidePanelEntryKind.ScratchpadThread => ScratchpadThread!,
         SidePanelEntryKind.Project => Project!,
         _ => ProjectThread!,

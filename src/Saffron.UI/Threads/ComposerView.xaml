@@ -55,7 +55,19 @@
                     VerticalOptions="Center" />
         </Grid>
 
-        <Border x:Name="Box"
+        <!-- DQ-51: in place of a missing project's composer, where its folder was, and a ghost Remove project. -->
+        <VerticalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
+                             Padding="{x:Static d:Metrics+Composer.UnderRowPadding}"
+                             IsVisible="{Binding IsProjectMissing}">
+            <Label Text="{Binding ProjectMissingSentence}" Style="{StaticResource Text.BodyWrap}"
+                   TextColor="{DynamicResource Color.TitleInk}" />
+            <Button Text="{Binding RemoveProjectText}" Style="{StaticResource Control.TextButton}"
+                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                    Command="{Binding RemoveProjectCommand}" IsVisible="{Binding OffersRemoveProject}"
+                    HorizontalOptions="Start" />
+        </VerticalStackLayout>
+
+        <Border x:Name="Box" IsVisible="{Binding ShowsInput}"
                 StrokeThickness="{x:Static d:Metrics+Composer.Border}"
                 Stroke="{DynamicResource Color.BorderColor}"
                 BackgroundColor="{DynamicResource Color.SurfaceAlt}">

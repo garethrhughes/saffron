@@ -1,0 +1,206 @@
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Providers;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// The side panel as the designer's answers of 2026-12-01 draw it: DQ-19 and DQ-59 (the empty panel), DQ-55 and DQ-60
+/// (the refusal line), the footer when not connected, and the pill's target (items 18 and 19).
+/// </summary>
+public sealed class SidePanelAnswersTests
+{
+    private const string PickedFolder = "/home/someone/code/orchard";
+
+    private static WorkspaceViewModel Create(Harness harness) => new(harness.World.Workspace, harness.Services, harness.Folders);
+
+    private static WorkspaceDeltaBatch Reset(Harness harness) => new([new WorkspaceReset(harness.World.Workspace.Snapshot)]);
+
+    private static ThreadRow Row(string id, ThreadState state = ThreadState.Done) => new(new ThreadId(id), "Thread " + id, state, ThreadStateReason.None);
+
+    [Fact]
+    public void An_empty_panel_says_no_threads_yet_and_always_shows_the_projects_label()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(Reset(harness));
+
+        workspace.Entries.Select(entry => (entry.Kind, entry.Text)).ShouldBe(
+        [
+            (SidePanelEntryKind.SectionLabel, "SCRATCHPAD"),
+            (SidePanelEntryKind.EmptyNote, "No threads yet"),
+            (SidePanelEntryKind.SectionLabel, "PROJECTS"),
+        ]);
+    }
+
+    [Fact]
+    public void Open_folder_reads_with_an_ellipsis()
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.OpenFolderText.ShouldBe("Open folder…");
+    }
+
+    public static TheoryData<ProjectRefusal, string> Refusals => new()
+    {
+        { ProjectRefusal.NotYours, "That folder isn't yours, so Saffron won't open it." },
+        { ProjectRefusal.TooBroad, "That's too broad a folder. Pick a project folder inside it." },
+        { ProjectRefusal.SaffronData, "That's Saffron's own data folder." },
+        { ProjectRefusal.NotAFolder, "Saffron couldn't read that folder." },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public async Task A_refusal_is_one_sentence_under_open_folder(ProjectRefusal refusal, string sentence)
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        harness.Folders.Answer = PickedFolder;
+        harness.World.Workspace.NextAddResult = new ProjectNotAdded(refusal, null);
+
+        await workspace.OpenFolderAsync();
+        await harness.Ui.Until(() => workspace.HasRefusal);
+
+        workspace.RefusalText.ShouldBe(sentence);
+    }
+
+    [Fact]
+    public async Task A_folder_already_open_names_its_project()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        workspace.Apply(Reset(harness));
+        harness.Folders.Answer = PickedFolder;
+        harness.World.Workspace.NextAddResult = new ProjectNotAdded(ProjectRefusal.AlreadyOpen, "fragile");
+
+        await workspace.OpenFolderAsync();
+        await harness.Ui.Until(() => workspace.HasRefusal);
+
+        workspace.RefusalText.ShouldBe("That folder is already open as fragile.");
+    }
+
+    [Fact]
+    public async Task The_refusal_goes_after_ten_seconds()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        harness.Folders.Answer = PickedFolder;
+        harness.World.Workspace.NextAddResult = new ProjectNotAdded(ProjectRefusal.TooBroad, null);
+        await workspace.OpenFolderAsync();
+        await harness.Ui.Until(() => workspace.HasRefusal);
+
+        harness.Time.Advance(TimeSpan.FromSeconds(9));
+        workspace.HasRefusal.ShouldBeTrue();
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+
+        await harness.Ui.Until(() => !workspace.HasRefusal);
+    }
+
+    [Fact]
+    public async Task The_refusal_goes_at_the_next_pick()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = Create(harness);
+        harness.Folders.Answer = PickedFolder;
+        harness.World.Workspace.NextAddResult = new ProjectNotAdded(ProjectRefusal.TooBroad, null);
+        await workspace.OpenFolderAsync();
+        await harness.Ui.Until(() => workspace.HasRefusal);
+
+        harness.Folders.Answer = null;
+        await workspace.OpenFolderAsync();
+
+        await harness.Ui.Until(() => !workspace.HasRefusal);
+    }
+
+    [Theory]
+    [InlineData(ProviderConnection.Connected, StatusMarkKind.Connected, "Fake Provider", "Fake token")]
+    [InlineData(ProviderConnection.NotConnected, StatusMarkKind.Waiting, "Not connected", "Add a token")]
+    [InlineData(ProviderConnection.CredentialRejected, StatusMarkKind.Broken, "Not connected", "Token rejected")]
+    public void The_footer_puts_the_words_left_and_the_reason_right(ProviderConnection connection, StatusMarkKind mark, string words, string reason)
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", connection))]));
+
+        (workspace.FooterMark, workspace.FooterName, workspace.FooterDetail).ShouldBe((mark, words, reason));
+    }
+
+    [Fact]
+    public void A_missing_runtime_is_named_by_the_provider_in_the_footer()
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", ProviderConnection.RuntimeMissing))]));
+
+        (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Broken, harness.Providers.Words.Runtime + " not found"));
+    }
+
+    [Fact]
+    public void The_whole_footer_opens_providers()
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.OpenProvidersCommand.Execute(null);
+
+        harness.ProvidersOpened.ShouldBe(1);
+    }
+
+    [Fact]
+    public void The_pill_opens_the_thread_that_has_waited_longest_then_the_next()
+    {
+        ThreadRow first = Row("first", ThreadState.NeedsYou);
+        ThreadRow second = Row("second", ThreadState.NeedsYou);
+        using Harness harness = new(new FakeWorld());
+        harness.World.Use(new FakeWorkspaceService(new WorkspaceSnapshot([second, first], [], new NewThreadSelected(new ScratchpadSource()), [first.Id, second.Id], null)));
+        using WorkspaceViewModel workspace = Create(harness);
+        workspace.Apply(Reset(harness));
+
+        (workspace.NextWaitingThread, workspace.NextWaitingTitle).ShouldBe((first.Id, "Thread first"));
+
+        workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(first.Id))]));
+        (workspace.NextWaitingThread, workspace.NextWaitingTitle).ShouldBe((second.Id, "Thread second"));
+
+        workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(second.Id))]));
+        workspace.NextWaitingThread.ShouldBe(first.Id);
+    }
+
+    [Fact]
+    public async Task Opening_the_next_waiting_thread_selects_it()
+    {
+        ThreadRow first = Row("first", ThreadState.NeedsYou);
+        using Harness harness = new(new FakeWorld());
+        harness.World.Use(new FakeWorkspaceService(new WorkspaceSnapshot([first], [], new NewThreadSelected(new ScratchpadSource()), [first.Id], null)));
+        using WorkspaceViewModel workspace = Create(harness);
+        workspace.Apply(Reset(harness));
+
+        await workspace.OpenNextWaitingAsync();
+
+        harness.World.Workspace.Selections.ShouldBe([new ThreadSelected(first.Id)]);
+    }
+
+    [Fact]
+    public void The_open_threads_title_is_known_for_the_window_title()
+    {
+        ThreadRow open = Row("open");
+        using Harness harness = new(new FakeWorld());
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(new WorkspaceSnapshot([open], [], new NewThreadSelected(new ScratchpadSource()), [], null))]));
+        workspace.OpenThreadTitle.ShouldBe(string.Empty);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(open.Id))]));
+        workspace.OpenThreadTitle.ShouldBe("Thread open");
+    }
+}

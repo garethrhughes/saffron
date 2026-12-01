@@ -15,12 +15,12 @@ namespace Saffron.App.Linux;
 /// <summary>The MAUI application: resources, then the one window with its one page (ADR 0003).</summary>
 public sealed class SaffronApp : Application
 {
-    private const string WindowTitle = "Saffron";
     private const string PlatformName = "linux-gtk4";
 
     private readonly IServiceProvider _services;
     private readonly ILogger<SaffronApp> _logger;
     private readonly long _started = Stopwatch.GetTimestamp();
+    private readonly string _version;
     private Window? _window;
 
     public SaffronApp(IServiceProvider services, ILogger<SaffronApp> logger, LaunchOptions options)
@@ -32,8 +32,8 @@ public sealed class SaffronApp : Application
         Themes.Apply(Resources, Palette);
         TextStyles.AddTo(Resources, TextRendering.Gtk4Pango);
 
-        string version = typeof(SaffronApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
-        AppLog.Started(_logger, version, PlatformName, Palette.Name);
+        _version = typeof(SaffronApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        AppLog.Started(_logger, _version, PlatformName, Palette.Name);
     }
 
     /// <summary>The theme this launch shows. The picker and the saved setting arrive with slice 9.</summary>
@@ -47,11 +47,22 @@ public sealed class SaffronApp : Application
         }
 
         ShellPage page = _services.GetRequiredService<ShellPage>();
+        ShellViewModel shellModel = _services.GetRequiredService<ShellViewModel>();
+        shellModel.AppVersion = _version;
         Window window = new(page)
         {
-            Title = WindowTitle,
+            Title = shellModel.WindowTitle,
             Width = Metrics.Window.DesignWidth,
             Height = Metrics.Window.DesignHeight,
+        };
+
+        // Item 7: the open thread's title, a page's name, or "Saffron" alone.
+        shellModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ShellViewModel.WindowTitle))
+            {
+                window.Title = shellModel.WindowTitle;
+            }
         };
 
         // The engine starts now, off this thread, so it is under way before the first frame is drawn.

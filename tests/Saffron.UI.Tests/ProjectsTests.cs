@@ -45,30 +45,6 @@ public sealed class SidePanelProjectTests
         harness.World.Workspace.AddedFolders.ShouldBeEmpty();
     }
 
-    public static TheoryData<ProjectRefusal, string> Refusals => new()
-    {
-        { ProjectRefusal.NotAFolder, "Saffron can't open that as a folder." },
-        { ProjectRefusal.NotYours, "That folder belongs to another user, so Saffron won't open it." },
-        { ProjectRefusal.TooBroad, "That folder is too broad to be a project. Choose a project folder inside it." },
-        { ProjectRefusal.SaffronData, "That folder holds Saffron's own data, so it can't be a project." },
-    };
-
-    [Theory]
-    [MemberData(nameof(Refusals))]
-    public async Task A_refused_folder_is_said_under_open_folder(ProjectRefusal refusal, string sentence)
-    {
-        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
-        using WorkspaceViewModel workspace = Create(harness);
-        harness.Folders.Answer = PickedFolder;
-        harness.World.Workspace.NextAddResult = new ProjectNotAdded(refusal, null);
-
-        await workspace.OpenFolderAsync();
-        await harness.Ui.Until(() => workspace.HasRefusal);
-
-        workspace.RefusalText.ShouldBe(sentence);
-        harness.World.Workspace.Selections.ShouldBeEmpty();
-    }
-
     [Fact]
     public async Task A_folder_already_open_selects_its_project()
     {
@@ -145,7 +121,7 @@ public sealed class SidePanelProjectTests
     [Fact]
     public void A_changed_project_is_put_at_its_index_and_a_removed_one_goes()
     {
-        WorkspaceSnapshot snapshot = new([], [new ProjectRow("a", "a", []), new ProjectRow("b", "b", [])], new NewThreadSelected(new ScratchpadSource()), 0, null);
+        WorkspaceSnapshot snapshot = new([], [new ProjectRow("a", "a", []), new ProjectRow("b", "b", [])], new NewThreadSelected(new ScratchpadSource()), [], null);
 
         WorkspaceSnapshot moved = WorkspaceViewModel.Reduce(snapshot, new ProjectChanged(new ProjectRow("b", "b", [], ProjectAvailability.Missing), 0));
         WorkspaceSnapshot added = WorkspaceViewModel.Reduce(moved, new ProjectChanged(new ProjectRow("c", "c", []), 2));
@@ -376,7 +352,6 @@ public sealed class PlacementChipTests : IDisposable
 
     public static TheoryData<SendBlock, string, bool> Blocks => new()
     {
-        { SendBlock.ProjectMissing, "This project's folder was moved or deleted.", false },
         { SendBlock.WorktreeFailed, "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.", false },
         { SendBlock.BaseBranchGone, "That base branch no longer exists. Choose another one.", false },
         { SendBlock.IsolationNotChecked, "Saffron hasn't yet checked that Claude Code ignores a project's own settings. See Providers in Settings.", true },

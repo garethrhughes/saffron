@@ -97,6 +97,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.Ghost, null, palette.TitleInk, palette),
             TextButton(TextButtonKind.GhostDanger, null, palette.Danger, palette),
             TextButton(TextButtonKind.GhostWarn, null, palette.Warn, palette, borderHex: TransparentBorder),
+            TextButton(TextButtonKind.Filled, Hex(palette.Primary), palette.PrimaryFg, palette, borderHex: Hex(palette.Primary)),
         ],
         Fields:
         [

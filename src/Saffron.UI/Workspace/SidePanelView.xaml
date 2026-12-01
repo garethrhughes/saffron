@@ -28,6 +28,13 @@
             </Label>
         </DataTemplate>
 
+        <!-- DQ-19 (frame FirstRun): "No threads yet" under an empty Scratchpad, 12px in the secondary ink. -->
+        <DataTemplate x:Key="EmptyNote" x:DataType="w:SidePanelEntry">
+            <Label d:DesignId.Id="p:No threads yet" Text="{Binding Text}" Style="{StaticResource Text.Caption}"
+                   Padding="{x:Static d:Metrics+SidePanel.EmptyNotePadding}"
+                   TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+        </DataTemplate>
+
         <DataTemplate x:Key="ScratchpadThread" x:DataType="w:SidePanelEntry">
             <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Text}"
                              Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
@@ -53,7 +60,7 @@
                             </Label.Triggers>
                         </Label>
                         <c:StatusMark Grid.Column="2" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
-                                      Margin="{x:Static d:Metrics+SidePanel.MarkMargin}"
+                                      Margin="{Binding MarkMargin}"
                                       d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
                                       SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
                     </Grid>
@@ -61,8 +68,8 @@
             </c:ContentButton>
         </DataTemplate>
 
-        <!-- A project (feature 0004, section 9.1): opens a new thread in it. A missing one is drawn in the secondary
-             ink and says "missing" (PLACEHOLDER, DQ-51). -->
+        <!-- A project (feature 0004, section 9.1): opens a new thread in it. A missing one keeps its name in the secondary
+             ink with a Missing label, 10px upper case in warn (DQ-51, frame Projects). -->
         <DataTemplate x:Key="Project" x:DataType="w:SidePanelEntry">
             <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding AccessibleName}"
                              Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
@@ -94,8 +101,9 @@
                                 </DataTrigger>
                             </Label.Triggers>
                         </Label>
-                        <Label Grid.Column="2" Text="{Binding MissingText}" Style="{StaticResource Text.Caption}"
-                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                        <Label Grid.Column="2" Text="{Binding MissingText}" Style="{StaticResource Text.Badge}"
+                               TextTransform="Uppercase"
+                               TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center"
                                IsVisible="{Binding IsMissing}" />
                     </Grid>
                 </Border>
@@ -123,7 +131,7 @@
                             </Label.Triggers>
                         </Label>
                         <c:StatusMark Grid.Column="1" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
-                                      Margin="{x:Static d:Metrics+SidePanel.MarkMargin}"
+                                      Margin="{Binding MarkMargin}"
                                       d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
                                       SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
                     </Grid>
@@ -133,6 +141,7 @@
 
         <w:SidePanelTemplateSelector x:Key="EntryTemplate"
                                      SectionLabel="{StaticResource SectionLabel}"
+                                     EmptyNote="{StaticResource EmptyNote}"
                                      ScratchpadThread="{StaticResource ScratchpadThread}"
                                      Project="{StaticResource Project}"
                                      ProjectThread="{StaticResource ProjectThread}" />
@@ -178,27 +187,32 @@
                     </Border>
                 </c:ContentButton>
 
-                <!-- PLACEHOLDER (DQ-55): why the folder just picked was not opened. -->
+                <!-- DQ-55, DQ-60: why the folder just picked was not opened, until the next pick or 10 s. -->
                 <Label Text="{Binding RefusalText}" Style="{StaticResource Text.CaptionWrap}"
-                       TextColor="{DynamicResource Color.TextSecondary}"
+                       TextColor="{DynamicResource Color.Danger}"
                        Padding="{x:Static d:Metrics+SidePanel.RowPadding}"
                        IsVisible="{Binding HasRefusal}" />
             </VerticalStackLayout>
         </ScrollView>
 
+        <!-- The footer: the whole row is a button to Providers (frame FirstRun, delta 2026-12-01). -->
         <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="0" IsVisible="{Binding HasFooter}">
             <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
                      Color="{DynamicResource Color.BorderColor}" />
-            <Grid Grid.Row="1" Padding="{x:Static d:Metrics+SidePanel.FooterPadding}"
-                  ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
-                <c:StatusMark Grid.Column="0" d:DesignId.Id="span:Connected" Kind="{Binding FooterMark}"
-                              SemanticProperties.Description="{Binding FooterMarkLabel}" VerticalOptions="Center" />
-                <Label Grid.Column="1" Text="{Binding FooterName}" Style="{StaticResource Text.Caption}"
-                       TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="TailTruncation"
-                       VerticalOptions="Center" />
-                <Label Grid.Column="2" Text="{Binding FooterDetail}" Style="{StaticResource Text.Caption}"
-                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
-            </Grid>
+            <c:ContentButton Grid.Row="1" Variant="SidePanelRow" d:DesignId.Id="button:Provider footer"
+                             SemanticProperties.Description="{Binding FooterAccessibleName}"
+                             Command="{Binding OpenProvidersCommand}">
+                <Grid Padding="{x:Static d:Metrics+SidePanel.FooterPadding}"
+                      ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                    <c:StatusMark Grid.Column="0" d:DesignId.Id="span:Connected" Kind="{Binding FooterMark}"
+                                  SemanticProperties.Description="{Binding FooterMarkLabel}" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="{Binding FooterName}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="TailTruncation"
+                           VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="{Binding FooterDetail}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                </Grid>
+            </c:ContentButton>
         </Grid>
     </Grid>
 </ContentView>

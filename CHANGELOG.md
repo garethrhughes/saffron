@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **The top bar says which threads need you.** The pill counts the threads waiting on you (9+ above nine); click it to open the one that has waited longest, and again for the next. The window's title names the open thread.
+- **Clearer start-up and empty states.** If Saffron can't start, a page says why, with Copy details and Quit. The side panel says No threads yet, and the system notification shows only when Saffron's window isn't in front.
 - **See what a thread changed.** The Diff button (Ctrl+D) opens a Changes panel beside the thread: the files changed in the last turn or since the thread began, marked A, M or D, and each file's added and removed lines. Binary and very large files are named, not shown.
 - **A record of your files at every turn.** In a git repository Saffron records a thread's files before its first turn and after every turn, in its own data folder. Your branch, index and files are not touched, nothing is added to your repository, and the record goes when you delete the thread.
 - **Plain about what isn't recorded.** Ignored files, nested repositories and files over 50 MiB are left out, and the panel counts them. If git is missing or a record fails, the turn carries on and the panel says the changes could not be recorded.
