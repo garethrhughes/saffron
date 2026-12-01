@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Open a folder as a project.** It appears in the side panel with its threads and stays after a restart. Removing it from the list touches none of its files, and a folder that moved shows as missing.
+- **Threads in a new git worktree.** A thread in a project can run in its own worktree, on a new `saffron/` branch from the base you choose, or in your folder as it is. Deleting it asks whether to remove the worktree and branch.
 - **A clear stop when commands can't run.** If Claude Code's sandbox cannot start commands on this computer (Ubuntu's AppArmor restriction), the thread says so and points at the setup notes, instead of blaming the Claude Code version.
 - **The agent asks before it runs a command.** A card in the thread shows the command and why: Allow once, Always allow in this thread, or Deny, with any text in the composer sent as the note. The side panel marks the thread, and a command's row shows its last two lines of output.
 - **Shell commands in the Scratchpad.** An agent can run shell commands, each only after your answer; reads and edits in the thread's folder need none. Quitting while it waits leaves the thread Failed with Retry.

@@ -1346,6 +1346,72 @@ by one stream only, so leaving it does not make the streams collide.
 
 Merge order A, B, C. V2c-1 to V2c-17 run before streams A and B start (V2c-11 before C's picker).
 
+**Stream A as built** (developer A, 2026-12-01, branch `stream-2c-a`). `Saffron.Git.GitTool` implements `IGitTool` against
+real git (pin, environment from nothing, override pairs, local filter drivers neutralised before every command that could
+run one, fixed codes only); `GitRuntime` pins it at every start (`SaffronEngine.OpenAsync`). `0004_projects.sql` is moved
+up and shipped (hash in `MigrationScripts.ShippedSha256[4]`; the pre-migration copy as for 0003). Store: `ProjectRecord`,
+`WorkspaceRecord`, `InsertProject`, `DeleteProject`, `InsertWorkspace`, `ReadProjectsAsync`, `ReadWorkspaceAsync`.
+`Saffron.Core.Projects.ProjectService` adds, removes and checks projects; `WorkspaceService` lists them and offers the
+placements; `ThreadEngine.Workspaces.cs` starts project threads, gives each turn its folder, `FolderKind` and
+write-protected folders, and sweeps pending worktrees; deletion offers Keep or Remove and finishes a cut-short one at start.
+The Linux head wires `GitTool`, the statx reader and the CLI's login folder.
+
+What streams B and C call:
+
+| Name | For |
+|---|---|
+| `TurnRequest.Folder`, `TurnRequest.WriteProtectedDirectories`, `TurnRequest.WorkingDirectory` | B: set by Core for every project turn (worktree: git dir and common dir; checkout: git and common dir plus a tree hooks folder) |
+| `SessionDataRef.WorkingDirectory` / `WorkingDirectoryShared` | B: the thread's real working folder on deletion; true for My checkout |
+| `IGitTool.MakeCanaryRepositoryAsync(folder)`, then `AddWorktreeAsync` / `RemoveAsync` | B: the preflight canary's repository and worktree (X2c-A3) |
+| `Saffron.Core.Workspace.LeftoverTidy.Record(places, excludeFile)` / `Tidy(record, block)`, `LeftoverPlace`, `LeftoverRecord` (JSON-serialisable), `TidyResult`, `ExcludeOutcome` | B: the Z-1 tidy-up; B owns `CliLeftovers` (the names), the block resource, the pending record and log 4024 (X2c-A4) |
+| `SpawnContract.LoginDirectory(home)` | Heads: passed as `EngineOptions.RuntimeFolders` (X2c-A5) |
+| `IWorkspaceService.AddProjectAsync`, `RemoveProjectAsync`; `NewThreadState.Workspace`; `ProjectRow` fields; `ProjectChanged` / `ProjectRemoved`; `ThreadRowChanged.ProjectId` | C |
+| `IThreadService.StartAsync(source, text, placement)`, `DescribeDeletionAsync`, `DeleteAsync(thread, removal)`; `ThreadHeader.Location` | C |
+| `IGitTool.Availability`, `ResolveAsync` | C: the Providers card's Git line (not exposed through Contracts by A) |
+
+Departures, **pending review by Gareth Hughes**:
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2c-A1 | `IGitTool.UnlockAsync`: Keep unlocks only | Section 3.5's interface, which had no unlock without removal | Section 4.5's Keep needs it |
+| X2c-A2 | `PendingDeletion` also records `WorkingDirectory` and `WorkingDirectoryShared` | `Worktree` and `RemoveWorktree` only | A deletion finished at start must give the adapter the same folder (Z-5) |
+| X2c-A3 | The canary repository helper is `IGitTool.MakeCanaryRepositoryAsync`; `GitCommands` gains `Init`, `AddAll`, `CanaryCommit` (fixed identity, `--no-verify`, `--no-gpg-sign`) | A helper in `Saffron.Git` | The adapter references Core only |
+| X2c-A4 | The Z-1 tidy-up is built by A in Core (`LeftoverTidy`); the names and the exact block are passed in by the adapter. An exclude file that did not exist and now holds only whole blocks is deleted | Stream B building all of it in the adapter | The lead gave it to A; the names stay in the adapter (one place) |
+| X2c-A5 | `TooBroad`'s login folder comes from the head (`EngineOptions.RuntimeFolders`, from `SpawnContract.LoginDirectory`) | `~/.claude` written in Core | The vendor-words guard (AC-25) |
+| X2c-A6 | `EngineOptions.Git` and `Files`; only the Linux head wires them (PATH, HOME, XDG_CONFIG_HOME captured at start-up). The Windows and Mac head is unchanged (`UnavailableGitTool`) | Both heads | That head has never been built (slice 9) |
+| X2c-A7 | A checkout's tree hooks folder is read again (probe) before each turn; `thread_workspace` has no hooks column | Recorded with the workspace | Catches a hooks path the user sets later; the table is as designed |
+| X2c-A8 | The opened subfolder (D-14) is created in a new worktree when git did not make it | — | An empty or untracked subfolder is not checked out; the turn would fail `workspace_missing` |
+| X2c-A9 | Log 1067 (worktree not made: code). 1066 is logged by `WorkspaceService` with the probe's code | — | The table had no line for a failed add |
+| X2c-A10 | A `worktree add` that times out removes its own branch and worktree before `timed_out` | — | Git may have made both before the kill |
+| X2c-A11 | Keep is best effort: a failed unlock does not keep the deletion pending | Retried like Remove | Retrying an unlock for ever when git is gone helps nothing; the folder is kept either way |
+| X2c-A12 | The config scan runs before `status`, `worktree add` and `worktree remove` too, and a failing scan refuses the command | Before the checkout only | `status` can run a clean filter |
+| X2c-A13 | The runner kills git on timeout; `KillOnParentExit` is not set | Section 3.3 | Not used elsewhere in the code base; a git left by a dying app ends with its own command. Residual for review |
+| X2c-A14 | `FakeGitTool.MakesFolders` (the engine fixture turns it on) | — | The engine checks the worktree folder before each turn |
+
+Mutation checks (each enforcing line broken once, test seen red, then restored): environment `Clear()` →
+`The_inherited_environment_never_reaches_git` (that test first passed vacuously, asserting the top level; fixed to assert the
+git dir); `core.hooksPath`, `core.fsmonitor`, the filter pairs, the filter `required=false` pair → `A_hostile_config_runs_nothing`;
+version floor → `A_git_older_than_2_35_2_is_refused`; `--lock` → `Adding_a_worktree_makes_the_branch_from_the_base_commit_and_locks_it`;
+`--end-of-options` → only `GitCommandsTests` (behaviourally `^{commit}` is always appended, so no option can match); tidy-up
+block compare, recorded-prefix compare, link check, empty-file check → `LeftoverTidyTests` (four tests); pending-workspace
+sweep → `A_crash_between_worktree_and_thread_is_cleaned_at_start`; Keep calling remove →
+`Deleting_with_keep_leaves_both_and_the_sweep_leaves_them`, `The_old_delete_keeps_the_worktree`; `NotYours` →
+`A_folder_owned_by_someone_else_is_not_yours`; removal with threads → `A_project_with_threads_cannot_be_removed`.
+
+AC mapping, stream A's part (section 12's names, as built): AC-1 `ProjectTests` (`Opening_a_folder_lists_the_project_and_it_survives_a_restart`,
+`Opening_the_same_folder_twice_selects_the_existing_project`, one per refusal, `Removing_a_project_touches_no_file`,
+`A_project_with_threads_cannot_be_removed`, the Missing tests); AC-2 Git `Adding_a_worktree_makes_the_branch_from_the_base_commit_and_locks_it`,
+`A_hostile_config_runs_nothing`; Engine `A_worktree_thread_records_its_workspace_with_the_thread`,
+`A_crash_between_worktree_and_thread_is_cleaned_at_start`, `A_failed_worktree_keeps_the_draft_and_makes_no_thread`,
+`The_header_shows_the_branch_and_names_the_base`; AC-3 `A_checkout_thread_runs_in_the_project_folder`, and Z-1's
+`The_tidy_up_removes_only_listed_entries_that_were_absent_and_are_empty`, `The_exclude_block_is_stripped_only_when_byte_identical`
+(Core, `LeftoverTidyTests`); AC-6 `Deleting_with_remove_removes_the_worktree_and_branch`,
+`Deleting_with_keep_leaves_both_and_the_sweep_leaves_them`, `An_interrupted_removal_finishes_at_start`, `The_old_delete_keeps_the_worktree`,
+`The_prompt_names_the_branch_and_warns_about_changes_and_commits`; Git `Removing_a_dirty_worktree_with_force_and_deleting_its_branch`;
+AC-7 `A_folder_that_is_not_a_repository_offers_my_checkout_only`, `Without_git_every_project_offers_my_checkout_only`; Git
+`A_dubious_ownership_repository_is_unsupported`. Logging (section 10): `No_project_path_or_name_reaches_a_log`,
+`No_branch_or_worktree_path_reaches_a_log`, `No_path_branch_or_git_output_is_logged`.
+
 ## Privacy screening
 
 | # | Question | Answer | Why |
