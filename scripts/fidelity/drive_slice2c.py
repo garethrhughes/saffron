@@ -20,9 +20,10 @@ Scenarios (the fixture each needs is in check-slice2c.sh):
                Cancel and focus goes back to ⋯; Delete on the focused side-panel row asks too; Delete thread, keep
                worktree deletes the thread
   missing      project-missing: the row is named "fragile, folder missing"; the composer says the folder was moved
-               or deleted; Remove from list is offered; the location chip is My checkout with no list
-  not-a-repo   new-thread-not-a-repo: My checkout only, with the reason in place of the runs line
-  open-location-list, open-delete-prompt   open the state and leave it for check-slice2c.sh's capture
+               or deleted; Remove from list is offered; the location chip is the static "In this folder" (DQ-53)
+  not-a-repo   new-thread-not-a-repo: "In this folder", static, with the reason on the line under the chips (DQ-53)
+  open-location-list, open-base-list, open-project-list, open-delete-prompt   open the state and leave it for
+               check-slice2c.sh's capture
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 """
 import json
@@ -44,8 +45,8 @@ OUT = sys.argv[1]
 SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "add-project"
 BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group", "panel")
-CHECKOUT_WARNING = ("The agent edits your files directly. Nothing is kept to undo it yet. "
-                    "Commands don't run here with this version of Claude Code.")
+CHECKOUT_WARNING = ("Edits your files directly, with nothing kept to undo them. "
+                    "Commands don't run here with this Claude Code version.")
 checks = []
 record = {"scenario": SCENARIO, "checks": checks}
 
@@ -156,7 +157,7 @@ def scenario_add_project():
 def open_location_list():
     check("Tab reaches the location chip", tab_to("New worktree") >= 0)
     xinput.key("Return")
-    return wait_for(lambda: button("New worktree, current") is not None)
+    return wait_for(lambda: bool(starting("New worktree, current")))
 
 
 def scenario_location():
@@ -248,24 +249,43 @@ def scenario_missing():
     check("the row says missing", "missing" in labels())
     check("the composer says the folder was moved or deleted", "This project's folder was moved or deleted." in labels(), labels())
     check("Remove from list is offered", button("Remove from list") is not None)
-    check("the location chip is My checkout", button("My checkout") is not None)
-    check("the reason replaces the runs line", "New worktree needs the project's folder." in labels())
-    check("Tab reaches My checkout", tab_to("My checkout") >= 0)
-    xinput.key("Return")
-    time.sleep(0.6)
-    check("it has no list", button("My checkout, current") is None)
+    # DQ-53: one place only, so the location chip is static text, not a button, and has no list.
+    check("the location chip reads In this folder", "In this folder" in labels(), labels())
+    check("it is not a button", button("In this folder") is None and button("My checkout") is None)
+    check("the reason is the line under the chips", "New worktree needs the project's folder." in labels())
 
 
 def scenario_not_a_repo():
     time.sleep(1.0)
-    check("the location chip is My checkout", button("My checkout") is not None)
+    check("the location chip reads In this folder, and is not a button", "In this folder" in labels() and button("In this folder") is None, labels())
     check("there is no New worktree and no base", button("New worktree") is None and not starting("Base branch"))
-    check("the reason replaces the runs line", "This folder isn't a git repository, so it runs in My checkout." in labels(), labels())
+    check("the reason is the line under the chips", "Not a git repository, so the agent works in this folder directly." in labels(), labels())
 
 
 def scenario_open_location_list():
     time.sleep(1.0)
     check("the location list is open for the capture", open_location_list())
+
+
+def scenario_open_base_list():
+    # DQ-48: the base list always has its filter, with Local and Remote sections.
+    time.sleep(1.0)
+    check("Tab reaches the base chip", tab_to("Base branch: main") >= 0)
+    xinput.key("Return")
+    check("the base list is open for the capture", wait_for(lambda: button("main, current") is not None))
+
+
+def scenario_open_project_list():
+    # DQ-8, DQ-48: the projects, the Scratchpad with its second line, then Open folder….
+    time.sleep(1.0)
+    # The side panel's row is also named saffron: reach the location chip, then step back to the project chip.
+    check("Tab reaches the location chip", tab_to("New worktree") >= 0)
+    xinput.key("Tab", ("Shift",))
+    time.sleep(0.2)
+    check("Shift+Tab reaches the project chip", focused_name() == "saffron", focused_name())
+    xinput.key("Return")
+    check("the project list is open for the capture", wait_for(lambda: button("saffron, current") is not None))
+    check("it ends with Open folder…", bool(starting("Open folder…")), starting("Open"))
 
 
 def scenario_open_delete_prompt():
@@ -275,6 +295,7 @@ def scenario_open_delete_prompt():
 
 SCENARIOS = {
     "open-location-list": scenario_open_location_list, "open-delete-prompt": scenario_open_delete_prompt,
+    "open-base-list": scenario_open_base_list, "open-project-list": scenario_open_project_list,
     "add-project": scenario_add_project, "location": scenario_location, "base": scenario_base, "delete": scenario_delete,
     "missing": scenario_missing, "not-a-repo": scenario_not_a_repo,
 }

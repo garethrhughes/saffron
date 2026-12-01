@@ -64,6 +64,9 @@ public sealed class PopoverItem
 
     public bool IsSeparator => Kind == PopoverItemKind.Separator;
 
+    /// <summary>A section label as drawn: in capitals, as the side panel's (the backend does not transform text).</summary>
+    public string SectionText => Label.ToUpperInvariant();
+
     public bool HasDetail => Detail.Length > 0;
 
     public bool HasIcon => Icon is not null;

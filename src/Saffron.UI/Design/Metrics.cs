@@ -336,6 +336,9 @@ public static class Metrics
         /// <summary>The filter block's height with its margins, taken from the list's scroll height.</summary>
         public const double FilterBlockHeight = FilterMarginSide + FilterMarginBottom + (2 * (FilterPaddingVertical + FilterBorder)) + FilterTextHeight;
 
+        /// <summary>The surface's minimum width less its border and padding: what its content is held to.</summary>
+        public const double ContentMinWidth = MinWidth - (2 * (Border + Padding));
+
         /// <summary>The rows' scroll height: the surface's maximum less its border and padding.</summary>
         public const double ListMaxHeight = MaxHeight - (2 * (Border + Padding));
 

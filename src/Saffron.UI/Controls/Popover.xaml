@@ -85,7 +85,7 @@
         </DataTemplate>
 
         <DataTemplate x:Key="Section" x:DataType="c:PopoverItem">
-            <Label Text="{Binding Label}" Style="{StaticResource Text.Eyebrow}" TextTransform="Uppercase"
+            <Label Text="{Binding SectionText}" Style="{StaticResource Text.Eyebrow}"
                    TextColor="{DynamicResource Color.TextSecondary}" Margin="{x:Static d:Metrics+Popover.SectionMargin}" />
         </DataTemplate>
 
@@ -123,7 +123,8 @@
                 <Shadow Brush="{DynamicResource Color.PopShadow}" Offset="{x:Static c:Popover.ShadowOffset}"
                         Radius="{x:Static c:Popover.ShadowBlur}" Opacity="1" />
             </Border.Shadow>
-            <Grid RowDefinitions="Auto,*" RowSpacing="0">
+            <!-- The minimum width is on the layout: the backend's border sizes to its content (Saffron.Platform.Linux, gap 1). -->
+            <Grid RowDefinitions="Auto,*" RowSpacing="0" MinimumWidthRequest="{x:Static d:Metrics+Popover.ContentMinWidth}">
                 <Border Grid.Row="0" Margin="{x:Static d:Metrics+Popover.FilterMargin}" Padding="{x:Static d:Metrics+Popover.FilterPadding}"
                         StrokeThickness="{x:Static d:Metrics+Popover.FilterBorder}" Stroke="{DynamicResource Color.FocusRing}"
                         IsVisible="{Binding ShowsFilter}">

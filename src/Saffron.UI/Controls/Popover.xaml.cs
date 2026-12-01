@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Input;
 using Microsoft.Maui;
@@ -50,6 +51,7 @@ public sealed partial class Popover : ContentView
     {
         InitializeComponent();
         SizeChanged += (_, _) => Reposition();
+        Rows.SizeChanged += (_, _) => ApplyScrollHeight();
         ApplyScrollHeight();
     }
 
@@ -91,12 +93,14 @@ public sealed partial class Popover : ContentView
         if (old is not null)
         {
             old.PropertyChanged -= OnListPropertyChanged;
+            old.Shown.CollectionChanged -= OnShownChanged;
         }
 
         Surface.BindingContext = list;
         if (list is not null)
         {
             list.PropertyChanged += OnListPropertyChanged;
+            list.Shown.CollectionChanged += OnShownChanged;
         }
 
         ApplyScrollHeight();
@@ -110,9 +114,22 @@ public sealed partial class Popover : ContentView
         }
     }
 
-    // The rows scroll inside the 360 px surface, under the filter when there is one.
-    private void ApplyScrollHeight() =>
-        Scroll.MaximumHeightRequest = Metrics.Popover.ListMaxHeight - (List?.ShowsFilter == true ? Metrics.Popover.FilterBlockHeight : 0);
+    // The rows scroll inside the 360 px surface, under the filter when there is one. The scroll view is given the rows'
+    // measured height up to that: the backend's scroll view asks for almost no height of its own, and the rows' arranged
+    // height is the scroll view's.
+    private void ApplyScrollHeight()
+    {
+        double most = Metrics.Popover.ListMaxHeight - (List?.ShowsFilter == true ? Metrics.Popover.FilterBlockHeight : 0);
+        double width = Rows.Width > 0 ? Rows.Width : Metrics.Popover.MaxWidth - (2 * (Metrics.Popover.Border + Metrics.Popover.Padding));
+        double content = Rows.Children.Count == 0 ? 0 : ((IView)Rows).Measure(width, double.PositiveInfinity).Height;
+        double height = content > 0 ? Math.Min(content, most) : -1;
+        if (Math.Abs(Scroll.HeightRequest - height) > double.Epsilon)
+        {
+            Scroll.HeightRequest = height;
+        }
+    }
+
+    private void OnShownChanged(object? sender, NotifyCollectionChangedEventArgs args) => Dispatcher.Dispatch(ApplyScrollHeight);
 
     private void OnIsOpenChanged()
     {
