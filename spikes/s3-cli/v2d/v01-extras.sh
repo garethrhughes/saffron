@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Extras beside V2d-1 and V2d-3: exit codes the fallback must catch, a SHA-256 repository, a repository path with
+# a space, a repository that itself borrows objects (clone --shared), the scope pathspec with odd names, and what
+# a dead alternates path does (R-040, R-044).
+. "$(dirname "$(readlink -f "$0")")/common.sh"
+say "split-index seed: which command fails, and how"
+setup x1; ugit -C "$R" update-index --split-index; rm "$IDX"; seed_copy
+wgit diff-files -z --raw --no-abbrev --no-renames --ignore-submodules=all >/dev/null 2>"$W/err"; echo "command 5 exit $?: $(sed "s|$W/||; s/[0-9a-f]\{40\}/<id>/" "$W/err" | head -1)"
+wgit ls-files -z --others --exclude-standard >/dev/null 2>"$W/err"; echo "command 6 exit $?: $(sed "s|$W/||; s/[0-9a-f]\{40\}/<id>/" "$W/err" | head -1)"
+head -c 2000 /dev/urandom > "$IDX"; wgit diff-files -z --raw >/dev/null 2>"$W/err"; echo "garbage index: command 5 exit $?: $(sed "s|$W/||" "$W/err" | head -1)"
+say "SHA-256 repository"
+new_w x2; R="$W/repo"; mkdir -p "$R"; ugit init -q -b main --object-format=sha256 "$R"; printf 'a\n' > "$R/a.txt"; ugit -C "$R" add -A; ugit -C "$R" commit -qm c; printf 'b\n' >> "$R/a.txt"
+make_store; seed_copy; C="$(snap 0)"; echo "snap exit $?; id length ${#C}; store format: $(sgit --git-dir="$S" rev-parse --show-object-format)"
+( S2="$W/data/sha1.git"; sgit init -q --bare --template="$W/tpl" --object-format=sha1 "$S2"; printf '%s\n' "$R/.git/objects" > "$S2/objects/info/alternates"; IDX="$W/data/i2"; cp -p "$R/.git/index" "$IDX"; S="$S2"; wgit diff-files >/dev/null 2>"$W/err"; echo "control, a sha1 store on it: exit $?: $(head -1 "$W/err" | cut -c1-90)" )
+say "a repository path with a space and a quote; a project in a subfolder with odd names (scope X)"
+new_w x3; R="$W/my \"repo\""; mkdir -p "$R/sub dir/-x" "$R/other"; printf 'a\n' > "$R/sub dir/-x/a.txt"; printf 'o\n' > "$R/other/o.txt"; ugit -C "$R" init -q -b main; ugit -C "$R" add -A; ugit -C "$R" commit -qm c
+printf 'b\n' >> "$R/sub dir/-x/a.txt"; printf 'b\n' >> "$R/other/o.txt"; printf 'n\n' > "$R/sub dir/:(top)new*.txt"; printf 'n\n' > "$R/other/new.txt"
+make_store; seed_copy; cat "$S/objects/info/alternates" | sed "s|$W/||"
+echo "command 5 scoped: $(xgit --literal-pathspecs -C "$R" --git-dir="$S" --work-tree="$R" diff-files -z --raw --no-abbrev --no-renames --ignore-submodules=all -- "sub dir" | show0 | grep -v '^:' | tr '\n' '|')"
+echo "command 6 scoped: $(xgit --literal-pathspecs -C "$R" --git-dir="$S" --work-tree="$R" ls-files -z --others --exclude-standard -- "sub dir" | show0 | tr '\n' '|')"
+C="$(snap 0)"; echo "snap exit $? (objects found through the quoted alternates path: $(sgit --git-dir="$S" cat-file -t "$C:other/o.txt"))"
+printf 'sub dir/:(top)new*.txt\0' | wgit update-index -z --add --stdin; echo "odd name through stdin: exit $?"
+C1="$(snap 1 "$C")"; printf 'c\n' >> "$R/sub dir/:(top)new*.txt"; C2="$(snap 2 "$C1")"
+echo "command 16 with the odd path, literal: $(sgit --literal-pathspecs --git-dir="$S" diff-tree -r -p -U3 --no-renames --no-ext-diff --no-textconv --no-color --full-index --diff-algorithm=myers "$C1" "$C2" -- 'sub dir/:(top)new*.txt' | grep -c '^+c')  without --literal-pathspecs: $(sgit --git-dir="$S" diff-tree -r -p "$C1" "$C2" -- 'sub dir/:(top)new*.txt' 2>&1 | grep -c '^+c')"
+say "the user's repository itself borrows objects (git clone --shared): the store follows the chain"
+new_w x4; make_repo; ugit -C "$R" checkout -q -- src/a.txt; ugit clone -q --shared "$R" "$W/shared"; R="$W/shared"; printf 'edit\n' >> "$R/b.txt"
+make_store; seed_copy; C="$(snap 0)"; echo "snap exit $?; an untouched file read back through two alternates: $(sgit --git-dir="$S" cat-file blob "$C:src/a.txt" | head -1)"
+say "the alternates path is dead (repository moved): capture and diff"
+mv "$W/shared" "$W/moved"; R="$W/moved"; printf 'again\n' >> "$R/b.txt"
+snap 1 "$C" >/dev/null 2>"$W/err"; echo "snap with the old alternates exit $?: $(sed "s|$W/||g; s/[0-9a-f]\{40\}/<id>/g" "$W/err" | head -2 | tr '\n' ' ')"
+sgit --git-dir="$S" diff-tree -r --raw "$C" >/dev/null 2>"$W/err"; echo "diff-tree of snapshot 0 exit $?: $(sed "s|$W/||g; s/[0-9a-f]\{40\}/<id>/g" "$W/err" | head -2 | tr '\n' ' ')"
+sgit --git-dir="$S" cat-file blob "$C:src/a.txt" >/dev/null 2>"$W/err"; echo "a borrowed blob exit $?: $(sed "s|$W/||g; s/[0-9a-f]\{40\}/<id>/g" "$W/err" | head -1)"
+sgit --git-dir="$S" cat-file blob "$C:b.txt" 2>&1 | head -2 | tr '\n' ' '; echo "<- a blob the store wrote itself"
+say "an object the store borrowed is pruned from the user's repository (section 4's last row)"
+setup x5; ugit -C "$R" checkout -q -- src/a.txt; rm "$IDX"; seed_copy; C0="$(snap 0)"
+blob="$(sgit --git-dir="$S" rev-parse "$C0:b.txt")"; rm -f "$R/.git/objects/${blob:0:2}/${blob:2}"; echo "removed the loose blob of b.txt from the user's objects (b.txt on disk unchanged)"
+printf 'edit\n' >> "$R/src/a.txt"; snap 1 "$C0" >/dev/null 2>"$W/err"; echo "next capture exit $?: $(sed "s|$W/||g; s/[0-9a-f]\{40\}/<id>/g" "$W/err" | head -3 | tr '\n' ' ')"
+echo "the reseed of step 8 (read-tree HEAD, then the snapshot again):"; rm "$IDX"; xgit --git-dir="$S" read-tree "$(ugit -C "$R" rev-parse HEAD)"; echo "  read-tree exit $?"; c="$(snap 1 "$C0" 2>"$W/err")"; echo "  snap exit $?: $(head -c 200 "$W/err" | sed "s/[0-9a-f]\{40\}/<id>/g")"
+[ -n "$c" ] && echo "  b.txt now in the store itself: $(find "$S/objects" -type f | grep -c "${blob:2}")"
+echo "diff of the old snapshot's b.txt against the new: $(sgit --git-dir="$S" diff-tree -r -p "$C0" "${c:-$C0}" -- b.txt 2>&1 | head -2 | sed "s/[0-9a-f]\{40\}/<id>/g" | tr '\n' ' ')"

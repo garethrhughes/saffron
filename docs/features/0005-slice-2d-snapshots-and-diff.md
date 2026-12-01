@@ -12,6 +12,10 @@ marked **unverified** with a check in section 13. **One departure from a settled
 in a store of Saffron's own in the data folder, not in the user's repository (O-1, D-1; amends
 [ADR 0012](../decisions/0012-git-snapshots-and-publish.md)). Everything in the design is **pending review by
 Gareth Hughes.**
+**Pre-build checks run** by the engine developer, 2026-12-01 ([section 13.1](#131-results-engine-developer-2026-12-01-git-2530-linux)):
+V2d-1 to V2d-15 ran on git 2.53.0; no stop condition was hit and O-1's store works as designed. Eight departures,
+Z2d-1 to Z2d-8, are adopted and written into the sections they touch, **pending review by Gareth Hughes**. Still
+owed: V2d-16 (needs the panel: stream C), the floor git 2.35.2, cold-cache timings.
 **Source:** Manual (slice 2 part d, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), sections 8 and 11 ("Git inside a workflow"). No new proposal, following features 0001 to 0004.
@@ -196,12 +200,17 @@ What changes with it:
 
 - **The user's repository gains no object, ref, reflog, index or config change.** `git push --mirror`, `git log
   --all`, `git for-each-ref`, `git gc`, `git clone` and every GUI client see nothing of Saffron's snapshots,
-  because there is nothing there. **Unverified** whether git updates the modification time of an existing object or
-  pack file it borrows when it meets the same content again (V2d-14); no bytes change either way.
+  because there is nothing there. **It does touch one thing: times.** When a
+  snapshot meets content the user's repository already holds (a file put back to its committed bytes, a tree that
+  equals a committed one), git sets the modification time of the borrowed loose object file, or of the whole pack
+  file that holds it, to now (`utimensat`; V2d-14, Z2d-6, pending review by Gareth Hughes). No byte, name or size changes. A backup tool
+  that goes by times will look at that pack again.
 - **The repository's config is never read by a snapshot or a diff.** The store's config is the one `git init`
   wrote. Only two things come from the tree: `.gitignore` and `.gitattributes`, and the store's own
   `info/attributes` outranks the second ([section 3.2](#32-environment-configuration-and-attributes)).
-  **Unverified**, V2d-15 (an `strace` of every command).
+  Verified by V2d-15: under `strace`, no snapshot or diff command opens the repository's `config`; under its
+  git folder they open only `objects/` (and the repository's own `objects/info/alternates`, which git follows: a
+  `clone --shared` repository works).
 - **Deleting a thread deletes the folder**: refs, objects and the private index go at once, in every deletion path,
   whether or not the repository can still be reached ([section 11](#11-deletion-retention-and-agents)).
 - **Agents cannot read snapshots**, their own or another thread's: the data folder is `denyRead` for commands and
@@ -253,6 +262,7 @@ for a fixed code.
 |---|---|---|
 | `GIT_INDEX_FILE=<data>/snapshots/<thread>/index` | Every call that reads or writes an index: `read-tree`, `diff-files`, `ls-files`, `update-index`, `write-tree` | "This environment variable specifies an alternate index file. If not specified, the default of `$GIT_DIR/index` is used" (git docs, git). The runner refuses to start one of these five without it. Were it ever missing, the index hit would be the store's own, never the user's: no snapshot command names the user's git folder with a writing subcommand |
 | `GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE` | `commit-tree` | [Section 3.5](#35-the-commit-and-the-ref) |
+| `GIT_ATTR_NOSYSTEM=1` | Every snapshot and diff call | Z2d-5, pending review by Gareth Hughes: V2d-15 saw every command open `/etc/gitattributes`, the system attributes file, which `core.attributesFile` does not cover. With the variable it is not opened |
 
 **Additional pairs** for snapshot and diff calls (`GitEnvironment.StorePairs`, appended to `FixedPairs`):
 
@@ -262,7 +272,8 @@ for a fixed code.
 | `core.autocrlf=false`, `core.safecrlf=false` | Second lock behind `-text` below; the user's global config is still read |
 | `core.attributesFile=/dev/null` | The user's global attributes file plays no part ("in addition to `.gitattributes` (per-directory) and `.git/info/attributes`", git docs, git-config), so a diff looks the same on every machine |
 | `core.logAllRefUpdates=false` | No reflog in the store (already the default "in a bare repository", git docs, git-config) |
-| `commit.gpgSign=false` | With `--no-gpg-sign`: no signing program |
+| `commit.gpgSign=false` | With `--no-gpg-sign`: no signing program. V2d-8: on git 2.53.0 `commit-tree` signs only when given `-S`, whatever `commit.gpgSign` says, so both are locks against a later git |
+| `i18n.commitEncoding=UTF-8` | Z2d-4, pending review by Gareth Hughes: V2d-8 found the user's global `i18n.commitEncoding` written into the snapshot commit as an `encoding` header, so the commit id depended on the user's config. With the pair there is no header and the id is the same under any `HOME` |
 | `core.bigFileThreshold=1m` on **diff calls only** | Files above it "will be treated as if they were labeled binary" and git "will not compute diffs for files above this limit" (git docs, git-config): a second lock on the diff's size bound |
 | `filter.<d>.clean=`, `.smudge=`, `.process=`, `.required=false` for every filter driver the scan finds **in any scope** | Second lock behind `-filter` below. `ConfigFacts` gains `AllFilterDrivers`; more than 64 is `too_many_filters` |
 
@@ -270,7 +281,10 @@ for a fixed code.
 "is invoked when the index is written" and `reference-transaction` "is invoked by any Git command that performs
 reference updates" (git docs, githooks). The store's `hooks/` folder is also removed after `init`, and `init` is
 given an empty template folder, because the user's own `init.templateDir` would otherwise copy their hooks in
-("the `init.templateDir` configuration variable", git docs, git-init). V2d-7.
+("the `init.templateDir` configuration variable", git docs, git-init). V2d-7 passed: with hooks planted in the
+store neither fires, and both fire once `core.hooksPath` is dropped; without `--template` the user's six template
+hooks were copied in. With the empty template `init` makes **no `hooks/` and no `info/`** (only `HEAD`, `config`,
+`objects/`, `refs/`): step 2 makes `info/` itself, and removing `hooks/` finds nothing (Z2d-7).
 
 **Attributes.** A tree's `.gitattributes` is agent-written. On `git add` it can turn on a clean filter, line-ending
 conversion, `ident` and `working-tree-encoding` (git docs, gitattributes). The last can fail outright, so one line
@@ -285,8 +299,8 @@ store is made, is one line:
 attribute on a path tells Git not to attempt any end-of-line conversion upon checkin or checkout" (git docs,
 gitattributes). So a snapshot stores each file's bytes as they are, and no attribute in the tree can start a
 program or change a byte. `diff` is left unspecified on purpose: the diff then decides text or binary from content
-([section 8](#8-the-diff)). **Unverified** that the one line beats every tree attribute on the git versions in use:
-V2d-4, with a positive control.
+([section 8](#8-the-diff)). Verified on git 2.53.0 by V2d-4, with its positive control (empty
+`info/attributes`: the filter runs and the snapshot fails on the encoding); the floor version is still owed.
 
 **The config scan** of ADR 0028 point 4 runs on the store before every capture and every diff
 (`GitCommands.ConfigScanAt(<store>)`). The store is Saffron's own, so the scan is stricter than for a user's
@@ -313,8 +327,8 @@ git). `--literal-pathspecs` on every call that takes a path ("no globbing, no pa
 | 4 | Seed empty | `--git-dir=S read-tree --empty` | yes | 5 s | No `HEAD` and no usable index |
 | 5 | Changed tracked files | `--literal-pathspecs -C W --git-dir=S --work-tree=W diff-files -z --raw --no-abbrev --no-renames --ignore-submodules=all [-- X]` | yes | 60 s | Read only. Output capped at 32 MiB. Raw lines as git docs, git-diff-tree, "RAW OUTPUT FORMAT"; `-z`: "the filename is output verbatim and the line is terminated by a NUL byte" |
 | 6 | Untracked, not ignored | `--literal-pathspecs -C W --git-dir=S --work-tree=W ls-files -z --others --exclude-standard [-- X]` | yes | 60 s | Read only. 32 MiB. "Add the standard Git exclusions: .git/info/exclude, .gitignore in each directory, and the user's global exclusion file" (git docs, git-ls-files) |
-| 7 | Remove a file that became a folder | `-C W --git-dir=S --work-tree=W update-index -z --force-remove --stdin` | yes | 30 s | Paths on standard input, NUL-separated. "Remove the file from the index even when the working directory still has such a file" (git docs, git-update-index) |
-| 8 | Add, update, remove | `-C W --git-dir=S --work-tree=W update-index -z --add --remove --replace --stdin` | yes | 120 s | "`--add`: If a specified file isn't in the index already then it's added"; "`--remove`: If a specified file is in the index but is missing then it's removed"; "`--replace`: … existing entries that conflict with the entry being added are automatically removed" (git docs, git-update-index) |
+| 7 | Remove (Z2d-1: **every** removal, pending review by Gareth Hughes) | `-C W --git-dir=S --work-tree=W update-index -z --force-remove --stdin` | yes | 30 s | Paths on standard input, NUL-separated. "Remove the file from the index even when the working directory still has such a file" (git docs, git-update-index). It never looks at the work tree, so it also removes a path whose parent became a link, which command 8 refuses (V2d-6) |
+| 8 | Add and update (Z2d-1: only paths step 6 found present; `--remove` stays for a file that vanishes in between) | `-C W --git-dir=S --work-tree=W update-index -z --add --remove --replace --stdin` | yes | 120 s | "`--add`: If a specified file isn't in the index already then it's added"; "`--remove`: If a specified file is in the index but is missing then it's removed"; "`--replace`: … existing entries that conflict with the entry being added are automatically removed" (git docs, git-update-index) |
 | 9 | The tree | `--git-dir=S write-tree` | yes | 30 s | "Creates a tree object using the current index. The name of the new tree object is printed to standard output. The index must be in a fully merged state" (git docs, git-write-tree) |
 | 10 | The commit | `-c user.name=Saffron -c user.email=saffron@localhost --git-dir=S commit-tree --no-gpg-sign [-p <parent>] -m "saffron snapshot <n> <kind>" <tree>` | | 5 s | Section 3.5. The identity is the canary's (`GitCommands.CanaryName`, `CanaryEmail`) |
 | 11 | The ref | `--git-dir=S update-ref --no-deref refs/saffron/threads/<thread>/<n> <commit> ""` | | 5 s | The empty old value: "You can specify 40 "0" or an empty string as <old-oid> to make sure that the ref you are creating does not exist" (git docs, git-update-ref) |
@@ -332,10 +346,12 @@ Commands 5 and 6 replace `git status`, which 2c uses. `status` compares the inde
 `HEAD` commit, so every tracked file would print as added on every snapshot. `diff-files` and `ls-files` never
 look at `HEAD`.
 
-**Unverified**, all in V2d-1: that a bare store accepts `--work-tree` for commands 5 to 8 (the common "dotfiles"
-arrangement is exactly this); that git skips the work tree's own `.git` folder or file; that with `-C W` the paths
-on standard input are read from the work tree's top; that `--diff-algorithm=myers` is accepted by `diff-tree` on
-the floor version.
+**Verified by V2d-1 on git 2.53.0:** every list above was run as written and git accepted each one (exit 0), in
+a main checkout and in a linked worktree. A bare store accepts `--work-tree` for commands 5 to 8; git lists
+neither the work tree's `.git` folder nor a worktree's `.git` file; with `-C W` the paths printed and the paths on
+standard input are relative to the work tree's top. One refused path makes command 8 exit 128 and **nothing** of
+that call is applied (V2d-6), which is why Saffron's own vetting must be complete (Z2d-1). **Still unverified:**
+that `--diff-algorithm=myers` is accepted by `diff-tree` on the floor version (no 2.35.2 build was to hand).
 
 ### 3.4 The steps
 
@@ -346,12 +362,13 @@ gate per thread ([section 6.3](#63-ordering-failure-and-recovery)).
 1. **Before any git:** git is found; the work tree's root exists and is a folder, not a link; the common dir
    exists. Otherwise a fixed code and no git.
 2. **The store.** If `<data>/snapshots/<thread>/store.git/saffron-store` is missing: remove what is there, make
-   the folder 0700 (`PrivateFiles`), run command 1, write `info/attributes` (section 3.2) and
+   the folder 0700 (`PrivateFiles`), run command 1, make `info/` (the empty template gives none, Z2d-7), write `info/attributes` (section 3.2) and
    `objects/info/alternates` (the absolute path of `<common>/objects` and a newline; a path holding a newline is
    `store_failed`), delete `hooks/`, and write the marker last. On every run: check the alternates file still says
    that, copy the user's `<common>/info/exclude` to the store's `info/exclude` (at most 1 MiB; the store is where
-   git looks: "Patterns read from `$GIT_COMMON_DIR/info/exclude`", git docs, gitignore), delete any `*.lock` left
-   under the folder by a git that was killed (Saffron is the only writer and holds the gate), and scan the store's
+   git looks: "Patterns read from `$GIT_COMMON_DIR/info/exclude`", git docs, gitignore), delete any `*.lock`, and any
+   `objects/**/tmp_obj_*` or `objects/pack/tmp_pack_*`, left under the folder by a git that was killed or died
+   (Saffron is the only writer and holds the gate; V2d-12 saw both left behind, Z2d-2), and scan the store's
    config.
 3. **The seed**, only when the private index does not exist (O-2):
    a. `<G>/index` is a regular file of at most 256 MiB: copy it to `index.tmp`, set the copy's modification time to
@@ -359,10 +376,17 @@ gate per thread ([section 6.3](#63-ordering-failure-and-recovery)).
       rename it to `index`. The user's git replaces its index by rename, so a copy never sees half of one.
    b. Otherwise command 2 then command 3; with no `HEAD`, command 4.
 4. **Changed tracked files:** command 5. Each entry is a raw line and a path. A line whose old or new mode is
-   `160000` (a submodule) is dropped: `--ignore-submodules=all` should already have left it out.
+   `160000` (a submodule) is dropped: `--ignore-submodules=all` already leaves it out, and is the lock that
+   matters: without the flag git lists the gitlink and looks inside the submodule, whatever the
+   `diff.ignoreSubmodules` pair says (V2d-5). A path can come twice (a conflicted seed gives a `U` line and an `M`
+   line for one path; an intent-to-add entry gives status `A`: V2d-3), so the paths are taken as a set and the
+   status letter is not read.
 5. **Untracked files:** command 6. A path that ends in `/` is a nested repository or an untracked folder git did
-   not descend into: counted as nested, never opened (O-7). **Unverified** that this is how `ls-files --others`
-   prints a nested repository, with or without commits: V2d-5.
+   not descend into: counted as nested, never opened (O-7). V2d-5: this is how `ls-files --others` prints a nested repository, with or without commits, at any
+   depth, and a folder whose `.git` is a file naming another repository. Two shapes are **not** printed that way
+   (Z2d-7): a folder whose `.git` is empty or points nowhere is no repository to git, and its files are listed
+   one by one and recorded; and when `git init` is run in a folder that already has tracked files, its new files
+   are listed one by one too. Neither opens the nested git folder: git never lists anything under a `.git`.
 6. **Saffron vets every path itself** (`lstat`, links not followed) and builds two lists. Git is never given a
    path Saffron has not looked at.
 
@@ -371,17 +395,22 @@ gate per thread ([section 6.3](#63-ordering-failure-and-recovery)).
    | Regular file, at most 50 MiB | add | add |
    | Regular file, over 50 MiB | skipped, counted **too large**; the index keeps what it had | skipped, counted too large |
    | Symbolic link | add (git records the link's text, never what it points at) | add |
-   | Missing | remove | ignore |
+   | Missing | remove: command 7 (Z2d-1) | ignore |
    | Folder | force-remove (command 7): a file became a folder | counted nested |
-   | FIFO, socket, device | force-remove | skipped, counted **other** |
+   | FIFO, socket, device | force-remove | skipped, counted **other** (in practice never met: `ls-files --others` does not list a FIFO or a socket at all, V2d-6) |
    | A name that is not valid UTF-8, or cannot be read (`EACCES`) | skipped, counted other | skipped, counted other |
 
    Every folder on the way from the work tree's root to the path must itself be a real folder, not a link;
-   otherwise the path counts as missing. More than 20,000 paths to add, or more than 512 MiB in them, fails the
+   otherwise the path counts as missing. A file Saffron cannot open for reading must be caught here: handed to
+   command 8 it fails the whole call (V2d-6: exit 128, `open(…): Permission denied`). More than 20,000 paths to add, or more than 512 MiB in them, fails the
    snapshot (`too_many_files`, `too_much_data`): an unignored dependency folder is the likely cause.
-7. **The index:** command 7 if its list is not empty, then command 8. If git fails on a seed that was copied
-   (step 3a), the index is deleted, seeded by 3b and steps 4 to 7 run once more.
-8. **The tree:** command 9. A failure (an unmerged entry that step 7 did not settle) reseeds by 3b once.
+7. **The index:** command 7 with every removal if there is one, then command 8 with the paths to add (Z2d-1).
+   If git fails **in any of steps 4 to 8** on a seed that was copied (step 3a), the index is deleted, seeded by
+   3b and the steps run once more (Z2d-3, pending review by Gareth Hughes: a split index fails at command 5, not here, with exit 128
+   and "index file open failed"; an unreadable index with "bad signature").
+8. **The tree:** command 9. A failure (an unmerged entry that step 7 did not settle; or an entry whose borrowed
+   object the user's repository no longer has, "invalid object … error building trees", exit 128) reseeds by 3b
+   once. V2d-3 and the extras: the reseed then writes the file's content into the store itself.
 9. **The commit:** command 10.
 10. **The ref:** command 11. `ref_exists` means a ref with no row, left by a crash between this step and the row:
     the engine prunes (commands 12 and 13, keeping every `n` that has a row) and retries once.
@@ -407,14 +436,34 @@ finishes it.
 
 ### 3.6 Cost, and keeping the index warm
 
-Estimates, **unverified** until V2d-13 measures them on the owner's repositories:
+Measured by V2d-13 (git 2.53.0, ext4, 16 cores, warm page cache; one run each; the estimates this replaces were
+"tens to hundreds of milliseconds" and "seconds per gigabyte"). **Small**: a clone of this repository, 1,402 files,
+52 MB. **Large**: a synthetic repository, 100,001 files, 970 MB, one 440 MB pack (the network was down, so no
+public repository; the owner's own largest was not used).
 
-| Case | What git does | Expected |
-|---|---|---|
-| First snapshot, seed copied | `lstat` of every tracked file in scope; reads only files whose stat differs from the copied index; lists untracked files | Tens to hundreds of milliseconds for 100,000 files |
-| First snapshot, seed from `HEAD`'s tree | Reads and hashes every tracked file in scope once (a tree gives the index no stat data) | Seconds per gigabyte |
-| Every later snapshot | `lstat` of every tracked file; reads the changed ones; one tree per changed folder | As the first row |
-| Disk | New blobs, the trees along changed paths, one commit. Loose objects, `gc.auto=0` | A few kilobytes per small edit |
+| Case | What git does | Small | Large |
+|---|---|---|---|
+| First snapshot, seed copied | `lstat` of every tracked file; reads only files whose stat differs from the copied index, **and every "racy" file** (below); lists untracked files | 128 ms | 131 ms; 533 ms in a worktree made a moment before |
+| First snapshot, seed from `HEAD`'s tree | Reads and hashes every tracked file in scope once (a tree gives the index no stat data) | 157 ms | 7.1 s (about 7 s per gigabyte) |
+| A later snapshot, nothing changed | `lstat` of every tracked file | 26 ms | 131 to 135 ms (`diff-files` 32, `ls-files --others` 59, `write-tree` 36) |
+| A later snapshot, 10 files changed | The same, and reads the ten | 39 ms | 158 to 182 ms |
+| 5,000 new 4 KB files | Writes 5,000 loose objects | 870 ms | 1.0 s. `core.fsyncMethod=batch` and `core.fsync=none` change nothing (git does not sync loose objects by default): no pair is added |
+| The list (command 14), one patch (16) | | 7 ms, 6 ms | 7 ms, 6 ms |
+| Disk | New blobs, the trees along changed paths, one commit. Loose objects, `gc.auto=0` | 868 KB after six snapshots (10 files edited) | 340 KB; the private index is 8.5 MB |
+
+For scale, the user's own `git status` took 49 to 110 ms on the small one and 77 to 81 ms on the large. The hoped-for
+"unchanged and 10-file snapshots under 500 ms" holds, so the before-turn snapshot (O-4) stays.
+
+**Racy files (Z2d-8, pending review by Gareth Hughes).** The seed keeps the user's index's modification time (step 3a), as it must.
+Every file last written in that same second (all of a fresh clone or a small new worktree; the last second's
+worth of a large one: 24,599 of 100,001 here) is then "racy" to git, and `diff-files` reads its content at every
+capture instead of trusting its stat: 107 ms each time on the small repository, about 400 ms more on the large
+one. It cures itself at the first capture that writes the private index a second or more later (seen: the first
+`write-tree` on a copied seed; a turn that changed a file), and until then costs time, never correctness. Nothing is
+built for it in 2d. A measured cure, should it matter later: `update-index -q --unmerged --ignore-missing
+--ignore-submodules --refresh` on the private index before command 5 (`spikes/s3-cli/v2d/v13-racy-refresh.sh`:
+it leaves the user's files alone, passes a conflicted seed, and with `--ignore-submodules` opens nothing under a
+submodule; without that flag it does).
 
 The index is kept warm by being kept: it lives beside the store for the thread's life, and command 8 refreshes the
 stat data of everything it touches. A file whose stat changed but whose content did not is listed by `diff-files`
@@ -434,7 +483,9 @@ three snapshots (a baseline, an edit, a deletion) in a main checkout and in a li
 - the set of paths there (nothing added, nothing removed),
 - the modification time and inode of the user's `index`, and of every work-tree file.
 
-Object files' modification times are left out of the last comparison until V2d-14 says whether git touches them.
+The modification times of files under `objects/` (loose objects and packs) are left out of the last comparison
+for good: V2d-14 found git sets them when a snapshot meets content the repository already holds (Z2d-6). Their
+bytes, names and number are still compared.
 The positive control is the same test with the index variable dropped and the git folder pointed at the user's:
 it must go red.
 
@@ -447,23 +498,23 @@ it must go red.
 | A filter, hook, fsmonitor or include in the **repository's** config | Never read: the git folder is the store (V2d-15) | |
 | Git LFS (a global filter driver, `*.bin filter=lfs` in the tree) | `git-lfs` does not run. The real file is stored if it is under 50 MiB, else skipped | Counted too large |
 | A symbolic link, to a file, a folder or nowhere | Stored as a link: its text is the blob, mode `120000`. Never followed, by Saffron (`lstat`) or by git | The diff shows the link's text and says it is a link |
-| A link swapped in for a folder on the path to a tracked file | Git refuses to read "beyond a symbolic link"; **unverified** for `update-index` (V2d-6). If it does not, the files behind the link are read as the tracked paths: they are inside or outside the work tree as the link says. Saffron's own `lstat` of each path's parents (step 6 checks every component under the work tree is a real folder) is the lock | The path counts as missing: removed |
+| A link swapped in for a folder on the path to a tracked file | V2d-6: `diff-files` reports the tracked files behind it as deleted and `ls-files --others` lists the link itself; `update-index` refuses a path behind it, to add **or to remove** ("is beyond a symbolic link", exit 128, the whole call undone) and never stored the file outside. So git is a second lock, and Saffron's own `lstat` of each path's parents (step 6) both keeps the path from git and keeps the call from failing | The path counts as missing: removed by command 7 (Z2d-1) |
 | A submodule (a gitlink in the seed) | Its entry is never changed and its folder never opened: `--ignore-submodules=all`, the mode check in step 4, and a folder is never passed to git in step 6 | Changes inside a submodule are not recorded. Counted nested when its folder shows as untracked content |
 | A nested repository the agent made (`git init`, or a tool that does it, such as `cargo new`), with or without a commit, or a `.git` file naming another folder | Not opened. Its files are not in the snapshot (O-7) | Counted nested; the panel says "1 nested repository is not recorded" |
-| The work tree's own `.git` folder or file, or one the agent replaced | Never read: snapshot commands name their git folder, and git leaves a `.git` entry out of a work tree (**unverified**, V2d-1). Command 2 names `G` explicitly and reads no `.git` file | |
-| A FIFO, socket or device | Saffron's `lstat` keeps it from git, so git never opens it. **Unverified** that `ls-files --others` itself does not block on a FIFO (V2d-6) | Counted other |
+| The work tree's own `.git` folder or file, or one the agent replaced | Never read: snapshot commands name their git folder, and git leaves a `.git` entry out of a work tree (V2d-1: neither a checkout's `.git` folder nor a worktree's `.git` file is listed or recorded). Command 2 names `G` explicitly and reads no `.git` file | |
+| A FIFO, socket or device | Saffron's `lstat` keeps it from git, so git never opens it. V2d-6: `ls-files --others` does not block on a FIFO or a socket and does not list either; handed one, `update-index` refuses ("unsupported file type", exit 128) | Not counted when untracked (git never names it); counted other when a tracked path became one |
 | A huge file | Over 50 MiB: not read by git at all | Counted too large; the panel says so |
 | More new files than the bound (an unignored `node_modules`) | The snapshot fails before `update-index` | `snapshot` event, `too_many_files` |
-| A file changing while git reads it (the user, or another thread in the same checkout) | Git may fail the whole `update-index`. One retry after 500 ms, then the snapshot fails. **Unverified** which error git gives (V2d-12) | `tree_changing` |
+| A file changing while git reads it (the user, or another thread in the same checkout) | V2d-12, Z2d-2 (pending review by Gareth Hughes): a file **truncated** while git has it mapped kills git with SIGBUS (7 to 9 runs of 10 with a 20 MiB file rewritten in place; the shell reports 135; no message). It leaves `index.lock` and `objects/**/tmp_obj_*` behind, and the system may keep a core dump (section 16). A file that only grows, or is replaced by a rename (how most tools save), never failed. So: git's children run with a core-file limit of 0; a death by signal in commands 5 to 9 is `tree_changing`; the retry after 500 ms first runs step 2's sweep; then the snapshot fails | `tree_changing` |
 | A file swapped between Saffron's `lstat` and git's read | Git does its own `lstat` and never follows a link; the size bound is best effort | Residual in R-046 |
 | `index.lock` in the user's git folder, a half-finished merge or rebase there | No effect: that index is only copied, and the copy is of the last complete index. `MERGE_HEAD` and the rest are in the user's git folder, which the store does not read | |
 | Unmerged entries in the copied seed | `diff-files` lists them; step 6 adds the file as it is on disk, which settles the entry in the private index only | Files with conflict markers are recorded as they are |
 | A stale lock in Saffron's own folder | Deleted at step 2 | |
 | Names that differ only by case, or by Unicode form | No effect on Linux. On a case-insensitive file system the store's `core.ignoreCase` was probed in the data folder, not the project's ("`git-init` will probe and set core.ignoreCase true if appropriate", git docs, git-config) | Slice 9 sets it from a probe of the work tree before Windows or macOS take snapshots |
 | A name with a newline, quotes, a leading `-` or bytes that are not UTF-8 | `-z` everywhere, paths on standard input or after `--`, literal pathspecs. A name that is not UTF-8 cannot be handed back to git through .NET | Counted other; never in a log |
-| Sparse checkout | The copied seed carries the skip-worktree bits, so files outside the cone are neither read nor seen as deleted. **Unverified** that `diff-files` honours the bit when the store's config has no `core.sparseCheckout` (V2d-11). If not, those files leave the first snapshot's tree and stay out: every diff between snapshots is still right | |
+| Sparse checkout | The copied seed carries the skip-worktree bits, so files outside the cone are neither read nor seen as deleted. V2d-11 and V2d-3: `diff-files` honours the bit with no `core.sparseCheckout` in the store's config; the files outside the cone are not listed as deleted and stay in the snapshot's tree as `HEAD` has them. Seeded from `HEAD`'s tree instead (the control, and step 7's fallback) they are listed as deleted and leave the first snapshot's tree. A file the user writes by hand outside the cone is not seen while its entry carries the bit | R-047 |
 | The user's index marks a file "assume unchanged" | Changes to it are not seen | Residual in R-047 |
-| A split or sparse index as the seed | The copy may be unreadable from the store: step 7's fallback seeds from `HEAD` (V2d-3) | Seed `head_tree` in the log |
+| A split or sparse index as the seed | V2d-3. **Split:** the copy cannot be read from the store (`sharedindex.<id>` is looked for beside the private index): command 5 exits 128 and the fallback seeds from `HEAD` (Z2d-3). **Sparse index:** read, expanded to a full one and used (git prints an advice hint on standard error). **Version 4, untracked cache:** read as they are. No case lost a file silently | Seed `head_tree` in the log (split) |
 | The repository moved or was deleted (R-040) | The alternates path is dead: step 1 fails | `repository_unreachable` |
 | An object the store borrowed was pruned from the user's repository | Captures still work (new trees are written whole); a diff that needs the object fails | The panel's "can no longer be read" (section 10.2); R-044 |
 
@@ -560,6 +611,11 @@ section 3.4 does not carry it; if it ever did, it would only ignore the placehol
 - **Codes:** `git_missing`, `git_changed`, `timed_out`, `store_failed`, `store_changed`, `repository_unreachable`,
   `workspace_missing`, `too_many_files`, `too_much_data`, `too_many_filters`, `tree_changing`, `git_failed`,
   `store_write_failed`.
+  `tree_changing` is git ended by a signal during commands 5 to 9 (V2d-12: SIGBUS when a file shrinks under it)
+  or its "failed to read" message; `ref_exists` (section 3.4, step 10) is exit 128 with "reference already
+  exists" (V2d-9); a held lock is exit 128 with "Unable to create '…lock': File exists"; a dead alternates path is
+  git's "unable to normalize alternate object path", but step 1 reports `repository_unreachable` before git runs.
+  What .NET reports as the exit code of a child ended by a signal is for stream A to pin in a test.
 - **A store that vanished** (the folder deleted by hand): the next capture makes a new one; its snapshot has no
   parent and is marked `gap`; older rows name commits that no longer exist and their diffs say so.
 
@@ -685,6 +741,15 @@ that is not the repository's. V2d-10 plants a driver in each place.
 3. A line starting with a space, `+` or `-` is context, added or removed. `\ No newline at end of file` becomes a
    note line.
 4. Bytes become text as UTF-8; a byte sequence that is not UTF-8 becomes U+FFFD.
+
+Shapes V2d-10 saw on git 2.53.0, for the parser's table (Z2d-7): a hunk header may omit a count of 1
+(`@@ -1 +1,2 @@`), may be `@@ -1,2 +0,0 @@`, and may carry text after the second `@@`; a **type change** (raw
+status `T`, a file that became a link) is **two** `diff --git` sections for the one path, a deletion then an
+addition, so a line starting `diff --git ` after the first hunk starts a new header and is not content; a mode
+change with an edit has `old mode`, `new mode` and `index` lines before the hunk; a mode-only change and an empty
+added file have no hunk; a link's two texts each end with the no-newline note; a file over `core.bigFileThreshold`
+prints `Binary files … differ`, as a file with a NUL does. A name with a quote, a newline, a tab or a byte over
+0x7F is C-quoted in the header only; the raw list (`-z`) gives the bytes.
 
 Core then makes the text safe to draw (`Saffron.Core/Changes/DiffText`), because a diff is where the user reviews
 what an agent wrote (R-034, R-050): a tab becomes spaces to the next multiple of 8 (CSS `white-space: pre`'s
@@ -1127,6 +1192,56 @@ MORE=(); cp -p "$R/.git/index" "$IDX"
 In the table a pipe inside a command is written `\|`; type `|`. Results go in a section 13.1, as feature 0004's
 did.
 
+### 13.1 Results (engine developer, 2026-12-01, git 2.53.0, Linux)
+
+Setup as section 13 asks: git 2.53.0 (`/usr/bin/git`), kernel 7.0.0-44-generic, ext4, 16 cores, 2026-12-01. Every
+check ran in a throwaway folder under `~/.cache/saffron-v2d/` (under `/home`; deleted afterwards), never in this
+repository's work tree and only against repositories made there. The section's pasted setup is
+`spikes/s3-cli/v2d/common.sh`; one script per check beside it; `run-all.sh` runs them all again. Three things
+differ from the pasted setup and change no command under test: `HOME` is an empty folder unless a check plants a
+config (so the developer's own global config plays no part); `snap` is NUL-safe (V2d-10's name with a newline);
+controls drop one pair or flag at a time. No 2.35.2 build was to hand and the network was down, so **the floor
+version is still owed** for every row. V2d-16 was not run (below).
+
+**No stop condition was hit.** V2d-2: nothing of the user's is written, byte for byte, in a main checkout and in
+a linked worktree. V2d-15: no snapshot or diff command opens the repository's config. V2d-7, V2d-8, V2d-10: no
+hook, signing program or diff driver ran, and each positive control fired. V2d-14 found the allowed case (times of
+borrowed object files change, bytes do not). **O-1 (a bare store per thread with alternates) works as designed.**
+Every argument list of section 3.3 was accepted by git as written; none needed correcting. Eight results differ
+from what the design assumed (Z2d-1 to Z2d-8, under Decisions); the two that matter most are Z2d-1 (a removal
+behind a link must go through `--force-remove`) and Z2d-2 (git dies with SIGBUS on a file truncated under it).
+
+| # | What was run | Result | What was seen | What it changes |
+|---|---|---|---|---|
+| V2d-1 | `v01-v02-v14.sh`: the two listings, `snap 0`, then each list of section 3.3 once as written (commands 1 to 16, scoped and unscoped), in a main checkout and a linked worktree. `v01-extras.sh`: a SHA-256 repository, a repository path with a space and a quote, a scope and a file name with pathspec magic in it, a `clone --shared` repository | **Passed** | `ls-files --others`: `untracked.txt` only. `diff-files`: one raw line and `src/a.txt`. Tree: `.gitignore`, `b.txt`, `src/a.txt`, `untracked.txt`. Every list exit 0. Neither `.git` (folder or worktree file) is listed or recorded. The store's `config` is three `core` lines; `HEAD` names the unborn `refs/heads/saffron`. A file that replaced a folder is settled by command 8's `--replace` alone. SHA-256: 64-character ids, store format `sha256`. The store follows the repository's own alternates | 3.3's "unverified" paragraph replaced. Nothing else |
+| V2d-2 | The same script: SHA-256 of every file under the repository (git folder included) before and after `snap 1` (an edit) and `snap 2` (a deletion); the user's index's time, inode and size; `for-each-ref`; `status`. Again in a linked worktree, over the main repository and the worktree together. **Control:** one `update-index --add` with no private index and the user's git folder | **Passed (stop condition not hit)** | `same` after each snapshot, in both kinds; the user's index unchanged in time, inode and size; only `refs/heads/*` in the user's repository; `status` as before. The control changed the state | Nothing |
+| V2d-3 | `v03-seeds.sh`: copy the index and `snap 0` after `update-index --split-index`; `sparse-checkout init --cone --sparse-index`; cone with a full index; a merge stopped on a conflict; `git add -N`; index version 4 with the untracked cache; an unborn `HEAD` (seed empty). The snapshot's tree compared with the files on disk, blob by blob | **Differs (Z2d-3); no silent loss** | Split: `diff-files` (command 5) and `ls-files` exit 128, "…/sharedindex.<id>: index file open failed: No such file or directory"; after `read-tree HEAD` the snapshot is right. A garbage index: exit 128, "bad signature". Sparse index: read and expanded, files outside the cone kept in the tree, an advice hint on standard error. Conflict: `diff-files` prints a `U` line and an `M` line for the path; the snapshot records the file with its markers and no unmerged entry is left; `write-tree` on the untouched seed fails "unmerged … error building trees" (128). Intent-to-add: status `A`, recorded. Version 4: kept as 4. In every case that exited 0 the tree equals the files on disk | 3.4 steps 4, 7 and 8; section 4's seed row |
+| V2d-4 | `v04-attributes.sh`: the section's plants (global `core.autocrlf=true`, a required clean filter, a process filter; tree attributes `text eol=crlf`, `filter`, `ident`, `working-tree-encoding=UTF-16`, a macro, a deeper `.gitattributes`), then each file's SHA-256 against its blob. **Controls:** empty `info/attributes`; that with the filter pairs; `info/attributes` with every pair but `core.hooksPath` dropped | **Passed** | As designed: all eight files equal, no marker, no failure on the bytes that are not UTF-16. Empty `info/attributes`: the clean filter's marker appears and the snapshot fails, "failed to encode 'f.u16' from UTF-16 to UTF-8". With the filter pairs only: no marker, still that failure (the pairs lock filters, not the rest). `info/attributes` alone, pairs dropped: all equal. `check-attr` from the store: all five attributes `unset` for every path | 3.2's "unverified" replaced |
+| V2d-5 | `v05-nested.sh`: `n1` (no commit), `n2` (a commit, a config naming an fsmonitor program), `n3` (`.git` file naming `n2`), `n4` (`.git` file naming nothing), `n5` (an empty `.git` folder), `deep/n6`, a tracked gitlink `mod` with its own repository, dirty, with the fsmonitor config. **Controls:** `diff-files` without `--ignore-submodules=all`; that with the `diff.ignoreSubmodules` and `core.fsmonitor` pairs dropped too | **Passed, with two shapes to know (Z2d-7)** | `n1/`, `n2/`, `n3/`, `deep/n6/` each one entry ending `/`, no file inside; `mod` in neither list; `snap` exit 0; no marker; the gitlink stays in the tree untouched. `n4` and `n5` are no repositories to git: their files are listed and recorded as ordinary files. `git init` in a folder that already has tracked files: its files stay listed one by one. Control 1: `mod` is listed (the pair does not apply to `diff-files`; the flag is the lock). Control 2: the fsmonitor marker appears (git ran inside the submodule). Handed a nested file by name, `update-index` adds it without complaint: the vetting is Saffron's alone | 3.4 steps 4 and 5 |
+| V2d-6 | `v06-special.sh`: a FIFO, a socket, links to a file, a folder and nowhere; tracked `b.txt` replaced by a folder; `src` replaced by a link to a folder outside holding `a.txt`, and by a link to `/etc`; a path whose parent became a file; a vanished path; an unreadable file and folder. `timeout 5` on the listing and on `update-index` | **Differs (Z2d-1)** | `ls-files --others` returns at once and lists neither the FIFO nor the socket; handed either, `update-index` exits 128 "unsupported file type". The three links are stored with mode `120000`, their text as the blob. `src/a.txt` behind the link: "is beyond a symbolic link", exit 128, nothing from outside stored, **and the same refusal for `--remove`**; one refused path undoes the whole call (a good path beside it was not added). `--force-remove` (command 7) removes it. A parent that became a file, a vanished path: command 8 removes them, exit 0. An unreadable file: exit 128 "open(…): Permission denied"; an unreadable folder: a warning, exit 0 | 3.3 rows 7 and 8; 3.4 steps 6 and 7; section 4's link and FIFO rows |
+| V2d-7 | `v07-v08-v09.sh`: executable `post-index-change`, `reference-transaction` and four more in the store's `hooks/`; `snap`. **Control:** `core.hooksPath` dropped. Also `init` with and without `--template` under a user `init.templateDir` holding hooks | **Passed** | No marker. Control: both markers. Without `--template` six hooks were copied into the store; with the empty template the store has no `hooks/` and no `info/` | 3.2 (step 2 makes `info/`, Z2d-7) |
+| V2d-8 | The same script: a global config with `user.name`, `user.email`, `user.signingkey`, `commit.gpgSign=true`, `gpg.program` = a marker, `i18n.commitEncoding=ISO-8859-1`; two stores from one tree. **Control:** `commit-tree -S` | **Passed; one difference (Z2d-4)** | The same commit id in both stores; `author Saffron <saffron@localhost> 1700000000 +0000`, the same committer; no `gpgsig`; no marker. With the pair and `--no-gpg-sign` both dropped it is still not signed (plumbing signs only with `-S`); the control `-S` started the program. **The commit carried `encoding ISO-8859-1`** from the user's config; with `i18n.commitEncoding=UTF-8` in the pairs it does not, and the id is the same under an empty `HOME` | 3.2's pairs |
+| V2d-9 | The same script: `snap 0` twice; the ref again with its own value and an empty old value; deletion by standard input with the right and a wrong old value; two deletions in one call; `ls "$S/logs"` | **Passed** | The second: exit 128, "fatal: update_ref failed for ref '…': cannot lock ref '…': reference already exists" (also when the value is the same). Delete: exit 0; with a wrong old value exit 128 "… is at <id> but expected <id>"; two in one call exit 0. No `logs` folder | 6.3: the words for `ref_exists` |
+| V2d-10 | `v10-diff.sh`: two snapshots around the section's list (and a type change, a mode change with an edit, a new binary file, names with a tab, non-ASCII letters and a leading `-`); tree `.gitattributes` `* diff=evil`; global `diff.external`, `diff.evil.command`, `diff.evil.textconv`. Commands 14, 15, 16, the last with `core.bigFileThreshold=1m`. **Controls:** each flag and place one at a time; the user's own `git diff --ext-diff --textconv` | **Passed** | Raw entries as section 8.1 (`T` for the type change), names as bytes. `Binary files a/… and b/… differ` for the NUL file, the new binary file and the 2.9 MiB text file (171 bytes of output; without the pair a real patch; a 0.6 MiB file gets a patch). Mode-only: `old mode`/`new mode`, no hunk. No marker. The store reads no tree attribute for a diff (`check-attr`: unspecified), also with its `HEAD` pointed at a snapshot. A driver ran in one arrangement only: `--ext-diff --textconv` given **and** the driver named in the store's own `info/attributes` (with either alone, nothing ran). The user's `git diff` fired the command and the textconv | 8.2: shapes for the parser (Z2d-7) |
+| V2d-11 | `v11-v12.sh`: a clone with `sparse-checkout set src`; copy its index; `diff-files`; `snap`. **Control:** the seed from `HEAD`'s tree | **Passed** | Only the edited `src/a.txt` listed; the tree keeps `docs/` as `HEAD` has it. Control: the three files outside the cone are listed (as deleted). A file written by hand outside the cone is not listed while its entry is skip-worktree; a new one there is | Section 4's sparse row; R-047 |
+| V2d-12 | The same script, core limit 0: `update-index` ten times while a 20 MiB file is rewritten in place; five while it is appended to; five while it is replaced by rename; ten more with `core.bigFileThreshold=32k`; a stale `index.lock`; a stale ref lock; `kill -9` mid-write | **Differs (Z2d-2)** | Rewritten in place: git **killed by SIGBUS** in 7 of 10 runs (9 of 10 in an earlier run), no message, the shell reports 135; `index.lock` left each time, and `objects/??/tmp_obj_*` files. Appended, renamed: exit 0 every time. With the 32k threshold git streams instead of mapping: exit 128 "fatal: failed to read 16384 bytes from '<path>'", no lock left, blobs go to a pack; byte-exact on a quiet tree. Stale `index.lock`: exit 128, "fatal: Unable to create '…/index.lock': File exists."; gone once the lock is removed. A stale ref lock: the same words inside "cannot lock ref". The first run, before the limit was set: systemd-coredump kept a dump per crash and apport wrote a crash file; with the limit at 0 the crash is listed with no dump kept | 3.4 step 2; section 4's row; 6.3; sections 16 and 17 |
+| V2d-13 | `v13-cost.sh` on a clone of this repository (1,402 files, 52 MB) and on `v13-make-large.sh`'s synthetic one (100,001 files, 970 MB, packed); warm cache (no root to drop it) | **Passed; one finding (Z2d-8)** | Section 3.6's table. Unchanged tree 26 ms and 131 to 135 ms; 10 files 39 ms and 158 to 182 ms; seed from `HEAD`'s tree 157 ms and 7.1 s; 5,000 new files 0.87 s and 1.0 s, the same with `core.fsyncMethod=batch`. Racy files: a seed taken in the checkout's own second makes `diff-files` re-read them at every capture until the private index is next written | 3.6. O-4 stays. No `batch` pair |
+| V2d-14 | `find … -newer mark` after V2d-2; `v14-freshen.sh`: a snapshot of a file put back to its committed bytes, with the repository's objects loose, packed, and made read-only | **Passed with the allowed case (Z2d-6)** | After V2d-2: nothing under the user's git folder is newer. When the content is already there: the borrowed blob and tree files (loose), or the one pack file (packed), have a new modification time and the same bytes (`utimensat` in the trace), read-only or not; the content is not written to the store again | Section 2; 3.7's test; section 16 |
+| V2d-15 | `v15-strace.sh`: `strace -f` (opens, execs, and every call that changes a file) around two snapshots and around commands 3, 4, 12 to 16, against a repository whose config has an fsmonitor program, an include, a required filter, `core.hooksPath`, hooks, `info/attributes` naming the filter. **Control:** the same snapshot with the git folder the user's | **Passed (stop condition not hit)** | 0 opens of the user's `config` in all three traces; the only programs started are `git` (and the script's own `bash`, `env`, `rm`); no marker. Under the user's git folder only `objects/` is opened, read-only: loose objects, `pack/`, and `info/alternates`, `commit-graph`, `multi-pack-index` (absent here); no open for writing; the one changing call is V2d-14's `utimensat`. Config opened: the store's only. Attributes opened: the store's `info/attributes`, the tree's `.gitattributes`, and `/etc/gitattributes` (Z2d-5; not opened with `GIT_ATTR_NOSYSTEM=1`). Command 2 opens the user's config, by design. Control: 12 opens of the user's config, and the filter, both hooks and the included fsmonitor program ran | Section 2; 3.2's environment |
+| V2d-16 | Not run | **Owed to stream C** | It needs the `changes-20000-lines` fixture, a diff row and the panel, none of which exists, and nothing built puts 20,000 fixed-height rows in one `VirtualList`: the transcript pages its rows and the event log has no large fixture. Building them now would be building UI. What the harness can measure today, for a baseline only: `run-headless.sh … --fidelity-fixture long-thread --fidelity-measure 4` (200 of 5,000 rows loaded, variable heights, a streaming tail): 241 frames, p50 3.3 ms, p95 5.3 ms, max 20.9 ms, one frame over 16.7 ms, 16 row views | Stream C runs V2d-16 on its fixture before it builds the lists on it, with the same `--fidelity-measure` hook |
+
+Also seen, outside the numbered claims (`v01-extras.sh`): a repository that moved leaves git saying "unable to
+normalize alternate object path" and failing at `write-tree`; a borrowed blob deleted from the user's objects
+fails the next capture at `write-tree` ("invalid object … error building trees", 128), and step 8's reseed then
+writes that content into the store.
+
+**Left on this machine by the first V2d-12 run:** ten core dumps of `/usr/bin/git` in systemd's store (test data
+only: random bytes and paths under the throwaway folder; root is needed to delete them, and they expire by
+systemd's own rules). The apport crash file it made in `/var/crash` was removed.
+
+**Still owed:** V2d-16 (stream C); every row on the floor git, 2.35.2, which is CI's job once it runs the Git
+tests per version (R-046's treatment); V2d-13 with a cold cache and on the owner's own largest repository.
+
 ## 14. Acceptance criteria: the design's reading and the tests
 
 "Git test" is `tests/Saffron.Git.Tests` against real git in temporary folders; "Engine test" is
@@ -1251,7 +1366,13 @@ line, replacing `unverified`:
   a commit or a line (section 12).
 - **Nothing new for a processor:** no diff and no snapshot is sent to the provider in 2d. `thread.diff` for a
   reviewer agent (slices 3 and 4) will be, and is assessed then.
-- **The user's repository:** no row. V2d-14 says whether object files' modification times change there.
+- **The user's repository:** no row. V2d-14: no content, name or size changes there; the modification time of an
+  object or pack file a snapshot borrowed can change (Z2d-6).
+- **New, found by V2d-12 (Z2d-2, pending review by Gareth Hughes): a core dump of git.** When git dies under a snapshot (a file
+  truncated while it is read), the operating system's crash handler can keep git's memory, which holds file
+  paths and may hold file content, outside the data folder and under its own retention (systemd-coredump and
+  apport on Ubuntu). Treatment: git is started with a core-file limit of 0, with which no dump was kept. The
+  crash itself is still listed by the system (program name, time, signal).
 
 ## 17. Risks this slice adds or changes
 
@@ -1260,9 +1381,9 @@ New rows for the register (Open, owner Gareth Hughes, review pending), to be add
 | ID | Risk | L | I | Treatment in 2d |
 |---|---|---|---|---|
 | R-043 | A thread's snapshots are a second copy of the working folder's changing content, and for My checkout of the user's uncommitted and untracked files, secrets included when they are not ignored, kept for the thread's life | Medium | Medium | In the data folder (0700), not in the user's repository, so no push, clone or other tool carries it (O-1); ignored files are never read; no agent can read it; deleted with the thread in every path; never logged or sent. Residual: a long-lived thread keeps old content for as long; a backup of the data folder holds it |
-| R-044 | The store borrows objects from the user's repository. If the user discards history and git later prunes it, a snapshot that borrowed from it cannot be read | Low | Medium | New content is always written to the store; a read that fails says "can no longer be read" and nothing else breaks; captures go on. Residual: "Run again from here" (slice 4) inherits it and must copy what a restore point needs, or say it cannot |
+| R-044 | The store borrows objects from the user's repository. If the user discards history and git later prunes it, a snapshot that borrowed from it cannot be read. Borrowing also changes the modification time of the object and pack files it meets again (V2d-14, Z2d-6): bytes are untouched, but a backup that goes by times reads a large pack again | Low | Medium | New content is always written to the store; a read that fails says "can no longer be read" and nothing else breaks; captures go on. Residual: "Run again from here" (slice 4) inherits it and must copy what a restore point needs, or say it cannot |
 | R-045 | The diff shows what changed in the folder between two moments, not who changed it: the user's edits during a turn, or another thread's in the same checkout, look like the thread's | Medium | Low | A before-turn marker keeps between-turn edits out of "This round" and notes them on "Whole thread"; My checkout's panel says what it is showing; New worktree is the default. Residual: edits during a turn |
-| R-046 | Saffron's unsandboxed git reads a tree an agent wrote: attributes, nested repositories, links, special files, hostile names and content, very many or very large files | Medium | High | Its own git folder and config (the repository's is never read); `info/attributes` unsetting every converting attribute, with filter pairs behind; hooks off; Saffron vets every path with `lstat` before git sees it and never passes a folder; literal pathspecs and NUL-separated paths; bounds and timeouts; the hostile tests per git version in CI. Residual: a file swapped between Saffron's look and git's; a bug in git's own hashing or diffing of hostile content; a borrowed object whose bytes do not match its name in a repository unpacked from an archive |
+| R-046 | Saffron's unsandboxed git reads a tree an agent wrote: attributes, nested repositories, links, special files, hostile names and content, very many or very large files | Medium | High | Its own git folder and config (the repository's is never read); `info/attributes` unsetting every converting attribute, with filter pairs behind; hooks off; Saffron vets every path with `lstat` before git sees it and never passes a folder; literal pathspecs and NUL-separated paths; bounds and timeouts; the hostile tests per git version in CI. Residual: a file swapped between Saffron's look and git's; a bug in git's own hashing or diffing of hostile content; a borrowed object whose bytes do not match its name in a repository unpacked from an archive. **From V2d-12 (Z2d-2):** a file truncated while git reads it kills git (SIGBUS); the snapshot fails `tree_changing` after one retry, and a process that keeps rewriting a large file in place can make every snapshot of that thread fail; the core-file limit of 0 keeps the dump from being stored |
 | R-047 | Not everything is recorded: ignored files, nested repositories (a tool that runs `git init`, such as `cargo new`), files over 50 MiB, files the user's index marks unchanged, and (for the diff) names that are not UTF-8. A change there is not in the panel | Medium | Medium | Skips are counted and said in the panel; ignored files are AC-4's own rule. Residual: an agent's change to an ignored file (a `.env`) is invisible, and later not restorable |
 | R-048 | The store only grows: loose objects, no repack, no cap | Low | Low | Only changed content is stored; deleted with the thread. Later: a repack, a cap (O-13) |
 | R-049 | A snapshot delays the turn it precedes (up to 120 s for a baseline, 30 s later) and costs disk and CPU on a very large tree | Low | Low | The index is seeded from the checkout's and kept warm; the scope is the working folder; bounds fail fast with a reason; V2d-13 measures. Residual: a repository where the seed must come from `HEAD` |
@@ -1513,6 +1634,22 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-28 | Never logged: paths, file names, ref names, commit and tree ids, diff lines, git's output (section 12) | Personal data and contents | Nothing |
 | D-29 | The runner gains standard input, an output cap per call and extra variables; every index command must carry the private index or is not started (sections 3.2 and 3.3) | NUL-separated paths cannot go on a command line safely; a missing variable must fail closed | ADR 0028 point 8's single 1 MiB cap |
 | D-30 | No snapshot without a repository in 2d, although the store would allow one (O-16) | AC-9 and the brief | Nothing |
+
+### Departures (from the pre-build checks, section 13.1; adopted, all pending review by Gareth Hughes)
+
+The owner chose to run the cycle without stopping (2026-12-01): Z2d-1 to Z2d-8 are adopted and written into the
+sections they touch. None was a stop condition. No argument list of section 3.3 was rejected by git.
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| Z2d-1 | Every removal from the private index goes through command 7 (`--force-remove`); command 8 is given only paths step 6 found present, and keeps `--remove` for a file that vanishes in between (3.3, 3.4 steps 6 and 7, section 4) | "Missing: remove" by command 8; command 7 only for a file that became a folder | V2d-6: `update-index --remove` refuses a path whose parent became a link ("is beyond a symbolic link", exit 128), and one refused path undoes the whole call, so a link swapped in for a folder would have failed every snapshot. `--force-remove` never looks at the work tree |
+| Z2d-2 | Git's children run with a core-file limit of 0: one `setrlimit(RLIMIT_CORE, 0)` when the Linux head starts, inherited by every child (it also keeps Saffron's own memory, which can hold a token, out of a dump); if the owner prefers it per call, the runner wraps git instead. A death by signal in commands 5 to 9, or "failed to read", is `tree_changing`; step 2 also sweeps `tmp_obj_*` and `tmp_pack_*`, and the one retry runs the sweep first (3.4 step 2, section 4, 6.3, sections 16 and 17) | "Git may fail the whole `update-index`", error unknown; only `*.lock` swept | V2d-12: a file truncated while git has it mapped kills git with SIGBUS, with no message, leaving `index.lock` and temporary object files, and the system kept a core dump of git's memory. **Not adopted, measured:** `core.bigFileThreshold=32k` on capture calls makes git stream files instead of mapping them, which turns the crash into a clean exit 128 with no lock left, but every blob over 32 KB then goes into a new pack per call (R-048 grows); offered to the owner |
+| Z2d-3 | The fallback from a copied seed to `HEAD`'s tree is taken on a git failure in any of steps 4 to 8; step 4 takes paths as a set and does not read the status letter (3.4) | The fallback at step 7 only | V2d-3: a split index fails at command 5 (exit 128); a conflicted seed lists one path twice (`U` and `M`); intent-to-add lists status `A` |
+| Z2d-4 | The pair `i18n.commitEncoding=UTF-8` on snapshot calls (3.2) | The commit depending only on tree, parent, number and time | V2d-8: the user's global `i18n.commitEncoding` was written into the commit as an `encoding` header and changed its id |
+| Z2d-5 | `GIT_ATTR_NOSYSTEM=1` in the environment of every snapshot and diff call (3.2) | `core.attributesFile=/dev/null` alone | V2d-15: `/etc/gitattributes` was opened by every command. The store's line outranks it for the converting attributes, but `diff` is left unspecified on purpose, so a system file could still make a diff differ between machines |
+| Z2d-6 | The byte-for-byte test leaves the modification times of files under `objects/` out for good; section 2, section 16 and R-044 say that those times can change (3.7) | "Unverified"; times left out "until V2d-14 says" | V2d-14: git sets the time of a borrowed loose object, or of the pack that holds it, when a snapshot meets the same content again. Git has no switch for it; the only way round is not to borrow, which is O-1 (c)'s cost many times over |
+| Z2d-7 | Small corrections: step 2 makes the store's `info/` (the empty template gives none, and no `hooks/` either); a folder with an empty or dangling `.git` is not a nested repository and its files are recorded; a `git init` in a folder with tracked files does not turn it into one entry; an untracked FIFO or socket is never listed, so never counted; the patch parser's shapes of section 8.2 (a type change is two sections; hunk headers without counts) | The design's wording in 3.2, 3.4 step 5, section 4 and 8.2 | V2d-1, V2d-5, V2d-6, V2d-7, V2d-10 |
+| Z2d-8 | Nothing: the cost of racy files is recorded in 3.6 and left | "Every later snapshot: `lstat` of every tracked file; reads the changed ones" | V2d-13: files written in the same second as the seed's index are re-read at every capture until the private index is next written a second later; 107 ms on this repository, about 400 ms on 100,000 files, never wrong. A refresh command that cures it was tested and is described in 3.6, should the owner want it |
 
 ## ADRs this design needs
 
