@@ -75,9 +75,8 @@ public static class Metrics
         public const double PillDiamondRadius = 1;
         public const double PillDiamondRotation = 45;
 
-        /// <summary>The fixture banner (frame States): 1px warn border, padding 3 by 9, 10 after the pill.</summary>
+        /// <summary>The fixture banner (frame States): 1px warn border, padding 3 by 9.</summary>
         public const double FixtureBannerBorder = 1;
-        public const double FixtureBannerGap = 10;
         public const double FixtureBannerPaddingVertical = 3;
         public const double FixtureBannerPaddingHorizontal = 9;
 
@@ -163,6 +162,14 @@ public static class Metrics
         public static readonly Thickness SectionLabelMargin = new(RowPaddingHorizontal, SectionLabelMarginTop, RowPaddingHorizontal, SectionLabelMarginBottom);
         public static readonly Thickness FooterPadding = new(FooterPaddingHorizontal, FooterPaddingVertical);
         public static readonly Thickness MarkMargin = new(MarkSideMargin, 0);
+
+        /// <summary>
+        /// The needs-you diamond: the frames give the 7px square a 7px slot and turn it, so its 10px drawn box overhangs
+        /// the slot by 1.5px each side (Main and WsNew agree at 277.5, delta 2026-12-01).
+        /// </summary>
+        public const double DiamondOverhang = (DiamondBox - Marks.Diamond) / 2;
+
+        public static readonly Thickness DiamondMargin = new(0, 0, -DiamondOverhang, 0);
 
         /// <summary>"No threads yet" (frame FirstRun): padding 4 by 9 above, 2 below.</summary>
         public static readonly Thickness EmptyNotePadding = new(RowPaddingHorizontal, EmptyNotePaddingTop, RowPaddingHorizontal, EmptyNotePaddingBottom);

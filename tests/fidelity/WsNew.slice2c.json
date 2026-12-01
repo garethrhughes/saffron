@@ -9,9 +9,6 @@
       "id": "button:Toggle side panel"
     },
     {
-      "id": "svg:Saffron mark"
-    },
-    {
       "id": "button:Search threads, agents and commands"
     },
     {
@@ -61,11 +58,11 @@
     },
     {
       "id": "main",
-      "reference": "main:New thread saffron Diff⌘D Terminal⌘T Send a mess"
+      "reference": "main:New thread saffron Diff⌘DCtrl Shift D Terminal⌘T"
     },
     {
       "id": "header:thread",
-      "reference": "header:New thread saffron Diff⌘D Terminal⌘T"
+      "reference": "header:New thread saffron Diff⌘DCtrl Shift D Terminal⌘T"
     },
     {
       "id": "h1:thread-title",

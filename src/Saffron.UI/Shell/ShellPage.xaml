@@ -90,7 +90,7 @@
         <Grid Grid.Row="0" d:DesignId.Id="header:top-bar" c:WindowRegion.Kind="Drag"
               HeightRequest="{x:Static d:Metrics+TopBar.Height}"
               Padding="{x:Static d:Metrics+TopBar.Padding}"
-              ColumnDefinitions="Auto,Auto,*,Auto"
+              ColumnDefinitions="Auto,Auto,*,Auto,Auto"
               ColumnSpacing="{x:Static d:Metrics+TopBar.ItemGap}"
               BackgroundColor="{DynamicResource Color.RailBg}">
 
@@ -181,54 +181,52 @@
             </Border>
             </c:ContentButton>
 
-            <!-- The needs-you pill, then the fixture banner (frame States). They sit at the end of the command field's
-                 column over its free space, so neither moves the field the frames centre. The pill is a button: it
-                 opens the thread that has waited longest, then the next, and its tooltip names it (items 18, 19). -->
-            <HorizontalStackLayout Grid.Column="2" HorizontalOptions="End" VerticalOptions="Center"
-                                   Spacing="{x:Static d:Metrics+TopBar.FixtureBannerGap}">
-                <c:ContentButton d:DesignId.Id="span:status-pill" c:WindowRegion.Kind="Interactive"
-                                 Variant="TopBarPill" VerticalOptions="Center"
-                                 SemanticProperties.Description="{Binding NeedsYouText}"
-                                 SemanticProperties.Hint="{Binding NeedsYouTooltip}"
-                                 ToolTipProperties.Text="{Binding NeedsYouTooltip}"
-                                 Command="{Binding OpenNextWaitingCommand}"
-                                 IsVisible="{Binding HasThreadsNeedingYou}">
-                    <Border Padding="{x:Static d:Metrics+TopBar.PillPadding}" StrokeThickness="0"
-                            BackgroundColor="{DynamicResource Color.TopBarPillFill}">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
-                        </Border.StrokeShape>
-                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+TopBar.PillGap}">
-                            <Rectangle WidthRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
-                                       HeightRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
-                                       RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
-                                       RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
-                                       Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
-                                       Fill="{DynamicResource Color.AttentionBar}" VerticalOptions="Center" />
-                            <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
-                                   TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
-                        </HorizontalStackLayout>
-                    </Border>
-                </c:ContentButton>
+            <!-- A development fixture is on screen, not the user's data: warn border and text, no fill, Geist Mono 11 (frame
+                 States). The frame puts it after the pill; it is drawn just before it, over the free end of the command
+                 field's column, because a column of its own would move the field the frames centre. -->
+            <Border Grid.Column="2" d:DesignId.Id="span:fixture-banner" InputTransparent="True"
+                    HorizontalOptions="End" VerticalOptions="Center"
+                    StrokeThickness="{x:Static d:Metrics+TopBar.FixtureBannerBorder}"
+                    Stroke="{DynamicResource Color.Warn}"
+                    Padding="{x:Static d:Metrics+TopBar.FixtureBannerPadding}"
+                    SemanticProperties.Description="{Binding FixtureBanner}"
+                    IsVisible="{Binding IsFixture}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                </Border.StrokeShape>
+                <Label Text="{Binding FixtureBanner}" Style="{StaticResource Text.Mono11}"
+                       TextColor="{DynamicResource Color.Warn}" />
+            </Border>
 
-                <!-- A development fixture is on screen, not the user's data: warn border and text, no fill, Geist Mono 11. -->
-                <Border d:DesignId.Id="span:fixture-banner" InputTransparent="True"
-                        VerticalOptions="Center"
-                        StrokeThickness="{x:Static d:Metrics+TopBar.FixtureBannerBorder}"
-                        Stroke="{DynamicResource Color.Warn}"
-                        Padding="{x:Static d:Metrics+TopBar.FixtureBannerPadding}"
-                        SemanticProperties.Description="{Binding FixtureBanner}"
-                        IsVisible="{Binding IsFixture}">
+            <!-- The needs-you pill is a button: it opens the thread that has waited longest, then the next, and its
+                 tooltip names it (items 18, 19). -->
+            <c:ContentButton Grid.Column="3" d:DesignId.Id="span:status-pill" c:WindowRegion.Kind="Interactive"
+                             Variant="TopBarPill" VerticalOptions="Center"
+                             SemanticProperties.Description="{Binding NeedsYouText}"
+                             SemanticProperties.Hint="{Binding NeedsYouTooltip}"
+                             ToolTipProperties.Text="{Binding NeedsYouTooltip}"
+                             Command="{Binding OpenNextWaitingCommand}"
+                             IsVisible="{Binding HasThreadsNeedingYou}">
+                <Border Padding="{x:Static d:Metrics+TopBar.PillPadding}" StrokeThickness="0"
+                        BackgroundColor="{DynamicResource Color.TopBarPillFill}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
                     </Border.StrokeShape>
-                    <Label Text="{Binding FixtureBanner}" Style="{StaticResource Text.Mono11}"
-                           TextColor="{DynamicResource Color.Warn}" />
+                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+TopBar.PillGap}">
+                        <Rectangle WidthRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
+                                   HeightRequest="{x:Static d:Metrics+TopBar.PillDiamondSize}"
+                                   RadiusX="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
+                                   RadiusY="{x:Static d:Metrics+TopBar.PillDiamondRadius}"
+                                   Rotation="{x:Static d:Metrics+TopBar.PillDiamondRotation}"
+                                   Fill="{DynamicResource Color.AttentionBar}" VerticalOptions="Center" />
+                        <Label Text="{Binding NeedsYouText}" Style="{StaticResource Text.TopBarPill}"
+                               TextColor="{DynamicResource Color.RailIconActive}" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
                 </Border>
-            </HorizontalStackLayout>
+            </c:ContentButton>
 
             <!-- Linux (GTK style): shown only where the app draws its own window frame. -->
-            <HorizontalStackLayout Grid.Column="3" d:DesignId.Id="div:Window controls"
+            <HorizontalStackLayout Grid.Column="4" d:DesignId.Id="div:Window controls"
                                    SemanticProperties.Description="Window controls"
                                    Spacing="{x:Static d:Metrics+TopBar.WindowButtonGap}"
                                    Margin="{x:Static d:Metrics+TopBar.WindowControlsMargin}"

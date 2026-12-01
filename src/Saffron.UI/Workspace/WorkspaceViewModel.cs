@@ -1,12 +1,14 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Threads;
 
@@ -67,6 +69,9 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
     public StatusMarkKind Mark { get; init; }
 
     public bool HasMark => Mark != StatusMarkKind.None;
+
+    /// <summary>Where the mark sits: the diamond overhangs its slot as the frames draw it; the others are flush.</summary>
+    public Thickness MarkMargin => Mark == StatusMarkKind.NeedsYou ? Metrics.SidePanel.DiamondMargin : Metrics.SidePanel.MarkMargin;
 
     /// <summary>The mark's accessible name, as the frames label it.</summary>
     public string MarkLabel => Mark == StatusMarkKind.NeedsYou ? "Needs you" : "Working";

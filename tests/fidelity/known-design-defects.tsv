@@ -3,4 +3,3 @@
 # scripts/fidelity/check-geometry.sh reports these by name as known design defects and does not fail on
 # them. It fails on every other miss, and on a line here whose box has started to pass (delete the line).
 # A line is added only with the designer's question recorded; it is never a way to widen the tolerance.
-Main	span:Needs you	WsNew gives the side-panel marks a 2px side margin and Main gives none, so the same diamond is at 275.5 in one frame and 277.5 in the other; no whole-pixel position is within 1px of both. The app follows WsNew. Waiting on the designer.

@@ -60,7 +60,7 @@
                             </Label.Triggers>
                         </Label>
                         <c:StatusMark Grid.Column="2" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
-                                      Margin="{x:Static d:Metrics+SidePanel.MarkMargin}"
+                                      Margin="{Binding MarkMargin}"
                                       d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
                                       SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
                     </Grid>
@@ -131,7 +131,7 @@
                             </Label.Triggers>
                         </Label>
                         <c:StatusMark Grid.Column="1" Kind="{Binding Mark}" IsVisible="{Binding HasMark}"
-                                      Margin="{x:Static d:Metrics+SidePanel.MarkMargin}"
+                                      Margin="{Binding MarkMargin}"
                                       d:DesignId.Id="{Binding MarkLabel, StringFormat='span:{0}'}"
                                       SemanticProperties.Description="{Binding MarkLabel}" VerticalOptions="Center" />
                     </Grid>
