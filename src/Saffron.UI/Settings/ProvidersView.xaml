@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- Settings: providers (docs/design/Providers.dc.html). The page header and one card per provider the engine
-     sends: the frame's header, credential and Models rows, then what slice 1 adds with no frame (PLACEHOLDERS,
-     design questions DQ-12 to DQ-14): token entry, the keychain states, the program's row and the data line.
-     Not built (DQ-27): the Amazon Bedrock card and "What a provider has to supply". -->
+<!-- Settings: providers (docs/design/Providers.dc.html, and every state of a card in
+     docs/design/ProvidersCard.dc.html). The page header and one card per provider the engine sends: header,
+     credential, Models, the program's row, the Git row and the data line. DQ-27: only real providers. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -73,18 +72,20 @@
                         </HorizontalStackLayout>
                     </Grid>
 
-                    <!-- The credential. -->
+                    <!-- The credential (DQ-12, DQ-13, DQ-14). Stored, or the keychain's problem: the label and its line
+                         beside the buttons. Entry: the label above the field, Save token (and Cancel when replacing),
+                         then one line: how to get the token, or what is wrong in danger. -->
                     <BoxView Style="{StaticResource RowRule}" />
                     <VerticalStackLayout Spacing="0" BackgroundColor="{DynamicResource Color.SurfaceAlt}">
                     <Grid Padding="{x:Static d:Metrics+Providers.RowPadding}"
-                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                          ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}"
+                          IsVisible="{Binding ShowsDetailBeside}">
                         <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.CredentialTextGap}"
                                              VerticalOptions="Center">
                             <Label Text="{Binding CredentialLabel}" Style="{StaticResource Text.BodyMedium}"
                                    TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
                             <Label Text="{Binding CredentialDetail}" Style="{StaticResource Text.CaptionWrap}"
-                                   TextColor="{DynamicResource Color.TextSecondary}"
-                                   IsVisible="{Binding ShowsDetailBeside}" />
+                                   TextColor="{DynamicResource Color.TextSecondary}" />
                         </VerticalStackLayout>
 
                         <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.RowGap}"
@@ -99,46 +100,55 @@
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostDanger}"
                                     Command="{Binding DisconnectCommand}" IsVisible="{Binding ShowsStoredButtons}"
                                     VerticalOptions="Center" />
-
-                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.EntryErrorGap}"
-                                                 IsVisible="{Binding ShowsEntry}" VerticalOptions="Center">
-                                <!-- The size is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
-                                <Grid d:DesignId.Id="input:token"
-                                      WidthRequest="{x:Static d:Metrics+Providers.FieldWidth}"
-                                      HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}">
-                                    <Entry IsPassword="True"
-                                           Text="{Binding TokenText, Mode=TwoWay}" Placeholder="{Binding EntryHint}"
-                                           ReturnCommand="{Binding SaveCommand}"
-                                           Style="{StaticResource Control.Field}"
-                                           TextColor="{DynamicResource Color.TitleInk}"
-                                           c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
-                                           SemanticProperties.Description="{Binding CredentialLabel}" />
-                                </Grid>
-                                <Label Text="{Binding EntryError}" Style="{StaticResource Text.Caption}"
-                                       TextColor="{DynamicResource Color.Danger}" HorizontalOptions="Start"
-                                       IsVisible="{Binding HasEntryError}" />
-                            </VerticalStackLayout>
-                            <Button Text="Save token" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                                    Command="{Binding SaveCommand}" IsVisible="{Binding ShowsEntry}"
-                                    VerticalOptions="Start" />
-                            <Button Text="Cancel" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
-                                    Command="{Binding CancelReplaceCommand}" IsVisible="{Binding ShowsCancel}"
-                                    VerticalOptions="Start" />
-
                             <Button Text="{Binding StoreButtonText}" Style="{StaticResource Control.TextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                                     Command="{Binding RetryStoreCommand}" IsVisible="{Binding ShowsStoreButton}"
                                     VerticalOptions="Center" />
                         </HorizontalStackLayout>
                     </Grid>
-                    <!-- Beside the field there is no room for the line, and a wrapping label beside an auto-sized
-                         column is measured at the row's full width on this backend: it goes under the field. -->
-                    <Label Text="{Binding CredentialDetail}" Style="{StaticResource Text.CaptionWrap}"
-                           Margin="{x:Static d:Metrics+Providers.DetailBelowMargin}"
-                           TextColor="{DynamicResource Color.TextSecondary}"
-                           IsVisible="{Binding ShowsEntry}" />
+
+                    <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                                         Spacing="{x:Static d:Metrics+Providers.EntryGap}"
+                                         IsVisible="{Binding ShowsEntry}">
+                        <Label Text="{Binding CredentialLabel}" Style="{StaticResource Text.CaptionMedium}"
+                               TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                        <!-- The buttons share one column: a hidden Cancel in a column of its own would still take the spacing. -->
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.EntryGap}">
+                            <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                            <Grid Grid.Column="0" d:DesignId.Id="input:token"
+                                  HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}" VerticalOptions="Center">
+                                <Entry IsPassword="True"
+                                       Text="{Binding TokenText, Mode=TwoWay}" Placeholder="{Binding EntryHint}"
+                                       ReturnCommand="{Binding SaveCommand}"
+                                       Style="{StaticResource Control.Field}"
+                                       TextColor="{DynamicResource Color.TitleInk}"
+                                       c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                       SemanticProperties.Description="{Binding CredentialLabel}" />
+                            </Grid>
+                            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.EntryGap}"
+                                                   VerticalOptions="Center">
+                                <Button Text="Save token" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                        Command="{Binding SaveCommand}" VerticalOptions="Center" />
+                                <Button Text="Cancel" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                                        Command="{Binding CancelReplaceCommand}" IsVisible="{Binding ShowsCancel}"
+                                        VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </Grid>
+                        <Label Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}"
+                               IsVisible="{Binding ShowsHint}">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="{Binding HintLead}" />
+                                    <Span Text="{Binding HintCommand}" FontFamily="{x:Static d:Fonts.GeistMono400}" />
+                                    <Span Text="{Binding HintTail}" />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <Label Text="{Binding EntryProblem}" Style="{StaticResource Text.CaptionLoose}"
+                               TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasEntryProblem}" />
+                    </VerticalStackLayout>
                     </VerticalStackLayout>
 
                     <!-- Models. -->
@@ -152,30 +162,34 @@
                                                BindableLayout.ItemTemplate="{StaticResource ModelChip}" />
                     </Grid>
 
-                    <!-- PLACEHOLDER (DQ-14, DQ-29; feature 0002, section 2.6): the program the provider needs on
-                         this machine. Line 1: its name, version and status; line 2: where it was found and the file
-                         started; line 3, only when it is not ready: why, Check again and, for an untested version,
-                         Use this version anyway. The sentence has a line of its own: a wrapping label beside an
-                         auto-sized column is measured at the row's full width on this backend. -->
+                    <!-- The program the provider needs on this machine (feature 0002, section 2.6; DQ-14, DQ-29, DQ-56).
+                         Left: its name and version, then where it was found and the file started (or where Saffron
+                         looked); right: a tick and Ready, or a cross and why not. Under a row that is not ready: the
+                         sentence, Check again and, for an untested version, Use this version anyway. -->
                     <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasRuntime}" />
                     <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
-                                         Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}"
+                                         Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
                                          IsVisible="{Binding HasRuntime}">
-                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
-                            <Label Grid.Column="0" Text="{Binding RuntimeName}" Style="{StaticResource Text.BodyMedium}"
-                                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                            <Label Grid.Column="1" Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
-                                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
-                                   IsVisible="{Binding HasRuntimeVersion}" />
-                            <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                            <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}">
+                                <HorizontalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeVersionGap}">
+                                    <Label Text="{Binding RuntimeName}" Style="{StaticResource Text.BodyMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                    <Label Text="{Binding RuntimeVersion}" Style="{StaticResource Text.Mono12}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                           IsVisible="{Binding HasRuntimeVersion}" />
+                                </HorizontalStackLayout>
+                                <Label Text="{Binding RuntimePaths}" Style="{StaticResource Text.Mono12}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="HeadTruncation"
+                                       IsVisible="{Binding HasRuntimePaths}" />
+                            </VerticalStackLayout>
+                            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
                                                    VerticalOptions="Center">
                                 <Label Text="{Binding RuntimeNote}" Style="{StaticResource Text.Caption}"
                                        TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
                                        IsVisible="{Binding HasRuntimeNote}" />
-                                <c:StatusMark Kind="Stopped" VerticalOptions="Center"
-                                              GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}"
-                                              SemanticProperties.Description="Not ready"
-                                              IsVisible="{Binding ShowsRuntimeProblem}" />
+                                <c:StatusMark Kind="{Binding RuntimeMark}" VerticalOptions="Center"
+                                              GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
                                 <Label Text="{Binding RuntimeStatusText}" Style="{StaticResource Text.Caption}"
                                        TextColor="{DynamicResource Color.Ok}" VerticalOptions="Center">
                                     <Label.Triggers>
@@ -186,12 +200,8 @@
                                 </Label>
                             </HorizontalStackLayout>
                         </Grid>
-                        <Label Text="{Binding RuntimePaths}" Style="{StaticResource Text.Mono12}"
-                               TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="HeadTruncation"
-                               IsVisible="{Binding HasRuntimePaths}" />
-                        <Label Text="{Binding RuntimeSentence}" Style="{StaticResource Text.BodyWrap}"
-                               TextColor="{DynamicResource Color.TitleInk}"
-                               Margin="{x:Static d:Metrics+Providers.RuntimeProblemMargin}"
+                        <Label Text="{Binding RuntimeSentence}" Style="{StaticResource Text.CaptionLoose}"
+                               TextColor="{DynamicResource Color.TextSecondary}"
                                IsVisible="{Binding ShowsRuntimeProblem}" />
                         <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
                                                IsVisible="{Binding ShowsRuntimeProblem}">
@@ -199,17 +209,70 @@
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                                     Command="{Binding CheckRuntimeAgainCommand}" VerticalOptions="Center" />
                             <Button Text="Use this version anyway" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
                                     Command="{Binding AllowUntestedRuntimeCommand}" VerticalOptions="Center"
                                     IsVisible="{Binding ShowsAllowUntested}" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
 
-                    <!-- What running a thread sends, and to whom (PIA 0001, condition 3). -->
+                    <!-- The Git row (feature 0004, section 9.6; DQ-53): in the program row's form. A git that was not
+                         found is a neutral ring; one Saffron refuses is a cross. Drawn only when the head has a source
+                         for it (X2c-C1). -->
+                    <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasGit}" />
+                    <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                                         Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
+                                         IsVisible="{Binding HasGit}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                            <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}">
+                                <HorizontalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeVersionGap}">
+                                    <Label Text="{Binding Git.Name}" Style="{StaticResource Text.BodyMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                    <Label Text="{Binding Git.VersionText}" Style="{StaticResource Text.Mono12}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                           IsVisible="{Binding Git.HasVersion}" />
+                                </HorizontalStackLayout>
+                                <Label Text="{Binding Git.PathText}" Style="{StaticResource Text.Mono12}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="HeadTruncation"
+                                       IsVisible="{Binding Git.HasPath}" />
+                            </VerticalStackLayout>
+                            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
+                                                   VerticalOptions="Center">
+                                <c:StatusMark Kind="{Binding Git.Mark}" VerticalOptions="Center"
+                                              GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
+                                <Label Text="{Binding Git.StatusText}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding Git.IsReady}" Value="True">
+                                            <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Label" Binding="{Binding Git.IsDanger}" Value="True">
+                                            <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </HorizontalStackLayout>
+                        </Grid>
+                        <Label Text="{Binding Git.Sentence}" Style="{StaticResource Text.CaptionLoose}"
+                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding Git.ShowsCheckAgain}" />
+                        <Button Text="Check again" Style="{StaticResource Control.TextButton}"
+                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                Command="{Binding Git.CheckAgainCommand}" HorizontalOptions="Start"
+                                IsVisible="{Binding Git.ShowsCheckAgain}" />
+                    </VerticalStackLayout>
+
+                    <!-- What running a thread sends, and to whom (PIA 0001, condition 3; DQ-14): the card's last row,
+                         with the info icon. -->
                     <BoxView Style="{StaticResource RowRule}" />
-                    <Label Text="{Binding DataLine}" Style="{StaticResource Text.CaptionWrap}"
-                           Margin="{x:Static d:Metrics+Providers.RowPadding}"
-                           TextColor="{DynamicResource Color.TextSecondary}" />
+                    <Grid Padding="{x:Static d:Metrics+Providers.DataLinePadding}" ColumnDefinitions="Auto,*"
+                          ColumnSpacing="{x:Static d:Metrics+Providers.DataLineGap}">
+                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Info}"
+                              c:Icon.Size="{x:Static d:Metrics+Providers.InfoIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Providers.InfoIconStroke}"
+                              Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Start"
+                              Margin="{x:Static d:Metrics+Providers.InfoIconMargin}" />
+                        <Label Grid.Column="1" Text="{Binding DataLine}" Style="{StaticResource Text.CaptionWrap}"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
         </DataTemplate>
@@ -236,33 +299,6 @@
                                      HorizontalOptions="Start"
                                      BindableLayout.ItemsSource="{Binding Cards}"
                                      BindableLayout.ItemTemplate="{StaticResource Card}" />
-
-                <!-- PLACEHOLDER (DQ-3, DQ-53; feature 0004, section 9.6): the Git line, in the program line's style, under the
-                     cards: git is the app's, not a provider's. Drawn only when the head has a source for it (X2c-C1). -->
-                <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.ContentPadding}"
-                                     Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}"
-                                     IsVisible="{Binding HasGit}">
-                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
-                        <Label Grid.Column="0" Text="{Binding Git.Name}" Style="{StaticResource Text.BodyMedium}"
-                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="{Binding Git.VersionText}" Style="{StaticResource Text.Mono12}"
-                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
-                               IsVisible="{Binding Git.HasVersion}" />
-                        <Label Grid.Column="3" Text="{Binding Git.StatusText}" Style="{StaticResource Text.Caption}"
-                               TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding Git.IsReady}" Value="True">
-                                    <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
-                    </Grid>
-                    <Label Text="{Binding Git.Sentence}" Style="{StaticResource Text.BodyWrap}"
-                           TextColor="{DynamicResource Color.TitleInk}" IsVisible="{Binding Git.HasSentence}" />
-                    <Button Text="Check again" Style="{StaticResource Control.TextButton}"
-                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                            Command="{Binding Git.CheckAgainCommand}" HorizontalOptions="Start" />
-                </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>
     </Grid>

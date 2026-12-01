@@ -525,28 +525,41 @@ public static class Metrics
         public const double ModelChipPaddingVertical = 3;
         public const double ModelChipPaddingHorizontal = 10;
         public const double ModelChipBorder = 1;
-        public const double FieldWidth = 355;
         public const double FieldHeight = 34;
         public const double FieldPaddingVertical = 8;
         public const double FieldPaddingHorizontal = 10;
         public const double FieldRadius = 8;
         public const double FieldBorder = 1;
-        public const double EntryErrorGap = 4;
 
-        /// <summary>PLACEHOLDER (DQ-29): the program's row: its lines 2 apart, as the credential row's.</summary>
+        /// <summary>docs/design/ProvidersCard.dc.html: the program and Git rows' name and path lines, 2 apart, as the credential row's.</summary>
         public const double RuntimeLineGap = 2;
 
-        /// <summary>PLACEHOLDER (DQ-29): the not-ready sentence sits this far below the paths and above its buttons.</summary>
-        public const double RuntimeProblemGap = 6;
+        /// <summary>ProvidersCard: the row's lines, its sentence and its buttons, 8 apart (DQ-29).</summary>
+        public const double RuntimeBlockGap = 8;
 
-        public static readonly Thickness RuntimeProblemMargin = new(0, RuntimeProblemGap - RuntimeLineGap);
+        /// <summary>ProvidersCard: the version follows the name 4 px on (<c>margin-left: 4px</c>).</summary>
+        public const double RuntimeVersionGap = 4;
+
+        /// <summary>ProvidersCard, DQ-12: the entry block's label, field row and line, 8 apart; the field and its buttons 8 apart.</summary>
+        public const double EntryGap = 8;
+
+        /// <summary>ProvidersCard, DQ-14: the data line, padding 10 by 16, the info icon 8 before the text.</summary>
+        public const double DataLinePaddingVertical = 10;
+        public const double DataLineGap = 8;
+
+        /// <summary>The info icon: 13 px as the frame draws it (the answer's text says 12), stroke 2, 1 px down.</summary>
+        public const double InfoIconSize = 13;
+        public const double InfoIconStroke = 2;
+        public const double InfoIconNudge = 1;
+
+        public static readonly Thickness DataLinePadding = new(RowPaddingHorizontal, DataLinePaddingVertical);
+        public static readonly Thickness InfoIconMargin = new(0, InfoIconNudge, 0, 0);
 
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
         public static readonly Thickness CardHeaderPadding = new(RowPaddingHorizontal, CardHeaderPaddingVertical);
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
         public static readonly Thickness BadgePadding = new(BadgePaddingHorizontal, BadgePaddingVertical);
         public static readonly Thickness ModelChipPadding = new(ModelChipPaddingHorizontal, ModelChipPaddingVertical);
-        public static readonly Thickness DetailBelowMargin = new(RowPaddingHorizontal, 0, RowPaddingHorizontal, RowPaddingVertical);
     }
 
     /// <summary>Text-only buttons (Pause, Replace token, Disconnect): 13px medium, 1px border, radius 8, padding 6 by 12.</summary>
