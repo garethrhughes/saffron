@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 
 namespace Saffron.Platform.Linux.Processes;
 
@@ -22,6 +23,23 @@ public static unsafe partial class CoreFileLimit
         ResourceLimit none = default;
         return setrlimit(CoreResource, &none) == 0;
     }
+
+    /// <summary>
+    /// What the head says, once, when its logging is up (infosec F-8): the limit is set before there is a log to write
+    /// to, so a failure would otherwise pass unseen. A fixed sentence and nothing else.
+    /// </summary>
+    /// <param name="wasSet">What <see cref="SetToZero"/> answered when the head started.</param>
+    public static void Report(bool wasSet, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        if (!wasSet)
+        {
+            NotSet(logger);
+        }
+    }
+
+    [LoggerMessage(EventId = 2303, Level = LogLevel.Warning, Message = "The core-file limit could not be set to zero: were Saffron or a git it runs to crash, the system may keep a dump of its memory")]
+    private static partial void NotSet(ILogger logger);
 
     [LibraryImport(LibC, EntryPoint = "setrlimit", SetLastError = true)]
     private static partial int setrlimit(int resource, ResourceLimit* limit);

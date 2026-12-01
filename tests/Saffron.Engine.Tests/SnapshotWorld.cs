@@ -165,11 +165,13 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
     public static async Task EventuallyAsync(Func<bool> met, string what)
     {
         long started = Environment.TickCount64;
+        TimeSpan limit = Patience.Limit;
         while (!met())
         {
-            if (Environment.TickCount64 - started > WaitLimit.TotalMilliseconds)
+            if (Environment.TickCount64 - started > limit.TotalMilliseconds)
             {
-                throw new TimeoutException($"Not within {WaitLimit.TotalSeconds:0} s: {what}.");
+                Patience.RanOut();
+                throw new TimeoutException($"Not within {limit.TotalSeconds:0} s: {what}.");
             }
 
             await Task.Delay(5, Token);

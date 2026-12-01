@@ -459,7 +459,11 @@ internal sealed partial class ProviderSettingsService(
             }
 
             Task previous = _preflight ?? Task.CompletedTask;
-            TaskCompletionSource<PreflightResult> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            // Callers are told on the thread that ends the run, at once (no RunContinuationsAsynchronously): by then the run
+            // is off the service and no lock is held, and it is what lets a test ask again at the very moment of the
+            // answer (review R7 of slice 2d).
+            TaskCompletionSource<PreflightResult> done = new();
             _preflight = done.Task;
             _preflightPin = pin;
             _ = RunPreflightAsync(previous, pin, done);

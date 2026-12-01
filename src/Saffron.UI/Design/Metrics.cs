@@ -431,7 +431,11 @@ public static class Metrics
         public const double HeaderPaddingHorizontal = 16;
         public const double HeaderGap = 10;
 
-        public const double ScopeGap = 2;
+        // The markup says 2 and the reference's own boxes say 1.5 (This round ends at 1329, Whole thread starts at 1330.5;
+        // DQ-79). Text is placed on whole pixels here, so the labels are 77 and 92 wide for the reference's 76.5 and
+        // 91.5: with a gap of 1 the group is 174 wide at 1250, This round at 1252 and Whole thread at 1330, each within
+        // 1 px of its box; with 2 the group was 175 at 1249 and two boxes were off by 1.5 (review R4 of slice 2d).
+        public const double ScopeGap = 1;
         public const double ScopeRadius = 8;
         public const double ScopePaddingAll = 2;
         public const double ScopeButtonRadius = 6;

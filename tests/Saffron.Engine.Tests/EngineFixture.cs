@@ -36,7 +36,7 @@ public sealed class EngineFixture : IAsyncDisposable
     public TimeProvider Time { get; }
 
     /// <summary>How long an engine is given to stop when a test ends. A clean stop takes milliseconds.</summary>
-    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(15);
 
     public TestAppPaths Paths { get; }
 

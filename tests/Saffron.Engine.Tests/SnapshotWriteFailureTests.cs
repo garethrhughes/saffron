@@ -12,6 +12,9 @@ namespace Saffron.Engine.Tests;
 /// <summary>Feature 0005, sections 6.3 and 11.1: what a write the database refuses does to a thread's snapshots.</summary>
 public sealed class SnapshotWriteFailureTests : IAsyncDisposable
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan Window = TimeSpan.FromMilliseconds(300);
+
     private readonly SnapshotWorld _world;
     private InterceptingStore _store = null!;
 
@@ -73,31 +76,56 @@ public sealed class SnapshotWriteFailureTests : IAsyncDisposable
     [Fact]
     public async Task A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot()
     {
+        // The one test that holds SnapshotTail and not the gate: the end is in memory and its write is held, so the
+        // snapshot of it is owed, has not started and holds no gate. (Review R3: everything held here is let go in the
+        // finally, and every wait has a bound, so a break in the engine is red in seconds and never a hang.)
         await _world.StartAsync();
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TurnGate second = new();
-        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        List<string> recordedWhenTheSecondTurnBegan = [];
+        try
         {
-            SnapshotWorld.Write(folder, "notes.txt", "one\n");
-            _store.BeforeFlushBlocking = hold.Task;
-        }));
-        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(second).Emit(new Saffron.Core.Providers.TurnCompleted()));
-        ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
-        await using ThreadView view = Fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && _store.BeforeFlushBlocking is null);
+            Fixture.Provider.Enqueue(_world.Editing(folder =>
+            {
+                SnapshotWorld.Write(folder, "notes.txt", "one\n");
+                _store.BeforeFlushBlocking = hold.Task;
+            }));
+            Fixture.Provider.Enqueue(_world.Acting(_ => recordedWhenTheSecondTurnBegan.AddRange(_world.Git.Calls.Where(call => call is "capture" or "snapshot")))
+                .Wait(second).Emit(new Saffron.Core.Providers.TurnCompleted()));
+            ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
+            await using ThreadView view = Fixture.Observe(thread);
+            await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && _store.BeforeFlushBlocking is null);
 
-        // The end is in memory and its write is held: the snapshot of it is owed but has not started, and holds no gate.
-        (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
-        await Task.WhenAny(second.Reached, Task.Delay(TimeSpan.FromMilliseconds(300), Token));
-        second.Reached.IsCompleted.ShouldBeFalse("the next turn was given the folder before the snapshot of the turn before");
+            (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
 
-        hold.SetResult();
-        await second.Reached;
-        second.Release();
-        await view.WaitForTurnAsync(2, ThreadState.Done);
-        List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 3);
-        attempts.Select(attempt => (attempt.Kind, attempt.Changed)).ShouldBe(
-            [(SnapshotKinds.Baseline, null), (SnapshotKinds.AfterTurn, true), (SnapshotKinds.AfterTurn, false)]);
+            // The window in which a turn that did not wait would be given the folder. It cannot be an assertion on order
+            // alone: once the write is let go, a turn that did not wait and the owed snapshot race for the gate, and
+            // either may win. A slow machine can only make a broken engine pass here, never a sound one fail.
+            await Task.WhenAny(second.Reached, Task.Delay(Window, Token));
+            bool givenTheFolderEarly = second.Reached.IsCompleted;
+            int capturesWhileHeld = _world.Git.Calls.Count(call => call == "capture");
+
+            hold.SetResult();
+            await second.Reached.WaitAsync(Patience, Token);
+            second.Release();
+            await view.WaitForTurnAsync(2, ThreadState.Done);
+            List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 3);
+
+            givenTheFolderEarly.ShouldBeFalse("the next turn was given the folder before the snapshot of the turn before");
+
+            // Recorded order. While the write was held nothing but the baseline had been captured: the next turn had not
+            // taken its own snapshot ahead of the one owed. When the provider was handed the second turn, the snapshot of
+            // the first turn's end was already captured and written. And no before-turn marker was ever needed.
+            capturesWhileHeld.ShouldBe(1);
+            recordedWhenTheSecondTurnBegan.ShouldBe(["capture", "snapshot", "capture", "snapshot", "capture"]);
+            attempts.Select(attempt => (attempt.Kind, attempt.Changed)).ShouldBe(
+                [(SnapshotKinds.Baseline, null), (SnapshotKinds.AfterTurn, true), (SnapshotKinds.AfterTurn, false)]);
+        }
+        finally
+        {
+            hold.TrySetResult();
+            second.Release();
+        }
     }
 
     [Fact]

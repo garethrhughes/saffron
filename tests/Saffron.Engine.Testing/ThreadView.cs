@@ -13,7 +13,7 @@ public sealed class ThreadView : IAsyncDisposable
     private readonly List<ThreadItem> _items = [];
     private readonly List<ThreadDeltaBatch> _batches = [];
     private readonly Dictionary<(long Seq, int Block), string> _tails = [];
-    private readonly List<(Func<ThreadView, bool> Condition, TaskCompletionSource Met)> _waiters = [];
+    private readonly List<(Func<ThreadView, bool> Condition, Func<ThreadView, string?>? Refuted, TaskCompletionSource Met)> _waiters = [];
     private readonly Task _pump;
 
     private readonly Func<Task>? _settle;
@@ -79,7 +79,11 @@ public sealed class ThreadView : IAsyncDisposable
     }
 
     /// <summary>Completes when the view satisfies <paramref name="condition"/>; fails the test after <paramref name="timeout"/>.</summary>
-    public async Task WaitForAsync(Func<ThreadView, bool> condition, TimeSpan? timeout = null)
+    /// <param name="refuted">
+    /// Says why the condition can no longer come true, or null while it still can. A wait that is refuted fails at once
+    /// with that sentence, where it would otherwise run to its limit (review R3 of slice 2d).
+    /// </param>
+    public async Task WaitForAsync(Func<ThreadView, bool> condition, TimeSpan? timeout = null, Func<ThreadView, string?>? refuted = null)
     {
         ArgumentNullException.ThrowIfNull(condition);
         TaskCompletionSource met = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -89,13 +93,21 @@ public sealed class ThreadView : IAsyncDisposable
             already = condition(this);
             if (!already)
             {
-                _waiters.Add((condition, met));
+                _waiters.Add((condition, refuted, met));
             }
         }
 
         if (!already)
         {
-            await met.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+            try
+            {
+                await met.Task.WaitAsync(timeout ?? Patience.Limit).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                Patience.RanOut();
+                throw;
+            }
         }
 
         if (_settle is not null)
@@ -116,11 +128,41 @@ public sealed class ThreadView : IAsyncDisposable
         }
     }
 
-    public Task WaitForStateAsync(ThreadState state) => WaitForAsync(view => view.Header?.State == state);
+    public Task WaitForStateAsync(ThreadState state) => WaitForAsync(view => view.Header?.State == state, refuted: EndedOtherwise(state, userMessages: null));
 
     /// <summary>Waits until the thread holds <paramref name="userMessages"/> messages from the user and is in <paramref name="state"/>: the end of that turn, not of an earlier one.</summary>
     public Task WaitForTurnAsync(int userMessages, ThreadState state) =>
-        WaitForAsync(view => view.Header?.State == state && view._items.OfType<UserMessageItem>().Count() == userMessages);
+        WaitForAsync(view => view.Header?.State == state && view.UserMessages == userMessages, refuted: EndedOtherwise(state, userMessages));
+
+    private int UserMessages => _items.OfType<UserMessageItem>().Count();
+
+    /// <summary>
+    /// A turn that has ended does not end again. Once this view has seen the thread at work since the wait began (of the
+    /// turn waited for, when one is named) and then seen it come to rest in another state than the one waited for, the
+    /// wait cannot succeed and says so. A state the thread was resting in before it was seen at work refutes nothing: a
+    /// test may wait for Done on a failed thread it has just told to retry, or before the view has heard anything.
+    /// </summary>
+    private static Func<ThreadView, string?> EndedOtherwise(ThreadState awaited, int? userMessages)
+    {
+        bool seenAtWork = false;
+        return view =>
+        {
+            if (view.Header is not { State: ThreadState now } || (userMessages is int turn && view.UserMessages != turn))
+            {
+                return null;
+            }
+
+            if (now is ThreadState.Working or ThreadState.NeedsYou or ThreadState.Queued)
+            {
+                seenAtWork = true;
+                return null;
+            }
+
+            return seenAtWork && now != awaited && now is ThreadState.Done or ThreadState.Failed or ThreadState.Stopped
+                ? $"Waiting for {awaited}: the thread came to rest as {now} instead."
+                : null;
+        };
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -167,6 +209,11 @@ public sealed class ThreadView : IAsyncDisposable
             if (_waiters[index].Condition(this))
             {
                 _waiters[index].Met.TrySetResult();
+                _waiters.RemoveAt(index);
+            }
+            else if (_waiters[index].Refuted?.Invoke(this) is string why)
+            {
+                _waiters[index].Met.TrySetException(new InvalidOperationException(why));
                 _waiters.RemoveAt(index);
             }
         }
