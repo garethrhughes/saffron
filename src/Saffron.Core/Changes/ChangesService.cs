@@ -109,13 +109,14 @@ internal sealed partial class ChangesService(
     }
 
     /// <summary>Section 8.4, point 1: one reset, another whenever a snapshot is written, and a recording change when one starts, ends or fails.</summary>
-    private async Task ListAsync(ThreadId thread, ChangesScope scope, ChannelWriter<ChangesBatch> writer, CancellationToken cancellationToken)
+    private async Task ListAsync(ThreadId thread, ChangesScope listed, ChannelWriter<ChangesBatch> writer, CancellationToken cancellationToken)
     {
         if (catalog.Find(thread) is not ThreadEntry entry)
         {
             return;
         }
 
+        using IDisposable? scope = ThreadScope(entry);
         Channel<bool> ticks;
         lock (entry.Gate)
         {
@@ -128,7 +129,7 @@ internal sealed partial class ChangesService(
 
         try
         {
-            (int, string?)? listed = null;
+            (int, string?)? version = null;
             (RecordingState, bool)? said = null;
             do
             {
@@ -142,10 +143,10 @@ internal sealed partial class ChangesService(
                     return;
                 }
 
-                if (listed != look.Version)
+                if (version != look.Version)
                 {
                     using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, look.Stop);
-                    ChangesSnapshot snapshot = await BuildAsync(entry, scope, look, either.Token).ConfigureAwait(false);
+                    ChangesSnapshot snapshot = await BuildAsync(entry, listed, look, either.Token).ConfigureAwait(false);
                     await writer.WriteAsync(new ChangesBatch([new ChangesReset(snapshot)]), cancellationToken).ConfigureAwait(false);
                 }
                 else if (said != (look.Recording, look.Working))
@@ -153,7 +154,7 @@ internal sealed partial class ChangesService(
                     await writer.WriteAsync(new ChangesBatch([new RecordingChanged(look.Recording, look.Working)]), cancellationToken).ConfigureAwait(false);
                 }
 
-                listed = look.Version;
+                version = look.Version;
                 said = (look.Recording, look.Working);
             }
             while (await ticks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false));
@@ -252,6 +253,9 @@ internal sealed partial class ChangesService(
         return (ChangesEmpty.None, files, Math.Max(0, list.Total - list.Entries.Count), notes);
     }
 
+    /// <summary>Section 12: what is logged of a thread's changes, git's own lines included, names the thread by its id and nothing else (X2d-I6).</summary>
+    private IDisposable? ThreadScope(ThreadEntry entry) => logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal) { ["threadId"] = entry.Id });
+
     /// <summary>One git call on the thread's store at a time (section 6.3). A thread deleted meanwhile is not asked about.</summary>
     private static async Task<T> BehindTheGateAsync<T>(ThreadEntry entry, Func<CancellationToken, Task<T>> ask, CancellationToken cancellationToken)
     {
@@ -292,6 +296,7 @@ internal sealed partial class ChangesService(
             return;
         }
 
+        using IDisposable? scope = ThreadScope(entry);
         long started = Stopwatch.GetTimestamp();
         ThreadLook look = Look(entry);
         if (look.Deleted)

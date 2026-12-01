@@ -242,7 +242,16 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
         string logs = string.Concat(Directory.EnumerateFiles(Fixture.LogDirectory, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
         logs.ShouldContain("\"Kind\":\"before_turn\",\"Code\":\"git_changed\",\"EventId\":{\"Id\":1069");
         logs.ShouldContain("Git private index seeded: {Seed}");
-        logs.ShouldContain("File diff read: ");
+
+
+        // Section 12: a line about a thread's changes names the thread by its id, the correlation field, and by nothing else (X2d-I6).
+        foreach (string name in new[] { "ChangesListed", "FileDiffRead" })
+        {
+            string[] lines = [.. logs.Split('\n').Where(line => line.Contains($"\"Name\":\"{name}\"", StringComparison.Ordinal))];
+            lines.ShouldNotBeEmpty();
+            lines.ShouldAllBe(line => line.Contains($"\"threadId\":\"{thread.Value}\"", StringComparison.Ordinal));
+        }
+
         foreach (string secret in new[] { CanaryName, "canary-quokka", CanaryLine, rows[0].CommitId, rows[0].TreeId, rows[1].CommitId, "refs/saffron", World.Store(thread), World.WorkingDirectoryOf(thread) })
         {
             logs.ShouldNotContain(secret);
