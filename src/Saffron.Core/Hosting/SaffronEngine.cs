@@ -141,9 +141,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _logger = loggers.CreateLogger<SaffronEngine>();
         ISecretStore logged = new LoggingSecretStore(secrets, loggers.CreateLogger<LoggingSecretStore>());
         ThreadCatalog catalog = new();
-        _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, loggers.CreateLogger<ProviderSettingsService>());
-        BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         _git = options.Git ?? new Git.UnavailableGitTool();
+        _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, _git, loggers.CreateLogger<ProviderSettingsService>());
+        BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         _projects = new Projects.ProjectService(
             store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
         _threads = new ThreadEngine(
@@ -233,10 +233,13 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         }
 
         _store.WriteFailed = _threads.OnStoreWriteFailed;
+
+        // Feature 0004: git found and pinned at every start (section 3.1), before a preflight the settings may run, whose
+        // isolation canary makes its worktree with this git (section 7.1).
+        await _git.ResolveAsync(cancellationToken).ConfigureAwait(false);
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
-        // Feature 0004: git found and pinned at every start (section 3.1); the projects before the selection that may name one.
-        await _git.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        // The projects before the selection that may name one.
         await _projects.LoadAsync(cancellationToken).ConfigureAwait(false);
         WorkspaceSelection selection = await _workspace.ReadSelectionAsync(cancellationToken).ConfigureAwait(false);
 

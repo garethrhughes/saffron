@@ -105,6 +105,7 @@ public sealed class PreflightCanaryTests : IDisposable
     {
         string root = Path.Combine(_fixture.Root, "plant");
         CanaryProject canary = CanaryProject.Plant(root);
+        canary.PlantUncommitted();
 
         foreach (string file in (string[])["CLAUDE.md", ".mcp.json", ".claude/settings.json", "repo/CLAUDE.md", "repo/CLAUDE.local.md", "repo/nested/CLAUDE.md",
             "repo/.claude/settings.json", "repo/.claude/settings.local.json", "repo/.claude/skills/saffron-canary-skill/SKILL.md", "repo/.claude/agents/saffron-canary-agent.md",
@@ -120,6 +121,40 @@ public sealed class PreflightCanaryTests : IDisposable
         {
             File.GetUnixFileMode(Path.Combine(root, "repo")).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+    }
+
+    [Fact]
+    public void The_local_settings_file_is_not_planted_with_the_files_the_repository_commits()
+    {
+        string root = Path.Combine(_fixture.Root, "plant");
+        CanaryProject canary = CanaryProject.Plant(root);
+
+        File.Exists(Path.Combine(root, "repo", ".claude", "settings.local.json")).ShouldBeFalse();
+        canary.PlantUncommitted();
+        File.Exists(Path.Combine(root, "repo", ".claude", "settings.local.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_local_settings_file_is_planted_after_the_repository_is_made_and_before_the_runs()
+    {
+        // Section 7.1: the CLI reads the main checkout's uncommitted settings.local.json even for a worktree, so stream A's
+        // helper, which commits everything in the folder, must not see it.
+        bool presentAtMake = true;
+        _fixture.Options = _fixture.Options with
+        {
+            MakeCanaryRepository = (repository, _, _, _) =>
+            {
+                presentAtMake = File.Exists(Path.Combine(repository, ".claude", "settings.local.json"));
+                return Task.FromResult(false);
+            },
+        };
+        List<bool> presentInRun = [];
+        Enqueue(act: start => presentInRun.Add(File.Exists(Path.Combine(start.WorkingDirectory, ".claude", "settings.local.json"))), canaryRuns: 1);
+
+        (await PreflightAsync()).Passed.ShouldBeTrue();
+
+        presentAtMake.ShouldBeFalse();
+        presentInRun.ShouldBe([true]);
     }
 
     [Fact]

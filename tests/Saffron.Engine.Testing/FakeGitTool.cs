@@ -39,7 +39,10 @@ public sealed class FakeGitTool : IGitTool
     /// <summary>The branches this fake made that still exist.</summary>
     public IReadOnlyList<string> Branches => Locked(() => (IReadOnlyList<string>)[.. _branches]);
 
-    public GitAvailability Availability => Available ? new GitAvailability(GitStatus.Found, "2.53.0", null) : new GitAvailability(GitStatus.Missing, null, MissingCode);
+    /// <summary>When set, what <see cref="Availability"/> and <see cref="ResolveAsync"/> answer instead of <see cref="Available"/>'s.</summary>
+    public GitAvailability? Found { get; set; }
+
+    public GitAvailability Availability => Found ?? (Available ? new GitAvailability(GitStatus.Found, "2.53.0", null) : new GitAvailability(GitStatus.Missing, null, MissingCode));
 
     /// <summary>The commit a base resolves to: 40 hex characters made from its name, as a sha-1 commit id looks.</summary>
     public static string CommitOf(string baseRef) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(baseRef)))[..40];

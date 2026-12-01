@@ -96,7 +96,7 @@ public sealed class ScriptedProvider : IProvider
 
     public string? CheckRuntime(RuntimePin pin) => null;
 
-    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => Task.FromResult(new PreflightResult(Passed: true, Code: null));
+    public Task<PreflightResult> PreflightAsync(RuntimePin pin, CancellationToken cancellationToken) => Task.FromResult(new PreflightResult(Passed: true, Code: null, WorktreeIsolationChecked: true));
 
     public IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken)
     {

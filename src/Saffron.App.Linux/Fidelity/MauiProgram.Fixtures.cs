@@ -13,7 +13,6 @@ using Saffron.Engine.Testing;
 using Saffron.Platform.Logging;
 using Saffron.Platform.Startup;
 using Saffron.Storage.Sqlite;
-using Saffron.UI.Settings;
 
 namespace Saffron.App.Linux;
 
@@ -67,7 +66,6 @@ public static partial class MauiProgram
         services.AddSingleton<IWorkspaceService>(world.Workspace);
         services.AddSingleton<IProviderSettings>(world.Providers);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
-        services.AddSingleton<IGitLineSource>(new FixtureGitLine());
         added = true;
     }
 
@@ -92,11 +90,4 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Workspace);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Providers);
     }
-}
-
-/// <summary>The Git line on the fakes (X2c-C1): found and ready, at the version the 2c checks ran against.</summary>
-internal sealed class FixtureGitLine : IGitLineSource
-{
-    public Task<GitLineStatus> CheckAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new GitLineStatus(GitLineState.Ready, "2.53.0"));
 }

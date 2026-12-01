@@ -27,7 +27,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private readonly ProviderDirectory _directory;
 
-    /// <param name="git">The Git line's view model; null draws no Git line (X2c-C1, until Contracts carries git's state).</param>
+    /// <param name="git">The Git line's view model; null draws no Git line.</param>
     public SettingsViewModel(ProviderDirectory directory, GitLineViewModel? git = null)
     {
         _directory = directory;
@@ -49,7 +49,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public ObservableCollection<ProviderCardViewModel> Cards { get; } = [];
 
-    /// <summary>The Git line under the cards (feature 0004, section 9.6); null when this head has no source for it.</summary>
+    /// <summary>The Git line under the cards (feature 0004, section 9.6); null when the head gives none.</summary>
     public GitLineViewModel? Git { get; }
 
     public bool HasGit => Git is not null;
@@ -74,7 +74,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         ProviderId[] providers = [.. Cards.Select(card => card.Id)];
         IProviderSettings settings = _directory.Settings;
-        Task git = Git?.CheckAgainAsync() ?? Task.CompletedTask;
+        Task git = Git?.RefreshAsync() ?? Task.CompletedTask;
         Task cards = Task.Run(async () =>
         {
             foreach (ProviderId provider in providers)

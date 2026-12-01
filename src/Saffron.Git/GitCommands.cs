@@ -55,8 +55,11 @@ public static class GitCommands
     public const string CanaryName = "user.name=Saffron";
     public const string CanaryEmail = "user.email=saffron@localhost";
 
-    /// <summary>A new repository on <c>main</c> in Saffron's canary folder (section 7.1).</summary>
-    public static IReadOnlyList<string> Init(string folder) => [NoPager, In, folder, "init", "-q", "-b", "main"];
+    /// <summary>The branch a new canary repository starts on.</summary>
+    public const string CanaryBranch = "main";
+
+    /// <summary>A new repository on <see cref="CanaryBranch"/> in Saffron's canary folder (section 7.1).</summary>
+    public static IReadOnlyList<string> Init(string folder) => [NoPager, In, folder, "init", "-q", "-b", CanaryBranch];
 
     public static IReadOnlyList<string> AddAll(string folder) => [NoPager, In, folder, "add", "-A"];
 

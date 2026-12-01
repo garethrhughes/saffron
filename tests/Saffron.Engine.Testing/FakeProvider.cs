@@ -188,8 +188,11 @@ public sealed class FakeProvider : IProvider
     /// <summary>What CheckRuntime answers: null when the pinned file is as it was, or a refusal code.</summary>
     public string? CheckResult { get; set; }
 
-    /// <summary>What the next preflight answers.</summary>
-    public PreflightResult PreflightResult { get; set; } = new(Passed: true, Code: null);
+    /// <summary>What the next preflight answers: by default a pass that included the worktree canary run.</summary>
+    public PreflightResult PreflightResult { get; set; } = new(Passed: true, Code: null, WorktreeIsolationChecked: true);
+
+    /// <summary>Called as each preflight starts, before it answers.</summary>
+    public Action? PreflightStarted { get; set; }
 
     /// <summary>Set to make a preflight wait until the test lets it go on.</summary>
     public TurnGate? PreflightGate { get; set; }
@@ -341,6 +344,7 @@ public sealed class FakeProvider : IProvider
             _preflights.Add(pin);
         }
 
+        PreflightStarted?.Invoke();
         if (PreflightGate is TurnGate gate)
         {
             await gate.EnterAsync(cancellationToken).ConfigureAwait(false);

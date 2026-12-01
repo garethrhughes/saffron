@@ -64,6 +64,11 @@ public static class EngineServices
             // Core opens each turn's run and sweeps with (feature 0003, sections 2.4, 3.5 and 7.4).
             IBridgeHub hub = provider.GetRequiredService<IBridgeHub>();
             IProcessInspector processes = provider.GetRequiredService<IProcessInspector>();
+
+            // One git for the engine's projects and the adapter's isolation canary (feature 0004, sections 3 and 7.1).
+            Saffron.Git.GitTool git = new(
+                new Saffron.Git.GitOptions { PassThroughEnvironment = gitPassThrough }, provider.GetRequiredService<IFileIdentityReader>(),
+                loggers.CreateLogger<Saffron.Git.GitTool>());
             ClaudeCodeProvider adapter = new(
                 new ClaudeCodeOptions
                 {
@@ -77,6 +82,9 @@ public static class EngineServices
 
                     // The canary's instructions signal (feature 0004, section 7.3, Z-2).
                     FileAccessWatch = new InotifyOpenWatch(),
+
+                    // The canary's repository and worktree with Saffron's git (section 7.1, X2c-B7).
+                    MakeCanaryRepository = Saffron.Git.CanaryRepository.Maker(git),
                 },
                 new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
@@ -88,9 +96,7 @@ public static class EngineServices
                 Processes = processes,
                 Notifier = provider.GetRequiredService<IUserNotifier>(),
                 Files = provider.GetRequiredService<IFileIdentityReader>(),
-                Git = new Saffron.Git.GitTool(
-                    new Saffron.Git.GitOptions { PassThroughEnvironment = gitPassThrough }, provider.GetRequiredService<IFileIdentityReader>(),
-                    loggers.CreateLogger<Saffron.Git.GitTool>()),
+                Git = git,
                 RuntimeFolders = [SpawnContract.LoginDirectory(home)],
             };
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);

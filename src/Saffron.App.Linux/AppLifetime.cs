@@ -104,7 +104,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>()),
-            new SettingsViewModel(providers, services.GetService<IGitLineSource>() is { } source ? new GitLineViewModel(source, ui) : null));
+            new SettingsViewModel(providers, new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui)));
     }
 
     [LoggerMessage(EventId = 2100, Level = LogLevel.Error, Message = "No engine is registered in this build; showing the start-up error")]

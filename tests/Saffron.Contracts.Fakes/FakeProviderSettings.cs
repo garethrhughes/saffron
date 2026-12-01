@@ -18,6 +18,7 @@ public sealed class FakeProviderSettings : IProviderSettings
     private readonly List<SaveCredentialCall> _saves = [];
     private readonly List<RefreshCall> _refreshes = [];
     private readonly List<ProviderId> _disconnects = [];
+    private readonly List<bool> _gitChecks = [];
     private IReadOnlyList<ProviderCard> _cards;
 
     public FakeProviderSettings(params ProviderCard[] cards)
@@ -154,6 +155,31 @@ public sealed class FakeProviderSettings : IProviderSettings
 
         OnAllowUntested?.Invoke(provider);
         return Task.CompletedTask;
+    }
+
+    /// <summary>What the Git line is told (feature 0004, section 9.6): git 2.53.0, ready, unless a test says otherwise.</summary>
+    public GitCard Git { get; set; } = new(GitState.Ready, "2.53.0");
+
+    /// <summary>Every Git line check, true for a Check again.</summary>
+    public IReadOnlyList<bool> GitChecks
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _gitChecks];
+            }
+        }
+    }
+
+    public Task<GitCard> CheckGitAsync(bool findAgain, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _gitChecks.Add(findAgain);
+        }
+
+        return Task.FromResult(Git);
     }
 
     /// <summary>Changes one card and tells every observer. An unknown provider changes nothing.</summary>

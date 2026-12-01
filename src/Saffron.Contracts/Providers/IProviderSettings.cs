@@ -21,4 +21,11 @@ public interface IProviderSettings
 
     /// <summary>"Use this version anyway" (O-2 b): allows the pinned untested version, for that pin only, once its preflight passes.</summary>
     Task AllowUntestedRuntimeAsync(ProviderId provider, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The Git line (feature 0004, section 9.6; X2c-I2): what was found of Saffron's git. With <paramref name="findAgain"/>
+    /// ("Check again"), git is searched for on PATH and checked afresh first (section 3.1); otherwise the answer is the
+    /// one from the start or the last check.
+    /// </summary>
+    Task<GitCard> CheckGitAsync(bool findAgain, CancellationToken cancellationToken);
 }

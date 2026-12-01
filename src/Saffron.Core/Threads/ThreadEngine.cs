@@ -642,6 +642,12 @@ internal sealed partial class ThreadEngine(
     {
         RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
         SendBlock block = approval.Block != SendBlock.None ? approval.Block : WorkspaceBlock(entry);
+        if (block == SendBlock.None && entry.Workspace is { Kind: WorkspaceKind.Worktree })
+        {
+            // Feature 0004, section 7.4: a worktree turn waits for a preflight whose canary ran in a worktree.
+            block = await settings.WorktreeIsolationBlockAsync(approval, cancellationToken).ConfigureAwait(false);
+        }
+
         string text;
         ActiveTurn turn;
         List<WriteOp> ops = [];

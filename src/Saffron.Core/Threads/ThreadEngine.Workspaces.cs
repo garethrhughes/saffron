@@ -122,6 +122,12 @@ internal sealed partial class ThreadEngine
             return new ThreadRefused(SendBlock.WorktreeFailed);
         }
 
+        SendBlock isolation = await settings.WorktreeIsolationBlockAsync(approval, cancellationToken).ConfigureAwait(false);
+        if (isolation != SendBlock.None)
+        {
+            return new ThreadRefused(isolation);
+        }
+
         IReadOnlyList<BaseBranch> bases = await git.ListBasesAsync(repository, cancellationToken).ConfigureAwait(false);
         string? baseRef = placement?.BaseBranch ?? WorktreeBranches.DefaultBase(repository, bases);
         if (baseRef is null || !bases.Any(listed => listed.Name == baseRef))

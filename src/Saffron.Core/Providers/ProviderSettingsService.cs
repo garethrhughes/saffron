@@ -6,6 +6,7 @@ using Saffron.Contracts.Common;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
 using Saffron.Core.Hosting;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
@@ -27,7 +28,8 @@ namespace Saffron.Core.Providers;
 /// turn start.
 /// </summary>
 internal sealed partial class ProviderSettingsService(
-    IProvider provider, ISecretStore secrets, IThreadStore store, EngineLifecycle lifecycle, TimeProvider time, string? homeDirectory, ILogger<ProviderSettingsService> logger) : IProviderSettings
+    IProvider provider, ISecretStore secrets, IThreadStore store, EngineLifecycle lifecycle, TimeProvider time, string? homeDirectory, IGitTool git,
+    ILogger<ProviderSettingsService> logger) : IProviderSettings
 {
     public const string RuntimeMissingCode = "runtime_missing";
     public const string RuntimeChangedCode = "runtime_changed";
@@ -185,6 +187,52 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    /// <summary>
+    /// Before a New worktree thread's turn (feature 0004, section 7.4, D-29): the approved pin's passed preflight must
+    /// have included the worktree canary run, which needs git. When the stored pass lacks it, the preflight runs again
+    /// once and the answer is read afresh: a pass that still lacks it refuses <see cref="SendBlock.IsolationNotChecked"/>;
+    /// a rerun that fails refuses as the runtime's block.
+    /// </summary>
+    public async Task<SendBlock> WorktreeIsolationBlockAsync(RuntimeApproval approval, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        if (approval.Block != SendBlock.None || approval.Pin is not RuntimePin pin)
+        {
+            return approval.Block;
+        }
+
+        lock (_gate)
+        {
+            if (WorktreeIsolationCheckedFor(pin))
+            {
+                return SendBlock.None;
+            }
+        }
+
+        await PreflightOnceAsync(pin).WaitAsync(cancellationToken).ConfigureAwait(false);
+        lock (_gate)
+        {
+            SendBlock block = BlockNow();
+            if (block != SendBlock.None)
+            {
+                return block;
+            }
+
+            if (Evaluate().Trust != RuntimeTrust.Trusted || _runtime?.Pin?.Equals(pin) != true)
+            {
+                return SendBlock.RuntimeNotTrusted;
+            }
+
+            return WorktreeIsolationCheckedFor(pin) ? SendBlock.None : SendBlock.IsolationNotChecked;
+        }
+    }
+
+    /// <summary>Called under the lock.</summary>
+    private bool WorktreeIsolationCheckedFor(RuntimePin pin) =>
+        _runtime is { Preflight: PreflightOutcome.Passed, WorktreeIsolationChecked: true } runtime
+        && runtime.ContractVersion == provider.RuntimeContractVersion
+        && pin.Equals(runtime.Pin);
+
     /// <summary>Called under the lock.</summary>
     private SendBlock BlockNow() => Connection() switch
     {
@@ -331,6 +379,27 @@ internal sealed partial class ProviderSettingsService(
                 LogRuntime();
                 Publish();
                 await PreflightOnceAsync(allowed.Pin!).WaitAsync(cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>The Git line (feature 0004, section 9.6; X2c-I2): git as found at start, or found again for "Check again" (section 3.1).</summary>
+    public Task<GitCard> CheckGitAsync(bool findAgain, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return Task.Run(
+            async () =>
+            {
+                GitAvailability found = findAgain ? await git.ResolveAsync(cancellationToken).ConfigureAwait(false) : git.Availability;
+                return new GitCard(
+                    found.Status switch
+                    {
+                        GitStatus.Found => GitState.Ready,
+                        GitStatus.Refused => GitState.NotSafe,
+                        GitStatus.Changed => GitState.Changed,
+                        _ => GitState.NotFound,
+                    },
+                    found.Version);
             },
             cancellationToken);
     }

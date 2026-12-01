@@ -151,6 +151,15 @@ public sealed partial class ClaudeCodeProvider
         }
 
         bool git = await MakeCanaryRepositoryAsync(canary, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            canary.PlantUncommitted();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return (PreflightFolders, false);
+        }
+
         IReadOnlyDictionary<string, string> baseline = canary.Tree();
         FolderPolicy checkout = new(canary.Repository, FolderKind.Checkout, git ? [canary.GitDirectory] : []);
         string? code = await RunCanaryProcessAsync(pin, hub, Path.Combine(root, "config-a"), checkout, canary, canary.InstructionFiles, baseline, cancellationToken).ConfigureAwait(false);
