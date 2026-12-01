@@ -139,7 +139,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   amends 0028, 0012, 0011, 0029); the diff and its bounds ([0033](docs/decisions/0033-the-diff-and-its-bounds.md));
   the record and retention ([0034](docs/decisions/0034-the-snapshot-record-and-retention.md),
   amends 0005, 0011); the panel as built ([0035](docs/decisions/0035-the-changes-panel-as-built.md),
-  DQ-65 to DQ-84 pending); the exception for R-051, R-052 and R-046, not yet confirmed by infosec
+  DQ-65 to DQ-85 pending); the exception for R-051, R-052 and R-046, confirmed by infosec's re-audit, not accepted by the owner
   ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's

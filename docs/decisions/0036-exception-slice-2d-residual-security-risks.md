@@ -105,7 +105,9 @@ git reads tracked files Saffron has not looked at.
 
 **Seen by the re-audit, by shell on git 2.53.0, and left as residuals of R-046.** A FIFO named
 `.gitignore` in the work tree blocks git's untracked listing until its 60 s timeout, so an agent
-can make a capture end `timed_out`; a FIFO named `.gitattributes` does not. No turn changes, and it
+can make a capture end `timed_out`; a FIFO named `.gitattributes` blocks the same way wherever
+git has to hash or compare a file (the add command when a file is added; the index commands for a
+racy entry), check V2d-26. No turn changes, and it
 is one more way an agent can switch recording off (R-047, infosec F-5). And the system journal
 keeps more of a crashed git than its command line (V2d-19): its environment, working directory,
 open files and memory map. The environment holds Saffron's config pairs and the private index's

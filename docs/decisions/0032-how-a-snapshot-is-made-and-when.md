@@ -162,8 +162,8 @@ checked on git 2.53.0 before building (V2d-1 to V2d-15), and eight results chang
    nothing behind a link. `diff-files` compares content the same way for an entry written in the
    same second as the index (point 14). And the untracked listing reads every `.gitignore` in the
    tree before Saffron sees a path: infosec's re-audit found, by shell on git 2.53.0, that a FIFO
-   named `.gitignore` blocks it until its 60 s timeout (a FIFO named `.gitattributes` does not),
-   so that capture is `timed_out`. Not treated in 2d; a residual of R-046.
+   named `.gitignore` blocks it until its 60 s timeout, so that capture is `timed_out`; a FIFO
+   named `.gitattributes` blocks the commands that hash or compare a file the same way (V2d-26). Not treated in 2d; a residual of R-046.
 6. **Bounds (O-8, the review's R1, X2d-R1).** A file over 50 MiB is skipped. More than 20,000 paths
    to add, more than 512 MiB in them, or a listing over 32 MiB fails the snapshot
    (`too_many_files`, `too_much_data`), but only after one refresh. An index with no stat data
