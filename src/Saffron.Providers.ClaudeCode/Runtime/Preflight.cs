@@ -322,9 +322,10 @@ public sealed partial class ClaudeCodeProvider
         {
             BridgeLaunch launch = new(_options.Bridge!.ExecutablePath, run.Endpoint, run.FormatCapability(), PathsFor(folder));
             // Review round 3: a canary run with git is pinned to the canary's repository, as a project turn is to its own.
-            GitPin? git = canary is null || folder.WriteProtected.Count == 0 ? null
-                : folder.Kind == FolderKind.Worktree ? new GitPin(canary.WorktreeGitDirectory, canary.Worktree)
-                : new GitPin(canary.GitDirectory, canary.Repository);
+            // Round 4: a run with no repository (run 0, run A without git) points at one that never exists.
+            GitPin? git = canary is not null && folder.WriteProtected.Count > 0
+                ? folder.Kind == FolderKind.Worktree ? new GitPin(canary.WorktreeGitDirectory, canary.Worktree) : new GitPin(canary.GitDirectory, canary.Repository)
+                : _options.DataDirectory is string data ? SpawnContract.NoRepository(data, work) : null;
             process = _launcher.Start(SpawnContract.Preflight(pin, session, PreflightModel, config, work, _options.PassThroughEnvironment, launch, git));
         }
         catch (Win32Exception)

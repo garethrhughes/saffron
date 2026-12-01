@@ -744,7 +744,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         try
         {
-            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch)), run, null);
+            return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory)), run, null);
         }
         catch (Win32Exception)
         {

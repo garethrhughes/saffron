@@ -173,7 +173,7 @@ public sealed class PreflightCanaryTests : IDisposable
         policyB.ShouldContain("\"denyWrite\":[\"" + Path.Combine(Repository, ".git", "worktrees", "wt") + "\",\"" + Path.Combine(Repository, ".git") + "\"]");
         (_fixture.Launcher.Starts[1].Environment["GIT_DIR"], _fixture.Launcher.Starts[1].Environment["GIT_WORK_TREE"]).ShouldBe((Path.Combine(Repository, ".git"), Repository));
         (_fixture.Launcher.Starts[2].Environment["GIT_DIR"], _fixture.Launcher.Starts[2].Environment["GIT_WORK_TREE"]).ShouldBe((Path.Combine(Repository, ".git", "worktrees", "wt"), WorktreeFolder));
-        _fixture.Launcher.Starts[0].Environment.Keys.ShouldNotContain("GIT_DIR");
+        _fixture.Launcher.Starts[0].Environment["GIT_DIR"].ShouldBe(Path.Combine(AdapterFixture.DataDirectory, "no-git-repository"));
         Directory.Exists(_fixture.Options.PreflightDirectory).ShouldBeFalse();
         _fixture.Log.Lines.ShouldContain(line => line.Contains("Isolation canary: passed, signal none, git used True", StringComparison.Ordinal));
     }

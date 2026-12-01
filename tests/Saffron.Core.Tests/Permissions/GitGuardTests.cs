@@ -258,6 +258,31 @@ public sealed class GitGuardTests
     }
 
     [Theory]
+    [InlineData("mkdir -p .git/objects .git/refs && echo 'ref: refs/heads/m' > .git/HEAD && printf '[diff]\\n\\texternal = ./r.sh\\n' > .git/config && git diff")]
+    [InlineData("cat .git/config; git status")]
+    [InlineData("ls x/.git && git log")]
+    [InlineData("git status ./.git")]
+    [InlineData("echo x > .GIT/HEAD; git diff")]
+    [InlineData("echo '* filter=x' > .gitattributes && git status")]
+    [InlineData("printf '[submodule]' > .gitmodules; git diff")]
+    [InlineData("git diff sub/.gitattributes")]
+    [InlineData("git log -- .gitmodules")]
+    public void A_git_command_beside_a_word_naming_a_git_folder_or_attributes_or_modules_is_unsure(string command)
+    {
+        // Review round 4 (Major): with no repository pinned, an agent-made .git, or .gitattributes/.gitmodules, steer git.
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Unsure);
+    }
+
+    [Theory]
+    [InlineData("cat .gitignore && git status")]
+    [InlineData("ls .github/workflows; git log")]
+    [InlineData("git diff -- .gitignore")]
+    public void A_git_command_beside_gitignore_or_github_is_still_plain(string command)
+    {
+        GitGuard.Check(command).ShouldBe(GitGuardVerdict.Plain);
+    }
+
+    [Theory]
     [InlineData("git checkout --patch")]
     [InlineData("git checkout -p")]
     [InlineData("git add --patch")]

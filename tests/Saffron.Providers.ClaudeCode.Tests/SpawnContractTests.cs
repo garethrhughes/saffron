@@ -76,8 +76,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(7);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(7);
+        SpawnContract.Version.ShouldBe(8);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(8);
     }
 
     [Fact]
@@ -92,12 +92,16 @@ public sealed class SpawnContractTests : IDisposable
     }
 
     [Fact]
-    public void A_scratchpad_turn_has_no_git_pin()
+    public async Task A_scratchpad_turns_git_points_at_a_repository_that_does_not_exist()
     {
-        Dictionary<string, string> environment = SpawnContract.Environment(new Dictionary<string, string>(), "/cfg", token: null);
+        // Review round 4 (Major): no pin left an agent-made .git in the folder in use.
+        _fixture.EnqueueBridged(Recorded.Lines("tools"));
 
-        environment.Keys.ShouldNotContain("GIT_DIR");
-        environment.Keys.ShouldNotContain("GIT_WORK_TREE");
+        await _fixture.RunAsync(_fixture.ToolRequest());
+
+        IReadOnlyDictionary<string, string> environment = _fixture.Launcher.Starts.ShouldHaveSingleItem().Environment;
+        (environment["GIT_DIR"], environment["GIT_WORK_TREE"], environment["GIT_CEILING_DIRECTORIES"])
+            .ShouldBe((Path.Combine(AdapterFixture.DataDirectory, "no-git-repository"), Recorded.WorkingDirectory, Path.GetDirectoryName(Recorded.WorkingDirectory)!));
     }
 
     [Fact]
@@ -425,6 +429,7 @@ public sealed class SpawnContractTests : IDisposable
             ["CLAUDE_CONFIG_DIR"] = _fixture.StateDirectory,
             ["DISABLE_ERROR_REPORTING"] = "1",
             ["DISABLE_TELEMETRY"] = "1",
+            ["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Recorded.WorkingDirectory)!,
             ["GIT_CONFIG_COUNT"] = "7",
             ["GIT_CONFIG_KEY_0"] = "core.hooksPath",
             ["GIT_CONFIG_KEY_1"] = "core.fsmonitor",
@@ -440,6 +445,8 @@ public sealed class SpawnContractTests : IDisposable
             ["GIT_CONFIG_VALUE_4"] = "false",
             ["GIT_CONFIG_VALUE_5"] = "never",
             ["GIT_CONFIG_VALUE_6"] = "",
+            ["GIT_DIR"] = Path.Combine(AdapterFixture.DataDirectory, "no-git-repository"),
+            ["GIT_WORK_TREE"] = Recorded.WorkingDirectory,
             ["GIT_OPTIONAL_LOCKS"] = "0",
             ["GIT_TERMINAL_PROMPT"] = "0",
             ["HOME"] = "/home/someone",

@@ -34,7 +34,7 @@ public static class SpawnContract
     /// slice 2c's git environment, the git deny rules, the project policy and <c>denyWrite</c> (feature 0004, section 5.5),
     /// and the isolation canary in the preflight (section 7).
     /// </summary>
-    public const int Version = 7;
+    public const int Version = 8;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -291,14 +291,16 @@ public static class SpawnContract
     /// A turn: the pinned target, the turn's tools, the thread's folders and the token; with tools, the bridge. Started
     /// as a session leader that the operating system ends with the app (section 7.1).
     /// </summary>
-    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge = null)
+    /// <param name="dataDirectory">Saffron's data folder: a turn with no repository of its own is pinned to <see cref="NoRepository"/> in it.</param>
+    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge = null, string? dataDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(pin);
         ArgumentNullException.ThrowIfNull(request);
         bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
             pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge),
-            Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree) : null),
+            Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
+                : dataDirectory is null ? null : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
     }
 
@@ -309,6 +311,17 @@ public static class SpawnContract
         return new ProcessStart(
             pin.ResolvedPath, Arguments(modelAlias, session, Tools, bridge), Environment(passThrough, configDirectory, token: null, bridge, git), workDirectory, OwnSession: true, KillOnParentExit: true);
     }
+
+    /// <summary>The name, in Saffron's data folder, of a git folder that never exists (review round 4).</summary>
+    public const string NoRepositoryFolder = "no-git-repository";
+
+    /// <summary>
+    /// Review round 4 (contract 8): a turn with no repository of its own (the Scratchpad, My checkout of a folder that is not
+    /// one) has its git pointed at a folder in Saffron's data folder that is never made. The agent cannot make it: the
+    /// sandbox hides the data folder from commands and file tools are held to the working folder. So a <c>.git</c> an agent
+    /// writes in its folder is never read: git says there is no repository.
+    /// </summary>
+    public static GitPin NoRepository(string dataDirectory, string workingDirectory) => new(Path.Combine(dataDirectory, NoRepositoryFolder), workingDirectory);
 
     /// <summary>The inline <c>--mcp-config</c> (section 3.2): the bridge, by its absolute path, with the progress interval and the largest timeout.</summary>
     public static string McpConfig(string bridgeExecutable)
@@ -525,5 +538,5 @@ public static class SpawnContract
     }
 }
 
-/// <summary>A project turn's git, pinned (review round 3): its git folder and its work tree's root, both absolute.</summary>
+/// <summary>A turn's git, pinned (review rounds 3 and 4): its git folder and its work tree's root, both absolute.</summary>
 public sealed record GitPin(string GitDirectory, string WorkTree);

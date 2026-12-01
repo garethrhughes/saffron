@@ -155,7 +155,7 @@ public static partial class GitGuard
         Parsed parsed = Shell.Parse(command);
 
         bool unsure = parsed.Malformed && mentions > 0;
-        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command));
+        unsure |= mentions > 0 && (SetsGitVariable(command) || ChangesShellState(parsed) || DefinesFunction().IsMatch(command) || NamesGitSteeringPath(command));
         unsure |= HasUnreadableCommandWord(parsed, depth: 0);
 
         bool publish = false;
@@ -458,6 +458,39 @@ public static partial class GitGuard
         }
 
         return count;
+    }
+
+    /// <summary>The path parts that steer git when written: a git folder, attributes (filters) and submodules (review round 4).</summary>
+    private static readonly HashSet<string> SteeringParts = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gitattributes", ".gitmodules" };
+
+    /// <summary>
+    /// Review round 4 (Major): a word with a path part <c>.git</c>, <c>.gitattributes</c> or <c>.gitmodules</c> (any case), read
+    /// as the mentions are. In a folder with no repository pinned, an agent-made <c>.git</c> would put its config behind
+    /// <c>git</c>; attributes and submodules name filters and nested repositories. <c>.gitignore</c> and <c>.github</c> do not.
+    /// </summary>
+    private static bool NamesGitSteeringPath(string command)
+    {
+        string text = Unquoted(command);
+        int start = -1;
+        for (int index = 0; index <= text.Length; index++)
+        {
+            bool inRun = index < text.Length && IsNameCharacter(text[index]);
+            if (inRun && start < 0)
+            {
+                start = index;
+            }
+            else if (!inRun && start >= 0)
+            {
+                if (text[start..index].Split('/').Any(SteeringParts.Contains))
+                {
+                    return true;
+                }
+
+                start = -1;
+            }
+        }
+
+        return false;
     }
 
     private static string Unquoted(string command) => command.Replace("\\\n", string.Empty, StringComparison.Ordinal)

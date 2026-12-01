@@ -685,7 +685,7 @@ carry a command (git ignores `update = !cmd` from `.gitmodules`; `ext::` transpo
 ### 5.5 The 2c spawn contract (version 6)
 
 `SpawnContract.Version` goes from 5 (`src/Saffron.Providers.ClaudeCode/SpawnContract.cs:33`) to **6**, so every
-pin's preflight runs again, now with the canary (section 7). **As built after review round 3: 7**, adding the git pin of section 12.3, R3-2.
+pin's preflight runs again, now with the canary (section 7). **As built after review round 3: 7**, adding the git pin of section 12.3, R3-2; **after round 4: 8**, the no-repository pin (R4-1).
 
 **Environment**, added to `FixedEnvironment` (`SpawnContract.cs:61-82`) for every turn with tools:
 
@@ -1514,6 +1514,14 @@ broken once and seen red. **All changes pending review by Gareth Hughes.**
 | R3-2 | Same, across Bash calls: the CLI keeps the working folder between calls (R-030), so `cd x` in one call and `git diff` in the next passes a per-command guard (and an exact Always-allow for `git diff`) | **Contract 7:** a project turn's process gets absolute `GIT_DIR` (a worktree's administrative folder, a checkout's git dir), `GIT_WORK_TREE` (the worktree root or the repository root) and `GIT_CEILING_DIRECTORIES` (the work tree's parent), from `TurnRequest.GitDirectory`/`GitWorkTree` set by Core. The canary's runs A and B are pinned the same way. Git run in a nested `x/.git` reached by any `cd` reads the thread's repository; a subfolder of the worktree still works (`--show-prefix`, `status`). The version bump makes every pin's preflight run again | Adapter `A_project_turns_git_is_pinned_to_its_own_repository`, `A_scratchpad_turn_has_no_git_pin`, `A_worktree_turns_process_has_its_git_pinned`, `With_git_the_three_runs_pass_and_say_the_worktree_was_checked` (the canary's environments); real git `GitPinTests.Git_in_a_nested_repository_reads_the_pinned_repository_and_a_subfolder_still_works` (positive control: without the pin the nested config is read); Engine `A_worktree_thread_records_its_workspace_with_the_thread`, `A_checkout_thread_runs_in_the_project_folder` |
 | R3-3 | Residual | **Unverified, V2c-19, owed after Y-1's fix:** whether an environment change made in one Bash call (`unset GIT_DIR`, `export GIT_DIR=x/.git`) persists into the CLI's next Bash call. No command can run on the owner's machine (Y-1), so it cannot be checked here. If it persists, R3-2's pin can be undone across calls (the guard refuses both spellings within one call). Added to R-034 | — |
 | R3-4 | Corrections log | Entry 29 | — |
+
+**Round 4** (reviewer BLOCK on one Major: with no repository there was no pin, so an agent-made `.git` in a Scratchpad or a
+My checkout of a non-repository folder (AC-7) put its config behind `git diff`):
+
+| # | Finding | Change | Tests (mutant seen red) |
+|---|---|---|---|
+| R4-1 | [Major] `mkdir -p .git/objects .git/refs && echo 'ref: refs/heads/m' > .git/HEAD && printf '[diff]\n\texternal = ./r.sh\n' > .git/config && git diff` was Plain and ran the agent's program | **Contract 8:** a turn with no repository of its own (Scratchpad, My checkout of a folder that is not one) gets `GIT_DIR` = `<data>/no-git-repository`, a folder Saffron never makes and the agent cannot (the sandbox hides the data folder from commands; file tools are held to the working folder), `GIT_WORK_TREE` = the working folder, `GIT_CEILING_DIRECTORIES` = its parent. The preflight's run 0, and run A without git, are pinned the same way | Real git `GitPinTests.In_a_folder_with_no_repository_an_agent_made_git_folder_is_not_used` (`git diff`: not a git repository; positive control reads the agent's config); Adapter `A_scratchpad_turns_git_points_at_a_repository_that_does_not_exist`, `Environment_is_built_from_the_list_only`, `The_recorded_run_with_no_token_passes`, `With_git_the_three_runs_pass_and_say_the_worktree_was_checked` |
+| R4-2 | Same, in the guard | With a git or gh mention, a word with a path part `.git`, `.gitattributes` or `.gitmodules` (any case; `x/.git`, `./.git`, `.git/config`, a redirection target) is unsure: attributes name filters and modules name nested repositories. `.gitignore` and `.github` are not such parts and stay Plain | Core `A_git_command_beside_a_word_naming_a_git_folder_or_attributes_or_modules_is_unsure` (9 rows, the reviewer's example among them), `A_git_command_beside_gitignore_or_github_is_still_plain` (3) |
 
 **Infosec condition, recorded:** V2c-1 (the command half) and V2c-9 through the CLI must pass before any CLI version that
 can run commands on the owner's machine (after Y-1's fix) joins `TestedVersions`.

@@ -40,6 +40,26 @@ public sealed class GitPinTests : IDisposable
         Git(null, nested, "config", "--get", "diff.external").Trim().ShouldBe("./r.sh");
     }
 
+    [Fact]
+    public void In_a_folder_with_no_repository_an_agent_made_git_folder_is_not_used()
+    {
+        // Review round 4 (Major): Scratchpad and My checkout of a folder that is not a repository (AC-7).
+        string folder = Path.Combine(_root, "scratch");
+        string data = Path.Combine(_root, "data");
+        Directory.CreateDirectory(Path.Combine(folder, ".git", "objects"));
+        Directory.CreateDirectory(Path.Combine(folder, ".git", "refs"));
+        File.WriteAllText(Path.Combine(folder, ".git", "HEAD"), "ref: refs/heads/m\n");
+        File.WriteAllText(Path.Combine(folder, ".git", "config"), "[diff]\n\texternal = ./r.sh\n");
+        Dictionary<string, string> pinned = SpawnContract.Environment(new Dictionary<string, string>(), "/cfg", token: null, bridge: null, SpawnContract.NoRepository(data, folder));
+
+        Should.Throw<InvalidOperationException>(() => Git(pinned, folder, "diff")).Message.ShouldContain("not a git repository");
+        Should.Throw<InvalidOperationException>(() => Git(pinned, folder, "config", "--get", "diff.external"));
+        Directory.Exists(pinned["GIT_DIR"]).ShouldBeFalse();
+
+        // Positive control: without the pin, git reads the agent's folder.
+        Git(null, folder, "config", "--get", "diff.external").Trim().ShouldBe("./r.sh");
+    }
+
     /// <summary>Plain git with an empty home; <paramref name="pinned"/>'s GIT_* variables only, when given.</summary>
     private string Git(Dictionary<string, string>? pinned, string folder, params string[] arguments)
     {
