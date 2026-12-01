@@ -239,6 +239,7 @@ public sealed class DiffTests : IDisposable
     [Fact]
     public async Task A_mode_change_a_link_and_a_change_of_type()
     {
+        List<string> started = [];
         (GitTool tool, SnapshotPlace place, string from, string to, string repository) = await AroundAsync(
             repository =>
             {
@@ -257,7 +258,8 @@ public sealed class DiffTests : IDisposable
                 File.CreateSymbolicLink(Path.Combine(repository, "link"), "script.sh");
                 File.Delete(Path.Combine(repository, "becomes-link"));
                 File.CreateSymbolicLink(Path.Combine(repository, "becomes-link"), "README.md");
-            });
+            },
+            options => options with { Starting = (arguments, _) => started.Add(string.Join(' ', arguments)) });
 
         ChangeList list = await tool.ListChangesAsync(place, from, to, 2000, Token);
         list.Entries.Select(entry => (PathOf(entry), entry.Change, entry.OldMode, entry.NewMode)).ShouldBe(
@@ -267,7 +269,9 @@ public sealed class DiffTests : IDisposable
         ]);
 
         // Mode only: no line, and git is not asked.
+        started.Clear();
         (await PatchAsync(tool, place, from, to, "script.sh")).ShouldBeLikeNoLines(new FilePatch(false, 10, 10, false, [], 0, false));
+        started.ShouldNotContain(command => command.Contains(" -p ", StringComparison.Ordinal));
 
         // A mode change with an edit: the old mode and new mode lines are header, not content.
         (await PatchAsync(tool, place, from, to, "edited.sh")).Lines.ShouldBe(

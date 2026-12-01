@@ -244,6 +244,27 @@ public sealed class SnapshotTests : IDisposable
         // The rest of the tree stays as the checkout's index has it: b.txt is tracked there, the two new files outside are not read.
         _sandbox.PathsOf(place, commit).ShouldBe([".gitignore", "b.txt", "src/a.txt", "src/new.txt"]);
         _sandbox.TreeOf(place, commit).ShouldContain("100644 " + _sandbox.BlobIdOf(Path.Combine(repository, "src", "a.txt")) + " src/a.txt");
+
+        // A working folder whose name is a pattern is that folder and no other: "s*" is not "src".
+        Directory.CreateDirectory(Path.Combine(repository, "s*"));
+        File.WriteAllText(Path.Combine(repository, "s*", "starred.txt"), "in the folder named s*\n");
+        File.WriteAllText(Path.Combine(repository, "src", "later.txt"), "not in it\n");
+        SnapshotPlace starred = _sandbox.Place(repository, "starred", scope: "s*");
+        (_, string starredCommit) = await GitSandbox.SnapshotAsync(tool, starred, 0);
+        _sandbox.PathsOf(starred, starredCommit).ShouldBe([".gitignore", "b.txt", "s*/starred.txt", "src/a.txt"]);
+        _sandbox.TreeOf(starred, starredCommit).ShouldNotContain("100644 " + _sandbox.BlobIdOf(Path.Combine(repository, "src", "a.txt")) + " src/a.txt");
+        (_, string starredNext) = await GitSandbox.SnapshotAsync(tool, starred, 1, starredCommit);
+        (await tool.ListChangesAsync(starred with { Scope = string.Empty }, starredCommit, starredNext, 10, Token)).Total.ShouldBe(0);
+
+        // And in a diff: a change in src is not a change in "s*".
+        File.WriteAllText(Path.Combine(repository, "s*", "starred.txt"), "changed\n");
+        SnapshotPlace whole = _sandbox.Place(repository, "whole");
+        (_, string wholeFirst) = await GitSandbox.SnapshotAsync(tool, whole, 0);
+        File.WriteAllText(Path.Combine(repository, "s*", "starred.txt"), "changed again\n");
+        File.WriteAllText(Path.Combine(repository, "src", "a.txt"), "also changed\n");
+        (_, string wholeSecond) = await GitSandbox.SnapshotAsync(tool, whole, 1, wholeFirst);
+        (await tool.ListChangesAsync(whole, wholeFirst, wholeSecond, 10, Token)).Total.ShouldBe(2);
+        (await tool.ListChangesAsync(whole with { Scope = "s*" }, wholeFirst, wholeSecond, 10, Token)).Total.ShouldBe(1);
     }
 
     [Fact]
@@ -484,9 +505,11 @@ public sealed class SnapshotTests : IDisposable
     {
         string repository = Checkout();
         SnapshotPlace place = _sandbox.Place(repository);
-        GitTool tool = await _sandbox.ToolAsync();
+        int started = 0;
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { Starting = (_, _) => started++ });
         (TreeCapture capture, string commit) = await GitSandbox.SnapshotAsync(tool, place, 0);
         DateTimeOffset at = DateTimeOffset.UnixEpoch;
+        started = 0;
 
         (await Should.ThrowAsync<GitOperationException>(() => tool.WriteSnapshotAsync(place, 1, "--output=/tmp/x", capture.Tree, commit, at, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
         (await Should.ThrowAsync<GitOperationException>(() => tool.WriteSnapshotAsync(place, -1, SnapshotKinds.AfterTurn, capture.Tree, commit, at, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
@@ -494,6 +517,9 @@ public sealed class SnapshotTests : IDisposable
         (await Should.ThrowAsync<GitOperationException>(() => tool.WriteSnapshotAsync(place, 1, SnapshotKinds.AfterTurn, capture.Tree, "-p", at, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
         (await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, "--output=/tmp/x", commit, 10, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
         (await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, commit, "refs/saffron/threads/t1/0", 10, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
+
+        // Git would refuse most of these itself; Saffron does not ask it.
+        started.ShouldBe(0);
         _sandbox.StoreGit(place, "for-each-ref", "--format=%(refname)").Trim().ShouldBe("refs/saffron/threads/t1/0");
     }
 
