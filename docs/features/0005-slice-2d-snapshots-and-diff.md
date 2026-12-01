@@ -6,6 +6,12 @@ ran ("Accept, run overnight-style"): design, build, review and infosec proceed w
 decisions taken on the owner's behalf are marked pending review. This brief was written from
 [decision 0019](../decisions/0019-slice-2-in-four-parts.md)'s 2d row and was not shown to the owner
 before the work started: **the brief itself is pending review by Gareth Hughes.**
+**Design added** by the architect agent, 2026-12-01: sections 1 to 18, O-1 to O-16, D-1 to D-30, checks V2d-1 to
+V2d-16, DQ-65 to DQ-78, R-043 to R-050. Written without a shell: every claim about git is cited to git-scm.com or
+marked **unverified** with a check in section 13. **One departure from a settled decision:** the snapshots are kept
+in a store of Saffron's own in the data folder, not in the user's repository (O-1, D-1; amends
+[ADR 0012](../decisions/0012-git-snapshots-and-publish.md)). Everything in the design is **pending review by
+Gareth Hughes.**
 **Source:** Manual (slice 2 part d, [decision 0019](../decisions/0019-slice-2-in-four-parts.md))
 **Related proposal:** [docs/proposals/0001-architecture-plan.md](../proposals/0001-architecture-plan.md)
 (accepted), sections 8 and 11 ("Git inside a workflow"). No new proposal, following features 0001 to 0004.
@@ -91,6 +97,1116 @@ slice 2 ([0019](../decisions/0019-slice-2-in-four-parts.md)): its end is slice 2
 - **End state** (slice 2's own) One agent edits code in a worktree, asks before a command, and the
   diff shows.
 
+## 1. Shape of the slice
+
+The architect had no shell (as in [feature 0004](0004-slice-2c-projects.md)). What git does is quoted from
+git-scm.com, read 2026-12-01, and named by page ("git docs, git-update-ref"). What the pages do not settle is
+marked **unverified** and has a numbered check in [section 13](#13-checks-to-run-before-building). The code as
+built is the truth where it differs from feature 0004; file and line references are to this branch.
+
+What a turn of a project thread does in 2d that it did not in 2c. New in bold.
+
+```mermaid
+sequenceDiagram
+    participant UI as Changes panel (UI)
+    participant CH as ChangesService (Core)
+    participant TE as ThreadEngine + SnapshotRecorder (Core)
+    participant G as Saffron.Git (git, pinned)
+    participant ST as Snapshot store (data folder)
+    participant DB as Store (SQLite)
+    participant AD as Provider adapter
+
+    TE->>G: **CaptureTreeAsync (before the turn)**
+    G->>ST: **private index: diff-files, ls-files, update-index, write-tree**
+    G-->>TE: **tree id, skips**
+    TE->>G: **WriteSnapshotAsync(n, tree, parent) when it is the baseline or the tree moved**
+    G->>ST: **commit-tree, update-ref refs/saffron/threads/<thread>/<n>**
+    TE->>DB: **git_snapshot row + snapshot event** [flush]
+    TE->>AD: StreamAsync (as 2c)
+    AD-->>TE: turn ends; the adapter has tidied the runtime's leftovers (Z-1)
+    TE->>DB: step_finished, state_changed [flush] (the turn's outcome is final here)
+    TE->>G: **CaptureTreeAsync + WriteSnapshotAsync (after the turn)**
+    TE->>DB: **git_snapshot row + snapshot event** [flush]
+    TE-->>CH: **a snapshot was written**
+    UI->>CH: **ObserveAsync(thread, ThisRound)**
+    CH->>G: **ListChangesAsync(from, to)**
+    G->>ST: **diff-tree -r -z --raw**
+    CH-->>UI: **ChangesReset: files with A, M, D**
+    UI->>CH: **ObserveFileAsync(file id)**
+    CH->>G: **ReadPatchAsync**
+    CH-->>UI: **lines, in batches**
+```
+
+```mermaid
+flowchart LR
+    subgraph App["Saffron process"]
+        UI["Saffron.UI: Changes panel"] --> C["Saffron.Contracts (+ Changes)"]
+        Core["Saffron.Core: SnapshotRecorder, ChangesService"]
+        Git["Saffron.Git: snapshot and diff commands"] --> Core
+    end
+    subgraph Data["Data folder (0700)"]
+        SN["snapshots/<thread>/store.git (bare): refs/saffron/threads/<thread>/<n>, new objects"]
+        IX["snapshots/<thread>/index (the private index)"]
+        DB["saffron.db: git_snapshot, snapshot events"]
+    end
+    subgraph Repo["The user's repository"]
+        WT["work tree (read)"]
+        OBJ[".git/objects (read, through alternates)"]
+        UIX[".git/index (copied once, to seed)"]
+    end
+    Git -- "writes" --> SN
+    Git -- "writes" --> IX
+    Git -. "reads" .-> WT
+    SN -. "objects/info/alternates" .-> OBJ
+    UIX -. "copy" .-> IX
+```
+
+No project is added and no NuGet package. `Saffron.Contracts` gains a `Changes` folder; `Saffron.Core` a `Changes`
+folder; `Saffron.Git` new argument lists and two partial files of `GitTool`. `ReferenceGraphTests` is unchanged.
+
+The largest choice is where snapshots live ([section 2](#2-where-snapshots-live-o-1)). Everything after it is
+written for the recommended answer.
+
+## 2. Where snapshots live (O-1)
+
+[ADR 0012](../decisions/0012-git-snapshots-and-publish.md) says "a commit object built with a private index under
+`refs/saffron/threads/<thread>/<n>`". The plan's inventory row and this brief's Notes read that as "in the user's
+repository". Read against git's documentation, that place has costs the ADR did not weigh:
+
+| In the user's repository, under `refs/saffron/` | Evidence |
+|---|---|
+| `git push --mirror` sends the refs, and with them the baseline of a My checkout thread, which holds the user's uncommitted and untracked files | "all refs under `refs/` (which includes but is not limited to `refs/heads/`, `refs/remotes/`, and `refs/tags/`) be mirrored to the remote repository" (git docs, git-push) |
+| `git log --all`, `gitk --all` and any tool built on `rev-list --all` show one commit per turn per thread | "Pretend as if all the refs in `refs/`, along with `HEAD`, are listed on the command line" (git docs, git-rev-list) |
+| `git for-each-ref` lists them; `git clone --mirror` copies them. A plain clone does not | "it maps all refs (including remote-tracking branches, notes etc.)" for `--mirror`; a plain clone "creates remote-tracking branches for each branch" (git docs, git-clone) |
+| `git gc` keeps and packs every snapshot into the user's packs while the refs exist; after a thread is deleted its objects stay until pruned, two weeks by default, and only when a `gc` runs | "anything else in the refs/\* namespace" is kept; "Prune loose objects older than date (default is 2 weeks ago…)" (git docs, git-gc). The loose objects also count towards the user's own `gc.auto` threshold of 6700 |
+| An agent in **another** thread can read them: its git is read-only, not blind (feature 0004, section 5.3), and in a worktree the common dir is bound into its sandbox. `git cat-file` on a My checkout thread's baseline would show a worktree agent the user's uncommitted files, which the sandbox otherwise hides from it (feature 0004, section 4.4) | Feature 0004, sections 4.4 and 5.3 |
+| A repository that moved (R-040) keeps the refs for ever: deletion cannot reach it | Feature 0004, section 4.5 |
+| Every snapshot command reads the repository's own config, so a repository with an `include` (refused by ADR 0028 point 4) gets no snapshots, and tree attributes that convert content cannot be switched off without writing the user's `info/attributes` | ADR 0028; "Git consults `$GIT_DIR/info/attributes` file (which has the highest precedence)" (git docs, gitattributes) |
+
+**Recommended, and taken pending review (D-1): a snapshot store of Saffron's own, one per thread, in the data
+folder.** `<data>/snapshots/<thread>/store.git` is a bare repository that Saffron makes. Its
+`objects/info/alternates` names the user's `<common>/objects`, so everything already in the user's repository is
+borrowed and only new content is stored ("This file records paths to alternate object stores that this object store
+borrows objects from", git docs, gitrepository-layout; "New objects will not be written to these directories", git
+docs, git, said of the environment variable for the same mechanism). The ref name of ADR 0012 is kept, inside that
+store. Snapshot commands run with `--git-dir=<store>` and
+`--work-tree=<the thread's work tree>`.
+
+What changes with it:
+
+- **The user's repository gains no object, ref, reflog, index or config change.** `git push --mirror`, `git log
+  --all`, `git for-each-ref`, `git gc`, `git clone` and every GUI client see nothing of Saffron's snapshots,
+  because there is nothing there. **Unverified** whether git updates the modification time of an existing object or
+  pack file it borrows when it meets the same content again (V2d-14); no bytes change either way.
+- **The repository's config is never read by a snapshot or a diff.** The store's config is the one `git init`
+  wrote. Only two things come from the tree: `.gitignore` and `.gitattributes`, and the store's own
+  `info/attributes` outranks the second ([section 3.2](#32-environment-configuration-and-attributes)).
+  **Unverified**, V2d-15 (an `strace` of every command).
+- **Deleting a thread deletes the folder**: refs, objects and the private index go at once, in every deletion path,
+  whether or not the repository can still be reached ([section 11](#11-deletion-retention-and-agents)).
+- **Agents cannot read snapshots**, their own or another thread's: the data folder is `denyRead` for commands and
+  outside the folder for file tools (feature 0004, section 5.5).
+- **Cost:** the store depends on the user's objects staying. If the user rewrites history and `git gc` later prunes
+  an object a snapshot borrowed, that snapshot can no longer be read. Git's documentation warns of exactly this for
+  `clone --shared` ("these objects may be removed … then the cloned repository will become corrupt", git docs,
+  git-clone). Content that existed only in the working tree is always written to the store, so what is at risk is
+  content the user committed and then discarded. R-044.
+
+**Consequences for later slices** (the reason this is a decision for the owner):
+
+| Later use | With the store |
+|---|---|
+| "Run again from here" (slice 4) | Files are restored from the store into the work tree. Snapshots are byte-exact (O-3), so the restore is too. What a snapshot never held (ignored files, nested repositories, files over the bound) is not restored, and the restore must say so |
+| The reviewer's `thread.diff` (slices 3 and 4) | `ChangesService` produces it and Saffron hands it over as text. An agent cannot run `git diff` against a snapshot itself; it could not have been given a ref it may read without also reading other threads' |
+| The Commit panel (slice 5) | Its file list is "Whole thread" from the store. The commit itself is made by the user's git in the user's repository from the work tree, as the design says. Committing exactly a snapshot's tree would need its objects copied across first (a local fetch from the store); not needed by `WsDone.dc.html` |
+| The user inspecting snapshots by hand | `git --git-dir=<data>/snapshots/<thread>/store.git log refs/saffron/threads/<thread>/<n>` works with any git |
+
+The other options, and why not, are in O-1. If the owner prefers ADR 0012's reading, sections 3 to 8 stand except
+the git folder named on each command; section 11 and the agent question change, and R-043 grows.
+
+## 3. How a snapshot is made
+
+### 3.1 What it covers
+
+- **Which threads:** a thread whose `thread_workspace` row has a git dir and a common dir: New worktree, and My
+  checkout in a repository Saffron could probe (`src/Saffron.Core/Threads/ThreadEngine.Workspaces.cs:113-117`). A
+  Scratchpad thread, a folder that is not a repository and a repository ADR 0028 calls unsupported have no git
+  dirs recorded and get no snapshot (AC-9).
+- **Work tree:** the worktree's root (`WorktreeRoot`, `ThreadEngine.Workspaces.cs:32`), or a checkout's
+  `repository_root`.
+- **Scope (O-6):** the thread's working folder, given as a literal pathspec relative to the work tree, empty when
+  the project is the repository's top. The agent can write nowhere else (feature 0004, sections 5.1 and 5.5), so
+  nothing outside it can be the thread's change, and a monorepo's other folders are not read.
+- **Files:** tracked files, and untracked files that are not ignored. Ignored files are never read (AC-4).
+  "Tracked" means present in the private index, which starts as a copy of the checkout's own index (O-2).
+- **Content:** the bytes on disk, with no conversion of any kind (O-3).
+
+### 3.2 Environment, configuration and attributes
+
+ADR 0028's rules hold and are extended, not replaced: the pinned git, an environment built from nothing
+(`src/Saffron.Git/GitEnvironment.cs:53`), the fixed pairs, `--no-pager`, an argument list, standard error read only
+for a fixed code.
+
+**Additions to the environment** (new parameters of `GitEnvironment.Build`; nothing is inherited):
+
+| Variable | On which calls | Why |
+|---|---|---|
+| `GIT_INDEX_FILE=<data>/snapshots/<thread>/index` | Every call that reads or writes an index: `read-tree`, `diff-files`, `ls-files`, `update-index`, `write-tree` | "This environment variable specifies an alternate index file. If not specified, the default of `$GIT_DIR/index` is used" (git docs, git). The runner refuses to start one of these five without it. Were it ever missing, the index hit would be the store's own, never the user's: no snapshot command names the user's git folder with a writing subcommand |
+| `GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE` | `commit-tree` | [Section 3.5](#35-the-commit-and-the-ref) |
+
+**Additional pairs** for snapshot and diff calls (`GitEnvironment.StorePairs`, appended to `FixedPairs`):
+
+| Pair | Why |
+|---|---|
+| `core.splitIndex=false`, `core.untrackedCache=false` | A seed copied from the user's index may carry either extension; the private index is written plain. A split index would look for `sharedindex.<SHA-1>` in "$GIT_DIR" (git docs, gitrepository-layout), which here is the store |
+| `core.autocrlf=false`, `core.safecrlf=false` | Second lock behind `-text` below; the user's global config is still read |
+| `core.attributesFile=/dev/null` | The user's global attributes file plays no part ("in addition to `.gitattributes` (per-directory) and `.git/info/attributes`", git docs, git-config), so a diff looks the same on every machine |
+| `core.logAllRefUpdates=false` | No reflog in the store (already the default "in a bare repository", git docs, git-config) |
+| `commit.gpgSign=false` | With `--no-gpg-sign`: no signing program |
+| `core.bigFileThreshold=1m` on **diff calls only** | Files above it "will be treated as if they were labeled binary" and git "will not compute diffs for files above this limit" (git docs, git-config): a second lock on the diff's size bound |
+| `filter.<d>.clean=`, `.smudge=`, `.process=`, `.required=false` for every filter driver the scan finds **in any scope** | Second lock behind `-filter` below. `ConfigFacts` gains `AllFilterDrivers`; more than 64 is `too_many_filters` |
+
+`core.hooksPath=/dev/null` (already fixed) matters more here than in 2c. Two hooks fire on plumbing: `post-index-change`
+"is invoked when the index is written" and `reference-transaction` "is invoked by any Git command that performs
+reference updates" (git docs, githooks). The store's `hooks/` folder is also removed after `init`, and `init` is
+given an empty template folder, because the user's own `init.templateDir` would otherwise copy their hooks in
+("the `init.templateDir` configuration variable", git docs, git-init). V2d-7.
+
+**Attributes.** A tree's `.gitattributes` is agent-written. On `git add` it can turn on a clean filter, line-ending
+conversion, `ident` and `working-tree-encoding` (git docs, gitattributes). The last can fail outright, so one line
+in a `.gitattributes` could make every snapshot fail. The store's `info/attributes`, written by Saffron when the
+store is made, is one line:
+
+```
+* -text -eol -crlf -filter -ident -working-tree-encoding
+```
+
+"Git consults `$GIT_DIR/info/attributes` file (which has the highest precedence)", and "Unsetting the `text`
+attribute on a path tells Git not to attempt any end-of-line conversion upon checkin or checkout" (git docs,
+gitattributes). So a snapshot stores each file's bytes as they are, and no attribute in the tree can start a
+program or change a byte. `diff` is left unspecified on purpose: the diff then decides text or binary from content
+([section 8](#8-the-diff)). **Unverified** that the one line beats every tree attribute on the git versions in use:
+V2d-4, with a positive control.
+
+**The config scan** of ADR 0028 point 4 runs on the store before every capture and every diff
+(`GitCommands.ConfigScanAt(<store>)`). The store is Saffron's own, so the scan is stricter than for a user's
+repository: any include, any `core.worktree`, or any filter driver in local scope is `store_changed`, and no git
+runs on that store until the thread is deleted.
+
+What it does not cover (corrections-log pattern 4): programs named by a key a later git adds; a bug in git's own
+parsing of a hostile file's content when it hashes or diffs it; the user's global `core.excludesFile`, which is
+kept on purpose (their choice of what is noise).
+
+### 3.3 Every git command 2d adds
+
+All in `src/Saffron.Git/GitCommands.cs`, the one place git arguments appear. `S` is the store, `W` the work tree,
+`G` the thread's own git folder (a worktree's administrative folder, a checkout's git dir), `X` the scope. A
+command that reads the work tree is started with `-C W`, so the paths git prints and reads are relative to the
+work tree's top; with `--git-dir` given, git does no discovery ("turns off the repository discovery", git docs,
+git). `--literal-pathspecs` on every call that takes a path ("no globbing, no pathspec magic", git docs, git).
+
+| # | Purpose | Arguments after `--no-pager` | Index | Timeout | Notes |
+|---|---|---|---|---|---|
+| 1 | Make the store | `init -q --bare --template=<empty folder> --object-format=<sha1 or sha256> --initial-branch=saffron S` | | 5 s | The format is the user's repository's (`extensions.objectformat` from the config scan of `G`; "there is no interoperability between SHA-256 repositories and SHA-1 repositories", git docs, git-init) |
+| 2 | The checkout's `HEAD` | as built: `GitCommands.BaseCommit(G, "HEAD")` (`--git-dir=G rev-parse --verify --end-of-options HEAD^{commit}`) | | 5 s | Read only, optional locks off. For the `head_commit` column and the fallback seed. A failure is not an error (unborn `HEAD`) |
+| 3 | Seed from a tree | `--git-dir=S read-tree <head>` | yes | 60 s | Only when the index copy cannot be used (O-2). "Reads the tree information given by <tree-ish> into the index, but does not actually update any of the files" (git docs, git-read-tree) |
+| 4 | Seed empty | `--git-dir=S read-tree --empty` | yes | 5 s | No `HEAD` and no usable index |
+| 5 | Changed tracked files | `--literal-pathspecs -C W --git-dir=S --work-tree=W diff-files -z --raw --no-abbrev --no-renames --ignore-submodules=all [-- X]` | yes | 60 s | Read only. Output capped at 32 MiB. Raw lines as git docs, git-diff-tree, "RAW OUTPUT FORMAT"; `-z`: "the filename is output verbatim and the line is terminated by a NUL byte" |
+| 6 | Untracked, not ignored | `--literal-pathspecs -C W --git-dir=S --work-tree=W ls-files -z --others --exclude-standard [-- X]` | yes | 60 s | Read only. 32 MiB. "Add the standard Git exclusions: .git/info/exclude, .gitignore in each directory, and the user's global exclusion file" (git docs, git-ls-files) |
+| 7 | Remove a file that became a folder | `-C W --git-dir=S --work-tree=W update-index -z --force-remove --stdin` | yes | 30 s | Paths on standard input, NUL-separated. "Remove the file from the index even when the working directory still has such a file" (git docs, git-update-index) |
+| 8 | Add, update, remove | `-C W --git-dir=S --work-tree=W update-index -z --add --remove --replace --stdin` | yes | 120 s | "`--add`: If a specified file isn't in the index already then it's added"; "`--remove`: If a specified file is in the index but is missing then it's removed"; "`--replace`: … existing entries that conflict with the entry being added are automatically removed" (git docs, git-update-index) |
+| 9 | The tree | `--git-dir=S write-tree` | yes | 30 s | "Creates a tree object using the current index. The name of the new tree object is printed to standard output. The index must be in a fully merged state" (git docs, git-write-tree) |
+| 10 | The commit | `-c user.name=Saffron -c user.email=saffron@localhost --git-dir=S commit-tree --no-gpg-sign [-p <parent>] -m "saffron snapshot <n> <kind>" <tree>` | | 5 s | Section 3.5. The identity is the canary's (`GitCommands.CanaryName`, `CanaryEmail`) |
+| 11 | The ref | `--git-dir=S update-ref --no-deref refs/saffron/threads/<thread>/<n> <commit> ""` | | 5 s | The empty old value: "You can specify 40 "0" or an empty string as <old-oid> to make sure that the ref you are creating does not exist" (git docs, git-update-ref) |
+| 12 | The store's refs | `--git-dir=S for-each-ref --format=%(refname)%00%(objectname) refs/saffron/threads/<thread>/` | | 5 s | To prune a ref with no row (section 6.3) |
+| 13 | Delete refs | `--git-dir=S update-ref --stdin -z` with `delete SP <ref> NUL <old-oid> NUL` per ref | | 5 s | The format is git docs, git-update-ref; each deletion names the value it expects |
+| 14 | Files changed | `--literal-pathspecs --git-dir=S diff-tree -r -z --raw --no-abbrev --no-renames --no-ext-diff --no-textconv <from> <to> [-- X]` | | 10 s | Section 8. 32 MiB |
+| 15 | A blob's size | `--git-dir=S cat-file -s <object id>` | | 5 s | Before a patch is asked for |
+| 16 | One file's patch | `--literal-pathspecs --git-dir=S diff-tree -r -p -U3 --no-renames --no-ext-diff --no-textconv --no-color --full-index --diff-algorithm=myers <from> <to> -- <path>` | | 10 s | Section 8. 8 MiB |
+
+The runner (`src/Saffron.Git/GitRunner.cs:28`) gains three things: bytes for standard input (written, then closed),
+an output cap per call (today one option for all, `GitOptions.MostOutputBytes`), and the extra variables above. It
+still starts git in `AppContext.BaseDirectory`; `-C` moves git, not the runner.
+
+Commands 5 and 6 replace `git status`, which 2c uses. `status` compares the index with `HEAD`, and the store has no
+`HEAD` commit, so every tracked file would print as added on every snapshot. `diff-files` and `ls-files` never
+look at `HEAD`.
+
+**Unverified**, all in V2d-1: that a bare store accepts `--work-tree` for commands 5 to 8 (the common "dotfiles"
+arrangement is exactly this); that git skips the work tree's own `.git` folder or file; that with `-C W` the paths
+on standard input are read from the work tree's top; that `--diff-algorithm=myers` is accepted by `diff-tree` on
+the floor version.
+
+### 3.4 The steps
+
+`IGitTool.CaptureTreeAsync` does steps 1 to 8 and returns the tree; the engine decides whether to write a commit
+(section 6); `IGitTool.WriteSnapshotAsync` does steps 9 and 10. One thread's steps never overlap: the engine holds a
+gate per thread ([section 6.3](#63-ordering-failure-and-recovery)).
+
+1. **Before any git:** git is found; the work tree's root exists and is a folder, not a link; the common dir
+   exists. Otherwise a fixed code and no git.
+2. **The store.** If `<data>/snapshots/<thread>/store.git/saffron-store` is missing: remove what is there, make
+   the folder 0700 (`PrivateFiles`), run command 1, write `info/attributes` (section 3.2) and
+   `objects/info/alternates` (the absolute path of `<common>/objects` and a newline; a path holding a newline is
+   `store_failed`), delete `hooks/`, and write the marker last. On every run: check the alternates file still says
+   that, copy the user's `<common>/info/exclude` to the store's `info/exclude` (at most 1 MiB; the store is where
+   git looks: "Patterns read from `$GIT_COMMON_DIR/info/exclude`", git docs, gitignore), delete any `*.lock` left
+   under the folder by a git that was killed (Saffron is the only writer and holds the gate), and scan the store's
+   config.
+3. **The seed**, only when the private index does not exist (O-2):
+   a. `<G>/index` is a regular file of at most 256 MiB: copy it to `index.tmp`, set the copy's modification time to
+      the original's (git's check for files changed in the same instant as the index compares against that time),
+      rename it to `index`. The user's git replaces its index by rename, so a copy never sees half of one.
+   b. Otherwise command 2 then command 3; with no `HEAD`, command 4.
+4. **Changed tracked files:** command 5. Each entry is a raw line and a path. A line whose old or new mode is
+   `160000` (a submodule) is dropped: `--ignore-submodules=all` should already have left it out.
+5. **Untracked files:** command 6. A path that ends in `/` is a nested repository or an untracked folder git did
+   not descend into: counted as nested, never opened (O-7). **Unverified** that this is how `ls-files --others`
+   prints a nested repository, with or without commits: V2d-5.
+6. **Saffron vets every path itself** (`lstat`, links not followed) and builds two lists. Git is never given a
+   path Saffron has not looked at.
+
+   | On disk | From step 4 (tracked) | From step 5 (untracked) |
+   |---|---|---|
+   | Regular file, at most 50 MiB | add | add |
+   | Regular file, over 50 MiB | skipped, counted **too large**; the index keeps what it had | skipped, counted too large |
+   | Symbolic link | add (git records the link's text, never what it points at) | add |
+   | Missing | remove | ignore |
+   | Folder | force-remove (command 7): a file became a folder | counted nested |
+   | FIFO, socket, device | force-remove | skipped, counted **other** |
+   | A name that is not valid UTF-8, or cannot be read (`EACCES`) | skipped, counted other | skipped, counted other |
+
+   Every folder on the way from the work tree's root to the path must itself be a real folder, not a link;
+   otherwise the path counts as missing. More than 20,000 paths to add, or more than 512 MiB in them, fails the
+   snapshot (`too_many_files`, `too_much_data`): an unignored dependency folder is the likely cause.
+7. **The index:** command 7 if its list is not empty, then command 8. If git fails on a seed that was copied
+   (step 3a), the index is deleted, seeded by 3b and steps 4 to 7 run once more.
+8. **The tree:** command 9. A failure (an unmerged entry that step 7 did not settle) reseeds by 3b once.
+9. **The commit:** command 10.
+10. **The ref:** command 11. `ref_exists` means a ref with no row, left by a crash between this step and the row:
+    the engine prunes (commands 12 and 13, keeping every `n` that has a row) and retries once.
+
+A snapshot that fails part way leaves a private index that is partly updated. That is harmless: the next capture
+finishes it.
+
+### 3.5 The commit and the ref
+
+- **Identity:** `Saffron <saffron@localhost>`, author and committer. Never the user's: a snapshot is not their
+  commit and is never pushed.
+- **Dates:** both set from the engine's clock, in UTC, as `@<unix seconds> +0000` ("It is safer to prepend the
+  <unix-timestamp> with `@`", git docs, git-commit-tree, "DATE FORMATS"). The same tree, parent, number and time
+  give the same commit id, which the tests use.
+- **Message:** `saffron snapshot <n> <kind>`. No title, no path, no user text.
+- **Signing and hooks:** `--no-gpg-sign` and `commit.gpgSign=false`; `commit-tree` is plumbing and the hooks page
+  names no hook for it; `core.hooksPath=/dev/null` covers the two that plumbing does fire. V2d-7, V2d-8.
+- **Parent (O-15):** the thread's previous snapshot; the first has none. The checkout's `HEAD` at that moment is
+  recorded in the row (`head_commit`), not as a parent: a parent would tie the store's history to an object the
+  user may later prune.
+- **Ref:** `refs/saffron/threads/<thread>/<n>`, `n` from 0, one per snapshot, in the store. Written only if absent.
+  No reflog.
+
+### 3.6 Cost, and keeping the index warm
+
+Estimates, **unverified** until V2d-13 measures them on the owner's repositories:
+
+| Case | What git does | Expected |
+|---|---|---|
+| First snapshot, seed copied | `lstat` of every tracked file in scope; reads only files whose stat differs from the copied index; lists untracked files | Tens to hundreds of milliseconds for 100,000 files |
+| First snapshot, seed from `HEAD`'s tree | Reads and hashes every tracked file in scope once (a tree gives the index no stat data) | Seconds per gigabyte |
+| Every later snapshot | `lstat` of every tracked file; reads the changed ones; one tree per changed folder | As the first row |
+| Disk | New blobs, the trees along changed paths, one commit. Loose objects, `gc.auto=0` | A few kilobytes per small edit |
+
+The index is kept warm by being kept: it lives beside the store for the thread's life, and command 8 refreshes the
+stat data of everything it touches. A file whose stat changed but whose content did not is listed by `diff-files`
+once, rehashed by command 8, and not listed again. Nothing is repacked in 2d (R-048).
+
+### 3.7 What is untouched, and the proof
+
+No command in section 3.3 names the user's git folder except command 2, which only reads, and the config scan
+before it. The copy in step 3a and the exclude copy in step 2 are reads by Saffron. So the branch, `HEAD`, the
+user's index, `ORIG_HEAD`, every reflog, every ref, the config and every file in the work tree are not written.
+
+The test (Git, real git, `A_snapshot_leaves_the_repository_and_the_work_tree_byte_for_byte`): before and after
+three snapshots (a baseline, an edit, a deletion) in a main checkout and in a linked worktree, it compares
+
+- the SHA-256 of every file under the work tree and under the git dir and common dir, by relative path (the index,
+  `HEAD`, `ORIG_HEAD`, `packed-refs`, `logs/`, `config`, `info/exclude` and every object among them),
+- the set of paths there (nothing added, nothing removed),
+- the modification time and inode of the user's `index`, and of every work-tree file.
+
+Object files' modification times are left out of the last comparison until V2d-14 says whether git touches them.
+The positive control is the same test with the index variable dropped and the git folder pointed at the user's:
+it must go red.
+
+## 4. Hostile and awkward trees
+
+| Case | What happens | What is recorded |
+|---|---|---|
+| `.gitattributes` names a clean or smudge filter, `text`, `eol`, `ident` or `working-tree-encoding` | Nothing: the store's `info/attributes` unsets them for every path, and every filter driver in any config scope is emptied as a second lock (section 3.2) | Bytes as on disk |
+| `core.autocrlf`, `core.eol` in the user's global config | No effect: `-text`, and the pairs | Bytes as on disk |
+| A filter, hook, fsmonitor or include in the **repository's** config | Never read: the git folder is the store (V2d-15) | |
+| Git LFS (a global filter driver, `*.bin filter=lfs` in the tree) | `git-lfs` does not run. The real file is stored if it is under 50 MiB, else skipped | Counted too large |
+| A symbolic link, to a file, a folder or nowhere | Stored as a link: its text is the blob, mode `120000`. Never followed, by Saffron (`lstat`) or by git | The diff shows the link's text and says it is a link |
+| A link swapped in for a folder on the path to a tracked file | Git refuses to read "beyond a symbolic link"; **unverified** for `update-index` (V2d-6). If it does not, the files behind the link are read as the tracked paths: they are inside or outside the work tree as the link says. Saffron's own `lstat` of each path's parents (step 6 checks every component under the work tree is a real folder) is the lock | The path counts as missing: removed |
+| A submodule (a gitlink in the seed) | Its entry is never changed and its folder never opened: `--ignore-submodules=all`, the mode check in step 4, and a folder is never passed to git in step 6 | Changes inside a submodule are not recorded. Counted nested when its folder shows as untracked content |
+| A nested repository the agent made (`git init`, or a tool that does it, such as `cargo new`), with or without a commit, or a `.git` file naming another folder | Not opened. Its files are not in the snapshot (O-7) | Counted nested; the panel says "1 nested repository is not recorded" |
+| The work tree's own `.git` folder or file, or one the agent replaced | Never read: snapshot commands name their git folder, and git leaves a `.git` entry out of a work tree (**unverified**, V2d-1). Command 2 names `G` explicitly and reads no `.git` file | |
+| A FIFO, socket or device | Saffron's `lstat` keeps it from git, so git never opens it. **Unverified** that `ls-files --others` itself does not block on a FIFO (V2d-6) | Counted other |
+| A huge file | Over 50 MiB: not read by git at all | Counted too large; the panel says so |
+| More new files than the bound (an unignored `node_modules`) | The snapshot fails before `update-index` | `snapshot` event, `too_many_files` |
+| A file changing while git reads it (the user, or another thread in the same checkout) | Git may fail the whole `update-index`. One retry after 500 ms, then the snapshot fails. **Unverified** which error git gives (V2d-12) | `tree_changing` |
+| A file swapped between Saffron's `lstat` and git's read | Git does its own `lstat` and never follows a link; the size bound is best effort | Residual in R-046 |
+| `index.lock` in the user's git folder, a half-finished merge or rebase there | No effect: that index is only copied, and the copy is of the last complete index. `MERGE_HEAD` and the rest are in the user's git folder, which the store does not read | |
+| Unmerged entries in the copied seed | `diff-files` lists them; step 6 adds the file as it is on disk, which settles the entry in the private index only | Files with conflict markers are recorded as they are |
+| A stale lock in Saffron's own folder | Deleted at step 2 | |
+| Names that differ only by case, or by Unicode form | No effect on Linux. On a case-insensitive file system the store's `core.ignoreCase` was probed in the data folder, not the project's ("`git-init` will probe and set core.ignoreCase true if appropriate", git docs, git-config) | Slice 9 sets it from a probe of the work tree before Windows or macOS take snapshots |
+| A name with a newline, quotes, a leading `-` or bytes that are not UTF-8 | `-z` everywhere, paths on standard input or after `--`, literal pathspecs. A name that is not UTF-8 cannot be handed back to git through .NET | Counted other; never in a log |
+| Sparse checkout | The copied seed carries the skip-worktree bits, so files outside the cone are neither read nor seen as deleted. **Unverified** that `diff-files` honours the bit when the store's config has no `core.sparseCheckout` (V2d-11). If not, those files leave the first snapshot's tree and stay out: every diff between snapshots is still right | |
+| The user's index marks a file "assume unchanged" | Changes to it are not seen | Residual in R-047 |
+| A split or sparse index as the seed | The copy may be unreadable from the store: step 7's fallback seeds from `HEAD` (V2d-3) | Seed `head_tree` in the log |
+| The repository moved or was deleted (R-040) | The alternates path is dead: step 1 fails | `repository_unreachable` |
+| An object the store borrowed was pruned from the user's repository | Captures still work (new trees are written whole); a diff that needs the object fails | The panel's "can no longer be read" (section 10.2); R-044 |
+
+## 5. The baseline, a round, and what cannot be attributed
+
+**The baseline** is snapshot 0, taken before the thread's first turn, by the same steps as every other. In a
+worktree it is the base commit's files as checked out. In My checkout it holds the user's uncommitted and untracked
+(not ignored) files in the working folder as they stood: that is what makes them "not the thread's change" (AC-4),
+and it is a copy of them kept until the thread is deleted (R-043).
+
+A baseline taken the same way as every later snapshot also cancels anything the method itself does: if a file is
+skipped, or recorded oddly, it is so on both sides of every comparison.
+
+**What a snapshot says** is "these were the files at this moment". A comparison of two says "this changed between
+those moments". It does not say who changed it. Three cases follow, and the design is honest about each:
+
+| Case | What the panel shows | What is done about it |
+|---|---|---|
+| The user, or another thread in the same checkout (R-035), edits **between** this thread's turns | "Whole thread" includes it. "This round" does not | O-4: a snapshot is also taken **before** every turn, and written only when the tree moved since the last one. "This round" compares the turn's own two ends. When any such marker exists, "Whole thread" carries the note "Includes changes made outside this thread" |
+| The same, **during** a turn | Both scopes include it as if the thread had made it | Nothing can separate it. In My checkout the panel's foot says "Everything that changed in this folder since the thread began" (DQ-73). New worktree is the default and has neither problem unless the user edits the worktree by hand |
+| The agent changes an ignored file, a nested repository, or a file over the bound | Not shown | The skip counts are said; ignored files are silent by AC-4. R-047 |
+
+**The two comparisons** (one function, `SnapshotPairs.For(scope, rows)` in Core, so slice 4 can redefine a round as
+a workflow round in one place):
+
+- **This round:** the newest `after_turn` snapshot against the snapshot numbered one below it. That is the
+  before-turn marker when there is one, else the previous turn's end, else the baseline. AC-3's "the last two
+  snapshots", read exactly (section 14).
+- **Whole thread:** the first snapshot against the newest of any kind.
+
+**A late baseline.** A thread made before 2d, or one whose baseline failed, has no snapshot 0 from before its first
+turn. Its first written snapshot is kind `late_baseline`, and the panel says "Changes before <time> were not
+recorded" (O-14).
+
+**A gap.** When an attempt failed between two written snapshots, the later one is marked `gap`, and "This round"
+says "Includes earlier turns whose changes could not be recorded on their own".
+
+## 6. When snapshots are taken
+
+### 6.1 The moments
+
+| Moment | Kind | Who waits | Budget | Written |
+|---|---|---|---|---|
+| A new thread's first turn, in `RunTurnAsync` before the folder is handed to the provider (`src/Saffron.Core/Threads/ThreadEngine.cs:761`) | `baseline` | The turn (O-9) | 120 s | Always |
+| Any later turn, same place | `before_turn`, or `late_baseline` when the thread has no snapshot | The turn | 30 s | Only when the tree differs from the newest snapshot's (`before_turn`); always (`late_baseline`) |
+| A turn ends: finished, failed or stopped. After `FinishAsync`'s flushed write (`ThreadEngine.cs:1296-1302`) | `after_turn` | Nobody. The thread's next turn waits for it | 120 s | Always, changed or not (O-5) |
+| App start: a thread whose newest `step_finished` has no `snapshot` event after it (the app died or quit before the attempt finished) | `after_turn` | Nobody; one thread at a time, after the window is up | 120 s | Always |
+
+A turn stopped by quitting (`PauseAllAsync`, `ThreadEngine.cs:259`) ends as any stopped turn, but its after-turn
+snapshot is not started once the app is leaving (`lifecycle.IsReady` false), and one already running is given 2 s
+and then killed. The next start catches both up, which is why the fourth row exists. What the user changed while the
+app was closed lands in that round: it cannot be told apart.
+
+An unchanged tree after a turn still writes a snapshot (O-5): "This round" must then say "No changes in this
+round", not show the round before. An unchanged tree before a turn writes nothing and appends no event.
+
+### 6.2 Against the runtime's leftovers (Z-1)
+
+The CLI makes placeholder files in the working folder at every start, and the adapter removes them after the turn
+(feature 0004, section 5.2 point 3; `src/Saffron.Providers.ClaudeCode/ClaudeCodeProvider.cs:239-243`, `:571`).
+The order keeps them out of every snapshot:
+
+1. before-turn capture (no CLI yet);
+2. the adapter records what is absent, starts the CLI, the CLI makes its placeholders;
+3. the turn; the CLI exits; the adapter tidies; only then does the provider's stream complete;
+4. `FinishAsync`; the after-turn capture.
+
+One case leaks: a turn cut short by a crash is tidied "before the thread's next turn" (X2c-B4), which is after the
+start-up catch-up snapshot. The placeholders (empty files such as `.env` and `package.json` where the project had
+none) then show as added in the recovered round and as removed by the next before-turn marker. Net over the thread:
+nothing. To close it, `IProvider` gains `TidyAsync(SessionDataRef)`, which the engine calls before a catch-up
+capture and the adapter answers by running its pending record; D-12. The adapter's part is three lines around
+`CliLeftovers.TidyLate`, and is stream B's.
+
+The CLI's block in a main checkout's `info/exclude` is stripped by the same tidy-up, so the copy in step 2 of
+section 3.4 does not carry it; if it ever did, it would only ignore the placeholder names.
+
+### 6.3 Ordering, failure and recovery
+
+- **One gate per thread** (`ThreadEntry.SnapshotGate`, a semaphore). Captures, writes, diffs' `cat-file` and
+  `diff-tree` on that store, and deletion all take it. A Send during an after-turn snapshot is accepted at once
+  (the thread shows Working); its `RunTurnAsync` waits at the gate.
+- **Against the event log.** The turn's own events are flushed before the after-turn capture starts, so a crash
+  during a snapshot never loses a turn's end. A written snapshot is recorded as one flushed command:
+  `InsertSnapshot` and the `snapshot` event together. Git's ref is written first; a crash between leaves a ref
+  with no row, pruned at the next write (section 3.4, step 10).
+- **A snapshot never changes a turn** (AC-7). `SnapshotRecorder` catches `GitOperationException`, `IOException`,
+  `UnauthorizedAccessException`, `StoreWriteException` and its own timeout. A failure appends a `snapshot` event
+  with `outcome: failed` and a code, sets the thread's `ChangesNotRecorded` flag, logs 1069, and returns. The
+  turn's `TurnEnd`, the thread's state and the failure card are computed before and never read it. A before-turn
+  failure lets the turn start.
+- **Cancelling.** Pause or Stop during a before-turn wait kills git and ends the turn as stopped; no `snapshot`
+  event is written for a cancelled attempt. Deleting the thread cancels and waits.
+- **Codes:** `git_missing`, `git_changed`, `timed_out`, `store_failed`, `store_changed`, `repository_unreachable`,
+  `workspace_missing`, `too_many_files`, `too_much_data`, `too_many_filters`, `tree_changing`, `git_failed`,
+  `store_write_failed`.
+- **A store that vanished** (the folder deleted by hand): the next capture makes a new one; its snapshot has no
+  parent and is marked `gap`; older rows name commits that no longer exist and their diffs say so.
+
+## 7. What is recorded
+
+### 7.1 The table: migration `0005_git_snapshots.sql`
+
+```mermaid
+erDiagram
+    THREAD ||--o{ GIT_SNAPSHOT : records
+    GIT_SNAPSHOT {
+        text thread_id PK
+        int n PK "0 is the first"
+        text kind "baseline, late_baseline, before_turn, after_turn"
+        text commit_id "40 or 64 hex"
+        text tree_id
+        text head_commit "the checkout's HEAD then, or null"
+        text step_execution_id "the turn it brackets"
+        int event_seq "its snapshot event"
+        int gap "1: an attempt failed since the one before"
+        int skipped_large
+        int skipped_nested
+        int skipped_other
+        int created_at
+    }
+```
+
+```sql
+-- Slice 2d (feature 0005, section 7.1). An applied script is never edited.
+CREATE TABLE git_snapshot (
+    thread_id         TEXT    NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+    n                 INTEGER NOT NULL CHECK (n >= 0),
+    kind              TEXT    NOT NULL CHECK (kind IN ('baseline','late_baseline','before_turn','after_turn')),
+    commit_id         TEXT    NOT NULL,
+    tree_id           TEXT    NOT NULL,
+    head_commit       TEXT,
+    step_execution_id TEXT,
+    event_seq         INTEGER NOT NULL,
+    gap               INTEGER NOT NULL DEFAULT 0 CHECK (gap IN (0, 1)),
+    skipped_large     INTEGER NOT NULL DEFAULT 0,
+    skipped_nested    INTEGER NOT NULL DEFAULT 0,
+    skipped_other     INTEGER NOT NULL DEFAULT 0,
+    created_at        INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, n)
+) STRICT, WITHOUT ROWID;
+```
+
+- The plan draws `GIT_SNAPSHOT(thread_id, seq, commit_sha, step_execution_id)` (proposal 0001, section 7). Here
+  `seq` is `n` (ADR 0012's `<n>`; `seq` already means an event's number) and `commit_sha` is `commit_id` (a SHA-256
+  repository has no SHA). The other columns are what sections 5 and 6 need. D-13.
+- As built for `0004`: the script is numbered, `STRICT`, embedded by the project file's
+  `Migrations\*.sql` rule, and `MigrationScripts.ShippedSha256` gains entry 5 when the script is final
+  (`src/Saffron.Storage.Sqlite/Migrations/MigrationScripts.cs:25-31`). The copy of the database taken first is the
+  rollback. No existing row changes; a 2c database has no snapshots, and its threads get a late baseline.
+- Store: `SnapshotRecord`, the op `InsertSnapshot`, and `IThreadStore.ReadSnapshotsAsync(threadId)` (in `n` order).
+  Rows go with the thread by cascade. The engine reads a thread's rows once and keeps them on `ThreadEntry`.
+
+### 7.2 The `snapshot` event
+
+`EventKinds.Snapshot = "snapshot"` (ADR 0011 lists the kind). Payload, snake case as the others
+(`src/Saffron.Core/Threads/EventPayloads.cs`):
+
+```csharp
+/// <param name="Kind"><c>baseline</c>, <c>late_baseline</c>, <c>before_turn</c> or <c>after_turn</c>.</param>
+/// <param name="Outcome"><c>written</c> or <c>failed</c>.</param>
+/// <param name="N">The snapshot's number; null when it failed.</param>
+/// <param name="Commit">The snapshot commit in the thread's store; null when it failed.</param>
+/// <param name="Changed">The tree differs from the snapshot before it.</param>
+/// <param name="Code">Why it failed: a fixed code. Null when written.</param>
+public sealed record SnapshotPayload(
+    string Kind, string Outcome, int? N = null, string? Commit = null, bool? Changed = null, string? Code = null,
+    bool? Gap = null, int? SkippedLarge = null, int? SkippedNested = null, int? SkippedOther = null);
+```
+
+Its `step_execution_id` is the turn's. It is not an item (`EventKinds.Items` is unchanged): the thread view draws
+no row for it. The event log panel shows `kind`, `outcome`, `n`, `commit` (the first 12 characters) and `code`
+(`src/Saffron.Core/Threads/EventProjection.cs:120`). No path, no file name and no count of files is in the event.
+
+### 7.3 On disk
+
+`<data>/snapshots/<thread>/`, 0700, made through `PrivateFiles`: `store.git/` (the bare repository), `index` (the
+private index, which holds the path of every tracked file: confidential), and for the length of one `init` an empty
+`template/`. `IAppPaths` gains `SnapshotRoot` and `SnapshotDirectory(threadId)`, both through `FolderNameFrom` as the
+worktree paths are.
+
+## 8. The diff
+
+### 8.1 Two questions, asked of the store
+
+**Which files changed** between two snapshots: command 14. Each entry is `:<old mode> <new mode> <old id> <new id>
+<status>` NUL `<path>` NUL (git docs, git-diff-tree, "RAW OUTPUT FORMAT"). The parser
+(`Saffron.Git/RawDiffParser`) takes bytes, never text it has to unquote.
+
+| Raw status | Drawn | Notes |
+|---|---|---|
+| `A` | A | |
+| `D` | D | |
+| `M` | M | Content, mode, or both |
+| `T` | M | "change in the type of the file (regular file, symbolic link or submodule)" |
+| Anything else (`U`, `X`) | M | Cannot arise between two trees; drawn, not trusted |
+
+Rename detection is off (`--no-renames`, O-10): a rename is a D and an A. The frame draws only A, M and D, and
+detection costs time that grows with the square of the files involved ("this exhaustive check is O(N^2)", git
+docs, git-diff-tree).
+
+**What changed in one file**: command 15 for each side that exists, then command 16 unless a bound says no.
+`--no-ext-diff` ("Disallow external diff drivers") and `--no-textconv` are both given, although `diff-tree` is
+plumbing and "textconv filters are enabled by default only for git-diff and git-log, but not for
+git-format-patch or diff plumbing commands" (git docs, git-diff-tree). The store is bare and these commands name no
+work tree, so no `.gitattributes` from the tree is read: text or binary is git's own look at the content ("first
+gets its contents inspected, and if it looks like text and is smaller than core.bigFileThreshold, it is treated as
+text", git docs, gitattributes). Three locks on AC-5 for a diff: no tree attributes, the two flags, and a config
+that is not the repository's. V2d-10 plants a driver in each place.
+
+### 8.2 Reading a patch
+
+`Saffron.Git/PatchParser`, on bytes:
+
+1. Lines before the first `@@` are the header. A header line starting `Binary files ` makes the file **binary**.
+   Old and new modes come from the raw entry, not from the header's text (the header holds the path, quoted by
+   git's own rules; it is never parsed).
+2. `@@ -a,b +c,d @@ …` opens a hunk and sets the two line counters.
+3. A line starting with a space, `+` or `-` is context, added or removed. `\ No newline at end of file` becomes a
+   note line.
+4. Bytes become text as UTF-8; a byte sequence that is not UTF-8 becomes U+FFFD.
+
+Core then makes the text safe to draw (`Saffron.Core/Changes/DiffText`), because a diff is where the user reviews
+what an agent wrote (R-034, R-050): a tab becomes spaces to the next multiple of 8 (CSS `white-space: pre`'s
+default); a carriage return at a line's end is dropped and noted once per file ("Line endings changed" when only
+they differ); every other C0 or C1 control, U+202A to U+202E, U+2066 to U+2069, U+200B to U+200F and U+FEFF is
+drawn as U+FFFD; a line over 2,000 characters is cut with `…`. The same is done to a file's path for display.
+
+### 8.3 Bounds
+
+| Bound | Value | When it is reached |
+|---|---|---|
+| Files listed | 2,000 | The list ends with a row "and N more files", N exact |
+| The list's raw output | 32 MiB | The panel says the change is too large to list |
+| A file's size, either side | 1 MiB | Not rendered: "Too large to show", with the size. Git is not asked for the patch |
+| Lines of one file | 20,000 | The first 20,000 are shown, then "N more lines not shown", N exact |
+| A patch's output | 8 MiB | Cannot be reached with the size bound and three lines of context; if it is, the count reads "more than N" |
+| Characters of one line | 2,000 | Cut with `…` |
+| Context | 3 lines | |
+| Time | 10 s per list, 10 s per patch, 5 s per size | "These changes could not be read" |
+| Snapshot, per file | 50 MiB | Section 3.4 |
+| Snapshot, new paths | 20,000 and 512 MiB | Section 3.4 |
+
+All in `GitOptions` and `ChangesOptions` (typed options, validated at start), none in a view. O-8 asks the owner
+about the numbers.
+
+Other shapes: a **mode-only** change lists as M and shows one note line, "Mode changed from 100644 to 100755"; a
+**symbolic link** shows its text as a one-line diff under the note "Symbolic link"; a **submodule** entry (mode
+`160000`) lists and shows "A nested repository: not shown"; an **empty** added file shows "Empty file"; a
+**deleted** file shows its lines removed, under the same bounds.
+
+### 8.4 From git to the list, off the UI thread
+
+`ChangesService` (Core) runs everything on the thread pool. The UI thread only applies batches (the plan's rule,
+proposal 0001, section 4).
+
+1. `ObserveAsync(thread, scope)` answers with one `ChangesReset`: the state of section 10.2, or the files. It
+   sends another whenever a snapshot is written for the thread, and a `RecordingChanged` when one starts or fails.
+2. `ObserveFileAsync(thread, scope, fileId)` sends `FileDiffOpened` (the header), then `DiffLinesAppended`: the
+   first batch holds at most 500 lines and is sent as soon as they are parsed, the rest at most 2,000 lines a batch
+   and at most 30 batches a second, then `FileDiffCompleted` with the counts. 20,000 lines are 11 batches.
+3. The view model appends each batch to a `VirtualRows<DiffLineRow>` in one dispatcher post
+   (`src/Saffron.UI/Controls/VirtualRows.cs:54`). The list is a `VirtualList` with `FixedRowHeight`, as the event
+   log's is (`src/Saffron.UI/Threads/ThreadView.xaml:116-119`): no row is ever measured, and only the rows in view
+   have views.
+4. Selecting another file, switching scope or closing the panel cancels the subscription, which kills a git still
+   running.
+
+**Held in memory:** by the engine, a thread's snapshot rows and, per open subscription, the file list (at most
+2,000 entries) and nothing of a patch once its batches are sent. By the UI, the lines of the one open file: 20,000
+records and their text, a few megabytes against the budget's "under 50 MB held"
+([ADR 0017](../decisions/0017-performance-budgets.md)). Nothing is cached across files; a file is read again when
+it is opened again.
+
+The budget's "first screen in 300 ms" is a target. V2d-16 measures it on the fixture before the UI stream builds
+on it.
+
+## 9. Contracts and Core interfaces
+
+### 9.1 `Saffron.Contracts` additions (one step-0 commit, then frozen)
+
+```csharp
+namespace Saffron.Contracts.Changes;
+
+public enum ChangesScope { ThisRound, WholeThread }
+
+/// <summary>Why there is no list. None: there is one.</summary>
+public enum ChangesEmpty
+{
+    None, Scratchpad, NotARepository, GitUnavailable, NothingRecorded, NoRoundYet, NoChanges, Unreadable, TooLargeToList,
+}
+
+public enum ChangeKind { Added, Modified, Deleted }
+
+/// <param name="Id">Opaque. The UI hands it back to open the file and never reads it.</param>
+/// <param name="Path">For display only: '/'-separated, made safe to draw by Core.</param>
+public sealed record ChangedFile(string Id, ChangeKind Kind, string Path);
+
+/// <param name="RecordedFrom">Set when the thread's first snapshot is a late baseline: changes before it were not recorded.</param>
+public sealed record ChangesNotes(
+    DateTimeOffset? RecordedFrom, bool OutsideChanges, bool Gap, int SkippedLarge, int SkippedNested, int SkippedOther);
+
+public enum RecordingState { Idle, Recording, Failed }
+
+/// <param name="MoreFiles">Files beyond the list's bound.</param>
+/// <param name="SharedFolder">A My checkout thread: the folder is the user's, and other hands may change it.</param>
+public sealed record ChangesSnapshot(
+    ChangesScope Scope, ChangesEmpty Empty, IReadOnlyList<ChangedFile> Files, int MoreFiles, ChangesNotes Notes,
+    RecordingState Recording, bool ThreadIsWorking, bool SharedFolder);
+
+public abstract record ChangesDelta;
+public sealed record ChangesReset(ChangesSnapshot Snapshot) : ChangesDelta;
+public sealed record RecordingChanged(RecordingState Recording, bool ThreadIsWorking) : ChangesDelta;
+public sealed record ChangesBatch(IReadOnlyList<ChangesDelta> Deltas);
+
+public enum FileDiffKind { Text, Binary, TooLarge, ModeOnly, NestedRepository, Empty, Unreadable }
+public enum DiffLineKind { Hunk, Context, Added, Removed, Note }
+
+/// <param name="Text">Without its marker; safe to draw.</param>
+public sealed record DiffLine(DiffLineKind Kind, string Text, int? OldNumber = null, int? NewNumber = null);
+
+public sealed record FileDiffHeader(
+    string FileId, string Path, ChangeKind Change, FileDiffKind Kind, long? OldBytes, long? NewBytes, bool IsLink,
+    string? OldMode, string? NewMode);
+
+public abstract record FileDiffDelta;
+public sealed record FileDiffOpened(FileDiffHeader Header) : FileDiffDelta;
+public sealed record DiffLinesAppended(IReadOnlyList<DiffLine> Lines) : FileDiffDelta;
+/// <param name="OmittedAtLeast">True when the count is a lower bound (the output bound was reached).</param>
+public sealed record FileDiffCompleted(int ShownLines, int OmittedLines, bool OmittedAtLeast, bool LineEndingsOnly) : FileDiffDelta;
+public sealed record FileDiffBatch(IReadOnlyList<FileDiffDelta> Deltas);
+
+/// <summary>What a thread changed, from its snapshots (feature 0005). Both streams end when cancelled or the thread is removed.</summary>
+public interface IChangesService
+{
+    IAsyncEnumerable<ChangesBatch> ObserveAsync(ThreadId thread, ChangesScope scope, CancellationToken cancellationToken);
+
+    IAsyncEnumerable<FileDiffBatch> ObserveFileAsync(ThreadId thread, ChangesScope scope, string fileId, CancellationToken cancellationToken);
+}
+```
+
+In `Saffron.Contracts.Threads`, appended with defaults (a view model ignores a delta it does not know):
+
+```csharp
+// ThreadSnapshot (ThreadItems.cs:67) gains: bool ChangesNotRecorded = false
+public sealed record ChangesRecordingChanged(bool NotRecorded) : ThreadDelta;
+```
+
+`ChangedFile.Id` is `<from commit>:<to commit>:<ordinal in the list>`, made and read by Core only. It stays good for
+as long as the two commits exist, so an open file does not break when a new snapshot arrives; the view model then
+selects the same path in the new list.
+
+### 9.2 Core (not Contracts)
+
+```csharp
+namespace Saffron.Core.Git;
+
+/// <summary>Where a thread's snapshots are taken from and kept (feature 0005, section 3.1). Every path is absolute but Scope.</summary>
+/// <param name="StoreDirectory">Saffron's own bare repository for the thread, in the data folder.</param>
+/// <param name="SourceGitDirectory">The thread's own git folder: read only, for the seed and HEAD.</param>
+/// <param name="CommonDirectory">Whose objects the store borrows and whose info/exclude it copies.</param>
+/// <param name="Scope">The thread's working folder under the work tree, '/'-separated; empty for all of it.</param>
+public sealed record SnapshotPlace(
+    string ThreadId, string StoreDirectory, string IndexFile, string WorkTree, string SourceGitDirectory, string CommonDirectory, string Scope);
+
+public sealed record SnapshotSkips(int TooLarge, int Nested, int Other);
+
+/// <param name="Seed"><c>kept</c>, <c>checkout_index</c>, <c>head_tree</c> or <c>empty</c>: for the log.</param>
+public sealed record TreeCapture(string Tree, string? Head, SnapshotSkips Skips, string Seed, bool StoreMade);
+
+public enum RawChange { Added, Deleted, Modified, TypeChanged, Other }
+
+/// <param name="Path">The path's bytes as git printed them.</param>
+public sealed record ChangedEntry(RawChange Change, string OldMode, string NewMode, string OldId, string NewId, ReadOnlyMemory<byte> Path);
+
+public sealed record ChangeList(IReadOnlyList<ChangedEntry> Entries, int Total, bool TooLargeToList);
+
+public sealed record DiffLimits(long MostBlobBytes, int MostLines, int MostOutputBytes);
+
+/// <param name="Lines">Marker removed, decoded as UTF-8; not yet made safe to draw.</param>
+public sealed record FilePatch(bool Binary, long? OldBytes, long? NewBytes, bool TooLarge, IReadOnlyList<PatchLine> Lines, int TotalLines, bool TotalIsAtLeast);
+
+public sealed record PatchLine(char Marker, string Text, int? OldNumber, int? NewNumber);
+
+// IGitTool gains:
+//   Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken);
+//   Task<string> WriteSnapshotAsync(SnapshotPlace place, int number, string kind, string tree, string? parent, DateTimeOffset at, CancellationToken cancellationToken);
+//   Task<int> PruneSnapshotRefsAsync(SnapshotPlace place, IReadOnlySet<int> keep, CancellationToken cancellationToken);
+//   Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken);
+//   Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken);
+```
+
+Each throws `GitOperationException` with one of section 6.3's codes; git's standard error is never carried.
+`UnavailableGitTool` throws `git_missing`.
+
+- `Saffron.Core.Changes` (new): `SnapshotRecorder` (the moments of section 6, the gate, the row and event),
+  `SnapshotPairs`, `ChangesService` (implements `IChangesService`), `DiffText`, `ChangesOptions`.
+- `Saffron.Core.Storage`: `SnapshotRecord(ThreadId, N, Kind, CommitId, TreeId, HeadCommit, StepExecutionId, EventSeq,
+  Gap, Skips, CreatedAt)`; `InsertSnapshot : WriteOp`; `IThreadStore.ReadSnapshotsAsync`.
+- `Saffron.Core.Threads`: `EventKinds.Snapshot`, `SnapshotPayload` (and its `EventJson` entry);
+  `ThreadEntry.Snapshots`, `SnapshotGate`, `ChangesNotRecorded`.
+- `Saffron.Core.Providers`: `IProvider.TidyAsync(SessionDataRef, CancellationToken)` (section 6.2).
+- `IAppPaths`: `SnapshotRoot`, `SnapshotDirectory(threadId)`.
+- `SaffronEngine` exposes `IChangesService`; the heads register it.
+
+### 9.3 Fakes
+
+- `tests/Saffron.Engine.Testing/FakeGitTool`: the five members in memory. A capture hashes the files under the
+  place's work tree and scope (a real folder in the test's temporary directory) into a tree id; `FailNextCapture(code)`,
+  `CaptureDelay` and a call log let the engine's ordering and failure tests run with no git.
+- `tests/Saffron.Contracts.Fakes/FakeChangesService`, and fixtures: `thread-with-changes` (the Main frame: three
+  files, the fifteen lines of `Main.dc.html:203-217`, This round), `changes-scratchpad`, `changes-nothing-yet`,
+  `changes-no-changes`, `changes-not-recorded`, `changes-binary`, `changes-cut`, `changes-notes` (every note line at
+  once) and `changes-20000-lines`.
+- `tests/Saffron.Git.Tests` keeps using real git in temporary folders (`GitSandbox`).
+
+## 10. The panel
+
+### 10.1 Element by element (`Main.dc.html:189-218`)
+
+| Element | Frame | Built in 2d |
+|---|---|---|
+| The panel | `:189`: 420 wide, 1 px left border `border-color`, background `surface`, a column | `Saffron.UI/Changes/ChangesView`, a second column of `ThreadView`'s grid under the header row, beside the transcript, the event log and the composer (the frame's `aside` runs to the window's foot: `Main.geometry.json`, `aside:Changes`, x 1020, w 420) |
+| Header row | `:190`: padding 12 16, gap 10, centred | As drawn |
+| Title | `:191`: "Changes", 13 px, weight 600, `title-ink`, takes the free width | `Text.PanelTitle` |
+| Scope group | `:192`: gap 2, radius 8, background `surface-raised`, padding 2 | Two `ContentButton`s in a group named "Diff scope" |
+| Scope button, pressed | `:193`: no border, radius 6, background `surface`, `title-ink`, padding 3 9, 12 px, weight 500 | As drawn. The reference boxes: "This round" 76.5 by 23.5, "Whole thread" 91.5 by 23.5 |
+| Scope button, not pressed | `:194`: transparent, `title-ink`, 12 px, regular weight | As drawn; hover, focus and disabled are `PlaceholderButtonStates` (DQ-7) |
+| File list | `:197`: padding 0 8 10, gap 2, Geist Mono 12 | A `VirtualList` of fixed-height rows. The frame gives the list no height limit: built as at most 8 rows, then it scrolls (DQ-66) |
+| File row | `:198-200`: gap 8, radius 7, padding 5 8; the selected row `surface-active` and `title-ink` | A `ContentButton` per row |
+| Mark | `:198-200`: 12 wide, weight 600; `A` in `ok`; `M` inherits | `D` is not drawn in any frame: built in `danger` (DQ-65) |
+| Path | `:198`: takes the free width, one line, ellipsis at the end | As drawn; the full path is the row's accessible name |
+| Diff area | `:202`: fills the rest, 1 px top border `border-color`, background `term-bg`, padding 10 0, Geist Mono 12, line height 1.7, `text-primary` | A `VirtualList`, `FixedRowHeight` 20.4 (12 by 1.7), a new text style `Text.DiffLine` |
+| First line | `:203`: `@@ <path>` in `text-secondary`, padding 0 16 | As drawn, once per file. A later hunk's line is git's own `@@ -a,b +c,d @@` in `text-secondary` (DQ-69) |
+| Context line | `:204`: two spaces, then the text | As drawn |
+| Removed line | `:205`: `- ` then the text; background `danger` at 16% | Colour role `danger-16`, added to `DerivedRoles.AlphaOfRole` in the tokens generator if a frame has not already brought it in |
+| Added line | `:206`: `+ ` then the text; background `ok` at 16% | Colour role `ok-16`, the same way |
+| A long line | `:203-217`: `white-space: pre; overflow: hidden`: clipped, no wrap | Clipped as drawn (DQ-70) |
+| Commit bar | `:219-223`: "Commits wait for the reviewer", Commit, Open PR | **Left out** (slice 5; the brief's default). The diff area runs to the foot. Recorded as a divergence in the geometry file's left-out list by name |
+
+Sizes go in a new `Metrics.DiffPanel`; nothing is rounded (20.4 stays 20.4). Colours come from the generated
+palette only.
+
+### 10.2 States the frame does not draw
+
+Proposed copy, all DQ-67 and DQ-68. Each is one or two lines of `Text.Caption` in `text-secondary`, in the diff
+area, padding 10 16, unless said.
+
+| State | `ChangesEmpty` or flag | Copy |
+|---|---|---|
+| A Scratchpad thread | `Scratchpad` | "The Scratchpad has no repository, so Saffron keeps no record of changes here." |
+| A project that is not a repository, or one Saffron cannot use | `NotARepository` | "This folder is not a git repository Saffron can use, so changes are not recorded." |
+| Git not found, refused or changed | `GitUnavailable` | "Saffron cannot run git, so changes are not recorded. See Settings, Providers." |
+| No snapshot yet, the first is being taken | `NothingRecorded`, `Recording` | "Recording the starting point…" |
+| A baseline, and the first turn still running | `NoRoundYet` | "Changes appear when this turn ends." |
+| The round changed nothing | `NoChanges` | "No changes in this round." (Whole thread: "No changes yet.") |
+| The thread is working, an earlier round is shown | `ThreadIsWorking` | A line above the file list: "Showing the last finished round." |
+| A snapshot is being taken | `Recording` | The same line: "Recording changes…" |
+| The last snapshot failed | `Recording = Failed` | The same line, in `danger`: "Changes from the last turn could not be recorded." What is listed is the last round that was |
+| A snapshot can no longer be read | `Unreadable` | "These changes can no longer be read." |
+| Too many files to list | `TooLargeToList`, `MoreFiles` | "Too many files changed to list." or a last row "and 312 more files" |
+| A late baseline, outside changes, a gap, skips | `ChangesNotes` | One line each under the file list: "Changes before 14:02 were not recorded." "Includes changes made outside this thread." "Includes earlier turns whose changes could not be recorded on their own." "2 files too large to record. 1 nested repository is not recorded." |
+| My checkout | `SharedFolder` | Under those: "Everything that changed in this folder since the thread began." (DQ-73) |
+| No file selected | | The first file is selected when a list arrives |
+| A file's lines are loading | before `FileDiffOpened` | The `@@ <path>` line alone |
+| Binary | `Binary` | "Binary file. 48 KB, was 44 KB." |
+| Too large | `TooLarge` | "Too large to show. 3.2 MB." |
+| Mode only, link, nested, empty | section 8.3 | The note line of section 8.3 |
+| Deleted | `ChangeKind.Deleted` | Its lines, removed; over the bounds, the same sentences |
+| Cut | `FileDiffCompleted.OmittedLines > 0` | A last line in `text-secondary`: "4,512 more lines not shown." |
+
+### 10.3 The Diff button and Ctrl+D (`Main.dc.html:107`)
+
+- A `ContentButton` in the thread header after Pause: label "Diff" and the key cap, gap 8, radius 8, transparent,
+  `title-ink`, padding 5 10, 13 px weight 500; 1 px border `accent` when the panel is open (`aria-pressed="true"`),
+  `border-color` when closed (`WsNew.dc.html:70`). The reference box is 76.5 by 31. The Terminal button is slice
+  7's. The placeholder Events and Delete buttons stay after it (DQ-72).
+- The key cap comes from `IKeyboardService.Describe` ("Ctrl D" on Linux and Windows, the command key on macOS).
+  The chord is registered while a thread is shown and toggles the panel from anywhere in the window. Once the
+  terminal drawer exists, Ctrl+D there must reach the shell as end-of-input (DQ-76).
+- Open or closed is one flag for the window, held in memory by `ThreadViewModel`'s owner, closed at start (O-12).
+  The button is drawn for every thread; in a Scratchpad thread the panel opens and says why it is empty (AC-9).
+- When `ChangesNotRecorded` is set the button's accessible name is "Diff, changes could not be recorded", so AC-7
+  holds with the panel closed. A visible mark on the button is DQ-72.
+
+### 10.4 Keyboard and accessibility
+
+- Tab order: the header's buttons, the scope group, the file list, the diff. The scope group is one stop; Left and
+  Right move between its two buttons and Space or Enter presses; each is named and says pressed or not
+  (`SemanticProperties.Description`: "This round, selected").
+- The file list is one stop. Up and Down move the selection, Home and End jump, and the diff follows after 150 ms
+  of rest so that holding a key does not start a git per row. A row is named "Modified, src/core/session.ts".
+- The diff list takes Page Up, Page Down, Home and End (`TakesPagingKeys`, as the transcript). A line is named with
+  its kind first: "Added: provider: Provider,". Rows not realised are not in the accessible tree (the virtual
+  list's recorded gap, `src/Saffron.UI/Controls/VirtualList.cs:23`); text selection across rows is the same gap.
+- Escape in the panel moves focus to the composer and leaves the panel open. Ctrl+D closes it and puts focus where
+  it was.
+- The panel is a region named "Changes"; a state sentence of section 10.2 is announced when it replaces the list
+  (`ScreenReader`).
+
+### 10.5 At the minimum window
+
+The minimum window is 960 by 640 (`Metrics.MinimumWindow`). With the rail (56) and the side panel (248) that leaves
+656 for the thread and the panel together; a 420 panel would leave the thread 236. Built: the panel is
+`clamp(main width - 356, 300, 420)`: 420 from a window of 1,080 up, narrowing to 300 at the minimum, where the
+thread column keeps 356. With the side panel hidden the panel is 420 at every size. Provisional numbers in
+`Metrics.DiffPanel`; DQ-71 asks for the rule.
+
+### 10.6 Fidelity
+
+Geometry at 1440 by 900, 1 px, three themes, with `thread-with-changes` (a superset of `thread-in-worktree`):
+`tests/fidelity/Main.slice2d.json` is 2c's list plus
+
+| Id | Compared | Why not the rest |
+|---|---|---|
+| `aside:Changes` | x, w | 2d has no workflow strip (slice 3), so the panel starts 48 higher than the frame and is that much taller |
+| `h2:Changes` | x, h | Its width follows the scope group |
+| `div:Diff scope`, `button:This round`, `button:Whole thread` | x, w, h | y as above |
+| `button:Diff` (reference `button:Diff⌘D`) | w, h | Terminal is absent and two placeholder buttons follow, so x differs |
+
+Left out by name: `button:Commit`, `button:Open PR`, `button:Terminal⌘T`, and what 2c left out. The file rows and
+the diff lines have no boxes in the reference: `scripts/fidelity/check-slice2d.sh` with `drive_slice2d.py` captures
+the fixtures of section 9.3 in three themes at 2x for review by eye against `docs/design/reference/`, and drives
+Ctrl+D, the scope switch, the file list's keys and the 20,000-line file (time to first lines and the longest
+dispatcher post are printed, not asserted).
+
+### 10.7 What later slices put here
+
+`WsDone.dc.html:109-136` turns the same panel into "Commit": the same header row (`:110-111`), the same file list
+with tighter rows and no selection (`:114-120`, padding 3 8), then a form. `WsRounds.dc.html:117-146` is the Main
+panel unchanged. So 2d builds three parts, each usable alone: the panel's frame and header row (a title and a slot
+at the right), `ChangedFileList` (row padding and selection are parameters), and the diff list. Slice 5 swaps the
+slot and the body and adds the Commit bar at the foot; it undoes nothing. "View the whole diff" (`WsDone:112`) is
+the Changes panel with Whole thread.
+
+## 11. Deletion, retention and agents
+
+### 11.1 Deletion (AC-8)
+
+A thread's snapshots are one folder and its rows. `RemoveFilesAsync`
+(`src/Saffron.Core/Threads/ThreadEngine.Deletion.cs:294`) gains one step beside the blobs:
+`PrivateFiles.DeleteDirectory(paths.SnapshotDirectory(threadId))`. No git runs and the repository is not needed.
+
+| Path | What happens to the snapshots |
+|---|---|
+| Delete, Keep (a worktree thread; any other thread) | The gate is taken (a running snapshot is cancelled), rows go by cascade with `DeleteThread`, the folder is deleted. The kept worktree is untouched |
+| Delete, Remove | The same, then the worktree and branch as 2c |
+| A deletion cut short, finished at start (`deletion.pending.<thread>`) | `RemoveFilesAsync` runs again; the folder's path comes from the thread id, so `PendingDeletion` gains no field |
+| The repository moved or was deleted | The same: nothing of the snapshots was ever in it |
+| A project removed from the list | Refused while it has threads (feature 0004, O-8), so there is nothing left to delete |
+| A folder under `snapshots/` whose thread has no row and no pending deletion | Removed by the start-up sweep, as orphan scratch and blob folders are |
+| A failure to delete | Logged with `FilesNotRemoved` ("snapshot folder"); the deletion stays pending and is retried at the next start |
+
+Nothing is left "to git's own pruning": there is no object of Saffron's in the user's repository to prune.
+
+### 11.2 Retention
+
+Snapshots are kept until their thread is deleted (O-13). There is no cap by age or size in 2d and nothing is
+repacked. A thread's store holds the content of every file it changed at every turn, and for My checkout the
+baseline's copy of the user's uncommitted and untracked files in the working folder (R-043, R-048).
+
+### 11.3 Agents and snapshots
+
+- **Read:** an agent cannot read any snapshot. The store is in the data folder: `sandbox.filesystem.denyRead`
+  covers it for commands, and file tools are held to the working folder (feature 0004, section 5.5). The agent's
+  own git is pinned to the thread's repository (contract 7), where no snapshot is.
+- **Write or forge:** it cannot write there either, and nothing in the user's repository names a snapshot.
+- **Does it matter?** It would have, in the user's repository: section 2's fifth row. With the store it does not
+  arise.
+- **The git guard** ([ADR 0030](../decisions/0030-git-guard-refuses-commit-and-publish.md)) needs no change:
+  `refs/saffron` does not exist where an agent's git looks. If the owner chooses ADR 0012's reading at review, the
+  guard must treat a word holding `refs/saffron` as unsure, and R-043 must record that the sandbox does not stop
+  `git cat-file` on another thread's baseline.
+
+## 12. Logging
+
+Source-generated `[LoggerMessage]`; `LogEventIdTests` keeps ids unique. **Never logged**: a path, a file name, a
+branch, a ref name, a commit or tree id, git's standard output or error, a line of a diff, a config value, a
+filter driver's name. A thread is named by its id (the correlation field) only. Counts, codes, kinds and
+milliseconds are what is left.
+
+| Id | Where | Logged | Fields |
+|---|---|---|---|
+| 1068 | Core | Snapshot written | kind, n, changed (bool), gap (bool), skipped too large, nested, other (counts), milliseconds |
+| 1069 | Core | Snapshot not written (warning) | kind, code |
+| 1070 | Core | Snapshots caught up at start | count, failures |
+| 1071 | Core | Snapshot refs with no row pruned | count |
+| 1072 | Core | Changes listed | scope, files (count), more (count), state code, milliseconds |
+| 1073 | Core | File diff read | kind, lines, omitted, old and new sizes, milliseconds |
+| 6006 | Saffron.Git | Snapshot store made | object format, milliseconds |
+| 6007 | Saffron.Git | Private index seeded | seed code (`checkout_index`, `head_tree`, `empty`) |
+| 6008 | Saffron.Git | Snapshot paths | to add, to remove, too large, nested, other (counts) |
+| 6001, 6002 | Saffron.Git | As built, with new verbs | `store_init`, `source_head`, `seed_tree`, `seed_empty`, `snapshot_changed`, `snapshot_untracked`, `snapshot_force_remove`, `snapshot_update`, `write_tree`, `commit_tree`, `ref_write`, `refs_list`, `refs_delete`, `diff_list`, `blob_size`, `diff_patch` |
+
+The existing `FilesNotRemoved` line gains the word "snapshot folder". The log canary
+(`No_tool_content_reaches_a_log`) gains a canary file name, a canary line of a changed file, and a canary in git's
+standard error from a failing snapshot.
+
+## 13. Checks to run before building
+
+Run by the engine developer, Linux, in throwaway folders **under `/home`**, with the installed git and, where the
+floor matters, a 2.35.2 build if one is to hand. None needs the CLI, a token or the sandbox, so Y-1 does not block
+them. **If a result differs from what the design assumes, stop and report before building on it.** Each check
+names what changes if it fails.
+
+Common setup, pasted once (no `cd`):
+
+```sh
+GIT="$(readlink -f "$(command -v git)")"; "$GIT" --version
+W="$(mktemp -d "$HOME/saffron-v2d.XXXXXX")"; chmod 700 "$W"; mkdir -m 700 "$W/data" "$W/home" "$W/tpl"
+PAIRS=(core.hooksPath=/dev/null core.fsmonitor=false submodule.recurse=false diff.ignoreSubmodules=all gc.auto=0
+  maintenance.auto=false protocol.allow=never credential.helper= core.splitIndex=false core.untrackedCache=false
+  core.autocrlf=false core.safecrlf=false core.attributesFile=/dev/null core.logAllRefUpdates=false commit.gpgSign=false)
+# Saffron's git: environment from nothing and the pairs. SHOME: another HOME. EXTRA: more variables.
+sgit() { local e=(PATH="$PATH" HOME="${SHOME:-$HOME}" LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 GIT_EDITOR=true
+    "GIT_CONFIG_COUNT=${#PAIRS[@]}") i=0 p
+  for p in "${PAIRS[@]}"; do e+=("GIT_CONFIG_KEY_$i=${p%%=*}" "GIT_CONFIG_VALUE_$i=${p#*=}"); i=$((i+1)); done
+  env -i "${e[@]}" "${EXTRA[@]}" "$GIT" --no-pager "$@"; }
+# The user's repository: one commit, then an uncommitted edit, an untracked file and an ignored one.
+R="$W/repo"; mkdir -p "$R/src"; printf 'one\ntwo\n' > "$R/src/a.txt"; printf 'keep\n' > "$R/b.txt"; printf '*.log\n' > "$R/.gitignore"
+EXTRA=(); sgit -C "$R" init -q -b main; sgit -C "$R" add -A; sgit -C "$R" -c user.name=t -c user.email=t@invalid commit -qm c1
+printf 'one\ntwo\nmine\n' > "$R/src/a.txt"; printf 'new\n' > "$R/untracked.txt"; printf 'x\n' > "$R/build.log"
+# The store (section 3.4, step 2) and the private index.
+S="$W/data/store.git"; IDX="$W/data/index"
+sgit init -q --bare --template="$W/tpl" --object-format=sha1 --initial-branch=saffron "$S"; rm -rf "$S/hooks"
+printf '%s\n' "$R/.git/objects" > "$S/objects/info/alternates"
+printf '* -text -eol -crlf -filter -ident -working-tree-encoding\n' > "$S/info/attributes"
+xgit() { local EXTRA=("GIT_INDEX_FILE=$IDX" "${MORE[@]}"); sgit "$@"; }   # a call with the private index
+wgit() { xgit -C "$R" --git-dir="$S" --work-tree="$R" "$@"; }             # … that reads the work tree
+state() { find "$R" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum; }   # every byte, the git folder included
+snap() {  # snap <n> [parent]: steps 4 to 10 of section 3.4, without the vetting; prints the commit
+  { wgit diff-files -z --raw --no-abbrev --no-renames --ignore-submodules=all | tr '\0' '\n' | grep -v '^:'
+    wgit ls-files -z --others --exclude-standard | tr '\0' '\n' | grep -v '/$'; } | tr '\n' '\0' |
+    wgit update-index -z --add --remove --replace --stdin || return 1
+  local t c; t="$(xgit --git-dir="$S" write-tree)" || return 1
+  c="$(MORE=('GIT_AUTHOR_DATE=@1700000000 +0000' 'GIT_COMMITTER_DATE=@1700000000 +0000'); xgit -c user.name=Saffron \
+      -c user.email=saffron@localhost --git-dir="$S" commit-tree --no-gpg-sign ${2:+-p "$2"} -m "saffron snapshot $1 after_turn" "$t")" || return 1
+  sgit --git-dir="$S" update-ref --no-deref "refs/saffron/threads/t1/$1" "$c" "" && printf '%s\n' "$c"; }
+MORE=(); cp -p "$R/.git/index" "$IDX"
+```
+
+| # | Claim (section) | Do | Expect | If it fails |
+|---|---|---|---|---|
+| V2d-1 | A bare store works with `--work-tree`; the work tree's `.git` is never listed; paths are relative to the top; the argument lists are accepted (3.3) | `wgit ls-files -z --others --exclude-standard \| tr '\0' '\n'`; `wgit diff-files -z --raw --no-abbrev --no-renames --ignore-submodules=all \| tr '\0' '\n'`; `C0="$(snap 0)"; echo "$C0"`; `sgit --git-dir="$S" ls-tree -r --name-only "$C0"`; then run each list of section 3.3 once as written | First: `untracked.txt` only (no `build.log`, nothing under `.git`). Second: a raw line and `src/a.txt`. The tree: `.gitignore`, `b.txt`, `src/a.txt`, `untracked.txt`. Every list exits 0 | If git refuses a work tree with a bare store: make the store non-bare (`<dir>/store/.git`), pass `--work-tree` on every call, the diff calls naming an empty folder. If `.git` is listed: Saffron drops any path with a `.git` part in step 6 |
+| V2d-2 | Nothing of the user's is written (3.7) | `B="$(state)"; touch "$W/mark"; printf 'two\n' >> "$R/b.txt"; B2="$(state)"; C1="$(snap 1 "$C0")"; rm "$R/src/a.txt"; B3="$(state)"; C2="$(snap 2 "$C1")"; [ "$B3" = "$(state)" ] && echo same; sgit -C "$R" for-each-ref; sgit -C "$R" status --porcelain` | `same`; no ref of Saffron's; `status` as before the snapshots. Each `state` taken just before a snapshot equals the one just after | Stop: the design's first promise is broken |
+| V2d-3 | A copied seed that git cannot read falls back (3.4, step 7) | In fresh copies of `R`: `git update-index --split-index`; `git sparse-checkout init --cone --sparse-index` with a folder left out; a half-finished merge with a conflict; `git add -N` of a new file. Each time `cp -p` the index and `snap 0` | Works, or fails with an exit code the fallback can catch; record which, and the standard error's first words for the code mapping | A case that corrupts silently (a tree missing tracked files with exit 0): seed from `HEAD`'s tree always (O-2 b) and accept the cold first snapshot |
+| V2d-4 | Snapshots are byte-exact and no filter runs (3.2) | `SHOME="$W/home"`; in `$W/home/.gitconfig`: `core.autocrlf=true`, `filter.evil.clean` = a script that touches `$W/marker-clean`, `filter.evil.required=true`. In `R`: `.gitattributes` with `* text eol=crlf`, `*.bin filter=evil`, `*.id ident`, `*.u16 working-tree-encoding=UTF-16`; files `c.txt` (CRLF and LF mixed), `d.bin`, `e.id` (holding `$Id: x $`), `f.u16` (bytes that are not UTF-16). `snap`, then for each file compare `sha256sum` of the file with `sgit --git-dir="$S" cat-file blob <commit>:<path> \| sha256sum` | Equal for every file; no marker; the snapshot does not fail on `f.u16`. **Positive control:** empty `info/attributes`: the marker appears and bytes differ | The second lock (filter pairs) already holds for filters. For `ident`, `eol` and the encoding there is no config switch: use `--attr-source=<empty tree>` and raise the git floor to the release that has it, or record snapshots as not byte-exact for such files |
+| V2d-5 | Nested repositories are named, not opened (3.4, step 5; section 4) | In `R`: `git init n1` (no commit); `git init n2` with a commit and a config holding `core.fsmonitor` = a marker script; `mkdir n3; echo 'gitdir: ../n2/.git' > n3/.git`; a tracked gitlink `mod` (`update-index --add --cacheinfo 160000,<sha>,mod`, commit) with `git init mod` and a commit inside. `wgit ls-files -z --others --exclude-standard \| tr '\0' '\n'`; `wgit diff-files …`; `snap` | `n1/`, `n2/`, `n3/` each as one entry ending `/`; no file inside them; `mod` in neither list; no marker; `snap` exits 0 | If files inside are listed: step 6 drops any path with a parent that holds a `.git` entry. If `ls-files` fails on `n1`: the same walk is done by Saffron for untracked paths and `ls-files` gets `--directory` |
+| V2d-6 | Special files and links (section 4) | In `R`: `mkfifo p`; `ln -s /etc/passwd l1`; `ln -s src l2`; replace tracked `b.txt` by a folder holding `x`; move `src` aside and `ln -s /etc src`. `timeout 5` on the `ls-files` and on `printf 'src/a.txt\0' \| wgit update-index -z --add --remove --stdin` | `ls-files` returns within the timeout and does not list `p` as a file it would open; `l1` and `l2` are stored with mode `120000`; `update-index` refuses `src/a.txt` behind the link or treats it as missing; it never stores `/etc`'s `a.txt` | If git follows the link: step 6's check of every parent is the only lock; add a test that fails without it |
+| V2d-7 | No hook fires on plumbing (3.2) | In the store: executable `hooks/post-index-change` and `hooks/reference-transaction` that touch markers; `snap`. **Positive control:** the same with `core.hooksPath` dropped from `PAIRS` | No marker; with the control, both markers | Stop |
+| V2d-8 | The commit: fixed identity, dates, no signing, repeatable (3.5) | `$W/home/.gitconfig`: `commit.gpgSign=true`, `gpg.program` = a marker script, `user.name`, `user.signingkey`. Two stores from the same tree: `snap 0` in each; `sgit --git-dir="$S" cat-file -p <commit>` | The same commit id in both; `author Saffron <saffron@localhost> 1700000000 +0000`, the same committer; no `gpgsig`; no marker | Stop if anything is signed or carries the user's identity |
+| V2d-9 | The ref is created only when absent; deletion by standard input; no reflog (3.3, 3.5) | `snap 0` twice with the same number; `printf 'delete refs/saffron/threads/t1/0\0%s\0' "$C0" \| sgit --git-dir="$S" update-ref --stdin -z`; `ls "$S/logs"` | The second fails; record the standard error's words for `ref_exists`; the delete succeeds; no `logs` folder | Use `create` in `--stdin` form for the write |
+| V2d-10 | The diff: shapes, and no driver runs (section 8) | Snapshots around: a text edit, a file with a NUL, `chmod +x`, a link retargeted, a deletion, an empty new file, a file with no final newline, CRLF made LF, names with a space, a quote, a newline and a byte `\xff`, a 2 MiB text file. `.gitattributes` in the tree: `*.txt diff=evil`; `$W/home/.gitconfig`: `diff.external`, `diff.evil.command`, `diff.evil.textconv` = marker scripts. Run commands 14, 15 and 16 (the last with `core.bigFileThreshold=1m` added to `PAIRS`) | Raw entries as section 8.1; `Binary files … differ` for the NUL file and the 2 MiB file; mode-only prints `old mode`/`new mode` and no hunk; no marker. **Positive control:** `git diff --ext-diff --textconv` in `R` with that config fires them | Any marker: stop. A shape that differs: fix the parser's table, not the design |
+| V2d-11 | Sparse checkout through the copied seed (section 4) | A clone with `git sparse-checkout set src`; copy its index; `wgit diff-files …` | Files outside the cone are not listed as deleted | Section 4's row already says what follows; record it in R-047 |
+| V2d-12 | A file changing under git, and a stale lock (section 4) | A loop rewriting a 20 MiB file while `snap` runs, ten times; then `touch "$IDX.lock"` and `snap` | Record the exit code and the standard error's first words for `tree_changing`; with the lock, a failure naming it, gone after the lock is removed | None: this sets the code mapping and the retry |
+| V2d-13 | Cost (3.6) | On this repository and on the largest the developer has: time `snap 0` with the seed copied, and with `rm "$IDX"; xgit --git-dir="$S" read-tree <HEAD>` first; then `snap` with nothing changed and with 10 files changed; `du -sh "$S"`; 5,000 new 4 KB files with and without `core.fsyncMethod=batch` in `PAIRS` | Numbers into section 3.6. Hoped for: unchanged and 10-file snapshots under 500 ms | Over 2 s for an unchanged tree: the before-turn snapshot (O-4) is put back to the owner with the numbers. Slow new files: add the `batch` pair |
+| V2d-14 | Whether git touches the user's object files (section 2) | After V2d-2: `find "$R/.git" -newer "$W/mark" -type f` | Nothing, or only `objects/` files with a newer time and the same bytes; record which | Any other file, or changed bytes: stop |
+| V2d-15 | The repository's config is never opened by a snapshot or a diff (section 2) | `strace -f -e trace=openat,execve -o "$W/trace"` around one `snap` and around commands 14 to 16; `grep -c "repo/.git/config" "$W/trace"`; `grep execve "$W/trace"` | 0 opens of the user's `config`; the only programs started are git's own | A non-zero count: section 2's second bullet is false; ADR 0028's scan of the user's repository must then run before every snapshot, and a repository with includes gets none |
+| V2d-16 | The lists (8.4, 10.1) | With the `changes-20000-lines` fixture on the Linux head: time from selecting the file to its first lines; the longest dispatcher post while batches arrive; frame time while scrolling; a 5,000-character line in a `Label` with no wrap; a 2,000-row file list | First lines within 300 ms; no post over a frame or two; the long line is clipped and the row keeps its height | Smaller batches; if a 408,000-pixel canvas misbehaves, the diff list pages its rows as the transcript does |
+
+In the table a pipe inside a command is written `\|`; type `|`. Results go in a section 13.1, as feature 0004's
+did.
+
+## 14. Acceptance criteria: the design's reading and the tests
+
+"Git test" is `tests/Saffron.Git.Tests` against real git in temporary folders; "Engine test" is
+`tests/Saffron.Engine.Tests` against a real SQLite file, the fake provider and `FakeGitTool`; "Core test" is
+`tests/Saffron.Core.Tests`; "Storage test" is `tests/Saffron.Storage.Sqlite.Tests`; "UI test" is
+`tests/Saffron.UI.Tests`. Each enforcing line named below is broken once and seen red (corrections-log pattern 3).
+
+| AC | Reading (sharpened where marked) | Checked by |
+|---|---|---|
+| AC-1 | **Sharpened:** the snapshot commit is under `refs/saffron/threads/<thread>/<n>` **in the thread's own store in the data folder** (O-1), not in the user's repository; "byte-for-byte" also covers the user's git folder: no object, ref, reflog, index or config change there. A baseline before the first turn; a snapshot after every turn end, changed or not | Git `A_snapshot_leaves_the_repository_and_the_work_tree_byte_for_byte` (main checkout and worktree; positive control), `A_snapshot_is_a_commit_of_the_working_folder_under_the_threads_ref`, `The_same_tree_parent_and_time_give_the_same_commit`, `A_ref_that_exists_is_not_overwritten`, `The_private_index_is_seeded_from_the_checkouts_index_and_falls_back_to_head`; `GitCommandsTests.Every_index_command_of_a_snapshot_names_the_private_index`; Engine `A_baseline_is_written_before_the_first_turn`, `A_snapshot_is_written_after_a_finished_a_failed_and_a_stopped_turn` (three rows), `An_unchanged_turn_still_writes_a_snapshot`, `A_turn_that_ended_with_no_snapshot_is_caught_up_at_start`, `The_runtimes_leftovers_are_tidied_before_a_caught_up_snapshot` |
+| AC-2 | As written; the event also carries the kind and, on failure, a code and no commit; rows and events are read back by a second engine on the same file | Engine `Every_snapshot_appends_a_snapshot_event_with_its_number_and_commit`, `Snapshots_are_still_there_after_a_restart`, `A_ref_left_without_a_row_is_pruned_and_the_number_reused`; Storage `Migration_0005_adds_git_snapshot_to_a_2c_database`, `Snapshots_are_read_in_order_and_go_with_their_thread`, the shipped-hash test |
+| AC-3 | **Sharpened:** "the last two snapshots" is the newest after-turn snapshot and the one numbered just below it, which is a before-turn marker when the folder changed between turns (O-4); "the baseline" is the thread's first snapshot | Core `SnapshotPairsTests` (a table: one turn, three turns, a marker between, a working thread, a late baseline, a gap); Git `The_list_names_added_modified_and_deleted_files`, `A_patch_is_parsed_into_context_added_and_removed_lines`; Engine `This_round_compares_the_turns_two_ends_and_whole_thread_the_first_and_last`; UI `The_panel_lists_files_with_their_marks_and_shows_the_selected_files_lines`, `Switching_scope_asks_for_the_other_comparison` |
+| AC-4 | **Sharpened:** within the thread's working folder (O-6). What the user changes while a turn runs, or another thread changes in the same checkout, cannot be told from the thread's (section 5); what changed between turns is kept out of "This round" and noted on "Whole thread" | Git `An_untracked_file_is_added_and_an_ignored_one_is_not`, `A_file_ignored_only_by_the_users_info_exclude_is_not_recorded`; Engine `What_the_user_had_changed_before_the_thread_is_not_its_change`, `An_edit_between_turns_is_not_in_this_round_and_is_noted_on_whole_thread`, `A_project_at_a_subfolder_records_only_that_folder` |
+| AC-5 | As written, and wider: also tree attributes that convert content, hooks that fire on plumbing, a nested repository's config, the user's global filter and diff drivers | Git `HostileRepositoryTests.A_hostile_tree_and_config_run_nothing_in_a_snapshot_or_a_diff` (V2d-4, 5, 7, 8 and 10's plants, each marker asserted absent, a positive control per plant), `A_snapshot_stores_each_files_bytes_whatever_its_attributes_say`, `A_nested_repository_is_counted_and_never_opened`, `A_link_is_recorded_as_a_link_and_never_followed` |
+| AC-6 | **Sharpened** with section 8.3's numbers: binary and over 1 MiB are named with their size and not rendered; 20,000 lines then a count; 2,000 files then a count. "Does not block" means every git call and all parsing run off the UI thread and no batch applied on it holds more than 2,000 lines | Git `A_binary_file_is_reported_and_not_rendered`, `A_file_over_the_size_bound_is_not_asked_for`, `A_patch_over_the_line_bound_is_cut_with_the_exact_count`, `A_file_over_the_snapshot_bound_is_skipped_and_counted`; Engine `A_20000_line_diff_arrives_in_batches_of_at_most_2000`, `More_than_2000_files_ends_with_a_count`; Core `DiffTextTests` (controls, direction marks, tabs, long lines); UI `No_batch_of_lines_is_split_or_applied_off_the_dispatcher`, `A_binary_a_large_and_a_cut_file_each_say_so`; V2d-16 and the harness timing |
+| AC-7 | **Sharpened:** "the thread says" is a line in the Changes panel, the Diff button's accessible name, and a `snapshot` event with `outcome: failed` in the event log (O-11). The turn's state, error and card are those of the same run with snapshots working | Engine `A_failing_snapshot_changes_nothing_about_the_turn` (one row per code of section 6.3, compared field by field with a run that succeeds), `A_before_turn_failure_lets_the_turn_start`, `A_snapshot_that_times_out_is_killed_and_recorded`; UI `A_failed_recording_is_said_in_the_panel_and_on_the_diff_button`; the log canary with a snapshot's file name, a diff line and git's standard error |
+| AC-8 | **Sharpened:** the thread's whole store goes (refs, objects, private index), with its rows, in every deletion path; nothing was in the user's repository | Engine `Deleting_a_thread_removes_its_snapshot_store_whether_the_worktree_is_kept_or_removed` (two rows), `A_deletion_cut_short_removes_the_store_at_start`, `A_thread_of_a_moved_repository_still_loses_its_snapshots`, `An_orphan_snapshot_folder_is_swept`, `Deleting_during_a_snapshot_cancels_it`; `Delete_removes_everything_the_thread_owned` gains the folder and a `git_snapshot` row |
+| AC-9 | As written; also when git is missing or the repository is one Saffron cannot use, each with its sentence | Engine `A_scratchpad_thread_and_a_folder_that_is_not_a_repository_take_no_snapshot` (`FakeGitTool` asserts no call), `Without_git_the_panel_says_changes_are_not_recorded`; UI `Each_reason_for_an_empty_panel_has_its_sentence` |
+| End state | A worktree thread edits a file, asks before a command, and the diff shows the edit | M-D1; the command half as far as Y-1 allows (feature 0003) |
+
+Also kept and extended: `GitArgumentsTests` (the new lists and the new variable names stay in `Saffron.Git`);
+`ReferenceGraphTests`; the vendor-words guard (nothing in 2d names the vendor).
+
+**Mutation checks worth doing** (each seen red, then restored):
+
+| # | Break | Expected red |
+|---|---|---|
+| S1 | Drop `GIT_INDEX_FILE` from one index command | `Every_index_command_…`; with the git folder also pointed at the user's, the byte-for-byte test |
+| S2 | Empty the store's `info/attributes` | `A_snapshot_stores_each_files_bytes_…` only; with the filter pairs dropped too, the hostile test (two locks: one alone stays green for filters) |
+| S3 | Drop `core.hooksPath` for snapshot calls | The hostile test's two hook plants |
+| S4 | Follow links in the vetting (`stat` for `lstat`) | `A_link_is_recorded_as_a_link_and_never_followed` |
+| S5 | Pass folders to `update-index` | `A_nested_repository_is_counted_and_never_opened` |
+| S6 | Drop `--no-ext-diff`, then `--no-textconv` | Green each alone (plumbing's default and no tree attributes); red only with the store's config replaced by one that names the driver locally: recorded as three locks |
+| S7 | Let a snapshot exception escape `SnapshotRecorder` | `A_failing_snapshot_changes_nothing_about_the_turn` |
+| S8 | Take the after-turn snapshot before `FinishAsync`'s write | `A_snapshot_is_written_after_…` (the order of events) |
+| S9 | Skip the write when the tree is unchanged after a turn | `An_unchanged_turn_still_writes_a_snapshot`, and the pair table |
+| S10 | Pair "This round" with the newest two rows of any kind | `SnapshotPairsTests`' working-thread row |
+| S11 | Leave the store on deletion | The deletion tests |
+| S12 | Write the old value as absent in `update-ref` | `A_ref_that_exists_is_not_overwritten` |
+| S13 | Log a path in 6008 or 1073 | The log canary |
+| S14 | Remove the 2,000-line cap on a batch | `A_20000_line_diff_arrives_in_batches_…` |
+| S15 | Draw a direction mark as it is | `DiffTextTests` |
+
+**Manual checks** (owner's machine and token):
+
+| # | Check |
+|---|---|
+| M-D1 | End state: a New worktree thread on this repository, "add a line to README.md"; Ctrl+D; the file shows M with the line added; a second turn; This round and Whole thread differ |
+| M-D2 | A My checkout thread on a scratch clone with an uncommitted edit and an untracked file of the owner's: neither shows; the agent's edit does; edit a file by hand between turns: it is not in This round, and Whole thread carries the note |
+| M-D3 | In the user's repository after M-D1 and M-D2: `git for-each-ref`, `git status`, `git log --all --oneline \| head`, `git count-objects -v` show nothing of Saffron's snapshots |
+| M-D4 | Delete both threads: `<data>/snapshots/` is empty |
+| M-D5 | A generated 20,000-line change: the panel opens it without the window stalling |
+| M-D6 | After M-D1 to M-D5, search `logs/` for a changed file's name and for a line of it: count zero |
+
+## 15. Workstreams
+
+**Step 0** (engine developer, one commit, read by the other two before they start): section 9.1's Contracts,
+**frozen** from here; section 9.2's Core records, the five `IGitTool` members (`UnavailableGitTool` throwing
+`git_missing`; `GitTool` throwing `NotSupportedException` until stream A), `IProvider.TidyAsync` with a default that
+does nothing, `EventKinds.Snapshot` and `SnapshotPayload`; `SnapshotRecord`, `InsertSnapshot`,
+`IThreadStore.ReadSnapshotsAsync` **with their SQLite code**, and `0005_git_snapshots.sql` in `Migrations/Pending/`
+as 2c's step 0 did, applied by the test fixtures so streams B and C have a table; `IAppPaths.SnapshotRoot` and
+`SnapshotDirectory` in `AppPaths` and `TestAppPaths`; `FakeGitTool`'s five members; `FakeChangesService` and the
+fixture names of section 9.3 as stubs. If the fixtures cannot apply a pending script, step 0 embeds it and stream A
+adds only its hash.
+
+| Stream | Scope | Owns | Depends on |
+|---|---|---|---|
+| **A, git and store** | Every command of section 3.3; the runner's standard input, per-call output cap and extra variables; `StorePairs` and the index variable in `GitEnvironment`; `ConfigFacts.AllFilterDrivers` and the object format; the store, the seed, the vetting, capture and write; prune; the raw and patch parsers and the diff bounds; moving the migration up, its shipped hash and the storage tests | `src/Saffron.Git/**` (new: `GitTool.Snapshots.cs`, `GitTool.Diff.cs`, `SnapshotStoreFiles.cs`, `PathVetting.cs`, `RawDiffParser.cs`, `PatchParser.cs`); `src/Saffron.Storage.Sqlite/Migrations/**`; `tests/Saffron.Git.Tests/**`; `tests/Saffron.Storage.Sqlite.Tests/**`; `tests/Saffron.Architecture.Tests/GitArgumentsTests` | Step 0; V2d-1 to V2d-15 |
+| **B, engine** | `SnapshotRecorder` and the four moments; the gate; rows and events; catch-up at start and the orphan sweep; deletion; `SnapshotPairs`; `ChangesService`, its batching and bounds; `DiffText`; the event log's fields; the adapter's `TidyAsync`; wiring `IChangesService` through `SaffronEngine` and both heads' composition | `src/Saffron.Core/Changes/**` (new); `src/Saffron.Core/Threads/ThreadEngine.Snapshots.cs` (new) and the call sites in `ThreadEngine.cs` (`RunTurnAsync`, `FinishAsync`, `LoadAsync`) and `ThreadEngine.Deletion.cs`; `EventProjection.cs`; `src/Saffron.Core/Hosting/SaffronEngine.cs`; `src/Saffron.Providers.ClaudeCode/ClaudeCodeProvider.cs` (`TidyAsync` only); `src/Saffron.App.Linux/Composition/**`, `src/Saffron.App/Composition/**`; `tests/Saffron.Engine.Tests/**`, `tests/Saffron.Core.Tests/**`, `tests/Saffron.Engine.Testing/FakeGitTool.cs` | Step 0; `FakeGitTool` until A merges |
+| **C, UI** | The panel and its three parts; the view models; the Diff button and Ctrl+D; the sentences; `Metrics.DiffPanel`, `Text.DiffLine`, the two colour roles; fixtures; geometry and the drive script | `src/Saffron.UI/Changes/**` (new); `src/Saffron.UI/Threads/ThreadView.xaml`, `ThreadViewModel.cs`; `src/Saffron.UI/Design/Metrics.cs`, `TextStyles.cs`, `Design/Generated/**`; `tools/Saffron.Tokens.Generator/DerivedRoles.cs`; `tests/Saffron.UI.Tests/**`; `tests/Saffron.Contracts.Fakes/**`; `tests/fidelity/Main.slice2d.json`; `scripts/fidelity/check-slice2d.sh`, `drive_slice2d.py`, `check-geometry.sh` | Step 0 only (fakes); V2d-16 |
+
+No file is owned twice. The seams: A returns `PatchLine`s as decoded text and B makes them safe to draw; B
+exposes `IChangesService` from the engine and registers it in both heads, and C takes it by constructor as it takes
+`IThreadService`, so C touches no head; the fixtures feed C until B merges. `FakeGitTool` is B's after step 0, and
+`tests/Saffron.Contracts.Fakes` is C's.
+
+Merge order A, B, C. V2d-1 to V2d-15 run before A starts; V2d-16 before C builds the lists. Integration then
+runs M-D1 to M-D6 and writes the "as built" tables with every departure, as feature 0004's sections 12.2 and 13 did.
+
 ## Privacy screening
 
 | # | Question | Answer | Why |
@@ -106,10 +1222,249 @@ slice 2 ([0019](../decisions/0019-slice-2-in-four-parts.md)): its end is slice 2
 PIA 0001 already assesses diffs and shadow snapshots; no second assessment is opened. Infosec review
 is required (any Yes).
 
+The table above is the brief's and is left as written. The design changes one "Why", not an answer: under O-1
+the copy is stored as git objects **in Saffron's data folder**, not in the user's repository, and (question 3) it is
+gone when the thread is deleted, not when git later prunes. If the owner chooses ADR 0012's reading, the table
+stands exactly as written. Question 2 stays No in both cases only because of where the store is: in the user's
+repository another thread's agent could read a baseline (section 2).
+
+## 16. Privacy rows this slice makes real
+
+For [PIA 0001](../privacy/0001-architecture-plan.md)'s Data table and
+[`data-inventory.md`](../privacy/data-inventory.md), written by the engine developer at integration with file and
+line, replacing `unverified`:
+
+- **Shadow snapshot commits** (existing inventory row, `unverified` → real, and **its place changes**): confidential.
+  `<data>/snapshots/<thread>/store.git`, 0700. Holds the content of every tracked or untracked-and-not-ignored file
+  in the thread's working folder that differs from what the user's repository already holds, at each turn boundary;
+  for My checkout the baseline holds the user's uncommitted and untracked files there, secrets in them included if
+  they are not ignored. Seen by the user only. Kept until the thread is deleted; deleted with it in every path
+  (section 11.1). Never sent anywhere; never readable by an agent.
+- **New row, the private index** (confidential: the path of every tracked file in the working folder):
+  `<data>/snapshots/<thread>/index`. Same life.
+- **New row, `git_snapshot`** (internal: commit and tree ids, the checkout's `HEAD` then, times, counts):
+  `saffron.db`. Deleted with the thread (cascade).
+- **Events** (existing row): the new `snapshot` event (kind, outcome, number, commit id, code, counts; no path).
+- **What the user sees** (existing "diffs" assessment): file paths and file contents of the working folder, drawn in
+  the Changes panel, held in memory for the one open file. Not stored again, not sent.
+- **Logs** (existing row): counts, kinds, codes and timings for snapshots and diffs; never a path, a name, an id of
+  a commit or a line (section 12).
+- **Nothing new for a processor:** no diff and no snapshot is sent to the provider in 2d. `thread.diff` for a
+  reviewer agent (slices 3 and 4) will be, and is assessed then.
+- **The user's repository:** no row. V2d-14 says whether object files' modification times change there.
+
+## 17. Risks this slice adds or changes
+
+New rows for the register (Open, owner Gareth Hughes, review pending), to be added at build:
+
+| ID | Risk | L | I | Treatment in 2d |
+|---|---|---|---|---|
+| R-043 | A thread's snapshots are a second copy of the working folder's changing content, and for My checkout of the user's uncommitted and untracked files, secrets included when they are not ignored, kept for the thread's life | Medium | Medium | In the data folder (0700), not in the user's repository, so no push, clone or other tool carries it (O-1); ignored files are never read; no agent can read it; deleted with the thread in every path; never logged or sent. Residual: a long-lived thread keeps old content for as long; a backup of the data folder holds it |
+| R-044 | The store borrows objects from the user's repository. If the user discards history and git later prunes it, a snapshot that borrowed from it cannot be read | Low | Medium | New content is always written to the store; a read that fails says "can no longer be read" and nothing else breaks; captures go on. Residual: "Run again from here" (slice 4) inherits it and must copy what a restore point needs, or say it cannot |
+| R-045 | The diff shows what changed in the folder between two moments, not who changed it: the user's edits during a turn, or another thread's in the same checkout, look like the thread's | Medium | Low | A before-turn marker keeps between-turn edits out of "This round" and notes them on "Whole thread"; My checkout's panel says what it is showing; New worktree is the default. Residual: edits during a turn |
+| R-046 | Saffron's unsandboxed git reads a tree an agent wrote: attributes, nested repositories, links, special files, hostile names and content, very many or very large files | Medium | High | Its own git folder and config (the repository's is never read); `info/attributes` unsetting every converting attribute, with filter pairs behind; hooks off; Saffron vets every path with `lstat` before git sees it and never passes a folder; literal pathspecs and NUL-separated paths; bounds and timeouts; the hostile tests per git version in CI. Residual: a file swapped between Saffron's look and git's; a bug in git's own hashing or diffing of hostile content; a borrowed object whose bytes do not match its name in a repository unpacked from an archive |
+| R-047 | Not everything is recorded: ignored files, nested repositories (a tool that runs `git init`, such as `cargo new`), files over 50 MiB, files the user's index marks unchanged, and (for the diff) names that are not UTF-8. A change there is not in the panel | Medium | Medium | Skips are counted and said in the panel; ignored files are AC-4's own rule. Residual: an agent's change to an ignored file (a `.env`) is invisible, and later not restorable |
+| R-048 | The store only grows: loose objects, no repack, no cap | Low | Low | Only changed content is stored; deleted with the thread. Later: a repack, a cap (O-13) |
+| R-049 | A snapshot delays the turn it precedes (up to 120 s for a baseline, 30 s later) and costs disk and CPU on a very large tree | Low | Low | The index is seeded from the checkout's and kept warm; the scope is the working folder; bounds fail fast with a reason; V2d-13 measures. Residual: a repository where the seed must come from `HEAD` |
+| R-050 | A diff is read to judge what an agent did; text that hides or reorders itself (direction marks, zero-width and control characters), or a line cut at the panel's edge, could mislead | Low | Medium | Those characters are drawn as a visible mark; tabs are expanded; long lines and long files are cut with a count, never silently. Residual: look-alike letters; a change beyond the bounds is counted, not shown |
+
+Changed rows:
+
+| ID | Change |
+|---|---|
+| R-003 | "Shadow snapshots keep every step's tree" becomes true in 2d, for the files section 3.1 covers |
+| R-032 | The same rule for the new commands; for them the repository's own config is not read at all (V2d-15), and the store's config is checked before every call |
+| R-034 | "Reviewed in the diff" now exists. What the diff does not show (R-047) is not reviewed there: a planted file in an ignored folder or a nested repository |
+| R-035 | From 2d a baseline records the working folder before the thread's first turn, so what an agent overwrote can be recovered by hand from the thread's store. 2d builds **no undo**: restoring is slice 4. Still not recorded: ignored files. Two threads in one checkout each record the other's edits as their own (R-045) |
+| R-037 | Unchanged; the snapshot store adds a small folder per thread beside the worktree |
+| R-039 | A crash-cut turn's leftovers are tidied before the catch-up snapshot (`IProvider.TidyAsync`), so they are not recorded as changes |
+| R-040 | A moved repository: snapshots fail `repository_unreachable`; deleting the thread still removes all of its snapshots |
+
+## 18. Alternatives considered
+
+- **Snapshots in the user's repository under `refs/saffron/`** (ADR 0012 as first read). Section 2 and O-1.
+- **One store per project**, shared by its threads. Fewer duplicate objects between threads, but deleting a thread
+  would leave its objects until a prune, and one thread's store failure would be every thread's. Rejected for 2d.
+- **`GIT_OBJECT_DIRECTORY` in the data folder with the refs still in the user's repository.** The refs would name
+  objects the user's own git cannot find: `git fsck` and `git gc` there would report them. Rejected.
+- **`git stash create`.** It makes a commit of the tracked changes without touching anything, but it runs in the
+  user's repository with its config, leaves out untracked files unless told, and needs a `HEAD`. Rejected.
+- **`git add -A` with the private index.** One command instead of three, but git then chooses the paths: a nested
+  repository with no commit fails the whole command, a huge file is hashed whatever its size, and a folder is
+  opened without Saffron having looked. Rejected (D-5).
+- **`git status --porcelain=v2`** to list changes, as 2c's inspection does. It compares with `HEAD`, which the
+  store does not have. Rejected (section 3.3).
+- **Copying the files** (no git): a second full copy per turn, no sharing with the repository, and a diff engine
+  to write or a package to add. Rejected.
+- **LibGit2Sharp or a diff library.** The plan's Alternative F stands; no package is added.
+- **Reading the patch for every file at once.** One git call, but a large change would be parsed whole before the
+  first line shows, and most files are never opened. Rejected for a list first and a patch per opened file.
+- **Rename detection.** O-10.
+- **A snapshot only after turns** (no before-turn marker). O-4.
+- **Honouring the tree's attributes** (LFS pointers, line-ending normalisation, as the user's commit would store
+  them). O-3.
+- **Watching the folder** and snapshotting on change. Out of scope by the brief, and against "no polling timers".
+
 ## Open Questions
 
-To be filled by the architect. Each question gets a recommendation, which is taken and marked
-pending review.
+The owner chose to run without stopping: each question has a recommendation, taken on his behalf and **pending
+review by Gareth Hughes**.
+
+**O-1 Where do snapshots live?** (The one question that departs from a settled decision.)
+- *(a) In the user's repository, under `refs/saffron/threads/<thread>/<n>`*, as ADR 0012 has been read.
+  Consequence: section 2's table. `git push --mirror` publishes a My checkout baseline; `git log --all` shows a
+  commit per turn; another thread's agent can read a baseline; objects outlive a deleted thread until a prune; a
+  moved repository keeps the refs; snapshot commands read the repository's config.
+- *(b) In a store of Saffron's own per thread, in the data folder, borrowing the repository's objects.*
+  Consequence: nothing in the user's repository; deletion is a folder; agents cannot read it; the repository's
+  config is not read; a snapshot can become unreadable if the user prunes history it borrowed (R-044); a later
+  slice that wants a snapshot's objects in the user's repository must copy them.
+- *(c) One such store per project.* Consequence: as (b), but deletion leaves objects and failures are shared.
+- **Recommendation: (b).**
+- **Answer: (b), taken as recommended on the owner's behalf, pending review. This amends ADR 0012.**
+
+**O-2 What does the private index start from?**
+- *(a) A copy of the checkout's own index; `HEAD`'s tree if the copy cannot be used; empty if there is no `HEAD`.*
+  Consequence: the first snapshot is as fast as `git status`; a sparse checkout's skipped files are respected;
+  "tracked" is what the user's git tracks at that moment. The user's index is read, never written.
+- *(b) `HEAD`'s tree always.* Consequence: simple, but the first snapshot hashes every tracked file, and a sparse
+  checkout's missing files look deleted in every snapshot.
+- *(c) Empty.* Consequence: a tracked file that also matches an ignore pattern is never recorded.
+- **Recommendation: (a)**, with (b) if V2d-3 finds a case that goes wrong silently.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-3 Does a snapshot store files as they are, or as the user's git would?**
+- *(a) As they are, byte for byte:* no filter, no line-ending conversion, no `ident`, no re-encoding.
+  Consequence: no program runs and no attribute can break a snapshot; a later restore is exact; a Git LFS file is
+  stored whole (or skipped over 50 MiB), not as a pointer.
+- *(b) As a commit would store them.* Consequence: the user's own LFS program runs on every snapshot and writes
+  into a git folder; a hostile attribute can fail or slow every snapshot.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-4 A snapshot before every turn as well?**
+- *(a) Yes, written only when the folder changed since the last snapshot.* Consequence: "This round" is the
+  turn's own change even when the user edited between turns; one more look at the tree per turn (V2d-13 says how
+  long); a turn waits for it, at most 30 s.
+- *(b) No.* Consequence: whatever the user did between turns shows as the next round's change.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-5 A turn that changed nothing: is a snapshot still written?**
+- *(a) Yes.* Consequence: one small commit per turn; "This round" then says "No changes in this round".
+- *(b) No.* Consequence: "This round" would show an earlier round's change.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-6 A project opened at a subfolder of a repository: what is recorded?**
+- *(a) The working folder only.* Consequence: the agent can write nowhere else, so nothing is missed; the rest of
+  a monorepo is neither read nor shown.
+- *(b) The whole work tree.* Consequence: the user's work elsewhere in the repository is copied and shown.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-7 A repository inside the folder (the agent ran `git init`, or `cargo new` did).**
+- *(a) Not recorded; counted; the panel says so.* Consequence: its files do not show in the diff. Safe: Saffron's
+  git never opens a git folder an agent made.
+- *(b) Record its files as ordinary files.* Consequence: needs git to add paths beneath a nested repository,
+  which it resists, or Saffron to hash them itself.
+- *(c) Record it as git does, one entry naming its commit.* Consequence: git reads the nested repository; a
+  nested repository with no commit fails the snapshot.
+- **Recommendation: (a)** for 2d, with (b) as a later refinement if it bites.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-8 The bounds.** Snapshot: a file over 50 MiB is skipped; more than 20,000 new or changed paths, or 512 MiB in
+them, fails the snapshot. Diff: 2,000 files listed; a file over 1 MiB is not rendered; 20,000 lines of a file;
+2,000 characters of a line; three lines of context.
+- **Recommendation: as stated**, all in typed options, to be adjusted after V2d-13 and V2d-16.
+- **Answer: as stated, taken on the owner's behalf, pending review.**
+
+**O-9 Does a turn wait for its snapshot?**
+- *(a) The first turn waits for the baseline, up to 120 s; later turns wait up to 30 s; then the turn starts
+  without one.* Consequence: a first turn on a very large repository can start late, with "Recording the starting
+  point…" shown (DQ-77); without a baseline the first turn's changes could never be shown.
+- *(b) Never wait.* Consequence: the agent may already be writing while the "before" is taken.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-10 Rename detection in the list?**
+- *(a) Off:* a rename is a D and an A. Consequence: matches the frame's three marks; fast.
+- *(b) On.* Consequence: an R mark the frame does not draw; slower on large changes.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-11 How does the thread say that changes could not be recorded (AC-7)?**
+- *(a) A line in the Changes panel, the Diff button's accessible name, and the event log.* Consequence: with the
+  panel closed, a sighted user sees nothing until they open it.
+- *(b) Also a line in the thread itself.* Consequence: a new kind of row with no frame (DQ-75).
+- **Recommendation: (a)**, with (b) put to the designer.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-12 Is the panel's open state remembered?**
+- *(a) One flag for the window, in memory, closed at start.* (b) Per thread, stored.
+- **Recommendation: (a)**; (b) when the settings slice gives view state a home.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-13 How long are snapshots kept?**
+- *(a) Until the thread is deleted; no cap.* Consequence: R-043 and R-048.
+- *(b) A cap by age or size.* Consequence: an old round's diff, and later its restore point, disappear.
+- **Recommendation: (a)** for 2d.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-14 A thread with no baseline** (made before 2d, or its baseline failed).
+- *(a) Its first written snapshot is a late baseline, and the panel says from when changes are recorded.*
+- *(b) No diff for such a thread.*
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-15 The snapshot commit's parent and identity.**
+- *(a) Parent: the thread's previous snapshot, none for the first; the checkout's `HEAD` recorded in the row.
+  Identity `Saffron <saffron@localhost>`, dates from the engine's clock in UTC.*
+- *(b) The first snapshot's parent is the checkout's `HEAD`; the user's identity.* Consequence: the store's
+  history depends on an object the user may prune; a snapshot looks like the user's commit.
+- **Recommendation: (a).**
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+**O-16 Snapshots where there is no repository** (the Scratchpad, a plain folder, a repository Saffron cannot
+use). With O-1 (b) nothing but the borrowed objects and the seed needs the user's repository, so a store could
+stand alone there and those threads could have a diff too.
+- *(a) Not in 2d:* AC-9 and the brief say no snapshot, and the panel says why. (b) Build it now.
+- **Recommendation: (a)**, noted as a cheap later step.
+- **Answer: (a), taken as recommended on the owner's behalf, pending review.**
+
+### For the designer
+
+Numbers continue from DQ-64 (feature 0004). None blocks the build: each has the minimal state given. To be copied
+into the Saffron collection's designer-questions note.
+
+- **DQ-65** The D mark: no frame draws a deleted file (built: `danger`, as A is `ok`). And M: it inherits the row's
+  colour.
+- **DQ-66** A file list longer than the panel: the frame gives it no height limit (built: 8 rows, then it scrolls).
+- **DQ-67** The panel with nothing to list: Scratchpad, not a repository, git missing, nothing recorded yet, a first
+  turn still running, no changes, cannot be read, too many to list (section 10.2's sentences).
+- **DQ-68** A file that is not rendered: binary, too large, a mode change only, a link, a nested repository, an
+  empty file; and the last line of a cut diff ("4,512 more lines not shown.").
+- **DQ-69** The frame draws one `@@ <path>` line. What a second hunk's line says (built: git's `@@ -a,b +c,d @@`),
+  and whether line numbers are ever shown.
+- **DQ-70** A line longer than the panel: the frame clips it (built: clipped, cut at 2,000 characters). Horizontal
+  scrolling, or wrapping?
+- **DQ-71** The panel when the window is narrow: 420 does not fit beside the thread at the minimum size (built: it
+  narrows to 300; section 10.5).
+- **DQ-72** The Diff button beside the placeholder Events and Delete buttons (DQ-16, DQ-23): order; and a mark on
+  it when changes could not be recorded.
+- **DQ-73** The lines under the file list: "Showing the last finished round.", "Recording changes…", "Includes
+  changes made outside this thread.", the skip counts, and My checkout's "Everything that changed in this folder
+  since the thread began."
+- **DQ-74** Tab width in the diff (built: 8, the CSS default for the frame's `white-space: pre`), and how a hidden
+  or direction-changing character is drawn (built: the replacement mark).
+- **DQ-75** Whether the thread itself carries a line when changes could not be recorded (O-11).
+- **DQ-76** Ctrl+D once the terminal drawer exists: in a shell it means end of input (DQ-6's family).
+- **DQ-77** "Recording the starting point…" under the composer while a first turn waits for its baseline (as
+  DQ-54's "Making a worktree…").
+- **DQ-78** A long path in the file list: the frame cuts the end (built: as drawn; the file's name is what gets
+  cut). The start instead?
+- Still open and touched: **DQ-7** (hover, pressed, focus and disabled for the scope buttons, the file rows and the
+  Diff button), **DQ-16**, **DQ-23**.
 
 ## Decisions
 
@@ -118,6 +1473,75 @@ pending review.
 - Brief defaults, pending review: a baseline snapshot before the first turn; no snapshot without a
   repository (AC-9); a snapshot failure never fails a turn (AC-7); the Commit controls the frame
   draws are left out.
+
+Settled earlier and relied on, not reopened: ADR 0028 (the pinned git, the environment from nothing, the override
+pairs, includes refused, one place for arguments); ADR 0027 (workspaces, worktrees, deletion's order and its
+pending record); ADR 0030 (agents' git is read only; the guard); ADR 0011 (the `snapshot` event kind); ADR 0022
+(a thread's files are one folder, deleted with it); ADR 0015 and 0017; the 1 px Linux tolerance.
+
+Taken by the architect on the owner's behalf. **All pending review by Gareth Hughes.**
+
+| # | Decision | Why | Departs from |
+|---|---|---|---|
+| D-1 | Snapshots live in a bare store of Saffron's own per thread, `<data>/snapshots/<thread>/store.git`, borrowing the repository's objects through alternates; the ref name of ADR 0012 is kept inside it (O-1, section 2) | Nothing in the user's repository to push, show, prune or read; deletion is a folder; the repository's config is never read | **ADR 0012 as read** by the plan's inventory row and this brief's Notes ("in the user's repository"); AC-1 and AC-8 sharpened |
+| D-2 | A snapshot covers the thread's working folder: tracked files, and untracked files that are not ignored (O-6, section 3.1) | The agent can write nowhere else | Nothing |
+| D-3 | The private index is `<data>/snapshots/<thread>/index`, seeded once from a copy of the checkout's own index, else `HEAD`'s tree, else empty, and kept for the thread's life (O-2) | Fast first snapshot; warm afterwards; the user's index only read | Nothing |
+| D-4 | Snapshots are byte-exact: the store's `info/attributes` unsets `text`, `eol`, `filter`, `ident` and `working-tree-encoding` for every path; every filter driver in any scope is also emptied (O-3, section 3.2) | No program runs; no attribute can break or alter a snapshot | ADR 0028's "system and global config stay (Git LFS)", for snapshot commands only |
+| D-5 | Saffron chooses every path: `diff-files` and `ls-files --others` list, Saffron vets each with `lstat` (type, size, parents), `update-index --stdin` takes only what passed; never `git add -A`, never a folder (section 3.4) | A nested repository, a huge file or a special file must not reach git | Nothing |
+| D-6 | The commit: `commit-tree`, identity `Saffron <saffron@localhost>`, UTC dates from the engine's clock, message `saffron snapshot <n> <kind>`, never signed, parent the previous snapshot, `HEAD` recorded in the row; the ref written only if absent, no reflog (O-15, section 3.5) | Not the user's commit; repeatable; no tie to prunable history | Nothing |
+| D-7 | Four moments: a baseline before the first turn; a before-turn marker when the folder moved; an after-turn snapshot always; a catch-up at start (O-4, O-5, O-9, section 6.1) | "This round" is the turn's own change; a round with no change says so; nothing is lost to a crash | The brief's "after every turn", widened |
+| D-8 | One gate per thread; the after-turn snapshot starts after the turn's end is flushed; a snapshot failure is an event and a flag and never touches the turn (section 6.3) | AC-7 | Nothing |
+| D-9 | A thread with no baseline gets a late baseline; a snapshot after a failed attempt is marked as covering a gap; the panel says both (O-14, section 5) | Honest about what was not recorded | Nothing |
+| D-10 | "This round" and "Whole thread" are chosen by one function, `SnapshotPairs.For` (section 5) | Slice 4 redefines a round in one place | Nothing |
+| D-11 | Nested repositories and submodules are not recorded; counted and said (O-7) | Saffron's git never opens a git folder an agent made (ADR 0028, review F1) | Nothing |
+| D-12 | `IProvider.TidyAsync`: the engine asks the adapter to run a cut-short turn's leftover tidy-up before a catch-up snapshot (section 6.2) | The runtime's placeholders must not show as changes | Feature 0004, X2c-B4 ("before the thread's next turn"), moved earlier |
+| D-13 | `git_snapshot` in migration `0005_git_snapshots.sql`, keyed by thread and `n`, with kind, commit and tree ids, `head_commit`, the step, the event, `gap` and the skip counts (section 7.1) | Typed, cascaded, what sections 5 and 6 need | The plan's column names `seq` and `commit_sha` |
+| D-14 | The `snapshot` event: kind, outcome, number, commit, code, counts; not an item; no path (section 7.2) | AC-2; the event log is the audit trail | Nothing |
+| D-15 | The diff is plumbing against the store: `diff-tree --raw -z` for the list, `diff-tree -p` per opened file, `--no-ext-diff --no-textconv --no-renames`, no tree attributes, text or binary by content (O-10, section 8.1) | AC-5; the frame's three marks | Nothing |
+| D-16 | The bounds of section 8.3, in typed options (O-8) | AC-6 | The plan's "a file over 5,000 changed lines starts collapsed" (not built: one file is open at a time) |
+| D-17 | Diff text and paths are made safe to draw in Core: controls, direction and zero-width characters shown as a mark, tabs expanded, long lines cut (section 8.2) | The diff is where an agent's work is judged (R-050) | Nothing |
+| D-18 | A separate `IChangesService` in Contracts with two streams; a file is named by an opaque id; lines arrive in batches of at most 2,000, at most 30 a second (sections 8.4 and 9.1) | Nothing but applying batches on the UI thread; the UI never sends a path | Nothing |
+| D-19 | "Changes could not be recorded" is a line in the panel, the Diff button's accessible name and a failed `snapshot` event (O-11) | AC-7 without a new kind of thread row | AC-7's "the thread says", sharpened |
+| D-20 | The panel is three parts (frame and header row, file list, diff list); the Commit bar is left out (section 10.7) | Slice 5 swaps parts and undoes nothing | The frame's Commit bar (the brief's default) |
+| D-21 | The sentences of section 10.2 for every state the frame does not draw | No frame; minimal and plain | Nothing |
+| D-22 | The Diff button and Ctrl+D toggle one in-memory flag for the window, closed at start; the button is drawn for every thread (O-12, section 10.3) | A Scratchpad thread must be able to say why it is empty (AC-9) | Nothing |
+| D-23 | The panel is 420 wide and narrows to 300 at the minimum window (section 10.5) | 420 leaves the thread 236 px at 960 | The frame's fixed 420, below 1,080 wide |
+| D-24 | The file list shows at most 8 rows and scrolls; D is drawn in `danger` (section 10.1) | The frame gives no limit and draws no D | Nothing |
+| D-25 | Deleting a thread deletes `<data>/snapshots/<thread>/` in `RemoveFilesAsync`; orphans are swept at start; no git and no new pending field (section 11.1) | AC-8 in every path, with or without the repository | Nothing |
+| D-26 | Snapshots are kept until the thread is deleted; no cap, no repack (O-13) | Small slice; R-048 | Nothing |
+| D-27 | Agents cannot read or write snapshots; the git guard is unchanged (section 11.3) | The store is in the data folder | Nothing |
+| D-28 | Never logged: paths, file names, ref names, commit and tree ids, diff lines, git's output (section 12) | Personal data and contents | Nothing |
+| D-29 | The runner gains standard input, an output cap per call and extra variables; every index command must carry the private index or is not started (sections 3.2 and 3.3) | NUL-separated paths cannot go on a command line safely; a missing variable must fail closed | ADR 0028 point 8's single 1 MiB cap |
+| D-30 | No snapshot without a repository in 2d, although the store would allow one (O-16) | AC-9 and the brief | Nothing |
+
+## ADRs this design needs
+
+For the `decision-log` skill, once the owner has reviewed O-1 to O-16 and D-1 to D-30. Not written by the
+architect.
+
+1. **New ADR, where snapshots live and how one is made** (D-1 to D-6, D-11, D-29): **amends
+   [0012](../decisions/0012-git-snapshots-and-publish.md)** (the snapshot's place: Saffron's own store per thread,
+   not the user's repository; what a snapshot covers; byte-exact content) and
+   [0005](../decisions/0005-app-data-sqlite-and-saffron-files.md) (the data folder's `snapshots/`); refines
+   [0028](../decisions/0028-saffron-runs-git-against-untrusted-repositories.md) (the new commands, the store's
+   attributes and pairs, the runner's additions, global filter drivers emptied for snapshots).
+2. **New ADR, when snapshots are taken and what is recorded** (D-7 to D-10, D-12 to D-14, D-30): amends
+   [0011](../decisions/0011-thread-model.md) (the `snapshot` event's payload, the before-turn marker, a failure
+   never changing a turn) and [0029](../decisions/0029-slice-2c-spawn-contract-and-isolation-canary.md) (Z-1's
+   tidy-up callable before a catch-up snapshot).
+3. **New ADR, the diff and the Changes panel** (D-15 to D-24): the plumbing diff, its bounds, text made safe to
+   draw, `IChangesService`, the panel's parts and its undrawn states; refines
+   [0017](../decisions/0017-performance-budgets.md) (how the 20,000-line budget is met) and
+   [0015](../decisions/0015-design-fidelity.md) (the geometry fixture, the left-out Commit bar).
+4. **With 1:** deletion and retention (D-25 to D-27), amending [0022](../decisions/0022-blobs-per-thread.md)'s
+   pattern to a third per-thread folder, and [0027](../decisions/0027-projects-and-worktrees.md)'s deletion order.
+5. **Migration note** with 2: `0005_git_snapshots.sql`.
+6. Register: R-043 to R-050 added; R-003, R-032, R-034, R-035, R-037, R-039, R-040 updated (section 17).
+7. `AGENTS.md` (by the lead, not the architect): Status (2d designed); Open gains the 2d items pending review,
+   O-1 first; the settled line for ADR 0012 gains "amended by" once the owner has answered O-1; "Where code goes"
+   gains the snapshot store and `Saffron.Core/Changes`.
+8. `docs/privacy/data-inventory.md` and PIA 0001: the rows of section 16, the inventory's "the project's own git
+   store, under `refs/saffron/`" corrected if O-1 (b) stands.
 
 ## Notes
 
@@ -135,3 +1559,36 @@ pending review.
   state's "asks before a command" half is shown as far as 2b's was.
 - Designer questions continue from DQ-65; owner items go in the Squirrel Notes note "Saffron — for
   Gareth: decisions and things to do". Risks continue from R-043.
+
+From the design (architect, 2026-12-01):
+
+- **How the brief's Notes above were answered.** The first: section 2 (what a mirror push, `gc` and a clone see,
+  and why the store is moved out of the repository) and section 5 (the baseline does hold the user's uncommitted
+  work; R-043). The second: section 4. The third: section 11.3. The fourth: section 8.1 goes further than
+  "neutralise local diff drivers": the repository's config is not read, no tree attribute is read for a diff, and
+  both flags are passed.
+- **Owner items for the note:** O-1 (the departure from ADR 0012) first; O-3 (a Git LFS file is stored whole or
+  skipped); O-7 (a `cargo new` folder does not show in the diff); O-8's numbers; R-035's wording ("no undo until
+  2d" becomes "recoverable by hand from 2d, restore in slice 4"); Y-1 still blocks the command half of the end
+  state.
+- **Designer questions** DQ-65 to DQ-78 above go in the designer-questions note.
+- **Corrections-log patterns applied:** 3 (each enforcing line broken once: section 14's S1 to S15, with the cases
+  where one lock alone stays green said in advance); 4 (what a mitigation does not cover: sections 3.2, 4, 5 and
+  17); 10 (cheap confirmation: every unverified claim is a V2d check with its commands, expected result and what
+  changes, and a positive control where a check could pass vacuously).
+- **Things I could not check** (no shell): any git behaviour beyond what git-scm.com states. In particular: a bare
+  store used with `--work-tree`; that git leaves the work tree's `.git` out; how `ls-files --others` prints a
+  nested repository; whether one line of `info/attributes` beats every tree attribute for `ident` and
+  `working-tree-encoding`; whether a copied index with split, sparse or unmerged content reads from another git
+  folder; whether `diff-files` honours skip-worktree bits without `core.sparseCheckout`; whether git touches
+  borrowed object files' times; which errors git gives for a file changing under it; every timing in section 3.6;
+  how `VirtualList` behaves with 20,000 fixed rows in a 420 px column; whether the privacy guard and the
+  architecture tests pass with this document and design (not run). The environment variables for the commit's
+  author and committer **names** were not quoted from the documentation, so the design sets the identity with
+  `-c user.name` and `-c user.email` as the canary commit already does, and only the dates by variable (quoted).
+- **Read from the code, not from feature 0004,** where they differ: `worktree add --no-checkout` then `reset
+  --hard`; the config scan before every command; `status` with `--no-optional-locks`; a checkout thread of an
+  unsupported repository has no git dirs recorded (so it gets no snapshot); the transcript and the event log are
+  on Saffron's own `VirtualList`, not `CollectionView`, and the diff uses the same.
+- **For the developers:** `docs/design/README.md` screen 1 and flows C to E, then `Main.dc.html` lines 101 to 109
+  and 189 to 224, `WsDone.dc.html` lines 109 to 136 and `WsRounds.dc.html` lines 117 to 146. Do not `cd`.
