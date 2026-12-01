@@ -95,6 +95,19 @@ Use a throwaway repository: a My checkout thread writes in it. Delete afterwards
 Keep left, and the CLI's folders named after the repository and the data folder under `~/.claude/projects/`,
 `/tmp/claude-<uid>/` and `~/.cache/claude-cli-nodejs/`.
 
+## Slice 2d: snapshots and the diff (feature 0005, section 14.1)
+
+A project turn now waits for the snapshot of its end before the harness exits, and prints it (`snapshot of the turn's end:`).
+
+```sh
+$H changes --data $D --thread <id>                       # both scopes as the Changes panel is told them: files, notes, recording
+$H changes --data $D --thread <id> --scope whole --open 1   # and one file's header, lines and timings
+```
+
+`--open` prints file content: use a throwaway repository. The thread's store is `$D/saffron/snapshots/<id>/store.git`; any
+git reads it (`git --git-dir=... log refs/saffron/threads/<id>/1`). `scripts/fidelity/check-slice2d.sh` with `PARTS=real`
+opens the same data folder in the app itself.
+
 ## The keychain
 
 `secrets` drives the real `LibsecretSecretStore`. It runs only on a private bus, from

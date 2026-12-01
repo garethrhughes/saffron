@@ -14,8 +14,12 @@ in a store of Saffron's own in the data folder, not in the user's repository (O-
 Gareth Hughes.**
 **Pre-build checks run** by the engine developer, 2026-12-01 ([section 13.1](#131-results-engine-developer-2026-12-01-git-2530-linux)):
 V2d-1 to V2d-15 ran on git 2.53.0; no stop condition was hit and O-1's store works as designed. Eight departures,
-Z2d-1 to Z2d-8, are adopted and written into the sections they touch, **pending review by Gareth Hughes**. Still
-owed: V2d-16 (needs the panel: stream C), the floor git 2.35.2, cold-cache timings.
+Z2d-1 to Z2d-8, are adopted and written into the sections they touch, **pending review by Gareth Hughes**. V2d-16
+was run by stream C and again at integration (13.1). Still owed: the floor git 2.35.2, cold-cache timings.
+**Streams A, B and C integrated and run together** by the engine developer, 2026-12-01
+([section 14.1](#141-integrated-run-2026-12-01)): against real git in twenty integrated tests, live against CLI 2.1.333
+through the harness, and in the Linux head on real snapshots. Two of stream B's twelve assumptions about the real git
+tool did not hold and are fixed. Departures X2d-I1 to X2d-I10, **pending review by Gareth Hughes**.
 **Step 0 built** by the engine developer, 2026-12-01 ([section 15](#15-workstreams), "Step 0 as built"): the Contracts
 additions (frozen), the Core interfaces with placeholders, the store members, the pending migration and the fakes.
 Five departures, X2d-0-1 to X2d-0-5, **pending review by Gareth Hughes**; section 9 is corrected to match the code.
@@ -1376,7 +1380,7 @@ behind a link must go through `--force-remove`) and Z2d-2 (git dies with SIGBUS 
 | V2d-13 | `v13-cost.sh` on a clone of this repository (1,402 files, 52 MB) and on `v13-make-large.sh`'s synthetic one (100,001 files, 970 MB, packed); warm cache (no root to drop it) | **Passed; one finding (Z2d-8)** | Section 3.6's table. Unchanged tree 26 ms and 131 to 135 ms; 10 files 39 ms and 158 to 182 ms; seed from `HEAD`'s tree 157 ms and 7.1 s; 5,000 new files 0.87 s and 1.0 s, the same with `core.fsyncMethod=batch`. Racy files: a seed taken in the checkout's own second makes `diff-files` re-read them at every capture until the private index is next written | 3.6. O-4 stays. No `batch` pair |
 | V2d-14 | `find … -newer mark` after V2d-2; `v14-freshen.sh`: a snapshot of a file put back to its committed bytes, with the repository's objects loose, packed, and made read-only | **Passed with the allowed case (Z2d-6)** | After V2d-2: nothing under the user's git folder is newer. When the content is already there: the borrowed blob and tree files (loose), or the one pack file (packed), have a new modification time and the same bytes (`utimensat` in the trace), read-only or not; the content is not written to the store again | Section 2; 3.7's test; section 16 |
 | V2d-15 | `v15-strace.sh`: `strace -f` (opens, execs, and every call that changes a file) around two snapshots and around commands 3, 4, 12 to 16, against a repository whose config has an fsmonitor program, an include, a required filter, `core.hooksPath`, hooks, `info/attributes` naming the filter. **Control:** the same snapshot with the git folder the user's | **Passed (stop condition not hit)** | 0 opens of the user's `config` in all three traces; the only programs started are `git` (and the script's own `bash`, `env`, `rm`); no marker. Under the user's git folder only `objects/` is opened, read-only: loose objects, `pack/`, and `info/alternates`, `commit-graph`, `multi-pack-index` (absent here); no open for writing; the one changing call is V2d-14's `utimensat`. Config opened: the store's only. Attributes opened: the store's `info/attributes`, the tree's `.gitattributes`, and `/etc/gitattributes` (Z2d-5; not opened with `GIT_ATTR_NOSYSTEM=1`). Command 2 opens the user's config, by design. Control: 12 opens of the user's config, and the filter, both hooks and the included fsmonitor program ran | Section 2; 3.2's environment |
-| V2d-16 | Stream C, 2026-12-01, once the view models and a first cut of the panel existed and before the lists were finished on it: `scripts/fidelity/run-headless.sh <dir> --fidelity-fixture changes-20000-lines --fidelity-measure 6` (`Fidelity/Gtk4Shell.Changes.cs`; also the `perf` part of `check-slice2d.sh`). The hook closes the panel, opens it and writes `perf.json`: 20,000 rows of 20.4 px in one `VirtualList` with `FixedRowHeight`, the fake sending its eleven batches unpaced (the worst case: the engine paces them at 30 a second); every post to the UI thread timed by a wrapper the fidelity build puts round the dispatcher; frames from the GTK frame clock's before-paint to after-paint; then 6 s of scrolling in 240 px steps, End and Home; the box of the fixture's one 5,000-character line; Whole thread's 2,000 files, 60 Down keys and End. Debug build, Xvfb, GTK's cairo renderer, six runs on the final code, **on a machine the other two streams share and may have been building on (not checked)** | **Passed for the first lines and the long line. The post and frame targets were met in four runs of six** | **First lines:** applied 4.4 to 35.8 ms after the panel was asked to open, painted 36.6 to 139.5 ms (target 300 ms). All 20,000 lines painted 45.3 to 139.5 ms. **Longest post while the batches arrive:** 2.3, 2.3, 3.4 and 4.1 ms in four runs; **21.4 and 75.4 ms in the two runs that were slow throughout** (13 posts each; nothing else in those runs separates the panel from the machine). **Frames while loading:** longest 25.0 to 91.0 ms, one or two frames over 16.7 ms in every run (the frame that first lays the panel out). **Scrolling:** p50 6.1 to 7.5 ms; p95 7.2 to 8.1 ms in three runs, 13.7, 13.8 and 27.5 ms in the others; longest 20.7 to 82.7 ms; 1 frame over 16.7 ms of about 408 in three runs, 8, 11 and 50 in the others. 50 row views after loading, 116 after scrolling (four pools, one per look), never more; scroll extent 408,020 px (20,000 x 20.4 + 20) with no misbehaviour seen. **The 5,000-character line:** its row is 419 by 20 (the panel's width; 20.4 placed on whole pixels), its label 403 wide from the 16 px padding, the list's horizontal extent 419 for a 419 page: clipped at the row's edge, no sideways growth, the row keeps its height (also in the 2x captures). **2,000 files:** the list painted 36.8 to 46.9 ms after the scope was switched (92.5 ms in the slowest run); longest post 9.5 to 16.0 ms; 49 row views; holding Down: longest frame 19.5 to 44.3 ms | Nothing in the design: batches stay at 500 then 2,000, and the diff list does not page its rows. One thing was built because of what it found: a list's rows are made off the UI thread (the 2,000-file reset took a 16.9 ms post in the first run, before that change; 9.5 to 16.0 ms after). **Recommended and owed:** run it again on a quiet machine and on a Release build before the numbers are fixed against [ADR 0017](../decisions/0017-performance-budgets.md); the two slow runs cannot be told from a busy machine here. It is printed and not asserted |
+| V2d-16 | Stream C, 2026-12-01, once the view models and a first cut of the panel existed and before the lists were finished on it: `scripts/fidelity/run-headless.sh <dir> --fidelity-fixture changes-20000-lines --fidelity-measure 6` (`Fidelity/Gtk4Shell.Changes.cs`; also the `perf` part of `check-slice2d.sh`). The hook closes the panel, opens it and writes `perf.json`: 20,000 rows of 20.4 px in one `VirtualList` with `FixedRowHeight`, the fake sending its eleven batches unpaced (the worst case: the engine paces them at 30 a second); every post to the UI thread timed by a wrapper the fidelity build puts round the dispatcher; frames from the GTK frame clock's before-paint to after-paint; then 6 s of scrolling in 240 px steps, End and Home; the box of the fixture's one 5,000-character line; Whole thread's 2,000 files, 60 Down keys and End. Debug build, Xvfb, GTK's cairo renderer, six runs on the final code, **on a machine the other two streams share and may have been building on (not checked)** | **Passed for the first lines and the long line. The post and frame targets were met in four runs of six** | **First lines:** applied 4.4 to 35.8 ms after the panel was asked to open, painted 36.6 to 139.5 ms (target 300 ms). All 20,000 lines painted 45.3 to 139.5 ms. **Longest post while the batches arrive:** 2.3, 2.3, 3.4 and 4.1 ms in four runs; **21.4 and 75.4 ms in the two runs that were slow throughout** (13 posts each; nothing else in those runs separates the panel from the machine). **Frames while loading:** longest 25.0 to 91.0 ms, one or two frames over 16.7 ms in every run (the frame that first lays the panel out). **Scrolling:** p50 6.1 to 7.5 ms; p95 7.2 to 8.1 ms in three runs, 13.7, 13.8 and 27.5 ms in the others; longest 20.7 to 82.7 ms; 1 frame over 16.7 ms of about 408 in three runs, 8, 11 and 50 in the others. 50 row views after loading, 116 after scrolling (four pools, one per look), never more; scroll extent 408,020 px (20,000 x 20.4 + 20) with no misbehaviour seen. **The 5,000-character line:** its row is 419 by 20 (the panel's width; 20.4 placed on whole pixels), its label 403 wide from the 16 px padding, the list's horizontal extent 419 for a 419 page: clipped at the row's edge, no sideways growth, the row keeps its height (also in the 2x captures). **2,000 files:** the list painted 36.8 to 46.9 ms after the scope was switched (92.5 ms in the slowest run); longest post 9.5 to 16.0 ms; 49 row views; holding Down: longest frame 19.5 to 44.3 ms | Nothing in the design: batches stay at 500 then 2,000, and the diff list does not page its rows. One thing was built because of what it found: a list's rows are made off the UI thread (the 2,000-file reset took a 16.9 ms post in the first run, before that change; 9.5 to 16.0 ms after). Run again at integration on both builds (the table under this one); the two slow runs did not recur. It is printed and not asserted |
 
 Also seen, outside the numbered claims (`v01-extras.sh`): a repository that moved leaves git saying "unable to
 normalize alternate object path" and failing at `write-tree`; a borrowed blob deleted from the user's objects
@@ -1387,7 +1391,29 @@ writes that content into the store.
 only: random bytes and paths under the throwaway folder; root is needed to delete them, and they expire by
 systemd's own rules). The apport crash file it made in `/var/crash` was removed.
 
-**Still owed:** V2d-16 again on a quiet machine and a Release build (its row says why); every row on the floor git, 2.35.2, which is CI's job once it runs the Git
+**V2d-16 again, at integration** (2026-12-01, the other streams idle; the owner's desktop session, a browser and a
+music player, was running; load average 0.5 at the start). The same hook, six runs each on the Debug build and on a
+Release build made with `-p:SaffronFidelityHooks=true`, Xvfb, cairo. No run was slow throughout; the two slow runs of
+stream C's six did not recur.
+
+| | Debug, six runs | Release, six runs | Target |
+|---|---|---|---|
+| First lines applied, painted | 4.0 to 5.5 ms, 34.7 to 39.8 ms | 4.6 to 6.4 ms, 15.4 to 18.8 ms | 300 ms |
+| All 20,000 lines painted | 42.6 to 49.5 ms | 46.0 to 52.3 ms | |
+| Longest post while the 13 posts arrive | 2.0 to 3.3 ms; none over 16 ms | 2.0 to 3.6 ms; none over 16 ms | a frame or two |
+| Frames while loading | longest 26.9 to 32.1 ms; 1 over 16.7 ms in every run | longest 23.5 to 28.4 ms; 1 in every run | |
+| Scrolling 6 s (407 to 409 frames) | p50 5.5 to 5.9, p95 6.6 to 7.8, longest 15.9 to 22.1 ms; 0 to 2 frames over 16.7 ms, none over 33 | p50 5.8 to 6.2, p95 6.9 to 8.4, longest 21.1 to 25.3 ms; 1 or 2 over 16.7 ms, none over 33 | |
+| Row views | 50 after loading, 116 after scrolling; extent 408,020 px | the same | |
+| The 5,000-character line | row 419 by 20, label 403, horizontal extent 419 | the same | clipped, height kept |
+| 2,000 files | painted 26.4 to 46.5 ms; longest post 8.5 to 18.9 ms (over 16 ms in 2 runs, never over 33); holding Down: longest frame 8.9 to 25.1 ms | painted 35.9 to 47.6 ms; longest post 8.6 to 19.5 ms (over 16 ms in 3 runs); longest frame 9.6 to 24.2 ms | |
+
+Read plainly: the first-lines and long-line targets are met with a wide margin on both builds; "no post over a frame
+or two" is met (nothing over 33 ms), but the one post that resets a 2,000-file list is over one 16.7 ms frame in 5 runs
+of 12, and one frame in every load, the one that first lays the panel out, is 23 to 32 ms. Printed, not asserted.
+Through the real engine and real git (the harness, not the head): a 25,000-line file's first 500 lines were handed
+over 24 ms after it was asked for and its 20,000th after 381 ms, in eleven batches paced at 30 a second.
+
+**Still owed:** every row on the floor git, 2.35.2, which is CI's job once it runs the Git
 tests per version (R-046's treatment); V2d-13 with a cold cache and on the owner's own largest repository.
 
 ## 14. Acceptance criteria: the design's reading and the tests
@@ -1443,6 +1469,105 @@ Also kept and extended: `GitArgumentsTests` (the new lists and the new variable 
 | M-D4 | Delete both threads: `<data>/snapshots/` is empty |
 | M-D5 | A generated 20,000-line change: the panel opens it without the window stalling |
 | M-D6 | After M-D1 to M-D5, search `logs/` for a changed file's name and for a line of it: count zero |
+
+### 14.1 Integrated run (2026-12-01)
+
+The integrating developer ran streams A, B and C together for the first time (merged head `716f457`). Each had been
+tested alone: A against real git with no engine, B against `FakeGitTool`, C against `FakeChangesService`. **Every
+departure below (X2d-I1 to X2d-I10) is pending review by Gareth Hughes.** Nothing of the user's was written or sent that
+the design says is not, and the slice's end state is reached as far as Y-1 allows (a command asks, is allowed, and the
+sandbox then cannot start it; feature 0003).
+
+**What the first full run found.** 3,038 tests, 1 failed:
+`WorktreeIsolationTests.A_send_to_a_worktree_thread_is_refused_once_a_new_preflight_could_not_check_isolation`. Not the
+merge: a race in slice 2c's `ProviderSettingsService`. A preflight's callers were told its answer before the run was
+taken off the service, so a send that asked just after could share the finished run and be judged on it (with the
+window widened by 100 ms, five of the class's eight tests went red, one of them a thread start wrongly refused; green
+with the order changed, X2d-I1). The Git tests under load then failed once in 25 runs
+(`Git_ended_by_a_signal…`, `git_missing`), which is also what stream B saw in `GitPinTests`: a stand-in git written by
+the test process and run at once meets "Text file busy" when another test forks at that moment (a probe: 110 of 2,400
+the old way, 0 of 2,400 written through a child; 0 failures in 40 runs under load after, X2d-I2). The same runs showed
+`Gits_own_failures_are_below_the_first_signal_exit_code` passing only while its folder was inside a checkout.
+
+**Stream B's twelve assumptions about the real `GitTool`.**
+
+| # | Assumption | Result | Evidence |
+|---|---|---|---|
+| 1 | A changing tree is retried once | **Did not hold; fixed (X2d-I3).** A's capture retried inside itself and B's recorder retried the capture: four attempts and three waits. One capture is now one attempt; the retry is the recorder's | Git `Git_ended_by_a_signal_fails_the_capture_as_a_changing_tree_and_the_next_capture_sweeps_what_it_left` (red first); Engine `A_tree_changing_under_git_is_tried_once_more_by_the_engine_and_only_once` (three deaths on offer, two taken) |
+| 2 | `StoreMade` says every earlier snapshot is gone | **Did not hold; fixed (X2d-I4).** It was true only in the capture that made the store. When that capture failed after making it, the next said false, the engine named a parent the new store lacks, and git refused ("not a valid object") every later snapshot of the thread | Git `A_store_that_vanished_is_made_again_and_says_so` (red first); Engine `A_store_that_was_lost_and_then_met_a_failing_capture_is_still_known_to_be_new` |
+| 3 | An unmoved folder gives the same tree id | Held | No before-turn marker between two turns, in the integrated tests and live with the real CLI between them |
+| 4 | Cancelling is git killed and `OperationCanceledException` | Held | `Pausing_while_git_reads_the_tree_kills_git_and_ends_the_turn_as_stopped` (the waiting process is gone; no event for the attempt) |
+| 5 | `ref_exists`, then prune, then write | Held | `A_ref_left_without_its_row_is_pruned_by_real_git_and_its_number_used_again` |
+| 6 | A commit that has gone is `git_failed` | Held | `A_snapshot_whose_commit_has_gone_can_no_longer_be_read_and_the_other_rounds_still_can` |
+| 7 | Mode-only is the same blob with both modes present; modes are git's six digits | Held | `What_git_says_of_a_mode_a_link_an_empty_file_a_missing_newline_and_line_endings_reaches_the_panel` |
+| 8 | `TotalLines == 0` is an empty file | Held | The same test |
+| 9 | A missing final newline is a note line after its line | Held | The same test; seen live |
+| 10 | `git_missing` and `git_changed` from every member | Held | `A_git_that_changed_after_it_was_pinned_…`, `Without_git_a_project_thread_still_runs_…` |
+| 11 | The engine's budget ends a command before git's own timeout, as `timed_out` | Held | `A_capture_that_outlasts_its_budget_is_killed_recorded_as_timed_out_and_the_turn_starts` (300 ms against 60 s) |
+| 12 | The commit's time is cut to the second, the row's kept to the millisecond | Held | `A_worktree_turn_that_edits_…` reads the committer line against the row |
+
+**Integrated tests** (`tests/Saffron.Engine.Tests/Integrated/`, 20 tests: the engine, a real SQLite file, the fake
+provider, Saffron's real git, real temporary repositories; skipped off Linux). They found the two rows above and
+nothing else in the product; three of the developer's own checks were wrong first (corrections log 34).
+
+| AC | Test (`IntegratedChangesTests` unless said) |
+|---|---|
+| AC-1 to AC-4, restart | `A_worktree_turn_that_edits_adds_deletes_and_touches_an_ignored_file_shows_in_both_scopes`: both lists, every file opened, refs and events, the user's repository compared entry by entry with A's `RepositoryState` (everything that was there is byte for byte and time for time what it was; what is new is git's own `worktree add`), the worktree's files as the agent left them, then a restart |
+| AC-1, AC-4, My checkout | `In_my_checkout_the_users_own_uncommitted_and_untracked_work_is_not_the_threads_change`: a staged edit and an untracked file of the user's are in the baseline and in neither list; a hand edit between turns is kept out of This round and noted on Whole thread; the user's git folder, index included, is untouched |
+| AC-5 | `A_hostile_configuration_and_tree_run_nothing_through_the_engine`, with a positive control per plant. One program ran, and it is slice 2c's: `worktree add` checks files out with the user's own global filter drivers in place (ADR 0028) |
+| AC-6 | `A_binary_file_a_large_file_a_long_diff_and_a_long_list_are_each_bounded_through_the_service` (2,000 of 2,053 files; 500 then 2,000-line batches; 5,001 omitted, exact; one file over 50 MiB and one nested repository counted) |
+| AC-7 | `IntegratedGitFaultTests`: git changed after the pin (the log searched for the file's name, a line of it, commit and tree ids, the ref and both folders), the repository gone during a turn, git dying, git outlasting its budget, no git at all |
+| AC-8 | `Deleting_a_thread_removes_its_real_store_whether_the_worktree_is_kept_or_removed` (two rows) |
+| AC-9 | `A_scratchpad_thread_and_a_folder_that_is_not_a_repository_record_nothing_with_real_git` |
+| 6.2 | `What_the_runtime_left_in_the_folder_of_a_turn_cut_short_is_tidied_before_the_real_capture` (the adapter stood in for by the fake provider's tidy-up) |
+| O-6 | `A_project_opened_at_a_folder_under_the_repositorys_top_records_only_that_folder` (two rows) |
+
+Thirteen enforcing lines were each broken once and the integrated tests run: the tidy-up before a caught-up capture;
+`--exclude-standard`; X2d-I4's rule; the capture's own retry put back; the user's index touched when copied; the
+attributes line; the folder left on deletion; a cancelled git reported as a timeout; `git_changed`; git's words for a
+ref that exists; the look for the repository before git; mode-only; the engine's budget. All thirteen red.
+
+**Live, through the harness** (CLI 2.1.333, untested, allowed with `allow-untested`: preflight passed in 2.3 s; git
+2.53.0; the CLI's existing login, as 2c's run, because no token variable was set; Y-1 in force). Two throwaway
+repositories under the home folder; everything deleted afterwards, the CLI's per-folder folders included.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | M-D1: a New worktree thread; Read, Edit `README.md`, Write `notes/new.txt`, Write `build.log` | **Passed.** Baseline before the agent's first message, snapshot 55 ms after the turn's end. Both scopes: `M README.md`, `A notes/new.txt`; the ignored `build.log` in neither; the file's five lines as git printed them. None of the CLI's placeholders in the worktree, the tree or the list |
+| 2 | A second turn | **Passed.** No marker before it; This round `M src/a.txt`, Whole thread three files |
+| 3 | A command (`git status`) | **As far as Y-1 allows.** The card, Allow once, then `apply-seccomp`: Failed `SandboxUnavailable`; the snapshot of the failed turn written |
+| 4 | M-D3: the user's repository afterwards | **Passed.** New files: only `worktree add`'s own. Refs `main` and the thread's `saffron/` branch; status clean; 7 objects before and after; `fsck` silent |
+| 5 | M-D2: My checkout over an uncommitted edit, an untracked file and an ignored one of the user's | **Passed.** Only `A agent.txt` in both scopes, shared folder said. The user's git folder byte for byte; the one time that changed is `info/exclude`, which slice 2c's tidy-up rewrites to the same 240 bytes |
+| 6 | A hand edit and a 25,000-line file made by hand between turns | **Passed.** A `before_turn` snapshot; This round `M agent.txt`; Whole thread three files with "outside changes"; 20,000 lines in 11 batches, 5,001 omitted |
+| 7 | M-D6: the logs searched for 17 things (file names, lines, commit ids, the ref, the branch, the data folder) | **Passed.** 0 files each |
+| 8 | M-D4: delete with Keep, then Remove | **Passed.** `snapshots/` empty, no `git_snapshot` row, no `snapshot` event |
+| 9 | The Linux head, real composition (no fixture, private HOME, throwaway keyring), on that data: `check-slice2d.sh` with `PARTS=real` | **Passed, 16 of 16.** The thread opens from the side panel with the panel closed; Ctrl+D; This round's row and git's lines; the scope switch; the open file kept across lists; Home and Down; Ctrl+D closes and reopens on Whole thread. Two captures reviewed by eye |
+
+**Also run on the merged branch:** `check-geometry.sh` exit 0 with stream C's numbers (Main 31 of 34 in each theme, the
+three known design defects); `check-slice2d.sh` exit 0, 58 of 58 over six scenarios, 39 captures.
+
+**Seen and not fixed.** In the real head at 1440 wide, a real thread's title, path and branch chip are wider than the
+header has room for, and the chip is drawn under Diff, Events and Delete: DQ-80's fault at the design size, not only at
+the minimum window (fixtures have short titles). Clipping the group at the buttons' edge was tried and has no effect on
+the GTK4 backend; what gives way is the designer's (DQ-80, DQ-81 stay open). A file row's order in the accessibility
+tree is the order its pooled view was made in, not the order drawn (the virtual list's recorded gap).
+
+**Not run.** A command that runs (Y-1). A token (the existing login was used). A turn cut short with the real CLI:
+the tidy-up before a catch-up capture was seen only with the fake provider. The floor git 2.35.2. A real SIGBUS.
+Windows and macOS. A screen reader. The overlay and pixel diff of ADR 0015.
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2d-I1 | `ProviderSettingsService.RunPreflightAsync` takes the run off the service before it completes the run's task | Completing, then clearing (slice 2c) | A caller that asked after the answer shared the finished run; a worktree thread's start could be refused on a stale result |
+| X2d-I2 | Tests write a stand-in program through a child (`GitSandbox.WriteExecutable`, `StandInExecutable.Write`: the same few lines twice, the Git tests having no reference to the testing project); the usage-error test uses an option git itself does not know | `File.WriteAllText` and run | "Text file busy" under load. **Not changed:** the adapter's and the bridge's tests write programs the old way; none failed in eleven full runs |
+| X2d-I3 | `GitTool.CaptureTreeAsync` is one attempt; `GitOptions.TreeChangingRetryDelay` is gone | The capture's own retry (stream A) beside the recorder's (stream B) | Section 4 has one retry; the recorder's waits on the engine's clock inside its budget, and its second capture begins with step 2's sweep |
+| X2d-I4 | A store is new until a snapshot is written into it: `saffron-snapshot`, a marker written after the first ref; `TreeCapture.StoreMade` is its absence. `FakeGitTool` follows, and refuses a parent it does not have | True only in the capture that made the store | Row 2 above. A crash between a store's first ref and the marker gives one more snapshot marked `gap` with no parent; harmless |
+| X2d-I5 | `SnapshotRecorder` makes `<data>/snapshots` 0700 before a capture | Left to the umask (0775, under the 0700 data folder) | Seen live; as the worktrees' folder |
+| X2d-I6 | `ChangesService` logs inside a `threadId` scope | 1072 and 1073, and git's lines under them, with no thread | Section 12; seen in the live log |
+| X2d-I7 | `Saffron.Engine.Tests` references `Saffron.Git` and `Saffron.Platform.Linux` (its lockfile with them), compiles A's `RepositoryState` as a link, and `EngineFixture` takes a real git tool and file reader | No test with the engine and real git | This section. No package added |
+| X2d-I8 | `saffron-harness changes`, and a project turn waits for its snapshot before the harness exits | No way to read changes from the harness | Checks 1 to 8 |
+| X2d-I9 | `check-slice2d.sh` part `real` and the driver's `real` scenario, not in the default parts (it needs a data folder made with the harness) | Fixtures only | Check 9 |
+| X2d-I10 | The two layout faults are left, with DQ-80 widened to the design size | A fix "if small" | Not small on this backend, and what gives way is not in the frame |
 
 ## 15. Workstreams
 
@@ -1619,7 +1744,7 @@ mode-only shortcut (the same), and literal pathspecs on the listings (a working 
 | AC-4 | `SnapshotTests.An_untracked_file_is_added_and_an_ignored_one_is_not`, `A_file_ignored_only_by_the_users_info_exclude_is_not_recorded`, `A_project_at_a_subfolder_records_only_that_folder` |
 | AC-5 | `HostileRepositoryTests.A_hostile_tree_and_config_run_nothing_in_a_snapshot_or_a_diff` (a control per plant), `A_snapshot_stores_each_files_bytes_whatever_its_attributes_say`, `A_nested_repository_is_counted_and_never_opened`, `A_link_is_recorded_as_a_link_and_never_followed`, `The_repositorys_own_config_is_never_needed_and_a_refused_one_is_not_run_against`; `SnapshotTests.A_store_whose_own_files_were_changed_is_not_used`; `PathVettingTests`; `DiffTests.Names_and_content_an_agent_chose_are_data_and_never_arguments_or_headers`; `AwkwardTreeTests.Odd_file_names_are_recorded_as_they_are_and_one_that_is_not_utf8_is_counted`, `A_tracked_path_that_is_no_longer_a_file_leaves_the_snapshot` |
 | AC-6 | `DiffTests.A_binary_file_is_reported_and_not_rendered`, `A_file_over_the_size_bound_is_not_asked_for`, `A_patch_over_the_line_bound_is_cut_with_the_exact_count`, `More_changes_than_the_list_can_hold_is_too_large_to_list`; `AwkwardTreeTests.A_file_over_the_snapshot_bound_is_skipped_and_counted`, `More_new_files_or_more_data_than_the_bounds_fails_the_capture` |
-| AC-7 | The codes: `SnapshotTests.A_work_tree_or_a_repository_that_is_not_there_fails_before_any_git`, `Without_git_every_member_says_git_is_missing`, `What_is_not_an_id_a_kind_or_a_number_is_never_given_to_git`, `No_path_name_or_id_of_a_snapshot_reaches_a_log`; `AwkwardTreeTests.Git_ended_by_a_signal_is_retried_once_after_what_it_left_is_swept`, `A_stale_lock_in_saffrons_own_folder_is_swept_and_one_in_the_users_is_left`, `A_file_that_cannot_be_read_is_counted_and_does_not_fail_the_snapshot`, `An_object_the_store_borrowed_and_the_repository_lost_is_written_into_the_store`; `DiffTests.A_snapshot_whose_objects_have_gone_can_no_longer_be_read`; `GitRunnerTests.A_child_ended_by_a_signal_exits_with_128_plus_the_signal` |
+| AC-7 | The codes: `SnapshotTests.A_work_tree_or_a_repository_that_is_not_there_fails_before_any_git`, `Without_git_every_member_says_git_is_missing`, `What_is_not_an_id_a_kind_or_a_number_is_never_given_to_git`, `No_path_name_or_id_of_a_snapshot_reaches_a_log`; `AwkwardTreeTests.Git_ended_by_a_signal_fails_the_capture_as_a_changing_tree_and_the_next_capture_sweeps_what_it_left` (renamed at integration: the retry is the engine's, X2d-I3), `A_stale_lock_in_saffrons_own_folder_is_swept_and_one_in_the_users_is_left`, `A_file_that_cannot_be_read_is_counted_and_does_not_fail_the_snapshot`, `An_object_the_store_borrowed_and_the_repository_lost_is_written_into_the_store`; `DiffTests.A_snapshot_whose_objects_have_gone_can_no_longer_be_read`; `GitRunnerTests.A_child_ended_by_a_signal_exits_with_128_plus_the_signal` |
 | AC-8, AC-9 | Stream B's. A's part: a store is one folder and no git is needed to delete it; `PruneSnapshotRefsAsync` on a thread with no store answers 0 |
 | Z2d-2 | Platform `CoreFileLimitTests.A_child_started_after_the_call_can_leave_no_core_file_and_cannot_raise_the_limit`; Architecture `GitArgumentsTests.The_linux_head_sets_the_core_file_limit_before_anything_else` |
 
@@ -2084,7 +2209,8 @@ into the Saffron collection's designer-questions note.
   its 2 px padding, This round (76.5), the 2 px gap and Whole thread (91.5) come to 174, and the gap between the two
   buttons is 1.5 where the markup says 2. On Linux, where text is placed on whole pixels, the group is 175 wide and
   starts at 1249: which boxes are right? (Recorded in `tests/fidelity/known-design-defects.tsv`, X2d-C6.)
-- **DQ-80** (stream C) The thread header when the window is narrow: at 960 wide the title, the path, the location chip
+- **DQ-80** (stream C; widened at integration, section 14.1: with a real thread's title and branch the same overlap
+  happens at 1440 wide, the chip drawn under Diff, Events and Delete) The thread header when the window is narrow: at 960 wide the title, the path, the location chip
   and Pause, Diff, Events and Delete do not fit in 656 px and are drawn over each other (they did not fit before Diff
   either). What gives way, and in what order?
 - **DQ-81** (stream C) The composer beside an open panel at the minimum window: in the 356 px the thread column

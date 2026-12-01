@@ -6,6 +6,9 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **See what a thread changed.** The Diff button (Ctrl+D) opens a Changes panel beside the thread: the files changed in the last turn or since the thread began, marked A, M or D, and each file's added and removed lines. Binary and very large files are named, not shown.
+- **A record of your files at every turn.** In a git repository Saffron records a thread's files before its first turn and after every turn, in its own data folder. Your branch, index and files are not touched, nothing is added to your repository, and the record goes when you delete the thread.
+- **Plain about what isn't recorded.** Ignored files, nested repositories and files over 50 MiB are left out, and the panel counts them. If git is missing or a record fails, the turn carries on and the panel says the changes could not be recorded.
 - **Open a folder as a project.** Open folder (Ctrl+O) adds it to the side panel with its threads; it stays after a restart, and one that moved shows as missing. Remove from list takes a project with no threads off the list without touching its files.
 - **Choose where a thread runs.** Pick New worktree, its own `saffron/` branch from a base you choose, or My checkout, your folder as it is (the only choice outside a git repository). The header shows the branch; deleting asks whether the worktree and branch go too.
 - **A clear stop when commands can't run.** If Claude Code's sandbox cannot start commands on this computer (Ubuntu's AppArmor restriction), the thread says so and points at the setup notes, instead of blaming the Claude Code version.
