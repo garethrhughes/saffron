@@ -80,6 +80,15 @@ internal sealed partial class ThreadEngine
             }
         }
 
+        // 4c: snapshot folders of threads that no longer exist (feature 0005, section 11.1).
+        foreach (string folder in Folders(paths.SnapshotRoot))
+        {
+            if (!live.Contains(Path.GetFileName(folder)))
+            {
+                Count(TryDelete(folder), ref orphans, ref failures);
+            }
+        }
+
         foreach (string providerFolder in Folders(paths.ProviderRoot))
         {
             string providerId = Path.GetFileName(providerFolder);
@@ -204,6 +213,28 @@ internal sealed partial class ThreadEngine
             await turn.Completion.ConfigureAwait(false);
         }
 
+        // 1b (feature 0005, section 11.1). A snapshot or a diff of the thread that is running is cancelled, and the gate
+        // is held until the thread's folders have gone, so no git of Saffron's is in the store while it is removed.
+        CancellationTokenSource snapshots;
+        using (entry.Enter())
+        {
+            snapshots = entry.SnapshotStop;
+        }
+
+        await snapshots.CancelAsync().ConfigureAwait(false);
+        await entry.SnapshotGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await DeleteRowsAndFilesAsync(entry, removal).ConfigureAwait(false);
+        }
+        finally
+        {
+            entry.SnapshotGate.Release();
+        }
+    }
+
+    private async Task DeleteRowsAndFilesAsync(ThreadEntry entry, WorkspaceRemoval removal)
+    {
         // 2 and 3. The rows (the foreign keys cascade), the selection if it names the thread, and in the same
         // transaction the record that its folders are still to be removed.
         DateTimeOffset now = time.GetUtcNow();
@@ -237,6 +268,9 @@ internal sealed partial class ThreadEngine
             using (entry.Enter())
             {
                 entry.Deleted = false;
+
+                // Its snapshots and diffs can run again. The cancelled source is left to the collector: a reader may still hold its token.
+                entry.SnapshotStop = new CancellationTokenSource();
             }
 
             throw;
@@ -256,6 +290,7 @@ internal sealed partial class ThreadEngine
         }
 
         entry.LogRows.CompleteAll();
+        entry.ChangeTicks.CompleteAll();
 
         // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
         if (await RemoveFilesAsync(entry.Id, pending).ConfigureAwait(false))
@@ -321,8 +356,22 @@ internal sealed partial class ThreadEngine
             blobsGone = false;
         }
 
+        // 4c. Its snapshots: the store, its refs and objects, and the private index are one folder (feature 0005, section
+        // 11.1, AC-8). No git runs and the repository is not needed; the path comes from the thread's id alone.
+        bool snapshotsGone;
+        try
+        {
+            PrivateFiles.DeleteDirectory(paths.SnapshotDirectory(threadId));
+            snapshotsGone = true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            FilesNotRemoved(logger, threadId, "snapshot folder", failure.GetType().Name);
+            snapshotsGone = false;
+        }
+
         return await RemoveProviderFilesAsync(threadId, providerId, session, record.WorkingDirectory, record.WorkingDirectoryShared).ConfigureAwait(false) && scratchGone && blobsGone
-            && worktreeSettled;
+            && snapshotsGone && worktreeSettled;
     }
 
     private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session, string? workingDirectory = null, bool shared = false)

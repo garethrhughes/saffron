@@ -45,6 +45,16 @@ public sealed class DeletionTests : IAsyncDisposable
             TestContext.Current.CancellationToken);
         _fixture.Column($"SELECT count(*) FROM permission_rule WHERE thread_id = '{doomed.Value}'").ShouldBe(["1"]);
         _fixture.Column($"SELECT count(*) FROM live_process WHERE thread_id = '{doomed.Value}'").ShouldBe(["1"]);
+
+        // Feature 0005 (section 11.1, AC-8): a snapshot row, and the folder that is the thread's store and private index.
+        string snapshots = _fixture.Paths.SnapshotDirectory(doomed.Value);
+        Directory.CreateDirectory(Path.Combine(snapshots, "store.git", "objects"));
+        File.WriteAllText(Path.Combine(snapshots, "index"), Canary);
+        SnapshotRecord row = new(
+            doomed.Value, 0, Saffron.Core.Git.SnapshotKinds.Baseline, new string('a', 40), new string('b', 40), null, null, 0, Gap: false, Saffron.Core.Git.SnapshotSkips.None,
+            DateTimeOffset.UnixEpoch);
+        await _fixture.Store.WriteAsync(new WriteCommand([new InsertSnapshot(row)], Flush: true), TestContext.Current.CancellationToken);
+        _fixture.Column($"SELECT count(*) FROM git_snapshot WHERE thread_id = '{doomed.Value}'").ShouldBe(["1"]);
         string session = _fixture.Provider.Requests[^1].Session.ShouldBeOfType<NewSession>().Id.ToString();
         Directory.Exists(scratch).ShouldBeTrue();
         File.Exists(Path.Combine(state, FakeProvider.TranscriptFileName)).ShouldBeTrue();
@@ -73,6 +83,10 @@ public sealed class DeletionTests : IAsyncDisposable
 
         // 4b. Its blobs (feature 0002, section 4.6).
         Directory.Exists(blobs).ShouldBeFalse();
+
+        // 4c. Its snapshots: the rows by cascade, the folder whole (feature 0005, section 11.1).
+        _fixture.Column("SELECT count(*) FROM git_snapshot").ShouldBe(["0"]);
+        Directory.Exists(snapshots).ShouldBeFalse();
 
         // 5 and 6. What the provider's runtime wrote, in its state folder and under its temp root.
         _fixture.Provider.Deleted.ShouldHaveSingleItem().ShouldBe(new SessionDataRef(session, scratch, state, doomed.Value));

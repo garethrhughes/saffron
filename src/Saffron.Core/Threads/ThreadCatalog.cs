@@ -85,6 +85,15 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
 
     public void MarkDone() => _done.TrySetResult();
 
+    /// <summary>
+    /// Completed when the snapshot of this turn's end is over, however it ends; null when none is owed (feature 0005,
+    /// section 6.1). Set under the thread's lock where the turn is taken off the thread, so the next turn finds it.
+    /// </summary>
+    public TaskCompletionSource? AfterTurn { get; set; }
+
+    /// <summary>The turn's end is committed: its snapshot may start (section 6.3).</summary>
+    public bool EndCommitted { get; set; }
+
     /// <summary>Requests that were waiting when the turn was stopped; their decisions are written with the turn's end. Touched under the thread's lock.</summary>
     public List<PendingApproval> StoppedRequests { get; } = [];
 
@@ -182,6 +191,42 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public FailureCard? Failure { get; set; }
 
     public bool Deleted { get; set; }
+
+    /// <summary>The thread's written snapshots, in <c>n</c> order (feature 0005, section 7.1): read once at load, appended to as each is written.</summary>
+    public List<SnapshotRecord> Snapshots { get; } = [];
+
+    /// <summary>
+    /// One snapshot or diff at a time on the thread's store (section 6.3). Captures, writes, a diff's git and deletion all
+    /// take it. Never disposed: no wait handle is ever asked of it.
+    /// </summary>
+    public SemaphoreSlim SnapshotGate { get; } = new(1, 1);
+
+    /// <summary>
+    /// The newest snapshot nobody waits for: a turn's end, or a catch-up at start. The thread's next turn waits for it
+    /// before taking its own. Never faults.
+    /// </summary>
+    public Task SnapshotTail { get; set; } = Task.CompletedTask;
+
+    /// <summary>Cancelled when the thread is deleted or the app is leaving: a snapshot or a diff of the thread that is running stops.</summary>
+    public CancellationTokenSource SnapshotStop { get; set; } = new();
+
+    /// <summary>A snapshot is being taken now.</summary>
+    public bool Recording { get; set; }
+
+    /// <summary>The thread's last snapshot could not be written (section 6.3, AC-7).</summary>
+    public bool ChangesNotRecorded { get; set; }
+
+    /// <summary>An attempt failed since the last written snapshot: the next written one is marked as covering a gap (section 5).</summary>
+    public bool SnapshotGap { get; set; }
+
+    /// <summary>The thread was made by this run of the app and its first turn has not taken its snapshot yet: that one is the baseline.</summary>
+    public bool AwaitsBaseline { get; set; }
+
+    /// <summary>Ticks when a snapshot starts, ends or fails: the Changes panel's observers look again.</summary>
+    public Broadcaster<bool> ChangeTicks { get; } = new();
+
+    /// <summary>The last list of changed files made for each scope: what a file's id names (section 9.1). At most 2,000 entries each.</summary>
+    public Dictionary<Contracts.Changes.ChangesScope, Changes.ListedChanges> Lists { get; } = [];
 
     public List<ThreadSubscription> Subscribers { get; } = [];
 

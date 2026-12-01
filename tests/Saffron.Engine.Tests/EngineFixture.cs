@@ -54,6 +54,9 @@ public sealed class EngineFixture : IAsyncDisposable
 
     public FakeFileIdentityReader Files { get; } = new();
 
+    /// <summary>The bounds for snapshots and the diff (feature 0005); a test that needs a short budget sets it before the engine is made.</summary>
+    public Saffron.Core.Changes.ChangesOptions Changes { get; set; } = new();
+
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
 
@@ -85,6 +88,7 @@ public sealed class EngineFixture : IAsyncDisposable
             BridgeHub = Hub,
             Processes = Processes,
             Notifier = Notifier,
+            Changes = Changes,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

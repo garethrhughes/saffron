@@ -558,6 +558,15 @@ recorded" (O-14).
 **A gap.** When an attempt failed between two written snapshots, the later one is marked `gap`, and "This round"
 says "Includes earlier turns whose changes could not be recorded on their own".
 
+**As built (stream B; departures X2d-B5 to X2d-B8 in [section 15](#15-workstreams)).** `SnapshotPairs.For` answers
+null when the thread has no such pair, and the service then says `NoRoundYet` in either scope, a thread that is idle
+with only a late baseline included. A thread's first written snapshot is a late baseline whenever it is not taken
+before the first turn of a thread made by this run of the app: a baseline that failed, a baseline cancelled by Pause, a
+thread killed before its baseline, a thread made before 2d. `gap` is never set on a thread's first row. "Includes
+changes made outside this thread" is said on Whole thread for a before-turn marker that is **not** marked `gap`: a
+marker after a failed attempt may hold the thread's own unrecorded turn. The gap note is said on This round only, from
+the round's end row; the skip counts are those of the newer snapshot of the pair.
+
 ## 6. When snapshots are taken
 
 ### 6.1 The moments
@@ -576,6 +585,12 @@ app was closed lands in that round: it cannot be told apart.
 
 An unchanged tree after a turn still writes a snapshot (O-5): "This round" must then say "No changes in this
 round", not show the round before. An unchanged tree before a turn writes nothing and appends no event.
+
+**As built (stream B; X2d-B3, X2d-B4).** The catch-up starts when the engine is ready, as a background task, one
+thread at a time; it does not wait for the window. A thread whose catch-up is owed is found at load: its newest
+`step_finished` has no `snapshot` event after it, written or failed. The snapshot's step is that event's, or the newest
+`step_started`'s when a recovered end carries none. A turn's end that could not be written to the store takes no
+snapshot; the next start recovers the turn and catches up.
 
 ### 6.2 Against the runtime's leftovers (Z-1)
 
@@ -624,6 +639,17 @@ section 3.4 does not carry it; if it ever did, it would only ignore the placehol
   What .NET reports as the exit code of a child ended by a signal is for stream A to pin in a test.
 - **A store that vanished** (the folder deleted by hand): the next capture makes a new one; its snapshot has no
   parent and is marked `gap`; older rows name commits that no longer exist and their diffs say so.
+
+**As built (stream B; X2d-B1, X2d-B2, X2d-B9).** `SnapshotRecorder` (Core, `Changes/`) does git's part only: the
+capture with its one retry, the decision to write, the commit and ref with the prune and retry, the budget. It answers
+taken, not needed or failed, and throws only the caller's own cancellation. It catches **every** exception, not only the
+five named above: anything unexpected is `git_failed`. `ThreadEngine.Snapshots.cs` holds the moments, the gate, the
+row, the event and the flag. Order between a turn's end and the next turn is kept by a task the thread carries
+(`ThreadEntry.SnapshotTail`), set under the thread's lock where the turn is taken off the thread and completed when its
+snapshot is over; the next turn waits for it, then for the gate. Deletion cancels (`ThreadEntry.SnapshotStop`) and
+takes the gate, which it holds until the thread's folders have gone. A row whose write fails is a failed event with
+`store_write_failed`; its ref is pruned by the next write. A snapshot's time is kept to the millisecond in memory, as
+the row keeps it.
 
 ## 7. What is recorded
 
@@ -699,6 +725,10 @@ public sealed record SnapshotPayload(
 Its `step_execution_id` is the turn's. It is not an item (`EventKinds.Items` is unchanged): the thread view draws
 no row for it. The event log panel shows `kind`, `outcome`, `n`, `commit` (the first 12 characters) and `code`
 (`src/Saffron.Core/Threads/EventProjection.cs:120`). No path, no file name and no count of files is in the event.
+
+**As built (stream B).** A field that says nothing is left out of the stored event: `changed` for a thread's first
+snapshot and after a lost store, `gap` unless true, each skip count unless it is not zero. The event log's row shows
+`kind`, `outcome`, `n`, `commit` (12 characters) and `code`, each only when present.
 
 ### 7.3 On disk
 
@@ -815,6 +845,17 @@ it is opened again.
 
 The budget's "first screen in 300 ms" is a target. V2d-16 measures it on the fixture before the UI stream builds
 on it.
+
+**As built (stream B; X2d-B7, X2d-B10 to X2d-B13).** Both streams are produced on the thread pool and handed to the
+reader through a queue of two batches; the reader's thread only takes them. Every `IGitTool` call is made behind the
+thread's gate. Two snapshots of one tree are `NoChanges` without asking git. `FileDiffOpened` is sent once git has
+answered for the file, because the header's kind comes from the patch; a mode-only change (same blob, both modes
+present) and a `160000` entry are decided from the list's entry and git is not asked. A file whose patch has no line is
+`Empty`. A file's id is honoured only when both its commits are snapshots of that thread; anything else opens as
+`Unreadable` and git is not given it. The list last made for each scope is kept on the thread (at most 2,000 entries
+each); an id from an older list is listed again. A carriage return at a line's end is dropped without a note line:
+`FileDiffCompleted.LineEndingsOnly` says when the removed and added lines differ in nothing else. The pace between
+batches is measured on the engine's `TimeProvider`.
 
 ## 9. Contracts and Core interfaces
 
@@ -1134,6 +1175,12 @@ A thread's snapshots are one folder and its rows. `RemoveFilesAsync`
 
 Nothing is left "to git's own pruning": there is no object of Saffron's in the user's repository to prune.
 
+**As built (stream B; X2d-B14).** `DeleteCoreAsync` cancels the thread's snapshot and diff work and takes the gate
+before the row delete, and lets go of it after `RemoveFilesAsync`, so no git of Saffron's is in the store while it is
+removed. When the row delete itself fails, the thread is whole again and gets a new cancellation source. The folder is
+removed after the blobs and before the provider's files; a failure is logged with `What` "snapshot folder" and the
+deletion stays pending. Project removal needed nothing: it is refused while the project has threads.
+
 ### 11.2 Retention
 
 Snapshots are kept until their thread is deleted (O-13). There is no cap by age or size in 2d and nothing is
@@ -1176,6 +1223,11 @@ milliseconds are what is left.
 The existing `FilesNotRemoved` line gains the word "snapshot folder". The log canary
 (`No_tool_content_reaches_a_log`) gains a canary file name, a canary line of a changed file, and a canary in git's
 standard error from a failing snapshot.
+
+**As built (stream B).** 1068, 1069 and 1070 are in `ThreadEngine.Snapshots.cs`, 1071 in `SnapshotRecorder` (a
+warning), 1072 and 1073 in `ChangesService`. 1072's state is the `ChangesEmpty` name. An exception the recorder did not
+expect is logged as 1069 with `git_failed` and nothing of the exception. The canary is a test of its own,
+`Nothing_of_a_snapshot_or_a_diff_but_counts_codes_and_kinds_reaches_a_log`; `No_tool_content_reaches_a_log` is unchanged.
 
 ## 13. Checks to run before building
 
@@ -1532,7 +1584,110 @@ on Windows or macOS; the Linux head was built, not launched, so the limit was se
 not of the running app. Semgrep ran on the thirteen changed production files with the MCP server's default rules:
 0 findings, two files partly parsed (primary constructors).
 
-**Stream B as built.** Not built yet: stream B writes here, and nowhere else in this document.
+**Stream B as built** (engine developer, 2026-12-01, branch `stream-2d-b`, built against `FakeGitTool`; stream A's
+`GitTool` was not in this branch). Sections 5 to 8, 11 and 12 carry an "As built (stream B)" paragraph where the code
+differs.
+
+*What exists.* `src/Saffron.Core/Changes/`: `SnapshotPairs` (the two comparisons), `DiffText` (text and paths safe to
+draw), `ChangesOptions` (the engine's bounds, on `EngineOptions.Changes`, checked when the engine is made),
+`SnapshotPlaces` (a thread's `SnapshotPlace` from its workspace row, or none), `SnapshotRecorder` (one attempt with
+git) and `ChangesService` (`IChangesService`, behind `SaffronEngine.Changes`; `UnrecordedChangesService` and its test
+are deleted). `src/Saffron.Core/Threads/ThreadEngine.Snapshots.cs`: the four moments, the gate, the row with its event
+in one flushed command, the failed event, `ChangesRecordingChanged`, the catch-up and the quit. Call sites in
+`ThreadEngine.cs` (`LoadAsync`, `CreateThreadAsync`, `RunTurnAsync`, `FinishAsync`, the thread snapshot's
+`ChangesNotRecorded`, `CompleteObservers`), in `ThreadEngine.Deletion.cs` (the gate, the folder, the orphan sweep) and
+in `SaffronEngine.cs` (the catch-up task, the wait at stop). `ThreadEntry` gains `Snapshots`, `SnapshotGate`,
+`SnapshotTail`, `SnapshotStop`, `Recording`, `ChangesNotRecorded`, `SnapshotGap`, `AwaitsBaseline`, `ChangeTicks` and
+`Lists`. `EventProjection` shows a `snapshot` event's fields. `ClaudeCodeProvider.TidyAsync` runs the pending leftover
+record. Logs 1068 to 1073. No project, package or lockfile changed; no head changed; `Saffron.Contracts`,
+`Saffron.Core/Git/**`, `IThreadStore`, `SqliteThreadStore` and `EventPayloads.cs` are as step 0 left them.
+
+*Departures*, **all pending review by Gareth Hughes**:
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2d-B1 | `SnapshotRecorder` is git's part of one attempt and answers taken, not needed or failed; the moments, the gate, the row, the event and the flag are in `ThreadEngine.Snapshots.cs` | `SnapshotRecorder` holding the moments, the gate, the row and event (section 9.2) | The row and event need the thread's lock, its sequence numbers and its observers, which are the engine's. The recorder is then testable as the one place a snapshot's failure is caught |
+| X2d-B2 | The recorder catches every exception; one it did not expect is `git_failed` | Catching five named kinds (section 6.3) | AC-7 is not conditional on which exception a git tool throws: a `Win32Exception` from starting a process would otherwise have failed the turn as `adapter_exception`. Seen red first (`An_exception_nobody_expected_from_a_snapshot_still_leaves_the_turn_alone`) |
+| X2d-B3 | The catch-up starts when the engine is ready, in the background, one thread at a time | "After the window is up" (section 6.1) | The engine has no signal for the window; the heads' lifetime files are stream C's. Nothing waits for it but those threads' next turns |
+| X2d-B4 | A catch-up is owed when a thread's newest `step_finished` has no `snapshot` event after it, read at load; its step is that event's or the newest `step_started`'s. A turn's end that could not be written takes no snapshot | Section 6.1's fourth row, silent on the step and on an uncommitted end | A recovered end has no step when no message was in flight. A snapshot after an end the store does not hold would be a round the log cannot place |
+| X2d-B5 | "First turn" is held in memory (`AwaitsBaseline`, set when this run makes the thread). Any other first snapshot is `late_baseline`: at a turn's end after a failed or cancelled baseline, at start for a thread killed before its baseline or made before 2d | Section 5 naming two of those cases | The same rule, stated for every way a thread can be without a baseline; nothing is read from the store to decide it |
+| X2d-B6 | `gap` is not set on a thread's first row. After a store that vanished, the next snapshot is written even before a turn with the folder unmoved, with no parent and `gap` set | Section 6.3's "its snapshot has no parent and is marked `gap`", silent on a before-turn capture | A first row has nothing before it to have a gap with. Without the write, the turn's end would have no snapshot numbered one below it in the new store |
+| X2d-B7 | `NoRoundYet` whenever a scope has no pair, an idle thread with only a late baseline included. `GitUnavailable` for any project thread while git is not found, a folder with no git dirs recorded included. Two snapshots of one tree are `NoChanges` without git. A thread that does not exist: both streams end with no batch | Section 10.2's table, which gives `NoRoundYet` to "the first turn still running" only | The sentence "Changes appear when this turn ends." does not fit an idle thread with only a late baseline: **a sentence is owed by the designer** (with DQ-67). With git missing a probe cannot say whether a folder is a repository |
+| X2d-B8 | "Outside changes" on Whole thread only, and only for a before-turn marker not marked `gap`. The gap note on This round only, from the round's end row. Skip counts from the newer snapshot of the pair | Section 5's "when any such marker exists" | A marker written after a failed attempt may hold the thread's own turn; calling it someone else's change would be wrong |
+| X2d-B9 | Order after a turn is a task on the thread (`SnapshotTail`) that the next turn waits for before the gate; `SnapshotStop` cancels a thread's snapshot and diff work at deletion and at quit; a row that cannot be written is a failed event with `store_write_failed`; a snapshot's time is cut to the millisecond | Section 6.3's gate alone | Between a turn's end and its snapshot taking the gate, a Send could otherwise get there first (`A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot`). Memory and store must agree on a row's time |
+| X2d-B10 | `FileDiffOpened` follows git's answer for the file; mode-only and `160000` entries are decided from the list's entry, with no sizes and no git; a patch with no line is `Empty` | Section 8.4's header first, then lines | `FileDiffHeader.Kind` is known only from the patch. `IGitTool.ReadPatchAsync` answers whole, so the first lines cannot be sent sooner than the header |
+| X2d-B11 | A file id is honoured only when both commits are that thread's snapshots; otherwise the file opens as `Unreadable` and git is not asked. The last list per scope is kept on the thread; an older id is listed again | Section 9.1's "made and read by Core only" | The id comes back from the UI: it is checked before it reaches a git argument list |
+| X2d-B12 | A carriage return at a line's end is dropped with no note line; `LineEndingsOnly` is true when the removed and added lines differ in nothing else and nothing was cut | "Noted once per file" (section 8.2) | X2d-0-2 keeps sentences in the UI and gives the service no note of its own for this; the flag is what the contract has |
+| X2d-B13 | The pace between batches (at most 30 a second) is waited on the engine's `TimeProvider` | Unstated | As every other wait in Core. A fixture with a hand-moved clock must move it for a file of more than 500 lines |
+| X2d-B14 | Deletion cancels, takes the thread's gate before the row delete and holds it until the folders have gone; a failed row delete gives the thread a new cancellation source | "The gate is taken (a running snapshot is cancelled)" (section 11.1) | A git that is slow to die must be out of the store before the folder goes (`Deleting_waits_for_a_git_that_is_slow_to_die_before_anything_is_removed`) |
+| X2d-B15 | `ChangesOptions` reaches the engine as `EngineOptions.Changes` with the design's numbers as defaults; no head's `EngineServices.cs` is changed | Wiring in both heads' composition | The defaults are the design's; a head has nothing to set until the owner changes a bound |
+| X2d-B16 | The log canary is a new engine test; an unexpected exception's type is not logged | "`No_tool_content_reaches_a_log` gains…" (section 12) | That test runs a Scratchpad thread, which takes no snapshot. Ids 1068 to 1073 are all the stream was given |
+| X2d-B17 | `TidyAsync` deletes the pending leftover record once it has run it | Section 6.2's "running its pending record" | Otherwise the thread's next turn replays it, after the user may have made a listed file |
+| X2d-B18 | `tests/Saffron.Engine.Testing/FakeProvider.cs` (not B's by section 15) gains `Tidied`, `OnTidy` and `TidyAsync`. `FakeGitTool` gains `FailNextCapture(code, times, inner)`, `ThrowFromNextCapture`, `FailNextList`, `ListsTooLarge`, `PlantRef`, `Skips`, `Places`, `CallThreads`, `CapturesCancelled`, `PatchWaitsFor`, `PatchStopDelay`, `PatchesCancelled`, `Dying`, `DyingAtSettle`, `UnlockWaitsFor`. `EngineFixture` gains `Changes` | No change outside B's files | The tidy-up before a caught-up snapshot cannot be seen without the fake provider recording it |
+| X2d-B19 | `LoadAsync` reads `git_snapshot` for every thread whose workspace has git folders | Unstated | **An engine on a database without the table does not start once such a thread exists.** True in this branch outside `EngineFixture` until stream A's migration is merged (X2d-0-5) |
+
+*Mutation checks*, each applied alone to the code as committed, the engine or Core tests run, and the file put back
+(corrections-log pattern 3). "Timed out" means the tests waiting on what the broken line no longer does ran past the
+240 s the run was given and it was killed: red, not a clean assertion.
+
+| # | Break | Result |
+|---|---|---|
+| S7 | The recorder rethrows a git failure and an unexpected exception | Red, timed out: `A_failing_snapshot_changes_nothing_about_the_turn` (each row waits 20 s for a turn that now fails) |
+| S8 | The snapshot of a turn's end taken before `FinishAsync` | Red, timed out (expected `A_snapshot_is_written_after_a_finished_a_failed_and_a_stopped_turn`; the run did not reach a clean assertion) |
+| S9 | An unchanged tree writes nothing at any moment | Red, timed out (expected `An_unchanged_turn_still_writes_a_snapshot`) |
+| S10 | This round is the newest two rows of any kind | Red: `SnapshotPairsTests.Each_scope_compares_its_two_snapshots`, the working-thread row |
+| S11 | The snapshot folder is left on deletion | Red: 6 tests, `Deleting_a_thread_removes_its_snapshot_store_whether_the_worktree_is_kept_or_removed` among them |
+| S13 | 1068 logs the commit; 1073 logs the path; 1069 logs the branch (three runs) | Red each time: `Nothing_of_a_snapshot_or_a_diff_but_counts_codes_and_kinds_reaches_a_log` |
+| S14 | No 2,000-line cap on a batch | Red: `A_20000_line_diff_arrives_in_batches_of_at_most_2000` |
+| S15 | U+202A to U+202E drawn as they are | Red: `DiffTextTests.A_direction_or_zero_width_mark_is_drawn_as_the_replacement_mark` |
+| B-1 | No tidy-up before a caught-up snapshot | Red: `The_runtimes_leftovers_are_tidied_before_a_caught_up_snapshot` |
+| B-2 | The next turn does not wait for `SnapshotTail` | Red, timed out (expected `A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot`). With the gate alone `The_next_turn_waits_for_the_snapshot_of_the_turn_before` stays green: two locks |
+| B-3 | A before-turn marker written with the folder unmoved | Red: 13 tests, `A_before_turn_snapshot_is_written_only_when_the_folder_moved` among them |
+| B-4 | Deletion does not cancel | Red, timed out (expected `Deleting_during_a_snapshot_cancels_it`) |
+| B-5 | A file id's commits not checked against the thread's rows | Red: `An_id_that_names_no_file_of_the_thread_opens_as_unreadable_and_git_is_not_given_it` |
+| B-6 | The service's work started on the reader's thread | Red: `Nothing_but_taking_finished_batches_runs_on_the_readers_thread` |
+| B-7 | No budget on an attempt | Red: `A_snapshot_that_times_out_is_killed_and_recorded` |
+| B-8 | No retry of a changing tree | Red: `A_capture_that_met_a_changing_tree_is_tried_once_more` |
+| B-9 | No prune before the second write | Red: `A_ref_left_without_a_row_is_pruned_and_the_number_reused` |
+| B-10 | Any code git gives goes into the event | Red: `A_code_git_was_never_given_is_recorded_as_git_failed` |
+| B-11 | Orphan snapshot folders not swept | Red: `An_orphan_snapshot_folder_is_swept` |
+| B-12 | The outside note on the wrong scope; the gap note read from the pair's start; a gap marker counted as an outside change (three runs) | Red: `An_edit_between_turns_is_not_in_this_round_and_is_noted_on_whole_thread`; `A_round_whose_own_before_snapshot_failed_is_noted_as_covering_a_gap`; `A_round_after_a_failed_attempt_is_noted_as_covering_a_gap_and_what_was_left_out_is_counted`. **The third was green at first: the assertion was missing and was added** |
+| B-13 | A failed last snapshot not restored at load | Red: `A_failed_last_snapshot_is_still_said_after_a_restart_and_the_next_one_is_marked_as_a_gap` |
+| B-14 | A snapshot running at quit is not cancelled after the grace | Red: `A_snapshot_running_at_quit_is_given_a_moment_then_killed_and_caught_up_at_the_next_start` |
+| B-15 | A path in the list not made safe | Red: `A_files_text_and_path_are_made_safe_to_draw` |
+| B-16 | No pace between batches | Red: `A_20000_line_diff_arrives_in_batches_of_at_most_2000` (its lower bound on time) |
+| B-18 | A turn's end still owes a snapshot while the app is leaving (both checks removed) | Red: `A_turn_stopped_by_quitting_is_caught_up_at_the_next_start`. One check alone was not run: two locks |
+| B-20 | A snapshot after an end that was not committed | Red: `A_turn_whose_end_could_not_be_written_takes_no_snapshot_of_it` |
+| B-21 | Git asked about two snapshots of one tree | Red: `A_round_that_changed_nothing_says_so` |
+| B-22, 23, 24 | Binary not told from text; mode-only read wrongly; line endings alone not told | Red: `A_file_that_is_not_text_opens_with_what_it_is_and_no_lines` (twice); `A_change_of_line_endings_alone_is_said_and_no_carriage_return_is_drawn` |
+| B-25 | The event written without its row | Red: 23 tests, `Snapshots_are_still_there_after_a_restart` among them |
+| B-26, 27 | No baseline kind; no snapshot before a turn | Red: 24 tests; timed out (expected `A_baseline_is_written_before_the_first_turn`) |
+| B-28 | The whole commit id in the event log | Red: `The_event_log_shows_a_snapshot_by_its_kind_outcome_number_and_short_commit` |
+| B-29 | Deletion does not hold the gate | Red: `Deleting_waits_for_a_git_that_is_slow_to_die_before_anything_is_removed`. **Green at first: no test held it, and this one was added** |
+| B-30 | `git_changed` from a list not read as git unavailable | Red: `A_list_that_fails_says_why_by_its_code` |
+
+Not mutated: S1 to S6 and S12 (stream A's lines); the adapter's `TidyAsync` (its test was seen red before the code
+existed); `ChangesOptions.Validate`. The runs that timed out were not repeated with a longer limit.
+
+*Acceptance criteria, stream B's part* (engine tests in `tests/Saffron.Engine.Tests`, Core tests in
+`tests/Saffron.Core.Tests/Changes`):
+
+| AC | Tests |
+|---|---|
+| AC-1 | `SnapshotMomentTests`: `A_baseline_is_written_before_the_first_turn`, `A_snapshot_is_written_after_a_finished_a_failed_and_a_stopped_turn` (three rows), `An_unchanged_turn_still_writes_a_snapshot`, `A_before_turn_snapshot_is_written_only_when_the_folder_moved`, `A_turn_that_ended_with_no_snapshot_is_caught_up_at_start`, `A_turn_stopped_by_quitting_is_caught_up_at_the_next_start`, `A_snapshot_running_at_quit_is_given_a_moment_then_killed_and_caught_up_at_the_next_start`, `The_runtimes_leftovers_are_tidied_before_a_caught_up_snapshot`, `A_tidy_up_that_throws_does_not_stop_the_caught_up_snapshot`, `The_next_turn_waits_for_the_snapshot_of_the_turn_before`, `Pausing_during_a_before_turn_snapshot_stops_the_turn_and_writes_no_event_for_it`, `A_thread_whose_baseline_failed_gets_a_late_baseline`, `A_thread_made_before_snapshots_existed_gets_a_late_baseline_at_start`, `A_store_that_vanished_is_made_again_and_its_snapshot_marked_as_a_gap`; `SnapshotWriteFailureTests`: `A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot`, `A_turn_whose_end_could_not_be_written_takes_no_snapshot_of_it`; adapter `ProjectTurnTests`: `A_turn_cut_short_is_tidied_when_the_engine_asks_before_a_caught_up_snapshot`, `With_no_turn_cut_short_there_is_nothing_to_tidy`. "Byte-for-byte" is stream A's |
+| AC-2 | `Every_snapshot_appends_a_snapshot_event_with_its_number_and_commit`, `The_event_log_shows_a_snapshot_by_its_kind_outcome_number_and_short_commit`, `A_snapshot_is_not_a_row_of_the_thread`, `Snapshots_are_still_there_after_a_restart`, `A_ref_left_without_a_row_is_pruned_and_the_number_reused`, `What_a_capture_left_out_is_recorded_as_counts`, `A_row_that_cannot_be_written_is_a_failed_snapshot_and_its_ref_is_pruned_by_the_next` |
+| AC-3 | Core `SnapshotPairsTests` (ten rows and `This_round_starts_at_the_marker_when_the_folder_moved_between_turns`); `ChangesServiceTests`: `This_round_compares_the_turns_two_ends_and_whole_thread_the_first_and_last`, `A_files_lines_are_sent_after_its_header_and_before_its_counts`, `A_thread_still_working_shows_the_last_finished_round`, `A_round_that_changed_nothing_says_so`, `A_files_id_stays_good_when_a_newer_snapshot_arrives`, `The_list_is_sent_again_when_a_snapshot_is_written_and_recording_is_said_meanwhile` |
+| AC-4 | `What_the_user_had_changed_before_the_thread_is_not_its_change`, `An_edit_between_turns_is_not_in_this_round_and_is_noted_on_whole_thread`, `A_project_at_a_subfolder_records_only_that_folder` (worktree and checkout), `A_round_after_a_failed_attempt_is_noted_as_covering_a_gap_and_what_was_left_out_is_counted`, `A_round_whose_own_before_snapshot_failed_is_noted_as_covering_a_gap`. Ignored and untracked files are stream A's: the fake ignores nothing |
+| AC-6 | `A_20000_line_diff_arrives_in_batches_of_at_most_2000`, `More_than_2000_files_ends_with_a_count`, `A_file_that_is_not_text_opens_with_what_it_is_and_no_lines`, `A_files_text_and_path_are_made_safe_to_draw`, `A_change_of_line_endings_alone_is_said_and_no_carriage_return_is_drawn`, `An_id_that_names_no_file_of_the_thread_opens_as_unreadable_and_git_is_not_given_it`, `A_list_git_cannot_read_or_cannot_hold_says_which`, `A_list_that_fails_says_why_by_its_code`, `Closing_a_file_kills_the_git_that_is_reading_it`, `Nothing_but_taking_finished_batches_runs_on_the_readers_thread`; Core `DiffTextTests`, `ChangesOptionsTests` |
+| AC-7 | `A_failing_snapshot_changes_nothing_about_the_turn` (thirteen codes), `An_exception_nobody_expected_from_a_snapshot_still_leaves_the_turn_alone`, `A_before_turn_failure_lets_the_turn_start`, `A_snapshot_that_times_out_is_killed_and_recorded`, `A_failure_that_is_not_gits_is_recorded_as_a_failed_store`, `A_code_git_was_never_given_is_recorded_as_git_failed`, `A_capture_that_met_a_changing_tree_is_tried_once_more`, `A_tree_still_changing_at_the_retry_fails_the_snapshot`, `A_failed_last_snapshot_is_still_said_after_a_restart_and_the_next_one_is_marked_as_a_gap`, `Nothing_of_a_snapshot_or_a_diff_but_counts_codes_and_kinds_reaches_a_log` |
+| AC-8 | `SnapshotDeletionTests`: `Deleting_a_thread_removes_its_snapshot_store_whether_the_worktree_is_kept_or_removed` (two rows), `A_deletion_cut_short_removes_the_store_at_start`, `A_thread_of_a_moved_repository_still_loses_its_snapshots`, `An_orphan_snapshot_folder_is_swept`, `Deleting_during_a_snapshot_cancels_it`, `Deleting_while_a_file_is_being_read_ends_the_read_and_both_streams`, `Deleting_waits_for_a_git_that_is_slow_to_die_before_anything_is_removed`, `A_snapshot_folder_that_could_not_be_removed_is_said_in_the_log_and_removed_at_the_next_start`; `A_deletion_that_could_not_be_written_leaves_the_thread_with_its_snapshots_and_able_to_take_more`; `DeletionTests.Delete_removes_everything_the_thread_owned` (a row and the folder) |
+| AC-9 | `A_scratchpad_thread_and_a_folder_that_is_not_a_repository_take_no_snapshot`, `Without_git_the_panel_says_changes_are_not_recorded` |
+
+*Not covered, said plainly (corrections-log pattern 4).* Nothing here ran against real git: every engine test uses
+`FakeGitTool`, which ignores nothing, makes one hunk, never fails by itself and answers at once. The two-second grace at
+quit, the budgets and the pace were tested with short values or as lower bounds, not at their real lengths. No test
+drives a head. Section 11.3 needed no code: the store is under the data folder, which the spawn contract already denies
+to commands (`SpawnContract.cs`, `denyRead`), and `AppPathsTests` holds `SnapshotRoot` under it.
 
 **Stream C as built.** Not built yet: stream C writes here, and nowhere else in this document.
 

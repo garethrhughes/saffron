@@ -47,6 +47,9 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>File identities for projects (feature 0004, section 2.2). None: no folder can be opened as a project.</summary>
     public IFileIdentityReader? Files { get; init; }
+
+    /// <summary>The bounds for snapshots and the diff (feature 0005, sections 6.1 and 8.3). Checked when the engine is made.</summary>
+    public Changes.ChangesOptions Changes { get; init; } = new();
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -124,7 +127,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly WorkspaceService _workspace;
     private readonly Projects.ProjectService _projects;
     private readonly Git.IGitTool _git;
+    private readonly Changes.ChangesService _changes;
     private readonly ILogger<SaffronEngine> _logger;
+    private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
     private int _started;
     private int _stopped;
@@ -147,9 +152,13 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         _projects = new Projects.ProjectService(
             store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
+        options.Changes.Validate();
+        Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, loggers.CreateLogger<Changes.SnapshotRecorder>());
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
-            options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, loggers.CreateLogger<ThreadEngine>());
+            options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
+            loggers.CreateLogger<ThreadEngine>());
+        _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
@@ -159,8 +168,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     public IProviderSettings Providers => _settings;
 
-    /// <summary>What a thread changed (feature 0005). Until slice 2d's engine stream builds it, a service that says nothing is recorded.</summary>
-    public IChangesService Changes { get; } = new Changes.UnrecordedChangesService();
+    /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
+    public IChangesService Changes => _changes;
 
     public async Task<EngineStart> StartAsync(CancellationToken cancellationToken)
     {
@@ -186,6 +195,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             // Stopped first, so no call starts a turn after the running ones have been paused.
             _lifecycle.MarkStopped();
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            // Feature 0005, section 6.1: a snapshot that is running is given a moment, then killed; the next start catches up.
+            await _threads.EndSnapshotsAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            await _catchUp.WaitAsync(cancellationToken).ConfigureAwait(false);
             _threads.CompleteObservers();
             _workspace.Complete();
             _settings.Complete();
@@ -252,6 +265,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _threads.LoadAsync(selection, cancellationToken).ConfigureAwait(false);
         await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
+
+        // Feature 0005, section 6.1: the snapshots the last run left untaken, one thread at a time, waited for by nobody
+        // but those threads' next turns.
+        _catchUp = Task.Run(_threads.CatchUpSnapshotsAsync, CancellationToken.None);
         return EngineStartOutcome.Ready;
     }
 

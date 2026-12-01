@@ -161,6 +161,7 @@ public sealed class FakeProvider : IProvider
     private readonly List<(int Count, TaskCompletionSource Reached)> _requestWaiters = [];
     private readonly List<int> _runningAtDeletion = [];
     private readonly List<SessionDataRef> _deleted = [];
+    private readonly List<SessionDataRef> _tidied = [];
     private readonly FakeCredentialScheme _scheme = new();
     private readonly List<RuntimePin> _preflights = [];
     private int _running;
@@ -270,6 +271,33 @@ public sealed class FakeProvider : IProvider
                 return [.. _deleted];
             }
         }
+    }
+
+    /// <summary>Every thread the provider was asked to tidy before a caught-up snapshot (feature 0005, section 6.2), in order.</summary>
+    public IReadOnlyList<SessionDataRef> Tidied
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _tidied];
+            }
+        }
+    }
+
+    /// <summary>What a tidy-up does to the folder, standing for the adapter removing its runtime's leftovers; or what it throws.</summary>
+    public Action<SessionDataRef>? OnTidy { get; set; }
+
+    public Task TidyAsync(SessionDataRef data, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        lock (_gate)
+        {
+            _tidied.Add(data);
+        }
+
+        OnTidy?.Invoke(data);
+        return Task.CompletedTask;
     }
 
     /// <summary>For each call to delete a thread's files, how many turns had not finished stopping when it was made. A thread's files must not go while its process may still be writing them.</summary>
