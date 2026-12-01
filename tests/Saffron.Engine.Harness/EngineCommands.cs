@@ -108,7 +108,7 @@ internal static class EngineCommands
         {
             BridgeHub = hub,
             Processes = processes,
-            Notifier = new GioNotifications(loggers.CreateLogger<GioNotifications>()),
+            Notifier = new GioNotifications(loggers.CreateLogger<GioNotifications>(), windowFocused: static () => false),
             HomeDirectory = home,
             Files = files,
             Git = git,

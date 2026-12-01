@@ -20,6 +20,8 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
         (Gio, "g_application_get_application_id"),
         (Gio, "g_notification_new"),
         (Gio, "g_notification_set_body"),
+        (Gio, "g_themed_icon_new"),
+        (Gio, "g_notification_set_icon"),
         (Gio, "g_notification_set_default_action_and_target_value"),
         (Gio, "g_application_send_notification"),
         (Gio, "g_application_withdraw_notification"),
@@ -56,6 +58,11 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
             try
             {
                 g_notification_set_body(built, notification.Body);
+
+                // The notification takes its own reference to the icon.
+                nint icon = g_themed_icon_new(notification.IconName);
+                g_notification_set_icon(built, icon);
+                g_object_unref(icon);
 
                 // The variant is floating: the notification takes it.
                 g_notification_set_default_action_and_target_value(built, notification.Action, g_variant_new_string(notification.Target));
@@ -120,6 +127,12 @@ public sealed unsafe partial class LibGio : IGioNotificationApi
 
     [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
     private static partial void g_notification_set_body(nint notification, string body);
+
+    [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint g_themed_icon_new(string iconName);
+
+    [LibraryImport(Gio)]
+    private static partial void g_notification_set_icon(nint notification, nint icon);
 
     [LibraryImport(Gio, StringMarshalling = StringMarshalling.Utf8)]
     private static partial void g_notification_set_default_action_and_target_value(nint notification, string action, nint target);

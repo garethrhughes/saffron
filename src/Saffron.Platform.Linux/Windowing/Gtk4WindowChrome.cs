@@ -8,11 +8,31 @@ namespace Saffron.Platform.Linux.Windowing;
 /// </summary>
 public sealed class Gtk4WindowChrome : IWindowChrome
 {
+    private const string IsActiveProperty = "is-active";
+
     private Gtk.Window? _window;
+    private volatile bool _focused;
 
     public bool DrawsWindowControls => true;
 
-    public void Attach(Gtk.Window window) => _window = window;
+    /// <summary>
+    /// True while the window has focus: kept from GTK's <c>is-active</c> on the main thread, so any thread may read it
+    /// (the notifier, DQ-40). False before <see cref="Attach"/>.
+    /// </summary>
+    public bool HasFocus() => _focused;
+
+    public void Attach(Gtk.Window window)
+    {
+        _window = window;
+        _focused = window.IsActive;
+        window.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() == IsActiveProperty)
+            {
+                _focused = window.IsActive;
+            }
+        };
+    }
 
     public void Minimise() => _window?.Minimize();
 
