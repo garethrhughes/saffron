@@ -61,31 +61,45 @@
             </c:ContentButton>
         </DataTemplate>
 
+        <!-- A project (feature 0004, section 9.1): opens a new thread in it. A missing one is drawn in the secondary
+             ink and says "missing" (PLACEHOLDER, DQ-51). -->
         <DataTemplate x:Key="Project" x:DataType="w:SidePanelEntry">
-            <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
-                    <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Project}"
-                          c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
-                          c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
-                          Stroke="{DynamicResource Color.TextPrimary}" VerticalOptions="Center">
-                        <Path.Triggers>
-                            <DataTrigger TargetType="Path" Binding="{Binding IsEmphasised}" Value="True">
-                                <Setter Property="Stroke" Value="{DynamicResource Color.TitleInk}" />
-                            </DataTrigger>
-                        </Path.Triggers>
-                    </Path>
-                    <Label Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Text.Body}"
-                           TextColor="{DynamicResource Color.TextPrimary}"
-                           LineBreakMode="TailTruncation" VerticalOptions="Center">
-                        <Label.Triggers>
-                            <DataTrigger TargetType="Label" Binding="{Binding IsEmphasised}" Value="True">
-                                <Setter Property="Style" Value="{StaticResource Text.BodySemibold}" />
-                                <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
-                            </DataTrigger>
-                        </Label.Triggers>
-                    </Label>
-                </Grid>
-            </Border>
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding AccessibleName}"
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Project}"
+                              c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                              Stroke="{DynamicResource Color.TextPrimary}" VerticalOptions="Center">
+                            <Path.Triggers>
+                                <DataTrigger TargetType="Path" Binding="{Binding IsEmphasised}" Value="True">
+                                    <Setter Property="Stroke" Value="{DynamicResource Color.TitleInk}" />
+                                </DataTrigger>
+                                <DataTrigger TargetType="Path" Binding="{Binding IsMissing}" Value="True">
+                                    <Setter Property="Stroke" Value="{DynamicResource Color.TextSecondary}" />
+                                </DataTrigger>
+                            </Path.Triggers>
+                        </Path>
+                        <Label Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Text.Body}"
+                               TextColor="{DynamicResource Color.TextPrimary}"
+                               LineBreakMode="TailTruncation" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsEmphasised}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.BodySemibold}" />
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                </DataTrigger>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsMissing}" Value="True">
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <Label Grid.Column="2" Text="{Binding MissingText}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                               IsVisible="{Binding IsMissing}" />
+                    </Grid>
+                </Border>
+            </c:ContentButton>
         </DataTemplate>
 
         <DataTemplate x:Key="ProjectThread" x:DataType="w:SidePanelEntry">
@@ -132,9 +146,44 @@
 
         <ScrollView Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Never">
             <VerticalStackLayout Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
-                                 Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
-                                 BindableLayout.ItemsSource="{Binding Entries}"
-                                 BindableLayout.ItemTemplateSelector="{StaticResource EntryTemplate}" />
+                                 Spacing="{x:Static d:Metrics+SidePanel.ListGap}">
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                                     BindableLayout.ItemsSource="{Binding Entries}"
+                                     BindableLayout.ItemTemplateSelector="{StaticResource EntryTemplate}" />
+
+                <!-- Open folder (Main.dc.html lines 74 to 77; feature 0004, section 9.1): always the last row. -->
+                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:Open folder"
+                                 SemanticProperties.Description="{Binding OpenFolderText}"
+                                 Command="{Binding OpenFolderCommand}">
+                    <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.OpenFolder}"
+                                  c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                                  Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding OpenFolderText}" Style="{StaticResource Text.Body}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Border Grid.Column="2" VerticalOptions="Center"
+                                    StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
+                                    Stroke="{DynamicResource Color.KbdBorder}"
+                                    BackgroundColor="{DynamicResource Color.KbdBg}"
+                                    Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
+                                </Border.StrokeShape>
+                                <Label Text="{Binding OpenFolderKeyCap}" Style="{StaticResource Text.KeyCap}"
+                                       TextColor="{DynamicResource Color.KbdInk}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </c:ContentButton>
+
+                <!-- PLACEHOLDER (DQ-55): why the folder just picked was not opened. -->
+                <Label Text="{Binding RefusalText}" Style="{StaticResource Text.CaptionWrap}"
+                       TextColor="{DynamicResource Color.TextSecondary}"
+                       Padding="{x:Static d:Metrics+SidePanel.RowPadding}"
+                       IsVisible="{Binding HasRefusal}" />
+            </VerticalStackLayout>
         </ScrollView>
 
         <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="0" IsVisible="{Binding HasFooter}">

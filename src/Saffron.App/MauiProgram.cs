@@ -4,9 +4,11 @@ using Microsoft.Maui.Hosting;
 using Saffron.App.Composition;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Input;
 using Saffron.Platform;
+using Saffron.Platform.Files;
 using Saffron.Platform.Input;
 using Saffron.Platform.Logging;
 using Saffron.Platform.Startup;
@@ -49,6 +51,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IAppPaths>(paths);
         builder.Services.AddSingleton<IWindowChrome, SystemWindowChrome>();
         builder.Services.AddSingleton<IKeyboardService>(new PassiveKeyboardService(keyCaps));
+        builder.Services.AddSingleton<IFolderPicker, UnavailableFolderPicker>();
         builder.Services.AddSingleton<ShellViewModel>();
         builder.Services.AddSingleton<ShellPage>();
 

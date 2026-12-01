@@ -27,9 +27,11 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private readonly ProviderDirectory _directory;
 
-    public SettingsViewModel(ProviderDirectory directory)
+    /// <param name="git">The Git line's view model; null draws no Git line (X2c-C1, until Contracts carries git's state).</param>
+    public SettingsViewModel(ProviderDirectory directory, GitLineViewModel? git = null)
     {
         _directory = directory;
+        Git = git;
         RelayCommand<SettingsSection> select = new(section => Select(section!.Name));
         Sections = [.. new[] { "General", ProvidersSection, "Connections", "Projects", "Appearance", "Keyboard" }.Select(name => new SettingsSection(name, select))];
         Select(ProvidersSection);
@@ -46,6 +48,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     public IReadOnlyList<SettingsSection> Sections { get; }
 
     public ObservableCollection<ProviderCardViewModel> Cards { get; } = [];
+
+    /// <summary>The Git line under the cards (feature 0004, section 9.6); null when this head has no source for it.</summary>
+    public GitLineViewModel? Git { get; }
+
+    public bool HasGit => Git is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsProviders))]
@@ -67,13 +74,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         ProviderId[] providers = [.. Cards.Select(card => card.Id)];
         IProviderSettings settings = _directory.Settings;
-        return Task.Run(async () =>
+        Task git = Git?.CheckAgainAsync() ?? Task.CompletedTask;
+        Task cards = Task.Run(async () =>
         {
             foreach (ProviderId provider in providers)
             {
                 await settings.RefreshAsync(provider, mayPrompt: false, CancellationToken.None).ConfigureAwait(false);
             }
         });
+        return Task.WhenAll(cards, git);
     }
 
     public void Detach() => _directory.Changed -= OnCardsChanged;

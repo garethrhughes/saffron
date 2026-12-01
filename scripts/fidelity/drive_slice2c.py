@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Drives slice 2c's projects UI over AT-SPI and from the keyboard (feature 0004, sections 9.1 to 9.5).
+
+Run through run-headless.sh on a 2c fixture, never directly:
+
+  GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
+    AFTER_READY='python3 scripts/fidelity/drive_slice2c.py "$OUT" add-project' \
+    scripts/fidelity/run-headless.sh <out-dir> --fidelity-fixture new-thread-project
+
+Scenarios (the fixture each needs is in check-slice2c.sh):
+  add-project  Open folder is a button; Ctrl+O opens the chooser (the fixture's fake answers a folder) and the
+               project appears in the side panel and its new thread is shown
+  location     the location chip opens its list from the keyboard; the list names My checkout with its warning,
+               including that commands don't run there (Z-3, DQ-57); arrows move into it; Enter chooses My checkout,
+               which hides "from" and the base chip
+  base         Space opens the base list; Escape closes it and focus is back on the chip; a base chosen with the
+               arrows and Enter is shown on the chip
+  delete       delete-worktree-thread: the prompt names the branch, has three answers and both warnings; Escape is
+               Cancel; Delete thread, keep worktree deletes the thread
+  missing      project-missing: the row is named "fragile, folder missing"; the composer says the folder was moved
+               or deleted; Remove from list is offered; the location chip is My checkout with no list
+  not-a-repo   new-thread-not-a-repo: My checkout only, with the reason in place of the runs line
+  open-location-list, open-delete-prompt   open the state and leave it for check-slice2c.sh's capture
+Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
+"""
+import json
+import os
+import sys
+import time
+
+if os.environ.get("SAFFRON_FIDELITY_INNER") != "1":
+    sys.exit("drive_slice2c: run this through scripts/fidelity/run-headless.sh; it sends synthetic input")
+
+import gi  # noqa: E402
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi  # noqa: E402
+
+import xinput  # noqa: E402
+
+OUT = sys.argv[1]
+SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "add-project"
+BUTTONS = ("push button", "button")
+GROUPS = ("grouping", "group", "panel")
+CHECKOUT_WARNING = ("The agent edits your files directly. Nothing is kept to undo it yet. "
+                    "Commands don't run here with this version of Claude Code.")
+checks = []
+record = {"scenario": SCENARIO, "checks": checks}
+
+
+def check(name, ok, detail=""):
+    checks.append({"check": name, "ok": bool(ok), "detail": str(detail)})
+    print(("ok   " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
+
+
+def app():
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        child = desktop.get_child_at_index(index)
+        if child is not None and "affron" in (child.get_name() or ""):
+            return child
+    return None
+
+
+def walk(node=None):
+    node = node or app()
+    if node is None:
+        return
+    try:
+        yield node
+        for index in range(node.get_child_count()):
+            child = node.get_child_at_index(index)
+            if child is not None:
+                yield from walk(child)
+    except Exception:  # noqa: BLE001  a node can go away while the tree is read
+        return
+
+
+def entries():
+    found = []
+    for node in walk():
+        try:
+            states = node.get_state_set()
+            found.append({
+                "role": node.get_role_name(), "name": node.get_name() or "",
+                "focused": states.contains(Atspi.StateType.FOCUSED), "showing": states.contains(Atspi.StateType.SHOWING),
+                "sensitive": states.contains(Atspi.StateType.SENSITIVE),
+            })
+        except Exception:  # noqa: BLE001
+            continue
+    return [entry for entry in found if entry["showing"]]
+
+
+def named(name, roles=None):
+    return next((entry for entry in entries() if entry["name"] == name and (roles is None or entry["role"] in roles)), None)
+
+
+def button(name):
+    return named(name, BUTTONS)
+
+
+def starting(prefix):
+    return [entry["name"] for entry in entries() if entry["role"] in BUTTONS and entry["name"].startswith(prefix)]
+
+
+def labels():
+    return [entry["name"] for entry in entries() if entry["role"] == "label"]
+
+
+def focused_name():
+    return next((entry["name"] for entry in entries() if entry["focused"] and entry["role"] not in ("frame", "window")), None)
+
+
+def tab_to(name, limit=80):
+    for presses in range(limit):
+        if focused_name() == name:
+            return presses
+        xinput.key("Tab")
+        time.sleep(0.08)
+    return -1
+
+
+def arrow_to(name, key="Down", limit=8):
+    for presses in range(limit):
+        if focused_name() == name:
+            return presses
+        xinput.key(key)
+        time.sleep(0.12)
+    return -1 if focused_name() != name else limit
+
+
+def wait_for(condition, seconds=6.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def scenario_add_project():
+    time.sleep(1.0)
+    entry = button("Open folder")
+    check("Open folder is a button with that name", entry is not None and entry["sensitive"], entry)
+    check("its key cap says Ctrl O", "Ctrl O" in labels(), labels())
+    check("no project called orchard yet", button("orchard") is None)
+    xinput.key("o", ("Control",))
+    check("Ctrl+O opens the chooser and the picked folder is listed as a project", wait_for(lambda: button("orchard") is not None))
+    check("its new thread is shown: the project chip names it", wait_for(lambda: len([e for e in entries() if e["name"] == "orchard"]) >= 2),
+          [e for e in entries() if e["name"] == "orchard"])
+    check("a new thread row is selected under it", button("New thread") is not None)
+
+
+def open_location_list():
+    check("Tab reaches the location chip", tab_to("New worktree") >= 0)
+    xinput.key("Return")
+    return wait_for(lambda: button("New worktree, current") is not None)
+
+
+def scenario_location():
+    time.sleep(1.0)
+    check("the row reads saffron, in a, New worktree, from, main",
+          all(button(name) is not None for name in ("saffron", "New worktree", "Base branch: main")) and "in a" in labels() and "from" in labels(),
+          labels())
+    check("Enter on the location chip opens its list", open_location_list())
+    checkout = f"My checkout. {CHECKOUT_WARNING}"
+    check("the list names My checkout with its warning", button(checkout) is not None, starting("My checkout"))
+    check("the warning is drawn, with commands that don't run", CHECKOUT_WARNING in labels())
+    presses = arrow_to(checkout)
+    check("the arrows move into the list to My checkout", presses >= 0, focused_name())
+    xinput.key("Return")
+    check("Enter chooses it: the chip says My checkout", wait_for(lambda: button("My checkout") is not None))
+    check("the list is closed", button(checkout) is None)
+    check("from and the base chip are gone", button("Base branch: main") is None and "from" not in labels(), labels())
+
+
+def scenario_base():
+    time.sleep(1.0)
+    check("Tab reaches the base chip", tab_to("Base branch: main") >= 0)
+    xinput.key(" ")
+    check("Space opens the base list", wait_for(lambda: button("main, current") is not None))
+    check("it lists the remote base too", button("origin/main") is not None)
+    xinput.key("Escape")
+    check("Escape closes it", wait_for(lambda: button("main, current") is None))
+    check("focus is back on the chip", wait_for(lambda: focused_name() == "Base branch: main"), focused_name())
+    xinput.key("Return")
+    check("Enter opens it again", wait_for(lambda: button("main, current") is not None))
+    check("the arrows reach origin/main", arrow_to("origin/main") >= 0, focused_name())
+    xinput.key("Return")
+    check("Enter chooses it: the chip shows origin/main", wait_for(lambda: button("Base branch: origin/main") is not None))
+
+
+def scenario_delete():
+    time.sleep(1.0)
+    check("the header chip names the branch and its base",
+          named("Worktree on branch feat/provider-interface from main", GROUPS) is not None)
+    check("Tab reaches Delete", tab_to("Delete") >= 0)
+    xinput.key("Return")
+    question = "Delete this thread? Its worktree and the branch feat/provider-interface can go too."
+    check("the prompt names the branch", wait_for(lambda: question in labels()), labels())
+    for name in ("Delete thread and worktree", "Delete thread, keep worktree", "Cancel"):
+        check(f"{name} is a button", button(name) is not None)
+    check("the plain Delete thread is not offered", button("Delete thread") is None)
+    check("focus rests on Cancel, not on a delete", focused_name() == "Cancel", focused_name())
+    check("it warns about uncommitted changes", "The worktree has changes that are not committed; removing it loses them." in labels())
+    check("it warns about the commits not on main", "The branch has 3 commits that are not on main." in labels())
+    xinput.key("Escape")
+    check("Escape is Cancel", wait_for(lambda: question not in labels() and button("Cancel") is None))
+    check("the thread is still there", button("Model calls behind a Provider") is not None)
+    check("Tab reaches Delete again", tab_to("Delete") >= 0)
+    xinput.key("Return")
+    check("the prompt is back", wait_for(lambda: button("Delete thread, keep worktree") is not None))
+    check("Tab reaches Delete thread, keep worktree", tab_to("Delete thread, keep worktree") >= 0)
+    xinput.key("Return")
+    check("the thread is deleted", wait_for(lambda: button("Model calls behind a Provider") is None))
+
+
+def scenario_missing():
+    time.sleep(1.0)
+    check("the row is named as missing", button("fragile, folder missing") is not None, starting("fragile"))
+    check("the row says missing", "missing" in labels())
+    check("the composer says the folder was moved or deleted", "This project's folder was moved or deleted." in labels(), labels())
+    check("Remove from list is offered", button("Remove from list") is not None)
+    check("the location chip is My checkout", button("My checkout") is not None)
+    check("the reason replaces the runs line", "New worktree needs the project's folder." in labels())
+    check("Tab reaches My checkout", tab_to("My checkout") >= 0)
+    xinput.key("Return")
+    time.sleep(0.6)
+    check("it has no list", button("My checkout, current") is None)
+
+
+def scenario_not_a_repo():
+    time.sleep(1.0)
+    check("the location chip is My checkout", button("My checkout") is not None)
+    check("there is no New worktree and no base", button("New worktree") is None and not starting("Base branch"))
+    check("the reason replaces the runs line", "This folder isn't a git repository, so it runs in My checkout." in labels(), labels())
+
+
+def scenario_open_location_list():
+    time.sleep(1.0)
+    check("the location list is open for the capture", open_location_list())
+
+
+def scenario_open_delete_prompt():
+    time.sleep(1.0)
+    check("Tab reaches Delete", tab_to("Delete") >= 0)
+    xinput.key("Return")
+    check("the prompt is open for the capture", wait_for(lambda: button("Delete thread, keep worktree") is not None))
+
+
+SCENARIOS = {
+    "open-location-list": scenario_open_location_list, "open-delete-prompt": scenario_open_delete_prompt,
+    "add-project": scenario_add_project, "location": scenario_location, "base": scenario_base, "delete": scenario_delete,
+    "missing": scenario_missing, "not-a-repo": scenario_not_a_repo,
+}
+
+Atspi.init()
+try:
+    SCENARIOS[SCENARIO]()
+finally:
+    record["tree"] = [entry for entry in entries() if entry["name"]]
+    with open(f"{OUT}/drive.json", "w") as handle:
+        json.dump(record, handle, indent=1)
+failed = [entry for entry in checks if not entry["ok"]]
+print(f"{len(checks) - len(failed)} of {len(checks)} checks passed")
+sys.exit(1 if failed else 0)

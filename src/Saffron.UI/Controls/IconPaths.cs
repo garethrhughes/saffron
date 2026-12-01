@@ -29,6 +29,11 @@ public static class IconPaths
     public const string Send = "M12 19V5|m6 11 6-6 6 6";
     public const string EmptyThread = "M3 4h18v16H3z|M12 4v16|M12 12h9";
 
+    /// <summary>docs/design/Main.dc.html: Open folder's plus (line 75), the header chip's branch (line 103), the tick of a current choice (line 81).</summary>
+    public const string OpenFolder = "M5 12h14|M12 5v14";
+    public const string Branch = "M6 3v12|M18 9a9 9 0 0 1-9 9|M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6|M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6";
+    public const string Check = "m4 12 5 5L20 6";
+
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";

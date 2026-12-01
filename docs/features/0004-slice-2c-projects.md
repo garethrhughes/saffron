@@ -1108,6 +1108,61 @@ New worktree, "from", `main` chips, the side panel's project and "New thread" ro
 `thread-in-worktree` fixture (the header path and the location chip). Left out by name: everything the 2b checks
 already left out. The chip lists, the delete prompt and the Missing row have no frame: overlay review by eye only.
 
+### 9.8 As built (stream C, UI and the folder picker; pending review by Gareth Hughes)
+
+- **Side panel** (`src/Saffron.UI/Workspace/WorkspaceViewModel.cs`, `SidePanelView.xaml`): `ProjectChanged` and
+  `ProjectRemoved` are reduced as upserts by id; a project row is a `ContentButton` that selects
+  `NewThreadSelected(ProjectSource)`; a Missing row draws its name and icon in `text-secondary`, then "missing", and is
+  named "<name>, folder missing". **Open folder** is the list's last row (plus icon, `text-secondary`, the key cap from
+  `IKeyboardService.Describe`); it and Ctrl+O (registered on `Activate`, disposed with the view model) call
+  `IFolderPicker` and pass the path to `AddProjectAsync` unread. A refusal is one sentence under the row (DQ-55);
+  `AlreadyOpen` selects the existing project.
+- **New thread** (`NewThreadViewModel.cs`, `NewThreadView.xaml`): the project chip, "in a", the location chip, "from",
+  the base chip (Geist Mono) and the runs line. `Location` and `BaseBranch` start from `WorkspaceOptions` and keep the
+  user's choice while it is still offered; only an offered kind or listed base can be chosen. A start with options
+  sends `StartAsync(source, text, Placement)`; the Scratchpad keeps the old overload. While the start is on its way and
+  once the thread exists the chips cannot change; "Making a worktree…" replaces the runs line for New worktree (DQ-54);
+  `WorktreeUnavailable` replaces it with its reason (DQ-53). The lists (DQ-48, `ChipMenuItem`): the current choice
+  ticked, My checkout with Z-3's warning, Escape closes and puts focus back on the chip. **Remove from list** is in the
+  header when `ProjectRow.CanRemove`; Removed selects a new Scratchpad thread.
+- **Thread header** (`ThreadViewModel.cs`, `ThreadView.xaml`): the path (Geist Mono 12, `text-secondary`) and the chip
+  (`PlaceSentences.ChipText`: `<branch> · worktree` with the branch icon, `my checkout`, or the Scratchpad's pill),
+  named `Worktree on branch <branch> from <base>` (O-12). **Delete** opens at once and asks `DescribeDeletionAsync`; a
+  worktree thread's prompt has the sentence of 4.5, up to two warnings, **Delete thread and worktree** (Remove),
+  **Delete thread, keep worktree** (Keep) and **Cancel**, in a band under the header's row, with focus on Cancel;
+  Escape is Cancel. Every other delete sends Keep.
+- **Git line** (`Settings/GitLineViewModel.cs`, under the cards in `ProvidersView.xaml`): "Git", the version, Ready or
+  Not found / Not safe to run / Changed with a sentence, and Check again; from an interim source (X2c-C1).
+- **Sentences**: `PlaceSentences` (new) and `RunSentences.ForBlock` for `ProjectMissing`, `WorktreeFailed`,
+  `BaseBranchGone`, `IsolationNotChecked`; only the last leads to Providers.
+- **Folder picker**: `src/Saffron.Platform.Linux/Files/Gtk4FolderPicker.cs` (Z-6: `Gtk.FileDialog.SelectFolderAsync`
+  with the main window as parent, run on the window's dispatcher; Cancel, an error, a relative path and a
+  `/run/user/<uid>/doc/` portal path answer null; logs 2300 to 2302 hold no path). `UnavailableFolderPicker` in
+  `Saffron.Platform` for the other head. The fixtures answer Open folder with `FakeFolderPicker`
+  (`/fixture/projects/orchard`). **The real dialog is owed by the owner** (V2c-11, `owner-run-2c.sh --dialog`).
+- **Evidence.** UI tests `tests/Saffron.UI.Tests/ProjectsTests.cs` (38) and `GitLineTests.cs` (5), platform
+  `Gtk4FolderPickerTests` (11).
+  `check-geometry.sh` now draws WsNew from `new-thread-project` (`tests/fidelity/WsNew.slice2c.json`: adds
+  `button:New worktree`, `button:main`) and Main from `thread-in-worktree` (`Main.slice2c.json`: adds
+  `button:Open folder`), three themes, 1 px. `scripts/fidelity/check-slice2c.sh` with `drive_slice2c.py` drives
+  add-project, location, base, delete, missing and not-a-repo over AT-SPI and the keyboard, and captures the four 2c
+  fixtures and the open location list and delete prompt in three themes at 2x for the review by eye.
+
+| AC | Stream C's part | Checked by |
+|---|---|---|
+| AC-1 | Open folder and Ctrl+O hand the picked path on; refusals said; a folder already open selects its project | UI `Open_folder_passes_the_picked_path_to_the_service`, `Cancelling_the_folder_chooser_adds_nothing`, `A_refused_folder_is_said_under_open_folder` (4), `A_folder_already_open_selects_its_project`, `The_primary_modifier_with_o_opens_the_folder_chooser_from_anywhere`, `An_added_project_is_listed_and_its_new_thread_is_selected`; Platform `Gtk4FolderPickerTests`; drive add-project; V2c-11 owed |
+| AC-2 | The base chip's choice is sent; the header chip shows `<branch> · worktree` and names the base | UI `Starting_sends_the_place_and_base_chosen_on_the_chips`, `The_header_chip_shows_the_branch_and_names_the_base`; geometry WsNew; drive base, delete (the chip's name) |
+| AC-3 | My checkout chosen and sent with no base; the chip says `my checkout` | UI `My_checkout_hides_the_base_and_starts_with_none`, `The_header_chip_says_my_checkout`, `The_location_list_warns_that_my_checkout_edits_your_files_and_runs_no_commands`; drive location |
+| AC-6 | Three answers, both warnings; the default keeps; Escape is Cancel | UI `The_prompt_offers_three_answers_and_both_warnings`, `The_default_answer_keeps_the_worktree_and_its_branch`, `Delete_thread_and_worktree_removes_both`, `Escape_is_cancel_and_deletes_nothing`, `A_thread_with_no_worktree_keeps_the_plain_prompt`; drive delete |
+| AC-7 | My checkout only, with the reason; a missing project blocked with its sentence | UI `A_folder_that_is_not_a_repository_offers_my_checkout_only_and_says_why`, `A_missing_project_is_drawn_missing_and_named_so`, `A_start_refused_for_its_place_is_said_above_the_composer` (4); drive not-a-repo, missing |
+
+Enforcing lines broken once and seen red, then restored (corrections-log pattern 3): New worktree chosen for a
+folder that is not a repository (the `Kinds.Contains` guard removed); the delete default sent as Remove; the chips
+changeable after the start and while it is on its way (each half of `CanChangePlacement`); Escape not cancelling the
+prompt; Escape not closing a list; the picked path altered; the placement dropped from the start; the base left out of
+the chip's name; the three place blocks leading to Providers; the missing row's name; `AlreadyOpen` not selecting;
+Remove from list offered without `CanRemove`; the portal path accepted; the Git line not applying the answer.
+
 ## 10. Logging
 
 Source-generated `[LoggerMessage]`. `LogEventIdTests` keeps ids unique. **Never logged**: a project's path or name,
@@ -1686,6 +1741,18 @@ into the Saffron collection's designer-questions note.
 - **DQ-58** A refused git command's row: the tail is the message (section 6.2); no card.
 - Still open and touched: **DQ-6** (Ctrl+O), **DQ-7** (button states), **DQ-8**.
 
+From the UI build (stream C), each with the minimal state built:
+
+- **DQ-59** Where Open folder sits when there is no project (built: under the Scratchpad rows, with no PROJECTS label),
+  and whether WsNew, which draws none, has it.
+- **DQ-60** Where a refused folder is said and for how long (built: one line under Open folder until the next pick).
+- **DQ-61** Which way a chip's list opens: the row is at the window's foot (built: under the chip, pushing the composer
+  up; closed by Escape, a choice, the chip again, or a click above the composer).
+- **DQ-62** The worktree delete prompt: three buttons, a sentence and two warnings do not fit beside the title (built: a
+  band under the header's row, focus on Cancel). A dialog instead?
+- **DQ-63** My checkout's header chip: an icon, as the worktree chip has the branch?
+- **DQ-64** A chip that cannot be changed (while a worktree is made): its disabled look (DQ-7).
+
 ## Decisions
 
 - Gareth Hughes, 2026-12-01: brief accepted, "Accept, run overnight-style".
@@ -1749,6 +1816,19 @@ they touch. Z-1 and Z-3 were stop conditions.
 | Z-4 | The `Repository` verdict also reads a Glob or Grep pattern naming `.git`; the listing check refuses results naming a path in a git folder (5.1) | A path check only | V2c-15: Glob `**/config` listed `.git/config`, Glob `.git/**` the git dir, Grep with `path: .git` read it |
 | Z-5 | Thread deletion also deletes `~/.cache/claude-cli-nodejs/<slug>` for Scratchpad and worktree threads; My checkout's is shared and left (4.4, 4.5; R-017, R-041) | Two per-folder locations | V2c-13: a third per-folder folder, outside `CLAUDE_CONFIG_DIR`, in every run |
 | Z-6 | `Gtk4FolderPicker` calls `SelectFolderAsync(parent)` with the main window as parent; nothing cancels it from code (2.2) | A cancellable dialog | V2c-11: GirCore 0.8.1 has no `Gio.Cancellable` overload. The real-path check stays owed (`owner-run-2c.sh --dialog`) |
+
+### Departures from the UI build (stream C; all pending review by Gareth Hughes)
+
+| # | What is built | Instead of | Why |
+|---|---|---|---|
+| X2c-C1 | The Git line is drawn under the provider cards from an interim UI-side source, `Saffron.UI.Settings.IGitLineSource` (`CheckAsync` → `GitLineStatus(GitLineState, Version)`); the fixtures supply one (Ready, 2.53.0), the engine head none, so it is not drawn there yet. **Needed at integration:** a Contracts member over stream A's `IGitTool.Availability` / `ResolveAsync`, for example `IProviderSettings.CheckGitAsync(CancellationToken) → Task<GitCard>` with `GitCard(GitState State, string? Version)` and `GitState { Ready, NotFound, NotSafe, Changed }`; the head then adapts it to `IGitLineSource` or the view model takes it directly | On the CLI's card (9.6, D-34), fed by the engine | The frozen Contracts carry no git state. Git is the app's, not a provider's, so it sits under the cards |
+| X2c-C2 | A chip's list opens under the chip inside the composer's column and pushes the composer up; a click above the composer closes it, a click elsewhere does not | An overlay closed by any click outside (9.2) | MAUI has no popup on this backend; the frame's row is at the window's foot. DQ-61 |
+| X2c-C3 | Open folder is always drawn, as the list's last row, with or without a project and on WsNew too | Main's row under the projects | It is the only way to add the first project. DQ-59 |
+| X2c-C4 | The confirmation opens at once as the plain one and becomes the worktree prompt when `DescribeDeletionAsync` answers; every delete but "Delete thread and worktree" sends Keep; both delete buttons use the danger ghost class. It is a band under the header's row, not in it, and focus moves to Cancel when it opens | The inline confirmation in the header row (9.4) | No wait on a key press; a quick Delete thread keeps the worktree (AC-6's safe answer). In the row, the three buttons and warnings covered the title; and with Delete hidden, GTK moved focus to "Delete thread and worktree", where a stray Enter would remove it. DQ-62 |
+| X2c-C5 | Geometry compares, beyond the slice 1 boxes, `button:New worktree` and `button:main` (WsNew) and `button:Open folder` (Main). The header path and chip, "in a", "from" and the side panel's project rows are reviewed by eye in the captures | 9.7's list | The reference geometry has no box for a span without a label or for a row that is not a button; the renders are not re-made |
+| X2c-C6 | Remove from list follows `ProjectRow.CanRemove` alone | Also counting the threads | The engine's answer is the rule (O-8); counting again could disagree |
+| X2c-C7 | The project chip keeps the project's name as its accessible name; the base chip is "Base branch: <name>"; a list's choice is "<label>, current" and My checkout's includes its warning | Unstated | Slice 1's driver finds the chip by the name; a bare "main" says nothing |
+| X2c-C8 | Test fakes: `FakeWorkspaceService` labels a project's form with its name, `FakeThreadService.PlacedStartsWaitFor`, `TestKeyboard` records handlers and presses; `xinput.py` gains Up and Down | Step 0's fakes as they were | To drive and test the new behaviour; no Contracts change |
 
 ## ADRs this design needs
 

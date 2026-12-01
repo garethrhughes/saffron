@@ -230,11 +230,40 @@
         </Grid>
 
         <ScrollView Grid.Row="1" Orientation="Vertical">
-            <VerticalStackLayout x:Name="Cards" Padding="{x:Static d:Metrics+Providers.ContentPadding}"
-                                 Spacing="{x:Static d:Metrics+Providers.ContentGap}"
-                                 HorizontalOptions="Start"
-                                 BindableLayout.ItemsSource="{Binding Cards}"
-                                 BindableLayout.ItemTemplate="{StaticResource Card}" />
+            <VerticalStackLayout HorizontalOptions="Start">
+                <VerticalStackLayout x:Name="Cards" Padding="{x:Static d:Metrics+Providers.ContentPadding}"
+                                     Spacing="{x:Static d:Metrics+Providers.ContentGap}"
+                                     HorizontalOptions="Start"
+                                     BindableLayout.ItemsSource="{Binding Cards}"
+                                     BindableLayout.ItemTemplate="{StaticResource Card}" />
+
+                <!-- PLACEHOLDER (DQ-3, DQ-53; feature 0004, section 9.6): the Git line, in the program line's style, under the
+                     cards: git is the app's, not a provider's. Drawn only when the head has a source for it (X2c-C1). -->
+                <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.ContentPadding}"
+                                     Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}"
+                                     IsVisible="{Binding HasGit}">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                        <Label Grid.Column="0" Text="{Binding Git.Name}" Style="{StaticResource Text.BodyMedium}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="{Binding Git.VersionText}" Style="{StaticResource Text.Mono12}"
+                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                               IsVisible="{Binding Git.HasVersion}" />
+                        <Label Grid.Column="3" Text="{Binding Git.StatusText}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding Git.IsReady}" Value="True">
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </Grid>
+                    <Label Text="{Binding Git.Sentence}" Style="{StaticResource Text.BodyWrap}"
+                           TextColor="{DynamicResource Color.TitleInk}" IsVisible="{Binding Git.HasSentence}" />
+                    <Button Text="Check again" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                            Command="{Binding Git.CheckAgainCommand}" HorizontalOptions="Start" />
+                </VerticalStackLayout>
+            </VerticalStackLayout>
         </ScrollView>
     </Grid>
 </ContentView>

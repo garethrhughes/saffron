@@ -68,6 +68,8 @@
          engine with no model and no keyring (scripts/fidelity/check-engine.sh). Hooks only, like the fakes. -->
     <Compile Include="..\..\tests\Saffron.Engine.Testing\ScriptedProvider.cs" Link="Fidelity\Engine\ScriptedProvider.cs" />
     <Compile Include="..\..\tests\Saffron.Engine.Testing\InMemorySecretStore.cs" Link="Fidelity\Engine\InMemorySecretStore.cs" />
+    <!-- Open folder's answer on the fakes (feature 0004, scripts/fidelity/check-slice2c.sh). -->
+    <Compile Include="..\..\tests\Saffron.Engine.Testing\FakeFolderPicker.cs" Link="Fidelity\Engine\FakeFolderPicker.cs" />
   </ItemGroup>
   <!-- saffron-bridge (feature 0003, section 2.2, D-2): published with Native AOT before this head compiles, copied
        next to the app's own executable, and its SHA-256 compiled in as BridgeImage.Sha256 from the published file.

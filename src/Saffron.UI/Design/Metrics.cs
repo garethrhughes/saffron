@@ -187,6 +187,9 @@ public static class Metrics
 
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness LocationPillPadding = new(BranchPillPaddingHorizontal, BranchPillPaddingVertical);
+
+        /// <summary>PLACEHOLDER (DQ-62): the delete confirmation's band under the header's row, aligned with the title.</summary>
+        public static readonly Thickness ConfirmPadding = new(PaddingHorizontal, 0, PaddingHorizontal, PaddingVertical);
         public static readonly Thickness KeyCapPadding = new(KeyCapPaddingHorizontal, KeyCapPaddingVertical);
     }
 
@@ -240,6 +243,30 @@ public static class Metrics
         public static readonly Thickness NewThreadPadding = new(PaddingHorizontal, NewThreadPaddingTop, PaddingHorizontal, PaddingBottom);
         public static readonly Thickness ChipPadding = new(ChipPaddingHorizontal, ChipPaddingVertical);
         public static readonly Thickness UnderRowPadding = new(UnderRowPaddingHorizontal, 0);
+    }
+
+    /// <summary>
+    /// PLACEHOLDER (DQ-48): the list a chip under the composer opens, which no frame draws. Feature 0004, section 9.2:
+    /// the raised surface, a 1px border, radius 8, padding 4, items 13px with padding 6 10, the current one with a
+    /// check, the base list scrolling at 320. The width cap, the check's size and the gap under the chip are the
+    /// smallest that read; replace them when the designer draws it.
+    /// </summary>
+    public static class ChipMenu
+    {
+        public const double Radius = 8;
+        public const double Border = 1;
+        public const double Padding = 4;
+        public const double ItemPaddingVertical = 6;
+        public const double ItemPaddingHorizontal = 10;
+        public const double ItemRadius = 6;
+        public const double ItemGap = 8;
+        public const double MaxHeight = 320;
+        public const double MaxWidth = 360;
+        public const double CheckSize = 12;
+        public const double CheckStroke = 3;
+        public const double GapUnderChip = 4;
+
+        public static readonly Thickness ItemPadding = new(ItemPaddingHorizontal, ItemPaddingVertical);
     }
 
     /// <summary>The 28px mark and one line in the middle of an empty thread (WsNew).</summary>
