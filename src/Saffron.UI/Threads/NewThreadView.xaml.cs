@@ -1,7 +1,5 @@
 using System.ComponentModel;
-using Microsoft.Maui;
 using Microsoft.Maui.Controls;
-using Saffron.UI.Design;
 
 namespace Saffron.UI.Threads;
 
@@ -31,15 +29,13 @@ public sealed partial class NewThreadView : ContentView
         }
     }
 
-    // The list opens under the chip it belongs to: its left edge is the chip's, inside the row's padding.
+    // The popover opens upward from the chip whose list it is (DQ-61).
     private void OnFormChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(NewThreadViewModel.OpenMenu) || ChipOf(_form?.OpenMenu) is not { } chip)
+        if (args.PropertyName == nameof(NewThreadViewModel.OpenMenu) && ChipOf(_form?.OpenMenu) is { } chip)
         {
-            return;
+            MenuPopover.Anchor = chip;
         }
-
-        Menu.Margin = new Thickness(UnderRow.Padding.Left + chip.X, Metrics.ChipMenu.GapUnderChip - Metrics.Composer.NewThreadOuterGap, 0, 0);
     }
 
     // Escape gives focus back to the chip whose list it closed (feature 0004, section 9.5).

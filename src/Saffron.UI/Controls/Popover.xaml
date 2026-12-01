@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A popover list (DQ-48, DQ-61; docs/design/Projects.dc.html): a surface laid over its host beside an anchor, so
+     nothing under it moves. panel-bg, a 1 px border, radius 10, pop-shadow at 0 12 32, 4 px padding, at least 240
+     wide and at most 360 tall. Rows are choices (32 px, radius 7, a check on the current one, an optional icon,
+     a second line, an age or a key cap), section labels and rules. A click outside the surface dismisses it.
+     Place it last in a Grid that fills the area it may cover, spanning every row and column. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             x:Class="Saffron.UI.Controls.Popover"
+             IsVisible="False">
+    <ContentView.Resources>
+        <DataTemplate x:Key="Option" x:DataType="c:PopoverItem">
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding AccessibleName}"
+                             Command="{Binding Command}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Popover.RowPadding}"
+                        MinimumHeightRequest="{x:Static d:Metrics+Popover.RowMinHeight}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Popover.RowRadius}" />
+                    </Border.StrokeShape>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsCurrent}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="0">
+                        <HorizontalStackLayout Grid.Column="0" VerticalOptions="Start"
+                                               Spacing="{x:Static d:Metrics+Popover.RowGapInside}"
+                                               Margin="{x:Static c:Popover.LeadMargin}">
+                            <Grid WidthRequest="{x:Static d:Metrics+Popover.CheckSize}" HeightRequest="{x:Static c:Popover.LineHeight}">
+                                <Path c:Icon.Data="{x:Static c:IconPaths.Check}"
+                                      c:Icon.Size="{x:Static d:Metrics+Popover.CheckSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Popover.CheckStroke}"
+                                      Stroke="{DynamicResource Color.Accent}" VerticalOptions="Center"
+                                      IsVisible="{Binding IsCurrent}" />
+                            </Grid>
+                            <Grid HeightRequest="{x:Static c:Popover.LineHeight}" IsVisible="{Binding HasIcon}">
+                                <Path c:Icon.Data="{Binding Icon}"
+                                      c:Icon.Size="{x:Static d:Metrics+Popover.IconSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Popover.IconStroke}"
+                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            </Grid>
+                        </HorizontalStackLayout>
+                        <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Start">
+                            <Label Text="{Binding Label}" Style="{StaticResource Text.Body}"
+                                   TextColor="{DynamicResource Color.TitleInk}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsLiteral}" Value="True">
+                                        <Setter Property="Style" Value="{StaticResource Text.MonoChip}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0" Margin="{x:Static d:Metrics+Popover.DetailMargin}"
+                                  IsVisible="{Binding HasDetail}">
+                                <Path Grid.Column="0" VerticalOptions="Start"
+                                      Margin="{x:Static c:Popover.WarnMargin}"
+                                      c:Icon.Data="{x:Static c:IconPaths.Warn}"
+                                      c:Icon.Size="{x:Static d:Metrics+Popover.WarnIconSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Popover.WarnIconStroke}"
+                                      Stroke="{DynamicResource Color.Warn}"
+                                      IsVisible="{Binding DetailIsWarning}" />
+                                <Label Grid.Column="1" Text="{Binding Detail}" Style="{StaticResource Text.PopoverDetail}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                            </Grid>
+                        </VerticalStackLayout>
+                        <Label Grid.Column="2" Text="{Binding Trailing}" Style="{StaticResource Text.PopoverTrailing}"
+                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Start"
+                               Margin="{x:Static c:Popover.TrailMargin}" IsVisible="{Binding HasTrailing}" />
+                        <Border Grid.Column="2" VerticalOptions="Start" Margin="{x:Static c:Popover.TrailMargin}"
+                                StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
+                                Stroke="{DynamicResource Color.KbdBorder}"
+                                BackgroundColor="{DynamicResource Color.KbdBg}"
+                                Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}"
+                                IsVisible="{Binding HasKeyCap}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
+                            </Border.StrokeShape>
+                            <Label Text="{Binding KeyCap}" Style="{StaticResource Text.KeyCap}"
+                                   TextColor="{DynamicResource Color.KbdInk}" />
+                        </Border>
+                    </Grid>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
+
+        <DataTemplate x:Key="Section" x:DataType="c:PopoverItem">
+            <Label Text="{Binding Label}" Style="{StaticResource Text.Eyebrow}" TextTransform="Uppercase"
+                   TextColor="{DynamicResource Color.TextSecondary}" Margin="{x:Static d:Metrics+Popover.SectionMargin}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="Separator" x:DataType="c:PopoverItem">
+            <BoxView HeightRequest="{x:Static d:Metrics+Popover.SeparatorHeight}" Margin="{x:Static d:Metrics+Popover.SeparatorMargins}"
+                     Color="{DynamicResource Color.BorderColor}" />
+        </DataTemplate>
+
+        <c:PopoverItemTemplates x:Key="Rows" Option="{StaticResource Option}" Section="{StaticResource Section}"
+                                Separator="{StaticResource Separator}" />
+    </ContentView.Resources>
+
+    <Grid x:Name="Root">
+        <!-- A click anywhere outside the surface, the anchor chip included, dismisses the popover. -->
+        <ContentView x:Name="Scrim">
+            <ContentView.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnScrimTapped" />
+            </ContentView.GestureRecognizers>
+        </ContentView>
+
+        <Border x:Name="Surface" x:DataType="c:PopoverList" HorizontalOptions="Start" VerticalOptions="End"
+                MinimumWidthRequest="{x:Static d:Metrics+Popover.MinWidth}"
+                MaximumWidthRequest="{x:Static d:Metrics+Popover.MaxWidth}"
+                MaximumHeightRequest="{x:Static d:Metrics+Popover.MaxHeight}"
+                StrokeThickness="{x:Static d:Metrics+Popover.Border}"
+                Stroke="{DynamicResource Color.BorderColor}"
+                BackgroundColor="{DynamicResource Color.PanelBg}"
+                Padding="{x:Static d:Metrics+Popover.Padding}"
+                AutomationProperties.IsInAccessibleTree="True"
+                SemanticProperties.Description="{Binding Title}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Popover.Radius}" />
+            </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="{DynamicResource Color.PopShadow}" Offset="{x:Static c:Popover.ShadowOffset}"
+                        Radius="{x:Static c:Popover.ShadowBlur}" Opacity="1" />
+            </Border.Shadow>
+            <Grid RowDefinitions="Auto,*" RowSpacing="0">
+                <Border Grid.Row="0" Margin="{x:Static d:Metrics+Popover.FilterMargin}" Padding="{x:Static d:Metrics+Popover.FilterPadding}"
+                        StrokeThickness="{x:Static d:Metrics+Popover.FilterBorder}" Stroke="{DynamicResource Color.FocusRing}"
+                        IsVisible="{Binding ShowsFilter}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Popover.FilterRadius}" />
+                    </Border.StrokeShape>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Popover.FilterGap}">
+                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Search}"
+                              c:Icon.Size="{x:Static d:Metrics+Popover.FilterIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Popover.FilterIconStroke}"
+                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        <!-- The size is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                        <Grid Grid.Column="1" HeightRequest="{x:Static d:Metrics+Popover.FilterTextHeight}">
+                            <Entry x:Name="Filter" Text="{Binding FilterText, Mode=TwoWay}"
+                                   Style="{StaticResource Control.Field}"
+                                   TextColor="{DynamicResource Color.TitleInk}"
+                                   c:ControlClasses.Class="{x:Static c:ControlClasses.BareField}"
+                                   SemanticProperties.Description="{x:Static c:Popover.FilterName}" />
+                        </Grid>
+                    </Grid>
+                </Border>
+                <ScrollView x:Name="Scroll" Grid.Row="1" Orientation="Vertical">
+                    <VerticalStackLayout x:Name="Rows" Spacing="{x:Static d:Metrics+Popover.RowGap}"
+                                         BindableLayout.ItemsSource="{Binding Shown}"
+                                         BindableLayout.ItemTemplateSelector="{StaticResource Rows}" />
+                </ScrollView>
+            </Grid>
+        </Border>
+    </Grid>
+</ContentView>

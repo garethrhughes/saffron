@@ -369,7 +369,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
                 thread.Activate();
                 break;
             case NewThreadSelected fresh:
-                NewThreadViewModel form = new(_services, _workspace, fresh.Source);
+                NewThreadViewModel form = new(_services, _workspace, fresh.Source) { OpenFolder = OpenFolderCommand };
                 form.SetProjects(_snapshot.Projects);
                 Current = form;
                 form.Activate();

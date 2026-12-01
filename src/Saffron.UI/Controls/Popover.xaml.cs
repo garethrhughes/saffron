@@ -1,0 +1,187 @@
+using System.ComponentModel;
+using System.Windows.Input;
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.UI.Design;
+
+namespace Saffron.UI.Controls;
+
+/// <summary>
+/// A popover list over its host, beside an anchor (DQ-48, DQ-61). The owner fills a <see cref="PopoverList"/>, sets
+/// <see cref="Anchor"/> and <see cref="IsOpen"/>, and closes it on Escape, on a choice and on <see cref="DismissCommand"/>,
+/// which a click outside the surface runs (the anchor again included, as the surface's scrim covers it). Opening moves
+/// keyboard focus into it: the filter when it has one, otherwise the current choice or the first.
+/// </summary>
+public sealed partial class Popover : ContentView
+{
+    /// <summary>The first text line's height (13 px at 1.45): the check and icon are centred on it.</summary>
+    public const double LineHeight = 18.85;
+
+    public const string FilterName = "Filter";
+
+    public static readonly Thickness LeadMargin = new(0, 0, Metrics.Popover.RowGapInside, 0);
+
+    public static readonly Thickness TrailMargin = new(Metrics.Popover.RowGapInside, 0, 0, 0);
+
+    public static readonly Thickness WarnMargin = new(0, Metrics.Popover.WarnIconTop, Metrics.Popover.DetailGap, 0);
+
+    public static readonly Point ShadowOffset = new(0, Metrics.Popover.ShadowOffsetY);
+
+    /// <summary>The shadow's blur, as the float <c>Shadow.Radius</c> takes.</summary>
+    public const float ShadowBlur = (float)Metrics.Popover.ShadowBlur;
+
+    public static readonly BindableProperty ListProperty = BindableProperty.Create(
+        nameof(List), typeof(PopoverList), typeof(Popover), null, propertyChanged: (popover, old, value) => ((Popover)popover).OnListChanged(old as PopoverList, value as PopoverList));
+
+    public static readonly BindableProperty IsOpenProperty = BindableProperty.Create(
+        nameof(IsOpen), typeof(bool), typeof(Popover), false, propertyChanged: (popover, _, _) => ((Popover)popover).OnIsOpenChanged());
+
+    public static readonly BindableProperty AnchorProperty = BindableProperty.Create(
+        nameof(Anchor), typeof(VisualElement), typeof(Popover), null, propertyChanged: (popover, _, _) => ((Popover)popover).Reposition());
+
+    public static readonly BindableProperty SideProperty = BindableProperty.Create(
+        nameof(Side), typeof(PopoverSide), typeof(Popover), PopoverSide.Above, propertyChanged: (popover, _, _) => ((Popover)popover).Reposition());
+
+    public static readonly BindableProperty DismissCommandProperty = BindableProperty.Create(
+        nameof(DismissCommand), typeof(ICommand), typeof(Popover));
+
+    public Popover()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) => Reposition();
+        ApplyScrollHeight();
+    }
+
+    /// <summary>The rows and the filter. The surface binds to it.</summary>
+    public PopoverList? List
+    {
+        get => (PopoverList?)GetValue(ListProperty);
+        set => SetValue(ListProperty, value);
+    }
+
+    public bool IsOpen
+    {
+        get => (bool)GetValue(IsOpenProperty);
+        set => SetValue(IsOpenProperty, value);
+    }
+
+    /// <summary>The element the surface opens beside: a chip, a button. It must be inside this popover's host.</summary>
+    public VisualElement? Anchor
+    {
+        get => (VisualElement?)GetValue(AnchorProperty);
+        set => SetValue(AnchorProperty, value);
+    }
+
+    public PopoverSide Side
+    {
+        get => (PopoverSide)GetValue(SideProperty);
+        set => SetValue(SideProperty, value);
+    }
+
+    /// <summary>Run when a click lands outside the surface. The owner closes the popover.</summary>
+    public ICommand? DismissCommand
+    {
+        get => (ICommand?)GetValue(DismissCommandProperty);
+        set => SetValue(DismissCommandProperty, value);
+    }
+
+    private void OnListChanged(PopoverList? old, PopoverList? list)
+    {
+        if (old is not null)
+        {
+            old.PropertyChanged -= OnListPropertyChanged;
+        }
+
+        Surface.BindingContext = list;
+        if (list is not null)
+        {
+            list.PropertyChanged += OnListPropertyChanged;
+        }
+
+        ApplyScrollHeight();
+    }
+
+    private void OnListPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(PopoverList.ShowsFilter))
+        {
+            ApplyScrollHeight();
+        }
+    }
+
+    // The rows scroll inside the 360 px surface, under the filter when there is one.
+    private void ApplyScrollHeight() =>
+        Scroll.MaximumHeightRequest = Metrics.Popover.ListMaxHeight - (List?.ShowsFilter == true ? Metrics.Popover.FilterBlockHeight : 0);
+
+    private void OnIsOpenChanged()
+    {
+        IsVisible = IsOpen;
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        Reposition();
+        Dispatcher.Dispatch(FocusInside);
+    }
+
+    private void FocusInside()
+    {
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        if (List?.ShowsFilter == true)
+        {
+            Filter.Focus();
+            return;
+        }
+
+        ContentButton[] rows = [.. Rows.Children.OfType<ContentButton>()];
+        (rows.FirstOrDefault(row => row.BindingContext is PopoverItem { IsCurrent: true }) ?? rows.FirstOrDefault())?.Focus();
+    }
+
+    private void Reposition()
+    {
+        if (!IsOpen || Anchor is not { } anchor || Parent is not Element host || Width <= 0 || Height <= 0)
+        {
+            return;
+        }
+
+        if (PopoverPosition.BoxIn(anchor, host) is not Rect box)
+        {
+            return;
+        }
+
+        PopoverPosition position = PopoverPosition.Compute(box, new Size(Width, Height), Side, Metrics.Popover.AnchorGap);
+        Surface.VerticalOptions = position.Vertical;
+        Surface.Margin = position.Margin;
+    }
+
+    private void OnScrimTapped(object? sender, TappedEventArgs args)
+    {
+        if (DismissCommand?.CanExecute(null) == true)
+        {
+            DismissCommand.Execute(null);
+        }
+    }
+}
+
+/// <summary>Picks a popover row's template by its kind.</summary>
+public sealed class PopoverItemTemplates : DataTemplateSelector
+{
+    public DataTemplate? Option { get; set; }
+
+    public DataTemplate? Section { get; set; }
+
+    public DataTemplate? Separator { get; set; }
+
+    protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => (item as PopoverItem)?.Kind switch
+    {
+        PopoverItemKind.Section => Section!,
+        PopoverItemKind.Separator => Separator!,
+        _ => Option!,
+    };
+}

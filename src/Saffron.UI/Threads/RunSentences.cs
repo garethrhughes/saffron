@@ -11,7 +11,9 @@ namespace Saffron.UI.Threads;
 /// <param name="Runtime">The program the provider needs on this machine.</param>
 /// <param name="RuntimeVersion">That program's version, when it was found.</param>
 /// <param name="ModelFamily">What a reply's model line names the models by (DQ-17); null: the provider's name.</param>
-public sealed record ProviderWords(string Provider, string Credential, string Runtime, string? RuntimeVersion, string? ModelFamily = null)
+/// <param name="Account">What the user has an account with ("Connect … to start", DQ-15); the adapter writes it.</param>
+public sealed record ProviderWords(
+    string Provider, string Credential, string Runtime, string? RuntimeVersion, string? ModelFamily = null, string Account = "your provider")
 {
     /// <summary>The first word of a reply's model line.</summary>
     public string ModelLineName => ModelFamily ?? Provider;
@@ -27,6 +29,12 @@ public sealed record ProviderWords(string Provider, string Credential, string Ru
 /// </summary>
 public static class RunSentences
 {
+    /// <summary>The first-run card's title (DQ-15, FirstRun.dc.html).</summary>
+    public static string FirstRunTitle(ProviderWords words) => $"Connect {words.Account} to start";
+
+    /// <summary>The first-run card's sentence (DQ-15, FirstRun.dc.html).</summary>
+    public static string FirstRunSentence(ProviderWords words) => $"Saffron runs {words.Runtime} with your {words.Credential}. Add it on Providers.";
+
     /// <summary>The line above a composer that cannot send, or null when nothing needs saying.</summary>
     public static string? ForBlock(SendBlock block, ProviderWords words) => block switch
     {

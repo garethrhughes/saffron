@@ -110,6 +110,15 @@ public static class TextStyles
     /// <summary>A dialog's title: 15px, 600 (docs/design/Dialogs.dc.html).</summary>
     public const string DialogTitle = "Text.DialogTitle";
 
+    /// <summary>A popover row's second line (DQ-48): 12 px at 1.4, wrapping.</summary>
+    public const string PopoverDetail = "Text.PopoverDetail";
+
+    /// <summary>A note at a popover row's end, a branch's age (DQ-48): 11 px.</summary>
+    public const string PopoverTrailing = "Text.PopoverTrailing";
+
+    /// <summary>The first-run card's title (DQ-15, FirstRun.dc.html): 14 px semibold.</summary>
+    public const string NoticeTitle = "Text.NoticeTitle";
+
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
     public const string Field = "Control.Field";
@@ -129,6 +138,7 @@ public static class TextStyles
     private const double KeyCapLineHeight = 1;
     private const double DiffLineHeight = 1.7;
     private const double LooseLineHeight = 1.5;
+    private const double PopoverDetailLineHeight = 1.4;
 
     public static IReadOnlyList<TextStyleSpec> All { get; } =
     [
@@ -170,6 +180,9 @@ public static class TextStyles
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
         new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
         new(DialogTitle, Fonts.Geist600, 15, InheritedLineHeight),
+        new(PopoverDetail, Fonts.Geist400, 12, PopoverDetailLineHeight, SingleLine: false),
+        new(PopoverTrailing, Fonts.Geist400, 11, InheritedLineHeight),
+        new(NoticeTitle, Fonts.Geist600, 14, InheritedLineHeight),
     ];
 
     /// <summary>The values a label gets for <paramref name="spec"/> on a platform that renders text as <paramref name="rendering"/>.</summary>

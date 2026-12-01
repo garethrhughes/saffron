@@ -29,6 +29,9 @@ public static class ControlClasses
     /// <summary>The bordered single-line field (docs/design/Providers.dc.html, the Bedrock card's inputs).</summary>
     public const string Field = "field";
 
+    /// <summary>A frameless field inside a box its owner draws: the popover's filter (DQ-48).</summary>
+    public const string BareField = "bare-field";
+
     /// <summary>The composer's text area: no frame of its own.</summary>
     public const string ComposerInput = "composer-input";
 

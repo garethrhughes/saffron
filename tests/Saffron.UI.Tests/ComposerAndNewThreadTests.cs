@@ -134,7 +134,66 @@ public sealed class ComposerViewModelTests : IDisposable
 
         composer.Apply(new ComposerState(SendBlock.None, [chip]));
 
-        composer.Chips.ShouldBe([chip]);
+        composer.Chips.ShouldBe([new ComposerChipView("model", "sonnet", IsLiteral: true, HasMenu: true)]);
+        composer.Chips[0].IsStatic.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_chip_with_one_choice_is_static_and_no_workflow_reads_single_agent()
+    {
+        // DQ-20: the agent chip with nothing to choose is the workflow chip saying there is none.
+        ComposerViewModel composer = Create(ComposerForm.NewThread);
+
+        composer.Apply(new ComposerState(SendBlock.None, [new ComposerChip("agent", "assistant", IsLiteral: false, HasMenu: false), new ComposerChip("model", "sonnet", IsLiteral: true, HasMenu: false)]));
+
+        composer.Chips.Select(chip => (chip.Label, chip.IsStatic, chip.DesignId)).ShouldBe([("Single agent", true, "span:Single agent"), ("sonnet", true, "span:sonnet")]);
+    }
+
+    [Fact]
+    public void The_permissions_chip_says_what_the_agent_asks_before()
+    {
+        ComposerViewModel composer = Create(ComposerForm.NewThread);
+
+        composer.Apply(new ComposerState(SendBlock.None, [new ComposerChip("permissions", "ask-before-commands", IsLiteral: false, HasMenu: false)]));
+
+        composer.Chips.ShouldHaveSingleItem().Label.ShouldBe("Ask before commands");
+    }
+
+    [Fact]
+    public void With_no_credential_the_new_thread_form_shows_the_first_run_card_over_a_disabled_composer()
+    {
+        // DQ-15 (FirstRun.dc.html): the account's word comes from the adapter, through the provider card.
+        ComposerViewModel composer = Create(ComposerForm.NewThread);
+
+        composer.Apply(new ComposerState(SendBlock.CredentialMissing, []));
+
+        (composer.ShowsFirstRunCard, composer.IsComposerEnabled, composer.HasBlockSentence).ShouldBe((true, false, false));
+        composer.FirstRunTitle.ShouldBe("Connect Claude to start");
+        composer.FirstRunSentence.ShouldBe("Saffron runs Claude Code with your Claude token. Add it on Providers.");
+    }
+
+    [Fact]
+    public void A_reply_with_no_credential_keeps_the_line_above_it()
+    {
+        ComposerViewModel composer = Create(ComposerForm.Reply);
+
+        composer.Apply(new ComposerState(SendBlock.CredentialMissing, []));
+
+        (composer.ShowsFirstRunCard, composer.IsComposerEnabled, composer.HasBlockSentence).ShouldBe((false, true, true));
+    }
+
+    [Fact]
+    public void A_locked_input_with_a_spinner_names_the_wait_and_cannot_send()
+    {
+        // DQ-54: while a worktree is made the text stays, read-only, and Start thread spins.
+        ComposerViewModel composer = Create(ComposerForm.NewThread);
+        composer.Text = "hello";
+
+        composer.ShowProgress(PlaceSentences.MakingWorktreeName);
+
+        (composer.IsInputLocked, composer.ShowsSpinner, composer.SubmitLabel, composer.CanSubmit).ShouldBe((true, true, "Making a worktree", false));
+        composer.ShowProgress(null);
+        (composer.IsInputLocked, composer.ShowsSpinner, composer.SubmitLabel, composer.CanSubmit).ShouldBe((false, false, "Start thread", true));
     }
 }
 
@@ -230,7 +289,6 @@ public sealed class NewThreadViewModelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(SendBlock.CredentialMissing)]
     [InlineData(SendBlock.CredentialRejected)]
     [InlineData(SendBlock.RuntimeMissing)]
     [InlineData(SendBlock.SecretStoreUnavailable)]

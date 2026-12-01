@@ -34,7 +34,8 @@ public sealed record Gtk4SelectionStyle(string BackgroundHex, double BackgroundA
 
 /// <summary>
 /// A bordered single-line field (stock <c>Entry</c>). Focused, its border takes
-/// <paramref name="FocusBorderHex"/> and the spec's focus ring is drawn around it.
+/// <paramref name="FocusBorderHex"/> and the spec's focus ring is drawn around it, unless <paramref name="DrawsFocusRing"/>
+/// is false: a field inside a box its owner draws focused (the popover's filter, DQ-48).
 /// </summary>
 public sealed record Gtk4FieldStyle(
     string CssClass,
@@ -48,7 +49,8 @@ public sealed record Gtk4FieldStyle(
     string PlaceholderHex,
     string CaretHex,
     Gtk4SelectionStyle Selection,
-    string FocusBorderHex);
+    string FocusBorderHex,
+    bool DrawsFocusRing = true);
 
 /// <summary>
 /// A frameless multi-line text area (stock <c>Editor</c>): the composer's input, whose box MAUI draws around
@@ -211,7 +213,14 @@ public static class Gtk4Stylesheet
         css.Append(EntryIconSlotAddsHeight.RuleFor(selector)).Append('\n'); // gap 24
         css.Append(invariant, $"{selector} > text > placeholder {{ color: {field.PlaceholderHex}; opacity: 1; }}\n");
         css.Append(invariant, $"{selector} > text > selection {{ {SelectionDeclarations(field.Selection)} }}\n");
-        css.Append(invariant, $"{selector}:focus-within {{ border-color: {field.FocusBorderHex}; {focusRing} }}\n");
+        if (field.DrawsFocusRing)
+        {
+            css.Append(invariant, $"{selector}:focus-within {{ border-color: {field.FocusBorderHex}; {focusRing} }}\n");
+        }
+        else
+        {
+            css.Append(invariant, $"{selector}:focus-within {{ border-color: {field.FocusBorderHex}; }}\n");
+        }
     }
 
     private static void AppendTextArea(StringBuilder css, Gtk4TextAreaStyle area)

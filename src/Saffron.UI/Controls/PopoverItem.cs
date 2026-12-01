@@ -1,0 +1,101 @@
+using System.Windows.Input;
+
+namespace Saffron.UI.Controls;
+
+/// <summary>What a row of a <see cref="Popover"/> is.</summary>
+public enum PopoverItemKind
+{
+    /// <summary>A choice: a 32 px row with a check column, an optional icon, its words, a second line and a trailing note.</summary>
+    Option,
+
+    /// <summary>A 10 px uppercase label over the choices after it, as the side panel's.</summary>
+    Section,
+
+    /// <summary>A 1 px rule between groups.</summary>
+    Separator,
+}
+
+/// <summary>
+/// One row of a popover list (DQ-48, Projects.dc.html): the owner builds them with words already written, and the
+/// popover draws them. A choice's command is what choosing it does; the popover's owner closes the list.
+/// </summary>
+public sealed class PopoverItem
+{
+    private PopoverItem(PopoverItemKind kind, string label, ICommand? command)
+    {
+        Kind = kind;
+        Label = label;
+        Command = command;
+    }
+
+    public PopoverItemKind Kind { get; }
+
+    public string Label { get; }
+
+    /// <summary>A literal thing, such as a branch name: drawn in Geist Mono 12.</summary>
+    public bool IsLiteral { get; private init; }
+
+    /// <summary>The choice in effect now: drawn with the accent check and the active row fill.</summary>
+    public bool IsCurrent { get; private init; }
+
+    /// <summary>A sentence under the words, 12 px <c>text-secondary</c>; empty for none.</summary>
+    public string Detail { get; private init; } = string.Empty;
+
+    /// <summary>The second line is a warning: the warn triangle leads it (DQ-57).</summary>
+    public bool DetailIsWarning { get; private init; }
+
+    /// <summary>Icon path data (<see cref="IconPaths"/>) drawn 13 px before the words; null for none.</summary>
+    public string? Icon { get; private init; }
+
+    /// <summary>A note at the row's end: a branch's age, 11 px <c>text-secondary</c>; empty for none.</summary>
+    public string Trailing { get; private init; } = string.Empty;
+
+    /// <summary>A key cap at the row's end ("Ctrl O"); empty for none.</summary>
+    public string KeyCap { get; private init; } = string.Empty;
+
+    /// <summary>Kept while the list is filtered: an action such as "Open folder…", not a thing to find.</summary>
+    public bool IsPinned { get; private init; }
+
+    public ICommand? Command { get; }
+
+    public bool IsOption => Kind == PopoverItemKind.Option;
+
+    public bool IsSection => Kind == PopoverItemKind.Section;
+
+    public bool IsSeparator => Kind == PopoverItemKind.Separator;
+
+    public bool HasDetail => Detail.Length > 0;
+
+    public bool HasIcon => Icon is not null;
+
+    public bool HasTrailing => Trailing.Length > 0;
+
+    public bool HasKeyCap => KeyCap.Length > 0;
+
+    /// <summary>The row's accessible name: its words, the current one marked, and the second line when it has one.</summary>
+    public string AccessibleName => (IsCurrent ? $"{Label}, current" : Label)
+        + (HasTrailing ? $", {Trailing}" : string.Empty)
+        + (HasDetail ? $". {Detail}" : string.Empty);
+
+    public static PopoverItem Option(
+        string label, ICommand command, bool isCurrent = false, bool isLiteral = false, string detail = "", bool detailIsWarning = false,
+        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return new(PopoverItemKind.Option, label, command)
+        {
+            IsCurrent = isCurrent,
+            IsLiteral = isLiteral,
+            Detail = detail,
+            DetailIsWarning = detailIsWarning && detail.Length > 0,
+            Icon = icon,
+            Trailing = trailing,
+            KeyCap = keyCap,
+            IsPinned = isPinned,
+        };
+    }
+
+    public static PopoverItem Section(string label) => new(PopoverItemKind.Section, label, command: null);
+
+    public static PopoverItem Separator() => new(PopoverItemKind.Separator, string.Empty, command: null);
+}

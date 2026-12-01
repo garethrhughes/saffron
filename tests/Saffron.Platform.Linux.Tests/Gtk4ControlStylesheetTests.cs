@@ -29,6 +29,7 @@ public sealed partial class Gtk4ControlStylesheetTests
         Fields:
         [
             new Gtk4FieldStyle("field", PaddingVertical: 9, PaddingHorizontal: 14, CornerRadius: 4, BorderWidth: 3, BorderHex: "#3a3f4d", FillHex: "#21252b", InkHex: "#e6e9ed", PlaceholderHex: "#9da5b4", CaretHex: "#528bff", Selection: Selection, FocusBorderHex: "#61afed"),
+            new Gtk4FieldStyle("bare", PaddingVertical: 19, PaddingHorizontal: 20, CornerRadius: 21, BorderWidth: 22, BorderHex: "#2c313b", FillHex: "#2c313a", InkHex: "#d7dce5", PlaceholderHex: "#9da5b5", CaretHex: "#61afe0", Selection: Selection, FocusBorderHex: "#2c313c", DrawsFocusRing: false),
         ],
         TextAreas:
         [
@@ -114,6 +115,13 @@ public sealed partial class Gtk4ControlStylesheetTests
     }
 
     [Fact]
+    public void A_field_inside_a_box_that_shows_its_focus_draws_no_ring_of_its_own()
+    {
+        // DQ-48: the popover's filter field sits in a box drawn by its owner.
+        Rules.ShouldContain("entry.sf.bare:focus-within { border-color: #2c313c; }");
+    }
+
+    [Fact]
     public void A_text_area_is_transparent_with_the_given_ink_and_caret()
     {
         Rules.ShouldContain("textview.sf.composer, textview.sf.composer > text { background: none; background-color: transparent; color: #e6e9ec; caret-color: #528bfe; }");
@@ -146,7 +154,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void Every_colour_in_the_stylesheet_was_supplied_by_the_spec()
     {
-        string[] supplied = ["#4a505d", "#545966", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afed", "#e6e9ec", "#528bfe", "#5c6370"];
+        string[] supplied = ["#4a505d", "#545966", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afed", "#e6e9ec", "#528bfe", "#5c6370", "#2c313b", "#2c313a", "#d7dce5", "#61afe0", "#9da5b5", "#2c313c"];
 
         Hex().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
     }
@@ -154,7 +162,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void Every_length_in_the_stylesheet_was_supplied_by_the_spec()
     {
-        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px"];
+        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px", "19px", "20px", "21px", "22px"];
 
         Length().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
     }

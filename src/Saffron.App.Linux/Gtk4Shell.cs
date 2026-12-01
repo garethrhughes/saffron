@@ -114,6 +114,10 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 PaddingVertical: 0, PaddingHorizontal: 0, CornerRadius: 0, BorderWidth: 0,
                 BorderHex: Transparent, FillHex: Transparent, InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
                 CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Transparent),
+            new Gtk4FieldStyle(
+                ControlClasses.BareField, PaddingVertical: 0, PaddingHorizontal: 0, CornerRadius: 0, BorderWidth: 0,
+                BorderHex: Transparent, FillHex: Transparent, InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
+                CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Transparent, DrawsFocusRing: false),
         ],
         TextAreas:
         [

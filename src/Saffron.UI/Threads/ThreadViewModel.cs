@@ -181,6 +181,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowsBranchIcon { get; private set; }
 
+    /// <summary>The folder icon is drawn in a My checkout thread's chip (DQ-63).</summary>
+    [ObservableProperty]
+    public partial bool ShowsFolderIcon { get; private set; }
+
     /// <summary>The thread is shown: it follows the engine, listens for the Diff chord, and opens its panel if the window's is open.</summary>
     public void Activate()
     {
@@ -570,6 +574,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         LocationChipText = PlaceSentences.ChipText(header.Location);
         LocationChipName = PlaceSentences.ChipName(header.Location);
         ShowsBranchIcon = header.Location.Workspace == WorkspaceKind.Worktree;
+        ShowsFolderIcon = header.Location.Workspace == WorkspaceKind.Checkout;
         State = header.State;
         CanPause = header.CanPause;
     }

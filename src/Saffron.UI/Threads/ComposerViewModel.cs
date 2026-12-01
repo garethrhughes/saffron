@@ -16,8 +16,8 @@ public enum ComposerForm
 }
 
 /// <summary>
-/// The composer: the text, the chips (drawn and inert in slice 1, design question DQ-20), why it cannot send,
-/// and the keys. It makes no service call itself: the owner supplies what submitting does.
+/// The composer: the text, the chips (static when they offer one choice, DQ-20), why it cannot send (the first-run
+/// card, DQ-15), the send button's wait (DQ-54), and the keys. It makes no service call itself: the owner supplies what submitting does.
 /// </summary>
 public sealed partial class ComposerViewModel : ObservableObject
 {
@@ -72,8 +72,43 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial bool IsHeld { get; set; }
 
-    /// <summary>The send button's accessible name, as the frames label it.</summary>
-    public string SubmitLabel => IsNewThreadForm ? "Start thread" : "Send";
+    /// <summary>The send button's accessible name, as the frames label it; while it spins, what it waits for (DQ-54).</summary>
+    public string SubmitLabel => ProgressName ?? (IsNewThreadForm ? "Start thread" : "Send");
+
+    /// <summary>
+    /// What the send button waits for while it spins ("Making a worktree", DQ-54); null when it does not. Set by the
+    /// owner, which knows what its submit does.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SubmitLabel), nameof(ShowsSpinner), nameof(IsInputLocked), nameof(CanSubmit), nameof(ShowsSendIcon))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial string? ProgressName { get; private set; }
+
+    /// <summary>A 14 px spinner in place of the send arrow (DQ-54).</summary>
+    public bool ShowsSpinner => ProgressName is not null;
+
+    public bool ShowsSendIcon => !ShowsSpinner;
+
+    /// <summary>The text stays, read-only at 50 %, while the owner's submit is under way (DQ-54).</summary>
+    public bool IsInputLocked => ShowsSpinner;
+
+    /// <summary>Shows <paramref name="name"/>'s wait on the send button and locks the text; null ends it.</summary>
+    public void ShowProgress(string? name) => ProgressName = name;
+
+    /// <summary>
+    /// DQ-15 (FirstRun.dc.html): the new-thread form with no credential shows a card above a disabled composer, in
+    /// place of the line above it.
+    /// </summary>
+    public bool ShowsFirstRunCard => IsNewThreadForm && Block == SendBlock.CredentialMissing;
+
+    /// <summary>False under the first-run card: the composer is drawn at 50 % and takes no input.</summary>
+    public bool IsComposerEnabled => !ShowsFirstRunCard;
+
+    public string FirstRunTitle => RunSentences.FirstRunTitle(_providers.Words);
+
+    public string FirstRunSentence => RunSentences.FirstRunSentence(_providers.Words);
+
+    public string OpenProvidersText { get; } = RunSentences.OpenProviders;
 
     /// <summary>
     /// The key cap beside Start thread: the return icon alone, as Enter sends on every platform
@@ -90,7 +125,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     public partial string Text { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial IReadOnlyList<ComposerChip> Chips { get; private set; } = [];
+    public partial IReadOnlyList<ComposerChipView> Chips { get; private set; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
@@ -100,6 +135,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsAwaitingApproval))]
     [NotifyPropertyChangedFor(nameof(Placeholder))]
     [NotifyPropertyChangedFor(nameof(IsProjectMissing), nameof(ShowsInput))]
+    [NotifyPropertyChangedFor(nameof(ShowsFirstRunCard), nameof(IsComposerEnabled))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial SendBlock Block { get; set; }
 
@@ -131,10 +167,10 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool IsPlaceholderVisible => Text.Length == 0;
 
-    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval) && !IsSubmitting && !IsHeld && !string.IsNullOrWhiteSpace(Text);
+    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval) && !IsSubmitting && !IsHeld && !IsInputLocked && !string.IsNullOrWhiteSpace(Text);
 
-    /// <summary>The one line above a blocked composer, or empty.</summary>
-    public string BlockSentence => IsProjectMissing ? string.Empty : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
+    /// <summary>The one line above a blocked composer, or empty. A missing project's sentence (DQ-51) and the first-run card (DQ-15) say it instead.</summary>
+    public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;
 
     public bool HasBlockSentence => BlockSentence.Length > 0;
 
@@ -143,7 +179,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     public void Apply(ComposerState state)
     {
         Block = state.Block;
-        Chips = state.Chips;
+        Chips = [.. state.Chips.Select(ComposerChipView.Of)];
     }
 
     /// <summary>
@@ -190,5 +226,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(BlockSentence));
         OnPropertyChanged(nameof(HasBlockSentence));
+        OnPropertyChanged(nameof(FirstRunTitle));
+        OnPropertyChanged(nameof(FirstRunSentence));
     }
 }

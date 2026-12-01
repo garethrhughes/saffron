@@ -7,6 +7,15 @@ namespace Saffron.UI.Threads;
 
 public sealed partial class ComposerView : ContentView
 {
+    /// <summary>The first-run card sits 10 px over the composer; the stack's own gap is 8 (FirstRun.dc.html).</summary>
+    public static readonly Thickness FirstRunCardMargin = new(0, 0, 0, Metrics.NewThreadStates.CardToComposer - Metrics.Composer.NewThreadOuterGap);
+
+    private const uint SpinTurnMilliseconds = 800;
+    private const string SpinAnimation = "spin";
+    private const double FullTurn = 360;
+
+    private ComposerViewModel? _composer;
+
     /// <summary>The placeholder sits where the text view's own inset puts the first character.</summary>
     public static readonly Thickness PlaceholderInset = new(Metrics.Composer.InputInsetHorizontal, Metrics.Composer.InputInsetVertical);
 
@@ -55,15 +64,43 @@ public sealed partial class ComposerView : ContentView
     protected override void OnBindingContextChanged()
     {
         base.OnBindingContextChanged();
+        if (_composer is not null)
+        {
+            _composer.PropertyChanged -= OnComposerChanged;
+        }
+
+        _composer = BindingContext as ComposerViewModel;
         if (BindingContext is not ComposerViewModel composer)
         {
             return;
         }
+
+        composer.PropertyChanged += OnComposerChanged;
 
         bool isNew = composer.IsNewThreadForm;
         Box.Padding = isNew ? Metrics.Composer.NewThreadPadding : Metrics.Composer.ReplyPadding;
         Rows.RowSpacing = isNew ? Metrics.Composer.NewThreadGap : Metrics.Composer.Gap;
         InputScroll.HeightRequest = MinimumInputHeight(composer.Form);
         DesignId.SetId(InputScroll, isNew ? NewThreadInputId : ReplyInputId);
+        Spin(composer.ShowsSpinner);
+    }
+
+    private void OnComposerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ComposerViewModel.ShowsSpinner) && _composer is not null)
+        {
+            Spin(_composer.ShowsSpinner);
+        }
+    }
+
+    // The spinner turns once every 800 ms while it shows (DQ-54); a static three-quarter ring where turning is not drawn.
+    private void Spin(bool on)
+    {
+        Spinner.AbortAnimation(SpinAnimation);
+        Spinner.Rotation = 0;
+        if (on)
+        {
+            new Animation(turn => Spinner.Rotation = turn, 0, FullTurn).Commit(Spinner, SpinAnimation, length: SpinTurnMilliseconds, repeat: () => true);
+        }
     }
 }
