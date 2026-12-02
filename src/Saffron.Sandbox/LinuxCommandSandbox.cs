@@ -217,8 +217,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         {
             try
             {
-                // SIGKILL to bwrap: its init, started with --die-with-parent, dies with it, and the pid namespace with that.
-                process.Kill(entireProcessTree: true);
+                // SIGKILL to bwrap alone: its child, started with --die-with-parent, dies with it, and as the pid namespace's
+                // init takes every process of the command with it (S10 P3). Not the whole tree: walking every process on
+                // the machine to find bwrap's costs far more than a command's start (C-6).
+                process.Kill();
             }
             catch (InvalidOperationException)
             {
@@ -228,7 +230,11 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         public ValueTask DisposeAsync()
         {
-            Kill();
+            if (!process.HasExited)
+            {
+                Kill();
+            }
+
             process.Dispose();
             return ValueTask.CompletedTask;
         }
