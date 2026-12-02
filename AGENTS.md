@@ -116,6 +116,9 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   ([0009](docs/decisions/0009-packaging-and-updates.md)).
 - Slice 2 is built in four parts: tools, permissions, projects, snapshots and diff
   ([0019](docs/decisions/0019-slice-2-in-four-parts.md)).
+- Saffron runs every agent command in its own sandbox, through one `run` tool for every provider;
+  the CLI's Bash and sandbox are not relied on ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
+  spike S10).
 
 ## Open
 
@@ -144,6 +147,8 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
 - The design answers of 2026-12-01, pending the owner's review: what they change outside the UI
   ([0037](docs/decisions/0037-applying-the-2026-12-01-design-answers.md), amends 0011, 0021, 0025, 0027, 0030).
+- The command sandbox's design, pending the owner's review: [proposal 0002](docs/proposals/0002-saffron-owned-command-sandbox.md),
+  decisions P-1 to P-8, checks C-1 to C-7; risk R-054.
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
@@ -226,8 +231,8 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and
   Windows only.
 - Native AOT needs clang (or gcc) and zlib headers.
-- Commands run in the CLI's bubblewrap sandbox; on Ubuntu with the AppArmor user-namespace
-  restriction it needs the owner's one-time fix (feature 0003, Y-1).
+- Commands still run in the CLI's bubblewrap sandbox, which cannot start any command on default
+  Ubuntu (feature 0003, Y-1); Saffron's own sandbox replaces it ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md)).
 
 ## Where code goes
 
