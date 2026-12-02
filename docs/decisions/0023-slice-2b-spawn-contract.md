@@ -1,7 +1,7 @@
 # 0023 — Slice 2b: the spawn contract with the bridge, `ask` rules and the sandbox
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Its open risks R-024, R-028 and R-033 are for the owner, item 5 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2b (O-1, O-3, O-6, O-8, D-7, D-8, D-14, D-16, Y-1, Y-5, Y-7, X2b-B1, X2b-B6, X2b-B7, X2b-I2,
 X2b-I6) and **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes accepted the brief on 2026-12-01: "Accept, run overnight-style". That

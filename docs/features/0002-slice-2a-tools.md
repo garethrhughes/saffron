@@ -984,6 +984,7 @@ Numbers continue feature 0001's DQ-28. None blocks the build: each has a minimal
 
 ## Decisions
 
+- 2026-12-03, under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): D-1 to D-16, X-1 to X-5, every review-fix decision and the F10 question (Use this version anyway keeps file tools on) are **accepted on record**. None went to the owner. R-020 and R-021 are accepted as treated; R-023 and R-025 are closed (the hub decides every call since 2b). See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md).
 - Gareth Hughes, 2026-11-30: split slice 2 into four parts, tools first, and accepted this brief as
   presented, including Edit and Write allowed inside the thread's folder before prompts exist.
 - Gareth Hughes, 2026-11-30: O-1 (b), Bash is not offered in 2a; O-2 (b), an untested CLI version

@@ -1,7 +1,7 @@
 # 0024 — The bridge and hub protocol: AOT `saffron-bridge`, a per-user socket, a single-use capability
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted on record (ADR 0042), 2026-12-03. R-028 is for the owner, item 5 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2b (O-9, D-1 to D-6, D-22, Y-2, Y-4, Y-5, Y-6, X2b-A1 to X2b-A8, X2b-I2, X2b-I7, review fixes
 C and E) and **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes accepted the brief on 2026-12-01: "Accept, run overnight-style". Two

@@ -4,7 +4,7 @@
 **Status:** Accepted (Gareth Hughes, 2026-12-03). Direction: "yes I think a saffron sandbox is the best
 way forward here". Design: "Windows can pause for now, macOS too, also happy to drop flatpak … lets do
 this as 2e". P-1, P-2, P-3 and P-7 were answered in those words. P-4, P-5, P-6 and P-8 were taken as
-recommended under "otherwise yes", pending the owner's confirmation. Built as slice 2e.
+recommended under "otherwise yes", pending the owner's confirmation. Built as slice 2e. 2026-12-03, under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): P-4, P-5 and P-6 are accepted on record; P-8 (sending the report) is for the owner, item 10 of the [owner review](../decisions/owner-review-2026-12-03.md).
 **Author:** Claude (Opus 5.5), from spike S10
 **Related ADRs:** [0038](../decisions/0038-saffron-runs-commands-in-its-own-sandbox.md) (this
 direction); would amend [0006](../decisions/0006-provider-interface-claude-code-cli-first.md),

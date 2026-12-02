@@ -2515,6 +2515,7 @@ into the Saffron collection's designer-questions note.
 
 ## Decisions
 
+- 2026-12-03, under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): O-2 to O-16 except O-13, D-2 to D-30 except D-14 and D-26, Z2d-1 to Z2d-8 and X2d (review round 1 included) except X2d-R4 are **accepted on record**; DQ-65 to DQ-85 stay with the designer. **For the owner:** O-1, D-1, O-13, D-26 (snapshots in Saffron's own store, kept with no cap: item 7); D-14 (the `snapshot` event, item 8); X2d-R4 and R-046, R-047 (item 3); R-051 (item 2). R-052 is closed. See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md).
 - Gareth Hughes, 2026-12-01: "Continue with 2d". The scope is 0019's 2d row; the acceptance criteria
   above are the lead's reading of it, **pending review**.
 - Brief defaults, pending review: a baseline snapshot before the first turn; no snapshot without a

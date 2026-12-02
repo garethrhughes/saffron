@@ -1,7 +1,7 @@
 # 0018 — Slice 0: where the skeleton departs from the plan
 
 **Date:** 2026-11-30
-**Status:** Proposed. Each point was decided by the developer agent while building slice 0 and is
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed. Each point was decided by the developer agent while building slice 0 and is
 **pending review** by Gareth Hughes. Nothing here has his answer yet.
 **Amends / Supersedes:** if accepted, amends the project table in
 [proposal 0001 §3](../proposals/0001-architecture-plan.md#3-system-shape), the generated files named in

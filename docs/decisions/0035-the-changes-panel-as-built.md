@@ -1,7 +1,7 @@
 # 0035 — The Changes panel as built against the frame: no Commit bar, undrawn states, one open flag, three keyboard stops
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect while designing slice 2d (O-11, O-12, D-19 to D-24), by
+**Status:** Accepted on record (ADR 0042), 2026-12-03. DQ-65 to DQ-85 stay with the designer. Earlier: Proposed. Taken by the architect while designing slice 2d (O-11, O-12, D-19 to D-24), by
 developer C while building the panel (X2d-C1 to X2d-C10), by developer B for one state (X2d-B7), by
 the integrating developer (X2d-I10) and by the developer in review round 1 (X2d-R6, X2d-R9,
 X2d-R10; the review's R4 and R9, infosec's F-7), and **pending review by Gareth Hughes**. This

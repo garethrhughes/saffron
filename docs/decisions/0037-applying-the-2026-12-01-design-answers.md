@@ -1,7 +1,7 @@
 # 0037 — Applying the 2026-12-01 design answers: what changes outside the UI
 
 **Date:** 2026-12-02
-**Status:** Proposed. Taken while building the designer's answers on branch `design-answers-2026-12-01`, and
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Its three open follow-ups are routine: the delete prompt counts commits on no other branch as the frame says; Download uses the release page of ADR 0009; a dialog blocks window shortcuts. Earlier: Proposed. Taken while building the designer's answers on branch `design-answers-2026-12-01`, and
 **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes asked on 2026-12-02 for the answers to be reviewed and implemented. That is permission to
 build them, not an answer to any point below. Every point is pending review.

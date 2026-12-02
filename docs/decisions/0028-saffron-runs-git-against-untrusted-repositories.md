@@ -1,7 +1,7 @@
 # 0028 — Saffron runs git itself against repositories it does not trust
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted on record (ADR 0042), 2026-12-03. R-032's residual is for the owner, item 3 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2c (O-2, O-3, D-6 to D-8, D-34, X2c-A3, X2c-A6, X2c-A12, X2c-A13, X2c-B6, X2c-I2, X2c-I7,
 review fixes A1 to A3, A6 and R2-4) and **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes accepted the brief on 2026-12-01: "Accept, run overnight-style". That

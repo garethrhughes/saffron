@@ -1,7 +1,7 @@
 # 0031 — Snapshots live in Saffron's own store per thread, not in the user's repository
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect while designing slice 2d (O-1, D-1, D-25, D-27), with
+**Status:** For the owner, item 7 of the [owner review](owner-review-2026-12-03.md) (amends Accepted ADR 0012). Earlier: Proposed. Taken by the architect while designing slice 2d (O-1, D-1, D-25, D-27), with
 what the pre-build checks and the build changed (Z2d-6, Z2d-7, X2d-A3 to X2d-A5, X2d-A12, X2d-B14,
 X2d-I4, X2d-I5) and what review round 1 changed (X2d-R4, X2d-R5; the review's R10, infosec's F-2
 and F-9), and **pending review by Gareth Hughes**. This record describes the code at `89f3ece`,

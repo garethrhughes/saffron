@@ -1,7 +1,7 @@
 # 0020 — Slice 2a: the CLI spawn contract, the pinned binary and the preflight
 
 **Date:** 2026-12-01
-**Status:** Partly accepted. Points 2 and 6 are Gareth Hughes's, 2026-11-30: O-1 "Don't offer
+**Status:** Accepted on record (ADR 0042), 2026-12-03 (points 2 and 6 were already the owner's). Earlier: Partly accepted. Points 2 and 6 are Gareth Hughes's, 2026-11-30: O-1 "Don't offer
 Bash", O-2 "Block with override" (feature 0002). Every other point was taken by the architect or
 the developer agent while designing and building slice 2a (D-2 to D-7, D-14, D-16, X-1 to X-4) and
 is **Proposed, pending review by Gareth Hughes**.

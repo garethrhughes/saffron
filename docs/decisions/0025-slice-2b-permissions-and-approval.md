@@ -1,7 +1,7 @@
 # 0025 — Slice 2b: the permission engine, exact Always allow, durable before it runs, the approval card
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted on record (ADR 0042), 2026-12-03 except point 2 (exact Always allow, item 1) and points 5 and 10 (new events and quit with a request waiting, item 8), which are for the owner: see the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2b (O-1, O-2 as changed in the second review round, O-4, O-5, O-7, D-9 to D-13, D-15, D-17 to
 D-21, D-23, D-24, Y-3, X2b-A7, X2b-A8, X2b-B2, X2b-B3, X2b-B5, X2b-C4, X2b-C5, X2b-I1, review fixes
 A, B, D and rounds 2 and 3) and **pending review by Gareth Hughes**.

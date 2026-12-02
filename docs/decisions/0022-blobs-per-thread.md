@@ -1,7 +1,7 @@
 # 0022 — Blobs are kept per thread, at `blobs/<threadId>/<sha256>`
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect while designing slice 2a (D-8) and **pending review by
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed. Taken by the architect while designing slice 2a (D-8) and **pending review by
 Gareth Hughes**. Nothing here has his answer yet.
 **Decided by:** pending review.
 **Amends / Supersedes:** if accepted, amends [0005](0005-app-data-sqlite-and-saffron-files.md) and

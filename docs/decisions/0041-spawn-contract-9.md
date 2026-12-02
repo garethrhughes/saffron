@@ -1,7 +1,7 @@
 # 0041 — Spawn contract 9: no Bash, the bridge's run allowed
 
 **Date:** 2026-12-03
-**Status:** Proposed, pending review by Gareth Hughes. Built as slice 2e
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed, pending review by Gareth Hughes. Built as slice 2e
 ([feature 0006](../features/0006-slice-2e-command-sandbox.md), section 3.6).
 **Amends:** [0023](0023-slice-2b-spawn-contract.md), [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md)
 (the contract's tools, policy and `init` check); supersedes 0023 point 7.

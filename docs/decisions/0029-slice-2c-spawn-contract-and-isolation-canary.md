@@ -1,7 +1,7 @@
 # 0029 — Slice 2c: the spawn contract in a project, read-only and pinned git for agents, the isolation canary
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted on record (ADR 0042), 2026-12-03 except point 1's git folder names reaching Anthropic (R-042, item 9) and point 8's tidy-up inside the user's `.git` (Z-1, item 6), which are for the owner: see the [owner review](owner-review-2026-12-03.md). Point 9 (Z-3) is closed by ADR 0041. Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2c (O-1, O-4, O-11, O-13, O-14, D-17 to D-22, D-26 to D-29, Z-1 to Z-5, X2c-A4, X2c-B3 to
 X2c-B5, X2c-B7 to X2c-B9, X2c-I1, X2c-I3, X2c-I4, X2c-I6 to X2c-I8, review fixes D, F, G, R2-3,
 R3-2, R4-1, R5-1) and **pending review by Gareth Hughes**. Infosec: APPROVED, no new exception

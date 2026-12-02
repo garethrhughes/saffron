@@ -1,7 +1,7 @@
 # 0026 — Security exception: an exact Always-allow rule can act differently later (R-030)
 
 **Date:** 2026-12-01
-**Status:** Proposed. Infosec's final verdict on slice 2b (round 3) is APPROVED WITH EXCEPTION, the
+**Status:** For the owner, item 1 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Infosec's final verdict on slice 2b (round 3) is APPROVED WITH EXCEPTION, the
 exception being R-030; accepting the risk is the owner's and is **pending review by Gareth Hughes**.
 **Decided by:** infosec agent (the verdict); the residual is accepted on the owner's behalf under his
 brief acceptance of 2026-12-01, "Accept, run overnight-style", pending his review.

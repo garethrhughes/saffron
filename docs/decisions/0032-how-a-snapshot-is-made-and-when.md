@@ -1,7 +1,7 @@
 # 0032 — How a shadow snapshot is made, and when
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect while designing slice 2d (O-2 to O-9, O-14 to O-16, D-2
+**Status:** Accepted on record (ADR 0042), 2026-12-03 except point 1's choice for an `info/exclude` Saffron cannot honour, which is for the owner, item 3 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect while designing slice 2d (O-2 to O-9, O-14 to O-16, D-2
 to D-12, D-28 to D-30), by the engine developer from the pre-build checks (Z2d-1 to Z2d-5, Z2d-7,
 Z2d-8), by developers A and B while building (X2d-A1, X2d-A2, X2d-A6 to X2d-A8, X2d-A10, X2d-A11,
 X2d-B1 to X2d-B6, X2d-B9, X2d-B17), by the integrating developer (X2d-I3) and by the developer in

@@ -1,7 +1,7 @@
 # 0034 — The snapshot record: the `git_snapshot` table, the `snapshot` event, kept until the thread is deleted
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect while designing slice 2d (O-13, D-13, D-14, D-26), by
+**Status:** Accepted on record (ADR 0042), 2026-12-03 except point 3 (the `snapshot` event, item 8) and point 5 (kept with no cap, item 7), which are for the owner: see the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect while designing slice 2d (O-13, D-13, D-14, D-26), by
 the engine developer at step 0 (X2d-0-5) and by developers A and B while building (X2d-A13, X2d-B4,
 X2d-B9, X2d-B19, and stream B's "as built" of section 7.2), and **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes said "Continue with 2d" on 2026-12-01. That is permission to design,

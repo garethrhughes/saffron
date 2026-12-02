@@ -1,7 +1,7 @@
 # 0030 — The git guard: agents' commits, pushes and pull requests are refused, and so is anything Saffron cannot read
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2c (O-11, D-23 to D-25, X2c-B1, X2c-B2, review fixes B1, B2, R2-1, R2-2, R3-1, R4-2) and
 **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes accepted the brief on 2026-12-01: "Accept, run overnight-style", and

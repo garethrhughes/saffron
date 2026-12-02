@@ -1,7 +1,7 @@
 # 0033 — The diff: two snapshots compared in the store, bounded, made safe to draw, sent in batches
 
 **Date:** 2026-12-01
-**Status:** Proposed. Taken by the architect while designing slice 2d (O-10, the diff half of O-8,
+**Status:** Accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed. Taken by the architect while designing slice 2d (O-10, the diff half of O-8,
 D-10, D-15 to D-18), by the engine developer at step 0 (X2d-0-1 to X2d-0-3), by developers A and B
 while building (X2d-A9, X2d-B7, X2d-B8, X2d-B10 to X2d-B13), by the integrating developer
 (X2d-I6) and by the developer in review round 1 (X2d-R2, X2d-R9, X2d-R10; the review's R2, R9 and
