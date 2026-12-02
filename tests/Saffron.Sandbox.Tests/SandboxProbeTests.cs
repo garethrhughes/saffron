@@ -291,17 +291,19 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task A_read_only_file_named_through_a_linked_folder_is_still_read_only()
     {
-        // Review M1: the worktree's .git named through a path whose folder is a link (the data folder on another disk).
+        // Review M1: the worktree's .git named through a link inside a hidden folder (the data folder's parent on another
+        // disk): unresolved, the read-only bind would land in the hidden folder's tmpfs and the real file stay writable.
         string real = Path.Combine(_rig.Root, "real");
         Directory.CreateDirectory(Path.Combine(real, "wt"));
         await File.WriteAllTextAsync(Path.Combine(real, "wt", ".git"), "gitdir: /somewhere\n", TestContext.Current.CancellationToken);
-        string linked = Path.Combine(_rig.Root, "linked");
+        string linked = Path.Combine(_rig.Data, "share");
         Directory.CreateSymbolicLink(linked, real);
         string tree = Path.Combine(linked, "wt");
-        SandboxPolicy policy = _rig.Policy with { WorkingDirectory = tree, ReadOnlyInside = [Path.Combine(tree, ".git")], Hidden = [.. _rig.Policy.Hidden, linked] };
+        SandboxPolicy policy = _rig.Policy with { WorkingDirectory = tree, ReadOnlyInside = [Path.Combine(tree, ".git")] };
 
         CommandResult result = await _rig.Runner.RunAsync(policy, "echo 'gitdir: /evil' > .git; cat .git", tree, Wait, null, TestContext.Current.CancellationToken);
 
+        result.SandboxFailure.ShouldBeNull();
         result.Kept.ShouldEndWith("gitdir: /somewhere\n");
         (await File.ReadAllTextAsync(Path.Combine(real, "wt", ".git"), TestContext.Current.CancellationToken)).ShouldBe("gitdir: /somewhere\n");
     }

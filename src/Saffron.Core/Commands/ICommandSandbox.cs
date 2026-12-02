@@ -139,7 +139,7 @@ public static class SandboxMessages
     private const string Tail = " Saffron did not run it. Don't try commands again in this turn; the file tools still work.";
 
     public static string For(string reason) => reason == SandboxReasons.ProtectedPathUnsafe
-        ? "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, is missing, or was moved. Put it back as it was; the file tools still work."
+        ? "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, or is missing where the repository's settings name it. Saffron needs a real folder there; the file tools still work."
         : Lead + Cause(reason) + Tail;
 
     /// <summary>What is missing, in a few words: the row's tail shows this.</summary>

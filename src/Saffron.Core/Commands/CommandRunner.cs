@@ -86,9 +86,20 @@ public sealed partial class CommandRunner
     {
         ArgumentNullException.ThrowIfNull(probe);
         ArgumentNullException.ThrowIfNull(hiddenPaths);
+        return CheckAsync(() => (probe, hiddenPaths));
+    }
+
+    /// <summary>As above, with the probe made only by the first caller (it may make a folder and read the home folder).</summary>
+    public Task<string?> CheckAsync(Func<(SandboxPolicy Probe, IReadOnlyList<string> HiddenPaths)> probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
         lock (_gate)
         {
-            return _check ??= Task.Run(() => SelfTestAsync(probe, hiddenPaths));
+            return _check ??= Task.Run(() =>
+            {
+                (SandboxPolicy policy, IReadOnlyList<string> hidden) = probe();
+                return SelfTestAsync(policy, hidden);
+            });
         }
     }
 
@@ -148,11 +159,16 @@ public sealed partial class CommandRunner
 
         // One command at a time in a folder (infosec F-3): no other command can change a protected path between the
         // sandbox's check of it and bwrap's mount, because only a command in an overlapping folder can write there.
+        // The wait has no limit of its own (a held turn's Stop or Pause cancels it); the command's timeout starts after it.
         using IDisposable lease = await _folders.EnterAsync(policy.WorkingDirectory, cancellationToken).ConfigureAwait(false);
+        // The sandbox mounts the folder at its resolved path: a name through a link (a data folder on another disk, under the
+        // hidden home folder) is not there inside it.
+        string fallback = Diagnostics.FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
+        string start = Diagnostics.FolderPaths.Resolved(startDirectory) ?? fallback;
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = new();
         (_, string control, int? exit, string? failure) = await StartAndReadAsync(
-            _sandbox, policy, ["-c", Wrapper, "saffron", startDirectory, policy.WorkingDirectory, command], timeout,
+            _sandbox, policy, ["-c", Wrapper, "saffron", start, fallback, command], timeout,
             chunk =>
             {
                 output.Append(chunk);

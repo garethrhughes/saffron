@@ -21,8 +21,8 @@ internal sealed partial class ThreadEngine
         ArgumentNullException.ThrowIfNull(request);
         SandboxPolicy? policy = turn.CommandPolicy;
         string? unavailable = policy is null
-            ? (homeDirectory is null ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
-            : await commands.CheckAsync(SelfTestPolicy(), SelfTestHidden()).WaitAsync(cancellationToken).ConfigureAwait(false);
+            ? (string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
+            : await commands.CheckAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
         string? refusal = unavailable is null ? null : SandboxMessages.For(unavailable);
         PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
@@ -86,7 +86,7 @@ internal sealed partial class ThreadEngine
     private SandboxPolicy SelfTestPolicy()
     {
         string folder = Path.Combine(paths.DataDirectory, SelfTestFolder);
-        Directory.CreateDirectory(folder);
+        PrivateFiles.CreateDirectory(folder);
         return Commands.CommandPolicy.For(folder, [], homeDirectory!, paths.DataDirectory, null, null);
     }
 

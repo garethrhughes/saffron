@@ -141,6 +141,8 @@ Bash's own fields, if the model sends them, set the same flags as before and are
   and bash's saved copy of fd 3; infosec F-6, review m1, test pins it). Core keeps a folder only inside the working
   folder, so the most a forger gets is its own next start there. A forged `bwrap:` line can make its own call read as a
   sandbox failure; nothing else.
+- Folders are passed to the wrapper resolved: a working folder named through a link (a data folder on another disk) is
+  mounted at its resolved path.
 - Commands whose working folders overlap run one at a time (`FolderGate`, infosec F-3): only a command can change a
   protected path, so none can swap one between the sandbox's check and bwrap's mount.
 - Standard input is `/dev/null`. stdout and stderr are merged for the model.
@@ -293,8 +295,12 @@ Taken on the owner's behalf, **pending review** by Gareth Hughes:
 - **D-8:** the CLI's `RunErrorKind.SandboxUnavailable` and `SandboxCheckoutGit` are no longer produced; kept so old rows read.
 - **D-9 (infosec F-2):** a protected folder inside the thread's folder that is missing at its top step (a `core.hooksPath`
   in the tree that does not exist) refuses every command until it exists. The other option, making an empty folder in
-  the user's tree to bind, is the owner's to choose.
-- **D-10 (F-3):** commands in overlapping folders run one at a time; parallel calls in one thread wait.
+  the user's tree to bind, is the owner's to choose. Binding the top step makes all of it read-only to commands: a
+  `core.hooksPath` of `tools/git-hooks` makes `tools/` read-only.
+- **D-10 (F-3):** commands in overlapping folders run one at a time; parallel calls in one thread wait, and so does a
+  command in a second thread on the same checkout, with no limit and nothing shown (up to the other command's 10-minute
+  timeout; Stop or Pause ends the wait). Fd-based binds would remove the wait; not used. A later host-side writer into a
+  working folder (a snapshot restore) must take the same gate.
 - **D-11 (M5):** with no home folder known, every command is refused.
 - **D-12 (M4):** a subfolder project's work tree is shown read-only around it.
 
