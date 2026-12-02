@@ -195,6 +195,9 @@ Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrid
 
 - The plan is approved. A change to it goes in `docs/decisions/` as a short record,
   with one line here.
+- Only three kinds of decision go to the owner: security exceptions, changes to a settled
+  decision, and user-visible behaviour or data leaving the machine. Everything else is decided
+  and recorded "accepted on record" ([0042](docs/decisions/0042-what-comes-to-the-owner.md)).
 - Keep this file small. Detail belongs in `docs/`, with a link from here.
 - Proposals go in `docs/proposals/NNNN-title.md`, feature briefs in `docs/features/`,
   UI design plans in `docs/design/` beside the handoff.
