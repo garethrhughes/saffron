@@ -23,8 +23,8 @@ are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-stream
 Slice 2 ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools, 2b permissions, 2c projects, 2d snapshots
 and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; their decisions are
 still pending the owner's review (below). 2e, Saffron's own command sandbox
-([feature 0006](docs/features/0006-slice-2e-command-sandbox.md)), is built on branch `slice-2e-command-sandbox`, in
-review, not merged. The Windows and Mac Catalyst head
+([feature 0006](docs/features/0006-slice-2e-command-sandbox.md)), is merged into `main`
+(2026-12-03); its decisions are pending the owner's review too. The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
