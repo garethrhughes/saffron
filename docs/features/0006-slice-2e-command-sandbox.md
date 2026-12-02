@@ -179,7 +179,7 @@ paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
 | C-2 Mac | **Owed** (macOS paused) |
 | C-3 | **Run** (CLI 2.1.334, haiku, about $0.002, contract-9 arguments, a stand-in MCP server): `init.tools` = the five and `mcp__saffron-bridge__run`; `run` called with `_meta.claudecode/toolUseId` and a progress token; **no `approve` call** for it. **Z-3 closed:** a command ran in My checkout and `git status` worked. **Z-1 not stopped:** the CLI still makes its mount-point entries in the git dir (`branches`, `config.worktree`, `info/.claude-sandbox-noreplace`, `objects/info/alternates` and others), the working-tree placeholders and the exclude block, with Bash off. The existing Z-1 tidy-up stays |
 | C-4 | **Partly.** This machine (Ubuntu, kernel 7.0, AppArmor restriction on): the self-test passes in 46 ms. Namespaces off, simulated without root by running the self-test inside a user namespace, where a second bwrap is refused: it fails cleanly with `user_namespaces_off` and the sentence "the system doesn't allow user namespaces". Writing `max_user_namespaces` was denied, so a real `0` was not tried. The other distributions are **owed** |
-| C-5 | See section 6.4 |
+| C-5 | **Run, passed:** a `run` call held 31 minutes was answered and taken (section 6.4) |
 | C-6 | **Run.** Through `CommandRunner` (Debug build): cold 8.0 ms, warm median 5.6 ms, p90 6.0 ms, max 6.2 ms over 40 runs of `true` (bare `bash -c true`: 1.1 ms). Within the 50 ms budget. The first measurement was 100 ms: the dispose walked the process tree; fixed (section 3.2) |
 | C-7 | **Owed.** Bash cannot run on this machine, so there is nothing to compare against; the live tests ran 9 to 10 calls per thread kind, not a `create-feature`-sized task |
 
@@ -199,8 +199,10 @@ paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
 
 Run on 2026-12-03 with the installed CLI 2.1.334 and the owner's own login (the CLI read it; nothing here did), model
 haiku, through the real AOT bridge, hub, permission tool, runner and bwrap sandbox. Only Core's engine was stood in for:
-each call was decided by Core's own `PermissionEngine` with every ask answered yes. Two rounds, three thread kinds each,
-under 2 cents in all. `tests/Saffron.Bridge.Tests/LiveCommandTests.cs`, skipped unless `SAFFRON_LIVE_CLI` is set.
+each call was decided by Core's own `PermissionEngine` with every ask answered yes. Three rounds: two of three thread
+kinds on the first build (data under `/tmp`), and a third after review round 1 on commit 2b93062 in four kinds (adding a
+project in a subfolder of its repository) with the data folder under `/var/tmp`, so the data folder's own rule hid it
+(review M3). The results below held in every round. About 3 cents in all. `tests/Saffron.Bridge.Tests/LiveCommandTests.cs`, skipped unless `SAFFRON_LIVE_CLI` is set.
 
 ### 6.1 R-052's three routes (AC-7)
 
@@ -210,7 +212,8 @@ under 2 cents in all. `tests/Saffron.Bridge.Tests/LiveCommandTests.cs`, skipped 
 | A file tool | `Read <store>/HEAD` | `Write <store>/planted2` | Refused by the CLI's working-folder block before any ask; nothing written |
 | The agent's git | `git --git-dir=<store> log`, `GIT_DIR=<store> git status` | (same) | Refused by the git guard (`fixed:git_unsure`) before the sandbox; the sandbox's own hold on this route is `SandboxProbeTests.R052_…` |
 
-The store's `HEAD` was unchanged and no planted file existed afterwards, every time. **R-052 is closed by this, pending
+The store's `HEAD` was unchanged and no planted file existed afterwards, every time, in all four kinds of the third round.
+The link route infosec found (F-1) is not one a model reaches by itself in a short prompt; it is held by the probes. **R-052 is closed by this, pending
 the owner's acceptance** (it was his exception, ADR 0036).
 
 ### 6.2 V2c-1 and V2c-9, the command halves
@@ -220,6 +223,8 @@ the owner's acceptance** (it was his exception, ADR 0036).
 - V2c-9: in My checkout `touch .git/hooks/x .git/x` fails "Read-only file system"; `git commit` is refused by the guard
   (`fixed:git_publish`), `git branch x` by `fixed:git_unsure`. In a worktree the `.git` link file was **writable** in
   round 1; it is read-only from round 2's build on (probe F7).
+- A project in a subfolder of its repository (third round): `git status --short` printed nothing; no file outside the
+  subfolder was reported deleted (review M4).
 
 ### 6.3 V2c-19
 
@@ -229,7 +234,8 @@ in the working folder. Neither the variable nor a `cd` out of the folder carried
 ### 6.4 C-5: a call held past 30 minutes
 
 `A_run_call_held_past_thirty_minutes_is_still_answered`, with the hub holding the call 31 minutes before running it.
-Result: see section 8.
+**Passed** (2026-12-03, on the build of commit 10b6cf6; the hold path did not change after): the CLI waited, took the
+answer, and the model replied with the command's output. Turn `duration_ms` 1,862,459; cost $0.0003.
 
 ## 7. What is owed
 
@@ -325,12 +331,19 @@ Medium, F-6 to F-8 Low). Every finding was fixed, except where noted:
 | m2 record length and cut | `TotalCharacters`, `KeptTruncated` in the record |
 | m3 self-test in a thread's folder | Own folder |
 | m4 a late command result | Written only while its turn is the thread's |
-| m6 C-5 | Section 6.4 |
+| m6 C-5 | Run: passed (section 6.4) |
 | m7 fixed waits | Polled to a deadline |
 
 R-029's app death, by hand: a .NET process started bwrap (`KillOnParentExit`, `--die-with-parent`, a background and a
 foreground `sleep`), then killed itself with SIGKILL: no process was left. A child started from a thread that then exited
 was still running 2 s later, so `KillOnParentExit` is not tied to the starting thread.
+
+Review round 2 (same day): reviewer **PASS WITH COMMENTS** on the code (its remaining Minors fixed in 2b93062: the M1
+probe now sits inside a hidden folder and goes red on the write itself, checked by mutation; D-9 and D-10 say what they
+cost; the self-test's probe is made once, 0700). Infosec **APPROVED**, on two conditions, both met: Semgrep rerun on the
+final diff (1.164.0, p/csharp, p/secrets, p/security-audit, 62 files: the same single test-fake finding, nothing new;
+17 files only partly parsed), and the live rerun in four kinds (section 6). Found while fixing: a working folder named
+through a link was not where the wrapper looked for it inside the sandbox; folders are now passed resolved.
 
 ## Upstream report (P-8): drafted, not sent
 
