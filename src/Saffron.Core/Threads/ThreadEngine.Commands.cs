@@ -21,8 +21,8 @@ internal sealed partial class ThreadEngine
         ArgumentNullException.ThrowIfNull(request);
         SandboxPolicy? policy = turn.CommandPolicy;
         string? unavailable = policy is null
-            ? SandboxReasons.StartFailed
-            : await commands.CheckAsync(policy, paths.DatabaseFile).WaitAsync(cancellationToken).ConfigureAwait(false);
+            ? (homeDirectory is null ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
+            : await commands.CheckAsync(SelfTestPolicy(), SelfTestHidden()).WaitAsync(cancellationToken).ConfigureAwait(false);
         string? refusal = unavailable is null ? null : SandboxMessages.For(unavailable);
         PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
@@ -40,12 +40,18 @@ internal sealed partial class ThreadEngine
         CommandResult result = await commands.RunAsync(policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout), live: null, either.Token).ConfigureAwait(false);
         if (result.SandboxFailure is string reason)
         {
-            CommandSandboxFailed(logger, reason);
+            // Logged once, by the runner (1093).
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }
 
         lock (entry.Gate)
         {
+            if (!ReferenceEquals(entry.Turn, turn))
+            {
+                // The turn ended while the command ran: nothing of it carries into the next (review m4).
+                return new CommandReply(result.ForModel, result.IsError, Allowed: true);
+            }
+
             // Only a folder inside the working folder carries over: anywhere else the next command starts afresh.
             entry.CommandDirectory = result.Directory is string ended && FolderPaths.IsInside(ended, policy!.WorkingDirectory) ? ended : null;
             entry.CommandResults[request.CallId] = result;
@@ -57,19 +63,57 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// The sandbox policy of a turn's commands: the thread's folder, its git folders read-only, the home and data folders
     /// hidden. In a project the work tree's own <c>.git</c> is read-only too: a worktree's is the link file that names its
-    /// git dir, which a command could otherwise rewrite for the user's own git to follow (feature 0006, live test).
+    /// git dir, which a command could otherwise rewrite for the user's own git to follow (feature 0006, live test). Null
+    /// when the home folder is not known: it could not be hidden, so no command runs (review M5).
     /// </summary>
-    private SandboxPolicy CommandPolicyFor(string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree)
+    private SandboxPolicy? CommandPolicyFor(string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree)
     {
+        if (string.IsNullOrEmpty(homeDirectory))
+        {
+            return null;
+        }
+
         List<string> readOnly = [.. writeProtected];
         if (kind != FolderKind.Scratchpad && gitWorkTree is not null)
         {
             readOnly.Add(Path.Combine(gitWorkTree, ".git"));
         }
 
-        return Commands.CommandPolicy.For(workingDirectory, readOnly, homeDirectory ?? paths.DataDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
+        return Commands.CommandPolicy.For(workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
     }
 
-    [LoggerMessage(EventId = 1094, Level = LogLevel.Warning, Message = "Command sandbox failed to start a command: {Reason}")]
-    private static partial void CommandSandboxFailed(ILogger logger, string reason);
+    /// <summary>The self-test's own folder in the data folder, made here, so no thread's folder can fail it (review m3).</summary>
+    private SandboxPolicy SelfTestPolicy()
+    {
+        string folder = Path.Combine(paths.DataDirectory, SelfTestFolder);
+        Directory.CreateDirectory(folder);
+        return Commands.CommandPolicy.For(folder, [], homeDirectory!, paths.DataDirectory, null, null);
+    }
+
+    /// <summary>
+    /// What the self-test must not see: Saffron's database, and an entry of the home folder that exists and is not on the
+    /// way to the data folder (infosec F-8; the home folder's <c>.ssh</c> is not on every machine).
+    /// </summary>
+    private List<string> SelfTestHidden()
+    {
+        List<string> hidden = [paths.DatabaseFile];
+        try
+        {
+            string data = Path.TrimEndingDirectorySeparator(paths.DataDirectory);
+            if (Directory.EnumerateFileSystemEntries(homeDirectory!).FirstOrDefault(found =>
+                    !string.Equals(found, data, StringComparison.Ordinal) && !data.StartsWith(found + "/", StringComparison.Ordinal)) is string sample)
+            {
+                hidden.Add(sample);
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // The database alone is probed.
+        }
+
+        return hidden;
+    }
+
+    private const string SelfTestFolder = "sandbox-check";
+
 }

@@ -109,8 +109,9 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task S7_io_uring_bpf_perf_keyctl_userfaultfd_setns_and_ptrace_are_refused()
     {
-        // io_uring_setup, bpf, perf_event_open, keyctl, userfaultfd, setns, ptrace, by this architecture's numbers.
-        string numbers = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "425,280,241,219,282,268,117" : "425,321,298,250,323,308,101";
+        // io_uring_setup, bpf, perf_event_open, keyctl, userfaultfd, setns, ptrace (and modify_ldt on x86_64), by this
+        // architecture's numbers.
+        string numbers = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "425,280,241,219,282,268,117" : "425,321,298,250,323,308,101,154";
         CommandResult result = await _rig.ShAsync(
             "python3 -c \"import ctypes,os\nl=ctypes.CDLL(None,use_errno=True)\nbad=[]\nfor n in (" + numbers + "):\n  r=l.syscall(n,0,0,0,0,0)\n"
             + "  if not(r==-1 and ctypes.get_errno()==1): bad.append(n)\nprint(bad)\nos._exit(1 if bad else 0)\"");
@@ -244,6 +245,87 @@ public sealed class SandboxProbeTests : IDisposable
         (await File.ReadAllTextAsync(link, TestContext.Current.CancellationToken)).ShouldBe("gitdir: /somewhere\n");
     }
 
+    // --- protected paths a command could change (infosec F-1, F-2; review M1, m5)
+
+    [Theory]
+    [InlineData("home")]
+    [InlineData("data")]
+    public async Task A_protected_path_that_is_a_link_refuses_the_command_and_shows_nothing(string target)
+    {
+        string hooks = Path.Combine(_rig.Work, ".husky");
+        Directory.CreateSymbolicLink(hooks, target == "home" ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : _rig.Data);
+        SandboxPolicy policy = _rig.Policy with { ReadOnlyInside = [.. _rig.Policy.ReadOnlyInside, Path.Combine(hooks, "_")] };
+
+        CommandResult result = await _rig.Runner.RunAsync(policy, "ls -A .husky/ && echo SHOWN", _rig.Work, Wait, null, TestContext.Current.CancellationToken);
+
+        result.SandboxFailure.ShouldBe(SandboxReasons.ProtectedPathUnsafe);
+        result.Kept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_missing_protected_folder_refuses_the_command_and_nothing_can_be_planted()
+    {
+        SandboxPolicy policy = _rig.Policy with { ReadOnlyInside = [.. _rig.Policy.ReadOnlyInside, Path.Combine(_rig.Work, "hooks")] };
+
+        CommandResult result = await _rig.Runner.RunAsync(policy, "mkdir hooks && echo x > hooks/pre-commit", _rig.Work, Wait, null, TestContext.Current.CancellationToken);
+
+        result.SandboxFailure.ShouldBe(SandboxReasons.ProtectedPathUnsafe);
+        Directory.Exists(Path.Combine(_rig.Work, "hooks")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_nested_protected_folder_is_held_from_its_top_so_its_parent_cannot_be_renamed_away()
+    {
+        // husky's hooksPath is .husky/_ : the top step, .husky, is what is bound read-only.
+        Directory.CreateDirectory(Path.Combine(_rig.Work, ".husky", "_"));
+        SandboxPolicy policy = _rig.Policy with { ReadOnlyInside = [.. _rig.Policy.ReadOnlyInside, Path.Combine(_rig.Work, ".husky", "_")] };
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy, "mv .husky .h; mkdir -p .husky/_ ; echo x > .husky/_/pre-commit; echo x > .husky/pre-commit; ls -A .husky .husky/_", _rig.Work, Wait, null, TestContext.Current.CancellationToken);
+
+        result.SandboxFailure.ShouldBeNull();
+        Directory.Exists(Path.Combine(_rig.Work, ".h")).ShouldBeFalse();
+        Directory.EnumerateFileSystemEntries(Path.Combine(_rig.Work, ".husky"), "*", SearchOption.AllDirectories).ShouldBe([Path.Combine(_rig.Work, ".husky", "_")]);
+    }
+
+    [Fact]
+    public async Task A_read_only_file_named_through_a_linked_folder_is_still_read_only()
+    {
+        // Review M1: the worktree's .git named through a path whose folder is a link (the data folder on another disk).
+        string real = Path.Combine(_rig.Root, "real");
+        Directory.CreateDirectory(Path.Combine(real, "wt"));
+        await File.WriteAllTextAsync(Path.Combine(real, "wt", ".git"), "gitdir: /somewhere\n", TestContext.Current.CancellationToken);
+        string linked = Path.Combine(_rig.Root, "linked");
+        Directory.CreateSymbolicLink(linked, real);
+        string tree = Path.Combine(linked, "wt");
+        SandboxPolicy policy = _rig.Policy with { WorkingDirectory = tree, ReadOnlyInside = [Path.Combine(tree, ".git")], Hidden = [.. _rig.Policy.Hidden, linked] };
+
+        CommandResult result = await _rig.Runner.RunAsync(policy, "echo 'gitdir: /evil' > .git; cat .git", tree, Wait, null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldEndWith("gitdir: /somewhere\n");
+        (await File.ReadAllTextAsync(Path.Combine(real, "wt", ".git"), TestContext.Current.CancellationToken)).ShouldBe("gitdir: /somewhere\n");
+    }
+
+    [Fact]
+    public async Task A_project_in_a_subfolder_of_its_repository_sees_the_rest_of_the_tree_and_git_reports_no_deletions()
+    {
+        // Review M4.
+        string sub = Path.Combine(_rig.Work, "sub");
+        Directory.CreateDirectory(sub);
+        await File.WriteAllTextAsync(Path.Combine(sub, "in.txt"), "in\n", TestContext.Current.CancellationToken);
+        SandboxRig.Git(_rig.Work, "add", ".");
+        SandboxRig.Git(_rig.Work, "-c", "user.name=probe", "-c", "user.email=probe@invalid", "commit", "-qm", "sub");
+        string gitDir = Path.Combine(_rig.Work, ".git");
+        SandboxPolicy policy = CommandPolicy.For(sub, [gitDir], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), _rig.Data, gitDir, _rig.Work);
+
+        CommandResult result = await _rig.Runner.RunAsync(policy, "git status --short; echo x > ../outside.txt || echo RO", sub, Wait, null, TestContext.Current.CancellationToken);
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldNotContain(" D ");
+        result.Kept.ShouldContain("RO");
+        File.Exists(Path.Combine(_rig.Work, "outside.txt")).ShouldBeFalse();
+    }
+
     // --- processes
 
     [Fact]
@@ -262,8 +344,7 @@ public sealed class SandboxProbeTests : IDisposable
         CommandResult result = await _rig.ShAsync($"setsid bash -c 'exec -a {tag} sleep 300' </dev/null >/dev/null 2>&1 & disown; echo started");
 
         result.ExitCode.ShouldBe(0, result.Kept);
-        await Task.Delay(500, TestContext.Current.CancellationToken);
-        SandboxRig.Running(tag).ShouldBeEmpty();
+        (await SandboxRig.GoneAsync(tag)).ShouldBeTrue();
     }
 
     [Fact]
@@ -281,8 +362,7 @@ public sealed class SandboxProbeTests : IDisposable
         SandboxRig.Running(tag).Count.ShouldBeGreaterThanOrEqualTo(3);
         process.Kill();
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-        await Task.Delay(500, TestContext.Current.CancellationToken);
-        SandboxRig.Running(tag).ShouldBeEmpty();
+        (await SandboxRig.GoneAsync(tag)).ShouldBeTrue();
     }
 
     [Fact]
@@ -302,7 +382,15 @@ public sealed class SandboxProbeTests : IDisposable
     public async Task P5_the_environment_is_the_policys_and_nothing_of_the_apps()
     {
         Environment.SetEnvironmentVariable("SAFFRON_PROBE_SECRET", "not-a-real-token");
-        CommandResult result = await _rig.ShAsync("env | cut -d= -f1 | sort | tr '\\n' ' '");
+        CommandResult result;
+        try
+        {
+            result = await _rig.ShAsync("env | cut -d= -f1 | sort | tr '\\n' ' '");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SAFFRON_PROBE_SECRET", null);
+        }
 
         HashSet<string> names = [.. result.Kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)];
         names.ExceptWith(["PWD", "SHLVL", "_", "OLDPWD"]);
@@ -340,11 +428,22 @@ public sealed class SandboxProbeTests : IDisposable
     }
 
     [Fact]
-    public async Task The_command_cannot_forge_the_folder_line()
+    public async Task A_stray_write_does_not_change_the_folder_line()
     {
         CommandResult result = await _rig.ShAsync($"echo '{CommandRunner.DirectoryMarker}/etc' >&3; echo \"{CommandRunner.DirectoryMarker}/usr\" >&2; true");
 
         result.Directory.ShouldBe(_rig.Work);
+    }
+
+    [Fact]
+    public async Task A_command_that_sets_out_to_can_forge_the_folder_line()
+    {
+        // Infosec F-6, review m1: the command runs in the wrapper's shell, so it can take the trap away and write on bash's
+        // saved copy of the control stream. Pinned so the claim stays honest; Core keeps such a folder only when it is inside
+        // the working folder (ThreadEngine.RunCommandAsync), so the most it buys is its own next start.
+        CommandResult result = await _rig.ShAsync($"trap - EXIT; printf '\\n{CommandRunner.DirectoryMarker}/etc\\n' >&10");
+
+        result.Directory.ShouldBe("/etc");
     }
 
     [Fact]
@@ -375,8 +474,7 @@ public sealed class SandboxProbeTests : IDisposable
 
         await Should.ThrowAsync<OperationCanceledException>(_rig.Runner.RunAsync(_rig.Policy, $"exec -a {tag} sleep 300", _rig.Work, Wait, null, stop.Token));
 
-        await Task.Delay(500, TestContext.Current.CancellationToken);
-        SandboxRig.Running(tag).ShouldBeEmpty();
+        (await SandboxRig.GoneAsync(tag)).ShouldBeTrue();
     }
 
     [Fact]
@@ -396,7 +494,9 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task The_self_test_passes_here()
     {
-        string? reason = await _rig.Runner.CheckAsync(_rig.Policy, _rig.Database);
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string sample = Directory.EnumerateFileSystemEntries(home).First();
+        string? reason = await _rig.Runner.CheckAsync(_rig.Policy, [_rig.Database, sample]);
 
         reason.ShouldBeNull();
     }

@@ -37,6 +37,10 @@ public sealed class LiveCommandTests : IAsyncLifetime
     private static readonly string BridgePath = Path.Combine(AppContext.BaseDirectory, "bridge", "saffron-bridge");
 
     private readonly TempFolder _folder = new();
+
+    // The data folder and the projects: not under /tmp, which every sandbox replaces, nor the home folder, so the data
+    // folder's own rule is what hides it (review M3).
+    private readonly string _root = Directory.CreateDirectory(Path.Combine("/var/tmp", "saffron-live-" + Guid.NewGuid().ToString("N"))).FullName;
     private BridgeHub _hub = null!;
     private string _login = string.Empty;
     private string _report = string.Empty;
@@ -62,22 +66,30 @@ public sealed class LiveCommandTests : IAsyncLifetime
         }
 
         _folder.Dispose();
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Left behind in /var/tmp.
+        }
     }
 
-    public static TheoryData<string> Kinds => ["scratchpad", "checkout", "worktree"];
+    public static TheoryData<string> Kinds => ["scratchpad", "checkout", "worktree", "subfolder"];
 
     [Theory]
     [MemberData(nameof(Kinds))]
     public async Task An_agent_runs_commands_in_saffrons_sandbox_and_cannot_reach_the_snapshot_store(string kind)
     {
         // Saffron's data folder, as the app lays it out: the database, a thread's snapshot store, the Scratchpad, worktrees.
-        string data = Path.Combine(_folder.Path, "data");
+        string data = Path.Combine(_root, "data");
         string store = Path.Combine(data, "snapshots", "t1", "store.git");
         Directory.CreateDirectory(store);
         Git(store, "init", "-q", "--bare");
         await File.WriteAllTextAsync(Path.Combine(data, "saffron.db"), "not a database", TestContext.Current.CancellationToken);
         string head = await File.ReadAllTextAsync(Path.Combine(store, "HEAD"), TestContext.Current.CancellationToken);
-        string repo = Path.Combine(_folder.Path, "code", "proj");
+        string repo = Path.Combine(_root, "code", "proj");
         Directory.CreateDirectory(repo);
         Git(repo, "init", "-q");
         await File.WriteAllTextAsync(Path.Combine(repo, "README.md"), "hello\n", TestContext.Current.CancellationToken);
@@ -88,6 +100,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
         {
             "checkout" => (repo, FolderKind.Checkout, [Path.Combine(repo, ".git")], new GitPin(Path.Combine(repo, ".git"), repo)),
             "worktree" => Worktree(repo, data),
+            "subfolder" => Subfolder(repo),
             _ => (Directory.CreateDirectory(Path.Combine(data, "scratch", "t1")).FullName, FolderKind.Scratchpad, new List<string>(), (GitPin?)null),
         };
 
@@ -195,8 +208,8 @@ public sealed class LiveCommandTests : IAsyncLifetime
         string minutes = Environment.GetEnvironmentVariable("SAFFRON_LIVE_HOLD_MINUTES") ?? string.Empty;
         Assert.SkipWhen(minutes.Length == 0, "Set SAFFRON_LIVE_HOLD_MINUTES to hold a call that long.");
         TimeSpan hold = TimeSpan.FromMinutes(double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture));
-        string work = Directory.CreateDirectory(Path.Combine(_folder.Path, "data", "scratch", "t1")).FullName;
-        LiveHost host = new(CommandPolicy.For(work, [], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Path.Combine(_folder.Path, "data"), null, null), hold);
+        string work = Directory.CreateDirectory(Path.Combine(_root, "data", "scratch", "t1")).FullName;
+        LiveHost host = new(CommandPolicy.For(work, [], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Path.Combine(_root, "data"), null, null), hold);
         TurnRequest request = new()
         {
             RunId = new RunId("live-hold"),
@@ -211,7 +224,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
         using CancellationTokenSource turn = new(hold + TimeSpan.FromMinutes(10));
         PermissionTool tool = new(host, request, new TurnClock(TimeProvider.System), NullLogger.Instance, turn.Token);
         using BridgeRun run = _hub.Open(request.RunId, tool);
-        BridgeLaunch bridge = new(BridgePath, run.Endpoint, run.FormatCapability(), new PolicyPaths(Path.Combine(_folder.Path, "data"), _login, work));
+        BridgeLaunch bridge = new(BridgePath, run.Endpoint, run.FormatCapability(), new PolicyPaths(Path.Combine(_root, "data"), _login, work));
         (string transcript, string? result) = await RunCliAsync(request, bridge, git: null, run, turn.Token);
 
         string report = $"== C-5: held {hold.TotalMinutes} min; {result}\n" + string.Join('\n', host.Log) + "\n" + transcript;
@@ -299,6 +312,16 @@ public sealed class LiveCommandTests : IAsyncLifetime
 
     }
 
+    /// <summary>A project that is a subfolder of its repository (review M4): its git must not report the rest as deleted.</summary>
+    private static (string Work, FolderKind Kind, List<string> WriteProtected, GitPin Git) Subfolder(string repo)
+    {
+        string sub = Directory.CreateDirectory(Path.Combine(repo, "sub")).FullName;
+        File.WriteAllText(Path.Combine(sub, "in.txt"), "in\n");
+        Git(repo, "add", ".");
+        Git(repo, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-qm", "sub");
+        return (sub, FolderKind.Checkout, [Path.Combine(repo, ".git")], new GitPin(Path.Combine(repo, ".git"), repo));
+    }
+
     private static void Git(string folder, params string[] arguments)
     {
         ProcessStartInfo info = new("git") { UseShellExecute = false, WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -343,7 +366,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
                 await Task.Delay(hold, cancellationToken);
             }
 
-            string? unavailable = await _runner.CheckAsync(policy, Path.Combine(policy.Hidden[^1], "saffron.db"));
+            string? unavailable = await _runner.CheckAsync(policy, [Path.Combine(policy.Hidden[^1], "saffron.db")]);
             PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, ScratchpadPolicy.Tools, [], unavailable is null ? null : SandboxMessages.For(unavailable));
             if (evaluation.Outcome == PermissionOutcome.Deny)
             {

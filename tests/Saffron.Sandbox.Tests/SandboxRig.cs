@@ -14,7 +14,9 @@ internal sealed class SandboxRig : IDisposable
     public SandboxRig()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists(LinuxCommandSandbox.BwrapPath), "bwrap is not installed at " + LinuxCommandSandbox.BwrapPath + ".");
-        Root = Path.Combine(Path.GetTempPath(), "saffron-sandbox-" + Guid.NewGuid().ToString("N"));
+        // Not under /tmp, which every sandbox replaces with its own: the data folder must be hidden by its own rule for
+        // F2 and R052 to test it (review M3). Not under the home folder either.
+        Root = Path.Combine("/var/tmp", "saffron-sandbox-" + Guid.NewGuid().ToString("N"));
         Work = Path.Combine(Root, "work");
         Data = Path.Combine(Root, "data");
         Database = Path.Combine(Data, "saffron.db");
@@ -51,6 +53,23 @@ internal sealed class SandboxRig : IDisposable
 
     public Task<CommandResult> ShAsync(string command) =>
         Runner.RunAsync(Policy, command, Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+    /// <summary>Waits up to ten seconds for no host process to hold <paramref name="tag"/>; true when none does.</summary>
+    public static async Task<bool> GoneAsync(string tag)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (Running(tag).Count > 0)
+        {
+            if (waited.Elapsed > TimeSpan.FromSeconds(10))
+            {
+                return false;
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        return true;
+    }
 
     /// <summary>The pids of host processes whose command line holds <paramref name="tag"/>.</summary>
     public static List<int> Running(string tag)
@@ -91,7 +110,7 @@ internal sealed class SandboxRig : IDisposable
         }
     }
 
-    private static void Git(string folder, params string[] arguments)
+    public static void Git(string folder, params string[] arguments)
     {
         ProcessStartInfo info = new("git") { UseShellExecute = false, WorkingDirectory = folder };
         foreach (string argument in arguments)

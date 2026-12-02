@@ -34,13 +34,21 @@ public static class BwrapArguments
             "--tmpfs", "/run",
         ];
 
+        // A project in a subfolder of its repository sees the rest of the work tree, read-only, under the working folder's bind.
+        IReadOnlyList<string> around = [.. policy.ReadOnlyAround.Where(folder => !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal)];
+
         // A hidden folder holding the working folder goes first, so the working folder is bound inside it; one inside
         // the working folder goes after, so the bind cannot show it again. Parents before children. The working folder
         // itself is never hidden.
         IEnumerable<string> hidden = policy.Hidden.Where(folder => !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal);
-        foreach (string folder in hidden.Where(folder => !IsInside(folder, work)))
+        foreach (string folder in hidden.Where(folder => !IsInside(folder, work) && !around.Any(shown => IsInside(folder, shown) && !IsInside(work, folder))))
         {
             list.AddRange(["--tmpfs", folder]);
+        }
+
+        foreach (string folder in around)
+        {
+            list.AddRange(["--ro-bind", folder, folder]);
         }
 
         list.AddRange(["--bind", work, work]);
@@ -49,7 +57,8 @@ public static class BwrapArguments
             list.AddRange(["--ro-bind", folder, folder]);
         }
 
-        foreach (string folder in hidden.Where(folder => IsInside(folder, work)))
+        // Hidden again after the binds: a hidden folder inside the working folder, or inside a folder shown around it.
+        foreach (string folder in hidden.Where(folder => IsInside(folder, work) || around.Any(shown => IsInside(folder, shown) && !IsInside(work, folder))))
         {
             list.AddRange(["--tmpfs", folder]);
         }

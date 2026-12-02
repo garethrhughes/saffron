@@ -75,6 +75,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
 
+    /// <summary>The engine is told no home folder at all (feature 0006, review M5).</summary>
+    public bool NoHomeDirectory { get; set; }
+
     /// <summary>Where the engine runs commands (feature 0006): a plain child process, so the engine's part can be tested anywhere.</summary>
     public FakeCommandSandbox CommandSandbox { get; } = new();
 
@@ -99,7 +102,7 @@ public sealed class EngineFixture : IAsyncDisposable
         {
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
-            HomeDirectory = HomeDirectory,
+            HomeDirectory = NoHomeDirectory ? null : HomeDirectory,
             Git = RealGit?.Invoke(loggers) ?? Git,
             Files = RealFiles ?? Files,
             RuntimeFolders = [RuntimeFolder],

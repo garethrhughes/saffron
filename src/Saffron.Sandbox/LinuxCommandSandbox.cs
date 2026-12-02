@@ -29,16 +29,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     private static readonly TimeSpan VersionWait = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails; the home
-    /// folder's <c>.ssh</c> and Saffron's database are not there (proposal 0002, section 4; S10 A1, S1, S3, N1, F2).
+    /// A command runs; a nested bwrap (the CLI's route) and <c>unshare -U</c> are refused; a TCP connection fails; none of
+    /// the paths Core names (Saffron's database, an entry of the home folder that exists) is there (proposal 0002, section 4;
+    /// S10 A1, S1, S3, N1, F2; infosec F-8).
     /// </summary>
     public string SelfTestScript =>
         "echo saffron-sandbox-ok\n"
         + "if bwrap --ro-bind / / true 2>/dev/null; then echo FAIL:nested; fi\n"
         + "if command -v unshare >/dev/null && unshare -U true 2>/dev/null; then echo FAIL:unshare; fi\n"
         + "if timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null; then echo FAIL:network; fi\n"
-        + "if [ -e \"$HOME/.ssh\" ]; then echo FAIL:home; fi\n"
-        + "if [ -e \"$1\" ]; then echo FAIL:data; fi\n";
+        + "for hidden in \"$@\"; do if [ -e \"$hidden\" ] || [ -L \"$hidden\" ]; then echo FAIL:hidden; fi; done\n";
 
     public string? Unavailable()
     {
@@ -84,7 +84,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
-        SandboxPolicy resolved = Resolve(policy);
+        SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
         ProcessStartInfo info = new(BwrapPath)
@@ -142,22 +142,140 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     /// <summary>
-    /// Every folder resolved through its links (bwrap mounts at a path, and a link on the way would put the mount
-    /// elsewhere). A hidden or read-only folder that does not exist is left out; a read-only file is kept as it is unless it
-    /// is itself a link; the working folder must exist.
+    /// The policy as bwrap is to mount it (feature 0006, section 3.2; infosec F-1, F-2; review M1). The working folder and
+    /// the hidden folders are resolved through their links: they are Saffron's or the user's, never a command's. A read-only
+    /// entry inside the working folder is a command's to change, so it is never followed: each step below the working folder
+    /// must not be a link, the step just below it must exist, and that step is what is bound read-only, so a command can
+    /// neither rename a parent away nor make the folder later. Anything else is <see cref="SandboxReasons.ProtectedPathUnsafe"/>.
+    /// A read-only entry outside the working folder is resolved by its parent and must not itself be a link; one missing is
+    /// left out (no command can write there). The account's own home folder is hidden as well as the policy's.
     /// </summary>
-    private static SandboxPolicy Resolve(SandboxPolicy policy)
+    internal static SandboxPolicy Resolve(SandboxPolicy policy, string? accountHome)
     {
         string work = FolderPaths.Resolved(policy.WorkingDirectory) is string resolved && Directory.Exists(resolved)
             ? resolved
             : throw new SandboxStartException(SandboxReasons.StartFailed);
-        // A read-only entry may be a file (a worktree's .git link); one that is a link is left out, not followed out of the folder.
-        List<string> readOnly = [.. policy.ReadOnlyInside.Where(path => File.Exists(path) && !IsLink(path)).Concat(policy.ReadOnlyInside.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists)).Distinct(StringComparer.Ordinal)];
-        List<string> hidden = [.. policy.Hidden.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists)];
-        return policy with { WorkingDirectory = work, ReadOnlyInside = readOnly, Hidden = hidden };
+        List<string> readOnly = [];
+        foreach (string entry in policy.ReadOnlyInside)
+        {
+            if ((Relative(entry, policy.WorkingDirectory) ?? Relative(entry, work)) is string inside)
+            {
+                if (inside.Length > 0)
+                {
+                    readOnly.Add(Guarded(work, inside));
+                }
+            }
+            else if (Outside(entry) is string outside)
+            {
+                readOnly.Add(outside);
+            }
+        }
+
+        IEnumerable<string> hiddenNames = accountHome is null ? policy.Hidden : [.. policy.Hidden, accountHome];
+        List<string> hidden = [.. hiddenNames.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists).Distinct(StringComparer.Ordinal)];
+        List<string> around = [.. policy.ReadOnlyAround.Select(FolderPaths.Resolved).OfType<string>().Where(folder => Directory.Exists(folder) && BwrapArguments.IsInside(work, folder))];
+        return policy with { WorkingDirectory = work, ReadOnlyInside = [.. readOnly.Distinct(StringComparer.Ordinal)], Hidden = hidden, ReadOnlyAround = around };
     }
 
-    private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
+    /// <summary>The path of <paramref name="entry"/> below <paramref name="folder"/> ("" for the folder itself), or null when it is not inside it.</summary>
+    private static string? Relative(string entry, string folder)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(folder);
+        string path = Path.TrimEndingDirectorySeparator(entry);
+        return string.Equals(path, trimmed, StringComparison.Ordinal) ? string.Empty
+            : path.StartsWith(trimmed + "/", StringComparison.Ordinal) ? path[(trimmed.Length + 1)..]
+            : null;
+    }
+
+    /// <summary>Walks <paramref name="inside"/> down from <paramref name="work"/> without following a link; returns the top step to bind.</summary>
+    private static string Guarded(string work, string inside)
+    {
+        string[] steps = inside.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (steps.Length == 0 || steps.Any(step => step is "." or ".."))
+        {
+            throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe);
+        }
+
+        string top = Path.Combine(work, steps[0]);
+        string path = work;
+        for (int index = 0; index < steps.Length; index++)
+        {
+            path = Path.Combine(path, steps[index]);
+            FileSystemInfo info = new FileInfo(path);
+            if (!info.Exists)
+            {
+                info = new DirectoryInfo(path);
+            }
+
+            if (info.LinkTarget is not null)
+            {
+                throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe);
+            }
+
+            if (!info.Exists)
+            {
+                // The top step must be there to be bound; below it, a missing step is covered by the top's bind.
+                if (index == 0)
+                {
+                    throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe);
+                }
+
+                break;
+            }
+        }
+
+        return top;
+    }
+
+    /// <summary>An entry outside the working folder: its parent resolved, the entry itself not a link; null when it is not there.</summary>
+    private static string? Outside(string entry)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(entry);
+        if (Path.GetDirectoryName(trimmed) is not string parent || FolderPaths.Resolved(parent) is not string resolvedParent)
+        {
+            return null;
+        }
+
+        string path = Path.Combine(resolvedParent, Path.GetFileName(trimmed));
+        FileSystemInfo info = File.Exists(path) ? new FileInfo(path) : new DirectoryInfo(path);
+        if (info.LinkTarget is not null)
+        {
+            throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe);
+        }
+
+        return info.Exists ? path : null;
+    }
+
+    /// <summary>
+    /// The account's home folder from the password file, when it is not the one the policy hides already (infosec F-7: the
+    /// app may have been started with another <c>HOME</c>). Read once.
+    /// </summary>
+    private static readonly Lazy<string?> AccountHomeFolder = new(ReadAccountHome);
+
+    private static string? ReadAccountHome()
+    {
+        try
+        {
+            string user = geteuid().ToString(CultureInfo.InvariantCulture);
+            foreach (string line in File.ReadLines("/etc/passwd"))
+            {
+                string[] fields = line.Split(':');
+                if (fields.Length >= 7 && fields[2] == user && fields[5].StartsWith('/') && fields[5] != "/")
+                {
+                    return fields[5];
+                }
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // An account from a directory service only: the policy's home is still hidden.
+        }
+
+        return null;
+    }
+
+    [LibraryImport("libc", EntryPoint = "geteuid")]
+    private static partial uint geteuid();
 
     private static Version? BwrapVersion()
     {

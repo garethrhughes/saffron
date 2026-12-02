@@ -31,7 +31,11 @@ decided, what the sandbox lets it see, and what happens where the sandbox cannot
    the git guard and the thread's rules. On allow it runs the command through `ICommandSandbox`.
 3. The policy: the working folder writable, a private `/tmp`; the git dir, common dir, tree hooks and (in a project) the
    work tree's `.git` read-only; the home and data folders hidden; a fixed environment with slice 2c's git pin; no
-   network (P-6); no `AF_UNIX` sockets (P-4); the pid namespace ends every process of a command.
+   network (P-6); no `AF_UNIX` sockets (P-4); the pid namespace ends every process of a command. A protected path inside
+   the working folder is never followed through a link and is bound from its top step; a link or a missing top refuses
+   the command (`protected_path_unsafe`). Commands in overlapping folders run one at a time. A subfolder project sees its
+   work tree read-only. With no home folder known, no command runs.
+   Residual: reads outside the home folder stay open, read-only (R-054).
 4. The folder carries over within a turn; nothing else does. The record keeps the whole output up to 4M characters;
    the model gets at most 30,000.
 5. A self-test once per app session; a failure refuses every command with the reason in words and asks for no system

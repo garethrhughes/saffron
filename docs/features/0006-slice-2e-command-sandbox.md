@@ -86,8 +86,12 @@ One per turn, from the thread's folder (`ThreadEngine.CommandPolicyFor`, `Comman
 
 - **Writable:** the working folder only, and a private `/tmp`.
 - **Read-only inside it:** the git dir, the common dir and a tree hooks folder (the turn's write-protected folders), and in
-  a project the work tree's own `.git` (a worktree's is the link file; found by the live test, section 6).
-- **Hidden** (an empty tmpfs): the home folder and Saffron's data folder. The working folder is bound back after them, so
+  a project the work tree's own `.git` (a worktree's is the link file; found by the live test, section 6). Inside the
+  working folder the step just below it is what is bound (`.husky` for `.husky/_`), so a parent cannot be renamed away.
+- **Read-only around it:** a project that is a subfolder of its repository sees the rest of the work tree, read-only, so
+  its git does not report every other file as deleted (review M4).
+- **Hidden** (an empty tmpfs): the home folder (`HOME`, and the account's own from the password file, F-7) and Saffron's
+  data folder. With no home folder known, no command runs (`home_unknown`, M5). The working folder is bound back after them, so
   a Scratchpad or worktree inside the data folder works, and `<data>/snapshots` stays hidden.
 - **Environment, the whole of it:** `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME`, `LANG=C.UTF-8`, `TERM=dumb`,
   `TMPDIR=/tmp`, and slice 2c's git pin (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_OPTIONAL_LOCKS=0`,
@@ -99,11 +103,14 @@ One per turn, from the thread's folder (`ThreadEngine.CommandPolicyFor`, `Comman
 `LinuxCommandSandbox` runs `/usr/bin/bwrap` (never looked up on PATH) with: `--unshare-all --die-with-parent
 --new-session`, `/` read-only, a minimal `/dev`, the pid namespace's `/proc`, tmpfs over `/tmp`, `/run` and each hidden
 folder, the working folder bound read-write, read-only binds over it, `--clearenv` and the policy's variables, and
-`--seccomp FD`. Every folder is resolved through its links first; a read-only entry that is itself a link is left out.
+`--seccomp FD`. The working folder and the hidden folders are resolved through their links (they are Saffron's or the
+user's). A read-only entry inside the working folder is a command's to change, so it is never followed: each step below
+the working folder must not be a link and the top step must exist, or the command is refused (`protected_path_unsafe`,
+infosec F-1, F-2). One outside is resolved by its parent and must not itself be a link; one missing is left out.
 
 The filter (`SeccompRules.All`) is Flatpak's block list (with ENOSYS for `clone3` and the new mount API), Flatpak's
 non-devel list (`perf_event_open`, `personality` other than 0, `ptrace`), and S10's additions: `clone` with any
-`CLONE_NEW*` flag, `bpf`, `userfaultfd`, `io_uring_*`, `socket(AF_UNIX)` (P-4), and every socket family but unspec, IPv4,
+`CLONE_NEW*` flag, `modify_ldt` (Flatpak's when not multiarch; review M2), `bpf`, `userfaultfd`, `io_uring_*`, `socket(AF_UNIX)` (P-4), and every socket family but unspec, IPv4,
 IPv6 and netlink. A non-native architecture kills the process (x32 on x86_64, probe S9). libseccomp compiles it once per
 session (`seccomp_init`, `seccomp_rule_add_array`, `seccomp_export_bpf`); the program goes to a sealed memfd handed to
 bwrap as its one extra file (`ProcessStartInfo.InheritedHandles`). No hand-written BPF.
@@ -129,8 +136,13 @@ Bash's own fields, if the model sends them, set the same flags as before and are
 ### 3.4 The runner
 
 - `bash -c` a fixed wrapper; the folder, the fallback and the command are positional arguments, never pasted into it.
-  The command runs as `{ eval "$3"; } 3>&-`; an `EXIT` trap writes the final folder on fd 3 (bwrap's stderr), which the
-  command cannot reach, so the folder line cannot be forged (test).
+  The command runs as `{ eval "$3"; } 3>&-`; an `EXIT` trap writes the final folder on fd 3 (bwrap's stderr). A stray
+  write cannot change the line, but a command that sets out to can forge it (it runs in the wrapper's shell: `trap -`
+  and bash's saved copy of fd 3; infosec F-6, review m1, test pins it). Core keeps a folder only inside the working
+  folder, so the most a forger gets is its own next start there. A forged `bwrap:` line can make its own call read as a
+  sandbox failure; nothing else.
+- Commands whose working folders overlap run one at a time (`FolderGate`, infosec F-3): only a command can change a
+  protected path, so none can swap one between the sandbox's check and bwrap's mount.
 - Standard input is `/dev/null`. stdout and stderr are merged for the model.
 - The folder carries over within a turn when it is inside the working folder; a new turn starts in the working folder.
   Variables, functions and background processes do not carry over (AC-6, V2c-19).
@@ -140,9 +152,10 @@ Bash's own fields, if the model sends them, set the same flags as before and are
 
 ### 3.5 The self-test
 
-Once per app session, before the first command: `Unavailable()` (architecture, bwrap at its path and ≥ 0.5.0,
+Once per app session, before the first command, in its own folder `<data>/sandbox-check` (so no thread's folder can fail
+it, review m3): `Unavailable()` (architecture, bwrap at its path and ≥ 0.5.0,
 libseccomp ≥ 2.5, user namespaces allowed, the filter compiles), then a script in the sandbox: a command runs; a nested
-bwrap and `unshare -U` are refused; a TCP connection fails; `~/.ssh` and Saffron's database are not there. A failure
+bwrap and `unshare -U` are refused; a TCP connection fails; Saffron's database and an entry of the home folder that exists are not there (F-8). A failure
 refuses every command of the session with the reason in words (`SandboxMessages`), never a system change to make. File
 tools carry on. Measured here: 46 ms.
 
@@ -214,7 +227,7 @@ in the working folder. Neither the variable nor a `cd` out of the folder carried
 ### 6.4 C-5: a call held past 30 minutes
 
 `A_run_call_held_past_thirty_minutes_is_still_answered`, with the hub holding the call 31 minutes before running it.
-Result: recorded in section 8 once the run ended.
+Result: see section 8.
 
 ## 7. What is owed
 
@@ -229,14 +242,16 @@ Result: recorded in section 8 once the run ended.
 | # | Question | Answer | Why |
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | A command's whole output, up to 4M characters, is now kept in the thread's `tool_result` (before, the CLI's shortened result was). Nothing of a command, its folder or its output is logged |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | It narrows it: a command no longer sees the home folder, Saffron's data folder or the network; the model sees at most 30,000 characters of an output |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | It narrows what an AI agent can see: a command no longer sees the home folder, Saffron's data folder or the network; the model sees at most 30,000 characters of an output. Still seen: the rest of the machine outside home, read-only (R-054) |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Kept and deleted with the thread, as every tool result |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Commands lose the network entirely; nothing is added |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
 
 **Result:** PIA: [docs/privacy/0001-architecture-plan.md](../privacy/0001-architecture-plan.md)
 
-PIA 0001 already covers tool output in the thread store; no second assessment is opened. Infosec review is required.
+PIA 0001 already covers tool output in the thread store; its command-output row and the data inventory's are updated
+for 2e (infosec F-4). No second assessment is opened. Infosec review is required. Question 2 was first answered No
+("it narrows it"); infosec read it literally and it is now Yes.
 
 ## Risks
 
@@ -276,6 +291,40 @@ Taken on the owner's behalf, **pending review** by Gareth Hughes:
 - **D-6:** bwrap only at `/usr/bin/bwrap`; `PATH` fixed.
 - **D-7:** in a project, the work tree's own `.git` is read-only to commands.
 - **D-8:** the CLI's `RunErrorKind.SandboxUnavailable` and `SandboxCheckoutGit` are no longer produced; kept so old rows read.
+- **D-9 (infosec F-2):** a protected folder inside the thread's folder that is missing at its top step (a `core.hooksPath`
+  in the tree that does not exist) refuses every command until it exists. The other option, making an empty folder in
+  the user's tree to bind, is the owner's to choose.
+- **D-10 (F-3):** commands in overlapping folders run one at a time; parallel calls in one thread wait.
+- **D-11 (M5):** with no home folder known, every command is refused.
+- **D-12 (M4):** a subfolder project's work tree is shown read-only around it.
+
+## 8. Review round 1 (2026-12-03)
+
+Reviewer: **BLOCK** (5 Major, 7 Minor). Infosec: **REQUIRES CHANGES** (F-1 Critical, F-2 and F-4 High, F-3 and F-5
+Medium, F-6 to F-8 Low). Every finding was fixed, except where noted:
+
+| Finding | Fix |
+|---|---|
+| F-1 links at read-only paths; M1 a file named through a linked folder | `LinuxCommandSandbox.Resolve` (section 3.2); probes `A_protected_path_that_is_a_link_…` (to home and to data), `A_read_only_file_named_through_a_linked_folder_…` |
+| F-2, m5 missing or renamed hooks folder | Top step bound, missing refused (D-9); probes `A_missing_protected_folder_…`, `A_nested_protected_folder_is_held_from_its_top_…` |
+| F-3 check-then-mount gap | `FolderGate` (D-10). bwrap's fd binds not used |
+| F-4 PIA and inventory stale; Q2 | Rows updated; Q2 Yes |
+| F-5 risk rows | R-052 reopened to the link fix and rerun; R-031's residual carried into R-054; R-029's app-death claim checked by hand (below) |
+| F-6, m1 the folder line | Claim corrected; tests pin the forge and Core's bound (`A_forged_folder_line_outside_…`) |
+| F-7, M5 home | Account home hidden too; none known refuses (D-11); test `With_no_known_home_folder_…` |
+| F-8 self-test home probe | Probes an entry that exists |
+| M2 `modify_ldt` | Added; S7 checks 154 on x86_64 |
+| M3 test folders under `/tmp` | Rig and live test moved to `/var/tmp`; with the data folder dropped from the policy F2, R052 and the self-test go red (checked) |
+| M4 subfolder project | Read-only around (D-12); probe and a fourth live kind |
+| m2 record length and cut | `TotalCharacters`, `KeptTruncated` in the record |
+| m3 self-test in a thread's folder | Own folder |
+| m4 a late command result | Written only while its turn is the thread's |
+| m6 C-5 | Section 6.4 |
+| m7 fixed waits | Polled to a deadline |
+
+R-029's app death, by hand: a .NET process started bwrap (`KillOnParentExit`, `--die-with-parent`, a background and a
+foreground `sleep`), then killed itself with SIGKILL: no process was left. A child started from a thread that then exited
+was still running 2 s later, so `KillOnParentExit` is not tied to the starting thread.
 
 ## Upstream report (P-8): drafted, not sent
 

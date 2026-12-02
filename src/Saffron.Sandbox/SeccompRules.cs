@@ -96,6 +96,10 @@ public static class SeccompRules
             new("fspick", ENOSYS),
             new("mount_setattr", ENOSYS),
 
+            // Flatpak blocks it whenever the run is not multiarch, as every command here is (a foreign ABI is killed). Not on
+            // aarch64, where libseccomp has no such call and leaves it out.
+            new("modify_ldt", EPERM),
+
             // Flatpak's non-devel list.
             new("perf_event_open", EPERM),
             new("personality", EPERM, new SeccompArgument(0, SeccompCompare.NotEqual, PerLinux)),

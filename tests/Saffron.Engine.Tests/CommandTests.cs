@@ -163,6 +163,45 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_forged_folder_line_outside_the_working_folder_does_not_carry_over()
+    {
+        // Infosec F-6, review m1: a command can forge the line; Core keeps a folder only inside the working folder.
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CommandReply> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running(
+            (Command("c1", $"trap - EXIT; printf '\\n{CommandRunner.DirectoryMarker}/etc\\n' >&10"), first),
+            (Command("c2", "pwd"), second));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task), ("c2", second.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            await first.Task.WaitAsync(Token);
+            await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.Input.StartsWith("pwd", StringComparison.Ordinal));
+            await AllowAsync(thread, view);
+            (await second.Task.WaitAsync(Token)).Text.ShouldBe(_fixture.Paths.ScratchDirectory(thread.Value));
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+    }
+
+    [Fact]
+    public async Task With_no_known_home_folder_every_command_is_refused()
+    {
+        // Review M5: a home folder Saffron does not know cannot be hidden.
+        _fixture.NoHomeDirectory = true;
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "ls"), reply));
+        (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", reply.Task)));
+        await using (view)
+        {
+            CommandReply answered = await reply.Task.WaitAsync(Token);
+            answered.ShouldBe(new CommandReply(SandboxMessages.For(SandboxReasons.HomeUnknown), IsError: true, Allowed: false));
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.CommandSandbox.Started.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Pausing_the_thread_mid_command_ends_the_command()
     {
         string tag = "saffronstop" + Guid.NewGuid().ToString("N")[..8];
@@ -196,7 +235,12 @@ public sealed class CommandTests : IAsyncDisposable
             await _fixture.Engine.Threads.PauseAsync(thread, Token);
             await view.WaitForStateAsync(ThreadState.Stopped);
             await Should.ThrowAsync<OperationCanceledException>(reply.Task);
-            await Task.Delay(300, Token);
+            Stopwatch gone = Stopwatch.StartNew();
+            while (Tagged(tag) > 0 && gone.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await Task.Delay(50, Token);
+            }
+
             Tagged(tag).ShouldBe(0);
         }
     }

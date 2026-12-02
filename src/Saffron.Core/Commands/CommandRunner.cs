@@ -16,6 +16,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
 {
     /// <summary>The agent is told the call failed: a non-zero exit, a timeout or a sandbox that did not start.</summary>
     public bool IsError => TimedOut || SandboxFailure is not null || ExitCode != 0;
+
+    /// <summary>Every character the command wrote, kept or not: the record's length (review m2).</summary>
+    public long TotalCharacters { get; init; }
 }
 
 /// <summary>
@@ -40,7 +43,8 @@ public sealed partial class CommandRunner
     /// <summary>
     /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
     /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
-    /// change it. Fd 3 is the control stream; the command runs with it closed, so it cannot forge the line.
+    /// change it. Fd 3 is the control stream; the command runs with it closed, which stops a stray write, not a command
+    /// that sets out to forge the line (infosec F-6): the line is only a hint of where the next command starts.
     /// </summary>
     public const string Wrapper =
         "exec 3>&2 2>&1\n"
@@ -56,6 +60,7 @@ public sealed partial class CommandRunner
     private readonly ICommandSandbox? _sandbox;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly FolderGate _folders = new();
     private Task<string?>? _check;
 
     /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
@@ -75,19 +80,19 @@ public sealed partial class CommandRunner
     /// <summary>
     /// The self-test, once per app session (the first caller runs it; every later one gets its answer): null when commands
     /// may run, else one of <see cref="SandboxReasons"/>. <paramref name="probe"/> is a policy whose working folder exists
-    /// and may be written; <paramref name="hiddenFile"/> a file it must not be able to see.
+    /// and may be written; <paramref name="hiddenPaths"/> paths that exist and that it must not be able to see.
     /// </summary>
-    public Task<string?> CheckAsync(SandboxPolicy probe, string hiddenFile)
+    public Task<string?> CheckAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         ArgumentNullException.ThrowIfNull(probe);
-        ArgumentNullException.ThrowIfNull(hiddenFile);
+        ArgumentNullException.ThrowIfNull(hiddenPaths);
         lock (_gate)
         {
-            return _check ??= Task.Run(() => SelfTestAsync(probe, hiddenFile));
+            return _check ??= Task.Run(() => SelfTestAsync(probe, hiddenPaths));
         }
     }
 
-    private async Task<string?> SelfTestAsync(SandboxPolicy probe, string hiddenFile)
+    private async Task<string?> SelfTestAsync(SandboxPolicy probe, IReadOnlyList<string> hiddenFile)
     {
         long started = Stopwatch.GetTimestamp();
         string? reason = _sandbox is null ? SandboxReasons.UnsupportedPlatform : _sandbox.Unavailable();
@@ -109,10 +114,10 @@ public sealed partial class CommandRunner
         return reason;
     }
 
-    private static async Task<string?> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, string hiddenFile)
+    private static async Task<string?> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, IReadOnlyList<string> hiddenPaths)
     {
         (string output, string control, int? exit, string? failure) = await StartAndReadAsync(
-            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", hiddenFile], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
+            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", .. hiddenPaths], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -141,6 +146,9 @@ public sealed partial class CommandRunner
             return Refused(SandboxReasons.UnsupportedPlatform);
         }
 
+        // One command at a time in a folder (infosec F-3): no other command can change a protected path between the
+        // sandbox's check of it and bwrap's mount, because only a command in an overlapping folder can write there.
+        using IDisposable lease = await _folders.EnterAsync(policy.WorkingDirectory, cancellationToken).ConfigureAwait(false);
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = new();
         (_, string control, int? exit, string? failure) = await StartAndReadAsync(
@@ -184,7 +192,7 @@ public sealed partial class CommandRunner
 
         string text = model.Length == 0 ? "(no output)" : model.ToString();
         CommandRan(_logger, exit ?? -1, timedOut, output.TotalCharacters, milliseconds);
-        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory);
+        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory) { TotalCharacters = output.TotalCharacters };
     }
 
     private static CommandResult Refused(string reason) =>

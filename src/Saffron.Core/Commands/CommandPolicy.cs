@@ -67,6 +67,9 @@ public static class CommandPolicy
             environment["GIT_CONFIG_VALUE_" + number] = GitOverrides[index].Value;
         }
 
-        return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment);
+        // A project in a subfolder of its repository: the rest of the work tree is shown read-only (review M4).
+        bool subfolder = !string.Equals(Path.TrimEndingDirectorySeparator(tree), Path.TrimEndingDirectorySeparator(workingDirectory), StringComparison.Ordinal)
+            && Diagnostics.FolderPaths.IsInside(workingDirectory, tree);
+        return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment) { ReadOnlyAround = subfolder ? [tree] : [] };
     }
 }

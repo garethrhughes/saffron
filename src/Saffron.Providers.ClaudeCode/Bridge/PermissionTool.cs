@@ -134,7 +134,8 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
         catch (Exception failure) when (failure is Core.Storage.StoreWriteException or InvalidOperationException)
         {
-            // Core could not make the call durable: nothing ran on it.
+            // Core could not make the call durable, or failed after it: the agent is told nothing was decided. A command
+            // may have run before the failure; no success is remembered for it, so the tripwire reads any as a breach.
             return BridgeReply.Error(UndecidedCode);
         }
         finally

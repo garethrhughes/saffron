@@ -13,7 +13,10 @@ public sealed class CommandOutput
     /// <summary>The most characters the model is sent before the middle is cut (as Bash's 30,000).</summary>
     public const int ModelCharacters = 30_000;
 
-    /// <summary>The most characters kept for the record: a tool result's blob holds 4 MiB, and a character is at least a byte.</summary>
+    /// <summary>
+    /// The most characters kept for the record, as many as a tool result's blob holds bytes (4 MiB). Output of characters
+    /// wider than a byte is cut again by the blob at its byte limit; either cut marks the record truncated (review m2).
+    /// </summary>
     public const int KeptCharacters = 4 * 1024 * 1024;
 
     private const int Half = ModelCharacters / 2;

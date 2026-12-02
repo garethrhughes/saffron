@@ -10,7 +10,14 @@ namespace Saffron.Core.Commands;
 /// <param name="Hidden">Absolute folders replaced by an empty one before the working folder is bound: the home folder and Saffron's data folder.</param>
 /// <param name="Environment">The command's whole environment. Nothing of Saffron's own environment is added.</param>
 public sealed record SandboxPolicy(
-    string WorkingDirectory, IReadOnlyList<string> ReadOnlyInside, IReadOnlyList<string> Hidden, IReadOnlyDictionary<string, string> Environment);
+    string WorkingDirectory, IReadOnlyList<string> ReadOnlyInside, IReadOnlyList<string> Hidden, IReadOnlyDictionary<string, string> Environment)
+{
+    /// <summary>
+    /// Folders around the working folder shown read-only before it is bound: a project that is a subfolder of its repository
+    /// sees the rest of the work tree, so its git does not report every other file as deleted (feature 0006, review M4).
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyAround { get; init; } = [];
+}
 
 /// <summary>
 /// Runs one program in a sandbox (proposal 0002, section 4; ADR 0038). One implementation per platform, in
@@ -28,7 +35,7 @@ public interface ICommandSandbox
     /// <summary>
     /// The self-test's probes (proposal 0002, section 4), a bash script run in this sandbox before the first command of
     /// an app session: it prints <c>saffron-sandbox-ok</c> first and a line starting <c>FAIL:</c> for each probe that did
-    /// not hold. <c>$1</c> is a file the command must not be able to see. Written here, beside the sandbox it probes.
+    /// not hold. Its arguments are paths the command must not be able to see (Saffron's database, an entry of the home folder). Written here, beside the sandbox it probes.
     /// </summary>
     string SelfTestScript { get; }
 
@@ -112,6 +119,15 @@ public static class SandboxReasons
     /// <summary>The sandbox started, but one of the self-test's probes did not hold.</summary>
     public const string SelfTestFailed = "self_test_failed";
 
+    /// <summary>
+    /// A protected path in the thread's folder (its git folder, a worktree's <c>.git</c>, an in-tree hooks folder) is a
+    /// link, is missing, or moved (feature 0006, infosec F-1, F-2). This command is refused; the next is checked again.
+    /// </summary>
+    public const string ProtectedPathUnsafe = "protected_path_unsafe";
+
+    /// <summary>Saffron does not know the home folder, so it cannot hide it.</summary>
+    public const string HomeUnknown = "home_unknown";
+
     /// <summary>The sandbox failed to start for a reason it did not name.</summary>
     public const string StartFailed = "sandbox_start_failed";
 }
@@ -122,7 +138,9 @@ public static class SandboxMessages
     private const string Lead = "Commands can't run on this machine: ";
     private const string Tail = " Saffron did not run it. Don't try commands again in this turn; the file tools still work.";
 
-    public static string For(string reason) => Lead + Cause(reason) + Tail;
+    public static string For(string reason) => reason == SandboxReasons.ProtectedPathUnsafe
+        ? "Saffron didn't run this command: a protected folder in this thread's folder (its .git, or the git hooks folder) is a link, is missing, or was moved. Put it back as it was; the file tools still work."
+        : Lead + Cause(reason) + Tail;
 
     /// <summary>What is missing, in a few words: the row's tail shows this.</summary>
     public static string Cause(string reason) => reason switch
@@ -133,6 +151,8 @@ public static class SandboxMessages
         SandboxReasons.SeccompMissing => "libseccomp isn't installed, or is too old.",
         SandboxReasons.NamespacesOff => "the system doesn't allow user namespaces.",
         SandboxReasons.SelfTestFailed => "Saffron's sandbox failed its check.",
+        SandboxReasons.ProtectedPathUnsafe => "a protected folder in this thread's folder is a link, missing or moved.",
+        SandboxReasons.HomeUnknown => "Saffron doesn't know the home folder, so it can't hide it.",
         _ => "Saffron's sandbox couldn't start.",
     };
 }

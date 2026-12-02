@@ -92,6 +92,7 @@ public sealed class SandboxArgumentsTests
             fsmount 38
             fspick 38
             mount_setattr 38
+            modify_ldt 1
             perf_event_open 1
             personality 1 arg0 NotEqual 0x0
             ptrace 1
@@ -143,5 +144,20 @@ public sealed class SandboxArgumentsTests
 
         Should.Throw<SandboxStartException>(() => SeccompProgram.Compile([new SeccompRule("not_a_syscall_at_all", SeccompRules.EPERM)]))
             .Reason.ShouldBe(SandboxReasons.SeccompMissing);
+    }
+
+    [Fact]
+    public void A_project_in_a_subfolder_sees_its_work_tree_read_only_under_its_own_bind_and_hidden_folders_inside_it_stay_hidden()
+    {
+        SandboxPolicy policy = new("/home/u/code/repo/sub", ["/home/u/code/repo/.git"], ["/home/u", "/home/u/code/repo/sub/../cache"], new Dictionary<string, string>())
+        {
+            ReadOnlyAround = ["/home/u/code/repo"],
+        };
+        SandboxPolicy hiding = policy with { Hidden = ["/home/u", "/home/u/code/repo/cache"] };
+
+        IReadOnlyList<string> list = BwrapArguments.For(hiding, 9, "/bin/bash", []);
+
+        string joined = string.Join(' ', list);
+        joined.ShouldContain("--tmpfs /home/u --ro-bind /home/u/code/repo /home/u/code/repo --bind /home/u/code/repo/sub /home/u/code/repo/sub --ro-bind /home/u/code/repo/.git /home/u/code/repo/.git --tmpfs /home/u/code/repo/cache --chdir");
     }
 }

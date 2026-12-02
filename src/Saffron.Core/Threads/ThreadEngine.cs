@@ -1192,7 +1192,10 @@ internal sealed partial class ThreadEngine(
         // Feature 0003, section 6.4: a command shows its last lines for every outcome; a call the hub denied shows why.
         string? tail = result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied || open.Kind == ToolKind.Command ? TailOf(result.Text) : null;
-        ToolResultPayload payload = new(result.CallId, outcome, result.Text.Length, blob is null ? result.Text : null, blob?.Truncated ?? false, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision));
+        // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
+        int length = ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
+        bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false);
+        ToolResultPayload payload = new(result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision));
         ValueTask written;
         using (entry.Enter())
         {
