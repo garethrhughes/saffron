@@ -1,0 +1,75 @@
+using System.Globalization;
+using Saffron.Core.Commands;
+
+namespace Saffron.Sandbox;
+
+/// <summary>
+/// The bwrap argument list of one command (proposal 0002, section 4; feature 0006, section 3.2; spike S10's
+/// <c>sandbox.py</c>). bwrap makes the namespaces and the mounts; Saffron writes no namespace or mount code. Pure: the
+/// caller resolves the policy's folders first, and <c>SandboxArgumentsTests</c> compares the list text for text.
+///
+/// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback; the
+/// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
+/// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
+/// the working folder bound read-write; each read-only folder bound over it; the environment cleared and set from the
+/// policy, sorted by name; the filter from <paramref name="seccompFd"/>.
+/// </summary>
+public static class BwrapArguments
+{
+    public static IReadOnlyList<string> For(SandboxPolicy policy, int seccompFd, string program, IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(arguments);
+        string work = policy.WorkingDirectory;
+        List<string> list =
+        [
+            "--unshare-all",
+            "--die-with-parent",
+            "--new-session",
+            "--ro-bind", "/", "/",
+            "--dev", "/dev",
+            "--proc", "/proc",
+            "--tmpfs", "/tmp",
+            "--tmpfs", "/run",
+        ];
+
+        // A hidden folder holding the working folder goes first, so the working folder is bound inside it; one inside
+        // the working folder goes after, so the bind cannot show it again. Parents before children. The working folder
+        // itself is never hidden.
+        IEnumerable<string> hidden = policy.Hidden.Where(folder => !string.Equals(folder.TrimEnd('/'), work.TrimEnd('/'), StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal);
+        foreach (string folder in hidden.Where(folder => !IsInside(folder, work)))
+        {
+            list.AddRange(["--tmpfs", folder]);
+        }
+
+        list.AddRange(["--bind", work, work]);
+        foreach (string folder in policy.ReadOnlyInside.Distinct(StringComparer.Ordinal).OrderBy(folder => folder.Length).ThenBy(folder => folder, StringComparer.Ordinal))
+        {
+            list.AddRange(["--ro-bind", folder, folder]);
+        }
+
+        foreach (string folder in hidden.Where(folder => IsInside(folder, work)))
+        {
+            list.AddRange(["--tmpfs", folder]);
+        }
+
+        list.AddRange(["--chdir", work, "--clearenv"]);
+        foreach ((string name, string value) in policy.Environment.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            list.AddRange(["--setenv", name, value]);
+        }
+
+        list.AddRange(["--seccomp", seccompFd.ToString(CultureInfo.InvariantCulture), "--", program]);
+        list.AddRange(arguments);
+        return list;
+    }
+
+    /// <summary>The same folder as <paramref name="parent"/>, or below it.</summary>
+    internal static bool IsInside(string folder, string parent)
+    {
+        string trimmedParent = parent.TrimEnd('/');
+        return string.Equals(folder.TrimEnd('/'), trimmedParent, StringComparison.Ordinal)
+            || folder.StartsWith(trimmedParent + "/", StringComparison.Ordinal);
+    }
+}

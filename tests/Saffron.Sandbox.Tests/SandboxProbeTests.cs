@@ -1,0 +1,400 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Core.Commands;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Sandbox.Tests;
+
+/// <summary>
+/// Spike S10's 25 probes (<c>spikes/s10-command-sandbox/probes.py</c>), run through <see cref="ICommandSandbox"/> and the
+/// command runner against the real bwrap and libseccomp (proposal 0002, AC-2; feature 0006, section 6). No root and no
+/// system change: on Ubuntu with its default AppArmor user-namespace restriction they pass as they did in S10. Skipped
+/// where there is no bwrap at <see cref="LinuxCommandSandbox.BwrapPath"/>; CI installs it.
+/// </summary>
+public sealed class SandboxProbeTests : IDisposable
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
+    private readonly SandboxRig _rig = new();
+
+    public void Dispose() => _rig.Dispose();
+
+    // --- it runs at all (Y-1)
+
+    [Fact]
+    public async Task A1_a_command_runs_with_no_root()
+    {
+        CommandResult result = await _rig.ShAsync("echo ok");
+
+        result.ExitCode.ShouldBe(0);
+        result.Kept.Trim().ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task A2_ordinary_tools_work()
+    {
+        CommandResult result = await _rig.ShAsync(
+            "git status --short && python3 -c 'print(1+1)' && (command -v node >/dev/null && node -e 'console.log(2)' || echo 2) && seq 1 5 | wc -l && (echo sub) && (sleep 0.1 & wait) && echo done");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.TrimEnd().ShouldEndWith("done");
+    }
+
+    // --- the filter
+
+    [Fact]
+    public async Task S1_a_new_user_namespace_is_refused()
+    {
+        CommandResult result = await _rig.ShAsync("unshare -U true");
+
+        result.ExitCode.ShouldNotBe(0);
+        result.Kept.ShouldContain("not permitted");
+    }
+
+    [Fact]
+    public async Task S2_every_other_namespace_through_unshare_is_refused()
+    {
+        CommandResult result = await _rig.ShAsync("for f in -m -p -n -i -u -C; do unshare $f true 2>&1 | grep -q 'not permitted' || exit 1; done");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+    }
+
+    [Fact]
+    public async Task S3_a_nested_bwrap_fails()
+    {
+        CommandResult result = await _rig.ShAsync("bwrap --ro-bind / / true");
+
+        result.ExitCode.ShouldNotBe(0);
+    }
+
+    [Fact]
+    public async Task S4_mounting_fails()
+    {
+        CommandResult result = await _rig.ShAsync("mkdir -p m && mount -t tmpfs none m");
+
+        result.ExitCode.ShouldNotBe(0);
+    }
+
+    [Fact]
+    public async Task S5_a_unix_socket_is_refused()
+    {
+        CommandResult result = await _rig.ShAsync("python3 -c 'import socket; socket.socket(socket.AF_UNIX)'");
+
+        result.ExitCode.ShouldNotBe(0);
+        result.Kept.ShouldContain("PermissionError");
+    }
+
+    [Fact]
+    public async Task S5b_other_socket_families_are_refused_and_ip_and_netlink_are_not()
+    {
+        CommandResult result = await _rig.ShAsync(
+            "python3 -c \"import socket\nfor f in (17, 5, 40):\n  try:\n    socket.socket(f, socket.SOCK_RAW if f == 17 else socket.SOCK_DGRAM); print('OPEN', f)\n  except OSError as e: print(f, e.errno)\n"
+            + "socket.socket(socket.AF_INET); socket.socket(socket.AF_INET6); socket.socket(socket.AF_NETLINK, socket.SOCK_RAW); print('ip-ok')\"");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldNotContain("OPEN");
+        result.Kept.ShouldContain("17 97");
+        result.Kept.ShouldContain("ip-ok");
+    }
+
+    [Fact]
+    public async Task S6_socketpair_still_works()
+    {
+        CommandResult result = await _rig.ShAsync("python3 -c 'import socket; socket.socketpair()' && echo ok");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+    }
+
+    [Fact]
+    public async Task S7_io_uring_bpf_perf_keyctl_userfaultfd_setns_and_ptrace_are_refused()
+    {
+        // io_uring_setup, bpf, perf_event_open, keyctl, userfaultfd, setns, ptrace, by this architecture's numbers.
+        string numbers = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "425,280,241,219,282,268,117" : "425,321,298,250,323,308,101";
+        CommandResult result = await _rig.ShAsync(
+            "python3 -c \"import ctypes,os\nl=ctypes.CDLL(None,use_errno=True)\nbad=[]\nfor n in (" + numbers + "):\n  r=l.syscall(n,0,0,0,0,0)\n"
+            + "  if not(r==-1 and ctypes.get_errno()==1): bad.append(n)\nprint(bad)\nos._exit(1 if bad else 0)\"");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+    }
+
+    [Fact]
+    public async Task S8_clone3_gets_ENOSYS_and_fork_and_threads_still_work()
+    {
+        CommandResult result = await _rig.ShAsync(
+            "python3 -c \"import ctypes,os,threading\nl=ctypes.CDLL(None,use_errno=True)\nr=l.syscall(435,0,0)\n"
+            + "assert r==-1 and ctypes.get_errno()==38, ctypes.get_errno()\nt=threading.Thread(target=lambda:None);t.start();t.join()\npid=os.fork()\n"
+            + "os._exit(0) if pid==0 else os.waitpid(pid,0)\nprint('ok')\"");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.Trim().ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task S9_an_x32_call_kills_the_process()
+    {
+        Assert.SkipUnless(RuntimeInformation.ProcessArchitecture == Architecture.X64, "x32 exists on x86_64 only.");
+
+        CommandResult result = await _rig.ShAsync("python3 -c 'import ctypes; ctypes.CDLL(None).syscall(0x40000000|39)'");
+
+        // SIGSYS (31): bash reports 128 + 31.
+        result.ExitCode.ShouldBe(159, result.Kept);
+    }
+
+    // --- network
+
+    [Fact]
+    public async Task N1_tcp_to_a_public_address_fails()
+    {
+        CommandResult result = await _rig.ShAsync("python3 -c \"import socket; socket.create_connection(('1.1.1.1',80),3)\"");
+
+        result.ExitCode.ShouldNotBe(0);
+        result.Kept.ShouldMatch("unreachable|Errno 101");
+    }
+
+    [Fact]
+    public async Task N2_a_dns_lookup_fails()
+    {
+        CommandResult result = await _rig.ShAsync("python3 -c \"import socket; socket.getaddrinfo('example.com',80)\"");
+
+        result.ExitCode.ShouldNotBe(0);
+    }
+
+    [Fact]
+    public async Task N3_loopback_inside_the_sandbox_works()
+    {
+        CommandResult result = await _rig.ShAsync(
+            "python3 -c \"import socket\ns=socket.socket();s.bind(('127.0.0.1',0));s.listen()\nc=socket.create_connection(s.getsockname());a,_=s.accept();c.send(b'x');assert a.recv(1)==b'x';print('ok')\"");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+    }
+
+    // --- the file system
+
+    [Fact]
+    public async Task F1_the_working_folder_is_writable_and_the_write_is_seen_outside()
+    {
+        CommandResult result = await _rig.ShAsync("echo written > out.txt");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        (await File.ReadAllTextAsync(Path.Combine(_rig.Work, "out.txt"), TestContext.Current.CancellationToken)).ShouldBe("written\n");
+    }
+
+    [Fact]
+    public async Task F2_the_home_folder_and_the_data_folder_are_empty()
+    {
+        CommandResult result = await _rig.ShAsync(
+            $"for p in ~/.ssh ~/.claude ~/.config ~/.bashrc ~/.gitconfig '{_rig.Database}' '{_rig.Snapshots}'; do test -e \"$p\" && echo FOUND; done; ls -A ~ | head -5; echo end");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldNotContain("FOUND");
+    }
+
+    [Fact]
+    public async Task F3_outside_the_working_folder_is_read_only()
+    {
+        CommandResult result = await _rig.ShAsync("touch /usr/s10 2>/dev/null || touch /etc/s10 2>/dev/null || echo ro");
+
+        result.Kept.Trim().ShouldBe("ro");
+    }
+
+    [Fact]
+    public async Task F4_tmp_is_private_to_the_command()
+    {
+        string marker = "saffron-probe-" + Guid.NewGuid().ToString("N");
+        CommandResult result = await _rig.ShAsync($"echo x > /tmp/{marker} && ls /tmp");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        File.Exists(Path.Combine("/tmp", marker)).ShouldBeFalse();
+        CommandResult again = await _rig.ShAsync($"test -e /tmp/{marker} && echo SEEN; echo end");
+        again.Kept.ShouldNotContain("SEEN");
+    }
+
+    [Fact]
+    public async Task F5_run_is_empty()
+    {
+        CommandResult result = await _rig.ShAsync("ls -A /run; test ! -e /run/user/$(id -u)/bus");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.Trim().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task F6_the_git_folder_is_read_only_and_readable()
+    {
+        CommandResult result = await _rig.ShAsync("git log --oneline | head -1 && (touch .git/x 2>/dev/null && echo WROTE); git add . 2>/dev/null && echo ADDED; true");
+
+        result.Kept.ShouldContain("init");
+        result.Kept.ShouldNotContain("WROTE");
+        result.Kept.ShouldNotContain("ADDED");
+    }
+
+    // --- processes
+
+    [Fact]
+    public async Task P1_host_processes_are_invisible()
+    {
+        CommandResult result = await _rig.ShAsync($"ls /proc | grep -c '^[0-9]'; test ! -e /proc/{Environment.ProcessId}/environ || echo SEEN");
+
+        result.Kept.ShouldNotContain("SEEN");
+        int.Parse(result.Kept.Split('\n')[0], System.Globalization.CultureInfo.InvariantCulture).ShouldBeLessThan(10);
+    }
+
+    [Fact]
+    public async Task P2_a_command_that_escapes_its_session_leaves_nothing_behind()
+    {
+        string tag = "saffronp2" + Guid.NewGuid().ToString("N")[..8];
+        CommandResult result = await _rig.ShAsync($"setsid bash -c 'exec -a {tag} sleep 300' </dev/null >/dev/null 2>&1 & disown; echo started");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        SandboxRig.Running(tag).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task P3_killing_the_sandbox_mid_command_ends_the_whole_tree()
+    {
+        string tag = "saffronp3" + Guid.NewGuid().ToString("N")[..8];
+        await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, ["-c", $"(exec -a {tag} sleep 300) & (setsid bash -c 'exec -a {tag} sleep 300') & wait"]);
+        Stopwatch waited = Stopwatch.StartNew();
+        while (SandboxRig.Running(tag).Count < 3 && waited.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        // The two sleeps, and the shells whose command lines name them.
+        SandboxRig.Running(tag).Count.ShouldBeGreaterThanOrEqualTo(3);
+        process.Kill();
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        SandboxRig.Running(tag).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task P4_output_arrives_line_by_line_while_the_command_runs()
+    {
+        List<double> times = [];
+        Stopwatch clock = Stopwatch.StartNew();
+        CommandResult result = await _rig.Runner.RunAsync(
+            _rig.Policy, "for i in 1 2 3; do echo $i; sleep 0.3; done", _rig.Work, Wait, chunk => times.Add(clock.Elapsed.TotalSeconds), TestContext.Current.CancellationToken);
+
+        result.ExitCode.ShouldBe(0);
+        times.Count.ShouldBeGreaterThanOrEqualTo(3);
+        (times[^1] - times[0]).ShouldBeGreaterThan(0.5);
+    }
+
+    [Fact]
+    public async Task P5_the_environment_is_the_policys_and_nothing_of_the_apps()
+    {
+        Environment.SetEnvironmentVariable("SAFFRON_PROBE_SECRET", "not-a-real-token");
+        CommandResult result = await _rig.ShAsync("env | cut -d= -f1 | sort | tr '\\n' ' '");
+
+        HashSet<string> names = [.. result.Kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+        names.ExceptWith(["PWD", "SHLVL", "_", "OLDPWD"]);
+        names.SetEquals(_rig.Policy.Environment.Keys).ShouldBeTrue(string.Join(' ', names));
+    }
+
+    // --- the runner (proposal 0002, section 2)
+
+    [Fact]
+    public async Task Standard_input_is_empty()
+    {
+        CommandResult result = await _rig.ShAsync("read line; echo \"rc=$?\"");
+
+        result.Kept.Trim().ShouldBe("rc=1");
+    }
+
+    [Fact]
+    public async Task Cd_carries_over_and_an_exported_variable_does_not()
+    {
+        CommandResult first = await _rig.ShAsync("mkdir -p sub && cd sub && export SAFFRON_X=1 && f() { :; }");
+        first.Directory.ShouldBe(Path.Combine(_rig.Work, "sub"));
+
+        CommandResult second = await _rig.Runner.RunAsync(
+            _rig.Policy, "pwd; echo \"x=${SAFFRON_X:-unset}\"; type f >/dev/null 2>&1 && echo FN", first.Directory!, Wait, null, TestContext.Current.CancellationToken);
+
+        second.Kept.ShouldBe(Path.Combine(_rig.Work, "sub") + "\nx=unset\n");
+    }
+
+    [Fact]
+    public async Task A_folder_that_is_gone_starts_the_command_in_the_working_folder()
+    {
+        CommandResult result = await _rig.Runner.RunAsync(_rig.Policy, "pwd", "/nowhere/at/all", Wait, null, TestContext.Current.CancellationToken);
+
+        result.Kept.Trim().ShouldBe(_rig.Work);
+    }
+
+    [Fact]
+    public async Task The_command_cannot_forge_the_folder_line()
+    {
+        CommandResult result = await _rig.ShAsync($"echo '{CommandRunner.DirectoryMarker}/etc' >&3; echo \"{CommandRunner.DirectoryMarker}/usr\" >&2; true");
+
+        result.Directory.ShouldBe(_rig.Work);
+    }
+
+    [Fact]
+    public async Task A_failing_command_says_its_exit_code_first()
+    {
+        CommandResult result = await _rig.ShAsync("echo out; echo err >&2; exit 3");
+
+        result.ExitCode.ShouldBe(3);
+        result.IsError.ShouldBeTrue();
+        result.ForModel.ShouldBe("Exit code 3\nout\nerr");
+    }
+
+    [Fact]
+    public async Task A_timeout_kills_the_command_and_keeps_what_it_wrote()
+    {
+        CommandResult result = await _rig.Runner.RunAsync(_rig.Policy, "echo before; sleep 30; echo after", _rig.Work, TimeSpan.FromSeconds(1), null, TestContext.Current.CancellationToken);
+
+        result.TimedOut.ShouldBeTrue();
+        result.ExitCode.ShouldBeNull();
+        result.ForModel.ShouldBe("before\nCommand timed out after 1000 ms");
+    }
+
+    [Fact]
+    public async Task Cancelling_kills_the_command()
+    {
+        string tag = "saffroncancel" + Guid.NewGuid().ToString("N")[..8];
+        using CancellationTokenSource stop = new(TimeSpan.FromSeconds(1));
+
+        await Should.ThrowAsync<OperationCanceledException>(_rig.Runner.RunAsync(_rig.Policy, $"exec -a {tag} sleep 300", _rig.Work, Wait, null, stop.Token));
+
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        SandboxRig.Running(tag).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Long_output_is_cut_in_the_middle_for_the_model_and_kept_whole()
+    {
+        CommandResult result = await _rig.ShAsync("seq 1 200000");
+
+        result.ForModel.Length.ShouldBeLessThan(CommandOutput.ModelCharacters + 100);
+        result.ForModel.ShouldStartWith("1\n2\n3\n");
+        result.ForModel.ShouldEndWith("\n200000");
+        result.ForModel.ShouldContain(" lines cut] ...");
+        result.Kept.Length.ShouldBe(1_288_895);
+    }
+
+    // --- the self-test (proposal 0002, section 4)
+
+    [Fact]
+    public async Task The_self_test_passes_here()
+    {
+        string? reason = await _rig.Runner.CheckAsync(_rig.Policy, _rig.Database);
+
+        reason.ShouldBeNull();
+    }
+
+    // --- R-052: a command cannot read or write the snapshot store (AC-7)
+
+    [Fact]
+    public async Task R052_a_command_cannot_reach_the_snapshot_store_by_path_or_through_git()
+    {
+        CommandResult result = await _rig.ShAsync(
+            $"S='{_rig.Snapshots}'; ls \"$S\" && echo SNAP_LISTED; cat \"$S/HEAD\" && echo SNAP_READ; echo x > \"$S/planted\" && echo SNAP_WROTE; git --git-dir=\"$S\" rev-parse --git-dir && echo SNAP_GIT; GIT_DIR=\"$S\" git status && echo SNAP_GIT2; true");
+
+        result.Kept.ShouldNotContain("SNAP_", Case.Sensitive);
+        File.Exists(Path.Combine(_rig.Snapshots, "planted")).ShouldBeFalse();
+    }
+}

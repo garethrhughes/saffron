@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Saffron's own command sandbox (proposal 0002, section 4; ADR 0038; feature 0006): the only project where bwrap
+       arguments and seccomp rules appear (SandboxArgumentsTests holds it). UI-free. References Saffron.Core only and
+       uses no package: bwrap is started as a program, libseccomp is called through LibraryImport. Every change to it
+       needs an infosec review (risk R-054). -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Sandbox</RootNamespace>
+    <!-- LibraryImport's generated marshalling for libseccomp and libc. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saffron.Sandbox.Tests" />
+  </ItemGroup>
+</Project>

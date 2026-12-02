@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The command sandbox (feature 0006): its bwrap arguments and seccomp rules as data, byte for byte, and spike S10's
+       probes run through ICommandSandbox against the real bwrap and libseccomp. The probes need Linux and bwrap at
+       /usr/bin/bwrap; elsewhere they are skipped, and CI installs bubblewrap so they run there. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Sandbox.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Saffron.Sandbox\Saffron.Sandbox.csproj" />
+  </ItemGroup>
+</Project>

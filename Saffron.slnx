@@ -7,6 +7,7 @@
     <Project Path="src/Saffron.Storage.Sqlite/Saffron.Storage.Sqlite.csproj" />
     <Project Path="src/Saffron.Providers.ClaudeCode/Saffron.Providers.ClaudeCode.csproj" />
     <Project Path="src/Saffron.Git/Saffron.Git.csproj" />
+    <Project Path="src/Saffron.Sandbox/Saffron.Sandbox.csproj" />
     <Project Path="src/Saffron.Platform/Saffron.Platform.csproj" />
     <Project Path="src/Saffron.Platform.Linux/Saffron.Platform.Linux.csproj" />
     <Project Path="src/Saffron.UI/Saffron.UI.csproj" />
@@ -27,6 +28,7 @@
     <Project Path="tests/Saffron.Storage.Sqlite.Tests/Saffron.Storage.Sqlite.Tests.csproj" />
     <Project Path="tests/Saffron.Providers.ClaudeCode.Tests/Saffron.Providers.ClaudeCode.Tests.csproj" />
     <Project Path="tests/Saffron.Git.Tests/Saffron.Git.Tests.csproj" />
+    <Project Path="tests/Saffron.Sandbox.Tests/Saffron.Sandbox.Tests.csproj" />
     <Project Path="tests/Saffron.Engine.Tests/Saffron.Engine.Tests.csproj" />
     <Project Path="tests/Saffron.Bridge.Tests/Saffron.Bridge.Tests.csproj" />
     <Project Path="tests/Saffron.Platform.Tests/Saffron.Platform.Tests.csproj" />

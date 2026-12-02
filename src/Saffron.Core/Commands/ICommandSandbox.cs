@@ -1,0 +1,138 @@
+namespace Saffron.Core.Commands;
+
+/// <summary>
+/// What one command may see and do (proposal 0002, section 4; feature 0006, section 3). Core builds one per call from
+/// the thread's folder; the sandbox turns it into its own arguments and adds nothing to it but its fixed parts (a
+/// read-only root, a private <c>/tmp</c> and <c>/run</c>, no network, the syscall filter).
+/// </summary>
+/// <param name="WorkingDirectory">Absolute. The one folder the command may write, and the folder it starts in.</param>
+/// <param name="ReadOnlyInside">Absolute folders made visible read-only after the working folder: a repository's git dir, its common dir, a tree hooks folder. Each one that does not exist is left out.</param>
+/// <param name="Hidden">Absolute folders replaced by an empty one before the working folder is bound: the home folder and Saffron's data folder.</param>
+/// <param name="Environment">The command's whole environment. Nothing of Saffron's own environment is added.</param>
+public sealed record SandboxPolicy(
+    string WorkingDirectory, IReadOnlyList<string> ReadOnlyInside, IReadOnlyList<string> Hidden, IReadOnlyDictionary<string, string> Environment);
+
+/// <summary>
+/// Runs one program in a sandbox (proposal 0002, section 4; ADR 0038). One implementation per platform, in
+/// <c>Saffron.Sandbox</c>, the only place a sandbox's own arguments and syscall rules appear. A platform with none (macOS
+/// and Windows while commands are paused there, P-1 and P-2) registers no sandbox, and every command is refused.
+/// </summary>
+public interface ICommandSandbox
+{
+    /// <summary>
+    /// What is missing for any command to run here, found without running one: null when nothing is, else one of
+    /// <see cref="SandboxReasons"/>. Cheap enough to call once per app session; the self-test runs after it.
+    /// </summary>
+    string? Unavailable();
+
+    /// <summary>
+    /// The self-test's probes (proposal 0002, section 4), a bash script run in this sandbox before the first command of
+    /// an app session: it prints <c>saffron-sandbox-ok</c> first and a line starting <c>FAIL:</c> for each probe that did
+    /// not hold. <c>$1</c> is a file the command must not be able to see. Written here, beside the sandbox it probes.
+    /// </summary>
+    string SelfTestScript { get; }
+
+    /// <summary>
+    /// Starts <paramref name="program"/> with <paramref name="arguments"/> in a sandbox built from <paramref name="policy"/>.
+    /// Standard input is <c>/dev/null</c>. Throws <see cref="SandboxStartException"/> when the sandbox could not be started.
+    /// </summary>
+    ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments);
+
+    /// <summary>
+    /// The reason in <see cref="SandboxReasons"/> that a sandbox which failed before its program ran reported on its
+    /// control stream, or null when the text does not say. Reads only the sandbox's own fixed messages.
+    /// </summary>
+    string? ReasonFor(string controlText);
+}
+
+/// <summary>One sandboxed program, running.</summary>
+public interface ISandboxProcess : IAsyncDisposable
+{
+    /// <summary>The program's standard output.</summary>
+    Stream Output { get; }
+
+    /// <summary>
+    /// The sandbox's standard error: where the sandbox reports its own failures, and where the program writes only what
+    /// the caller arranged (the command runner's last-directory line). Never shown or logged as it is.
+    /// </summary>
+    Stream Control { get; }
+
+    /// <summary>The program's exit code; a program killed by signal N reads 128 + N.</summary>
+    Task<int> WaitForExitAsync(CancellationToken cancellationToken);
+
+    /// <summary>Ends the sandbox and everything in it at once. Harmless once it has ended.</summary>
+    void Kill();
+}
+
+/// <summary>The sandbox could not be started at all.</summary>
+public sealed class SandboxStartException : Exception
+{
+    public SandboxStartException()
+        : this(SandboxReasons.StartFailed)
+    {
+    }
+
+    public SandboxStartException(string reason)
+        : base("The command sandbox could not be started: " + reason)
+    {
+        Reason = reason;
+    }
+
+    public SandboxStartException(string reason, Exception innerException)
+        : base("The command sandbox could not be started: " + reason, innerException)
+    {
+        Reason = reason;
+    }
+
+    /// <summary>One of <see cref="SandboxReasons"/>.</summary>
+    public string Reason { get; }
+}
+
+/// <summary>
+/// Why commands cannot run on this machine (proposal 0002, section 4, the self-test). A short code for the log and the
+/// <c>decision</c> event; <see cref="SandboxMessages"/> says each in words. Never a system change to make.
+/// </summary>
+public static class SandboxReasons
+{
+    /// <summary>This platform has no sandbox: commands are paused there (P-1, P-2).</summary>
+    public const string UnsupportedPlatform = "unsupported_platform";
+
+    /// <summary>bubblewrap is not installed where Saffron looks for it.</summary>
+    public const string BwrapMissing = "bwrap_missing";
+
+    /// <summary>bubblewrap is older than the version Saffron needs.</summary>
+    public const string BwrapTooOld = "bwrap_too_old";
+
+    /// <summary>libseccomp is not installed, or is older than the version Saffron needs.</summary>
+    public const string SeccompMissing = "libseccomp_missing";
+
+    /// <summary>The kernel does not let a user make a user namespace.</summary>
+    public const string NamespacesOff = "user_namespaces_off";
+
+    /// <summary>The sandbox started, but one of the self-test's probes did not hold.</summary>
+    public const string SelfTestFailed = "self_test_failed";
+
+    /// <summary>The sandbox failed to start for a reason it did not name.</summary>
+    public const string StartFailed = "sandbox_start_failed";
+}
+
+/// <summary>What the agent and the user are told for each of <see cref="SandboxReasons"/>: Core's plain sentences.</summary>
+public static class SandboxMessages
+{
+    private const string Lead = "Commands can't run on this machine: ";
+    private const string Tail = " Saffron did not run it. Don't try commands again in this turn; the file tools still work.";
+
+    public static string For(string reason) => Lead + Cause(reason) + Tail;
+
+    /// <summary>What is missing, in a few words: the row's tail shows this.</summary>
+    public static string Cause(string reason) => reason switch
+    {
+        SandboxReasons.UnsupportedPlatform => "Saffron doesn't run agent commands on this system yet.",
+        SandboxReasons.BwrapMissing => "bubblewrap (bwrap) isn't installed.",
+        SandboxReasons.BwrapTooOld => "the installed bubblewrap (bwrap) is too old.",
+        SandboxReasons.SeccompMissing => "libseccomp isn't installed, or is too old.",
+        SandboxReasons.NamespacesOff => "the system doesn't allow user namespaces.",
+        SandboxReasons.SelfTestFailed => "Saffron's sandbox failed its check.",
+        _ => "Saffron's sandbox couldn't start.",
+    };
+}

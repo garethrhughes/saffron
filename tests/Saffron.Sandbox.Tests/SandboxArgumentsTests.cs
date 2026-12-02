@@ -1,0 +1,147 @@
+using Saffron.Core.Commands;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Sandbox.Tests;
+
+/// <summary>
+/// The bwrap arguments and the rule list Saffron hands libseccomp, text for text (proposal 0002, section 4; feature 0006,
+/// section 3.2), as <c>GitArgumentsTests</c> holds git's. A change to either fails here first, and is a change to the
+/// sandbox that needs an infosec review (R-054).
+/// </summary>
+public sealed class SandboxArgumentsTests
+{
+    private static readonly SandboxPolicy Worktree = new(
+        "/home/u/.local/share/saffron/worktrees/p/t",
+        ["/home/u/code/proj/.git", "/home/u/code/proj/.git/worktrees/t"],
+        ["/home/u/.local/share/saffron", "/home/u"],
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["PATH"] = "/usr/bin", ["HOME"] = "/home/u", ["GIT_DIR"] = "/home/u/code/proj/.git/worktrees/t" });
+
+    [Fact]
+    public void The_bwrap_arguments_are_exactly_these()
+    {
+        IReadOnlyList<string> arguments = BwrapArguments.For(Worktree, 42, "/bin/bash", ["-c", "echo hi"]);
+
+        string.Join('\n', arguments).ShouldBe(string.Join('\n', (string[])
+        [
+            "--unshare-all", "--die-with-parent", "--new-session",
+            "--ro-bind", "/", "/",
+            "--dev", "/dev",
+            "--proc", "/proc",
+            "--tmpfs", "/tmp",
+            "--tmpfs", "/run",
+            "--tmpfs", "/home/u",
+            "--tmpfs", "/home/u/.local/share/saffron",
+            "--bind", "/home/u/.local/share/saffron/worktrees/p/t", "/home/u/.local/share/saffron/worktrees/p/t",
+            "--ro-bind", "/home/u/code/proj/.git", "/home/u/code/proj/.git",
+            "--ro-bind", "/home/u/code/proj/.git/worktrees/t", "/home/u/code/proj/.git/worktrees/t",
+            "--chdir", "/home/u/.local/share/saffron/worktrees/p/t",
+            "--clearenv",
+            "--setenv", "GIT_DIR", "/home/u/code/proj/.git/worktrees/t",
+            "--setenv", "HOME", "/home/u",
+            "--setenv", "PATH", "/usr/bin",
+            "--seccomp", "42",
+            "--", "/bin/bash", "-c", "echo hi",
+        ]));
+    }
+
+    [Fact]
+    public void A_hidden_folder_inside_the_working_folder_is_hidden_after_the_bind_and_the_working_folder_never()
+    {
+        SandboxPolicy policy = new("/srv/w", [], ["/srv/w/data", "/srv/w", "/home/u"], new Dictionary<string, string>(StringComparer.Ordinal));
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 3, "/bin/true", []);
+
+        string text = string.Join(' ', arguments);
+        text.ShouldContain("--tmpfs /home/u --bind /srv/w /srv/w --tmpfs /srv/w/data --chdir /srv/w");
+        text.ShouldNotContain("--tmpfs /srv/w ");
+    }
+
+    [Fact]
+    public void The_seccomp_rules_are_exactly_these()
+    {
+        SeccompRules.Describe(SeccompRules.All).ShouldBe(
+            """
+            syslog 1
+            uselib 1
+            acct 1
+            quotactl 1
+            add_key 1
+            keyctl 1
+            request_key 1
+            move_pages 1
+            mbind 1
+            get_mempolicy 1
+            set_mempolicy 1
+            migrate_pages 1
+            unshare 1
+            setns 1
+            mount 1
+            umount 1
+            umount2 1
+            pivot_root 1
+            chroot 1
+            clone 1 arg0 MaskedEqual 0x10000000 0x10000000
+            ioctl 1 arg1 MaskedEqual 0xFFFFFFFF 0x5412
+            ioctl 1 arg1 MaskedEqual 0xFFFFFFFF 0x541C
+            clone3 38
+            open_tree 38
+            move_mount 38
+            fsopen 38
+            fsconfig 38
+            fsmount 38
+            fspick 38
+            mount_setattr 38
+            perf_event_open 1
+            personality 1 arg0 NotEqual 0x0
+            ptrace 1
+            clone 1 arg0 MaskedEqual 0x20000 0x20000
+            clone 1 arg0 MaskedEqual 0x2000000 0x2000000
+            clone 1 arg0 MaskedEqual 0x4000000 0x4000000
+            clone 1 arg0 MaskedEqual 0x8000000 0x8000000
+            clone 1 arg0 MaskedEqual 0x20000000 0x20000000
+            clone 1 arg0 MaskedEqual 0x40000000 0x40000000
+            bpf 1
+            userfaultfd 1
+            io_uring_setup 1
+            io_uring_enter 1
+            io_uring_register 1
+            socket 1 arg0 Equal 0x1
+            socket 97 arg0 Equal 0x3
+            socket 97 arg0 Equal 0x4
+            socket 97 arg0 Equal 0x5
+            socket 97 arg0 Equal 0x6
+            socket 97 arg0 Equal 0x7
+            socket 97 arg0 Equal 0x8
+            socket 97 arg0 Equal 0x9
+            socket 97 arg0 Equal 0xB
+            socket 97 arg0 Equal 0xC
+            socket 97 arg0 Equal 0xD
+            socket 97 arg0 Equal 0xE
+            socket 97 arg0 Equal 0xF
+            socket 97 arg0 GreaterOrEqual 0x11
+
+            """);
+    }
+
+    [Fact]
+    public void Libseccomp_takes_every_rule()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && SeccompProgram.InstalledVersion() is not null, "libseccomp is not installed.");
+
+        byte[] program = SeccompProgram.Compile(SeccompRules.All);
+
+        // A classic BPF program is a whole number of 8-byte instructions.
+        program.Length.ShouldBeGreaterThan(8 * SeccompRules.All.Count / 2);
+        (program.Length % 8).ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_name_libseccomp_does_not_know_refuses_the_whole_filter()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && SeccompProgram.InstalledVersion() is not null, "libseccomp is not installed.");
+
+        Should.Throw<SandboxStartException>(() => SeccompProgram.Compile([new SeccompRule("not_a_syscall_at_all", SeccompRules.EPERM)]))
+            .Reason.ShouldBe(SandboxReasons.SeccompMissing);
+    }
+}

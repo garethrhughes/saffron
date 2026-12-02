@@ -1,0 +1,310 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Microsoft.Extensions.Logging;
+
+namespace Saffron.Core.Commands;
+
+/// <summary>What one command did (proposal 0002, section 2).</summary>
+/// <param name="ForModel">What the agent is sent: <c>Exit code N</c> first when it is not 0, the output with its middle cut past 30,000 characters, a note on a timeout.</param>
+/// <param name="Kept">The output for the thread's record, up to <see cref="CommandOutput.KeptCharacters"/>.</param>
+/// <param name="KeptTruncated">More arrived than was kept.</param>
+/// <param name="ExitCode">Null when the command did not finish (timed out, or the sandbox failed).</param>
+/// <param name="Directory">The folder the command ended in, for the thread's next command; null when it did not say.</param>
+/// <param name="SandboxFailure">One of <see cref="SandboxReasons"/> when the sandbox itself failed and the command never ran.</param>
+public sealed record CommandResult(string ForModel, string Kept, bool KeptTruncated, int? ExitCode, bool TimedOut, string? Directory, string? SandboxFailure = null)
+{
+    /// <summary>The agent is told the call failed: a non-zero exit, a timeout or a sandbox that did not start.</summary>
+    public bool IsError => TimedOut || SandboxFailure is not null || ExitCode != 0;
+}
+
+/// <summary>
+/// Runs agent commands in the platform's <see cref="ICommandSandbox"/> (proposal 0002, sections 2 and 4; feature 0006,
+/// section 3). The command is bash's, run as <c>bash -c</c>: it starts in the thread's remembered folder (or the working
+/// folder when that is gone), its standard error is merged into its standard output, and the folder it ended in is
+/// written on the sandbox's control stream, where the command cannot write (it is closed for the command). Nothing else
+/// carries over: no variable, function or process. Before the first command of an app session, the self-test.
+/// Never logs a command, its output or a path.
+/// </summary>
+public sealed partial class CommandRunner
+{
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan LongestTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>The shell. Its rc files are never read: it is not interactive, <c>BASH_ENV</c> is never set and the home folder is empty.</summary>
+    public const string Shell = "/bin/bash";
+
+    /// <summary>What the last-directory line starts with on the control stream.</summary>
+    public const string DirectoryMarker = "SAFFRON-CWD:";
+
+    /// <summary>
+    /// The wrapper (feature 0006, section 3.4): <c>$1</c> the folder to start in, <c>$2</c> the working folder to fall back
+    /// to, <c>$3</c> the command. Passed as arguments, never pasted into the script, so no folder name or command text can
+    /// change it. Fd 3 is the control stream; the command runs with it closed, so it cannot forge the line.
+    /// </summary>
+    public const string Wrapper =
+        "exec 3>&2 2>&1\n"
+        + "trap 'printf \"\\n" + DirectoryMarker + "%s\\n\" \"$PWD\" >&3' EXIT\n"
+        + "cd -- \"$1\" 2>/dev/null || cd -- \"$2\" || exit 125\n"
+        + "{ eval \"$3\"; } 3>&-\n";
+
+    private const string SelfTestOk = "saffron-sandbox-ok";
+    private const string SelfTestFail = "FAIL:";
+    private static readonly TimeSpan SelfTestTimeout = TimeSpan.FromSeconds(20);
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
+
+    private readonly ICommandSandbox? _sandbox;
+    private readonly ILogger _logger;
+    private readonly Lock _gate = new();
+    private Task<string?>? _check;
+
+    /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
+    public CommandRunner(ICommandSandbox? sandbox, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        _sandbox = sandbox;
+        _logger = logger;
+    }
+
+    /// <summary>The timeout a call asked for, in milliseconds: the default when absent or not positive, at most <see cref="LongestTimeout"/>.</summary>
+    public static TimeSpan TimeoutFrom(double? milliseconds) =>
+        milliseconds is double asked && asked >= 1 && !double.IsNaN(asked)
+            ? TimeSpan.FromMilliseconds(Math.Min(asked, LongestTimeout.TotalMilliseconds))
+            : DefaultTimeout;
+
+    /// <summary>
+    /// The self-test, once per app session (the first caller runs it; every later one gets its answer): null when commands
+    /// may run, else one of <see cref="SandboxReasons"/>. <paramref name="probe"/> is a policy whose working folder exists
+    /// and may be written; <paramref name="hiddenFile"/> a file it must not be able to see.
+    /// </summary>
+    public Task<string?> CheckAsync(SandboxPolicy probe, string hiddenFile)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        ArgumentNullException.ThrowIfNull(hiddenFile);
+        lock (_gate)
+        {
+            return _check ??= Task.Run(() => SelfTestAsync(probe, hiddenFile));
+        }
+    }
+
+    private async Task<string?> SelfTestAsync(SandboxPolicy probe, string hiddenFile)
+    {
+        long started = Stopwatch.GetTimestamp();
+        string? reason = _sandbox is null ? SandboxReasons.UnsupportedPlatform : _sandbox.Unavailable();
+        if (reason is null)
+        {
+            reason = await ProbeAsync(_sandbox!, probe, hiddenFile).ConfigureAwait(false);
+        }
+
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (reason is null)
+        {
+            SelfTestPassed(_logger, milliseconds);
+        }
+        else
+        {
+            SelfTestFailedWith(_logger, reason, milliseconds);
+        }
+
+        return reason;
+    }
+
+    private static async Task<string?> ProbeAsync(ICommandSandbox sandbox, SandboxPolicy probe, string hiddenFile)
+    {
+        (string output, string control, int? exit, string? failure) = await StartAndReadAsync(
+            sandbox, probe, ["-c", sandbox.SelfTestScript, "saffron-check", hiddenFile], SelfTestTimeout, live: null, CancellationToken.None).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (exit == 0 && output.Contains(SelfTestOk, StringComparison.Ordinal) && !output.Contains(SelfTestFail, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // The program never ran (the sandbox said why on its control stream), or a probe did not hold.
+        return output.Contains(SelfTestOk, StringComparison.Ordinal) ? SandboxReasons.SelfTestFailed : sandbox.ReasonFor(control) ?? SandboxReasons.SelfTestFailed;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="command"/> in the sandbox, starting in <paramref name="startDirectory"/> (or the working folder
+    /// when that is gone). <paramref name="live"/> is given the output as it arrives. Cancelling kills the sandbox and throws.
+    /// </summary>
+    public async Task<CommandResult> RunAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(startDirectory);
+        if (_sandbox is null)
+        {
+            return Refused(SandboxReasons.UnsupportedPlatform);
+        }
+
+        long started = Stopwatch.GetTimestamp();
+        CommandOutput output = new();
+        (_, string control, int? exit, string? failure) = await StartAndReadAsync(
+            _sandbox, policy, ["-c", Wrapper, "saffron", startDirectory, policy.WorkingDirectory, command], timeout,
+            chunk =>
+            {
+                output.Append(chunk);
+                live?.Invoke(chunk);
+            },
+            cancellationToken).ConfigureAwait(false);
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (failure is not null)
+        {
+            CommandFailedToStart(_logger, failure, milliseconds);
+            return Refused(failure);
+        }
+
+        string? directory = LastDirectory(control);
+        if (exit is not null && directory is null)
+        {
+            // The wrapper always writes its line, unless the sandbox failed before it ran (or the command took the trap away).
+            if (_sandbox.ReasonFor(control) is string reason && output.TotalCharacters == 0)
+            {
+                CommandFailedToStart(_logger, reason, milliseconds);
+                return Refused(reason);
+            }
+        }
+
+        bool timedOut = exit is null;
+        StringBuilder model = new();
+        if (exit is int code && code != 0)
+        {
+            model.Append("Exit code ").Append(code.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
+
+        model.Append(output.ForModel());
+        if (timedOut)
+        {
+            model.Append("\nCommand timed out after ").Append(((long)timeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture)).Append(" ms");
+        }
+
+        string text = model.Length == 0 ? "(no output)" : model.ToString();
+        CommandRan(_logger, exit ?? -1, timedOut, output.TotalCharacters, milliseconds);
+        return new CommandResult(text, output.Kept(), output.Truncated, exit, timedOut, directory);
+    }
+
+    private static CommandResult Refused(string reason) =>
+        new(SandboxMessages.For(reason), string.Empty, KeptTruncated: false, ExitCode: null, TimedOut: false, Directory: null, SandboxFailure: reason);
+
+    /// <summary>The folder on the control stream's last line that starts with <see cref="DirectoryMarker"/>, when it is absolute.</summary>
+    public static string? LastDirectory(string control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        string? found = null;
+        foreach (string line in control.Split('\n'))
+        {
+            if (line.StartsWith(DirectoryMarker, StringComparison.Ordinal) && line.Length > DirectoryMarker.Length && line[DirectoryMarker.Length] == '/')
+            {
+                found = line[DirectoryMarker.Length..];
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
+    /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) and a sandbox failure.</returns>
+    private static async Task<(string Output, string Control, int? Exit, string? Failure)> StartAndReadAsync(
+        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
+    {
+        ISandboxProcess process;
+        try
+        {
+            process = sandbox.Start(policy, Shell, arguments);
+        }
+        catch (SandboxStartException problem)
+        {
+            return (string.Empty, string.Empty, null, problem.Reason);
+        }
+
+        await using (process.ConfigureAwait(false))
+        {
+            StringBuilder collected = new();
+            Task reading = ReadTextAsync(process.Output, live ?? (chunk => collected.Append(chunk)));
+            StringBuilder controlText = new();
+            Task control = ReadTextAsync(process.Control, chunk =>
+            {
+                // The control stream holds a line or two; anything longer is not the wrapper's.
+                if (controlText.Length < 64 * 1024)
+                {
+                    controlText.Append(chunk);
+                }
+            });
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(timeout);
+            int? exit;
+            try
+            {
+                exit = await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+                await Task.WhenAll(reading, control).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested)
+            {
+                process.Kill();
+                await Observe(reading, control).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                exit = null;
+            }
+
+            return (collected.ToString(), controlText.ToString(), exit, null);
+        }
+    }
+
+    private static async Task ReadTextAsync(Stream stream, Action<string> chunk)
+    {
+        Decoder decoder = Utf8.GetDecoder();
+        byte[] bytes = new byte[16 * 1024];
+        char[] chars = new char[Utf8.GetMaxCharCount(bytes.Length)];
+        int read;
+        try
+        {
+            while ((read = await stream.ReadAsync(bytes).ConfigureAwait(false)) > 0)
+            {
+                int count = decoder.GetChars(bytes, 0, read, chars, 0, flush: false);
+                if (count > 0)
+                {
+                    chunk(new string(chars, 0, count));
+                }
+            }
+        }
+        catch (Exception failure) when (failure is IOException or ObjectDisposedException)
+        {
+            // The sandbox was killed and took the pipe with it.
+        }
+
+        int last = decoder.GetChars(bytes, 0, 0, chars, 0, flush: true);
+        if (last > 0)
+        {
+            chunk(new string(chars, 0, last));
+        }
+    }
+
+    private static async Task Observe(params Task[] tasks)
+    {
+        try
+        {
+            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or ObjectDisposedException or TimeoutException)
+        {
+            // A pipe still held by a stray is not waited for: the pid namespace ends it with the sandbox.
+        }
+    }
+
+    // Codes, counts and times only: never a command, its output or a folder.
+    [LoggerMessage(EventId = 1090, Level = LogLevel.Information, Message = "Sandbox self-test passed in {Milliseconds} ms")]
+    private static partial void SelfTestPassed(ILogger logger, long milliseconds);
+
+    [LoggerMessage(EventId = 1091, Level = LogLevel.Warning, Message = "Sandbox self-test failed: {Reason}, after {Milliseconds} ms; commands are refused this session")]
+    private static partial void SelfTestFailedWith(ILogger logger, string reason, long milliseconds);
+
+    [LoggerMessage(EventId = 1092, Level = LogLevel.Information, Message = "Command ran: exit {ExitCode}, timed out {TimedOut}, {Characters} characters out, {Milliseconds} ms")]
+    private static partial void CommandRan(ILogger logger, int exitCode, bool timedOut, long characters, long milliseconds);
+
+    [LoggerMessage(EventId = 1093, Level = LogLevel.Warning, Message = "Command sandbox failed to start: {Reason}, after {Milliseconds} ms")]
+    private static partial void CommandFailedToStart(ILogger logger, string reason, long milliseconds);
+}
