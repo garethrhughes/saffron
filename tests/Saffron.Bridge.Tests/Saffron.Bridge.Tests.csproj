@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
     <!-- X2b-I3: the adapter's permission tool behind the real bridge and hub. -->
     <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Sandbox\Saffron.Sandbox.csproj" />
     <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
     <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
   </ItemGroup>

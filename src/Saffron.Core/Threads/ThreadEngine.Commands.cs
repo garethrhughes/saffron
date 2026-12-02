@@ -54,9 +54,21 @@ internal sealed partial class ThreadEngine
         return new CommandReply(result.ForModel, result.IsError, Allowed: true);
     }
 
-    /// <summary>The sandbox policy of a turn's commands: the thread's folder, its git folders read-only, the home and data folders hidden.</summary>
-    private SandboxPolicy CommandPolicyFor(string workingDirectory, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree) =>
-        Commands.CommandPolicy.For(workingDirectory, writeProtected, homeDirectory ?? paths.DataDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
+    /// <summary>
+    /// The sandbox policy of a turn's commands: the thread's folder, its git folders read-only, the home and data folders
+    /// hidden. In a project the work tree's own <c>.git</c> is read-only too: a worktree's is the link file that names its
+    /// git dir, which a command could otherwise rewrite for the user's own git to follow (feature 0006, live test).
+    /// </summary>
+    private SandboxPolicy CommandPolicyFor(string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree)
+    {
+        List<string> readOnly = [.. writeProtected];
+        if (kind != FolderKind.Scratchpad && gitWorkTree is not null)
+        {
+            readOnly.Add(Path.Combine(gitWorkTree, ".git"));
+        }
+
+        return Commands.CommandPolicy.For(workingDirectory, readOnly, homeDirectory ?? paths.DataDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
+    }
 
     [LoggerMessage(EventId = 1094, Level = LogLevel.Warning, Message = "Command sandbox failed to start a command: {Reason}")]
     private static partial void CommandSandboxFailed(ILogger logger, string reason);

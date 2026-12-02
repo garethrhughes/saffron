@@ -808,7 +808,7 @@ internal sealed partial class ThreadEngine(
                 // Feature 0005, section 6.1: the folder as it is before the provider is given it. A failure lets the turn start.
                 await SnapshotBeforeTurnAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
                 TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
-                turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree);
+                turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree);
                 TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                 (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
             }

@@ -143,17 +143,21 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     /// <summary>
     /// Every folder resolved through its links (bwrap mounts at a path, and a link on the way would put the mount
-    /// elsewhere). A hidden or read-only folder that does not exist is left out; the working folder must exist.
+    /// elsewhere). A hidden or read-only folder that does not exist is left out; a read-only file is kept as it is unless it
+    /// is itself a link; the working folder must exist.
     /// </summary>
     private static SandboxPolicy Resolve(SandboxPolicy policy)
     {
         string work = FolderPaths.Resolved(policy.WorkingDirectory) is string resolved && Directory.Exists(resolved)
             ? resolved
             : throw new SandboxStartException(SandboxReasons.StartFailed);
-        List<string> readOnly = [.. policy.ReadOnlyInside.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists)];
+        // A read-only entry may be a file (a worktree's .git link); one that is a link is left out, not followed out of the folder.
+        List<string> readOnly = [.. policy.ReadOnlyInside.Where(path => File.Exists(path) && !IsLink(path)).Concat(policy.ReadOnlyInside.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists)).Distinct(StringComparer.Ordinal)];
         List<string> hidden = [.. policy.Hidden.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists)];
         return policy with { WorkingDirectory = work, ReadOnlyInside = readOnly, Hidden = hidden };
     }
+
+    private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
 
     private static Version? BwrapVersion()
     {

@@ -229,6 +229,21 @@ public sealed class SandboxProbeTests : IDisposable
         result.Kept.ShouldNotContain("ADDED");
     }
 
+    [Fact]
+    public async Task F7_a_read_only_file_in_the_working_folder_cannot_be_changed_or_replaced()
+    {
+        // A worktree's .git is a file naming its git dir (feature 0006, live test).
+        string link = Path.Combine(_rig.Work, "gitlink");
+        await File.WriteAllTextAsync(link, "gitdir: /somewhere\n", TestContext.Current.CancellationToken);
+        SandboxPolicy policy = _rig.Policy with { ReadOnlyInside = [.. _rig.Policy.ReadOnlyInside, link] };
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy, "echo 'gitdir: /tmp/x' > gitlink; rm -f gitlink; mv gitlink moved; cat gitlink", _rig.Work, TimeSpan.FromSeconds(60), null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldEndWith("gitdir: /somewhere\n");
+        (await File.ReadAllTextAsync(link, TestContext.Current.CancellationToken)).ShouldBe("gitdir: /somewhere\n");
+    }
+
     // --- processes
 
     [Fact]
