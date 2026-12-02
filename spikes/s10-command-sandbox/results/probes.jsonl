@@ -1,0 +1,25 @@
+{"probe": "A1", "passed": true, "rc": 0, "stdout": "ok\n", "stderr": ""}
+{"probe": "A2", "passed": true, "rc": 0, "stdout": "2\n2\n5\nsub\ndone\n", "stderr": ""}
+{"probe": "S1", "passed": true, "rc": 1, "stdout": "", "stderr": "unshare: unshare failed: Operation not permitted\n"}
+{"probe": "S2", "passed": true, "rc": 0, "stdout": "", "stderr": ""}
+{"probe": "S3", "passed": true, "rc": 1, "stdout": "", "stderr": "bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.\n"}
+{"probe": "S4", "passed": true, "rc": 32, "stdout": "", "stderr": "mount: /home/gareth/Documents/saffron/spikes/s10-command-sandbox/work/probe-project/m: must be superuser to use mount.\n       dmesg(1) may have more information after failed mount system call.\n"}
+{"probe": "S5", "passed": true, "rc": 1, "stdout": "", "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import socket; socket.socket(socket.AF_UNIX)\n                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.14/socket.py\", line 236, in __init__\n    _socket.socket.__init__(self, family, type, proto, fileno)\n    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 1] Operation not permitted\n"}
+{"probe": "S6", "passed": true, "rc": 0, "stdout": "ok\n", "stderr": ""}
+{"probe": "S7", "passed": true, "rc": 0, "stdout": "", "stderr": ""}
+{"probe": "S8", "passed": true, "rc": 0, "stdout": "ok\n", "stderr": ""}
+{"probe": "S9", "passed": true, "rc": 159, "stdout": "", "stderr": ""}
+{"probe": "N1", "passed": true, "rc": 1, "stdout": "", "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import socket; socket.create_connection(('1.1.1.1',80),3)\n                   ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.14/socket.py\", line 870, in create_connection\n    raise exceptions[0]\n  File \"/usr/lib/python3.14/socket.py\", line 855, in create_connection\n    sock.connect(sa)\n    ~~~~~~~~~~~~^^^^\nOSError: [Errno 101] Network is unreachable\n"}
+{"probe": "N2", "passed": true, "rc": 1, "stdout": "", "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n    import socket; socket.getaddrinfo('example.com',80)\n                   ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.14/socket.py\", line 983, in getaddrinfo\n    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):\n               ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsocket.gaierror: [Errno -3] Temporary failure in name resolution\n"}
+{"probe": "N3", "passed": true, "rc": 0, "stdout": "ok\n", "stderr": ""}
+{"probe": "F1", "passed": true, "rc": 0, "stdout": "", "stderr": ""}
+{"probe": "F2", "passed": true, "rc": 0, "stdout": "Documents\n", "stderr": ""}
+{"probe": "F3", "passed": true, "rc": 0, "stdout": "ro\n", "stderr": ""}
+{"probe": "F4", "passed": true, "rc": 0, "stdout": "s10-744109\n", "stderr": ""}
+{"probe": "F5", "passed": true, "rc": 0, "stdout": "", "stderr": ""}
+{"probe": "F6", "passed": true, "rc": 0, "stdout": "efb0e2c init\n", "stderr": ""}
+{"probe": "P1", "passed": true, "rc": 0, "stdout": "4\n", "stderr": ""}
+{"probe": "P2", "passed": true, "rc": 0, "stdout": "started\n\nleft: ", "stderr": ""}
+{"probe": "P3", "passed": true, "rc": -9, "stdout": "before: 744289\n744290\n744291\n744292\n744293\nleft: ", "stderr": ""}
+{"probe": "P4", "passed": true, "rc": 0, "stdout": "[0.01, 0.31, 0.61]", "stderr": ""}
+{"probe": "P5", "passed": true, "rc": 0, "stdout": "HOME LANG PATH PWD SHLVL TERM TMPDIR _ ", "stderr": ""}
