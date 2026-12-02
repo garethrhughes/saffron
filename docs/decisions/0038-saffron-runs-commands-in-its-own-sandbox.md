@@ -1,8 +1,10 @@
 # 0038 — Saffron runs every agent command in its own sandbox
 
 **Date:** 2026-12-03
-**Status:** Accepted in direction. The design is in
-[proposal 0002](../proposals/0002-saffron-owned-command-sandbox.md) and is pending review.
+**Status:** Accepted. The design is [proposal 0002](../proposals/0002-saffron-owned-command-sandbox.md),
+accepted on 2026-12-03 and built as slice 2e. On Linux it uses bwrap and libseccomp, as Flatpak does.
+macOS and Windows are paused, and the Flatpak target is dropped
+([0039](0039-drop-the-flatpak-target.md)).
 **Decided by:** Gareth Hughes, 2026-12-03: "yes I think a saffron sandbox is the best way forward
 here", after spike S10.
 **Amends:** [0006](0006-provider-interface-claude-code-cli-first.md) (commands are no longer the
@@ -45,7 +47,8 @@ namespace, and a private `/tmp`.
   expected to close, Y-1, most of R-029 on Linux, R-031's shared `/tmp`, R-014 and V2c-19.
 - **Negative:** Saffron owns security-critical code (R-054). bwrap becomes a Linux dependency. macOS
   is weaker (no pid namespace). Windows has no commands. Slice 2b and 2c contract code is reworked.
-- **Owed:** proposal 0002's review, its decisions P-1 to P-8, and its checks C-1 to C-7.
+- **Owed:** the checks C-1 and C-3 to C-7 before or during slice 2e, and C-2 when macOS resumes. P-4,
+  P-5, P-6 and P-8 were taken as recommended, pending the owner's confirmation.
 
 ## Related Decisions
 

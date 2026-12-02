@@ -117,8 +117,10 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Slice 2 is built in four parts: tools, permissions, projects, snapshots and diff
   ([0019](docs/decisions/0019-slice-2-in-four-parts.md)).
 - Saffron runs every agent command in its own sandbox, through one `run` tool for every provider;
-  the CLI's Bash and sandbox are not relied on ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
-  spike S10).
+  the CLI's Bash and sandbox are not relied on. Linux uses bwrap and libseccomp; macOS and Windows
+  commands are paused; built as slice 2e ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
+  proposal 0002, spike S10).
+- No Flatpak target: Linux releases are AppImage and `.deb` ([0039](docs/decisions/0039-drop-the-flatpak-target.md)).
 
 ## Open
 
@@ -147,8 +149,8 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
 - The design answers of 2026-12-01, pending the owner's review: what they change outside the UI
   ([0037](docs/decisions/0037-applying-the-2026-12-01-design-answers.md), amends 0011, 0021, 0025, 0027, 0030).
-- The command sandbox's design, pending the owner's review: [proposal 0002](docs/proposals/0002-saffron-owned-command-sandbox.md),
-  decisions P-1 to P-8, checks C-1 to C-7; risk R-054.
+- Slice 2e, the command sandbox ([proposal 0002](docs/proposals/0002-saffron-owned-command-sandbox.md)):
+  P-4, P-5, P-6 and P-8 taken as recommended, pending confirmation; checks C-1 to C-7; risk R-054.
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.

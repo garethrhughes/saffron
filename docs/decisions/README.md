@@ -39,4 +39,5 @@
 | [0035](0035-the-changes-panel-as-built.md) | The Changes panel as built against the frame: no Commit bar, undrawn states, one open flag, three keyboard stops | Proposed, pending review | 2026-12-01 |
 | [0036](0036-exception-slice-2d-residual-security-risks.md) | Security exception: three residual risks of snapshots and the diff (R-051, R-052, R-046) | Proposed, pending review | 2026-12-01 |
 | [0037](0037-applying-the-2026-12-01-design-answers.md) | Applying the 2026-12-01 design answers: what changes outside the UI | Proposed, pending review | 2026-12-02 |
-| [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) | Saffron runs every agent command in its own sandbox | Accepted in direction; design (proposal 0002) pending review | 2026-12-03 |
+| [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) | Saffron runs every agent command in its own sandbox | Accepted (design: proposal 0002, slice 2e) | 2026-12-03 |
+| [0039](0039-drop-the-flatpak-target.md) | The Flatpak target is dropped | Accepted | 2026-12-03 |

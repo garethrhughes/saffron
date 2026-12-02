@@ -7,6 +7,7 @@ currently signing squirrel notes, I will do at a later date if needed". "Approve
 0001).
 **Amends / Supersedes:** settles the "Packaging and updates" open decision. Replaces the
 `AGENTS.md` Posture wording "signed eventually as the Squirrel Notes desktop builds are".
+**Amended by:** [0039](0039-drop-the-flatpak-target.md) (no Flatpak target, 2026-12-03)
 **Privacy:** screening all No · **Risks:** R-012
 **Proposal:** [0001 §12](../proposals/0001-architecture-plan.md#12-cross-cutting), D-9
 

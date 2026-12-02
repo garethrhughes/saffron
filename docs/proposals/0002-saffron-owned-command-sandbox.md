@@ -1,8 +1,10 @@
 # 0002 — Saffron runs every command in its own sandbox
 
 **Date:** 2026-12-03
-**Status:** Direction accepted (Gareth Hughes, 2026-12-03: "yes I think a saffron sandbox is the best
-way forward here"); the design below is **proposed, pending review**
+**Status:** Accepted (Gareth Hughes, 2026-12-03). Direction: "yes I think a saffron sandbox is the best
+way forward here". Design: "Windows can pause for now, macOS too, also happy to drop flatpak … lets do
+this as 2e". P-1, P-2, P-3 and P-7 were answered in those words. P-4, P-5, P-6 and P-8 were taken as
+recommended under "otherwise yes", pending the owner's confirmation. Built as slice 2e.
 **Author:** Claude (Opus 5.5), from spike S10
 **Related ADRs:** [0038](../decisions/0038-saffron-runs-commands-in-its-own-sandbox.md) (this
 direction); would amend [0006](../decisions/0006-provider-interface-claude-code-cli-first.md),
@@ -82,8 +84,10 @@ An SDK or Bedrock adapter calls the same engine method in process, with no bridg
 
 One interface in Core, `ICommandSandbox` (`Start(SandboxPolicy, command) → SandboxProcess`), with one
 implementation per platform in a new UI-free assembly, `src/Saffron.Sandbox`. That is the only place
-bwrap arguments, Seatbelt profiles and the seccomp program appear, held by a `SandboxArgumentsTests`
-that compares them byte for byte, like `GitArgumentsTests`.
+bwrap arguments and the seccomp rules appear. A `SandboxArgumentsTests`, like `GitArgumentsTests`,
+compares the bwrap arguments and the rule list Saffron hands libseccomp byte for byte. The compiled
+program can differ between libseccomp versions, so it is checked by what it does: S10's probes run as
+tests.
 
 **The policy** (`SandboxPolicy`, built by Core per call):
 
@@ -103,23 +107,38 @@ The same in every kind:
   [0028](../decisions/0028-saffron-runs-git-against-untrusted-repositories.md)'s git overrides, so no
   token can be there (S10 P5). `~/.bashrc` is never read (closes R-014, Y-7).
 
-**Linux:** bwrap with every namespace it supports, `--die-with-parent`, `--new-session`, and the
-binds above. The seccomp filter is built in C# as classic BPF, per architecture (x86_64 and aarch64).
-It refuses with EPERM:
+**Linux, on proven parts.** Saffron writes no namespace or mount code of its own.
+
+- **bwrap** does the namespaces and mounts. It is the same binary Flatpak, the Claude Code CLI and the
+  Codex CLI use, and the only one Ubuntu ships an AppArmor profile for. That profile is why it works
+  under Ubuntu's restriction where another namespace tool (nsjail, `unshare`) would not.
+- **libseccomp** compiles the syscall filter. It is the system library (`libseccomp2`) that Flatpak,
+  systemd, Docker and podman use, and is present wherever systemd is. Saffron calls it through
+  `LibraryImport`: `seccomp_init`, `seccomp_arch_add`, `seccomp_rule_add`, `seccomp_export_bpf` to a
+  memfd. libseccomp handles the architecture checks, x32, the multiplexed calls and the ABI details.
+  S10's 63 hand-written instructions are the part this replaces.
+- **The deny list starts from Flatpak's** (`flatpak-run.c`, `setup_seccomp`), which has been reviewed
+  for years, then adds what Saffron needs beyond it.
+- Flatpak works exactly this way: it builds the filter with libseccomp and passes it to bwrap with
+  `--seccomp`. Codex's Linux sandbox has moved to the same design: bwrap plus an in-process seccomp
+  filter, with Landlock kept only as a fallback.
+
+What Saffron still owns is the policy (which folders, which calls, which variables) and the code that
+joins the two. A missing libseccomp or bwrap fails the self-test with its own reason.
+
+The filter refuses with EPERM:
 - new namespaces: `unshare`, `setns`, and `clone` with a `CLONE_NEW*` flag;
 - mounting, the new mount API and `pivot_root`;
 - `ptrace`, the keyring calls, `bpf`, `perf_event_open`, `userfaultfd` and io_uring;
 - `socket(AF_UNIX)`, which would reach the session bus, an ssh agent or `docker.sock`.
 
 `clone3` gets ENOSYS, so libc falls back to `clone`. A foreign architecture or x32 call kills the
-process. S10's filter is 63 instructions.
+process. libseccomp enforces the architecture check itself.
 
-**macOS:** Seatbelt (`sandbox-exec -p`), with the same rules where Seatbelt can express them (S10
-`macos/probe.sh`, not run). Weaker by design: there's no pid namespace, so a command that calls
-`setsid()` outlives the call, and "no network" is a rule, not a namespace. Commands on macOS are
-refused until that probe set passes on a Mac (P-2).
-
-**Windows:** no sandbox exists, as with the CLI. Commands are refused (P-1).
+**macOS and Windows: paused (P-1, P-2).** `ICommandSandbox` has no implementation there, so commands are
+refused and file tools work as today. When macOS is resumed, the starting point is Seatbelt
+(`sandbox-exec -p`, S10 `macos/probe.sh`, not run). It is weaker by design: there's no pid namespace,
+so a command that calls `setsid()` outlives the call, and "no network" is a rule, not a namespace.
 
 **A self-test** runs before the first command of each app session. It's a small set of S10's probes:
 - a command runs;
@@ -170,6 +189,14 @@ sandboxed, as today. Moving them into Saffron is for the SDK adapter, not this c
 - **An AppArmor profile in the `.deb`.** It would attach to a user-writable binary under `~`, which is a
   hole, and it does nothing for the AppImage.
 - **Wait for the CLI to change.** Report it anyway (P-8). Doesn't help other providers.
+- **Other sandbox tools.**
+  - **nsjail, Firejail, `systemd-run --user`:** nsjail and `systemd-run` create namespaces with no
+    AppArmor profile of their own, so default Ubuntu strips their capabilities as it does the CLI's
+    helper. Firejail is setuid root and has the weaker security record.
+  - **Landlock alone** (an unprivileged kernel filesystem filter, on here): no pid or network
+    isolation on its own. It is a possible second filesystem layer later, as in Codex's fallback.
+  - **The Codex CLI's `codex-linux-sandbox` helper:** another vendor's binary, which brings back the
+    dependency this proposal removes.
 - **Run the whole CLI inside Saffron's sandbox.** S10's baseline did this. The CLI needs the network
   and its login, so its commands would have them too. Rejected as the main design; kept as a possible
   extra layer later.
@@ -189,8 +216,9 @@ sandboxed, as today. Moving them into Saffron is for the SDK adapter, not this c
   - expected: Z-3 and part of Z-1 (C-3).
 - **Unblocks:** the live tests owed after Y-1. They run against Saffron's sandbox instead: R-052,
   V2c-1, V2c-9, M-B1 to M-B5, V2b-8 to V2b-10.
-- **New dependency:** bwrap on Linux, 0.5 or later; the `.deb` declares `bubblewrap`. The AppImage
-  needs it installed (the self-test says so). Flatpak can't nest bwrap (P-3).
+- **New dependencies:** on Linux, bwrap 0.5 or later and libseccomp 2.5 or later. The `.deb` declares
+  `bubblewrap` and `libseccomp2`. The AppImage needs them installed, and the self-test says so. The
+  Flatpak target is dropped (P-3, [0039](../decisions/0039-drop-the-flatpak-target.md)).
 - **Rework:** the slice 2b and 2c contract code and tests, the `sandbox_unavailable` path, the
   permission engine's tool names, the Always-allow rule tool (P-5). The approval card is unchanged.
 - **Performance:** one bwrap start per command; to measure (C-6).
@@ -212,29 +240,26 @@ only narrows what a command can read, so no second assessment is opened.
 
 ## Open Questions
 
-Decisions for the owner. Each has a recommendation.
+All answered on 2026-12-03. The owner's words are in the status line. Each item below shows the
+choice taken.
 
-- **P-1, Windows.** (a) No commands, recommended: no sandbox exists. (b) Commands unsandboxed, each one
-  asking.
-- **P-2, macOS.** (a) No commands until the Seatbelt probes pass on a Mac, recommended. (b) Ship with
-  Seatbelt unmeasured.
-- **P-3, Flatpak** (a target in [0009](../decisions/0009-packaging-and-updates.md)). bwrap cannot nest in
-  Flatpak. (a) The Flatpak build has no commands until `flatpak-spawn --sandbox` is checked,
-  recommended. (b) Drop the Flatpak target.
-- **P-4, Unix sockets.** (a) Refused, as the CLI's sandbox does, recommended. (b) Allowed, with `/run`
+- **P-1, Windows. Taken: paused.** No commands for now.
+- **P-2, macOS. Taken: paused.** No commands for now; Seatbelt is the starting point when resumed.
+- **P-3, Flatpak. Taken: (b) the target is dropped**
+  ([0039](../decisions/0039-drop-the-flatpak-target.md), amends [0009](../decisions/0009-packaging-and-updates.md)).
+- **P-4, Unix sockets. Taken: (a) refused, pending confirmation.** As the CLI's sandbox does. (b) Allowed, with `/run`
   hidden.
-- **P-5, existing Always-allow rules** stored for Bash. (a) Read as `run` rules, same exact text,
-  recommended. (b) Dropped.
-- **P-6, network.** Stays off. A registry-only proxy so `npm install` works is a later proposal.
-- **P-7, when.** (a) A slice 2e before slice 3, recommended: R-052's live test is owed before slice 3
-  anyway. (b) Later.
-- **P-8, upstream.** Report the `apply-seccomp` failure to Anthropic (the CLI's sandbox runtime) with
-  S10's evidence. Recommended, whatever else is chosen.
+- **P-5, existing Always-allow rules** stored for Bash. **Taken: (a) read as `run` rules, same exact
+  text, pending confirmation.**
+- **P-6, network. Taken: stays off, pending confirmation.** A registry-only proxy so `npm install` works is a later proposal.
+- **P-7, when. Taken: slice 2e,** before slice 3.
+- **P-8, upstream. Taken: report it, pending confirmation.** Report the `apply-seccomp` failure to
+  Anthropic (the CLI's sandbox runtime) with S10's evidence.
 
 ## Checks before building
 
-- **C-1:** aarch64 filter and probes on an arm64 Linux machine.
-- **C-2:** S10 part B on a Mac.
+- **C-1:** the filter and probes on an arm64 Linux machine. libseccomp builds the aarch64 filter.
+- **C-2:** S10 part B on a Mac, when macOS is resumed.
 - **C-3:** with Bash off, does the CLI still make Z-1's mount-point entries, and can My checkout run
   commands (Z-3)?
 - **C-4:** the self-test across Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora and Arch, and
@@ -255,6 +280,7 @@ Decisions for the owner. Each has a recommendation.
 ## ADRs to write once approved
 
 - [0038](../decisions/0038-saffron-runs-commands-in-its-own-sandbox.md): the direction, written now.
+- [0039](../decisions/0039-drop-the-flatpak-target.md): the Flatpak target dropped, written now.
 - The `run` tool, the sandbox policy and the self-test: amends 0023, 0025, 0029 and 0030, and
   supersedes 0023 point 7.
 - The spawn contract v9.
