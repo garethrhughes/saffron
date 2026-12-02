@@ -30,8 +30,8 @@ based on `slice-2b-permissions`, in review. 2d, snapshots and the diff panel
 ([feature 0005](docs/features/0005-slice-2d-snapshots-and-diff.md)), is built on branch
 `slice-2d-snapshots-diff`, based on `slice-2c-projects`, in review, not merged. None of 2a, 2b, 2c
 and 2d is merged.
-The designer's answers of 2026-12-01 are built on branch `design-answers-2026-12-01`, based on `main`, in
-review ([review](docs/design/DELTA-2026-12-01-build-review.md)). The Windows and Mac Catalyst head
+The designer's answers of 2026-12-01 are built and on `main`
+([review](docs/design/DELTA-2026-12-01-build-review.md)); ADR 0037 is pending the owner's review. The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
