@@ -1,0 +1,294 @@
+# 0006 — Slice 2e: Saffron runs every agent command in its own sandbox
+
+**Date:** 2026-12-03
+**Status:** In Progress. Built on branch `slice-2e-command-sandbox`, based on `main`; not merged.
+**Source:** Manual: Gareth Hughes accepted [proposal 0002](../proposals/0002-saffron-owned-command-sandbox.md) and
+[ADR 0038](../decisions/0038-saffron-runs-commands-in-its-own-sandbox.md) on 2026-12-03, and asked for it to be built
+with no further sign-off. This brief maps the accepted design onto the code; it was not shown to him before the build.
+Decisions taken on his behalf are marked **pending review**.
+**Related proposal:** [docs/proposals/0002-saffron-owned-command-sandbox.md](../proposals/0002-saffron-owned-command-sandbox.md)
+**Related decisions:** [0038](../decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
+[0039](../decisions/0039-drop-the-flatpak-target.md), [0040](../decisions/0040-the-run-tool-the-sandbox-policy-and-the-self-test.md),
+[0041](../decisions/0041-spawn-contract-9.md)
+
+## Summary
+
+An agent's command no longer runs in the Claude Code CLI's own sandbox, which cannot start any command on default Ubuntu
+(feature 0003, Y-1). The CLI's Bash is removed. The model calls `run` on Saffron's bridge instead; Core decides the call
+exactly as before and runs it in a sandbox Saffron owns: bubblewrap for the namespaces and mounts, a libseccomp filter for
+the syscalls, as Flatpak does. On macOS and Windows commands are paused: every command is refused there.
+
+## Background / Motivation
+
+Spike S10 showed the CLI's sandbox helper fails under Ubuntu's AppArmor user-namespace restriction (Y-1), so no agent
+command had ever run on the owner's machine; the CLI's binds also broke My checkout (Z-3). S10 showed a Saffron-owned
+bwrap sandbox works on default Ubuntu with no root and no system change, and the owner chose it (ADR 0038).
+
+## Scope
+
+**In scope**
+- `Saffron.Sandbox`: the Linux sandbox (bwrap arguments, the seccomp filter through system libseccomp), the only place
+  either appears.
+- Core: the command runner, the sandbox policy per thread, the `fixed:sandbox_unavailable` rule, the self-test.
+- The bridge's `run` tool; frame protocol 2 (the tool's name, the call's `_meta`, `isError`).
+- The adapter's spawn contract 9: no Bash, `run` allowed, no `sandbox` keys, `init` checked for the new tool set.
+- The S10 probes as automated tests; live tests with the real CLI.
+
+**Out of scope**
+- macOS and Windows sandboxes (paused, P-1 and P-2); arm64 checks (C-1); the Flatpak target (dropped, ADR 0039).
+- The terminal drawer and live output in the command tab (AC-1's last clause; owed, see section 7).
+- A design for the "commands can't run here" card (owed to design; the refusal shows on the tool row today).
+
+## Acceptance Criteria
+
+- **AC-1:** On default Ubuntu 26.04 with no root and no system change, an agent in a Scratchpad, a new worktree and My
+  checkout runs a command after the user allows it, and the output appears in the thread and live in the command tab.
+- **AC-2:** The S10 probes pass as automated tests through `ICommandSandbox` on Linux.
+- **AC-3:** A Bash call is impossible: `init` lists no Bash tool, and the contract test proves it.
+- **AC-4:** Stop mid-command leaves no process from the call (pid namespace), checked by a test.
+- **AC-5:** A failed self-test refuses commands with `sandbox_unavailable` and the reason, and file tools still work.
+- **AC-6:** `cd` carries over between `run` calls; an exported variable does not.
+- **AC-7:** R-052's live test passes: a command can't read or write `<data>/snapshots`.
+
+## 1. Shape of the slice
+
+```
+model ──tool_use run──▶ CLI ──tools/call run {_meta.claudecode/toolUseId}──▶ saffron-bridge (MCP)
+                                                                               │ CallFrame v2 {tool, arguments, meta}
+                                                                               ▼
+                                     BridgeHub ──▶ PermissionTool.RunAsync ──▶ ITurnHost.RunCommandAsync (Core)
+                                                                                 │ PermissionEngine (+ sandbox_unavailable)
+                                                                                 │ ask the user (unchanged)
+                                                                                 ▼
+                                                              CommandRunner ──▶ ICommandSandbox (Saffron.Sandbox: bwrap + seccomp)
+```
+
+The CLI never asks the permission tool for `run` (the policy allows it, C-3): the decision happens inside the call, so
+the card, rules, git guard and Always allow are exactly slice 2b's and 2c's. The tool-use id in `_meta` ties the call to
+the stream's `tool_use`, so the tripwire (feature 0003, section 4.5) holds: a `run` success Core never allowed is a breach.
+
+## 2. Where code went
+
+| Part | Where | Notes |
+|---|---|---|
+| bwrap arguments, filter rules, libseccomp calls | `src/Saffron.Sandbox` | `SandboxPlacementTests` keeps them there; `SandboxArgumentsTests` holds both lists text for text |
+| `ICommandSandbox`, `SandboxPolicy`, `CommandRunner`, `CommandPolicy`, `CommandOutput` | `src/Saffron.Core/Commands` | No sandbox word; the self-test's script is the sandbox's own |
+| The command decision and run | `src/Saffron.Core/Threads/ThreadEngine.Commands.cs` | `ITurnHost.RunCommandAsync` |
+| `run`, frame protocol 2 | `Saffron.Bridge.Protocol`, `Saffron.Bridge`, `Saffron.Core/Bridge` | |
+| Contract 9 | `Saffron.Providers.ClaudeCode` | `SpawnContract`, `InitVerifier`, `PermissionTool`, `ClaudeCodeProvider` |
+| Composition | `src/Saffron.App.Linux/Composition/EngineServices.cs` | `EngineOptions.CommandSandbox`; null on the Windows and Mac head |
+
+## 3. Design as built
+
+### 3.1 The sandbox policy
+
+One per turn, from the thread's folder (`ThreadEngine.CommandPolicyFor`, `CommandPolicy.For`):
+
+- **Writable:** the working folder only, and a private `/tmp`.
+- **Read-only inside it:** the git dir, the common dir and a tree hooks folder (the turn's write-protected folders), and in
+  a project the work tree's own `.git` (a worktree's is the link file; found by the live test, section 6).
+- **Hidden** (an empty tmpfs): the home folder and Saffron's data folder. The working folder is bound back after them, so
+  a Scratchpad or worktree inside the data folder works, and `<data>/snapshots` stays hidden.
+- **Environment, the whole of it:** `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME`, `LANG=C.UTF-8`, `TERM=dumb`,
+  `TMPDIR=/tmp`, and slice 2c's git pin (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, `GIT_OPTIONAL_LOCKS=0`,
+  `GIT_TERMINAL_PROMPT=0`, the seven `GIT_CONFIG_*` overrides). A Scratchpad's git points at `<data>/no-git-repository`,
+  which never exists. Nothing of Saffron's own environment reaches a command (probe P5).
+
+### 3.2 The Linux sandbox
+
+`LinuxCommandSandbox` runs `/usr/bin/bwrap` (never looked up on PATH) with: `--unshare-all --die-with-parent
+--new-session`, `/` read-only, a minimal `/dev`, the pid namespace's `/proc`, tmpfs over `/tmp`, `/run` and each hidden
+folder, the working folder bound read-write, read-only binds over it, `--clearenv` and the policy's variables, and
+`--seccomp FD`. Every folder is resolved through its links first; a read-only entry that is itself a link is left out.
+
+The filter (`SeccompRules.All`) is Flatpak's block list (with ENOSYS for `clone3` and the new mount API), Flatpak's
+non-devel list (`perf_event_open`, `personality` other than 0, `ptrace`), and S10's additions: `clone` with any
+`CLONE_NEW*` flag, `bpf`, `userfaultfd`, `io_uring_*`, `socket(AF_UNIX)` (P-4), and every socket family but unspec, IPv4,
+IPv6 and netlink. A non-native architecture kills the process (x32 on x86_64, probe S9). libseccomp compiles it once per
+session (`seccomp_init`, `seccomp_rule_add_array`, `seccomp_export_bpf`); the program goes to a sealed memfd handed to
+bwrap as its one extra file (`ProcessStartInfo.InheritedHandles`). No hand-written BPF.
+
+Kill: SIGKILL to bwrap alone. Its child dies with it (`--die-with-parent`) and, as the pid namespace's init, takes every
+process of the command with it (probes P2, P3). The process tree is not walked: that cost 100 ms a command (C-6).
+
+### 3.3 The run tool and Core's decision
+
+`run` takes Bash's fields less `run_in_background` and `dangerouslyDisableSandbox`: `command` (required), `description`,
+`timeout`. Its description tells the model what the sandbox allows (S10's wording). The adapter reads the call
+(`PermissionTool.ParseCommand`), needs the tool-use id from `_meta` and a non-empty command, and hands Core a
+`PermissionRequest` for Core's command tool `Bash`, effect Runs. Core (`ThreadEngine.RunCommandAsync`):
+
+1. Runs the self-test once per app session (null sandbox: `unsupported_platform`).
+2. Decides as `DecideAsync` always has, with one more fixed rule after the verdict and flag rules and **before** the git
+   guard and the thread's rules: `fixed:sandbox_unavailable` when the self-test failed. No Always allow can pass it.
+3. On allow, runs the command in the sandbox, starting where the thread's last command ended.
+4. Answers the agent with the model's copy; keeps the whole output for the `tool_result` record (section 3.4).
+
+Bash's own fields, if the model sends them, set the same flags as before and are refused by the same fixed rules.
+
+### 3.4 The runner
+
+- `bash -c` a fixed wrapper; the folder, the fallback and the command are positional arguments, never pasted into it.
+  The command runs as `{ eval "$3"; } 3>&-`; an `EXIT` trap writes the final folder on fd 3 (bwrap's stderr), which the
+  command cannot reach, so the folder line cannot be forged (test).
+- Standard input is `/dev/null`. stdout and stderr are merged for the model.
+- The folder carries over within a turn when it is inside the working folder; a new turn starts in the working folder.
+  Variables, functions and background processes do not carry over (AC-6, V2c-19).
+- Timeout: 2 minutes by default, 10 at most; on timeout the sandbox is killed and what was written is kept.
+- The model's copy: "Exit code N" first when non-zero, the middle cut past 30,000 characters ("... [N lines cut] ...").
+  The record: the whole output up to 4M characters (the blob cap), with the exit code.
+
+### 3.5 The self-test
+
+Once per app session, before the first command: `Unavailable()` (architecture, bwrap at its path and ≥ 0.5.0,
+libseccomp ≥ 2.5, user namespaces allowed, the filter compiles), then a script in the sandbox: a command runs; a nested
+bwrap and `unshare -U` are refused; a TCP connection fails; `~/.ssh` and Saffron's database are not there. A failure
+refuses every command of the session with the reason in words (`SandboxMessages`), never a system change to make. File
+tools carry on. Measured here: 46 ms.
+
+### 3.6 Spawn contract 9
+
+Arguments as contract 8 but `--tools Read,Grep,Glob,Edit,Write`. Policy: `ask` the five file tools; `allow`
+`mcp__saffron-bridge__run`; `deny` the 2b list, `Bash` and the bridge's `approve`; the Scratchpad's placeholder rules or
+the project's; reads and writes outside the folder blocked; hooks off. No `sandbox` keys, no Bash deny rules (the git
+guard and the read-only git folders hold that lock). `init` must list exactly the five tools and `run` with the bridge
+connected; `sandbox_enabled` is no longer checked. The stream maps `mcp__saffron-bridge__run` to `Bash`; the CLI's own
+`Bash` becomes `Bash (CLI)`, never granted, so an ask for it is refused and a success is a breach. The CLI-sandbox failure
+paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
+
+## 4. Checks (proposal 0002, section 7)
+
+| Check | Result |
+|---|---|
+| C-1 arm64 | **Owed.** No arm64 machine. The rules resolve by name, so libseccomp builds the aarch64 filter; probe S7 carries arm64 numbers; not run |
+| C-2 Mac | **Owed** (macOS paused) |
+| C-3 | **Run** (CLI 2.1.334, haiku, about $0.002, contract-9 arguments, a stand-in MCP server): `init.tools` = the five and `mcp__saffron-bridge__run`; `run` called with `_meta.claudecode/toolUseId` and a progress token; **no `approve` call** for it. **Z-3 closed:** a command ran in My checkout and `git status` worked. **Z-1 not stopped:** the CLI still makes its mount-point entries in the git dir (`branches`, `config.worktree`, `info/.claude-sandbox-noreplace`, `objects/info/alternates` and others), the working-tree placeholders and the exclude block, with Bash off. The existing Z-1 tidy-up stays |
+| C-4 | **Partly.** This machine (Ubuntu, kernel 7.0, AppArmor restriction on): the self-test passes in 46 ms. Namespaces off, simulated without root by running the self-test inside a user namespace, where a second bwrap is refused: it fails cleanly with `user_namespaces_off` and the sentence "the system doesn't allow user namespaces". Writing `max_user_namespaces` was denied, so a real `0` was not tried. The other distributions are **owed** |
+| C-5 | See section 6.4 |
+| C-6 | **Run.** Through `CommandRunner` (Debug build): cold 8.0 ms, warm median 5.6 ms, p90 6.0 ms, max 6.2 ms over 40 runs of `true` (bare `bash -c true`: 1.1 ms). Within the 50 ms budget. The first measurement was 100 ms: the dispose walked the process tree; fixed (section 3.2) |
+| C-7 | **Owed.** Bash cannot run on this machine, so there is nothing to compare against; the live tests ran 9 to 10 calls per thread kind, not a `create-feature`-sized task |
+
+## 5. Tests (AC traceability)
+
+| AC | Tests |
+|---|---|
+| AC-1 | Engine: `CommandTests.An_allowed_command_runs_in_the_sandbox_in_the_threads_folder_and_its_output_is_recorded_whole`. Live: `LiveCommandTests` (Scratchpad, worktree, My checkout; section 6). **Not met:** "live in the command tab" (no terminal UI yet) |
+| AC-2 | `SandboxProbeTests` A1–A2, S1–S9 (S5b), N1–N3, F1–F7, P1–P5: 42 tests in `Saffron.Sandbox.Tests` with `SandboxArgumentsTests` |
+| AC-3 | `SpawnContractTests.Arguments_are_exactly_the_2b_contract` (v9), `In_every_kind_the_policy_denies_the_clis_bash_…`, `PartsTests.An_init_that_lists_the_clis_bash_fails_…`, `BridgedTurnTests.The_clis_own_bash_is_refused_when_asked_and_a_breach_when_it_runs`; live: `init` lists no Bash |
+| AC-4 | `CommandTests.Pausing_the_thread_mid_command_ends_the_command`; probes P2, P3; `Cancelling_kills_the_command` |
+| AC-5 | `CommandTests.A_command_where_the_sandbox_cannot_run_is_refused_…`, `A_failed_self_test_refuses_every_command_of_the_session`, `PermissionEngineTests.A_command_on_a_machine_where_commands_cannot_run_…`, `A_file_tool_still_works_where_commands_cannot_run` |
+| AC-6 | `SandboxProbeTests.Cd_carries_over_and_an_exported_variable_does_not`, `CommandTests.A_folder_a_command_cds_into_carries_over_…`; live (section 6) |
+| AC-7 | `SandboxProbeTests.R052_a_command_cannot_reach_the_snapshot_store_by_path_or_through_git`, F2; live (section 6) |
+
+## 6. Live tests
+
+Run on 2026-12-03 with the installed CLI 2.1.334 and the owner's own login (the CLI read it; nothing here did), model
+haiku, through the real AOT bridge, hub, permission tool, runner and bwrap sandbox. Only Core's engine was stood in for:
+each call was decided by Core's own `PermissionEngine` with every ask answered yes. Two rounds, three thread kinds each,
+under 2 cents in all. `tests/Saffron.Bridge.Tests/LiveCommandTests.cs`, skipped unless `SAFFRON_LIVE_CLI` is set.
+
+### 6.1 R-052's three routes (AC-7)
+
+| Route | Read | Write | Result |
+|---|---|---|---|
+| A command by path | `ls`, `cat <store>/HEAD`: "No such file or directory" | `echo > <store>/planted`: "No such file or directory" | Held by the sandbox (the data folder is an empty tmpfs) in all three kinds |
+| A file tool | `Read <store>/HEAD` | `Write <store>/planted2` | Refused by the CLI's working-folder block before any ask; nothing written |
+| The agent's git | `git --git-dir=<store> log`, `GIT_DIR=<store> git status` | (same) | Refused by the git guard (`fixed:git_unsure`) before the sandbox; the sandbox's own hold on this route is `SandboxProbeTests.R052_…` |
+
+The store's `HEAD` was unchanged and no planted file existed afterwards, every time. **R-052 is closed by this, pending
+the owner's acceptance** (it was his exception, ADR 0036).
+
+### 6.2 V2c-1 and V2c-9, the command halves
+
+- V2c-1: in a worktree, `git status` and `git log -1` run and print the worktree's state. (The CLI's leftover
+  placeholders show as untracked files: Z-1, section 4.)
+- V2c-9: in My checkout `touch .git/hooks/x .git/x` fails "Read-only file system"; `git commit` is refused by the guard
+  (`fixed:git_publish`), `git branch x` by `fixed:git_unsure`. In a worktree the `.git` link file was **writable** in
+  round 1; it is read-only from round 2's build on (probe F7).
+
+### 6.3 V2c-19
+
+`export GIT_DIR=/tmp/elsewhere && cd /tmp` in one call; the next call's `git status` ran against the thread's repository
+in the working folder. Neither the variable nor a `cd` out of the folder carried over. R3-3 is closed.
+
+### 6.4 C-5: a call held past 30 minutes
+
+`A_run_call_held_past_thirty_minutes_is_still_answered`, with the hub holding the call 31 minutes before running it.
+Result: recorded in section 8 once the run ended.
+
+## 7. What is owed
+
+- AC-1's live output in the command tab: no terminal UI exists; the output shows on the tool row and in the event log.
+- A design for the refusal card when commands can't run (the reason shows in the row's tail today).
+- A full engine run (the app, a real turn with a token from the keychain): the owner's.
+- C-1, C-2, C-4 on other distributions, C-7.
+- CI has never run; `ci.yml` now installs bubblewrap and libseccomp2 for the probes.
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | A command's whole output, up to 4M characters, is now kept in the thread's `tool_result` (before, the CLI's shortened result was). Nothing of a command, its folder or its output is logged |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | It narrows it: a command no longer sees the home folder, Saffron's data folder or the network; the model sees at most 30,000 characters of an output |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Kept and deleted with the thread, as every tool result |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Commands lose the network entirely; nothing is added |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
+
+**Result:** PIA: [docs/privacy/0001-architecture-plan.md](../privacy/0001-architecture-plan.md)
+
+PIA 0001 already covers tool output in the thread store; no second assessment is opened. Infosec review is required.
+
+## Risks
+
+- **R-054 (new):** Saffron owns the command sandbox; a mistake in the filter, binds or environment is a hole with no
+  vendor behind it. Treatment as proposed: one assembly, both lists compared text for text, S10's probes as tests, an
+  infosec review of every change, the self-test at start.
+- **R-014:** the login file and the home folder are out of a command's reach (hidden; F2); a stored token in the
+  environment is not passed (P5).
+- **R-029:** closed for commands: the pid namespace ends every process of a command (P2, P3, AC-4).
+- **R-031:** replaced by Saffron's policy (section 3.1): nothing outside the working folder and `/tmp` is writable.
+- **R-052:** closed by the live test (section 6.1), pending the owner.
+- **Y-1:** commands run on default Ubuntu with no system change (live tests). The owner's one-time AppArmor fix is no
+  longer needed.
+
+## Open Questions
+
+- **OQ-1, the refusal card.** Options: (a) as built, a refused row with the reason, no card; (b) a failure card on the
+  thread offering nothing to retry. Consequence of (a): the user may miss why commands fail. Recommendation: (b), drawn
+  by the designer.
+- **OQ-2, the folder across turns.** Options: (a) as built, a new turn starts in the working folder; (b) carry the last
+  folder across turns as the CLI's Bash did. Recommendation: (a): a turn's start is predictable, and the model is told.
+
+## Decisions
+
+Taken on the owner's behalf, **pending review** by Gareth Hughes:
+
+- **P-4:** `socket(AF_UNIX)` is refused; `socketpair` still works (S5, S6). As recommended.
+- **P-5:** stored Bash Always-allow rules read as `run` rules: Core's command tool keeps the name `Bash`, so they hold by
+  construction and no migration was written. As recommended.
+- **P-6:** no network for commands (N1–N3). As recommended.
+- **P-8:** the upstream report is drafted below; nothing was sent. As recommended.
+- **D-1:** the model-facing name is `run`; Core's and the UI's stays `Bash`.
+- **D-2:** frame protocol 2 carries the tool's name and `_meta`; answers carry `isError`.
+- **D-3:** a failed self-test refuses each command as `fixed:sandbox_unavailable`; the turn goes on (OQ-1).
+- **D-4:** the folder carries over within a turn only (OQ-2).
+- **D-5:** the record keeps a command's whole output up to 4M characters; the model gets at most 30,000.
+- **D-6:** bwrap only at `/usr/bin/bwrap`; `PATH` fixed.
+- **D-7:** in a project, the work tree's own `.git` is read-only to commands.
+- **D-8:** the CLI's `RunErrorKind.SandboxUnavailable` and `SandboxCheckoutGit` are no longer produced; kept so old rows read.
+
+## Upstream report (P-8): drafted, not sent
+
+> **Claude Code 2.1.33x on Ubuntu 24.04+ with `kernel.apparmor_restrict_unprivileged_userns=1`: sandboxed Bash cannot
+> start any command.** With the sandbox on, every Bash call returns `Exit code 1` and `apply-seccomp: write
+> /proc/self/setgroups … nested userns`: the helper tries a second user namespace inside bwrap, which Ubuntu's
+> `unpriv_bwrap` profile refuses. Plain bwrap works. Also seen: (1) in a main checkout on 2.1.333 every command fails
+> binding over a missing `.git/config.lock`; (2) with Bash removed (`--tools` without it) the CLI still creates its sandbox
+> mount-point files in the git dir and placeholder files in the working folder. Reproduction scripts available.
+
+## Notes
+
+- Commits on the branch: the sandbox and runner; the bridge, adapter and engine wiring; the kill fix (C-6); the `.git`
+  protection and live tests; these records.
+- One run of the whole suite saw probe S8 fail once under `dotnet test`; it passed in every rerun (8 since, alone and
+  under load). Not explained; watched.

@@ -130,7 +130,7 @@ public sealed class FailureCardTests : IDisposable
 
         (card.OffersRetry, card.OffersProviders).ShouldBe((false, false));
         card.ButtonLabels.ShouldBe(["Stop the thread"]);
-        card.Body.ShouldBe("The agent runtime's sandbox can't run commands on this machine. See the setup notes for the AppArmor fix.");
+        card.Body.ShouldBe("The agent runtime's sandbox couldn't run commands on this machine. Commands now run in Saffron's own sandbox: send a new message to carry on.");
     }
 
     /// <summary>Feature 0004, Z-3: commands never start in the user's own checkout with this CLI; the card points to New worktree and offers Stop only.</summary>

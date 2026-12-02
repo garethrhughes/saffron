@@ -41,3 +41,5 @@
 | [0037](0037-applying-the-2026-12-01-design-answers.md) | Applying the 2026-12-01 design answers: what changes outside the UI | Proposed, pending review | 2026-12-02 |
 | [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) | Saffron runs every agent command in its own sandbox | Accepted (design: proposal 0002, slice 2e) | 2026-12-03 |
 | [0039](0039-drop-the-flatpak-target.md) | The Flatpak target is dropped | Accepted | 2026-12-03 |
+| [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) | The run tool, the sandbox policy and the self-test (slice 2e) | Proposed, pending review | 2026-12-03 |
+| [0041](0041-spawn-contract-9.md) | Spawn contract 9: no Bash, the bridge's run allowed | Proposed, pending review | 2026-12-03 |

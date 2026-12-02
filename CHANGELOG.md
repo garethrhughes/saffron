@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Commands run on default Ubuntu.** Saffron now runs each agent command in its own sandbox (bubblewrap and seccomp): only the thread's folder is writable, home and Saffron's data are hidden, no network, and Stop ends every process. Still asks first. macOS and Windows: commands paused.
 - **The top bar says which threads need you.** The pill counts the threads waiting on you (9+ above nine); click it to open the one that has waited longest, and again for the next. The window's title names the open thread.
 - **Clearer start-up and empty states.** If Saffron can't start, a page says why, with Copy details and Quit. The side panel says No threads yet, and the system notification shows only when Saffron's window isn't in front.
 - **Events beside Changes.** A thread's event log is now a view of the right-hand panel, next to Changes: the Events button (Ctrl+Shift+E) opens it, a switch at the panel's top moves between the two, and a field filters the events by kind.
@@ -15,7 +16,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 - **Plain about what isn't recorded.** Ignored files, nested repositories and files over 50 MiB are left out, and the panel counts them. If git is missing or a record fails, the turn carries on and the panel says the changes could not be recorded.
 - **Open a folder as a project.** Open folder (Ctrl+O) adds it to the side panel with its threads; it stays after a restart, and one that moved shows as missing. Remove from list takes a project with no threads off the list without touching its files.
 - **Choose where a thread runs.** Pick New worktree, its own `saffron/` branch from a base you choose, or My checkout, your folder as it is (the only choice outside a git repository). The header shows the branch; deleting asks whether the worktree and branch go too.
-- **A clear stop when commands can't run.** If Claude Code's sandbox cannot start commands on this computer (Ubuntu's AppArmor restriction), the thread says so and points at the setup notes, instead of blaming the Claude Code version.
+- **A clear stop when commands can't run.** If commands can't run on this computer (no bubblewrap, user namespaces off, or another platform), each command is refused with the reason and file tools keep working.
 - **The agent asks before it runs a command.** A card in the thread shows the command and why: Allow once, Always allow in this thread, or Deny, with any text in the composer sent as the note. The side panel marks the thread, and a command's row shows its last two lines of output.
 - **Shell commands in the Scratchpad.** An agent can run shell commands, each only after your answer; reads and edits in the thread's folder need none. Quitting while it waits leaves the thread Failed with Retry.
 - **Stronger checks on the Claude Code program.** Saffron records its content hash when it pins the program, checks it at every start and against the running program before each turn, and ends every process the turn started when the turn ends.

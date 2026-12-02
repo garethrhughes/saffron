@@ -70,7 +70,11 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
 - Native AOT (the `saffron-bridge` executable, slice 2b) needs clang (or gcc) and zlib headers (`clang zlib1g-dev` on
   Ubuntu; the CI job installs them). Every build of the Linux head and of `tests/Saffron.Bridge.Tests` publishes the
   bridge (`src/Saffron.Bridge/Saffron.Bridge.Publish.targets`), so `dotnet build` fails without them.
-- Commands run in the CLI's bubblewrap sandbox, which cannot start any command on default Ubuntu (feature 0003, Y-1); Saffron's own sandbox replaces it ([0038](decisions/0038-saffron-runs-commands-in-its-own-sandbox.md), proposal 0002).
+- Commands run in Saffron's own sandbox ([0038](decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
+  [0040](decisions/0040-the-run-tool-the-sandbox-policy-and-the-self-test.md), feature 0006): bubblewrap 0.5.0 or later at
+  `/usr/bin/bwrap` and libseccomp 2.5 or later (`bubblewrap libseccomp2` on Ubuntu; the CI job installs them). No root
+  and no AppArmor change: the distribution's own bwrap works under Ubuntu's user-namespace restriction. Without them
+  `tests/Saffron.Sandbox.Tests` fails and the app refuses every command with the reason.
 
 ## Not in CI yet
 

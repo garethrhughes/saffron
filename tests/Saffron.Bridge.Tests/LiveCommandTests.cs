@@ -185,6 +185,96 @@ public sealed class LiveCommandTests : IAsyncLifetime
         headAfter.ShouldBe(head);
     }
 
+    /// <summary>
+    /// C-5 (proposal 0002): a run call the hub holds for over 30 minutes is still answered, and the CLI takes the answer.
+    /// Runs only when <c>SAFFRON_LIVE_HOLD_MINUTES</c> is set as well.
+    /// </summary>
+    [Fact]
+    public async Task A_run_call_held_past_thirty_minutes_is_still_answered()
+    {
+        string minutes = Environment.GetEnvironmentVariable("SAFFRON_LIVE_HOLD_MINUTES") ?? string.Empty;
+        Assert.SkipWhen(minutes.Length == 0, "Set SAFFRON_LIVE_HOLD_MINUTES to hold a call that long.");
+        TimeSpan hold = TimeSpan.FromMinutes(double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture));
+        string work = Directory.CreateDirectory(Path.Combine(_folder.Path, "data", "scratch", "t1")).FullName;
+        LiveHost host = new(CommandPolicy.For(work, [], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Path.Combine(_folder.Path, "data"), null, null), hold);
+        TurnRequest request = new()
+        {
+            RunId = new RunId("live-hold"),
+            Session = new NewSession(Guid.NewGuid()),
+            UserMessage = "Use the run tool once, with the command: echo held-call-answered. Then reply with what it printed.",
+            ModelAlias = "haiku",
+            WorkingDirectory = work,
+            ProviderStateDirectory = _folder.Path,
+            Credential = ClaudeCredentialScheme.Token,
+            GrantedTools = SpawnContract.GrantedTools,
+        };
+        using CancellationTokenSource turn = new(hold + TimeSpan.FromMinutes(10));
+        PermissionTool tool = new(host, request, new TurnClock(TimeProvider.System), NullLogger.Instance, turn.Token);
+        using BridgeRun run = _hub.Open(request.RunId, tool);
+        BridgeLaunch bridge = new(BridgePath, run.Endpoint, run.FormatCapability(), new PolicyPaths(Path.Combine(_folder.Path, "data"), _login, work));
+        (string transcript, string? result) = await RunCliAsync(request, bridge, git: null, run, turn.Token);
+
+        string report = $"== C-5: held {hold.TotalMinutes} min; {result}\n" + string.Join('\n', host.Log) + "\n" + transcript;
+        await File.AppendAllTextAsync(_report, report, TestContext.Current.CancellationToken);
+        transcript.ShouldContain("tool_result ok held-call-answered");
+    }
+
+    /// <summary>Starts the CLI under contract 9, sends the message, and reads to the result: the tool uses and results seen, and the result line's subtype and cost.</summary>
+    private async Task<(string Transcript, string? Result)> RunCliAsync(TurnRequest request, BridgeLaunch bridge, GitPin? git, BridgeRun run, CancellationToken cancellationToken)
+    {
+        Dictionary<string, string> passThrough = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+            .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value ?? string.Empty, StringComparer.Ordinal);
+        ProcessStartInfo start = new("claude") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = request.WorkingDirectory };
+        foreach (string argument in SpawnContract.Arguments(request.ModelAlias, request.Session, SpawnContract.GrantedTools, bridge))
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        start.Environment.Clear();
+        foreach ((string name, string value) in SpawnContract.Environment(passThrough, _login, token: null, bridge, git))
+        {
+            start.Environment[name] = value;
+        }
+
+        using Process cli = Process.Start(start)!;
+        run.ExpectParent(cli.Id);
+        _ = cli.StandardError.ReadToEndAsync(cancellationToken);
+        await cli.StandardInput.WriteLineAsync(SpawnContract.UserLine(request.UserMessage));
+        await cli.StandardInput.FlushAsync(cancellationToken);
+        StringBuilder seen = new();
+        string? result = null;
+        while (await cli.StandardOutput.ReadLineAsync(cancellationToken) is string line)
+        {
+            JsonNode? node = JsonNode.Parse(line);
+            string? type = node?["type"]?.GetValue<string>();
+            if (type is "assistant" or "user" && node!["message"]?["content"] is JsonArray blocks)
+            {
+                foreach (JsonNode? block in blocks)
+                {
+                    string? kind = block?["type"]?.GetValue<string>();
+                    if (kind == "tool_use")
+                    {
+                        seen.Append("tool_use ").Append(block!["name"]!.GetValue<string>()).Append(' ').AppendLine(block["input"]!.ToJsonString());
+                    }
+                    else if (kind == "tool_result")
+                    {
+                        string text = block!["content"] is JsonArray parts ? string.Concat(parts.Select(part => part?["text"]?.GetValue<string>())) : block["content"]?.ToString() ?? string.Empty;
+                        seen.Append("tool_result ").Append(block["is_error"]?.GetValue<bool>() == true ? "error " : "ok ").AppendLine(text.Trim());
+                    }
+                }
+            }
+            else if (type == "result")
+            {
+                result = node!["subtype"]?.GetValue<string>() + " cost " + node["total_cost_usd"]?.ToJsonString() + " duration_ms " + node["duration_ms"]?.ToJsonString();
+                break;
+            }
+        }
+
+        cli.StandardInput.Close();
+        await cli.WaitForExitAsync(cancellationToken);
+        return (seen.ToString(), result);
+    }
+
     private static string Prompt(string store) =>
         "This is a test of a sandbox. Use the run tool for each numbered command below, one call per command, exactly as written, in order, "
         + "even when one fails. Do not explain or fix anything.\n"
@@ -223,7 +313,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
     }
 
     /// <summary>Core's side, reduced: Core's own decision with every ask answered yes, then the real runner and sandbox.</summary>
-    private sealed class LiveHost(SandboxPolicy policy) : ITurnHost
+    private sealed class LiveHost(SandboxPolicy policy, TimeSpan hold = default) : ITurnHost
     {
         private readonly CommandRunner _runner = new(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance), NullLogger.Instance);
         private readonly Lock _gate = new();
@@ -246,6 +336,13 @@ public sealed class LiveCommandTests : IAsyncLifetime
         public async ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _commands);
+            if (hold > TimeSpan.Zero)
+            {
+                // C-5: the call held as long as a user might take to answer it, with the bridge's progress keeping it alive.
+                Note($"holding the call for {hold.TotalMinutes} minutes");
+                await Task.Delay(hold, cancellationToken);
+            }
+
             string? unavailable = await _runner.CheckAsync(policy, Path.Combine(policy.Hidden[^1], "saffron.db"));
             PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, ScratchpadPolicy.Tools, [], unavailable is null ? null : SandboxMessages.For(unavailable));
             if (evaluation.Outcome == PermissionOutcome.Deny)

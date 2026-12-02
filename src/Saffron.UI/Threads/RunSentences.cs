@@ -83,7 +83,8 @@ public static class RunSentences
 
         // PLACEHOLDER (the second review, pending the owner's review): neither has a frame.
         RunErrorKind.FolderUnsafe => $"This thread's folder holds a file Saffron won't run {words.Runtime} next to. Delete this thread, or start a new one.",
-        RunErrorKind.SandboxUnavailable => $"{words.Runtime}'s sandbox can't run commands on this machine. See the setup notes for the AppArmor fix.",
+        // An old row only (feature 0006, D-8): commands now run in Saffron's own sandbox, so there is no fix to point at.
+        RunErrorKind.SandboxUnavailable => $"{words.Runtime}'s sandbox couldn't run commands on this machine. Commands now run in Saffron's own sandbox: send a new message to carry on.",
         RunErrorKind.WorkspaceMissing => "This thread's folder was moved or deleted.",
         RunErrorKind.SandboxCheckoutGit => $"{words.Runtime} can't run commands in your own checkout with this version. Start a New worktree thread to run commands.",
         RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",

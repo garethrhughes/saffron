@@ -20,18 +20,11 @@ do not edit them.
 The architecture plan is approved
 ([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slices 0 and 1
 are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
-Slice 2 is built in four parts ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a,
-built-in file tools in the Scratchpad ([feature 0002](docs/features/0002-slice-2a-tools.md)),
-is built on branch `slice-2a-tools`, in review, not merged. 2b, the agent asks before a command
-([feature 0003](docs/features/0003-slice-2b-permissions.md)), is built on branch
-`slice-2b-permissions`, based on the unmerged `slice-2a-tools`, in review. 2c, a thread in a real project
-([feature 0004](docs/features/0004-slice-2c-projects.md)), is built on branch `slice-2c-projects`,
-based on `slice-2b-permissions`, in review. 2d, snapshots and the diff panel
-([feature 0005](docs/features/0005-slice-2d-snapshots-and-diff.md)), is built on branch
-`slice-2d-snapshots-diff`, based on `slice-2c-projects`, in review, not merged. None of 2a, 2b, 2c
-and 2d is merged.
-The designer's answers of 2026-12-01 are built and on `main`
-([review](docs/design/DELTA-2026-12-01-build-review.md)); ADR 0037 is pending the owner's review. The Windows and Mac Catalyst head
+Slice 2 ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools, 2b permissions, 2c projects, 2d snapshots
+and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; their decisions are
+still pending the owner's review (below). 2e, Saffron's own command sandbox
+([feature 0006](docs/features/0006-slice-2e-command-sandbox.md)), is built on branch `slice-2e-command-sandbox`, in
+review, not merged. The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
@@ -147,6 +140,9 @@ Do not revisit these without the owner saying so. Detail is in the linked record
   amends 0005, 0011); the panel as built ([0035](docs/decisions/0035-the-changes-panel-as-built.md),
   DQ-65 to DQ-85 pending); the exception for R-051, R-052 and R-046, confirmed by infosec's re-audit, not accepted by the owner
   ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
+- Slice 2e, pending the owner's review: the run tool, the sandbox policy and the self-test
+  ([0040](docs/decisions/0040-the-run-tool-the-sandbox-policy-and-the-self-test.md), amends 0025, 0030, supersedes 0023
+  point 7), spawn contract 9 ([0041](docs/decisions/0041-spawn-contract-9.md), amends 0023, 0029); P-4, P-5, P-6, P-8.
 - The design answers of 2026-12-01, pending the owner's review: what they change outside the UI
   ([0037](docs/decisions/0037-applying-the-2026-12-01-design-answers.md), amends 0011, 0021, 0025, 0027, 0030).
 - Slice 2e, the command sandbox ([proposal 0002](docs/proposals/0002-saffron-owned-command-sandbox.md)):
@@ -233,8 +229,7 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and
   Windows only.
 - Native AOT needs clang (or gcc) and zlib headers.
-- Commands still run in the CLI's bubblewrap sandbox, which cannot start any command on default
-  Ubuntu (feature 0003, Y-1); Saffron's own sandbox replaces it ([0038](docs/decisions/0038-saffron-runs-commands-in-its-own-sandbox.md)).
+- Commands need `bubblewrap` and `libseccomp2` on Linux ([docs/ci.md](docs/ci.md)); no root or AppArmor change.
 
 ## Where code goes
 
@@ -259,5 +254,7 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 - A button with content is a `ContentButton`. Its hover, pressed, focus and disabled
   looks follow the designer's states table (`ButtonStates`, delta 2026-12-01 item 1); a
   variant whose content draws its own fill swaps it from `ContentButton.PointerState`.
+- `src/Saffron.Sandbox` (references `Saffron.Core` only) is the only place bwrap arguments and seccomp rules appear;
+  `SandboxPlacementTests` holds it. Core's `Commands` runs a command through `ICommandSandbox`.
 - A dialog is a `DialogRequest` shown through `DialogPresenter`, drawn in the window; a
   chip list is a `Popover` (both in `src/Saffron.UI/Controls`).
