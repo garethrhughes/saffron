@@ -184,7 +184,25 @@ public interface ITurnHost
 
     /// <summary>Forgets the tree of <paramref name="run"/> once it is confirmed gone (section 7.4).</summary>
     ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Decides a command and, when it is allowed, runs it in Saffron's sandbox (feature 0006, section 3.3; ADR 0038): the
+    /// same decision as <see cref="RequestPermissionAsync"/>, with one more fixed rule (no command where the sandbox cannot
+    /// run), then the command, in the thread's folder, with the folder the last one ended in. Returns what the agent is
+    /// told. Cancelled when the runtime stops waiting or the turn stops; the command is killed then.
+    /// A host with no command runner refuses every command.
+    /// </summary>
+    /// <param name="timeout">The agent's timeout, in milliseconds, as given; the runner clamps it.</param>
+    ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new CommandReply(Commands.SandboxMessages.For(Commands.SandboxReasons.UnsupportedPlatform), IsError: true, Allowed: false));
 }
+
+/// <summary>
+/// What a command call answers the agent (feature 0006, section 3.3). <paramref name="IsError"/>: the call failed (refused,
+/// non-zero exit, timed out, the sandbox could not start). <paramref name="Allowed"/>: Saffron decided to run it, which the
+/// adapter's tripwire holds a successful result against.
+/// </summary>
+public sealed record CommandReply(string Text, bool IsError, bool Allowed);
 
 public enum LimitState { Allowed, Warning, Rejected }
 

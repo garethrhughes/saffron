@@ -10,7 +10,7 @@ public sealed class ToolPolicyTests
 {
     private const string Folder = Recorded.WorkingDirectory;
 
-    private static ToolVerdict Verdict(string tool, string inputJson) => FolderToolPolicy.Verdict(tool, inputJson, FolderPolicy.Scratchpad(Folder), SpawnContract.Tools);
+    private static ToolVerdict Verdict(string tool, string inputJson) => FolderToolPolicy.Verdict(tool, inputJson, FolderPolicy.Scratchpad(Folder), SpawnContract.GrantedTools);
 
     private static string FilePath(string path) => $$"""{"file_path":"{{path}}","content":"x"}""";
 
@@ -90,7 +90,7 @@ public sealed class ToolPolicyTests
         folders.Link("inner/link", folders.Deep);
         folders.Link("chain", "link");
 
-        FolderToolPolicy.Verdict(tool, FilePath(path), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict(tool, FilePath(path), FolderPolicy.Scratchpad(folders.Work), SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
     /// <summary>
@@ -110,7 +110,7 @@ public sealed class ToolPolicyTests
 
         File.WriteAllText(Path.Combine(folders.Work, "l41"), "x");
 
-        FolderToolPolicy.Verdict("Read", FilePath("l0"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict("Read", FilePath("l0"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class ToolPolicyTests
         File.SetUnixFileMode(locked, UnixFileMode.None);
         try
         {
-            FolderToolPolicy.Verdict("Read", FilePath("locked/x"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.OutsideFolder);
+            FolderToolPolicy.Verdict("Read", FilePath("locked/x"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
         }
         finally
         {
@@ -142,7 +142,7 @@ public sealed class ToolPolicyTests
         Directory.CreateDirectory(Path.Combine(folders.Work, "real", "sub"));
         folders.Link("link", Path.Combine(folders.Work, "real", "sub"));
 
-        FolderToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.Tools).ShouldBe(ToolVerdict.Allowed);
+        FolderToolPolicy.Verdict("Read", FilePath("link/../notes.txt"), FolderPolicy.Scratchpad(folders.Work), SpawnContract.GrantedTools).ShouldBe(ToolVerdict.Allowed);
     }
 
     /// <summary>

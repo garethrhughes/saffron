@@ -274,6 +274,22 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
 
     public List<PermissionRequest> Requests { get; } = [];
 
+    /// <summary>The commands Core was asked to run (slice 2e), with the timeout each asked for.</summary>
+    public List<(PermissionRequest Request, double? Timeout)> Commands { get; } = [];
+
+    /// <summary>What every command is answered with; null answers from <see cref="Decision"/>: allowed runs and prints <c>ok</c>, denied is refused.</summary>
+    public CommandReply? CommandAnswer { get; set; }
+
+    public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
+    {
+        lock (Commands)
+        {
+            Commands.Add((request, timeout));
+        }
+
+        return ValueTask.FromResult(CommandAnswer ?? (Decision is PermissionDenied denied ? new CommandReply(denied.Message, IsError: true, Allowed: false) : new CommandReply("ok", IsError: false, Allowed: true)));
+    }
+
     public List<ProcessMark> Marks { get; } = [];
 
     public List<RunId> Forgotten { get; } = [];

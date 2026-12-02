@@ -72,16 +72,44 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
         _folder.Dispose();
     }
 
+    /// <summary>
+    /// Feature 0006, section 3.6: the recorded ask is for the CLI's own Bash, which contract 9 never grants. It reaches
+    /// Core as a tool that is not granted, with no command, so Core refuses it whatever the thread's rules say.
+    /// </summary>
     [Fact]
-    public async Task A_recorded_approve_call_reaches_core_as_a_command_request_and_its_allow_comes_back()
+    public async Task A_recorded_approve_call_for_the_clis_bash_reaches_core_as_a_tool_not_granted()
     {
-        _host.Decision = new PermissionAllowed();
+        _host.Decision = new PermissionDenied("This tool is not available in this thread.");
 
-        JsonObject reply = await ReplayAsync();
+        await ReplayAsync();
 
-        reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("""{"behavior":"allow"}""");
         PermissionRequest asked = _host.Requests.ShouldHaveSingleItem();
-        (asked.CallId, asked.Tool, asked.Effect, asked.Command).ShouldBe(("toolu_fixture", "Bash", ToolEffect.Runs, "echo created"));
+        (asked.CallId, asked.Tool, asked.Effect, asked.Verdict, asked.Command).ShouldBe(("toolu_fixture", SpawnContract.CliBash, ToolEffect.Other, ToolVerdict.NotGranted, (string?)null));
+    }
+
+    /// <summary>
+    /// Feature 0006: a run call as CLI 2.1.334 sends it (C-3: its tool-use id and progress token in <c>_meta</c>) crosses the
+    /// real bridge and hub to Core as a command; Core's output comes back as the tool's text, and a failure as <c>isError</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_call_reaches_core_as_a_command_and_its_output_comes_back(bool failed)
+    {
+        _host.Reply = new CommandReply(failed ? "Exit code 2\nnope" : "created", IsError: failed, Allowed: true);
+
+        JsonObject reply = await ReplayAsync(call =>
+        {
+            call["params"] = JsonNode.Parse("""{"name":"run","arguments":{"command":"echo created","description":"Say it","timeout":5000},"_meta":{"claudecode/toolUseId":"toolu_run","progressToken":7}}""");
+            return call;
+        });
+
+        reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe(_host.Reply.Text);
+        (reply["result"]!["isError"]?.GetValue<bool>() ?? false).ShouldBe(failed);
+        _host.Requests.ShouldBeEmpty();
+        (PermissionRequest asked, double? timeout) = _host.Commands.ShouldHaveSingleItem();
+        (asked.CallId, asked.Tool, asked.Effect, asked.Verdict, asked.Command, asked.Reason, timeout)
+            .ShouldBe(("toolu_run", "Bash", ToolEffect.Runs, ToolVerdict.Allowed, "echo created", "Say it", 5000d));
     }
 
     [Fact]
@@ -96,7 +124,7 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
     }
 
     /// <summary>Sends the CLI's three recorded messages to a real bridge on a run the permission tool handles; returns the call's answer.</summary>
-    private async Task<JsonObject> ReplayAsync()
+    private async Task<JsonObject> ReplayAsync(Func<JsonObject, JsonObject>? rewriteCall = null)
     {
         TurnRequest request = new()
         {
@@ -107,7 +135,7 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
             WorkingDirectory = _folder.Path,
             ProviderStateDirectory = _folder.Path,
             Credential = ClaudeCredentialScheme.Token,
-            GrantedTools = SpawnContract.Tools,
+            GrantedTools = SpawnContract.GrantedTools,
         };
         PermissionTool tool = new(_host, request, new TurnClock(TimeProvider.System), NullLogger.Instance, TestContext.Current.CancellationToken);
         using BridgeRun run = _hub.Open(request.RunId, tool);
@@ -124,7 +152,13 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
                 continue;
             }
 
-            await bridge.StandardInput.WriteLineAsync(recorded["message"]!.ToJsonString());
+            JsonObject message = recorded["message"]!.AsObject();
+            if (rewriteCall is not null && message["method"]?.GetValue<string>() == "tools/call")
+            {
+                message = rewriteCall(message);
+            }
+
+            await bridge.StandardInput.WriteLineAsync(message.ToJsonString());
             await bridge.StandardInput.FlushAsync();
             last = await ReceiveAsync(bridge);
             last["id"]!.ToJsonString().ShouldBe(recorded["message"]!["id"]!.ToJsonString());
@@ -164,6 +198,20 @@ public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
         private readonly List<PermissionRequest> _requests = [];
 
         public PermissionDecision Decision { get; set; } = new PermissionDenied("unset");
+
+        public CommandReply Reply { get; set; } = new("unset", IsError: true, Allowed: false);
+
+        public List<(PermissionRequest Request, double? Timeout)> Commands { get; } = [];
+
+        public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
+        {
+            lock (_gate)
+            {
+                Commands.Add((request, timeout));
+            }
+
+            return ValueTask.FromResult(Reply);
+        }
 
         public IReadOnlyList<PermissionRequest> Requests
         {

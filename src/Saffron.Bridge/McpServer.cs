@@ -13,8 +13,10 @@ public sealed record McpServerOptions(TimeSpan ProgressInterval);
 
 /// <summary>
 /// The MCP subset the bridge speaks (feature 0003, section 2.3; departure Y-2): newline-delimited JSON-RPC 2.0 on
-/// standard input and output. It knows MCP, not the runtime: a <c>tools/call</c> of <c>approve</c> is forwarded to the
-/// hub with its arguments exactly as sent, and the hub's text is returned as the tool's result.
+/// standard input and output. It knows MCP, not the runtime: a <c>tools/call</c> of one of its tools (<c>approve</c>, and
+/// from slice 2e <c>run</c>) is forwarded to the hub with its name, its arguments exactly as sent and its <c>_meta</c>, and
+/// the hub's text is returned as the tool's result. Every waiting call gets a progress notification each interval, so a
+/// command that runs long, or waits long for the user, is not given up on (S3 finding b; feature 0006, C-5).
 /// </summary>
 public sealed class McpServer : IDisposable
 {
@@ -171,7 +173,8 @@ public sealed class McpServer : IDisposable
         if (parameters.ValueKind != JsonValueKind.Object
             || !parameters.TryGetProperty("name", out JsonElement name)
             || name.ValueKind != JsonValueKind.String
-            || !string.Equals(name.GetString(), McpResults.ApproveTool, StringComparison.Ordinal))
+            || name.GetString() is not string tool
+            || !McpResults.IsTool(tool))
         {
             await WriteErrorAsync(id, InvalidParams, "unknown_tool").ConfigureAwait(false);
             return;
@@ -185,6 +188,7 @@ public sealed class McpServer : IDisposable
 
         JsonElement? progressToken = parameters.TryGetProperty("_meta", out JsonElement meta) && meta.ValueKind == JsonValueKind.Object
             && meta.TryGetProperty("progressToken", out JsonElement token) ? token : null;
+        JsonElement? forwarded = meta.ValueKind == JsonValueKind.Object ? WithoutProgressToken(meta) : null;
 
         string key = id.GetRawText();
         using CancellationTokenSource cancelled = new();
@@ -193,12 +197,12 @@ public sealed class McpServer : IDisposable
         Task progress = progressToken is JsonElement tokenValue ? SendProgressAsync(tokenValue, answered.Token) : Task.CompletedTask;
         try
         {
-            HubAnswer answer = await _hub.CallAsync(arguments, cancelled.Token).ConfigureAwait(false);
+            HubAnswer answer = await _hub.CallAsync(tool, arguments, forwarded, cancelled.Token).ConfigureAwait(false);
             await answered.CancelAsync().ConfigureAwait(false);
             await progress.ConfigureAwait(false);
             if (answer.Text is string text)
             {
-                await WriteResultAsync(id, McpResults.CallText(_server, text), McpJsonContext.Default.CallToolResult).ConfigureAwait(false);
+                await WriteResultAsync(id, McpResults.CallText(_server, text, answer.IsError), McpJsonContext.Default.CallToolResult).ConfigureAwait(false);
             }
             else
             {
@@ -219,6 +223,28 @@ public sealed class McpServer : IDisposable
             await progress.ConfigureAwait(false);
             _calls.TryRemove(new KeyValuePair<string, CancellationTokenSource>(key, cancelled));
         }
+    }
+
+    /// <summary>The request's <c>_meta</c> without its progress token, which is the bridge's own business.</summary>
+    private static JsonElement WithoutProgressToken(JsonElement meta)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (JsonProperty property in meta.EnumerateObject())
+            {
+                if (!string.Equals(property.Name, "progressToken", StringComparison.Ordinal))
+                {
+                    property.WriteTo(writer);
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        using JsonDocument document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
     }
 
     private async Task SendProgressAsync(JsonElement token, CancellationToken answered)

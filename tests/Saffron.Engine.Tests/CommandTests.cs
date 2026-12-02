@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Commands;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Saffron runs every agent command (feature 0006, section 3.3; proposal 0002, section 2; AC-1, AC-4, AC-6): the engine's
+/// part, against a real SQLite file and the fake provider, with a stand-in sandbox that runs a plain child process.
+/// </summary>
+public sealed class CommandTests : IAsyncDisposable
+{
+    private readonly EngineFixture _fixture = new();
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static PermissionRequest Command(string callId, string command) =>
+        FakeAsk.Command(callId, command).Request;
+
+    /// <summary>A turn that reports the call, runs it through the host, reports its result as the adapter would, and ends.</summary>
+    private static FakeTurn Running(params (PermissionRequest Request, TaskCompletionSource<CommandReply> Reply)[] calls)
+    {
+        FakeTurn turn = new FakeTurn().Session();
+        foreach ((PermissionRequest request, TaskCompletionSource<CommandReply> reply) in calls)
+        {
+            turn.Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict));
+            turn.Host(async (host, cancellationToken) => reply.TrySetResult(await host.RunCommandAsync(request, timeout: null, cancellationToken)));
+        }
+
+        return turn;
+    }
+
+    /// <summary>Each call's result as the adapter passes it on (the bridge's answer, as the CLI hands it back), then a reply.</summary>
+    private static FakeTurn Ending(FakeTurn turn, params (string CallId, Task<CommandReply> Reply)[] results)
+    {
+        foreach ((string callId, Task<CommandReply> reply) in results)
+        {
+            turn.Host(async (_, _) => await reply);
+            turn.Emit(new ToolResult(callId, ToolOutcome.Succeeded, "as the model saw it", OmittedBlocks: 0));
+        }
+
+        return turn.Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted());
+    }
+
+    private async Task<(ThreadId Thread, ThreadView View)> StartAsync(FakeTurn turn, string text = "Run it")
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(turn);
+        ThreadId thread = await _fixture.StartThreadAsync(text);
+        ThreadView view = _fixture.Observe(thread);
+        return (thread, view);
+    }
+
+    private async Task AllowAsync(ThreadId thread, ThreadView view)
+    {
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+    }
+
+    [Fact]
+    public async Task An_allowed_command_runs_in_the_sandbox_in_the_threads_folder_and_its_output_is_recorded_whole()
+    {
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PermissionRequest request = Command("c1", "pwd; seq 1 50000 | tail -1; echo err >&2");
+        FakeTurn turn = Running((request, reply));
+        turn.Host(async (_, _) => await reply.Task);
+        turn.Emit(new ToolResult("c1", ToolOutcome.Succeeded, "the model's copy", OmittedBlocks: 0));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            CommandReply answered = await reply.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            string folder = _fixture.Paths.ScratchDirectory(thread.Value);
+            answered.ShouldBe(new CommandReply(folder + "\n50000\nerr", IsError: false, Allowed: true));
+            SandboxPolicy policy = _fixture.CommandSandbox.Started[^1];
+            policy.WorkingDirectory.ShouldBe(folder);
+            policy.Hidden.ShouldBe([_fixture.HomeDirectory, _fixture.Paths.DataDirectory]);
+            policy.Environment["GIT_DIR"].ShouldBe(Path.Combine(_fixture.Paths.DataDirectory, CommandPolicy.NoRepositoryFolder));
+            _fixture.CommandSandbox.SelfTests.ShouldBe(1);
+        }
+
+        // The record is what ran, whole, with its exit code: not the copy the adapter passed on.
+        _fixture.Column("SELECT json_extract(payload_json, '$.output') || '/' || json_extract(payload_json, '$.exit_code') FROM event WHERE kind = 'tool_result'")
+            .ShouldBe([_fixture.Paths.ScratchDirectory(thread.Value) + "\n50000\nerr\n/0"]);
+    }
+
+    [Fact]
+    public async Task A_command_where_the_sandbox_cannot_run_is_refused_by_a_fixed_rule_and_nothing_runs_or_asks()
+    {
+        _fixture.CommandSandbox.Missing = SandboxReasons.BwrapMissing;
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PermissionRequest request = Command("c1", "ls");
+        FakeTurn turn = Running((request, reply));
+        turn.Host(async (_, _) => await reply.Task);
+        turn.Emit(new ToolResult("c1", ToolOutcome.Denied, SandboxMessages.For(SandboxReasons.BwrapMissing), OmittedBlocks: 0));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn));
+        await using (view)
+        {
+            CommandReply answered = await reply.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            answered.ShouldBe(new CommandReply(SandboxMessages.For(SandboxReasons.BwrapMissing), IsError: true, Allowed: false));
+            answered.Text.ShouldStartWith("Commands can't run on this machine: bubblewrap (bwrap) isn't installed.");
+            view.Approval.ShouldBeNull();
+            view.ToolCalls.ShouldHaveSingleItem().Status.ShouldBe(ToolCallStatus.Refused);
+        }
+
+        _fixture.CommandSandbox.Started.ShouldBeEmpty();
+        _fixture.Column("SELECT json_extract(payload_json, '$.rule') FROM event WHERE kind = 'decision'").ShouldBe(["fixed:sandbox_unavailable"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_failed_self_test_refuses_every_command_of_the_session()
+    {
+        _fixture.CommandSandbox.SelfTestOutput = "FAIL:network";
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CommandReply> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "ls"), first), (Command("c2", "ls"), second));
+        (_, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task), ("c2", second.Task)));
+        await using (view)
+        {
+            (await first.Task.WaitAsync(Token)).Text.ShouldBe(SandboxMessages.For(SandboxReasons.SelfTestFailed));
+            (await second.Task.WaitAsync(Token)).Allowed.ShouldBeFalse();
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.CommandSandbox.SelfTests.ShouldBe(1);
+        _fixture.CommandSandbox.Started.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_folder_a_command_cds_into_carries_over_in_the_turn_and_a_variable_does_not_and_the_next_turn_starts_afresh()
+    {
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CommandReply> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = Running((Command("c1", "mkdir -p sub && cd sub && export X=1"), first), (Command("c2", "pwd; echo ${X:-unset}"), second));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task), ("c2", second.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            await first.Task.WaitAsync(Token);
+            await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.Input.StartsWith("pwd", StringComparison.Ordinal));
+            await AllowAsync(thread, view);
+            string folder = _fixture.Paths.ScratchDirectory(thread.Value);
+            (await second.Task.WaitAsync(Token)).Text.ShouldBe(Path.Combine(folder, "sub") + "\nunset");
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            TaskCompletionSource<CommandReply> next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _fixture.Provider.Enqueue(Ending(Running((Command("c3", "pwd"), next)), ("c3", next.Task)));
+            (await _fixture.Engine.Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.None);
+            await AllowAsync(thread, view);
+            (await next.Task.WaitAsync(Token)).Text.ShouldBe(folder);
+        }
+    }
+
+    [Fact]
+    public async Task Pausing_the_thread_mid_command_ends_the_command()
+    {
+        string tag = "saffronstop" + Guid.NewGuid().ToString("N")[..8];
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = new FakeTurn().Session();
+        PermissionRequest request = Command("c1", $"exec -a {tag} sleep 300");
+        turn.Emit(new ToolCallStarted("c1", request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict));
+        turn.Host(async (host, cancellationToken) =>
+        {
+            try
+            {
+                reply.TrySetResult(await host.RunCommandAsync(request, timeout: null, cancellationToken));
+            }
+            catch (OperationCanceledException)
+            {
+                reply.TrySetCanceled(cancellationToken);
+                throw;
+            }
+        });
+        (ThreadId thread, ThreadView view) = await StartAsync(turn);
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            Stopwatch waited = Stopwatch.StartNew();
+            while (Tagged(tag) == 0 && waited.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await Task.Delay(50, Token);
+            }
+
+            Tagged(tag).ShouldBe(1);
+            await _fixture.Engine.Threads.PauseAsync(thread, Token);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+            await Should.ThrowAsync<OperationCanceledException>(reply.Task);
+            await Task.Delay(300, Token);
+            Tagged(tag).ShouldBe(0);
+        }
+    }
+
+    private static int Tagged(string tag) =>
+        Directory.EnumerateDirectories("/proc").Count(folder =>
+        {
+            try
+            {
+                return int.TryParse(Path.GetFileName(folder), out _) && File.ReadAllText(Path.Combine(folder, "cmdline")).Contains(tag, StringComparison.Ordinal);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        });
+}

@@ -16,8 +16,10 @@ namespace Saffron.Providers.ClaudeCode;
 ///
 /// Slice 2a (section 3.3 with departure X-1): <c>tools</c> must be exactly the granted set, and
 /// <c>permissionMode</c> must be <c>default</c>. Slice 2b (feature 0003, section 3.4): with tools, <c>mcp_servers</c> is
-/// exactly the bridge, connected, and <c>sandbox_enabled</c> is true; the hub must also have a verified claim, which
-/// the adapter checks beside this.
+/// exactly the bridge, connected; the hub must also have a verified claim, which the adapter checks beside this. Slice 2e
+/// (feature 0006, section 3.6): <c>tools</c> is the CLI's set, the file tools and the bridge's <c>run</c>
+/// (<see cref="SpawnContract.CliToolsFor"/>), and <c>sandbox_enabled</c> is no longer checked: with no Bash the CLI's
+/// sandbox guards nothing, and every command runs in Saffron's own.
 /// </summary>
 public static class InitVerifier
 {
@@ -31,7 +33,7 @@ public static class InitVerifier
     public const string PermissionMode = "default";
 
     /// <summary>The name of the first field that is not as it must be, or null when the session may start.</summary>
-    /// <param name="grantedTools">The turn's tools: <c>init.tools</c> must hold exactly these, in any order.</param>
+    /// <param name="grantedTools">The CLI's names for the turn's tools (<see cref="SpawnContract.CliToolsFor"/>): <c>init.tools</c> must hold exactly these, in any order.</param>
     public static string? FirstMismatch(InitLine init, string expectedWorkingDirectory, string expectedSessionId, IReadOnlyCollection<string> grantedTools)
     {
         ArgumentNullException.ThrowIfNull(init);
@@ -54,12 +56,6 @@ public static class InitVerifier
         if (!string.Equals(init.PermissionMode, PermissionMode, StringComparison.Ordinal))
         {
             return "permission_mode";
-        }
-
-        // The scrub turns the sandbox on for every command on Linux; a CLI that reports it off runs commands unsandboxed.
-        if (bridged && init.SandboxEnabled != true)
-        {
-            return "sandbox";
         }
 
         if (init.Skills != 0)

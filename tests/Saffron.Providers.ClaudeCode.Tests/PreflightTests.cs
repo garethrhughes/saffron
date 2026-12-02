@@ -52,7 +52,7 @@ public sealed class PreflightTests : IDisposable
         start.FileName.ShouldBe(AdapterFixture.Executable);
         List<string> arguments = [.. start.Arguments];
         BridgeLaunch bridge = new(AdapterFixture.BridgeExecutable, Saffron.Engine.Testing.FakeBridgeHub.Endpoint, "capability", new PolicyPaths(AdapterFixture.DataDirectory, "/home/someone/.claude", Work));
-        arguments[..^2].ShouldBe(SpawnContract.Arguments("sonnet", new NewSession(Guid.Empty), SpawnContract.Tools, bridge)[..^2]);
+        arguments[..^2].ShouldBe(SpawnContract.Arguments("sonnet", new NewSession(Guid.Empty), SpawnContract.GrantedTools, bridge)[..^2]);
         start.OwnSession.ShouldBeTrue();
         start.KillOnParentExit.ShouldBeTrue();
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
@@ -104,9 +104,9 @@ public sealed class PreflightTests : IDisposable
     public static TheoryData<string, string, string> Doctored => new()
     {
         // An init that breaks the 2a contract (section 3.3, departure X-1).
-        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"Bash\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"Bash\",\"WebFetch\"]" },
+        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\",\"WebFetch\"]" },
+        { "init_tools", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"mcp__saffron-bridge__run\"]", "\"tools\":[\"Read\",\"Grep\",\"Glob\",\"Edit\",\"Write\",\"Bash\"]" },
         { "init_mcp_servers", "\"status\":\"connected\"", "\"status\":\"failed\"" },
-        { "init_sandbox", "\"sandbox_enabled\":true", "\"sandbox_enabled\":false" },
         { "init_permission_mode", "\"permissionMode\":\"default\"", "\"permissionMode\":\"dontAsk\"" },
         { "init_plugins", "{\"name\":\"cc-plugin-privacy\"", "{\"name\":\"cc-plugin-telemetry\"" },
         { "init_analytics_disabled", "\"analytics_disabled\":true", "\"analytics_disabled\":false" },
@@ -296,11 +296,11 @@ public sealed class PreflightTests : IDisposable
     /// <summary>The 2a no-token recording (V-10) as 2b's CLI writes it: the bridge connected, the six tools, the sandbox on (V2b-17).</summary>
     private static string[] Recording() => [.. Recorded.Lines("preflight-no-token").Select(AdapterFixture.WithBridge)];
 
-    /// <summary>V2b-17, recorded under the 2b contract with no token: it passes as it is.</summary>
+    /// <summary>V2b-17, recorded under the 2b contract with no token, its init as contract 9's lists its tools: it passes.</summary>
     [Fact]
     public async Task The_2b_recording_with_no_token_passes()
     {
-        EnqueueRecorded(Recorded.Lines("bash-preflight-no-token"));
+        EnqueueRecorded(Recorded.Lines("bash-preflight-no-token").Select(AdapterFixture.AsContract9));
 
         (await PreflightAsync()).ShouldBe(new PreflightResult(true, null));
         _fixture.Hub.Runs.Count.ShouldBe(2);

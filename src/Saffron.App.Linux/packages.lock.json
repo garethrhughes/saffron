@@ -316,6 +316,12 @@
           "Saffron.Core": "[0.0.0, )"
         }
       },
+      "saffron.sandbox": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.0.0, )"
+        }
+      },
       "saffron.storage.sqlite": {
         "type": "Project",
         "dependencies": {

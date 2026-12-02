@@ -25,21 +25,21 @@ public sealed class SpawnContractTests : IDisposable
     public const string Policy =
         """{"permissions":{"allow":["Edit(*)","Write(*)"],"deny":["Bash","WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
-    /// <summary>The 2b policy (feature 0003, section 3.3) for the fixture's paths, byte for byte.</summary>
+    /// <summary>The policy (feature 0003, section 3.3, as slice 2e changes it: feature 0006, section 3.6) for the fixture's paths, byte for byte: no sandbox keys, no Bash, the bridge's run allowed.</summary>
     public const string Policy2b =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/data/scratch/0193a6f0c0de7000a000000000000001"]}},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.env)","Edit(./.env.development)","Edit(./.env.development.local)","Edit(./.env.local)","Edit(./.env.production)","Edit(./.env.production.local)","Edit(./.env.test)","Edit(./.env.test.local)","Edit(./.gitmodules)","Edit(./.npmrc)","Edit(./.yarnrc)","Edit(./.yarnrc.yml)","Edit(./bunfig.toml)","Edit(./package.json)","Edit(./package-lock.json)","Edit(./pnpm-lock.yaml)","Edit(./yarn.lock)","Edit(./.tool-versions)","Edit(./.mise.toml)","Edit(./mise.toml)","Edit(./.mise.local.toml)","Edit(./mise.local.toml)","Edit(./.node-version)","Edit(./.nvmrc)","Edit(./.python-version)","Edit(./.ruby-version)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
-    /// <summary>Feature 0004, section 5.5: a worktree's policy, byte for byte: the project rules, its git dir and common dir write-denied.</summary>
+    /// <summary>Feature 0004, section 5.5: a worktree's policy, byte for byte: the project rules. From slice 2e its git folders are read-only in Saffron's sandbox, not in the CLI's.</summary>
     public const string PolicyWorktree =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/home/someone/.local/share/saffron/worktrees/p1/t1"],"denyWrite":["/home/someone/src/app/.git/worktrees/t1","/home/someone/src/app/.git"]}},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     /// <summary>Feature 0004, section 5.5: a checkout's policy with a tree hooks folder (section 5.4), byte for byte.</summary>
     public const string PolicyCheckout =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.husky/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/home/someone/src/app"],"denyWrite":["/home/someone/src/app/.git","/home/someone/src/app/.husky"]}},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.husky/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
-    /// <summary>Feature 0004, section 5.5: a checkout of a folder that is not a repository: no <c>denyWrite</c> at all.</summary>
+    /// <summary>Feature 0004, section 5.5: a checkout of a folder that is not a repository.</summary>
     public const string PolicyNotRepository =
-        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write","Bash"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","mcp__saffron-bridge__approve","Bash(git commit:*)","Bash(git push:*)","Bash(gh pr:*)","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"autoAllowBashIfSandboxed":false,"filesystem":{"denyRead":["/home/someone/.local/share/saffron","/home/someone/.claude"],"allowRead":["/home/someone/notes"]}},"disableAllHooks":true}""";
+        """{"permissions":{"ask":["Read","Grep","Glob","Edit","Write"],"allow":["mcp__saffron-bridge__run"],"deny":["WebFetch","WebSearch","NotebookEdit","Agent","Task","Skill","Bash","mcp__saffron-bridge__approve","Edit(./.git)","Edit(./.git/**)","Edit(./.mcp.json)","Edit(./.vscode/**)","Edit(./.idea/**)","Edit(./.claude/**)","Edit(./node_modules/**)"],"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true},"disableAllHooks":true}""";
 
     /// <summary>The inline <c>--mcp-config</c> (section 3.2), byte for byte.</summary>
     public const string McpConfig =
@@ -63,7 +63,7 @@ public sealed class SpawnContractTests : IDisposable
             "--strict-mcp-config",
             "--mcp-config", McpConfig,
             "--disable-slash-commands",
-            "--tools", "Read,Grep,Glob,Edit,Write,Bash",
+            "--tools", "Read,Grep,Glob,Edit,Write",
             "--permission-prompt-tool", "mcp__saffron-bridge__approve",
             "--settings", Policy2b,
             "--model", "sonnet",
@@ -76,8 +76,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(8);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(8);
+        SpawnContract.Version.ShouldBe(9);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(9);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class SpawnContractTests : IDisposable
     }
 
     [Fact]
-    public void A_worktree_turn_starts_in_the_worktree_with_its_git_dirs_write_denied()
+    public void A_worktree_turns_policy_is_the_project_rules()
     {
         PolicyPaths paths = new(
             "/home/someone/.local/share/saffron", "/home/someone/.claude", "/home/someone/.local/share/saffron/worktrees/p1/t1", FolderKind.Worktree,
@@ -138,7 +138,7 @@ public sealed class SpawnContractTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_that_is_not_a_repository_has_no_deny_write()
+    public void A_folder_that_is_not_a_repository_has_the_project_rules()
     {
         PolicyPaths paths = new("/home/someone/.local/share/saffron", "/home/someone/.claude", "/home/someone/notes", FolderKind.Checkout, []);
 
@@ -159,21 +159,21 @@ public sealed class SpawnContractTests : IDisposable
 
         List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
         string policy = arguments[arguments.IndexOf("--settings") + 1];
-        policy.ShouldContain("\"denyWrite\":[\"" + common + "\"]");
         policy.ShouldContain("\"Edit(./.mcp.json)\"");
         policy.ShouldNotContain("\"Edit(./package.json)\"");
     }
 
     [Fact]
-    public void The_policy_denies_git_commit_push_and_gh_pr_in_every_kind()
+    public void In_every_kind_the_policy_denies_the_clis_bash_allows_the_bridges_run_and_has_no_sandbox_keys()
     {
+        // Feature 0006, section 3.6: every command goes through Saffron's sandbox; the CLI's own is not relied on.
         foreach (FolderKind kind in Enum.GetValues<FolderKind>())
         {
-            string policy = SpawnContract.Policy(new PolicyPaths("/d", "/h/.claude", "/w", kind, []));
-            foreach (string rule in (string[])["\"Bash(git commit:*)\"", "\"Bash(git push:*)\"", "\"Bash(gh pr:*)\""])
-            {
-                policy.ShouldContain(rule, customMessage: kind.ToString());
-            }
+            System.Text.Json.Nodes.JsonNode policy = System.Text.Json.Nodes.JsonNode.Parse(SpawnContract.Policy(new PolicyPaths("/d", "/h/.claude", "/w", kind, [])))!;
+            policy["permissions"]!["deny"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldContain("Bash", customMessage: kind.ToString());
+            policy["permissions"]!["allow"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldBe(["mcp__saffron-bridge__run"], customMessage: kind.ToString());
+            policy["permissions"]!["ask"]!.AsArray().Select(rule => rule!.GetValue<string>()).ShouldNotContain("Bash", customMessage: kind.ToString());
+            policy.AsObject().ContainsKey("sandbox").ShouldBeFalse(kind.ToString());
         }
     }
 
@@ -201,7 +201,7 @@ public sealed class SpawnContractTests : IDisposable
         await _fixture.RunAsync(_fixture.Request(tools: ["Bash", "Write", "Edit", "Glob", "Grep", "Read"]));
 
         List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
-        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep,Glob,Edit,Write,Bash");
+        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep,Glob,Edit,Write");
     }
 
     /// <summary>A text-only turn keeps the same contract with an empty tool list (decision: one contract, not slice 1's).</summary>

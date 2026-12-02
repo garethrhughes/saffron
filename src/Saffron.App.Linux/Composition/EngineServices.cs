@@ -98,6 +98,9 @@ public static class EngineServices
                 Files = provider.GetRequiredService<IFileIdentityReader>(),
                 Git = git,
                 RuntimeFolders = [SpawnContract.LoginDirectory(home)],
+
+                // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038).
+                CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),
             };
             return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });

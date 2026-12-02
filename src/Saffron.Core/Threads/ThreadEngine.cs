@@ -25,7 +25,8 @@ namespace Saffron.Core.Threads;
 internal sealed partial class ThreadEngine(
     IAppPaths paths, IThreadStore store, BlobStore blobs, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
     ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, IBridgeHub hub, IProcessInspector processes, IUserNotifier notifier,
-    Projects.ProjectService projects, Git.IGitTool git, Changes.SnapshotRecorder recorder, Changes.ChangesOptions changes, ILogger<ThreadEngine> logger) : IThreadService
+    Projects.ProjectService projects, Git.IGitTool git, Changes.SnapshotRecorder recorder, Changes.ChangesOptions changes, Commands.CommandRunner commands, string? homeDirectory,
+    ILogger<ThreadEngine> logger) : IThreadService
 {
     public const string ScratchpadLabel = "Scratchpad";
 
@@ -746,6 +747,8 @@ internal sealed partial class ThreadEngine(
         entry.FinishedCalls = 0;
         entry.OpenCalls.Clear();
         entry.ReplyStarted = false;
+        entry.CommandDirectory = null;
+        entry.CommandResults.Clear();
         StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note), EventJson.Default.MessagePayload), stepExecutionId: null);
         ops.Add(new AppendEvent(sent));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
@@ -805,6 +808,7 @@ internal sealed partial class ThreadEngine(
                 // Feature 0005, section 6.1: the folder as it is before the provider is given it. A failure lets the turn start.
                 await SnapshotBeforeTurnAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
                 TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
+                turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree);
                 TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                 (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
             }
@@ -1157,6 +1161,18 @@ internal sealed partial class ThreadEngine(
         {
             UnknownToolResult(logger);
             return;
+        }
+
+        // Feature 0006, section 3.4: a command the hub ran is recorded as it ran, whole, not as the model was given it.
+        Commands.CommandResult? ran;
+        lock (entry.Gate)
+        {
+            entry.CommandResults.Remove(result.CallId, out ran);
+        }
+
+        if (ran is not null)
+        {
+            result = result with { Text = ran.Kept, ExitCode = ran.ExitCode };
         }
 
         BlobWrite? blob = WriteBlob(entry, result.Text);

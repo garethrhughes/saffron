@@ -29,11 +29,28 @@ public sealed class FrameCodecTests
     {
         new HelloFrame(1, "Y2FwYWJpbGl0eQ"),
         new WelcomeFrame(1),
-        new CallFrame(7, JsonElement.Parse("""{"tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"toolu_1"}""")),
+        new CallFrame(7, JsonElement.Parse("""{"tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"toolu_1"}"""), "approve"),
         new CancelFrame(7),
         new AnswerFrame(7, Text: """{"behavior":"allow"}""", Error: null),
         new AnswerFrame(8, Text: null, Error: "hub_lost"),
+        new CallFrame(9, JsonElement.Parse("""{"command":"ls","timeout":5000}"""), "run", JsonElement.Parse("""{"claudecode/toolUseId":"toolu_9"}""")),
+        new AnswerFrame(9, Text: "Exit code 2\nno such file", Error: null, IsError: true),
     };
+
+    [Fact]
+    public async Task A_run_call_names_its_tool_and_carries_its_meta_and_a_failed_answer_says_so()
+    {
+        using MemoryStream stream = new();
+        await FrameCodec.WriteAsync(stream, new CallFrame(9, JsonElement.Parse("""{"command":"ls"}"""), "run", JsonElement.Parse("""{"k":"v"}""")), Cancel);
+        await FrameCodec.WriteAsync(stream, new AnswerFrame(9, "x", null, IsError: true), Cancel);
+        await FrameCodec.WriteAsync(stream, new AnswerFrame(10, "y", null), Cancel);
+        string text = Encoding.UTF8.GetString(stream.ToArray());
+
+        text.ShouldContain("""{"type":"call","id":9,"arguments":{"command":"ls"},"tool":"run","meta":{"k":"v"}}""");
+        text.ShouldContain("""{"type":"answer","id":9,"text":"x","is_error":true}""");
+        text.ShouldContain("""{"type":"answer","id":10,"text":"y"}""");
+        FrameCodec.Version.ShouldBe(2);
+    }
 
     [Theory]
     [MemberData(nameof(EveryFrame))]

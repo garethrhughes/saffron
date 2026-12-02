@@ -36,6 +36,7 @@
     <ProjectReference Include="..\Saffron.Git\Saffron.Git.csproj" />
     <ProjectReference Include="..\Saffron.Platform\Saffron.Platform.csproj" />
     <ProjectReference Include="..\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+    <ProjectReference Include="..\Saffron.Sandbox\Saffron.Sandbox.csproj" />
     <ProjectReference Include="..\Saffron.UI\Saffron.UI.csproj" />
   </ItemGroup>
 

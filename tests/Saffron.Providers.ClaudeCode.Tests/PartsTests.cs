@@ -46,19 +46,24 @@ public sealed class PartsTests : IDisposable
         InitLine init = StreamLineParser.Parse(Recorded.Lines("tools")[0]).ShouldBeOfType<InitLine>();
 
         init.Tools.ShouldBe(["Edit", "Glob", "Grep", "Read", "Write"]);
-        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("mcp_servers");
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.CliTools).ShouldBe("mcp_servers");
         InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, []).ShouldBe("tools");
     }
 
-    /// <summary>V2b-1, recorded: the 2b init lists the six tools in its own order, the bridge connected and the sandbox on.</summary>
+    /// <summary>
+    /// V2b-1, recorded: the 2b init lists the CLI's own Bash, which contract 9 does not grant, so it fails; the same init
+    /// listing the bridge's run in its place (C-3, CLI 2.1.334) passes.
+    /// </summary>
     [Fact]
-    public void The_2b_init_lists_the_bridge_and_the_six_tools_and_passes_for_the_six()
+    public void An_init_that_lists_the_clis_bash_fails_and_one_listing_the_bridges_run_passes()
     {
         InitLine init = StreamLineParser.Parse(Recorded.Lines("bash-ask-every-call")[0]).ShouldBeOfType<InitLine>();
+        InitLine nine = StreamLineParser.Parse(AdapterFixture.AsContract9(Recorded.Lines("bash-ask-every-call")[0])).ShouldBeOfType<InitLine>();
 
         init.McpServers.ShouldBe([new McpServer("saffron-bridge", "connected")]);
         init.Tools.ShouldBe(["Bash", "Edit", "Glob", "Grep", "Read", "Write"]);
-        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBeNull();
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.CliTools).ShouldBe("tools");
+        InitVerifier.FirstMismatch(nine, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.CliTools).ShouldBeNull();
     }
 
     /// <summary>V2b-6 (b), recorded: a bridge that could not start reads failed, and the turn fails before the model runs.</summary>
@@ -67,7 +72,7 @@ public sealed class PartsTests : IDisposable
     {
         InitLine init = StreamLineParser.Parse(Recorded.Lines("bash-bridge-failed")[0]).ShouldBeOfType<InitLine>();
 
-        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("mcp_servers");
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.CliTools).ShouldBe("mcp_servers");
     }
 
     [Theory]
@@ -79,23 +84,24 @@ public sealed class PartsTests : IDisposable
     [InlineData("\"saffron-bridge\"")]
     public void Anything_but_the_one_bridge_connected_fails_a_turn_with_tools(string servers)
     {
-        string line = Recorded.Lines("bash-ask-every-call")[0];
+        string line = AdapterFixture.AsContract9(Recorded.Lines("bash-ask-every-call")[0]);
         System.Text.Json.Nodes.JsonObject init = System.Text.Json.Nodes.JsonNode.Parse(line)!.AsObject();
         init["mcp_servers"] = System.Text.Json.Nodes.JsonNode.Parse(servers);
 
         InitLine parsed = StreamLineParser.Parse(init.ToJsonString()).ShouldBeOfType<InitLine>();
 
-        InitVerifier.FirstMismatch(parsed, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("mcp_servers");
+        InitVerifier.FirstMismatch(parsed, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.CliTools).ShouldBe("mcp_servers");
     }
 
     [Fact]
-    public void A_turn_with_tools_needs_the_sandbox_on()
+    public void The_clis_own_sandbox_is_no_longer_checked()
     {
-        string line = Recorded.Lines("bash-ask-every-call")[0].Replace("\"sandbox_enabled\":true", "\"sandbox_enabled\":false", StringComparison.Ordinal);
+        // Feature 0006, section 3.6: with no Bash the CLI's sandbox guards nothing; every command runs in Saffron's.
+        string line = AdapterFixture.AsContract9(Recorded.Lines("bash-ask-every-call")[0]).Replace("\"sandbox_enabled\":true", "\"sandbox_enabled\":false", StringComparison.Ordinal);
 
         InitLine init = StreamLineParser.Parse(line).ShouldBeOfType<InitLine>();
 
-        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.Tools).ShouldBe("sandbox");
+        InitVerifier.FirstMismatch(init, Recorded.WorkingDirectory, Recorded.Session, SpawnContract.CliTools).ShouldBeNull();
     }
 
     [Fact]

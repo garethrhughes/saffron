@@ -59,12 +59,13 @@ public sealed class BridgedTurnTests : IDisposable
     [Fact]
     public async Task A_command_request_carries_the_command_its_description_and_the_folder_verdict()
     {
-        _fixture.EnqueueBridged(Recorded.Lines("bash-denied"));
+        _fixture.EnqueueBridged(Recorded.Lines("bash-denied").Select(AdapterFixture.AsContract9));
         _fixture.Host.Decision = new PermissionDenied("The user denied this. Their note: not this one");
 
         await _fixture.RunAsync(_fixture.ToolRequest());
 
-        PermissionRequest asked = _fixture.Host.Requests.ShouldHaveSingleItem();
+        _fixture.Host.Requests.ShouldBeEmpty();
+        PermissionRequest asked = _fixture.Host.Commands.ShouldHaveSingleItem().Request;
         (asked.CallId, asked.Tool, asked.Effect, asked.Verdict, asked.Flags).ShouldBe(("toolu_fixture", "Bash", ToolEffect.Runs, ToolVerdict.Allowed, PermissionFlags.None));
         asked.Command.ShouldBe("touch v1.txt && echo created");
         asked.Reason.ShouldBe("Create v1.txt file and echo confirmation");
@@ -111,7 +112,7 @@ public sealed class BridgedTurnTests : IDisposable
         string input = extra.Insert(1, "\"command\":\"ls\"" + (extra == "{}" ? string.Empty : ","));
         using JsonDocument arguments = JsonDocument.Parse($$"""{"tool_name":"Bash","input":{{input}},"tool_use_id":"t1"}""");
 
-        PermissionTool.Parse(arguments.RootElement, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.Tools)!.Flags.ShouldBe(flags);
+        PermissionTool.Parse(arguments.RootElement, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.GrantedTools)!.Flags.ShouldBe(flags);
     }
 
     [Theory]
@@ -137,7 +138,7 @@ public sealed class BridgedTurnTests : IDisposable
     {
         using JsonDocument arguments = JsonDocument.Parse("""{"tool_name":"Edit","input":{"file_path":"/etc/hosts","old_string":"a","new_string":"b"},"tool_use_id":"t1"}""");
 
-        PermissionRequest request = PermissionTool.Parse(arguments.RootElement, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.Tools)!;
+        PermissionRequest request = PermissionTool.Parse(arguments.RootElement, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.GrantedTools)!;
 
         (request.Effect, request.Verdict, request.Command).ShouldBe((ToolEffect.Writes, ToolVerdict.OutsideFolder, (string?)null));
     }
@@ -166,18 +167,90 @@ public sealed class BridgedTurnTests : IDisposable
         events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
     }
 
-    /// <summary>Y-1, recorded: the sandbox could not start the command; the turn ends rather than let the agent retry.</summary>
+    /// <summary>
+    /// Feature 0006, section 3.6: the model's command arrives as the bridge's run; Core decides and runs it (the CLI asks
+    /// no permission tool for it), and the adapter passes the call on as Core's command tool.
+    /// </summary>
     [Fact]
-    public async Task A_command_the_sandbox_cannot_start_ends_the_turn_as_sandbox_unavailable()
+    public async Task A_run_call_is_decided_and_run_by_core_and_passes_on_as_a_command()
     {
-        FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("bash-allowed-sandbox-unavailable"));
+        _fixture.EnqueueBridged(CommandsSucceed(Recorded.Lines("bash-ask-every-call")).Select(AdapterFixture.AsContract9));
+        _fixture.Host.Decision = new PermissionAllowed();
 
         List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
 
-        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Failed);
-        events[^1].ShouldBe(new TurnFailed(RunErrorKind.SandboxUnavailable, Retryable: false, RetryAfter: null, "sandbox_unavailable"));
-        events.OfType<UsageReported>().ShouldBeEmpty();
-        process.Input.ShouldHaveSingleItem();
+        events[^1].ShouldBe(new TurnCompleted());
+        List<ToolCallStarted> started = [.. events.OfType<ToolCallStarted>()];
+        List<ToolCallStarted> commands = [.. started.Where(call => call.Effect == ToolEffect.Runs)];
+        commands.ShouldNotBeEmpty();
+        commands.ShouldAllBe(call => call.Name == "Bash" && call.Verdict == ToolVerdict.Allowed);
+        _fixture.Host.Requests.ShouldAllBe(request => request.Effect != ToolEffect.Runs);
+        _fixture.Host.Commands.Select(command => command.Request.CallId).ShouldBe(commands.Select(call => call.CallId));
+        _fixture.Host.Commands.ShouldAllBe(command => command.Request.Tool == "Bash" && command.Request.Command != null);
+        _fixture.Replies.ShouldContain(reply => reply.Text == "ok" && !reply.IsError);
+    }
+
+    /// <summary>bash-ask-every-call with its two commands' results made successes (the recording's failed on Y-1): what a command that ran returns.</summary>
+    private static IEnumerable<string> CommandsSucceed(IEnumerable<string> lines) =>
+        lines.Select(line => line.Contains("tool_result", StringComparison.Ordinal) && line.Contains("apply-seccomp", StringComparison.Ordinal)
+            ? line.Replace("\"is_error\":true", "\"is_error\":false", StringComparison.Ordinal)
+            : line);
+
+    /// <summary>The tripwire holds for run as for any call: a success Core never allowed ran without Saffron.</summary>
+    [Fact]
+    public async Task A_run_success_core_refused_is_a_breach()
+    {
+        _fixture.EnqueueBridged(CommandsSucceed(Recorded.Lines("bash-ask-every-call")).Select(AdapterFixture.AsContract9));
+        _fixture.Host.Decision = new PermissionAllowed();
+        _fixture.Host.CommandAnswer = new CommandReply("The user denied this.", IsError: true, Allowed: false);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        _fixture.Replies.ShouldContain(reply => reply.IsError && reply.Text == "The user denied this.");
+        _fixture.Log.Lines.ShouldContain(line => line.Contains("Tool policy breach: Bash", StringComparison.Ordinal));
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+    }
+
+    /// <summary>The CLI's own Bash is never granted: asked for, it is refused; run anyway, it is a breach (feature 0006, section 3.6).</summary>
+    [Fact]
+    public async Task The_clis_own_bash_is_refused_when_asked_and_a_breach_when_it_runs()
+    {
+        _fixture.EnqueueBridged(CommandsSucceed(Recorded.Lines("bash-ask-every-call")));
+        _fixture.Host.Decide = (request, _) => Task.FromResult<PermissionDecision>(request.Verdict == ToolVerdict.Allowed ? new PermissionAllowed() : new PermissionDenied("no"));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        List<PermissionRequest> bash = [.. _fixture.Host.Requests.Where(request => request.Tool == SpawnContract.CliBash)];
+        bash.ShouldNotBeEmpty();
+        bash.ShouldAllBe(request => request.Verdict == ToolVerdict.NotGranted && request.Effect != ToolEffect.Runs && request.Command == null);
+        _fixture.Host.Requests.ShouldNotContain(request => request.Tool == "Bash");
+        events.OfType<ToolCallStarted>().ShouldContain(call => call.Name == SpawnContract.CliBash);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+    }
+
+    [Fact]
+    public void A_run_call_without_a_tool_use_id_or_a_command_is_not_read()
+    {
+        FolderPolicy folder = FolderPolicy.Scratchpad(Recorded.WorkingDirectory);
+        JsonElement meta = JsonElement.Parse("""{"claudecode/toolUseId":"toolu_1"}""");
+
+        PermissionTool.ParseCommand(new BridgeCall("run", JsonElement.Parse("""{"command":"ls"}"""), null), folder, SpawnContract.GrantedTools).ShouldBeNull();
+        PermissionTool.ParseCommand(new BridgeCall("run", JsonElement.Parse("""{"command":""}"""), meta), folder, SpawnContract.GrantedTools).ShouldBeNull();
+        PermissionTool.ParseCommand(new BridgeCall("run", JsonElement.Parse("""{"cmd":"ls"}"""), meta), folder, SpawnContract.GrantedTools).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_run_call_is_a_command_request_with_its_description_timeout_and_flags()
+    {
+        BridgeCall call = new(
+            "run", JsonElement.Parse("""{"command":"npm test","description":"Run the tests","timeout":90000,"run_in_background":true}"""),
+            JsonElement.Parse("""{"claudecode/toolUseId":"toolu_7"}"""));
+
+        (PermissionRequest request, double? timeout) = PermissionTool.ParseCommand(call, FolderPolicy.Scratchpad(Recorded.WorkingDirectory), SpawnContract.GrantedTools)!.Value;
+
+        (request.CallId, request.Tool, request.Effect, request.Verdict, request.Command, request.Reason, request.Flags)
+            .ShouldBe(("toolu_7", "Bash", ToolEffect.Runs, ToolVerdict.Allowed, "npm test", "Run the tests", PermissionFlags.Background));
+        timeout.ShouldBe(90000);
     }
 
     /// <summary>Y-4: the claimed bridge's connection ended; the turn fails at once.</summary>

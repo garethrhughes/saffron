@@ -75,6 +75,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>The home folder the engine is given; a test that needs a real one sets it before the engine is made.</summary>
     public string HomeDirectory { get; set; } = FakeProvider.HomeDirectory;
 
+    /// <summary>Where the engine runs commands (feature 0006): a plain child process, so the engine's part can be tested anywhere.</summary>
+    public FakeCommandSandbox CommandSandbox { get; } = new();
+
     /// <summary>The runtime's own login folder, which no project may be or be inside.</summary>
     public string RuntimeFolder => Path.Combine(HomeDirectory, ".runtime");
 
@@ -104,6 +107,7 @@ public sealed class EngineFixture : IAsyncDisposable
             Processes = Processes,
             Notifier = Notifier,
             Changes = Changes,
+            CommandSandbox = CommandSandbox,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

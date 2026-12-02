@@ -20,7 +20,7 @@ public sealed class FolderPolicyTests
     private static readonly FolderPolicy InWorktree = new(Worktree, FolderKind.Worktree, [GitDirectory, Common]);
     private static readonly FolderPolicy InCheckout = new(Checkout, FolderKind.Checkout, [Common, Checkout + "/.husky"]);
 
-    private static ToolVerdict Verdict(FolderPolicy folder, string tool, string inputJson) => FolderToolPolicy.Verdict(tool, inputJson, folder, SpawnContract.Tools);
+    private static ToolVerdict Verdict(FolderPolicy folder, string tool, string inputJson) => FolderToolPolicy.Verdict(tool, inputJson, folder, SpawnContract.GrantedTools);
 
     private static string FilePath(string path) => $$"""{"file_path":"{{path}}","content":"x"}""";
 

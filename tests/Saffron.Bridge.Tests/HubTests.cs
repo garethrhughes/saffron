@@ -83,7 +83,7 @@ public sealed class HubTests : IAsyncLifetime
         using BridgeRun run = OpenRun();
         await using TestBridgeConnection bridge = await ClaimAsync(run);
 
-        await bridge.WriteAsync(new CallFrame(7, JsonElement.Parse(Arguments)));
+        await bridge.WriteAsync(new CallFrame(7, JsonElement.Parse(Arguments), "approve"));
         AnswerFrame answer = (await bridge.ReadAsync()).ShouldBeOfType<AnswerFrame>();
 
         answer.Id.ShouldBe(7);
@@ -98,8 +98,8 @@ public sealed class HubTests : IAsyncLifetime
         await using TestBridgeConnection bridge = await ClaimAsync(run);
         _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse(Arguments)));
-        await bridge.WriteAsync(new CallFrame(2, JsonElement.Parse(Arguments)));
+        await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse(Arguments), "approve"));
+        await bridge.WriteAsync(new CallFrame(2, JsonElement.Parse(Arguments), "approve"));
         await WaitUntilAsync(() => _handler.Calls.Count == 2);
         _handler.Gate.SetResult();
 
@@ -114,7 +114,7 @@ public sealed class HubTests : IAsyncLifetime
         await using TestBridgeConnection bridge = await ClaimAsync(run);
         _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await bridge.WriteAsync(new CallFrame(3, JsonElement.Parse(Arguments)));
+        await bridge.WriteAsync(new CallFrame(3, JsonElement.Parse(Arguments), "approve"));
         await WaitUntilAsync(() => _handler.Calls.Count == 1);
         await bridge.WriteAsync(new CancelFrame(3));
 
@@ -174,7 +174,7 @@ public sealed class HubTests : IAsyncLifetime
         using BridgeRun run = OpenRun();
         await using TestBridgeConnection bridge = await TestBridgeConnection.ConnectAsync(_hub.Endpoint.SocketPath);
 
-        await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse(Arguments)));
+        await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse(Arguments), "approve"));
 
         (await bridge.ReadAsync()).ShouldBeNull();
         (await _log.WaitForAsync(1052)).ShouldContain("protocol");
@@ -186,7 +186,7 @@ public sealed class HubTests : IAsyncLifetime
     {
         using BridgeRun run = OpenRun();
 
-        await ShouldBeRefusedAsync(run, run.FormatCapability(), "protocol_version", version: 2);
+        await ShouldBeRefusedAsync(run, run.FormatCapability(), "protocol_version", version: 1);
     }
 
     [Fact]
@@ -348,7 +348,7 @@ public sealed class HubTests : IAsyncLifetime
         BridgeRun run = OpenRun();
         await using TestBridgeConnection bridge = await ClaimAsync(run);
         _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await bridge.WriteAsync(new CallFrame(4, JsonElement.Parse(Arguments)));
+        await bridge.WriteAsync(new CallFrame(4, JsonElement.Parse(Arguments), "approve"));
         await WaitUntilAsync(() => _handler.Calls.Count == 1);
 
         run.Dispose();

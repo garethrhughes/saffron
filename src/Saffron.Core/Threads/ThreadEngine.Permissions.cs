@@ -129,7 +129,8 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Section 5.1: the call's row is found or made, the call decided by rule or the user asked, and the answer returned once durable.</summary>
-    private async ValueTask<PermissionDecision> DecideAsync(ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken)
+    private async ValueTask<PermissionDecision> DecideAsync(
+        ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, CancellationToken cancellationToken, string? commandsUnavailable = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -155,7 +156,7 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
-            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? []);
+            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable);
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
@@ -434,6 +435,9 @@ internal sealed partial class ThreadEngine
         public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => engine.NoteProcessAsync(entry, mark);
 
         public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken) => engine.ForgetProcessAsync(entry, run);
+
+        public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken) =>
+            engine.RunCommandAsync(entry, turn, granted, stepExecutionId, request, timeout, cancellationToken);
     }
 
     // Section 10: names, codes, kinds, counts and times only. Never a command, a note, an input, a rule's words or text.

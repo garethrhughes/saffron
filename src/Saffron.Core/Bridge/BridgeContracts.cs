@@ -8,10 +8,13 @@ namespace Saffron.Core.Bridge;
 /// <param name="Sha256">Lower-case hex SHA-256 of the published executable, a build-time constant.</param>
 public sealed record BridgeOptions(string ExecutablePath, string Sha256);
 
-/// <summary>The hub's answer to one forwarded call: the tool result's text, or a short error code. Exactly one is set.</summary>
-public readonly record struct BridgeReply(string? Text, string? ErrorCode)
+/// <summary>The hub's answer to one forwarded call: the tool result's text, or a short error code. Exactly one is set. <paramref name="IsError"/> marks the text as a failed tool result.</summary>
+public readonly record struct BridgeReply(string? Text, string? ErrorCode, bool IsError = false)
 {
     public static BridgeReply Answer(string text) => new(text, null);
+
+    /// <summary>A tool result that says the call failed (MCP's <c>isError</c>): a command that exited non-zero, timed out or was refused.</summary>
+    public static BridgeReply Failure(string text) => new(text, null, IsError: true);
 
     public static BridgeReply Error(string code) => new(null, code);
 }
@@ -25,7 +28,19 @@ public interface IBridgeHandler
     /// <param name="arguments">The <c>tools/call</c> arguments, unparsed.</param>
     /// <param name="cancellationToken">Cancelled when the runtime cancels the call (<c>notifications/cancelled</c>) or the run is revoked.</param>
     ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A call of one of the bridge's tools by name (slice 2e: <c>approve</c> or <c>run</c>), with the request's <c>_meta</c>.
+    /// A handler that knows only the permission tool answers the arguments alone, and refuses any other tool.
+    /// </summary>
+    ValueTask<BridgeReply> HandleAsync(BridgeCall forwarded, CancellationToken cancellationToken) =>
+        string.Equals(forwarded.Tool, Saffron.Bridge.Protocol.Mcp.McpResults.ApproveTool, StringComparison.Ordinal)
+            ? HandleAsync(forwarded.Arguments, cancellationToken)
+            : ValueTask.FromResult(BridgeReply.Error(BridgeHub.UnknownToolCode));
 }
+
+/// <summary>One forwarded <c>tools/call</c>: the tool's name, its arguments and the request's <c>_meta</c> (null when it had none), each as the runtime sent it.</summary>
+public sealed record BridgeCall(string Tool, JsonElement Arguments, JsonElement? Meta);
 
 /// <summary>
 /// The in-app hub (ADR 0008; feature 0003, section 2.4). One per app instance. A run is opened before each spawn and

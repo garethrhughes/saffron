@@ -83,6 +83,9 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     /// <summary>What the send check approved for this turn: the pin it runs (infosec F9).</summary>
     public RuntimeApproval? Approval { get; init; }
 
+    /// <summary>The sandbox policy of the turn's commands (feature 0006, section 3.3), set once its folder is known; null before, and for a turn that never started.</summary>
+    public Commands.SandboxPolicy? CommandPolicy { get; set; }
+
     /// <summary>Completes when the turn has ended and everything it wrote is committed.</summary>
     public Task Completion => _done.Task;
 
@@ -198,6 +201,15 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>Open calls a fixed rule refused, by call id: their result is written <c>refused</c> (DQ-58).</summary>
     public HashSet<string> Refused { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The folder the thread's last command ended in, inside its working folder (feature 0006, section 3.4): the next
+    /// command starts there. Null at the start of each turn: a turn's first command starts in the working folder.
+    /// </summary>
+    public string? CommandDirectory { get; set; }
+
+    /// <summary>What each command that ran wrote, kept whole (up to the runner's cap) for its <c>tool_result</c>, by call id, until the result arrives.</summary>
+    public Dictionary<string, Commands.CommandResult> CommandResults { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The failure card while the thread is Failed; null otherwise (section 5.2).</summary>
     public FailureCard? Failure { get; set; }

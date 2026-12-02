@@ -385,7 +385,7 @@ public sealed partial class ClaudeCodeProvider
                             return signal;
                         }
 
-                        string? mismatch = InitVerifier.FirstMismatch(init, work, SpawnContract.SessionId(session), SpawnContract.Tools);
+                        string? mismatch = InitVerifier.FirstMismatch(init, work, SpawnContract.SessionId(session), SpawnContract.CliTools);
                         LogInit(init, mismatch);
                         if (mismatch is not null)
                         {

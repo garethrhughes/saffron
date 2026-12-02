@@ -25,6 +25,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     public string? HomeDirectory { get; init; }
 
     /// <summary>
+    /// Where every agent command runs (feature 0006; ADR 0038): the platform's sandbox, registered by the head. Null where
+    /// there is none (macOS and Windows while commands are paused there): every command is then refused by a fixed rule.
+    /// </summary>
+    public Commands.ICommandSandbox? CommandSandbox { get; init; }
+
+    /// <summary>
     /// The in-app hub the runtime's bridge reaches (feature 0003, section 2.4). Given by the head. None: every run it would
     /// open is refused, so a turn with tools fails closed.
     /// </summary>
@@ -157,7 +163,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
-            loggers.CreateLogger<ThreadEngine>());
+            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>()), options.HomeDirectory, loggers.CreateLogger<ThreadEngine>());
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }

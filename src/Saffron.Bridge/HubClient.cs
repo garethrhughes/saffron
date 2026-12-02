@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text.Json;
 using Saffron.Bridge.Protocol;
+using McpToolNames = Saffron.Bridge.Protocol.Mcp.McpResults;
 
 namespace Saffron.Bridge;
 
@@ -74,7 +75,9 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
         return new HubConnection(null, BridgeCodes.HubRefused);
     }
 
-    public async Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken)
+    public Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken) => CallAsync(McpToolNames.ApproveTool, arguments, meta: null, cancellationToken);
+
+    public async Task<HubAnswer> CallAsync(string tool, JsonElement arguments, JsonElement? meta, CancellationToken cancellationToken)
     {
         long id = Interlocked.Increment(ref _nextId);
         TaskCompletionSource<HubAnswer> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -86,7 +89,7 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
                 throw new HubUnavailableException(BridgeCodes.HubLost);
             }
 
-            await WriteAsync(new CallFrame(id, arguments)).ConfigureAwait(false);
+            await WriteAsync(new CallFrame(id, arguments, tool, meta)).ConfigureAwait(false);
             try
             {
                 return await answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -156,7 +159,7 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
             {
                 if (_waiting.TryGetValue(answer.Id, out TaskCompletionSource<HubAnswer>? waiting))
                 {
-                    waiting.TrySetResult(new HubAnswer(answer.Text, answer.Text is null ? answer.Error ?? BridgeCodes.HubLost : null));
+                    waiting.TrySetResult(new HubAnswer(answer.Text, answer.Text is null ? answer.Error ?? BridgeCodes.HubLost : null, answer.Text is not null && answer.IsError));
                 }
             }
         }

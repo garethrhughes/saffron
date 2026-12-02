@@ -11,7 +11,7 @@ namespace Saffron.Providers.ClaudeCode;
 /// <param name="ClaudeHome">The user's own CLI folder (<c>~/.claude</c>): hidden from commands (R-014's login file).</param>
 /// <param name="WorkingDirectory">The thread's folder: readable again inside the hidden data folder.</param>
 /// <param name="Kind">Which protected set the deny rules name (feature 0004, section 5.1).</param>
-/// <param name="WriteProtected">The git dir, the common dir and a tree hooks folder: commands may not write them (<c>denyWrite</c>, section 5.3).</param>
+/// <param name="WriteProtected">The git dir, the common dir and a tree hooks folder: file tools may not write them (section 5.3). From slice 2e commands are kept off them by Saffron's sandbox, not by <c>denyWrite</c>.</param>
 public sealed record PolicyPaths(string DataDirectory, string ClaudeHome, string WorkingDirectory, FolderKind Kind = FolderKind.Scratchpad, IReadOnlyList<string>? WriteProtected = null);
 
 /// <summary>What a turn with tools needs to reach the hub (feature 0003, sections 2.4 and 3.1). The capability is secret: never logged or written.</summary>
@@ -32,9 +32,11 @@ public static class SpawnContract
     /// placeholder deny rules (infosec F1, V-15). 4: the version-manager files' deny rules (infosec C2 of the
     /// second round). 5: slice 2b's bridge, prompt tool, Bash, ask rules and sandbox keys (feature 0003, section 3). 6:
     /// slice 2c's git environment, the git deny rules, the project policy and <c>denyWrite</c> (feature 0004, section 5.5),
-    /// and the isolation canary in the preflight (section 7).
+    /// and the isolation canary in the preflight (section 7). 7 and 8: review rounds 3 and 4 of slice 2c (the git pin). 9:
+    /// slice 2e (feature 0006, section 3.6; proposal 0002, section 6): Bash removed, the bridge's <c>run</c> allowed, the
+    /// <c>sandbox</c> keys and the three Bash deny rules gone, <c>init</c> no longer checks <c>sandbox_enabled</c>.
     /// </summary>
-    public const int Version = 8;
+    public const int Version = 9;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -52,8 +54,17 @@ public static class SpawnContract
     /// <summary>The one MCP server the CLI is given (section 3.2).</summary>
     public const string BridgeServerName = "saffron-bridge";
 
-    /// <summary>The bridge's one tool, as the CLI names it: the permission prompt tool (section 3.2).</summary>
+    /// <summary>The bridge's permission tool, as the CLI names it: the permission prompt tool (section 3.2).</summary>
     public const string PromptTool = "mcp__saffron-bridge__approve";
+
+    /// <summary>
+    /// The bridge's command tool, as the CLI names it (slice 2e, feature 0006, section 3.6): every command runs in Saffron's
+    /// sandbox through it. The policy allows it, so the CLI asks no permission tool for it: the hub decides inside the call.
+    /// </summary>
+    public const string RunTool = "mcp__saffron-bridge__run";
+
+    /// <summary>Core's name for the command tool (<c>ScratchpadPolicy.CommandTool</c>), which the adapter maps <see cref="RunTool"/> to and from.</summary>
+    public const string CoreCommandTool = "Bash";
 
     /// <summary>How often the bridge tells the CLI a call is still waiting (section 5.4).</summary>
     public const int ProgressSeconds = 60;
@@ -110,13 +121,6 @@ public static class SpawnContract
         ["GIT_OPTIONAL_LOCKS"] = "0",
         ["GIT_TERMINAL_PROMPT"] = "0",
     };
-
-    /// <summary>
-    /// The CLI-side second lock on commits, pushes and pull requests, for every thread (feature 0004, section 6.4). S3's
-    /// measured syntax; V2c-10 found them applied to compound commands but not to <c>git -C x push</c>, which the hub's
-    /// guard refuses.
-    /// </summary>
-    public static IReadOnlyList<string> GitDenyRules { get; } = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(gh pr:*)"];
 
     /// <summary>What an agent may not edit in a worktree or checkout, before a tree hooks folder (feature 0004, section 5.5).</summary>
     private static readonly string[] ProjectDenyRules = ["Edit(./.git)", "Edit(./.git/**)", "Edit(./.mcp.json)", "Edit(./.vscode/**)", "Edit(./.idea/**)"];
@@ -194,8 +198,17 @@ public static class SpawnContract
         return environment;
     }
 
-    /// <summary>The six built-in tools a Scratchpad thread may use from slice 2b (feature 0003, section 3.7), in the order they are passed.</summary>
-    public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"];
+    /// <summary>
+    /// The tools Core grants a thread with tools (<c>ScratchpadPolicy.Tools</c>): the five file tools and the command tool,
+    /// which the CLI reaches as <see cref="RunTool"/>. An adapter given any other set refuses the turn.
+    /// </summary>
+    public static IReadOnlyList<string> GrantedTools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", CoreCommandTool];
+
+    /// <summary>The CLI's built-in tools from slice 2e, in the order <c>--tools</c> passes them: the five file tools. Bash is not one (feature 0006, section 3.6).</summary>
+    public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write"];
+
+    /// <summary>What the CLI's <c>init</c> must list with tools, and what its calls are checked against: the file tools and the bridge's <see cref="RunTool"/>.</summary>
+    public static IReadOnlyList<string> CliTools { get; } = [.. Tools, RunTool];
 
     /// <summary>The built-in tools the 2b policy denies by name, which removes them from the model's context (section 3.3).</summary>
     public static IReadOnlyList<string> DeniedTools { get; } = ["WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"];
@@ -204,7 +217,21 @@ public static class SpawnContract
     public static IReadOnlyList<string> TextOnlyDeniedTools { get; } = ["Bash", .. DeniedTools];
 
     /// <summary>The tool names the adapter knows; it and Core (through <c>IProvider.KnownToolNames</c>) log them as they are, any other as <c>other</c> (infosec F6).</summary>
-    public static IReadOnlyList<string> KnownTools { get; } = [.. Tools, .. DeniedTools];
+    public static IReadOnlyList<string> KnownTools { get; } = [.. GrantedTools, RunTool, CliBash, .. DeniedTools];
+
+    /// <summary>
+    /// What the CLI's own Bash is called on Core's side, should it ever be used: a name Core never grants, so the call is
+    /// not granted and a success is a breach (feature 0006, section 3.6). The policy denies Bash and <c>--tools</c> leaves it out.
+    /// </summary>
+    public const string CliBash = "Bash (CLI)";
+
+    /// <summary>The name Core knows a CLI tool by: <see cref="RunTool"/> is Core's command tool, the CLI's own Bash is <see cref="CliBash"/>; every other name is the CLI's own.</summary>
+    public static string CoreName(string cliName) => cliName switch
+    {
+        RunTool => CoreCommandTool,
+        CoreCommandTool => CliBash,
+        _ => cliName,
+    };
 
     /// <summary>
     /// The policy of a text-only turn, passed inline with <c>--settings</c>: slice 2a's, unchanged (feature 0002,
@@ -213,17 +240,25 @@ public static class SpawnContract
     /// </summary>
     public static string PolicySettings { get; } = WriteTextOnlyPolicy();
 
-    /// <summary>The granted set is the empty set (a text-only turn) or exactly <see cref="Tools"/>, in any order.</summary>
+    /// <summary>The granted set is the empty set (a text-only turn) or exactly <see cref="GrantedTools"/>, in any order.</summary>
     public static bool IsSupportedToolSet(IReadOnlyCollection<string> tools)
     {
         ArgumentNullException.ThrowIfNull(tools);
-        return tools.Count == 0 || (tools.Count == Tools.Count && tools.Distinct(StringComparer.Ordinal).Count() == Tools.Count && tools.All(Tools.Contains));
+        return tools.Count == 0 || (tools.Count == GrantedTools.Count && tools.Distinct(StringComparer.Ordinal).Count() == GrantedTools.Count && tools.All(GrantedTools.Contains));
+    }
+
+    /// <summary>What the CLI is checked against for Core's granted set: none for a text-only turn, else <see cref="CliTools"/>.</summary>
+    public static IReadOnlyList<string> CliToolsFor(IReadOnlyCollection<string> granted)
+    {
+        ArgumentNullException.ThrowIfNull(granted);
+        return granted.Count == 0 ? [] : CliTools;
     }
 
     /// <summary>
-    /// The argument list of a turn (section 3.2). With tools: the bridge as the only MCP server, its tool as the permission
-    /// prompt tool, the six tools and the 2b policy. Without (departure X2b-B1): slice 2a's text-only contract, with
-    /// <c>--permission-prompts none</c> and no bridge. Departure X-1: never <c>--permission-mode</c>.
+    /// The argument list of a turn (section 3.2). With tools: the bridge as the only MCP server, its <c>approve</c> as the
+    /// permission prompt tool, the five file tools and the policy (from slice 2e the command tool is the bridge's <c>run</c>,
+    /// so no Bash). Without (departure X2b-B1): slice 2a's text-only contract, with <c>--permission-prompts none</c> and no
+    /// bridge. Departure X-1: never <c>--permission-mode</c>.
     /// </summary>
     public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null)
     {
@@ -231,7 +266,7 @@ public static class SpawnContract
         ArgumentNullException.ThrowIfNull(tools);
         if (!IsSupportedToolSet(tools))
         {
-            throw new NotSupportedException("This adapter runs with no tools or with the six Scratchpad tools in this slice.");
+            throw new NotSupportedException("This adapter runs with no tools or with the five file tools and the command tool.");
         }
 
         if (tools.Count > 0 && bridge is null)
@@ -305,12 +340,12 @@ public static class SpawnContract
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
     }
 
-    /// <summary>The preflight (feature 0002, section 2.5; feature 0003, section 3.6): the turn contract with the six tools and the bridge, fresh folders, and no token variable at all.</summary>
+    /// <summary>The preflight (feature 0002, section 2.5; feature 0003, section 3.6): the turn contract with tools and the bridge, fresh folders, and no token variable at all.</summary>
     public static ProcessStart Preflight(RuntimePin pin, NewSession session, string modelAlias, string configDirectory, string workDirectory, IReadOnlyDictionary<string, string> passThrough, BridgeLaunch bridge, GitPin? git = null)
     {
         ArgumentNullException.ThrowIfNull(pin);
         return new ProcessStart(
-            pin.ResolvedPath, Arguments(modelAlias, session, Tools, bridge), Environment(passThrough, configDirectory, token: null, bridge, git), workDirectory, OwnSession: true, KillOnParentExit: true);
+            pin.ResolvedPath, Arguments(modelAlias, session, GrantedTools, bridge), Environment(passThrough, configDirectory, token: null, bridge, git), workDirectory, OwnSession: true, KillOnParentExit: true);
     }
 
     /// <summary>The name, in Saffron's data folder, of a git folder that never exists (review round 4).</summary>
@@ -318,9 +353,9 @@ public static class SpawnContract
 
     /// <summary>
     /// Review round 4 (contract 8): a turn with no repository of its own (the Scratchpad, My checkout of a folder that is not
-    /// one) has its git pointed at a folder in Saffron's data folder that is never made. The agent cannot make it: the
-    /// sandbox hides the data folder from commands and file tools are held to the working folder. So a <c>.git</c> an agent
-    /// writes in its folder is never read: git says there is no repository.
+    /// one) has its git pointed at a folder in Saffron's data folder that is never made. The agent cannot make it: Saffron's
+    /// command sandbox hides the data folder from commands and file tools are held to the working folder. So a <c>.git</c>
+    /// an agent writes in its folder is never read: git says there is no repository. Core pins a command's git the same way.
     /// </summary>
     public static GitPin NoRepository(string dataDirectory, string workingDirectory) => new(Path.Combine(dataDirectory, NoRepositoryFolder), workingDirectory);
 
@@ -351,10 +386,12 @@ public static class SpawnContract
     }
 
     /// <summary>
-    /// The 2b policy (section 3.3): every granted tool asks (so every call reaches the prompt tool first, O-1 b), the
-    /// other tools and the bridge's own tool denied, 2a's placeholder rules, reads and writes outside the working folder
-    /// blocked, the sandbox on and required, with no unsandboxed commands, no auto-allow, the data folder and
-    /// <c>~/.claude</c> hidden from reads and the thread's folder readable again (O-6), hooks off.
+    /// The policy (feature 0003, section 3.3, as slice 2e changes it, feature 0006, section 3.6): every file tool asks (so
+    /// every call reaches the prompt tool first, O-1 b); the bridge's <c>run</c> allowed, so the hub decides it inside the
+    /// call; the other tools, Bash and the bridge's own permission tool denied; 2a's placeholder rules or the project's;
+    /// reads and writes outside the working folder blocked; hooks off. No <c>sandbox</c> keys: with no Bash the CLI's sandbox
+    /// guards nothing, and Saffron's own sandbox runs every command. The git deny rules went with Bash: the hub's git guard
+    /// and the read-only git folders hold that lock.
     /// </summary>
     public static string Policy(PolicyPaths paths)
     {
@@ -371,18 +408,17 @@ public static class SpawnContract
             }
 
             writer.WriteEndArray();
+            writer.WriteStartArray("allow");
+            writer.WriteStringValue(RunTool);
+            writer.WriteEndArray();
             writer.WriteStartArray("deny");
             foreach (string tool in DeniedTools)
             {
                 writer.WriteStringValue(tool);
             }
 
+            writer.WriteStringValue(CoreCommandTool);
             writer.WriteStringValue(PromptTool);
-            foreach (string rule in GitDenyRules)
-            {
-                writer.WriteStringValue(rule);
-            }
-
             if (paths.Kind == FolderKind.Scratchpad)
             {
                 WritePlaceholderRules(writer);
@@ -395,35 +431,6 @@ public static class SpawnContract
             writer.WriteEndArray();
             writer.WriteBoolean("blockReadsOutsideWorkingDirectories", true);
             writer.WriteBoolean("blockWritesOutsideWorkingDirectories", true);
-            writer.WriteEndObject();
-            writer.WriteStartObject("sandbox");
-            writer.WriteBoolean("enabled", true);
-            writer.WriteBoolean("failIfUnavailable", true);
-            writer.WriteBoolean("allowUnsandboxedCommands", false);
-            writer.WriteBoolean("autoAllowBashIfSandboxed", false);
-            writer.WriteStartObject("filesystem");
-            writer.WriteStartArray("denyRead");
-            writer.WriteStringValue(paths.DataDirectory);
-            writer.WriteStringValue(paths.ClaudeHome);
-            writer.WriteEndArray();
-            writer.WriteStartArray("allowRead");
-            writer.WriteStringValue(paths.WorkingDirectory);
-            writer.WriteEndArray();
-
-            // Section 5.3 (O-1 a): commands get read-only git. Absent when there is nothing to protect: the CLI ignores an
-            // entry for a path that does not exist, and the before-spawn check makes sure each one does.
-            if (paths.WriteProtected is { Count: > 0 } writeProtected)
-            {
-                writer.WriteStartArray("denyWrite");
-                foreach (string folder in writeProtected)
-                {
-                    writer.WriteStringValue(folder);
-                }
-
-                writer.WriteEndArray();
-            }
-
-            writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteBoolean("disableAllHooks", true);
             writer.WriteEndObject();

@@ -51,14 +51,14 @@ public sealed class McpServerTests
     }
 
     [Fact]
-    public async Task Tools_list_offers_only_approve()
+    public async Task Tools_list_offers_approve_and_run()
     {
         await using McpSession session = new(_hub);
 
         await session.SendAsync(McpSession.Request("0", "tools/list"));
         JsonObject reply = await session.ReceiveAsync();
 
-        reply["result"]!["tools"]!.AsArray().ShouldHaveSingleItem()!["name"]!.GetValue<string>().ShouldBe("approve");
+        reply["result"]!["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run"]);
     }
 
     [Fact]
@@ -108,6 +108,23 @@ public sealed class McpServerTests
         call.ArgumentsJson.ShouldBe(BashArguments);
         reply["id"]!.GetValue<int>().ShouldBe(1);
         reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("""{"behavior":"allow"}""");
+    }
+
+    [Fact]
+    public async Task A_run_call_is_forwarded_with_its_name_and_meta_less_the_progress_token_and_a_failed_answer_is_isError()
+    {
+        await using McpSession session = new(_hub);
+
+        await session.SendAsync(McpSession.RunCall("4", """{"command":"false","timeout":5000}""", "toolu_42", progressToken: 3));
+        ScriptedHub.PendingCall call = await _hub.NextCallAsync();
+        call.Answer.SetResult(new HubAnswer("Exit code 1", null, IsError: true));
+        JsonObject reply = await session.ReceiveAsync();
+
+        call.Tool.ShouldBe("run");
+        call.ArgumentsJson.ShouldBe("""{"command":"false","timeout":5000}""");
+        call.MetaJson.ShouldBe("""{"claudecode/toolUseId":"toolu_42"}""");
+        reply["result"]!["content"]![0]!["text"]!.GetValue<string>().ShouldBe("Exit code 1");
+        reply["result"]!["isError"]!.GetValue<bool>().ShouldBeTrue();
     }
 
     [Fact]

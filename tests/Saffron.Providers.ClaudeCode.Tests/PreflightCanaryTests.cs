@@ -170,7 +170,7 @@ public sealed class PreflightCanaryTests : IDisposable
         folders.ShouldBe([Repository, WorktreeFolder]);
         _fixture.Launcher.Starts.Count.ShouldBe(3);
         string policyB = _fixture.Launcher.Starts[2].Arguments[_fixture.Launcher.Starts[2].Arguments.ToList().IndexOf("--settings") + 1];
-        policyB.ShouldContain("\"denyWrite\":[\"" + Path.Combine(Repository, ".git", "worktrees", "wt") + "\",\"" + Path.Combine(Repository, ".git") + "\"]");
+        policyB.ShouldContain("\"Edit(./.git)\"");
         (_fixture.Launcher.Starts[1].Environment["GIT_DIR"], _fixture.Launcher.Starts[1].Environment["GIT_WORK_TREE"]).ShouldBe((Path.Combine(Repository, ".git"), Repository));
         (_fixture.Launcher.Starts[2].Environment["GIT_DIR"], _fixture.Launcher.Starts[2].Environment["GIT_WORK_TREE"]).ShouldBe((Path.Combine(Repository, ".git", "worktrees", "wt"), WorktreeFolder));
         _fixture.Launcher.Starts[0].Environment["GIT_DIR"].ShouldBe(Path.Combine(AdapterFixture.DataDirectory, "no-git-repository"));

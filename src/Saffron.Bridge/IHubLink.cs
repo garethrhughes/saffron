@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Saffron.Bridge;
 
-/// <summary>The hub's answer to one forwarded call: the tool result's text, or a short error code. Exactly one is set.</summary>
-public readonly record struct HubAnswer(string? Text, string? Error);
+/// <summary>The hub's answer to one forwarded call: the tool result's text, or a short error code. Exactly one is set. <paramref name="IsError"/> marks a failed tool result.</summary>
+public readonly record struct HubAnswer(string? Text, string? Error, bool IsError = false);
 
 /// <summary>Where the bridge sends each <c>tools/call</c> (feature 0003, section 2.3): the in-app hub, or nothing when it is gone.</summary>
 public interface IHubLink
@@ -14,6 +14,12 @@ public interface IHubLink
     /// <paramref name="cancellationToken"/> tells the hub the runtime cancelled the call.
     /// </summary>
     Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same for a named tool of the bridge's (slice 2e), with the request's <c>_meta</c> as sent (its progress token
+    /// left out). A link that predates the second tool forwards the arguments alone.
+    /// </summary>
+    Task<HubAnswer> CallAsync(string tool, JsonElement arguments, JsonElement? meta, CancellationToken cancellationToken) => CallAsync(arguments, cancellationToken);
 }
 
 /// <summary>The hub cannot answer. <see cref="Code"/> is one of <see cref="BridgeCodes"/>, never content.</summary>
@@ -45,6 +51,9 @@ public sealed class DeadHubLink(string code) : IHubLink
     public string Code { get; } = code;
 
     public Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken) =>
+        Task.FromException<HubAnswer>(new HubUnavailableException(Code));
+
+    public Task<HubAnswer> CallAsync(string tool, JsonElement arguments, JsonElement? meta, CancellationToken cancellationToken) =>
         Task.FromException<HubAnswer>(new HubUnavailableException(Code));
 }
 

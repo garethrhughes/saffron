@@ -164,8 +164,8 @@ internal sealed class SocketBridgeRun : BridgeRun
         AnswerFrame? answer;
         try
         {
-            BridgeReply reply = await _handler.HandleAsync(call.Arguments, waiting.Cancel.Token).ConfigureAwait(false);
-            answer = new AnswerFrame(call.Id, reply.Text, reply.Text is null ? reply.ErrorCode ?? BridgeHub.HandlerFailedCode : null);
+            BridgeReply reply = await _handler.HandleAsync(new BridgeCall(call.Tool, call.Arguments, call.Meta), waiting.Cancel.Token).ConfigureAwait(false);
+            answer = new AnswerFrame(call.Id, reply.Text, reply.Text is null ? reply.ErrorCode ?? BridgeHub.HandlerFailedCode : null, reply.Text is not null && reply.IsError);
         }
         catch (OperationCanceledException) when (waiting.Cancel.IsCancellationRequested)
         {

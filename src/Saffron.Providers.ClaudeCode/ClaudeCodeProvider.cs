@@ -45,28 +45,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string BridgeChanged = "bridge_changed";
     private const string BridgeUnverified = "bridge_unverified";
     private const string BridgeLost = "bridge_lost";
-    private const string SandboxUnavailable = "sandbox_unavailable";
     private const string UnexpectedControl = "stream_unexpected_control";
     private const string ProcessIsolationUnsupported = "process_isolation_unsupported";
     private const string ProcessUnreadable = "process_unreadable";
     private const string Undecided = "Undecided";
-
-    /// <summary>
-    /// Y-1: what a Bash result starts with when the sandbox's helper could not start the command (AppArmor's user-namespace
-    /// restriction on the owner's machine): the command never ran, and no command will.
-    /// </summary>
-    private const string SandboxHelperFailure = "Exit code 1\napply-seccomp:";
-
-    /// <summary>
-    /// Z-3 (V2c-4): what a Bash result starts with in a main checkout on CLI 2.1.333, where the CLI's own <c>bwrap</c> options
-    /// bind <c>.git</c> read-only and then fail to bind over the missing <c>config.lock</c>: no command can start there.
-    /// </summary>
-    private const string SandboxBindFailure = "Exit code 1\nbwrap: Can't create file at ";
-
-    /// <summary>The file Z-3's failure names, which tells it from any other bind failure.</summary>
-    private const string CheckoutConfigLock = "/.git/config.lock";
-
-    private const string SandboxCheckoutGit = "sandbox_checkout_git";
 
     /// <summary>Z-1's pending record, in the thread's state folder: what was absent before a project turn that has not been tidied yet.</summary>
     private const string PendingLeftoversFile = "leftovers.pending.json";
@@ -388,7 +370,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 switch (StreamLineParser.Parse(line))
                 {
                     case InitLine init:
-                        string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, request.GrantedTools);
+                        string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools));
                         LogInit(init, mismatch);
                         if (mismatch is not null)
                         {
@@ -458,12 +440,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         // On the line that carries the whole call: its input is complete, and the tool has not run (V-7).
                         foreach (ToolUseBlock use in assistant.ToolUses)
                         {
-                            ToolVerdict verdict = FolderToolPolicy.Verdict(use.Name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
-                            ToolEffect effect = FolderToolPolicy.Effect(use.Name);
-                            string loggedName = ToolNames.ForLog(use.Name, KnownToolNames);
-                            open.Add(new OpenCall(use.Id, use.Name, loggedName, verdict, FolderToolPolicy.ListsPaths(use.Name, use.InputJson), _time.GetTimestamp()));
+                            // Feature 0006, section 3.6: the bridge's run is Core's command tool; the CLI's own Bash is never granted.
+                            string name = SpawnContract.CoreName(use.Name);
+                            ToolVerdict verdict = FolderToolPolicy.Verdict(name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
+                            ToolEffect effect = FolderToolPolicy.Effect(name);
+                            string loggedName = ToolNames.ForLog(name, KnownToolNames);
+                            open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, use.InputJson), _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, use.InputJson.Length);
-                            yield return new ToolCallStarted(use.Id, use.Name, effect, FolderToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
+                            yield return new ToolCallStarted(use.Id, name, effect, FolderToolPolicy.Target(use.InputJson, request.WorkingDirectory), use.InputJson, verdict);
                         }
 
                         break;
@@ -514,21 +498,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             ToolOutcome outcome = bridged && block.IsError && !hubAllowed ? ToolOutcome.Denied : FolderToolPolicy.Outcome(call.Verdict, block.IsError, block.Decision);
                             ToolResultSeen(_logger, call.LoggedName, outcome, block.Text.Length, block.OmittedBlocks, openMilliseconds);
                             yield return new ToolResult(call.Id, outcome, block.Text, block.OmittedBlocks);
-                            if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && block.Text.StartsWith(SandboxHelperFailure, StringComparison.Ordinal))
-                            {
-                                // Y-1: the sandbox cannot start a command on this machine. The agent is not left to retry.
-                                killReason = SandboxUnavailable;
-                                failure = new TurnFailed(RunErrorKind.SandboxUnavailable, Retryable: false, RetryAfter: null, SandboxUnavailable);
-                                break;
-                            }
-
-                            if (bridged && hubAllowed && block.IsError && call.Name == "Bash" && IsCheckoutConfigLockFailure(block.Text))
-                            {
-                                // Z-3: no command can start in this checkout with this CLI version. The agent is not left to retry.
-                                killReason = SandboxCheckoutGit;
-                                failure = new TurnFailed(RunErrorKind.SandboxCheckoutGit, Retryable: false, RetryAfter: null, SandboxCheckoutGit);
-                                break;
-                            }
                         }
 
                         break;
@@ -675,19 +644,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
         {
             // Tidied again before the thread's next turn: removing only what is still empty and listed is safe to repeat.
         }
-    }
-
-    /// <summary>Z-3: the first line of the result is the CLI's bind failure on a checkout's <c>.git/config.lock</c>.</summary>
-    private static bool IsCheckoutConfigLockFailure(string text)
-    {
-        if (!text.StartsWith(SandboxBindFailure, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        int end = text.IndexOf('\n', SandboxBindFailure.Length);
-        string line = end < 0 ? text : text[..end];
-        return line.Contains(CheckoutConfigLock + ":", StringComparison.Ordinal);
     }
 
     /// <summary>Set by the turn when its stop found a breach; read once the turn's enumerator has ended.</summary>

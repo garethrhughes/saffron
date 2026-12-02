@@ -32,14 +32,33 @@ public sealed class McpResultTests
     }
 
     [Fact]
-    public void The_one_tool_is_approve_with_the_input_schema_s3_used()
+    public void The_first_tool_is_approve_with_the_input_schema_s3_used()
     {
         string json = JsonSerializer.Serialize(McpResults.ToolsList(Server), McpJsonContext.Default.ToolsListResult);
-        JsonObject tool = JsonNode.Parse(json)!["tools"]!.AsArray().ShouldHaveSingleItem()!.AsObject();
+        JsonObject tool = JsonNode.Parse(json)!["tools"]!.AsArray()[0]!.AsObject();
         JsonObject recordedTool = RecordedResult("0")["tools"]!.AsArray()[0]!.AsObject();
 
         tool["name"]!.GetValue<string>().ShouldBe(McpResults.ApproveTool);
         tool["inputSchema"]!["properties"]!.ToJsonString().ShouldBe(recordedTool["inputSchema"]!["properties"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void The_second_tool_is_run_with_bashs_fields_less_the_two_the_sandbox_does_not_have()
+    {
+        string json = JsonSerializer.Serialize(McpResults.ToolsList(Server), McpJsonContext.Default.ToolsListResult);
+        JsonObject tool = JsonNode.Parse(json)!["tools"]!.AsArray()[1]!.AsObject();
+
+        tool["name"]!.GetValue<string>().ShouldBe(McpResults.RunTool);
+        tool["inputSchema"]!["properties"]!.AsObject().Select(pair => pair.Key + ":" + pair.Value!["type"]).ShouldBe(["command:string", "description:string", "timeout:number"]);
+        tool["inputSchema"]!["required"]!.ToJsonString().ShouldBe("""["command"]""");
+        tool["description"]!.GetValue<string>().ShouldContain("There is no network");
+    }
+
+    [Fact]
+    public void A_failed_call_result_says_isError_and_a_good_one_leaves_it_out()
+    {
+        JsonSerializer.Serialize(McpResults.CallText(Server, "Exit code 1", isError: true), McpJsonContext.Default.CallToolResult).ShouldContain("\"isError\":true");
+        JsonSerializer.Serialize(McpResults.CallText(Server, "ok"), McpJsonContext.Default.CallToolResult).ShouldNotContain("isError");
     }
 
     [Fact]

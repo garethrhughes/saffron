@@ -160,7 +160,7 @@ public sealed class AdapterFixture : IDisposable
     };
 
     /// <summary>A turn with the six Scratchpad tools granted (slice 2b).</summary>
-    public TurnRequest ToolRequest(SessionRef? session = null) => Request(session, tools: SpawnContract.Tools);
+    public TurnRequest ToolRequest(SessionRef? session = null) => Request(session, tools: SpawnContract.GrantedTools);
 
     /// <summary>
     /// The next process is a CLI that, once given the message, claims the run as a verified bridge would, writes
@@ -200,9 +200,9 @@ public sealed class AdapterFixture : IDisposable
                         continue;
                     }
 
-                    foreach (string arguments in Calls(line))
+                    foreach ((string tool, string arguments, string? meta) in BridgeCalls(line))
                     {
-                        BridgeReply reply = await run.CallAsync(arguments, CancellationToken.None);
+                        BridgeReply reply = await run.CallAsync(tool, arguments, meta, CancellationToken.None);
                         lock (Replies)
                         {
                             Replies.Add(reply);
@@ -223,7 +223,24 @@ public sealed class AdapterFixture : IDisposable
         return process;
     }
 
-    /// <summary>A recorded 2a init made into what 2b's CLI writes: the bridge connected, the six tools, the sandbox on.</summary>
+    /// <summary>
+    /// A recorded 2b line made into what the CLI writes under contract 9 (feature 0006, section 3.6; C-3 recorded the shape
+    /// with CLI 2.1.334): the bridge's <c>run</c> where the CLI's own Bash was, in the init's list and in each tool use.
+    /// </summary>
+    public static string AsContract9(string line)
+    {
+        if (StreamLineParser.Parse(line) is not InitLine)
+        {
+            // The model's Bash call, made the bridge's run: the same input, as the CLI names the tool.
+            return line.Replace("\"name\":\"Bash\"", "\"name\":\"" + SpawnContract.RunTool + "\"", StringComparison.Ordinal);
+        }
+
+        JsonObject init = JsonNode.Parse(line)!.AsObject();
+        init["tools"] = new JsonArray([.. init["tools"]!.AsArray().Select(tool => (JsonNode)JsonValue.Create(tool!.GetValue<string>() == "Bash" ? SpawnContract.RunTool : tool.GetValue<string>())!)]);
+        return init.ToJsonString();
+    }
+
+    /// <summary>A recorded 2a init made into what the CLI writes with tools: the bridge connected, the five file tools and the bridge's run.</summary>
     public static string WithBridge(string line)
     {
         if (StreamLineParser.Parse(line) is not InitLine)
@@ -233,12 +250,31 @@ public sealed class AdapterFixture : IDisposable
 
         JsonObject init = JsonNode.Parse(line)!.AsObject();
         init["mcp_servers"] = new JsonArray(new JsonObject { ["name"] = "saffron-bridge", ["status"] = "connected", ["source"] = "dynamic" });
-        init["tools"] = new JsonArray([.. SpawnContract.Tools.Select(tool => (JsonNode)JsonValue.Create(tool)!)]);
+        init["tools"] = new JsonArray([.. SpawnContract.CliTools.Select(tool => (JsonNode)JsonValue.Create(tool)!)]);
         init["sandbox_enabled"] = true;
         return init.ToJsonString();
     }
 
     /// <summary>The permission-tool arguments for each call on an assistant line, as the CLI sends them (V2b-1).</summary>
+    /// <summary>
+    /// The bridge calls the CLI makes for an assistant line's tool uses: <c>run</c> for the bridge's command tool, with its
+    /// input and the tool-use id in <c>_meta</c> (C-3); <c>approve</c> for every other tool.
+    /// </summary>
+    public static IEnumerable<(string Tool, string Arguments, string? Meta)> BridgeCalls(string line)
+    {
+        if (StreamLineParser.Parse(line) is not AssistantLine assistant)
+        {
+            yield break;
+        }
+
+        foreach (ToolUseBlock use in assistant.ToolUses)
+        {
+            yield return use.Name == SpawnContract.RunTool
+                ? ("run", use.InputJson, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
+                : ("approve", $$"""{"tool_name":{{JsonSerializer.Serialize(use.Name)}},"input":{{use.InputJson}},"tool_use_id":{{JsonSerializer.Serialize(use.Id)}}}""", null);
+        }
+    }
+
     public static IEnumerable<string> Calls(string line)
     {
         if (StreamLineParser.Parse(line) is not AssistantLine assistant)

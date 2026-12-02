@@ -30,7 +30,7 @@ public sealed partial class VendorWordsTests
     /// Slice 2a's contract (feature 0002, section 3.1, departure X-1; AC-25): every flag of the turn, the tool policy
     /// passed with <c>--settings</c>, and any <c>CLAUDE_</c> variable.
     /// </summary>
-    [GeneratedRegex(@"CLAUDE_|--permission-prompts|--permission-mode|--settings\b|--tools\b|--model\b|--resume\b|--session-id|--input-format|--output-format|--verbose\b|blockReadsOutsideWorkingDirectories|blockWritesOutsideWorkingDirectories|disableAllHooks|Edit\(\*\)|Write\(\*\)|denyWrite|Bash\(git |Bash\(gh |scrub-mode stubs")]
+    [GeneratedRegex(@"CLAUDE_|--permission-prompts|--permission-mode|--settings\b|--tools\b|--model\b|--resume\b|--session-id|--input-format|--output-format|--verbose\b|blockReadsOutsideWorkingDirectories|blockWritesOutsideWorkingDirectories|disableAllHooks|Edit\(\*\)|Write\(\*\)|denyWrite|Bash\(git |Bash\(gh |mcp__saffron-bridge__|scrub-mode stubs")]
     private static partial Regex ToolContractWord();
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed partial class VendorWordsTests
     {
         string adapter = string.Concat(SourceFiles(RepositoryRoot.Combine("src", AdapterProject)).Select(File.ReadAllText));
 
-        foreach (string word in (string[])["--permission-prompts", "--settings", "--tools", "blockReadsOutsideWorkingDirectories", "disableAllHooks", "Edit(*)", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "denyWrite", "Bash(git commit:*)", "Bash(gh pr:*)", "scrub-mode stubs"])
+        foreach (string word in (string[])["--permission-prompts", "--settings", "--tools", "blockReadsOutsideWorkingDirectories", "disableAllHooks", "Edit(*)", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "denyWrite", "mcp__saffron-bridge__run", "scrub-mode stubs"])
         {
             ToolContractWord().IsMatch(word).ShouldBeTrue(word);
             adapter.ShouldContain(word, Case.Sensitive);

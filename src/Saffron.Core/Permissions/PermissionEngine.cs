@@ -36,6 +36,12 @@ public static class PermissionRules
     /// <summary>A file tool's path or pattern in a git folder (feature 0004, section 5.1).</summary>
     public const string GitDir = "fixed:git_dir";
 
+    /// <summary>
+    /// A command on a machine where Saffron's sandbox cannot run (feature 0006, section 3.5; proposal 0002, section 4):
+    /// refused before the thread's rules, so no Always allow can run a command outside the sandbox.
+    /// </summary>
+    public const string SandboxUnavailable = "fixed:sandbox_unavailable";
+
     /// <summary>The catching rule as the card says it (DQ-36).</summary>
     public const string EveryCommandSentence = "Every command asks first in this thread.";
 }
@@ -83,7 +89,8 @@ public sealed record PermissionEvaluation(PermissionOutcome Outcome, string? By,
 /// </summary>
 public static class PermissionEngine
 {
-    public static PermissionEvaluation Evaluate(PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules)
+    /// <param name="commandsUnavailable">What the agent is told when no command can run on this machine (the sandbox is missing or failed its self-test); null when commands can run.</param>
+    public static PermissionEvaluation Evaluate(PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -127,6 +134,11 @@ public static class PermissionEngine
         if (request.Effect != ToolEffect.Runs || request.Command is not string command)
         {
             return PermissionEvaluation.Deny(PermissionRules.NotGranted, PermissionMessages.NotGranted);
+        }
+
+        if (commandsUnavailable is not null)
+        {
+            return PermissionEvaluation.Deny(PermissionRules.SandboxUnavailable, commandsUnavailable);
         }
 
         // Feature 0004, section 6.2: before the thread's rules, so no Always allow can let a commit or push through.

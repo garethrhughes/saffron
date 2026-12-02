@@ -68,6 +68,24 @@ public sealed class PermissionEngineTests
     }
 
     [Fact]
+    public void A_command_on_a_machine_where_commands_cannot_run_is_refused_by_a_fixed_rule_before_any_thread_rule()
+    {
+        PermissionRequest request = Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "ls");
+        CommandRule always = CommandRule.Exact("r1", "Bash", "ls");
+
+        PermissionEvaluation evaluation = PermissionEngine.Evaluate(request, Granted, [always], commandsUnavailable: "Commands can't run here.");
+
+        evaluation.ShouldBe(PermissionEvaluation.Deny(PermissionRules.SandboxUnavailable, "Commands can't run here."));
+    }
+
+    [Fact]
+    public void A_file_tool_still_works_where_commands_cannot_run()
+    {
+        PermissionEngine.Evaluate(Request("Read", ToolEffect.Reads, ToolVerdict.Allowed), Granted, [], commandsUnavailable: "x")
+            .ShouldBe(PermissionEvaluation.Allow(PermissionBy.Fixed, PermissionRules.Folder));
+    }
+
+    [Fact]
     public void A_command_with_no_rule_asks_the_user_with_the_offer()
     {
         PermissionEvaluation evaluation = Evaluate(Request("Bash", ToolEffect.Runs, ToolVerdict.Allowed, command: "npm install --save-dev msw"));

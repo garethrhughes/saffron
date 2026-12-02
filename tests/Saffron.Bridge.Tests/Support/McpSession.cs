@@ -91,6 +91,10 @@ internal sealed class McpSession : IAsyncDisposable
     public static string Notification(string method, string paramsJson = "{}") =>
         $$"""{"jsonrpc":"2.0","method":"{{method}}","params":{{paramsJson}}}""";
 
+    /// <summary>A <c>tools/call</c> of <c>run</c> as CLI 2.1.334 sends it (C-3): the tool-use id and the progress token in <c>_meta</c>.</summary>
+    public static string RunCall(string idJson, string argumentsJson, string toolUseId, int progressToken) =>
+        Request(idJson, "tools/call", $$$"""{"name":"run","arguments":{{{argumentsJson}}},"_meta":{"claudecode/toolUseId":"{{{toolUseId}}}","progressToken":{{{progressToken}}}}}""");
+
     public static string ApproveCall(string idJson, string argumentsJson, int? progressToken = null)
     {
         string meta = progressToken is int token ? $$""","_meta":{"progressToken":{{token}}}""" : string.Empty;
@@ -116,9 +120,11 @@ internal sealed class ScriptedHub : IHubLink
         }
     }
 
-    public async Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken)
+    public Task<HubAnswer> CallAsync(JsonElement arguments, CancellationToken cancellationToken) => CallAsync("approve", arguments, meta: null, cancellationToken);
+
+    public async Task<HubAnswer> CallAsync(string tool, JsonElement arguments, JsonElement? meta, CancellationToken cancellationToken)
     {
-        PendingCall call = new(arguments.GetRawText(), cancellationToken);
+        PendingCall call = new(arguments.GetRawText(), cancellationToken) { Tool = tool, MetaJson = meta?.GetRawText() };
         await _arrived.Writer.WriteAsync(call, CancellationToken.None);
         try
         {
@@ -134,6 +140,10 @@ internal sealed class ScriptedHub : IHubLink
     internal sealed class PendingCall(string argumentsJson, CancellationToken token)
     {
         public string ArgumentsJson { get; } = argumentsJson;
+
+        public string Tool { get; init; } = "approve";
+
+        public string? MetaJson { get; init; }
 
         public CancellationToken Token { get; } = token;
 

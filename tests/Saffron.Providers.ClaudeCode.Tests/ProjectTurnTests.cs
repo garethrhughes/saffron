@@ -213,19 +213,6 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
-    public async Task A_command_failing_on_config_lock_ends_the_turn_as_sandbox_checkout_git()
-    {
-        // Z-3, recorded (V2c-4): in a main checkout every sandboxed command fails before it starts.
-        _fixture.EnqueueBridged(Recorded.Lines("project-checkout-sandbox-config-lock", cwd: _checkout));
-
-        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
-
-        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Failed);
-        events[^1].ShouldBe(Refused(RunErrorKind.SandboxCheckoutGit, "sandbox_checkout_git"));
-        events.OfType<UsageReported>().ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task What_the_cli_leaves_in_a_checkout_is_tidied_after_the_turn()
     {
         // Z-1 (V2c-2), done by the stand-in CLI as it starts: an empty placeholder, a git-dir entry and the exclude block.

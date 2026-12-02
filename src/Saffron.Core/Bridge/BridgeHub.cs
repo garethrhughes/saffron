@@ -22,6 +22,9 @@ public sealed partial class BridgeHub : IBridgeHub, IAsyncDisposable
     /// <summary>What a call is answered with when its handler failed.</summary>
     public const string HandlerFailedCode = "hub_error";
 
+    /// <summary>What a call of a tool the run's handler does not serve is answered with.</summary>
+    public const string UnknownToolCode = "unknown_tool";
+
     private const UnixFileMode SocketMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     private readonly BridgeOptions _bridge;

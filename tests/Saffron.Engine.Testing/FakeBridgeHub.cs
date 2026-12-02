@@ -96,6 +96,26 @@ public sealed class FakeBridgeRun : BridgeRun
     /// A call the bridge forwards: the handler's reply, or <see cref="RevokedCode"/> once the run is revoked. Cancelling
     /// <paramref name="cancellationToken"/> is the runtime's <c>notifications/cancelled</c>.
     /// </summary>
+    /// <summary>A call of one of the bridge's tools by name (slice 2e), with the request's <c>_meta</c> as the bridge forwards it.</summary>
+    public async Task<BridgeReply> CallAsync(string tool, string argumentsJson, string? metaJson, CancellationToken cancellationToken)
+    {
+        if (IsRevoked)
+        {
+            return BridgeReply.Error(RevokedCode);
+        }
+
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _revoked.Token);
+        try
+        {
+            BridgeCall call = new(tool, JsonElement.Parse(argumentsJson), metaJson is null ? null : JsonElement.Parse(metaJson));
+            return await Handler.HandleAsync(call, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_revoked.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return BridgeReply.Error(RevokedCode);
+        }
+    }
+
     public async Task<BridgeReply> CallAsync(string argumentsJson, CancellationToken cancellationToken)
     {
         if (IsRevoked)

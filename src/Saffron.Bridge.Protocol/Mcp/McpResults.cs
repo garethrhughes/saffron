@@ -26,7 +26,9 @@ public sealed record InitializeResult(
     [property: JsonPropertyName("capabilities")] ServerCapabilities Capabilities,
     [property: JsonPropertyName("serverInfo")] ServerInfo ServerInfo);
 
-public sealed record SchemaProperty([property: JsonPropertyName("type")] string Type);
+public sealed record SchemaProperty(
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
 
 public sealed record InputSchema(
     [property: JsonPropertyName("type")] string Type,
@@ -48,7 +50,8 @@ public sealed record TextContent([property: JsonPropertyName("type")] string Typ
 public sealed record CallToolResult(
     [property: JsonPropertyName("content")] IReadOnlyList<TextContent> Content,
     [property: JsonPropertyName("resultType")] string ResultType,
-    [property: JsonPropertyName("_meta")] ResultMeta Meta);
+    [property: JsonPropertyName("_meta")] ResultMeta Meta,
+    [property: JsonPropertyName("isError"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsError = false);
 
 /// <summary>The results the bridge sends (section 2.3). The bridge builds every answer here, so their shapes are tested in one place.</summary>
 public static class McpResults
@@ -62,8 +65,33 @@ public static class McpResults
     /// </summary>
     public static readonly IReadOnlyList<string> SupportedVersions = [ProtocolVersion, "2025-11-25", "2025-06-18"];
 
-    /// <summary>The one tool the bridge offers in slice 2b: the permission tool.</summary>
+    /// <summary>The permission tool (slice 2b): the runtime asks it before a file tool runs.</summary>
     public const string ApproveTool = "approve";
+
+    /// <summary>
+    /// Saffron's command tool (slice 2e, proposal 0002, section 2; ADR 0038): every agent command runs in Saffron's own
+    /// sandbox through it. Bash's shape, without <c>run_in_background</c> or <c>dangerouslyDisableSandbox</c>.
+    /// </summary>
+    public const string RunTool = "run";
+
+    /// <summary>
+    /// What the model is told about <see cref="RunTool"/>: what the sandbox allows (S10's <c>run_server.py</c> wording, with
+    /// which Haiku and Sonnet were as fluent as with Bash). The limits are the command runner's (feature 0006, section 3.4).
+    /// </summary>
+    public const string RunDescription =
+        "Runs a shell command (bash) on the user's machine and returns its output.\n\n"
+        + "The command runs in a sandbox:\n"
+        + "- The working folder is the project folder, and it is the only place you can write, apart from /tmp.\n"
+        + "- /tmp is private to each call and is empty at the start of every call.\n"
+        + "- There is no network: downloads, package installs and API calls fail.\n"
+        + "- The rest of the home folder is not visible.\n"
+        + "- The repository's .git folder can be read but not written: git status, log and diff work; commit, add and checkout do not.\n"
+        + "- The working directory carries over from one call to the next (a `cd` stays in effect). Environment variables, shell functions and background processes do not.\n"
+        + "- Every process the command started is ended when the call returns.\n"
+        + "- Standard input is empty: a command that waits for input gets end of file.\n\n"
+        + "Use it to run tests, builds, git, scripts and other programs. To read, search or edit files, prefer the Read, Grep, Glob, Edit and Write tools.\n\n"
+        + "Quote paths that contain spaces. Chain dependent commands with `&&`. Output over 30000 characters is cut in the middle. "
+        + "The default timeout is 120000 ms (2 minutes); the most is 600000 ms (10 minutes).";
 
     private const string Complete = "complete";
     private const string TextType = "text";
@@ -81,6 +109,17 @@ public static class McpResults
         },
         ["tool_name", "input"]);
 
+    /// <summary>What <see cref="RunTool"/> takes: Bash's own fields, less the two the sandbox does not have.</summary>
+    private static readonly InputSchema RunInput = new(
+        ObjectType,
+        new Dictionary<string, SchemaProperty>(StringComparer.Ordinal)
+        {
+            ["command"] = new(StringType, "The command to run"),
+            ["description"] = new(StringType, "What the command does, in 5 to 10 words"),
+            ["timeout"] = new("number", "Timeout in milliseconds (up to 600000)"),
+        },
+        ["command"]);
+
     private static readonly ServerCapabilities Tools = new(new ToolsCapability());
 
     public static DiscoverResult Discover(ServerInfo server) => new([ProtocolVersion], Tools, Complete, new ResultMeta(server));
@@ -91,11 +130,17 @@ public static class McpResults
     public static InitializeResult Initialize(ServerInfo server, string? requested) =>
         new(requested is not null && SupportedVersions.Contains(requested, StringComparer.Ordinal) ? requested : ProtocolVersion, Tools, server);
 
+    /// <summary>The bridge's two tools (slice 2e): the permission tool, and the command tool. The runtime's policy decides which the model sees.</summary>
     public static ToolsListResult ToolsList(ServerInfo server) =>
-        new([new ToolDefinition(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput)], Complete, new ResultMeta(server));
+        new(
+            [new ToolDefinition(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new ToolDefinition(RunTool, RunDescription, RunInput)],
+            Complete, new ResultMeta(server));
 
-    /// <summary>A tool result whose one text block is <paramref name="text"/>, the hub's answer as given.</summary>
-    public static CallToolResult CallText(ServerInfo server, string text) => new([new TextContent(TextType, text)], Complete, new ResultMeta(server));
+    /// <summary>The bridge's tool names.</summary>
+    public static bool IsTool(string name) => name is ApproveTool or RunTool;
+
+    /// <summary>A tool result whose one text block is <paramref name="text"/>, the hub's answer as given; <paramref name="isError"/> marks a failed call.</summary>
+    public static CallToolResult CallText(ServerInfo server, string text, bool isError = false) => new([new TextContent(TextType, text)], Complete, new ResultMeta(server), isError);
 }
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]

@@ -13,6 +13,10 @@ namespace Saffron.Providers.ClaudeCode.Bridge;
 /// is where they are read, checked against the folder policy (the same verdict the tripwire uses), handed to Core,
 /// and answered <c>{"behavior":"allow"}</c> or <c>{"behavior":"deny","message":…}</c>. It remembers what it allowed
 /// and denied, for the tripwire (section 4.5). Never logs an input, a command or a message.
+///
+/// Slice 2e (feature 0006, section 3.6): it also serves the bridge's <c>run</c>, Saffron's command tool. The CLI calls
+/// it with the command's own fields and its tool-use id in <c>_meta</c>; Core decides it and runs it in Saffron's sandbox
+/// (<see cref="ITurnHost.RunCommandAsync"/>), and what it allowed is remembered for the tripwire as for any call.
 /// </summary>
 public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, TurnClock clock, ILogger logger, CancellationToken turn) : IBridgeHandler
 {
@@ -21,6 +25,12 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     /// <summary>The reply when Core could not decide (it stopped, or could not write): the CLI treats an error as not allowed (V2b-6).</summary>
     public const string UndecidedCode = "undecided";
+
+    /// <summary>What the agent is told when a command call cannot be read: nothing ran.</summary>
+    public const string UnreadableCommandMessage = "Saffron could not read this command request, so nothing ran.";
+
+    /// <summary>The key under the request's <c>_meta</c> where the CLI puts the call's tool-use id (C-3, CLI 2.1.334).</summary>
+    public const string ToolUseIdKey = "claudecode/toolUseId";
 
     private const string Allow = "{\"behavior\":\"allow\"}";
 
@@ -50,6 +60,18 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
     }
 
+    /// <summary>A call of one of the bridge's tools: <c>approve</c> as in slice 2b, <c>run</c> from 2e; any other is refused.</summary>
+    public ValueTask<BridgeReply> HandleAsync(BridgeCall forwarded, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(forwarded);
+        return forwarded.Tool switch
+        {
+            Saffron.Bridge.Protocol.Mcp.McpResults.ApproveTool => HandleAsync(forwarded.Arguments, cancellationToken),
+            Saffron.Bridge.Protocol.Mcp.McpResults.RunTool => RunAsync(forwarded, cancellationToken),
+            _ => ValueTask.FromResult(BridgeReply.Error(BridgeHub.UnknownToolCode)),
+        };
+    }
+
     public async ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         if (Parse(arguments, FolderPolicy.For(request), request.GrantedTools) is not PermissionRequest asked)
@@ -67,15 +89,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         {
             PermissionDecision decision = await host.RequestPermissionAsync(asked, either.Token).ConfigureAwait(false);
             allowed = decision is PermissionAllowed;
-            lock (_gate)
-            {
-                if (!_answers.TryGetValue(asked.CallId, out Queue<bool>? answers))
-                {
-                    _answers[asked.CallId] = answers = new Queue<bool>();
-                }
-
-                answers.Enqueue(allowed);
-            }
+            Remember(asked.CallId, allowed);
 
             return BridgeReply.Answer(decision is PermissionDenied denied ? DenyText(denied.Message) : Allow);
         }
@@ -91,6 +105,92 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         finally
         {
             clock.RequestEnded(asked.CallId, allowed);
+        }
+    }
+
+    private async ValueTask<BridgeReply> RunAsync(BridgeCall forwarded, CancellationToken cancellationToken)
+    {
+        if (ParseCommand(forwarded, FolderPolicy.For(request), request.GrantedTools) is not { } parsed)
+        {
+            PermissionToolCall(logger, "unreadable", ToolEffect.Runs, ToolVerdict.NotGranted, PermissionFlags.None);
+            return BridgeReply.Failure(UnreadableCommandMessage);
+        }
+
+        (PermissionRequest asked, double? timeout) = parsed;
+        PermissionToolCall(logger, SpawnContract.CoreCommandTool, asked.Effect, asked.Verdict, asked.Flags);
+        using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn);
+        clock.RequestStarted();
+        bool allowed = false;
+        try
+        {
+            CommandReply reply = await host.RunCommandAsync(asked, timeout, either.Token).ConfigureAwait(false);
+            allowed = reply.Allowed;
+            Remember(asked.CallId, allowed);
+            return reply.IsError ? BridgeReply.Failure(reply.Text) : BridgeReply.Answer(reply.Text);
+        }
+        catch (OperationCanceledException)
+        {
+            return BridgeReply.Error(UndecidedCode);
+        }
+        catch (Exception failure) when (failure is Core.Storage.StoreWriteException or InvalidOperationException)
+        {
+            // Core could not make the call durable: nothing ran on it.
+            return BridgeReply.Error(UndecidedCode);
+        }
+        finally
+        {
+            clock.RequestEnded(asked.CallId, allowed);
+        }
+    }
+
+    /// <summary>
+    /// A <c>run</c> call as a permission request for Core's command tool, with the agent's timeout; null when its arguments
+    /// are not an object with a non-empty string <c>command</c>, or its <c>_meta</c> has no tool-use id to tie it to the
+    /// call the tripwire sees. The verdict is the folder policy's for a command; the flags are set as for Bash, should the
+    /// model send Bash's fields, so the fixed rules refuse them.
+    /// </summary>
+    public static (PermissionRequest Request, double? Timeout)? ParseCommand(BridgeCall forwarded, FolderPolicy folder, IReadOnlyCollection<string> granted)
+    {
+        ArgumentNullException.ThrowIfNull(forwarded);
+        ArgumentNullException.ThrowIfNull(folder);
+        JsonElement input = forwarded.Arguments;
+        if (forwarded.Meta is not JsonElement meta || meta.ValueKind != JsonValueKind.Object
+            || !meta.TryGetProperty(ToolUseIdKey, out JsonElement id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 } callId
+            || input.ValueKind != JsonValueKind.Object || StringField(input, "command") is not { Length: > 0 } command)
+        {
+            return null;
+        }
+
+        double? timeout = input.TryGetProperty("timeout", out JsonElement asked) && asked.ValueKind == JsonValueKind.Number && asked.TryGetDouble(out double value) ? value : null;
+        PermissionFlags flags = PermissionFlags.None;
+        if (IsSet(input, "dangerouslyDisableSandbox"))
+        {
+            flags |= PermissionFlags.UnsandboxedRequested;
+        }
+
+        if (IsSet(input, "run_in_background"))
+        {
+            flags |= PermissionFlags.Background;
+        }
+
+        string inputJson = input.GetRawText();
+        string tool = SpawnContract.CoreCommandTool;
+        PermissionRequest parsed = new(
+            callId, tool, ToolEffect.Runs, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.Verdict(tool, inputJson, folder, granted),
+            command, StringField(input, "description"), flags);
+        return (parsed, timeout);
+    }
+
+    private void Remember(string callId, bool allowed)
+    {
+        lock (_gate)
+        {
+            if (!_answers.TryGetValue(callId, out Queue<bool>? answers))
+            {
+                _answers[callId] = answers = new Queue<bool>();
+            }
+
+            answers.Enqueue(allowed);
         }
     }
 
@@ -111,6 +211,9 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             return null;
         }
 
+        // Feature 0006, section 3.6: the CLI's own Bash is never granted, so an ask for it is refused; the bridge's run is
+        // Core's command tool (the CLI does not ask for it: the policy allows it, and the hub decides inside the call).
+        tool = SpawnContract.CoreName(tool);
         string inputJson = input.GetRawText();
         ToolEffect effect = FolderToolPolicy.Effect(tool);
         string? command = effect == ToolEffect.Runs ? StringField(input, "command") : null;
