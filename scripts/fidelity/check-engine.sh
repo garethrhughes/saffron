@@ -42,10 +42,15 @@ PARTS="${PARTS:-a b c d runtime twice real release}"
 CANARY="canary7391"
 CHILD_MARK="sleep 86399"
 DATA="$OUT/data"
+# The build channel names the data folder and the application id (ADR 0044): a Debug build is saffron-dev, a
+# Release build saffron. CHANNEL is the one SAFFRON_APP was built on.
+case "$CONFIGURATION" in Release) CHANNEL="${CHANNEL:-saffron}" ;; *) CHANNEL="${CHANNEL:-saffron-dev}" ;; esac
+APPLICATION_ID="dev.saffron.app${CHANNEL#saffron}"
+APPLICATION_ID="${APPLICATION_ID/-/.}"
 # A fixture keeps its data in a folder of its own, never the one the real app uses.
-APPDATA="$DATA/saffron-fixtures/saffron"
+APPDATA="$DATA/saffron-fixtures/$CHANNEL"
 STATUS=0
-REAL_SAFFRON="${XDG_DATA_HOME:-$HOME/.local/share}/saffron"
+REAL_SAFFRON="${XDG_DATA_HOME:-$HOME/.local/share}/$CHANNEL"
 REAL_KEYRINGS="${XDG_DATA_HOME:-$HOME/.local/share}/keyrings"
 touch "$OUT/started"
 
@@ -79,7 +84,7 @@ if has a; then
   [ -f "$APPDATA/saffron.db" ] && ok "a: the database is in the run's own data folder" || bad "a: no database in $APPDATA"
   expect "a: closing the window stopped the engine" 1 "$(logged "$APPDATA" 'The engine stopped')"
   expect "a: no provider child is left after the quit" "$BEFORE_CHILDREN" "$(children)"
-  expect "a: a fixture wrote nothing to the folder the real app uses" 0 "$(find "$DATA/saffron" -type f 2> /dev/null | wc -l)"
+  expect "a: a fixture wrote nothing to the folder the real app uses" 0 "$(find "$DATA/$CHANNEL" -type f 2> /dev/null | wc -l)"
   expect "a: the canary is in no log file" 0 "$(grep -r -l "$CANARY" "$APPDATA/logs" 2> /dev/null | wc -l)"
   expect "a: the dummy token is in no file" 0 "$(grep -r -a -l 'sk-test-token-0123' "$DATA" 2> /dev/null | wc -l)"
   ls "$APPDATA/scratch" > "$OUT/scratch-after-a.txt" 2> /dev/null
@@ -115,10 +120,10 @@ if has twice; then
   command -v gapplication > /dev/null || fail "gapplication is not installed"
   # Inside the session, before the driver looks: the same head launched a second time on the same data,
   # then an activation sent to the running one from outside, as a desktop could send it.
-  BEFORE_DRIVER="'$SAFFRON_APP' --fidelity-fixture engine --theme dark > \"\$OUT/second.log\" 2>&1; echo \$? > \"\$OUT/second.exit\"; sleep 2; gapplication launch dev.saffron.app.fixture; sleep 3; "
+  BEFORE_DRIVER="'$SAFFRON_APP' --fidelity-fixture engine --theme dark > \"\$OUT/second.log\" 2>&1; echo \$? > \"\$OUT/second.exit\"; sleep 2; gapplication launch $APPLICATION_ID.fixture; sleep 3; "
   launch twice twice engine
   BEFORE_DRIVER=""
-  TWICE="$OUT/twice/data/saffron-fixtures/saffron"
+  TWICE="$OUT/twice/data/saffron-fixtures/$CHANNEL"
   expect "twice: one app start in the log" 1 "$(logged "$TWICE" 'Saffron {Version} started on {Platform} with theme {Theme}')"
   expect "twice: one window created" 1 "$(logged "$TWICE" 'Main window created after {ElapsedMilliseconds} ms')"
   expect "twice: one engine start" 1 "$(logged "$TWICE" 'Engine start: {Outcome}')"
@@ -128,9 +133,9 @@ fi
 if has real; then
   for tool in gnome-keyring-daemon busctl; do command -v "$tool" > /dev/null || fail "$tool is not installed"; done
   launch real real-first "" PRIVATE_HOME=1 KEYRING=1
-  expect "real: the engine started" 1 "$(logged "$OUT/real/data/saffron" 'Engine start: {Outcome}')"
-  expect "real: closing the window stopped the engine" 1 "$(logged "$OUT/real/data/saffron" 'The engine stopped')"
-  expect "real: no thread was created" 0 "$(ls "$OUT/real/data/saffron/scratch" 2> /dev/null | wc -l)"
+  expect "real: the engine started" 1 "$(logged "$OUT/real/data/$CHANNEL" 'Engine start: {Outcome}')"
+  expect "real: closing the window stopped the engine" 1 "$(logged "$OUT/real/data/$CHANNEL" 'The engine stopped')"
+  expect "real: no thread was created" 0 "$(ls "$OUT/real/data/$CHANNEL/scratch" 2> /dev/null | wc -l)"
 fi
 
 if has release; then
@@ -149,10 +154,12 @@ if has release; then
     launch release real-first "" PRIVATE_HOME=1 KEYRING=1 NO_HOOKS=1 SAFFRON_APP="$RELEASE/Saffron"
     expect "release: the engine started" 1 "$(logged "$OUT/release/data/saffron" 'Engine start: {Outcome}')"
     expect "release: closing the window stopped the engine" 1 "$(logged "$OUT/release/data/saffron" 'The engine stopped')"
+    expect "release: a dev build's data folder was not touched" 0 "$(ls -A "$OUT/release/data/saffron-dev" 2> /dev/null | wc -l)"
   fi
 fi
 
 expect "nothing was written to the real Saffron data folder" 0 "$(find "$REAL_SAFFRON" -newer "$OUT/started" 2> /dev/null | wc -l)"
+expect "nothing was written to an installed Saffron's data folder" 0 "$(find "${XDG_DATA_HOME:-$HOME/.local/share}/saffron" -newer "$OUT/started" 2> /dev/null | wc -l)"
 expect "nothing was written to the real keyrings folder" 0 "$(find "$REAL_KEYRINGS" -newer "$OUT/started" 2> /dev/null | wc -l)"
 expect "no provider child is left at the end" "$BEFORE_CHILDREN" "$(children)"
 exit "$STATUS"

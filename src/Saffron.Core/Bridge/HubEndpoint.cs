@@ -1,13 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
 using Saffron.Core.Diagnostics;
+using Saffron.Contracts.Hosting;
 
 namespace Saffron.Core.Bridge;
 
 /// <summary>Where the hub's socket lives (logged as this, never as the path: log 1050).</summary>
 public enum HubEndpointKind
 {
-    /// <summary><c>$XDG_RUNTIME_DIR/saffron</c>: a tmpfs only this user can open, gone at logout.</summary>
+    /// <summary><c>$XDG_RUNTIME_DIR/&lt;channel&gt;</c> (ADR 0044): a tmpfs only this user can open, gone at logout.</summary>
     XdgRuntime,
 
     /// <summary><c>&lt;data&gt;/run</c>, when the runtime folder is missing, not private, or too deep for <c>sun_path</c>.</summary>
@@ -19,7 +20,7 @@ public enum HubEndpointKind
 /// <param name="SocketPath">The socket itself, bound 0600. Not secret; never logged.</param>
 public sealed record HubEndpoint(string Directory, string SocketPath, HubEndpointKind Kind)
 {
-    public const string RuntimeFolderName = "saffron";
+    public const string RuntimeFolderName = AppIdentity.RuntimeFolderName;
     public const string DataFolderName = "run";
     public const string SocketName = "hub.sock";
 

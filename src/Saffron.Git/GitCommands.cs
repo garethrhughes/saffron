@@ -1,3 +1,5 @@
+using Saffron.Contracts.Hosting;
+
 namespace Saffron.Git;
 
 /// <summary>
@@ -13,8 +15,8 @@ public static class GitCommands
     private const string EndOfOptions = "--end-of-options";
     private const string GitDir = "--git-dir=";
 
-    /// <summary>Marks a worktree as Saffron's in <c>git worktree list</c> (section 4.1).</summary>
-    public const string LockReason = "saffron";
+    /// <summary>Marks a worktree as this channel's Saffron's in <c>git worktree list</c> (section 4.1; ADR 0044).</summary>
+    public const string LockReason = AppIdentity.WorktreeLockReason;
 
     /// <summary>The most bases the composer's list offers (O-6).</summary>
     public const int MostBases = 200;
@@ -87,7 +89,10 @@ public static class GitCommands
     private const string PathsFollow = "--";
     private const string ConfigPair = "-c";
 
-    /// <summary>The branch a store's HEAD names. Nothing is ever committed to it.</summary>
+    /// <summary>
+    /// The branch a store's HEAD names. Nothing is ever committed to it. The store is in the channel's own data folder and
+    /// never in a user's repository, so the name is the same on every channel (ADR 0044).
+    /// </summary>
     public const string StoreBranch = "saffron";
 
     /// <summary>Where a thread's snapshot refs are, in its store (ADR 0012's name, kept).</summary>

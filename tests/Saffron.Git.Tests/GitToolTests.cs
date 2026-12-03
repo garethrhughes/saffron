@@ -150,7 +150,7 @@ public sealed class GitToolTests : IDisposable
         File.ReadAllText(Path.Combine(path, "README.md")).ShouldBe("hello\n");
         _sandbox.Git(repository, "rev-parse", "saffron/tidy-0193a6").Trim().ShouldBe(baseSha);
         string list = _sandbox.Git(repository, "worktree", "list", "--porcelain");
-        list.ShouldContain("worktree " + path + "\nHEAD " + baseSha + "\nbranch refs/heads/saffron/tidy-0193a6\nlocked saffron\n");
+        list.ShouldContain("worktree " + path + "\nHEAD " + baseSha + "\nbranch refs/heads/saffron/tidy-0193a6\nlocked " + GitCommands.LockReason + "\n");
     }
 
     [Fact]

@@ -83,18 +83,24 @@ public sealed class IconAssetsTests
         program.ShouldContain("GLib.Functions.SetPrgname(app.ApplicationId);");
     }
 
+    /// <summary>
+    /// ADR 0044: both heads take their application id from the build channel; the icons and the icon script keep the
+    /// release's id, and the dev desktop entry installs them under the dev channel's.
+    /// </summary>
     [Fact]
-    public void The_application_id_is_the_same_in_the_head_the_scripts_and_the_icon_files()
+    public void The_application_id_comes_from_the_channel_and_the_icon_files_keep_the_releases()
     {
+        File.ReadAllText(RepositoryRoot.Combine("Directory.Build.props")).ShouldContain($"<SaffronApplicationId>{ApplicationId}</SaffronApplicationId>");
         File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App.Linux", "Saffron.App.Linux.csproj"))
-            .ShouldContain($"<ApplicationId>{ApplicationId}</ApplicationId>");
+            .ShouldContain("<ApplicationId>$(SaffronApplicationId)</ApplicationId>");
         File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App", "Saffron.App.csproj"))
-            .ShouldContain($"<ApplicationId>{ApplicationId}</ApplicationId>");
+            .ShouldContain("<ApplicationId>$(SaffronApplicationId)</ApplicationId>");
         foreach (string script in (string[])["install-desktop-entry.sh", "uninstall-desktop-entry.sh"])
         {
-            File.ReadAllText(RepositoryRoot.Combine("scripts", "dev", script)).ShouldContain($"APPLICATION_ID=\"{ApplicationId}\"");
+            File.ReadAllText(RepositoryRoot.Combine("scripts", "dev", script)).ShouldContain($"ICON_ID=\"{ApplicationId}\"");
         }
 
+        File.ReadAllText(RepositoryRoot.Combine("scripts", "dev", "install-desktop-entry.sh")).ShouldContain($"APPLICATION_ID=\"{ApplicationId}.dev\"");
         File.ReadAllText(RepositoryRoot.Combine("scripts", "assets", "generate-linux-icons.py")).ShouldContain($"APPLICATION_ID = \"{ApplicationId}\"");
     }
 }

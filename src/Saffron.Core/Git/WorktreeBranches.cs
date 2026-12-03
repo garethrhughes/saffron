@@ -1,17 +1,18 @@
 using System.Globalization;
 using System.Text;
 using Saffron.Contracts.Workspace;
+using Saffron.Contracts.Hosting;
 
 namespace Saffron.Core.Git;
 
 /// <summary>
-/// The branch a New worktree thread gets (feature 0004, section 4.1, O-5): <c>saffron/&lt;slug&gt;-&lt;last 6 hex of the
+/// The branch a New worktree thread gets (feature 0004, section 4.1, O-5; ADR 0044): <c>&lt;channel&gt;/&lt;slug&gt;-&lt;last 6 hex of the
 /// thread id&gt;</c>. The slug is the title's first words, decomposed to ASCII, lower case, every run of anything but
 /// <c>a-z0-9</c> one <c>-</c>, trimmed, at most 32 characters, <c>thread</c> when empty.
 /// </summary>
 public static class WorktreeBranches
 {
-    public const string Prefix = "saffron/";
+    public const string Prefix = AppIdentity.BranchPrefix;
     public const int MostSlugLength = 32;
     public const int IdLength = 6;
     private const string EmptySlug = "thread";

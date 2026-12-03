@@ -1,17 +1,18 @@
+using Saffron.Contracts.Hosting;
 using Saffron.Core.Diagnostics;
 
 namespace Saffron.Platform;
 
 /// <summary>
-/// The OS default app-data location: <c>$XDG_DATA_HOME/saffron</c> on Linux (default
-/// <c>~/.local/share/saffron</c>), <c>~/Library/Application Support/Saffron</c> on macOS and
-/// <c>%LOCALAPPDATA%\Saffron</c> on Windows (proposal 0001, section 7), and the files Saffron keeps under it
-/// (feature brief 0001, section 3.1).
+/// The OS default app-data location: <c>$XDG_DATA_HOME/&lt;channel&gt;</c> on Linux (default
+/// <c>~/.local/share/saffron</c> for a release, <c>saffron-dev</c> for a dev build), <c>~/Library/Application Support/Saffron</c>
+/// on macOS and <c>%LOCALAPPDATA%\Saffron</c> on Windows (<c>Saffron Dev</c> for a dev build) (proposal 0001, section 7;
+/// ADR 0044), and the files Saffron keeps under it (feature brief 0001, section 3.1).
 /// </summary>
 public sealed class AppPaths : IAppPaths
 {
-    private const string LinuxFolderName = "saffron";
-    private const string FolderName = "Saffron";
+    private const string LinuxFolderName = AppIdentity.DataFolderName;
+    private const string FolderName = AppIdentity.ProductFolderName;
     private const string DatabaseFileName = "saffron.db";
     private const string ScratchFolderName = "scratch";
     private const string ProviderFolderName = "provider";

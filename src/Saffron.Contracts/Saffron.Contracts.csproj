@@ -3,4 +3,24 @@
   <PropertyGroup>
     <RootNamespace>Saffron.Contracts</RootNamespace>
   </PropertyGroup>
+
+  <!-- The build channel (ADR 0044, Directory.Build.props): written as constants that AppIdentity derives every
+       per-install name from. A channel is `saffron` or `saffron-` and one lower-case word, because it becomes a folder
+       name, a branch prefix and part of an application id. -->
+  <Target Name="SaffronChannelConstants" BeforeTargets="CoreCompile">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SaffronChannel)', '^saffron(-[a-z][a-z0-9]{0,15})?$'))"
+           Text="SaffronChannel '$(SaffronChannel)' is not a channel: use saffron, or saffron- and one lower-case word (ADR 0044)." />
+    <PropertyGroup>
+      <_SaffronChannelSource>$(IntermediateOutputPath)AppChannel.g.cs</_SaffronChannelSource>
+    </PropertyGroup>
+    <WriteLinesToFile
+      File="$(_SaffronChannelSource)"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true"
+      Lines="// &lt;auto-generated/&gt; by Saffron.Contracts.csproj from the build channel (ADR 0044).;namespace Saffron.Contracts.Hosting%3B;internal static class AppChannel;{;    public const string Name = &quot;$(SaffronChannel)&quot;%3B;    public const string Suffix = &quot;$(SaffronChannelSuffix)&quot;%3B;    public const string Label = &quot;$(SaffronChannelLabel)&quot;%3B;}" />
+    <ItemGroup>
+      <Compile Include="$(_SaffronChannelSource)" />
+      <FileWrites Include="$(_SaffronChannelSource)" />
+    </ItemGroup>
+  </Target>
 </Project>

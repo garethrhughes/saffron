@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Platform;
+using Saffron.Contracts.Hosting;
 using Saffron.Platform.Linux.Processes;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Startup;
@@ -110,10 +111,11 @@ public sealed class Program : GtkMauiApplication
     };
 
     /// <summary>
-    /// A fixture runs under an application id of its own, so it can be looked at beside the real app and is
-    /// never mistaken for it by the single-instance check.
+    /// The channel's application id (ADR 0044): an installed Saffron and a dev build are two applications, each with its
+    /// own single-instance check and start-up lock. A fixture runs under an application id of its own, so it can be
+    /// looked at beside the real app and is never mistaken for it by the single-instance check.
     /// </summary>
-    protected override string ApplicationId => _options.FidelityFixture is null ? base.ApplicationId : base.ApplicationId + FixtureIdSuffix;
+    protected override string ApplicationId => _options.FidelityFixture is null ? AppIdentity.ApplicationId : AppIdentity.ApplicationId + FixtureIdSuffix;
 
     /// <summary>
     /// Called by the backend on every activation. The first builds the app; by then this process is the

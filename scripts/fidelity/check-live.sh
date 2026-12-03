@@ -89,7 +89,7 @@ repo_state() {
 REPO_BEFORE="$(repo_state)"
 
 cat > "$STATE_DIR/state.json" << EOF
-{"root": "$ROOT", "project": "$PROJECT", "appData": "$ROOT/data/saffron-fixtures/saffron", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
+{"root": "$ROOT", "project": "$PROJECT", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
 EOF
 
 launch() {
@@ -110,7 +110,7 @@ launch second
 launch third
 
 # ---- checks on the disk ---------------------------------------------------------------------------------------------
-APPDATA="$ROOT/data/saffron-fixtures/saffron"
+APPDATA="$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}"
 DISK="$STATE_DIR/checks-disk.json"
 LEAKS=0
 BRANCH="$(python3 -c 'import json, sys; print((json.load(open(sys.argv[1])).get("worktree") or {}).get("branch") or "")' "$STATE_DIR/state.json")"

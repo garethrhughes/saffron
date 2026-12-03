@@ -33,7 +33,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public static readonly KeyChord CommandBarChord = new(KeyModifiers.Primary, "K");
 
     /// <summary>The window's title alone, and its end after a thread's or a page's name (item 7).</summary>
-    public const string AppName = "Saffron";
+    public const string AppName = Saffron.Contracts.Hosting.AppIdentity.DisplayName;
 
     /// <summary>Above nine the pill stops counting (item 18).</summary>
     public const int NeedsYouCountShown = 9;

@@ -27,7 +27,7 @@ public sealed class GitCommandsTests
         { "base commit", [.. GitCommands.BaseCommit(Common, "origin/main")], ["--no-pager", "--git-dir=" + Common, "rev-parse", "--verify", "--end-of-options", "origin/main^{commit}"] },
         {
             "add worktree", [.. GitCommands.AddWorktree(Top, "saffron/tidy-notes-0193a6", Worktree, Sha)],
-            ["--no-pager", "-C", Top, "worktree", "add", "--no-checkout", "--lock", "--reason", "saffron", "-b", "saffron/tidy-notes-0193a6", Worktree, Sha]
+            ["--no-pager", "-C", Top, "worktree", "add", "--no-checkout", "--lock", "--reason", Saffron.Contracts.Hosting.AppIdentity.WorktreeLockReason, "-b", "saffron/tidy-notes-0193a6", Worktree, Sha]
         },
         { "config scan at", [.. GitCommands.ConfigScanAt(Common)], ["--no-pager", "--git-dir=" + Common, "config", "--list", "--includes", "--show-scope", "-z"] },
         {

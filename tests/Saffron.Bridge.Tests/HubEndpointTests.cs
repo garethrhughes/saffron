@@ -25,7 +25,7 @@ public sealed class HubEndpointTests : IDisposable
         HubEndpoint endpoint = HubEndpoint.Choose(_folder.Path, "/data", Files);
 
         endpoint.Kind.ShouldBe(HubEndpointKind.XdgRuntime);
-        Path.GetDirectoryName(endpoint.SocketPath).ShouldBe(Path.Combine(_folder.Path, "saffron"));
+        Path.GetDirectoryName(endpoint.SocketPath).ShouldBe(Path.Combine(_folder.Path, Saffron.Contracts.Hosting.AppIdentity.RuntimeFolderName));
         Path.GetFileName(endpoint.SocketPath).ShouldMatch("^hub-[0-9a-f]{8}\\.sock$");
     }
 

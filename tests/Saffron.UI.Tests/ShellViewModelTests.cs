@@ -122,7 +122,7 @@ public sealed class ShellViewModelTests
     [Fact]
     public void The_window_is_titled_saffron_before_the_engine_is_ready()
     {
-        Create().WindowTitle.ShouldBe("Saffron");
+        Create().WindowTitle.ShouldBe(ShellViewModel.AppName);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class ShellViewModelTests
 
         (shell.StartupTitle, shell.StartupErrorText, shell.ShowsCopyDetails).ShouldBe((title, sentence, copiesDetails));
         shell.ShowsDestinations.ShouldBeFalse();
-        shell.WindowTitle.ShouldBe("Saffron");
+        shell.WindowTitle.ShouldBe(ShellViewModel.AppName);
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class ShellViewModelTests
 
         shell.CopyDetailsCommand.Execute(null);
 
-        clipboard.Text.ShouldBe("Saffron 0.4.0\nStart-up: MigrationFailedAndRestored\nLog folder: /logs");
+        clipboard.Text.ShouldBe(ShellViewModel.AppName + " 0.4.0\nStart-up: MigrationFailedAndRestored\nLog folder: /logs");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Saffron.Core.Secrets;
+using Saffron.Contracts.Hosting;
 
 namespace Saffron.Platform.Linux.Secrets;
 
@@ -12,7 +13,7 @@ namespace Saffron.Platform.Linux.Secrets;
 /// </summary>
 public sealed unsafe partial class LibsecretClient : ISecretServiceClient
 {
-    public const string Service = "saffron";
+    public const string Service = AppIdentity.SecretService;
 
     private const string Secret = "libsecret-1.so.0";
     private const string GLib = "libglib-2.0.so.0";

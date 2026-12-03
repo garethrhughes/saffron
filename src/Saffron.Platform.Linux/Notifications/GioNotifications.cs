@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Notifications;
+using Saffron.Contracts.Hosting;
 
 namespace Saffron.Platform.Linux.Notifications;
 
@@ -30,7 +31,7 @@ public interface IGioNotificationApi
 /// </summary>
 public sealed partial class GioNotifications : IUserNotifier
 {
-    public const string Title = "Saffron";
+    public const string Title = AppIdentity.DisplayName;
     public const string Body = "An agent is waiting for you.";
     public const string OpenThreadAction = "app.open-thread";
 

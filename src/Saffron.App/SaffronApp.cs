@@ -24,7 +24,7 @@ namespace Saffron.App;
 /// <summary>The MAUI application: resources, then the one window with its one page (ADR 0003).</summary>
 public sealed class SaffronApp : Application
 {
-    private const string WindowTitle = "Saffron";
+    private const string WindowTitle = Saffron.Contracts.Hosting.AppIdentity.DisplayName;
 
     private readonly IServiceProvider _services;
     private readonly ILogger<SaffronApp> _logger;

@@ -5,8 +5,11 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>Saffron.App.Linux</RootNamespace>
     <AssemblyName>Saffron</AssemblyName>
-    <ApplicationId>dev.saffron.app</ApplicationId>
-    <ApplicationTitle>Saffron</ApplicationTitle>
+    <!-- From the build channel (ADR 0044, Directory.Build.props): dev.saffron.app and Saffron on a release,
+         dev.saffron.app.dev and Saffron Dev on a dev build. The package is named after the channel. -->
+    <ApplicationId>$(SaffronApplicationId)</ApplicationId>
+    <ApplicationTitle>$(SaffronDisplayName)</ApplicationTitle>
+    <DebPackageName>$(SaffronChannel)</DebPackageName>
     <!-- The element-box dump and fixtures the fidelity check drives (ADR 0015). Debug builds have them;
          pass -p:SaffronFidelityHooks=true to add them to another configuration. Release builds do not. -->
     <SaffronFidelityHooks Condition="'$(SaffronFidelityHooks)' == '' and '$(Configuration)' == 'Debug'">true</SaffronFidelityHooks>

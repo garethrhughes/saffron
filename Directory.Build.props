@@ -50,4 +50,20 @@
   <PropertyGroup>
     <SaffronRepoRoot>$(MSBuildThisFileDirectory)</SaffronRepoRoot>
   </PropertyGroup>
+
+  <!-- The build channel (ADR 0044): every per-install name (data folder, keychain service, app id, socket folder,
+       worktree branches) comes from it, so an installed build and a dev build never touch each other's. Release is
+       `saffron`, anything else `saffron-dev`; -p:SaffronChannel=saffron-<word> names another. Compiled into
+       Saffron.Contracts as constants (AppIdentity); no environment variable is read. Directory.Build.props sees
+       $(Configuration) only when it is given (-c Release): an empty one is a Debug build. -->
+  <PropertyGroup>
+    <SaffronChannel Condition="'$(SaffronChannel)' == '' and '$(Configuration)' == 'Release'">saffron</SaffronChannel>
+    <SaffronChannel Condition="'$(SaffronChannel)' == ''">saffron-dev</SaffronChannel>
+    <SaffronChannelSuffix Condition="$(SaffronChannel.StartsWith('saffron-'))">$(SaffronChannel.Substring(8))</SaffronChannelSuffix>
+    <SaffronChannelLabel Condition="'$(SaffronChannelSuffix)' != ''">$(SaffronChannelSuffix.Substring(0, 1).ToUpperInvariant())$(SaffronChannelSuffix.Substring(1))</SaffronChannelLabel>
+    <SaffronApplicationId>dev.saffron.app</SaffronApplicationId>
+    <SaffronApplicationId Condition="'$(SaffronChannelSuffix)' != ''">dev.saffron.app.$(SaffronChannelSuffix)</SaffronApplicationId>
+    <SaffronDisplayName>Saffron</SaffronDisplayName>
+    <SaffronDisplayName Condition="'$(SaffronChannelLabel)' != ''">Saffron $(SaffronChannelLabel)</SaffronDisplayName>
+  </PropertyGroup>
 </Project>

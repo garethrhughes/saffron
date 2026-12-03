@@ -29,8 +29,9 @@
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <RootNamespace>Saffron.App</RootNamespace>
-    <ApplicationTitle>Saffron</ApplicationTitle>
-    <ApplicationId>dev.saffron.app</ApplicationId>
+    <!-- From the build channel (ADR 0044, Directory.Build.props). -->
+    <ApplicationTitle>$(SaffronDisplayName)</ApplicationTitle>
+    <ApplicationId>$(SaffronApplicationId)</ApplicationId>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <MauiStrictXamlCompilation>true</MauiStrictXamlCompilation>

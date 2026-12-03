@@ -25,7 +25,7 @@ public sealed class GioNotificationsTests
 
         GioNotification sent = _gio.Sent.ShouldHaveSingleItem();
         sent.Id.ShouldBe("request-1");
-        sent.Title.ShouldBe("Saffron");
+        sent.Title.ShouldBe(Saffron.Contracts.Hosting.AppIdentity.DisplayName);
         sent.Body.ShouldBe("An agent is waiting for you.");
         sent.Action.ShouldBe("app.open-thread");
         sent.Target.ShouldBe("thread-7");

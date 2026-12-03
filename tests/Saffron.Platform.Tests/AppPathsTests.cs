@@ -1,3 +1,4 @@
+using Saffron.Contracts.Hosting;
 using Shouldly;
 using Xunit;
 
@@ -8,11 +9,11 @@ public sealed class AppPathsTests
     private static readonly string Root = Path.GetPathRoot(Path.GetTempPath())!;
 
     [Fact]
-    public void Uses_a_lower_case_folder_on_linux()
+    public void Uses_the_channels_folder_on_linux()
     {
         string share = Path.Combine(Root, "home", "someone", ".local", "share");
 
-        AppPaths.Under(share, linuxNaming: true).DataDirectory.ShouldBe(Path.Combine(share, "saffron"));
+        AppPaths.Under(share, linuxNaming: true).DataDirectory.ShouldBe(Path.Combine(share, AppIdentity.DataFolderName));
     }
 
     [Fact]
@@ -20,7 +21,7 @@ public sealed class AppPathsTests
     {
         string support = Path.Combine(Root, "Users", "someone", "Library", "Application Support");
 
-        AppPaths.Under(support, linuxNaming: false).DataDirectory.ShouldBe(Path.Combine(support, "Saffron"));
+        AppPaths.Under(support, linuxNaming: false).DataDirectory.ShouldBe(Path.Combine(support, AppIdentity.ProductFolderName));
     }
 
     [Theory]
@@ -42,7 +43,7 @@ public sealed class AppPathsTests
     {
         const string Thread = "0193a6f0c0de7000a000000000000001";
         AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
-        string data = Path.Combine(Root, "share", "saffron");
+        string data = Path.Combine(Root, "share", AppIdentity.DataFolderName);
 
         paths.DatabaseFile.ShouldBe(Path.Combine(data, "saffron.db"));
         paths.ScratchRoot.ShouldBe(Path.Combine(data, "scratch"));
@@ -81,7 +82,7 @@ public sealed class AppPathsTests
         const string Project = "0193a6f0c0de7000a000000000000002";
         const string Thread = "0193a6f0c0de7000a000000000000001";
         AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
-        string data = Path.Combine(Root, "share", "saffron");
+        string data = Path.Combine(Root, "share", AppIdentity.DataFolderName);
 
         paths.WorktreeRoot.ShouldBe(Path.Combine(data, "worktrees"));
         paths.WorktreeDirectory(Project, Thread).ShouldBe(Path.Combine(data, "worktrees", Project, Thread));
@@ -92,7 +93,7 @@ public sealed class AppPathsTests
     {
         const string Thread = "0193a6f0c0de7000a000000000000001";
         AppPaths paths = AppPaths.Under(Path.Combine(Root, "share"), linuxNaming: true);
-        string data = Path.Combine(Root, "share", "saffron");
+        string data = Path.Combine(Root, "share", AppIdentity.DataFolderName);
 
         paths.SnapshotRoot.ShouldBe(Path.Combine(data, "snapshots"));
         paths.SnapshotDirectory(Thread).ShouldBe(Path.Combine(data, "snapshots", Thread));

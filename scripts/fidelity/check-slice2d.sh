@@ -73,7 +73,7 @@ for SCENARIO in toggle keys long not-recorded scratchpad empty; do
 done
 
 if has real; then
-  [ -d "${REAL_DATA:-}/saffron" ] || fail "PARTS=real needs REAL_DATA, a folder saffron-harness was given as --data"
+  [ -d "${REAL_DATA:-}/${CHANNEL:-saffron-dev}" ] || fail "PARTS=real needs REAL_DATA, a folder saffron-harness was given as --data"
   if GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 PRIVATE_HOME=1 KEYRING=1 SAFFRON_DATA_HOME="$REAL_DATA" \
       AFTER_READY="python3 '$HERE/drive_slice2d.py' \"\$OUT\" real" \
       "$HERE/run-headless.sh" "$OUT/real" --theme dark > "$OUT/real.log" 2>&1; then

@@ -3,16 +3,17 @@
 #
 #   scripts/dev/uninstall-desktop-entry.sh
 #
-# Under ${XDG_DATA_HOME:-$HOME/.local/share} it removes:
-#   applications/dev.saffron.app.desktop             only if it carries this script's marker
-#   icons/hicolor/**/apps/dev.saffron.app.{png,svg}  only where the file is byte-identical to the icon in
-#                                                    assets/icons/hicolor (so another install's is kept)
+# Under ${XDG_DATA_HOME:-$HOME/.local/share} it removes, for the dev entry's id dev.saffron.app.dev (ADR 0044) and
+# for dev.saffron.app, which older versions of the install script used:
+#   applications/<id>.desktop             only if it carries this script's marker
+#   icons/hicolor/**/apps/<id>.{png,svg}  only where the file is byte-identical to the icon in assets/icons/hicolor
+#                                         (so an installed Saffron's is kept)
 # Folders are never removed. Each file is reported as removed, kept (and why) or absent. Idempotent.
 set -u
 
 fail() { echo "uninstall-desktop-entry: $*" >&2; exit 1; }
 
-APPLICATION_ID="dev.saffron.app"
+ICON_ID="dev.saffron.app"
 MARKER="X-Saffron-Dev-Build=true"
 HERE="$(dirname "$(readlink -f "$0")")"
 REPO="$(readlink -f "$HERE/../..")"
@@ -32,6 +33,7 @@ ICONS="$REPO/assets/icons/hicolor"
 
 # Every removal goes through here: one regular file, whose name is the application id, inside the data folder.
 remove() {
+  local APPLICATION_ID="$2"
   local file="$1"
   case "$file" in "$DATA"/applications/"$APPLICATION_ID".desktop|"$DATA"/icons/hicolor/*/apps/"$APPLICATION_ID".png|"$DATA"/icons/hicolor/*/apps/"$APPLICATION_ID".svg) ;; *) fail "refusing to remove '$file'" ;; esac
   [ -f "$file" ] && [ ! -L "$file" ] || fail "refusing to remove '$file': not a regular file"
@@ -39,23 +41,25 @@ remove() {
   echo "removed $file"
 }
 
-ENTRY="$DATA/applications/$APPLICATION_ID.desktop"
-if [ ! -e "$ENTRY" ]; then
-  echo "absent  $ENTRY"
-elif grep -q -x "$MARKER" "$ENTRY"; then
-  remove "$ENTRY"
-else
-  echo "kept    $ENTRY (not written by install-desktop-entry.sh)"
-fi
-
-while IFS= read -r icon; do
-  relative="${icon#"$ICONS"/}"
-  installed="$DATA/icons/hicolor/$relative"
-  if [ ! -e "$installed" ]; then
-    echo "absent  $installed"
-  elif cmp -s "$icon" "$installed"; then
-    remove "$installed"
+for APPLICATION_ID in dev.saffron.app.dev dev.saffron.app; do
+  ENTRY="$DATA/applications/$APPLICATION_ID.desktop"
+  if [ ! -e "$ENTRY" ]; then
+    echo "absent  $ENTRY"
+  elif grep -q -x "$MARKER" "$ENTRY"; then
+    remove "$ENTRY" "$APPLICATION_ID"
   else
-    echo "kept    $installed (differs from this checkout's icon)"
+    echo "kept    $ENTRY (not written by install-desktop-entry.sh)"
   fi
-done < <(find "$ICONS" -type f -name "$APPLICATION_ID.*" | sort)
+
+  while IFS= read -r icon; do
+    relative="${icon#"$ICONS"/}"
+    installed="$DATA/icons/hicolor/$(dirname "$relative")/$APPLICATION_ID.${icon##*.}"
+    if [ ! -e "$installed" ]; then
+      echo "absent  $installed"
+    elif cmp -s "$icon" "$installed"; then
+      remove "$installed" "$APPLICATION_ID"
+    else
+      echo "kept    $installed (differs from this checkout's icon)"
+    fi
+  done < <(find "$ICONS" -type f -name "$ICON_ID.*" | sort)
+done

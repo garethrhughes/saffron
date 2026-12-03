@@ -475,7 +475,7 @@ public sealed class SettingsAndSessionTests
         shell.ShowsNotBuilt.ShouldBeTrue();
         shell.NotBuiltTitle.ShouldBe(title);
         shell.NotBuiltText.ShouldBe("Not in this version yet.");
-        shell.WindowTitle.ShouldBe(title + " — Saffron");
+        shell.WindowTitle.ShouldBe(title + " — " + ShellViewModel.AppName);
     }
 
     [Fact]
@@ -484,12 +484,12 @@ public sealed class SettingsAndSessionTests
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
         (AppSession session, ShellViewModel shell, _) = Create(harness);
         await session.StartAsync(TestContext.Current.CancellationToken);
-        await harness.Ui.Until(() => shell.WindowTitle != "Saffron");
+        await harness.Ui.Until(() => shell.WindowTitle != ShellViewModel.AppName);
 
-        shell.WindowTitle.ShouldBe("Model calls behind a Provider — Saffron");
+        shell.WindowTitle.ShouldBe("Model calls behind a Provider — " + ShellViewModel.AppName);
 
         shell.OpenProviders();
-        shell.WindowTitle.ShouldBe("Providers — Saffron");
+        shell.WindowTitle.ShouldBe("Providers — " + ShellViewModel.AppName);
     }
 
     [Fact]
