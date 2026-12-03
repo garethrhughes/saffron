@@ -21,10 +21,10 @@ The architecture plan is approved
 ([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slices 0 and 1
 are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
 Slice 2 ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools, 2b permissions, 2c projects, 2d snapshots
-and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; their decisions are
-still pending the owner's review (below). 2e, Saffron's own command sandbox
+and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; ten of their
+decisions wait on the owner (below). 2e, Saffron's own command sandbox
 ([feature 0006](docs/features/0006-slice-2e-command-sandbox.md)), is merged into `main`
-(2026-12-03); its decisions are pending the owner's review too. The Windows and Mac Catalyst head
+(2026-12-03). The Windows and Mac Catalyst head
 exists but has never been built ([docs/ci.md](docs/ci.md)).
 
 ## What Saffron is
@@ -118,35 +118,12 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 ## Open
 
 - Offering the subscription-token path in a public build: deferred by the owner (R-006).
-- Slice 2a, pending the owner's review: the interim spawn contract, binary pin and preflight
-  (rest of [0020](docs/decisions/0020-slice-2a-spawn-contract-pin-and-preflight.md), amends
-  0006); tool calls recorded on arrival, the Failed card and Retry
-  ([0021](docs/decisions/0021-slice-2a-tool-calls-failure-and-retry.md), amends 0011);
-  blobs per thread ([0022](docs/decisions/0022-blobs-per-thread.md), amends 0005).
-- Slice 2b, pending the owner's review: the spawn contract ([0023](docs/decisions/0023-slice-2b-spawn-contract.md),
-  supersedes 0020 points 1 to 3), the bridge and hub ([0024](docs/decisions/0024-bridge-and-hub-protocol.md),
-  refines 0008), permissions and exact Always allow ([0025](docs/decisions/0025-slice-2b-permissions-and-approval.md),
-  amends 0011, supersedes 0021 point 1), and the R-030 exception ([0026](docs/decisions/0026-exception-r-030-exact-always-allow.md)).
-- Slice 2c, pending the owner's review: projects and worktrees ([0027](docs/decisions/0027-projects-and-worktrees.md),
-  amends 0005, 0011), Saffron's git ([0028](docs/decisions/0028-saffron-runs-git-against-untrusted-repositories.md),
-  refines 0012), contract 8 and the canary ([0029](docs/decisions/0029-slice-2c-spawn-contract-and-isolation-canary.md),
-  supersedes 0023 in part, amends 0020), the git guard ([0030](docs/decisions/0030-git-guard-refuses-commit-and-publish.md),
-  amends 0025); owner items Z-1, Z-3, R-042, V2c-18, V2c-19.
-- Slice 2d, pending the owner's review: O-1, snapshots in Saffron's own store per thread, not in the
-  user's repository ([0031](docs/decisions/0031-snapshots-live-in-saffrons-own-store-per-thread.md),
-  amends 0012, 0005); how a snapshot is made and when ([0032](docs/decisions/0032-how-a-snapshot-is-made-and-when.md),
-  amends 0028, 0012, 0011, 0029); the diff and its bounds ([0033](docs/decisions/0033-the-diff-and-its-bounds.md));
-  the record and retention ([0034](docs/decisions/0034-the-snapshot-record-and-retention.md),
-  amends 0005, 0011); the panel as built ([0035](docs/decisions/0035-the-changes-panel-as-built.md),
-  DQ-65 to DQ-85 pending); the exception for R-051, R-052 and R-046, confirmed by infosec's re-audit, not accepted by the owner
-  ([0036](docs/decisions/0036-exception-slice-2d-residual-security-risks.md)).
-- Slice 2e, pending the owner's review: the run tool, the sandbox policy and the self-test
-  ([0040](docs/decisions/0040-the-run-tool-the-sandbox-policy-and-the-self-test.md), amends 0025, 0030, supersedes 0023
-  point 7), spawn contract 9 ([0041](docs/decisions/0041-spawn-contract-9.md), amends 0023, 0029); P-4, P-5, P-6, P-8.
-- The design answers of 2026-12-01, pending the owner's review: what they change outside the UI
-  ([0037](docs/decisions/0037-applying-the-2026-12-01-design-answers.md), amends 0011, 0021, 0025, 0027, 0030).
-- Slice 2e, the command sandbox ([proposal 0002](docs/proposals/0002-saffron-owned-command-sandbox.md)):
-  P-4, P-5, P-6 and P-8 taken as recommended, pending confirmation; checks C-1 to C-7; risk R-054.
+- Slice 2's decisions (ADRs 0018 to 0041, features 0002 to 0006, proposal 0002): sorted under
+  [0042](docs/decisions/0042-what-comes-to-the-owner.md) on 2026-12-03. Routine ones are accepted on
+  record; ten items wait on the owner in
+  [owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md) (R-030, R-051, R-046/R-047,
+  R-054, the CLI-trust risks, what lands in the user's repository, snapshot storage (0031), the thread
+  model additions, R-042, P-8).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
