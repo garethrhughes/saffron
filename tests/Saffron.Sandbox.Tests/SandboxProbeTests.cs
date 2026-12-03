@@ -136,7 +136,10 @@ public sealed class SandboxProbeTests : IDisposable
     {
         Assert.SkipUnless(RuntimeInformation.ProcessArchitecture == Architecture.X64, "x32 exists on x86_64 only.");
 
-        CommandResult result = await _rig.ShAsync("python3 -c 'import ctypes; ctypes.CDLL(None).syscall(0x40000000|39)'");
+        // No core dump of the killed probe (issue #3): no core size, and not dumpable (prctl PR_SET_DUMPABLE is 4), which
+        // also stops a core_pattern pipe such as systemd-coredump. The kill by SIGSYS is still what is asserted.
+        CommandResult result = await _rig.ShAsync(
+            "ulimit -c 0; python3 -c 'import ctypes; l=ctypes.CDLL(None); assert l.prctl(4,0,0,0,0)==0; l.syscall(0x40000000|39)'");
 
         // SIGSYS (31): bash reports 128 + 31.
         result.ExitCode.ShouldBe(159, result.Kept);

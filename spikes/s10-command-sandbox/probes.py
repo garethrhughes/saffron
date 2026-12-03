@@ -81,7 +81,8 @@ def s8():
 
 @probe("S9", "An x32 system call", "the process is killed (SIGSYS)")
 def s9():
-    r = sandbox.run(WORK, ["python3", "-c", "import ctypes; ctypes.CDLL(None).syscall(0x40000000|39)"])
+    # Not dumpable (PR_SET_DUMPABLE is 4): the SIGSYS kill leaves no core dump (issue #3).
+    r = sandbox.run(WORK, ["python3", "-c", "import ctypes; l=ctypes.CDLL(None); l.prctl(4,0,0,0,0); l.syscall(0x40000000|39)"])
     return r, r[0] in (-31, 128 + 31, 159)
 
 # --- network
