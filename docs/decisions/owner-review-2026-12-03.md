@@ -33,6 +33,8 @@ another folder.
 - **Recommendation: (a).** The sandbox limits what a re-run command can reach. Prefix rules come back later as
   their own proposal.
 
+Accept
+
 ### 2. Snapshot safety is proven on one git version only (R-051)
 
 Snapshots and the diff were tested on git 2.53.0 only. Saffron accepts any git from 2.35.2 up and has no check
@@ -42,6 +44,9 @@ that refuses an untested version.
 - **Options:** (a) accept until CI runs the tests on 2.35.2, and in any case before a build goes to anyone else;
   (b) refuse every git but 2.53.0 now.
 - **Recommendation: (a).** CI is being set up now. (b) would block anyone on a distribution's older git.
+
+Git doesn't change that much between versions, I don't want to add a lot of work here, can we assume any patch version of 2.35? And also allow people to use any version with a warning / button similar to the claude code situation?
+
 
 ### 3. Saffron's own git reads files an agent wrote (R-046, R-047, R-032)
 
@@ -64,6 +69,9 @@ The other choice is to fail the snapshot.
 - **Recommendation: (a).** Today the content goes only to you, in the panel. The condition makes sure it is fixed
   before slices 3 and 4 hand a diff to a reviewer agent.
 
+
+Why does it ignore it if it's over 1mb? Not sure what the fix is here? 
+
 ### 4. Commands can read the machine outside your home folder (R-054)
 
 Saffron's own sandbox (slice 2e) hides your home folder and Saffron's data, and allows writes only in the thread's
@@ -77,6 +85,8 @@ model, and so Anthropic.
   `/mnt`, `/media` and `/srv`, before slice 3.
 - **Recommendation: (b), as a small follow-up.** A `.git/config` can hold a token in a remote URL, and the other
   folders are rarely needed by a build. Accept (a) until then.
+
+Accept this. 
 
 ### 5. Leftover risks from trusting the Claude Code CLI (R-024, R-026, R-027, R-028, R-033, R-036, R-041)
 
@@ -97,6 +107,9 @@ version. Small gaps remain:
 - **Recommendation: (a).** Each one needs something already running as you, or a future CLI change that the
   per-version checks are there to catch.
 
+
+Accept
+
 ### 6. What Saffron, the CLI and agents leave in your repository (R-034, R-035, R-037, R-038, R-039, Z-1)
 
 A New worktree thread adds a branch, `saffron/<title words>-<6 hex>`, and a worktree record to your repository
@@ -111,6 +124,10 @@ checkout at once (R-035, 2c O-10, O-15).
   edits ask, like commands.
 - **Recommendation: (a).** Agents can't write to `.git` and can't commit. Snapshots (slice 2d) now record what
   changed in My checkout, and New worktree is the default.
+
+
+Implications of not being able to write to git? Does this mean that there couldn't be a step in the process which commits / pushes to git and opens a PR? Long term I want this to be software factory-ish where minimal input is required when enabled. 
+
 
 ## Changes to a settled decision
 
@@ -130,6 +147,8 @@ grows (R-048).
 - **Recommendation: (a).** Nothing in your repository can be pushed by accident, and a deleted thread takes its
   snapshots with it. A cap can come with the settings slice.
 
+Accept
+
 ### 8. New events, states and outcomes in the thread model (ADR 0011)
 
 ADR 0011 fixes the thread states, the reasons a thread needs you and the event kinds. Slice 2 added to them:
@@ -147,6 +166,8 @@ Nothing is removed, and "a tool call is durable before it runs" holds again sinc
 - **Options:** (a) accept the additions; (b) say which to change.
 - **Recommendation: (a).** Each one is drawn or implied by a frame, and old events still read.
 
+Not really sure what the ask is here? If it's juts new events that's accepted.
+
 ## What users see, or what leaves the machine
 
 ### 9. Git folder names can reach Anthropic from My checkout (R-042)
@@ -160,6 +181,8 @@ object ids. Those names go to the model and so to Anthropic. The contents of `.g
 - **Recommendation: (a).** (b) would end turns on ordinary searches such as `**/*`. Branch names are rarely
   sensitive.
 
+Accept
+
 ### 10. Send the bug report to Anthropic (P-8)
 
 The CLI's own sandbox can't start any command on default Ubuntu, and on 2.1.333 not in a main checkout either. A
@@ -170,6 +193,8 @@ has been sent.
 - **Options:** (a) send it as drafted, from your account; (b) don't send.
 - **Recommendation: (a).** It holds no personal data or project content: versions, error text and the steps to
   reproduce.
+
+Don't send
 
 ### 11. No CLI version after 2.1.332 is trusted yet (R-055)
 
@@ -182,6 +207,9 @@ checks weren't re-run: four because the old spike driver uses the 2b contract, a
   add the new versions, with M-C5 following the token mode (issue #4); (b) trust 2.1.334 and 2.1.335 now on the
   live run's evidence.
 - **Recommendation: (a).** Until then you press "Use this version anyway" once per new version, as you did today.
+
+
+Accept
 
 ### 12. No agent commands on stock Ubuntu 24.04 (R-056)
 
@@ -201,9 +229,13 @@ the user how to fix it. Every fix needs root.
 - **Recommendation: (a) now, (b) later.** The message costs nothing and keeps the no-system-change rule. The
   `.deb` profile is worth it once releases exist, because 24.04 is the most common Ubuntu for years yet.
 
+Lets just do B now.
+
 ## Your answer
 
 Reply with one line, for example: **"Accept all recommendations"**, or **"Accept all except 4 (a), 6 (c)"**.
+
+I have replied in-line.
 
 ## Appendix: accepted on record (ADR 0042), 2026-12-03
 
