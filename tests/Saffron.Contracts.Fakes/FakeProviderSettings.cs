@@ -182,6 +182,24 @@ public sealed class FakeProviderSettings : IProviderSettings
         return Task.FromResult(Git);
     }
 
+    /// <summary>How many times "Use this git anyway" was asked for.</summary>
+    public int GitAllowances { get; private set; }
+
+    /// <summary>"Use this git anyway": an unconfirmed git becomes ready, chosen anyway, as the engine answers it.</summary>
+    public Task<GitCard> AllowGitAsync(CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            GitAllowances++;
+            if (Git.State == GitState.Unconfirmed)
+            {
+                Git = Git with { State = GitState.Ready, ChosenAnyway = true };
+            }
+
+            return Task.FromResult(Git);
+        }
+    }
+
     /// <summary>Changes one card and tells every observer. An unknown provider changes nothing.</summary>
     public void Change(ProviderId provider, Func<ProviderCard, ProviderCard> change)
     {

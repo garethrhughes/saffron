@@ -75,7 +75,7 @@ public sealed class FakeGitToolTests
         _git.Available = false;
 
         (await _git.ProbeAsync("/home/someone/project", Token)).ShouldBe(new NotUsable(WorktreeUnavailable.GitMissing, "git_missing"));
-        (await _git.ResolveAsync(Token)).Status.ShouldBe(GitStatus.Missing);
+        (await _git.ResolveAsync(null, Token)).Status.ShouldBe(GitStatus.Missing);
         _git.Calls.ShouldBe(["probe", "resolve"]);
     }
 }

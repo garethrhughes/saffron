@@ -7,13 +7,14 @@ using Saffron.Core.Git;
 namespace Saffron.Git;
 
 /// <summary>The git Saffron checked, kept in memory only (feature 0004, section 3.1).</summary>
-internal sealed record GitPin(string FoundPath, string TargetPath, FileIdentity Identity, string Version, string Sha256);
+internal sealed record GitPin(string FoundPath, string TargetPath, FileIdentity Identity, string? Version, string Sha256);
 
 /// <summary>
 /// Finding and pinning git (feature 0004, section 3.1; D-7): found on the captured PATH, its link chain walked with
-/// the CLI's refusals, a native executable, <c>--version</c> asked under Saffron's environment and at least
-/// 2.35.2, walked again, and hashed. Before every git call the target's identity is read again; a change stops
-/// every git operation until the next resolve. Nothing is stored.
+/// the CLI's refusals, a native executable, <c>--version</c> asked under Saffron's environment, walked again, and
+/// hashed. 2.35.2 or newer is pinned; an older or unreadable version only with the user's say-so for this very binary
+/// (R-051, the owner's answer of 2026-12-03), which Core keeps. Before every git call the target's identity is read
+/// again; a change stops every git operation until the next resolve. Nothing is stored here.
 /// </summary>
 internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader files, GitRunner runner, ILogger logger)
 {
@@ -21,10 +22,15 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
     public const string Changed = "git_changed";
     public const string RefusedScript = "refused_script";
     public const string RefusedNoVersion = "refused_no_version";
-    public const string RefusedTooOld = "git_too_old";
     public const string RefusedChangedDuringCheck = "refused_changed_during_check";
     public const string RefusedUnsupportedPlatform = "refused_unsupported_platform";
     public const string RefusedUnreadable = "refused_unreadable";
+
+    /// <summary>Older than 2.35.2: waits for the user's say-so (R-051).</summary>
+    public const string OlderThanFloor = "git_older";
+
+    /// <summary>Answered <c>--version</c>, but not in a form Saffron can read: waits for the user's say-so (R-051).</summary>
+    public const string VersionUnknown = "git_version_unknown";
 
     /// <summary>The first release with <c>safe.directory</c> ownership checks (section 3.1).</summary>
     public static readonly Version Floor = Version.Parse(Contracts.Workspace.GitRequirements.Floor);
@@ -46,9 +52,9 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
         }
     }
 
-    public async Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken)
+    public async Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken)
     {
-        (GitPin? pin, GitAvailability availability) = await FindAsync(cancellationToken).ConfigureAwait(false);
+        (GitPin? pin, GitAvailability availability) = await FindAsync(consent, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _pin = pin;
@@ -100,7 +106,7 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
             : null;
     }
 
-    private async Task<(GitPin? Pin, GitAvailability Availability)> FindAsync(CancellationToken cancellationToken)
+    private async Task<(GitPin? Pin, GitAvailability Availability)> FindAsync(GitConsent? consent, CancellationToken cancellationToken)
     {
         string? path = options.PassThroughEnvironment.GetValueOrDefault(GitEnvironment.PathVariable);
         string? found = options.FindExecutable("git", path);
@@ -127,18 +133,14 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
         }
 
         GitRun asked = await runner.RunAsync(target, "version", GitCommands.Version(), readOnly: true, [], options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-        string? line = asked.Succeeded ? asked.Text.Split('\n', 2)[0].Trim() : null;
-        Version? version = ParseVersion(line);
-        if (version is null)
+        if (!asked.Succeeded)
         {
             return Refuse(GitStatus.Refused, RefusedNoVersion, null, first.Hops, target != found, found);
         }
 
-        string shown = version.ToString(3);
-        if (version < Floor)
-        {
-            return Refuse(GitStatus.Refused, RefusedTooOld, shown, first.Hops, target != found, found);
-        }
+        Version? version = ParseVersion(asked.Text.Split('\n', 2)[0].Trim());
+        string? shown = version?.ToString(3);
+        string? belowFloor = version is null ? VersionUnknown : version < Floor ? OlderThanFloor : null;
 
         ChainWalk second = FileChain.Walk(found, files, options.ReadLinkTarget);
         if (second.Refusal is not null || second.TargetPath != target || second.Target is null || !FileChain.SameFile(first.Target!, second.Target))
@@ -151,8 +153,20 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
             return Refuse(GitStatus.Refused, RefusedUnreadable, shown, second.Hops, target != found, found);
         }
 
-        Resolved(logger, "ok", shown, second.Hops, target != found);
-        return (new GitPin(found, target, second.Target, shown, digest), new GitAvailability(GitStatus.Found, shown, null, found));
+        bool chosen = false;
+        if (belowFloor is not null)
+        {
+            if (consent is null || consent != new GitConsent(found, shown, digest))
+            {
+                Resolved(logger, belowFloor, shown ?? string.Empty, second.Hops, target != found);
+                return (null, new GitAvailability(GitStatus.Unconfirmed, shown, belowFloor, found, digest));
+            }
+
+            chosen = true;
+        }
+
+        Resolved(logger, chosen ? "ok_chosen_anyway" : "ok", shown ?? string.Empty, second.Hops, target != found);
+        return (new GitPin(found, target, second.Target, shown, digest), new GitAvailability(GitStatus.Found, shown, null, found, ChosenAnyway: chosen));
     }
 
     private (GitPin? Pin, GitAvailability Availability) Refuse(GitStatus status, string code, string? version, int hops, bool differs, string? found)

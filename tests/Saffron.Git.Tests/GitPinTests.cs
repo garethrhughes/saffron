@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Saffron.Git.Tests;
 
-/// <summary>Feature 0004, section 3.1 (D-7): finding and pinning git, the version floor, and a change after the pin.</summary>
+/// <summary>Feature 0004, section 3.1 (D-7): finding and pinning git, the version floor (R-051: older asks the user), and a change after the pin.</summary>
 public sealed class GitPinTests : IDisposable
 {
     private static readonly byte[] Elf = [0x7F, (byte)'E', (byte)'L', (byte)'F'];
@@ -36,16 +36,94 @@ public sealed class GitPinTests : IDisposable
         (await tool.ProbeAsync(_sandbox.Repository(), Token)).ShouldBe(new NotUsable(WorktreeUnavailable.GitRefused, GitRuntime.RefusedScript));
     }
 
-    [Theory]
-    [InlineData("2.35.1", GitStatus.Refused, GitRuntime.RefusedTooOld)]
-    [InlineData("2.35.2", GitStatus.Found, null)]
-    public async Task A_git_older_than_2_35_2_is_refused(string version, GitStatus status, string? code)
+    [Fact]
+    public async Task Git_2_35_2_or_newer_runs_with_no_prompt()
     {
-        string fake = FakeGit(version);
+        string fake = FakeGit("2.35.2");
 
         GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf });
 
-        tool.Availability.ShouldBe(new GitAvailability(status, version, code, fake));
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Found, "2.35.2", null, fake));
+    }
+
+    /// <summary>R-051 (owner's answer, 2026-12-03): an older git is not refused; it waits for the user's "Use this git anyway".</summary>
+    [Fact]
+    public async Task A_git_older_than_2_35_2_waits_for_the_users_say_so_and_is_not_run_until_then()
+    {
+        string fake = FakeGit("2.34.1");
+
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf });
+
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Unconfirmed, "2.34.1", GitRuntime.OlderThanFloor, fake, ExecutableSearch.Sha256(fake)));
+        (await tool.ProbeAsync(_sandbox.Repository(), Token)).ShouldBe(new NotUsable(WorktreeUnavailable.GitRefused, GitRuntime.OlderThanFloor));
+    }
+
+    [Fact]
+    public async Task A_git_whose_version_cannot_be_read_waits_for_the_users_say_so()
+    {
+        string fake = FakeGit("unknown");
+
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf });
+
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Unconfirmed, null, GitRuntime.VersionUnknown, fake, ExecutableSearch.Sha256(fake)));
+    }
+
+    [Fact]
+    public async Task A_git_that_does_not_answer_its_version_is_still_refused()
+    {
+        string fake = _sandbox.Combine("fakebin", "git");
+        Directory.CreateDirectory(Path.GetDirectoryName(fake)!);
+        GitSandbox.WriteExecutable(fake, "#!/bin/sh\nexit 1\n");
+
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf });
+
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Refused, null, GitRuntime.RefusedNoVersion, fake));
+    }
+
+    [Theory]
+    [InlineData("2.34.1")]
+    [InlineData("unknown")]
+    public async Task With_the_users_say_so_for_this_very_git_it_runs_and_says_it_was_chosen(string version)
+    {
+        string fake = FakeGit(version);
+        string? shown = version == "unknown" ? null : version;
+        GitConsent consent = new(fake, shown, ExecutableSearch.Sha256(fake)!);
+
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf }, consent: consent);
+
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Found, shown, null, fake, ChosenAnyway: true));
+    }
+
+    /// <summary>The say-so is for one git binary: its path, its version and its content.</summary>
+    [Theory]
+    [InlineData("path")]
+    [InlineData("version")]
+    [InlineData("content")]
+    public async Task A_say_so_for_another_git_does_not_count(string differs)
+    {
+        string fake = FakeGit("2.34.1");
+        string digest = ExecutableSearch.Sha256(fake)!;
+        GitConsent consent = differs switch
+        {
+            "path" => new GitConsent(fake + "-other", "2.34.1", digest),
+            "version" => new GitConsent(fake, "2.34.0", digest),
+            _ => new GitConsent(fake, "2.34.1", new string('0', 64)),
+        };
+
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf }, consent: consent);
+
+        tool.Availability.Status.ShouldBe(GitStatus.Unconfirmed);
+    }
+
+    [Fact]
+    public async Task A_say_so_is_not_needed_and_not_noted_for_a_git_that_is_new_enough()
+    {
+        string fake = FakeGit("2.53.0");
+        GitConsent consent = new(fake, "2.53.0", ExecutableSearch.Sha256(fake)!);
+
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with { FindExecutable = (_, _) => fake, ReadFirstBytes = _ => Elf }, consent: consent);
+
+        tool.Availability.ShouldBe(new GitAvailability(GitStatus.Found, "2.53.0", null, fake));
     }
 
     [Fact]
@@ -70,7 +148,7 @@ public sealed class GitPinTests : IDisposable
 
         (await tool.ProbeAsync(_sandbox.Combine(), Token)).ShouldBe(new NotUsable(WorktreeUnavailable.GitRefused, GitRuntime.Changed));
         tool.Availability.Status.ShouldBe(GitStatus.Changed);
-        (await tool.ResolveAsync(Token)).Status.ShouldBe(GitStatus.Found);
+        (await tool.ResolveAsync(null, Token)).Status.ShouldBe(GitStatus.Found);
     }
 
     /// <summary>A script that answers <c>--version</c> like git; ELF is faked by the options where a test needs it to pass.</summary>

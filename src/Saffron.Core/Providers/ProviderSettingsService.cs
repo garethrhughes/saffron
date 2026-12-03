@@ -121,6 +121,9 @@ internal sealed partial class ProviderSettingsService(
 
     private string RuntimeKey => "provider." + provider.Id.Value + ".runtime";
 
+    /// <summary>The user's "Use this git anyway" for one git binary (R-051).</summary>
+    private const string GitConsentKey = "git.consent";
+
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<ModelInfo> models = await provider.ModelsAsync(cancellationToken).ConfigureAwait(false);
@@ -388,22 +391,66 @@ internal sealed partial class ProviderSettingsService(
     {
         lifecycle.EnsureReady();
         return Task.Run(
+            async () => GitCardFrom(findAgain ? await ResolveGitAsync(cancellationToken).ConfigureAwait(false) : git.Availability),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// "Use this git anyway" (R-051, the owner's answer of 2026-12-03): the say-so is for the git the last check found, by its
+    /// path, version and content, kept as the <c>git.consent</c> setting, and git is checked again with it. A git that is
+    /// not waiting for a say-so is answered as it is.
+    /// </summary>
+    public Task<GitCard> AllowGitAsync(CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return Task.Run(
             async () =>
             {
-                GitAvailability found = findAgain ? await git.ResolveAsync(cancellationToken).ConfigureAwait(false) : git.Availability;
-                return new GitCard(
-                    found.Status switch
-                    {
-                        GitStatus.Found => GitState.Ready,
-                        GitStatus.Refused => GitState.NotSafe,
-                        GitStatus.Changed => GitState.Changed,
-                        _ => GitState.NotFound,
-                    },
-                    found.Version,
-                    Home(found.FoundPath));
+                if (git.Availability is not { Status: GitStatus.Unconfirmed, FoundPath: { } found, Sha256: { } digest } waiting)
+                {
+                    return GitCardFrom(git.Availability);
+                }
+
+                GitConsent consent = new(found, waiting.Version, digest);
+                string value = JsonSerializer.Serialize(consent, EventJson.Default.GitConsent);
+                await store.WriteAsync(new WriteCommand([new SetSetting(GitConsentKey, value, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+                GitConsentGiven(logger, waiting.Code ?? string.Empty, waiting.Version ?? string.Empty);
+                return GitCardFrom(await git.ResolveAsync(consent, cancellationToken).ConfigureAwait(false));
             },
             cancellationToken);
     }
+
+    /// <summary>Finds and pins git with the user's say-so, if one is kept (at every start, and on Check again).</summary>
+    public async Task<GitAvailability> ResolveGitAsync(CancellationToken cancellationToken)
+    {
+        GitConsent? consent = null;
+        if (await store.ReadSettingAsync(GitConsentKey, cancellationToken).ConfigureAwait(false) is { } json)
+        {
+            try
+            {
+                consent = JsonSerializer.Deserialize(json, EventJson.Default.GitConsent);
+            }
+            catch (JsonException)
+            {
+                // A say-so this build cannot read is none: the user is asked again.
+            }
+        }
+
+        return await git.ResolveAsync(consent, cancellationToken).ConfigureAwait(false);
+    }
+
+    private GitCard GitCardFrom(GitAvailability found) => new(
+        found.Status switch
+        {
+            GitStatus.Found => GitState.Ready,
+            GitStatus.Refused => GitState.NotSafe,
+            GitStatus.Changed => GitState.Changed,
+            GitStatus.Unconfirmed => GitState.Unconfirmed,
+            _ => GitState.NotFound,
+        },
+        found.Version,
+        Home(found.FoundPath),
+        found.ChosenAnyway);
 
     public void Complete() => _cards.CompleteAll();
 
@@ -840,6 +887,9 @@ internal sealed partial class ProviderSettingsService(
 
     [LoggerMessage(EventId = 1020, Level = LogLevel.Information, Message = "Provider runtime: {Trust}, code {Code}, version {Version}, preflight due {PreflightDue}")]
     private static partial void RuntimeEvaluated(ILogger logger, RuntimeTrust trust, string code, string version, bool preflightDue);
+
+    [LoggerMessage(EventId = 1022, Level = LogLevel.Information, Message = "Git chosen anyway by the user: {Code}, version {GitVersion}")]
+    private static partial void GitConsentGiven(ILogger logger, string code, string gitVersion);
 
     [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "Runtime preflight: passed {Passed}, code {Code}, {Milliseconds} ms")]
     private static partial void PreflightRan(ILogger logger, bool passed, string code, long milliseconds);

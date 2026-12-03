@@ -217,7 +217,8 @@
 
                     <!-- The Git row (feature 0004, section 9.6; DQ-53): in the program row's form. A git that was not
                          found is a neutral ring; one Saffron refuses is a cross. Drawn only when the head has a source
-                         for it (X2c-C1). -->
+                         for it (X2c-C1). An older or unreadable git (R-051) is the program row's untested version again,
+                         with Use this git anyway, and once chosen the note beside Ready (no frame of its own: ADR 0045). -->
                     <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasGit}" />
                     <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
                                          Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
@@ -237,6 +238,9 @@
                             </VerticalStackLayout>
                             <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
                                                    VerticalOptions="Center">
+                                <Label Text="{Binding Git.Note}" Style="{StaticResource Text.Caption}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                       IsVisible="{Binding Git.HasNote}" />
                                 <c:StatusMark Kind="{Binding Git.Mark}" VerticalOptions="Center"
                                               GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
                                 <Label Text="{Binding Git.StatusText}" Style="{StaticResource Text.Caption}"
@@ -254,10 +258,16 @@
                         </Grid>
                         <Label Text="{Binding Git.Sentence}" Style="{StaticResource Text.CaptionLoose}"
                                TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding Git.ShowsCheckAgain}" />
-                        <Button Text="Check again" Style="{StaticResource Control.TextButton}"
-                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                                Command="{Binding Git.CheckAgainCommand}" HorizontalOptions="Start"
-                                IsVisible="{Binding Git.ShowsCheckAgain}" />
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
+                                               IsVisible="{Binding Git.ShowsCheckAgain}">
+                            <Button Text="Check again" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding Git.CheckAgainCommand}" VerticalOptions="Center" />
+                            <Button Text="Use this git anyway" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
+                                    Command="{Binding Git.UseAnywayCommand}" VerticalOptions="Center"
+                                    IsVisible="{Binding Git.ShowsUseAnyway}" />
+                        </HorizontalStackLayout>
                     </VerticalStackLayout>
 
                     <!-- What running a thread sends, and to whom (PIA 0001, condition 3; DQ-14): the card's last row,

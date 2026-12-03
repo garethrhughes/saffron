@@ -80,6 +80,70 @@ public sealed class GitLineTests
         (line.Mark, line.IsDanger).ShouldBe((mark, danger));
     }
 
+    /// <summary>
+    /// R-051 (owner's answer, 2026-12-03): an older or unreadable git is the CLI's untested-version card again: a cross, why,
+    /// Check again and "Use this git anyway". The design has no frame of its own for it (ADR 0045).
+    /// </summary>
+    [Fact]
+    public async Task An_older_git_says_why_and_offers_use_this_git_anyway()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, "2.34.1", "/usr/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+
+        await line.CheckAgainAsync();
+
+        (line.StatusText, line.Mark, line.IsDanger, line.ShowsCheckAgain, line.ShowsUseAnyway).ShouldBe(("Older than 2.35.2", StatusMarkKind.Stopped, true, true, true));
+        line.Sentence.ShouldBe(
+            "Git 2.35.2 fixed a flaw that let a repository owned by someone else run commands as you. Some systems add the fix to an "
+            + "older git (Ubuntu 22.04's 2.34.1 has it), so Saffron won't run this git until you say so.");
+    }
+
+    [Fact]
+    public async Task A_git_whose_version_cannot_be_read_says_so_and_offers_use_this_git_anyway()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, null, "/usr/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+
+        await line.CheckAgainAsync();
+
+        (line.StatusText, line.ShowsUseAnyway).ShouldBe(("Version not known", true));
+        line.Sentence.ShouldBe(
+            "Saffron can't tell whether this git has the fix git 2.35.2 made for repositories owned by someone else. Some systems add "
+            + "the fix to an older git (Ubuntu 22.04's 2.34.1 has it), so Saffron won't run this git until you say so.");
+    }
+
+    [Fact]
+    public async Task Use_this_git_anyway_asks_the_engine_and_shows_its_answer()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, "2.34.1", "/usr/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        await line.CheckAgainAsync();
+
+        await line.UseAnywayAsync();
+
+        harness.World.Providers.GitAllowances.ShouldBe(1);
+        (line.IsReady, line.ShowsUseAnyway, line.Note).ShouldBe((true, false, "older than 2.35.2, chosen by you"));
+    }
+
+    [Theory]
+    [InlineData(GitState.Ready)]
+    [InlineData(GitState.NotFound)]
+    [InlineData(GitState.NotSafe)]
+    [InlineData(GitState.Changed)]
+    public async Task Only_an_older_or_unreadable_git_offers_use_this_git_anyway(GitState state)
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(state, "2.47.1", "/usr/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+
+        await line.CheckAgainAsync();
+
+        (line.ShowsUseAnyway, line.HasNote).ShouldBe((false, false));
+    }
+
     [Fact]
     public async Task Git_that_was_not_found_says_where_saffron_looked()
     {

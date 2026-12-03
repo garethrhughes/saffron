@@ -51,7 +51,7 @@ public sealed partial class GitTool : IGitTool
 
     public GitAvailability Availability => _runtime.Availability;
 
-    public Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken) => _runtime.ResolveAsync(cancellationToken);
+    public Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken) => _runtime.ResolveAsync(consent, cancellationToken);
 
     public async Task<ProbeResult> ProbeAsync(string folder, CancellationToken cancellationToken)
     {

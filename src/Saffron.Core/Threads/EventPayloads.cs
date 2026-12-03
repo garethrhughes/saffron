@@ -207,6 +207,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(PendingDeletion))]
 [JsonSerializable(typeof(PendingWorkspace))]
 [JsonSerializable(typeof(RuntimeSetting))]
+[JsonSerializable(typeof(Git.GitConsent))]
 public sealed partial class EventJson : JsonSerializerContext;
 
 /// <summary>The names error kinds have in an <c>error</c> event: the enum's name in snake case.</summary>

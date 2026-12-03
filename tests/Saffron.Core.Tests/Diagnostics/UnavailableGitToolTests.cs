@@ -15,7 +15,7 @@ public sealed class UnavailableGitToolTests
     [Fact]
     public async Task Resolving_says_git_is_missing()
     {
-        (await _git.ResolveAsync(Token)).Status.ShouldBe(GitStatus.Missing);
+        (await _git.ResolveAsync(null, Token)).Status.ShouldBe(GitStatus.Missing);
     }
 
     [Fact]

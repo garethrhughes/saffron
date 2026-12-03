@@ -44,7 +44,7 @@ public sealed class GitSandbox : IDisposable
     public string Combine(params string[] parts) => Path.Combine([Root, .. parts]);
 
     /// <summary>Saffron's git, resolved, with this sandbox's home. <paramref name="testVariables"/> are added for the test only.</summary>
-    public async Task<GitTool> ToolAsync(IReadOnlyDictionary<string, string>? testVariables = null, Func<GitOptions, GitOptions>? change = null)
+    public async Task<GitTool> ToolAsync(IReadOnlyDictionary<string, string>? testVariables = null, Func<GitOptions, GitOptions>? change = null, GitConsent? consent = null)
     {
         GitOptions options = new()
         {
@@ -52,7 +52,7 @@ public sealed class GitSandbox : IDisposable
             TestVariables = testVariables,
         };
         GitTool tool = new(change?.Invoke(options) ?? options, new StatxFileIdentityReader(), Logger);
-        await tool.ResolveAsync(Token);
+        await tool.ResolveAsync(consent, Token);
         return tool;
     }
 

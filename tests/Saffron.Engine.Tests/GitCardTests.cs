@@ -20,6 +20,7 @@ public sealed class GitCardTests : IAsyncDisposable
     [InlineData(GitStatus.Missing, null, GitState.NotFound, null)]
     [InlineData(GitStatus.Refused, "2.53.0", GitState.NotSafe, "2.53.0")]
     [InlineData(GitStatus.Changed, "2.53.0", GitState.Changed, "2.53.0")]
+    [InlineData(GitStatus.Unconfirmed, "2.34.1", GitState.Unconfirmed, "2.34.1")]
     public async Task The_git_line_says_what_was_found(GitStatus status, string? version, GitState state, string? shown)
     {
         _fixture.Git.Found = new GitAvailability(status, version, "code");
@@ -67,5 +68,61 @@ public sealed class GitCardTests : IAsyncDisposable
 
         card.ShouldBe(new GitCard(GitState.NotFound, null));
         _fixture.Git.Calls.Count(call => call == "resolve").ShouldBe(resolves + 1);
+    }
+
+    private const string OldGit = "/usr/bin/git";
+    private const string OldDigest = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    private static GitAvailability Older => new(GitStatus.Unconfirmed, "2.34.1", "git_older", OldGit, OldDigest);
+
+    /// <summary>R-051: "Use this git anyway" names this very git, and it runs.</summary>
+    [Fact]
+    public async Task Use_this_git_anyway_resolves_again_with_the_users_say_so_for_this_git()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+
+        GitCard card = await _fixture.Engine.Providers.AllowGitAsync(Token);
+
+        _fixture.Git.LastConsent.ShouldBe(new GitConsent(OldGit, "2.34.1", OldDigest));
+        card.ShouldBe(new GitCard(GitState.Ready, "2.34.1", OldGit, ChosenAnyway: true));
+    }
+
+    [Fact]
+    public async Task The_say_so_is_remembered_at_the_next_start()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowGitAsync(Token);
+        _fixture.Git.Found = Older;
+
+        await _fixture.RestartAsync();
+
+        _fixture.Git.LastConsent.ShouldBe(new GitConsent(OldGit, "2.34.1", OldDigest));
+        (await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token)).State.ShouldBe(GitState.Ready);
+    }
+
+    [Fact]
+    public async Task Without_a_say_so_an_older_git_is_resolved_with_none()
+    {
+        _fixture.Git.Found = Older;
+
+        await _fixture.StartAsync();
+
+        _fixture.Git.Calls.ShouldContain("resolve");
+        _fixture.Git.LastConsent.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Use_this_git_anyway_does_nothing_for_a_git_that_does_not_need_it()
+    {
+        await _fixture.StartAsync();
+        int resolves = _fixture.Git.Calls.Count(call => call == "resolve");
+
+        GitCard card = await _fixture.Engine.Providers.AllowGitAsync(Token);
+
+        card.State.ShouldBe(GitState.Ready);
+        card.ChosenAnyway.ShouldBeFalse();
+        _fixture.Git.Calls.Count(call => call == "resolve").ShouldBe(resolves);
     }
 }

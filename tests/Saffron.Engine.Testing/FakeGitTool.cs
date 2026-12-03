@@ -81,9 +81,20 @@ public sealed partial class FakeGitTool : IGitTool
         }
     }
 
-    public Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken)
+    /// <summary>The say-so the last resolve was given (R-051).</summary>
+    public GitConsent? LastConsent { get; private set; }
+
+    /// <summary>An unconfirmed git given the say-so for it is found, chosen anyway, as the real tool answers.</summary>
+    public Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken)
     {
         Record("resolve");
+        LastConsent = consent;
+        GitAvailability now = Availability;
+        if (now is { Status: GitStatus.Unconfirmed, FoundPath: { } found, Sha256: { } digest } && consent == new GitConsent(found, now.Version, digest))
+        {
+            Found = new GitAvailability(GitStatus.Found, now.Version, null, found, ChosenAnyway: true);
+        }
+
         return Task.FromResult(Availability);
     }
 

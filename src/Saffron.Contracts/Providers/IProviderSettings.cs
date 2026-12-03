@@ -28,4 +28,10 @@ public interface IProviderSettings
     /// one from the start or the last check.
     /// </summary>
     Task<GitCard> CheckGitAsync(bool findAgain, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// "Use this git anyway" (R-051): for an <see cref="GitState.Unconfirmed"/> git, remembers the user's say-so for that
+    /// binary (its path, version and content) and checks git again with it. Any other git is answered as it is.
+    /// </summary>
+    Task<GitCard> AllowGitAsync(CancellationToken cancellationToken);
 }

@@ -259,7 +259,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
         // Feature 0004: git found and pinned at every start (section 3.1), before a preflight the settings may run, whose
         // isolation canary makes its worktree with this git (section 7.1).
-        await _git.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        await _settings.ResolveGitAsync(cancellationToken).ConfigureAwait(false);
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         // The projects before the selection that may name one.

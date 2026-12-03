@@ -11,7 +11,7 @@ public sealed class UnavailableGitTool : IGitTool
 
     public GitAvailability Availability => Missing;
 
-    public Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken) => Task.FromResult(Missing);
+    public Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken) => Task.FromResult(Missing);
 
     public Task<ProbeResult> ProbeAsync(string folder, CancellationToken cancellationToken) =>
         Task.FromResult<ProbeResult>(new NotUsable(WorktreeUnavailable.GitMissing, Code));

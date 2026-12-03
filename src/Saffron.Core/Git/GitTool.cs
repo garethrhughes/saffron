@@ -2,16 +2,27 @@ using Saffron.Contracts.Workspace;
 
 namespace Saffron.Core.Git;
 
-/// <summary>Whether Saffron's git can be run (feature 0004, section 3.1).</summary>
-public enum GitStatus { Found, Missing, Refused, Changed }
+/// <summary>
+/// Whether Saffron's git can be run (feature 0004, section 3.1). Unconfirmed: older than 2.35.2, or a version Saffron cannot
+/// read, and not run until the user says "Use this git anyway" for this very binary (R-051, owner's answer of 2026-12-03).
+/// </summary>
+public enum GitStatus { Found, Missing, Refused, Changed, Unconfirmed }
 
 /// <param name="Version">What <c>git --version</c> printed, when it got that far.</param>
 /// <param name="Code">A short machine code for the log and the Providers card's Git line; null when found.</param>
 /// <param name="FoundPath">Where git was found on PATH, for the card's path line (DQ-53); null when nothing was found. Never logged.</param>
-public sealed record GitAvailability(GitStatus Status, string? Version, string? Code, string? FoundPath = null)
+/// <param name="Sha256">For <see cref="GitStatus.Unconfirmed"/>: the binary's digest, which the user's say-so is remembered with. Never logged.</param>
+/// <param name="ChosenAnyway">Found, and older or unreadable: it runs because the user chose it.</param>
+public sealed record GitAvailability(GitStatus Status, string? Version, string? Code, string? FoundPath = null, string? Sha256 = null, bool ChosenAnyway = false)
 {
     public static GitAvailability NotResolved { get; } = new(GitStatus.Missing, null, "git_not_resolved");
 }
+
+/// <summary>
+/// The user's "Use this git anyway" for one git binary (R-051): where it was found, the version it reported (null when it
+/// could not be read) and its content's SHA-256. A git that differs in any of the three asks again.
+/// </summary>
+public sealed record GitConsent(string FoundPath, string? Version, string Sha256);
 
 /// <summary>A folder Saffron can make worktrees of (feature 0004, section 3.4). Every path is absolute.</summary>
 /// <param name="RelativeFolder">The opened folder under the top level, '/'-separated, empty at the top (D-14).</param>
@@ -54,8 +65,11 @@ public interface IGitTool
     /// <summary>The last resolution's answer; <see cref="GitAvailability.NotResolved"/> before the first.</summary>
     GitAvailability Availability { get; }
 
-    /// <summary>Finds and pins git (at every app start, and on Check again).</summary>
-    Task<GitAvailability> ResolveAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Finds and pins git (at every app start, and on Check again). <paramref name="consent"/> is the user's say-so for an older
+    /// or unreadable git; it counts only for the binary it names.
+    /// </summary>
+    Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken);
 
     Task<ProbeResult> ProbeAsync(string folder, CancellationToken cancellationToken);
 
