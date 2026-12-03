@@ -181,6 +181,16 @@ public sealed class StockControlCorrectionTests
         EditorDoesNotGrowWithItsText.WidthConstraint(currentWidth).ShouldBe(constraint);
     }
 
+    [Theory]
+    [InlineData(40, 638, true)] // first laid out narrow, then given its real width (CI run 47016839797)
+    [InlineData(638, 400, true)] // the window made narrower: the text wraps again
+    [InlineData(638, 638, false)] // only the height changed, which the measure itself causes
+    [InlineData(638, 638.4, false)] // within half a pixel
+    public void The_editor_is_measured_again_when_its_width_changes(double measuredAt, double width, bool again)
+    {
+        EditorDoesNotGrowWithItsText.ShouldRemeasureForWidth(measuredAt, width).ShouldBe(again);
+    }
+
     private static string Describe(CssClassChange change) =>
         $"-[{string.Join(',', change.Remove)}] +[{string.Join(',', change.Add)}]";
 }

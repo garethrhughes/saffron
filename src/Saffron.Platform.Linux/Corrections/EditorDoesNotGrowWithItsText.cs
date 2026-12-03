@@ -59,7 +59,7 @@ public sealed class EditorRemeasure(int frames)
 /// <para>
 /// So, when the editor's text changes and when it is first shown: measure its natural height through its
 /// handler at once and on each of the next three frames, and whenever the enclosing scrolled window's
-/// vertical adjustment changes. The head is handed the height and applies it (it clamps it and sets its
+/// vertical adjustment changes, and when the editor's width changes. The head is handed the height and applies it (it clamps it and sets its
 /// scroll view's height); when it says everything fits, the scroller is put back at the top, at once and again
 /// after the next dispatch. The enclosing scrolled window also gets
 /// <see cref="Gtk4Stylesheet.EditorScrollerClass"/>, which is how the stylesheet finds its scroll bar.
@@ -100,6 +100,9 @@ public static class EditorDoesNotGrowWithItsText
     /// <summary>The editor's current width when it has been laid out, else no constraint.</summary>
     public static double WidthConstraint(double currentWidth) => currentWidth > 0 ? currentWidth : double.PositiveInfinity;
 
+    /// <summary>The height was measured at one width and the editor now has another.</summary>
+    public static bool ShouldRemeasureForWidth(double measuredAt, double width) => Math.Abs(width - measuredAt) > FitTolerance;
+
     /// <summary>Everything fits, so any scroll offset is GTK having followed the caret before the box grew.</summary>
     public static bool ShouldResetNow(double scrollValue) => scrollValue != ScrollTop;
 
@@ -124,6 +127,8 @@ public static class EditorDoesNotGrowWithItsText
     {
         private readonly EditorRemeasure _remeasure = new(FramesToRemeasure);
         private readonly OncePerInstance<Gtk.Adjustment> _watched = new();
+        private double _measuredAt = double.NaN;
+        private bool _watchingWidth;
 
         public void TextChanged()
         {
@@ -155,7 +160,10 @@ public static class EditorDoesNotGrowWithItsText
             {
                 Gtk.Adjustment? adjustment = Watch(EnclosingScroller(native));
 
+                WatchWidth(editor);
+
                 // Through the handler, which clears the size request first; a bare gtk_widget_measure never shrinks.
+                _measuredAt = view.Frame.Width;
                 double natural = view.Measure(WidthConstraint(view.Frame.Width), double.PositiveInfinity).Height;
                 if (!applyNaturalHeight(editor, natural) || adjustment is null)
                 {
@@ -179,6 +187,28 @@ public static class EditorDoesNotGrowWithItsText
             {
                 _remeasure.Exit();
             }
+        }
+
+        /// <summary>
+        /// The window can lay the editor out narrow before it has its size, and a measure then never comes again: the
+        /// reply input stayed 26 px high instead of 22.5 (CI run 47016839797). Its natural height depends on its width,
+        /// so a new width is measured again.
+        /// </summary>
+        private void WatchWidth(BindableObject editor)
+        {
+            if (_watchingWidth || editor is not VisualElement element)
+            {
+                return;
+            }
+
+            _watchingWidth = true;
+            element.SizeChanged += (_, _) =>
+            {
+                if (ShouldRemeasureForWidth(_measuredAt, element.Width))
+                {
+                    Measure();
+                }
+            };
         }
 
         /// <summary>Marks the scroller for the stylesheet and measures again whenever its extent or page changes.</summary>
