@@ -21,7 +21,7 @@ The architecture plan is approved
 ([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slices 0 and 1
 are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
 Slice 2 ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools, 2b permissions, 2c projects, 2d snapshots
-and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; ten of their
+and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; eleven of their
 decisions wait on the owner (below). 2e, Saffron's own command sandbox
 ([feature 0006](docs/features/0006-slice-2e-command-sandbox.md)), is merged into `main`
 (2026-12-03). The Windows and Mac Catalyst head
@@ -120,10 +120,10 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Offering the subscription-token path in a public build: deferred by the owner (R-006).
 - Slice 2's decisions (ADRs 0018 to 0041, features 0002 to 0006, proposal 0002): sorted under
   [0042](docs/decisions/0042-what-comes-to-the-owner.md) on 2026-12-03. Routine ones are accepted on
-  record; ten items wait on the owner in
+  record; eleven items wait on the owner in
   [owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md) (R-030, R-051, R-046/R-047,
   R-054, the CLI-trust risks, what lands in the user's repository, snapshot storage (0031), the thread
-  model additions, R-042, P-8).
+  model additions, R-042, P-8), and R-055: no CLI version after 2.1.332 trusted yet.
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
@@ -172,6 +172,9 @@ Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrid
 
 - The plan is approved. A change to it goes in `docs/decisions/` as a short record,
   with one line here.
+- Manual checks of the app run as `scripts/fidelity/check-live.sh`; `scripts/dev/nightly.sh` runs them
+  and the check set at 02:30 and reports failures as one `nightly` GitHub issue
+  ([0043](docs/decisions/0043-live-checks-and-the-nightly-run.md)).
 - Only three kinds of decision go to the owner: security exceptions, changes to a settled
   decision, and user-visible behaviour or data leaving the machine. Everything else is decided
   and recorded "accepted on record" ([0042](docs/decisions/0042-what-comes-to-the-owner.md)).

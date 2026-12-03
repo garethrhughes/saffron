@@ -171,6 +171,18 @@ has been sent.
 - **Recommendation: (a).** It holds no personal data or project content: versions, error text and the steps to
   reproduce.
 
+### 11. No CLI version after 2.1.332 is trusted yet (R-055)
+
+The installed CLI updates itself (2.1.334, then 2.1.335 on 2026-12-03). Saffron shows each new version as
+untested until you press "Use this version anyway". The live run passed on both versions, but five of M-B6's
+checks weren't re-run: four because the old spike driver uses the 2b contract, and M-C5 because it needs a token.
+
+- **Why you:** kind 1, a known risk left open for now.
+- **Options:** (a) keep the risk open while Claude ports the driver to contract 9 and runs the four checks, then
+  add the new versions, with M-C5 following the token mode (issue #4); (b) trust 2.1.334 and 2.1.335 now on the
+  live run's evidence.
+- **Recommendation: (a).** Until then you press "Use this version anyway" once per new version, as you did today.
+
 ## Your answer
 
 Reply with one line, for example: **"Accept all recommendations"**, or **"Accept all except 4 (a), 6 (c)"**.
