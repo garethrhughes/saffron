@@ -52,6 +52,29 @@ jobs:
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg \
             clang zlib1g-dev bubblewrap libseccomp2
 
+      - name: Sandbox diagnostics
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -x
+          cat /etc/os-release | head -3; uname -r; echo "image $ImageOS $ImageVersion"
+          dpkg-query -W bubblewrap libseccomp2 apparmor || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          ls -l /etc/apparmor.d | grep -iE 'bwrap|unpriv' || echo "no bwrap profile in /etc/apparmor.d"
+          ls /usr/share/apparmor/extra-profiles 2>/dev/null | grep -iE 'bwrap' || echo "no bwrap extra profile"
+          sudo aa-status 2>/dev/null | grep -iE 'bwrap|unpriv' || true
+          /usr/bin/bwrap --version
+          /usr/bin/bwrap --ro-bind / / true; echo "plain rc=$?"
+          /usr/bin/bwrap --unshare-user --ro-bind / / true; echo "user rc=$?"
+          /usr/bin/bwrap --unshare-net --ro-bind / / true; echo "net rc=$?"
+          /usr/bin/bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp true; echo "all rc=$?"
+          unshare -U true; echo "unshare -U rc=$?"
+          sudo dmesg | grep -i apparmor | tail -5 || true
+          git config --system --list --show-origin || true
+          ls -la /etc/claude-code /etc/claude-code/* 2>/dev/null || echo "no /etc/claude-code"
+          ls -la "$HOME/.claude" 2>/dev/null || echo "no ~/.claude"
+          command -v claude || echo "no claude on PATH"
+
       - name: Restore (locked)
         run: dotnet restore Saffron.slnx --locked-mode
 

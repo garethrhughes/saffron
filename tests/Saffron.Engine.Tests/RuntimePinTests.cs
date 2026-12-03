@@ -127,7 +127,8 @@ public sealed class RuntimePinTests : IAsyncDisposable
 
         ThreadId thread = await _fixture.RunThreadAsync(state: ThreadState.Failed);
 
-        RuntimeCard card = (await CardAsync()).Runtime!;
+        // The card changes after the thread's end is published (ThreadEngine), so it is waited for, not read once (corrections log 35).
+        RuntimeCard card = (await CardWhenAsync(found => found.Runtime?.Trust != RuntimeTrust.Trusted)).Runtime!;
         (card.Trust, card.ProblemCode).ShouldBe((RuntimeTrust.PreflightFailed, "managed_settings"));
         (await _fixture.Engine.Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.RuntimeNotTrusted);
 
@@ -376,4 +377,29 @@ public sealed class RuntimePinTests : IAsyncDisposable
 
     private async Task<ProviderCard> CardAsync() =>
         (await TurnTests.FirstAsync(_fixture.Engine.Providers.ObserveAsync(CancellationToken.None))).ShouldHaveSingleItem();
+
+    /// <summary>The provider card once <paramref name="settled"/> holds for it; fails after ten seconds.</summary>
+    private async Task<ProviderCard> CardWhenAsync(Func<ProviderCard, bool> settled)
+    {
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        ProviderCard? last = null;
+        try
+        {
+            await foreach (IReadOnlyList<ProviderCard> cards in _fixture.Engine.Providers.ObserveAsync(limit.Token))
+            {
+                last = cards.ShouldHaveSingleItem();
+                if (settled(last))
+                {
+                    return last;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!Token.IsCancellationRequested)
+        {
+            // The limit: fall through to the failure below with the last card seen.
+        }
+
+        throw new ShouldAssertException($"The provider card did not settle within ten seconds; last seen: {last}");
+    }
 }

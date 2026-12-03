@@ -1048,7 +1048,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
             if (first != read)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return first == wake ? (false, true, null) : (false, false, null);
+                // A deadline that passed after the clock changed is stale: the caller computes it again (a request that
+                // started stops every timer). WhenAny can see the timer first when both complete together.
+                return wake is { IsCompleted: true } ? (false, true, null) : (false, false, null);
             }
         }
 

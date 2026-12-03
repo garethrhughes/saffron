@@ -112,7 +112,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             {
                 using SqliteCommand command = connection.CreateCommand();
                 // One fixed statement: the kinds, when there are any, are one bound value, a JSON list.
-                command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND seq < $before AND ($kinds IS NULL OR kind IN (SELECT value FROM json_each($kinds))) ORDER BY seq DESC LIMIT $count";
+                command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND seq < $before AND ($kinds IS NULL OR kind IN (SELECT value FROM json_each($kinds))) ORDER BY seq DESC LIMIT $count"; // nosemgrep: csharp-sqli (EventColumns is a constant; every value is a bound parameter)
                 command.Parameters.AddWithValue("$kinds", kinds.Count == 0 ? DBNull.Value : JsonList(kinds));
                 command.Parameters.AddWithValue("$thread", threadId);
                 command.Parameters.AddWithValue("$before", beforeSeq);
@@ -130,7 +130,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         {
             using SqliteCommand command = connection.CreateCommand();
             // One fixed statement, served by the partial index event_by_ref (0002_tool_events.sql).
-            command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND ref_seq IS NOT NULL AND ref_seq BETWEEN $from AND $to AND kind = $kind ORDER BY seq";
+            command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND ref_seq IS NOT NULL AND ref_seq BETWEEN $from AND $to AND kind = $kind ORDER BY seq"; // nosemgrep: csharp-sqli (EventColumns is a constant; every value is a bound parameter)
             command.Parameters.AddWithValue("$thread", threadId);
             command.Parameters.AddWithValue("$from", fromRefSeq);
             command.Parameters.AddWithValue("$to", toRefSeq);

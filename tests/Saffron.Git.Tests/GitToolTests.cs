@@ -72,7 +72,10 @@ public sealed class GitToolTests : IDisposable
     public async Task A_dubious_ownership_repository_is_unsupported()
     {
         string repository = _sandbox.Repository();
-        GitTool tool = await _sandbox.ToolAsync(new Dictionary<string, string> { ["GIT_TEST_ASSUME_DIFFERENT_OWNER"] = "1" });
+        // The probe reads the system configuration on purpose (a user's safe.directory is theirs to set); GitHub's runner
+        // images set safe.directory=* there, which trusts every repository. The test is about git's own check, so the
+        // system file is left out here (CI run 46993507914).
+        GitTool tool = await _sandbox.ToolAsync(new Dictionary<string, string> { ["GIT_TEST_ASSUME_DIFFERENT_OWNER"] = "1", ["GIT_CONFIG_NOSYSTEM"] = "1" });
 
         (await tool.ProbeAsync(repository, Token)).ShouldBe(new NotUsable(WorktreeUnavailable.RepositoryUnsupported, GitTool.DubiousOwnershipCode));
     }
