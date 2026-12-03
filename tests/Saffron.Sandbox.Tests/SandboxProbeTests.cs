@@ -122,8 +122,10 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task S8_clone3_gets_ENOSYS_and_fork_and_threads_still_work()
     {
+        // Python 3.12+ warns before fork() when the process still has another OS thread; a joined thread can still be
+        // counted for a moment, so the warning came and went (CI run 47018657070). It is not what is tested: ignored.
         CommandResult result = await _rig.ShAsync(
-            "python3 -c \"import ctypes,os,threading\nl=ctypes.CDLL(None,use_errno=True)\nr=l.syscall(435,0,0)\n"
+            "python3 -W ignore::DeprecationWarning -c \"import ctypes,os,threading\nl=ctypes.CDLL(None,use_errno=True)\nr=l.syscall(435,0,0)\n"
             + "assert r==-1 and ctypes.get_errno()==38, ctypes.get_errno()\nt=threading.Thread(target=lambda:None);t.start();t.join()\npid=os.fork()\n"
             + "os._exit(0) if pid==0 else os.waitpid(pid,0)\nprint('ok')\"");
 
