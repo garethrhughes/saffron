@@ -20,7 +20,8 @@
 
   <PropertyGroup Condition="'$(SaffronAppPlatform)' == 'maccatalyst'">
     <TargetFramework>net11.0-maccatalyst</TargetFramework>
-    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <!-- The lowest the .NET 11 Mac Catalyst workload (27.2) accepts: Mac Catalyst 17.0, macOS 14 (CI run 47001504936). -->
+    <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(SaffronAppPlatform)' != ''">

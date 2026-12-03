@@ -178,7 +178,7 @@ paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
 | C-1 arm64 | **Owed.** No arm64 machine. The rules resolve by name, so libseccomp builds the aarch64 filter; probe S7 carries arm64 numbers; not run |
 | C-2 Mac | **Owed** (macOS paused) |
 | C-3 | **Run** (CLI 2.1.334, haiku, about $0.002, contract-9 arguments, a stand-in MCP server): `init.tools` = the five and `mcp__saffron-bridge__run`; `run` called with `_meta.claudecode/toolUseId` and a progress token; **no `approve` call** for it. **Z-3 closed:** a command ran in My checkout and `git status` worked. **Z-1 not stopped:** the CLI still makes its mount-point entries in the git dir (`branches`, `config.worktree`, `info/.claude-sandbox-noreplace`, `objects/info/alternates` and others), the working-tree placeholders and the exclude block, with Bash off. The existing Z-1 tidy-up stays |
-| C-4 | **Partly.** This machine (Ubuntu, kernel 7.0, AppArmor restriction on): the self-test passes in 46 ms. Namespaces off, simulated without root by running the self-test inside a user namespace, where a second bwrap is refused: it fails cleanly with `user_namespaces_off` and the sentence "the system doesn't allow user namespaces". Writing `max_user_namespaces` was denied, so a real `0` was not tried. The other distributions are **owed** |
+| C-4 | **Partly.** This machine (Ubuntu, kernel 7.0, AppArmor restriction on): the self-test passes in 46 ms. Namespaces off, simulated without root by running the self-test inside a user namespace, where a second bwrap is refused: it fails cleanly with `user_namespaces_off` and the sentence "the system doesn't allow user namespaces". Writing `max_user_namespaces` was denied, so a real `0` was not tried. The other distributions are **owed** **Ubuntu 24.04 fails** (2026-12-03, GitHub's `ubuntu-24.04` runner, CI run 47000338274): 24.04.5, bubblewrap 0.9.0, libseccomp 2.5.5, apparmor 4.0.1, the restriction on and no profile for bwrap. bwrap fails at `loopback: Failed RTM_NEWADDR: Operation not permitted`, which was read as `sandbox_start_failed`; it is now `user_namespaces_off`, checked on every CI run by a gated probe test before CI installs a profile for bwrap (R-056, for the owner) |
 | C-5 | **Run, passed:** a `run` call held 31 minutes was answered and taken (section 6.4) |
 | C-6 | **Run.** Through `CommandRunner` (Debug build): cold 8.0 ms, warm median 5.6 ms, p90 6.0 ms, max 6.2 ms over 40 runs of `true` (bare `bash -c true`: 1.1 ms). Within the 50 ms budget. The first measurement was 100 ms: the dispose walked the process tree; fixed (section 3.2) |
 | C-7 | **Owed.** Bash cannot run on this machine, so there is nothing to compare against; the live tests ran 9 to 10 calls per thread kind, not a `create-feature`-sized task |
@@ -249,7 +249,8 @@ answer, and the model replied with the command's output. Turn `duration_ms` 1,86
 - A design for the refusal card when commands can't run (the reason shows in the row's tail today).
 - A full engine run (the app, a real turn with a token from the keychain): the owner's.
 - C-1, C-2, C-4 on other distributions, C-7.
-- CI has never run; `ci.yml` now installs bubblewrap and libseccomp2 for the probes.
+- CI runs (it ran from 2026-11-30, failing; green from pull request #6). On the hosted `ubuntu-24.04` runner the probes need a
+  profile for bwrap, which the job installs; stock 24.04 refuses commands (C-4, R-056).
 
 ## Privacy screening
 

@@ -40,7 +40,9 @@ public static class LeftoverTidy
         {
             foreach (string entry in place.Entries)
             {
-                string path = Path.Combine(place.Folder, entry);
+                // Entries are written with '/'; on Windows the path must use its own separator, or it never equals its
+                // resolved form and is never removed (CI run 47001504936).
+                string path = Path.Combine(place.Folder, entry.Replace('/', Path.DirectorySeparatorChar));
                 if (!Exists(path))
                 {
                     absent.Add(path);

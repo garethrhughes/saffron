@@ -2,8 +2,7 @@
 # errors, tests, format check, the privacy guard, a dependency and static-analysis scan, and on Linux the
 # launch-and-geometry check of the GTK4 head under Xvfb.
 #
-# NOT YET RUN: this file was written before the repository had any CI. Its unverified assumptions are listed
-# in docs/ci.md; expect the first runs to correct some of them.
+# Runs on every pull request and push to main; its state and what each job checks are in docs/ci.md.
 name: CI
 
 on:
@@ -26,7 +25,7 @@ env:
 
 jobs:
   linux:
-    name: Linux (GTK4 head, fidelity)
+    name: Linux (build, tests, sandbox)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -52,11 +51,43 @@ jobs:
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg \
             clang zlib1g-dev bubblewrap libseccomp2
 
+      # What the command sandbox has to work with here (feature 0006, section 4, C-4). Information only.
+      - name: Sandbox host
+        shell: bash
+        run: |
+          grep PRETTY_NAME /etc/os-release; uname -r; echo "runner image $ImageOS $ImageVersion"
+          dpkg-query -W bubblewrap libseccomp2 apparmor
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces
+          ls /etc/apparmor.d | grep -i bwrap || echo "no AppArmor profile names bwrap"
+
       - name: Restore (locked)
         run: dotnet restore Saffron.slnx --locked-mode
 
       - name: Build (warnings are errors)
         run: dotnet build Saffron.slnx --no-restore --configuration Debug
+
+      # Ubuntu 24.04 as it ships: AppArmor restricts unprivileged user namespaces and no profile names bwrap, so the
+      # sandbox cannot start. Saffron must refuse commands there as "user namespaces off" (feature 0006, section 4, C-4;
+      # R-056). The step fails unless that one test ran and passed.
+      - name: Sandbox on stock Ubuntu 24.04 refuses commands as user namespaces off
+        shell: bash
+        env:
+          SAFFRON_EXPECT_NAMESPACES_OFF: "1"
+        run: |
+          dotnet test --project tests/Saffron.Sandbox.Tests --no-build --configuration Debug \
+            --filter-method "*Where_bwrap_has_no_namespace_privileges_commands_are_refused_as_user_namespaces_off" | tee stock-sandbox.txt
+          grep -q "succeeded: 1" stock-sandbox.txt
+
+      # Then the runner as Ubuntu 24.10 and later ship it: a profile that lets /usr/bin/bwrap make its namespaces. This
+      # one is unconfined (26.04's bwrap-userns-restrict also confines what runs inside), so the probes below test
+      # Saffron's own seccomp filter for nested namespaces, not AppArmor.
+      - name: Give bwrap an AppArmor profile
+        shell: bash
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          /usr/bin/bwrap --unshare-all --ro-bind / / true
 
       - name: Test
         run: dotnet test --solution Saffron.slnx --no-build --configuration Debug
@@ -80,8 +111,42 @@ jobs:
           dotnet list Saffron.slnx package --vulnerable --include-transitive --no-restore | tee vulnerable.txt
           if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
 
-      # WsNew, Main and Providers on the in-memory fakes, in each of the three themes: element boxes within
-      # 1 px of the reference, and sampled colours equal to the generated roles (feature brief 0001, AC-26).
+  # The fidelity check runs on the GTK and Pango the reference renders were checked against (GTK 4.22, Pango 1.57:
+  # Ubuntu 26.04 and the owner's machine). On the runner's own 24.04 (GTK 4.14, Pango 1.52) text is laid out up to
+  # 2 px taller and narrower, and Main, MainMinimum and Providers miss by 2 to 40 px (CI run 47013317756); in this
+  # container every frame is within 1 px (docs/ci.md).
+  fidelity:
+    name: Linux fidelity (GTK 4.22 under Xvfb)
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      # What checkout, setup-dotnet, the build (Native AOT for saffron-bridge) and the headless capture need.
+      - name: Install GTK 4, the capture tools and the build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            ca-certificates curl git libicu-dev procps util-linux \
+            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg clang zlib1g-dev
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore (locked)
+        run: dotnet restore Saffron.slnx --locked-mode
+
+      - name: Build (warnings are errors)
+        run: dotnet build Saffron.slnx --no-restore --configuration Debug
+
+      # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:
+      # element boxes within 1 px of the reference, and sampled colours equal to the generated roles (ADR 0015).
       - name: Launch the Linux head under Xvfb and compare element boxes and colours
         run: scripts/fidelity/check-geometry.sh out/fidelity Debug
 
@@ -99,7 +164,11 @@ jobs:
             out/fidelity/**/app.log
           if-no-files-found: warn
 
+  # OFF: decided by Gareth Hughes, 2026-12-03, "Disable the mac and windows builds for now": Windows and macOS are
+  # paused (proposal 0002, P-1 and P-2). To turn the Windows and macOS jobs back on, delete the `if: false` line below;
+  # the job is kept as it was last run (CI run 47001504936 and after, docs/ci.md).
   desktop:
+    if: false
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -111,10 +180,13 @@ jobs:
             os: windows-2025
             platform: windows
             workload: maui-windows
+          # The Mac Catalyst workload for .NET 11 (27.2) needs Xcode 27.2: only the xcode-27 image has it, not as its
+          # default (CI run 47000338274: macos-15 has Xcode 16.4).
           - name: macOS (Mac Catalyst)
-            os: macos-15
+            os: xcode-27
             platform: maccatalyst
             workload: maui-maccatalyst
+            xcode: /Applications/Xcode_27.2.app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,6 +195,12 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
+      - name: Select Xcode
+        if: matrix.xcode != ''
+        env:
+          XCODE: ${{ matrix.xcode }}
+        run: sudo xcode-select --switch "$XCODE"
 
       - name: Install the MAUI workload
         run: dotnet workload install ${{ matrix.workload }}
@@ -156,8 +234,18 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build Saffron.Desktop.slnf --no-restore --configuration Debug
 
+      # The test projects that hold on every OS. The engine's own (Engine, Providers.ClaudeCode, Bridge, Git) run it on
+      # Linux: on Windows and macOS it fails closed until slice 9 (file identity, the hub, process groups; feature 0002
+      # D-16, feature 0003 D-22), and there 291 of them failed in 38 minutes (CI run 47001504936). They run in the Linux job.
       - name: Test
-        run: dotnet test --solution Saffron.Desktop.slnf --no-build --configuration Debug
+        shell: bash
+        run: |
+          status=0
+          for project in Saffron.Core.Tests Saffron.Architecture.Tests Saffron.Storage.Sqlite.Tests Saffron.UI.Tests \
+              Saffron.Platform.Tests Saffron.Sandbox.Tests Saffron.Tokens.Generator.Tests Saffron.Fidelity.Compare.Tests; do
+            dotnet test --project "tests/$project/$project.csproj" --no-build --configuration Debug || status=1
+          done
+          exit "$status"
 
   static-analysis:
     name: Semgrep

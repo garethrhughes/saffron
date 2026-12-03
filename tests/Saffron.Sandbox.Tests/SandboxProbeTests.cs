@@ -122,8 +122,10 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task S8_clone3_gets_ENOSYS_and_fork_and_threads_still_work()
     {
+        // Python 3.12+ warns before fork() when the process still has another OS thread; a joined thread can still be
+        // counted for a moment, so the warning came and went (CI run 47018657070). It is not what is tested: ignored.
         CommandResult result = await _rig.ShAsync(
-            "python3 -c \"import ctypes,os,threading\nl=ctypes.CDLL(None,use_errno=True)\nr=l.syscall(435,0,0)\n"
+            "python3 -W ignore::DeprecationWarning -c \"import ctypes,os,threading\nl=ctypes.CDLL(None,use_errno=True)\nr=l.syscall(435,0,0)\n"
             + "assert r==-1 and ctypes.get_errno()==38, ctypes.get_errno()\nt=threading.Thread(target=lambda:None);t.start();t.join()\npid=os.fork()\n"
             + "os._exit(0) if pid==0 else os.waitpid(pid,0)\nprint('ok')\"");
 
@@ -136,7 +138,10 @@ public sealed class SandboxProbeTests : IDisposable
     {
         Assert.SkipUnless(RuntimeInformation.ProcessArchitecture == Architecture.X64, "x32 exists on x86_64 only.");
 
-        CommandResult result = await _rig.ShAsync("python3 -c 'import ctypes; ctypes.CDLL(None).syscall(0x40000000|39)'");
+        // No core dump of the killed probe (issue #3): no core size, and not dumpable (prctl PR_SET_DUMPABLE is 4), which
+        // also stops a core_pattern pipe such as systemd-coredump. The kill by SIGSYS is still what is asserted.
+        CommandResult result = await _rig.ShAsync(
+            "ulimit -c 0; python3 -c 'import ctypes; l=ctypes.CDLL(None); assert l.prctl(4,0,0,0,0)==0; l.syscall(0x40000000|39)'");
 
         // SIGSYS (31): bash reports 128 + 31.
         result.ExitCode.ShouldBe(159, result.Kept);
@@ -501,6 +506,24 @@ public sealed class SandboxProbeTests : IDisposable
         string? reason = await _rig.Runner.CheckAsync(_rig.Policy, [_rig.Database, sample]);
 
         reason.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Stock Ubuntu 24.04: AppArmor restricts unprivileged user namespaces and ships no profile for bwrap, so the sandbox
+    /// cannot start. Saffron must say why ("user namespaces off"), not "couldn't start". Only where that is known to be
+    /// the machine's state: CI runs it before it installs a profile for bwrap.
+    /// </summary>
+    [Fact]
+    public async Task Where_bwrap_has_no_namespace_privileges_commands_are_refused_as_user_namespaces_off()
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("SAFFRON_EXPECT_NAMESPACES_OFF") == "1",
+            "Runs only where bwrap is known to lack namespace privileges (CI, before its AppArmor profile is installed): set SAFFRON_EXPECT_NAMESPACES_OFF=1.");
+
+        string? reason = await _rig.Runner.CheckAsync(_rig.Policy, [_rig.Database]);
+        CommandResult result = await _rig.ShAsync("echo ok");
+
+        (reason, result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.NamespacesOff, SandboxReasons.NamespacesOff, string.Empty));
     }
 
     // --- R-052: a command cannot read or write the snapshot store (AC-7)

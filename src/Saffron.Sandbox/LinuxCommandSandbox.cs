@@ -130,7 +130,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
 
             // bwrap's own messages: the user namespace could not be made, an option this bwrap does not know, anything else.
-            if (line.Contains("namespace", StringComparison.OrdinalIgnoreCase) || line.Contains("uid map", StringComparison.Ordinal))
+            // A namespace without its privileges fails at the uid map or, with the uid map allowed, at the network
+            // namespace's loopback: Ubuntu 24.04's AppArmor restriction on a bwrap no profile names (CI run 47000338274).
+            if (line.Contains("namespace", StringComparison.OrdinalIgnoreCase) || line.Contains("uid map", StringComparison.Ordinal)
+                || line.StartsWith("bwrap: loopback: ", StringComparison.Ordinal))
             {
                 return SandboxReasons.NamespacesOff;
             }

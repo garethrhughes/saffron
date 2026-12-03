@@ -131,6 +131,10 @@ public static class Gtk4Stylesheet
         css.Append(invariant, $"window.{WindowClass} {{ background: none; background-color: transparent; border-radius: {spec.WindowCornerRadius}px; outline: 1px solid {spec.WindowEdgeColour}; outline-offset: -1px; }}\n");
         css.Append(invariant, $"window.{WindowClass}.maximized, window.{WindowClass}.tiled, window.{WindowClass}.tiled-top, window.{WindowClass}.tiled-bottom, window.{WindowClass}.tiled-left, window.{WindowClass}.tiled-right, window.{WindowClass}.fullscreen, window.{WindowClass}.solid-csd {{ border-radius: 0; outline: none; }}\n");
 
+        // GTK 4.14's default theme (Ubuntu 24.04) pads and frames a window drawn without a compositor: the content was
+        // 10 px smaller than the window inside a 5 px light frame (CI run 47001504936). The frames have no such frame.
+        css.Append(invariant, $"window.{WindowClass}.solid-csd {{ margin: 0; padding: 0; border: none; box-shadow: none; }}\n");
+
         // Buttons: every piece of theme chrome is named, because 'all: unset' would also drop the font MAUI sets.
         css.Append(invariant, $"button.{ButtonClass} {{ min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; background-image: none; background-color: transparent; box-shadow: none; text-shadow: none; outline: none; -gtk-icon-shadow: none; }}\n");
         css.Append(invariant, $"button.{ButtonClass}:disabled {{ opacity: {spec.DisabledOpacity}; }}\n");

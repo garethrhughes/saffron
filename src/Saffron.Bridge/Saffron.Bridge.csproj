@@ -9,7 +9,9 @@
     <AssemblyName>saffron-bridge</AssemblyName>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <!-- Every host a build may run on: with PublishAot the SDK adds the host's own RID at restore, so a list without it
+         changes the lockfile on Windows and macOS (NU1004, CI run 46993507914). Only Linux publishes the bridge. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64;osx-arm64;osx-x64;win-x64;win-arm64</RuntimeIdentifiers>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <StackTraceSupport>false</StackTraceSupport>
