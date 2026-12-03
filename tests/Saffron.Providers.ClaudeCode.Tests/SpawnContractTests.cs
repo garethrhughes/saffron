@@ -359,6 +359,18 @@ public sealed class SpawnContractTests : IDisposable
         _fixture.Host.Reads.ShouldBe(0);
     }
 
+    /// <summary>
+    /// R-055 (feature 0003, section 12): M-B6's remaining checks (V2b-6, V2b-15, V2b-16, V2b-18) passed under contract 9 on
+    /// 2.1.334 and 2.1.335. 2.1.333 was not re-run and stays untested.
+    /// </summary>
+    [Theory]
+    [InlineData("2.1.332", true)]
+    [InlineData("2.1.333", false)]
+    [InlineData("2.1.334", true)]
+    [InlineData("2.1.335", true)]
+    public void The_versions_M_B6_passed_on_are_tested_and_no_others(string version, bool tested) =>
+        _fixture.Provider.IsTestedVersion(version).ShouldBe(tested);
+
     [Fact]
     public async Task An_untested_version_the_user_allowed_is_started()
     {

@@ -34,8 +34,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>The name the Providers card gives the program (workstream B added the member with the provider's name as its default).</summary>
     string IProvider.RuntimeName => RuntimeName;
 
-    /// <summary>The CLI versions the parser and the init check were written against (risk R-002). Outside it the Providers card says so.</summary>
-    public static IReadOnlyList<string> TestedVersions { get; } = ["2.1.332"];
+    /// <summary>
+    /// The CLI versions the parser and the init check were written against (risk R-002). Outside it the Providers card says so.
+    /// 2.1.334 and 2.1.335 joined after M-B6 under contract 9 (R-055; feature 0003, section 12); the last is the one the card names.
+    /// </summary>
+    public static IReadOnlyList<string> TestedVersions { get; } = ["2.1.332", "2.1.334", "2.1.335"];
 
     private const string ErrorTagPrefix = "[claude-code:";
     private const string FolderPlaceholderUnsafe = "folder_placeholder_unsafe";

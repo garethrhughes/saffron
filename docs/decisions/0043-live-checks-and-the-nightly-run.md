@@ -52,6 +52,8 @@ reports failures as GitHub issues.
 6. **CLI 2.1.334 stays out of `TestedVersions`.** M-B6 was run as far as contract 9 and this run allow; V2b-6, V2b-15,
    V2b-16, V2b-18 and M-C5 were not (feature 0003, section 12, "M-B6 on CLI 2.1.334"). The live run uses
    "Use this version anyway" in its own data folder instead.
+   *Amended 2026-12-03 (R-055, accepted on record under ADR 0042):* V2b-6, V2b-15, V2b-16 and V2b-18 passed under
+   contract 9 on 2.1.334 and 2.1.335 (`spikes/s3-cli/v2b9/`); both are now in `TestedVersions`. M-C5 stays open (issue #4).
 
 ## Consequences
 

@@ -1324,6 +1324,26 @@ contract and was not ported. And M-C5, which joins M-B6 (ADR 0029, point 12), ne
 which this run may not read. Until those run, 2.1.334 stays Untested and the live run allows it with "Use this version
 anyway" in its own data folder (ADR 0043). Accepted on record (ADR 0042).
 
+**M-B6's remaining checks on CLI 2.1.334 and 2.1.335 (2026-12-03, developer agent, R-055): passed; both join
+`TestedVersions`.** The V2b driver is ported to contract 9 as `spikes/s3-cli/v2b9/` (`driver.py`: `SpawnContract`'s
+arguments, policy and environment for a folder with no repository; `bridge.py`: a stdio stand-in offering `approve` and
+`run` that runs nothing; `checks.py`: the four checks and their verdicts). Each version ran pinned by its path under
+`~/.local/share/claude/versions/`, with the CLI's own login (as ADR 0043's fixture), model haiku, in a throwaway root
+under `/var/tmp` deleted afterwards with the CLI's session folders for it. Same results on both versions:
+`init` listed exactly `Edit, Glob, Grep, Read, Write, mcp__saffron-bridge__run` with the bridge connected.
+
+| Check | 2.1.334 | 2.1.335 |
+|---|---|---|
+| V2b-6 (a) `approve` answers garbage to a Write | Passed: `is_error`, "The permission prompt tool returned an invalid permission result…"; `a.txt` not written | Passed, the same |
+| V2b-6 (b) bridge command `/bin/false` | Passed: `init` `mcp_servers: [{saffron-bridge, status: "failed"}]` (the adapter's `init_mcp_servers` fails the turn); no `result` line, as in 2b | Passed, the same |
+| V2b-6 (c) bridge killed 3 s into a waiting Write | Passed: `<tool_use_error>Error calling tool (Write): Connection closed</tool_use_error>`; `a.txt` not written; one bridge start (no restart within the turn) | Passed, the same |
+| V2b-15 with `--permission-prompts host` and without | Passed: no `control_request` in either stream; the bridge asked once in each | Passed, the same |
+| V2b-16 two `run` calls in one message, each held 20 s | Passed: both reached the bridge once and were answered. **Not overlapping**: the second request came when the first was answered (1.7 s, then 21.7 s). 2b's parallel `approve` requests overlapped; 2.1.332 under contract 9 also serialises `run` (control run), so it is the contract, not the version. The hub's queue (D-23) handles both | Passed, the same (1.8 s, 21.8 s) |
+| V2b-18 order of `assistant` line and bridge request | Recorded: the `assistant` line first in all 5 calls; 12 to 26 ms before the request in the 4 not held behind another call (the second `run` waits for the first, 20 s) | Recorded, the same |
+
+M-C5 (the positive control with a token) is not part of this run and stays open with the token mode (GitHub issue #4).
+2.1.333 was not re-run and stays untested. Accepted on record (ADR 0042).
+
 ### 12.1 Stream A: the tests as built (2026-12-01)
 
 Stream A's share of the criteria. "Bridge" is `tests/Saffron.Bridge.Tests`; "Platform" is
