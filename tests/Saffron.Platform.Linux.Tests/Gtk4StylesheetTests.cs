@@ -47,6 +47,16 @@ public sealed class Gtk4StylesheetTests
         square.ShouldContain($"window.sf-window.{state}");
     }
 
+    /// <summary>
+    /// GTK 4.14's default theme (Ubuntu 24.04) pads a window drawn without a compositor and frames the padding, so the
+    /// content was 10 px smaller than the window inside a 5 px light frame (CI run 47001504936). GTK 4.22 does not.
+    /// </summary>
+    [Fact]
+    public void Takes_the_themes_frame_off_a_window_drawn_without_a_compositor()
+    {
+        Rules.ShouldContain("window.sf-window.solid-csd { margin: 0; padding: 0; border: none; box-shadow: none; }");
+    }
+
     [Fact]
     public void Strips_every_piece_of_theme_chrome_from_a_saffron_button()
     {
