@@ -156,7 +156,10 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     {
         // The second sleep leaves the shell's session, as the runtime's per-command shell does (Y-3).
         Process shell = StartDetached("/bin/sh", "-c", "sleep 30 & setsid sleep 31 & wait");
-        WaitUntil(() => _inspector.Descendants(shell.Id).Count >= 2);
+        // Wait for the second child to have left the session, not only to exist: setsid's child is listed before
+        // it calls setsid(), and a fast runner caught it there every time.
+        WaitUntil(() => _inspector.Descendants(shell.Id) is { Count: >= 2 } found
+                        && found.Any(facts => facts.SessionId != shell.Id));
 
         IReadOnlyList<ProcessFacts> descendants = _inspector.Descendants(shell.Id);
 
