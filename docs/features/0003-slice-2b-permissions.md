@@ -1306,6 +1306,24 @@ On Linux, AC-1's card, diamond and keyboard: `check-slice2b.sh` (32 checks over 
 | M-B5 | After M-B1 to M-B4 with a canary in a command and a note, search `logs/` for both: count zero |
 | M-B6 | V2b-1 to V2b-18 again on every CLI version before it is added to `TestedVersions` (joins M-A5) |
 
+**Automated (2026-12-03, [ADR 0043](../decisions/0043-live-checks-and-the-nightly-run.md)).** `scripts/fidelity/check-live.sh` runs these live on every nightly run (`scripts/dev/nightly.sh`; [docs/ci.md](../ci.md#live-checks-and-the-nightly-run-local-the-owners-machine)): the real app, engine, CLI (model haiku) and sandbox, read from AT-SPI, the database and the disk. Runs on 2026-12-03: CLI 2.1.334, 35 of 38 passed, 2 skipped, 1 false failure (this repository was being edited during the run), about $0.05, 285 s; CLI 2.1.335 through `nightly.sh` on a clone, 36 of 38 passed, 2 skipped, none failed, about $0.05, 311 s. **M-B1** (card, pill, `needs_you`, the AT-SPI announcement; the system notification is not: the private bus has no notification server), **M-B2** (with exact Always allow, ADR 0026: `ls -la` asks, as the R-030 exception intends, not "runs unasked"), **M-B3** (Pause, and SIGKILL of the app: which of "within 2 s" and "after the next start" held is reported), **M-B4** and **M-B5** are automated. **M-B6 is not**: see below.
+
+**M-B6 on CLI 2.1.334 (2026-12-03, developer agent): not passed as a whole; 2.1.334 does not join `TestedVersions`.**
+Under contract 9 (ADR 0041) the CLI's Bash is off and commands go through the bridge's `run` tool into Saffron's own
+sandbox, so V2b-1 to V2b-18 were mapped to what still exercises the CLI. Passed on 2.1.334: V2b-1 (C-3 in feature 0006:
+`run` reaches the bridge with the tool-use id; `init` with the bridge connected, every live turn), V2b-2 and V2b-3 (the
+live run: every command and file call asked or decided once, none ran unasked; a denied write and a denied command not
+run, the turn continued), V2b-4 (C-5: a call held 31 minutes), V2b-5 in its contract-9 form (Pause during a running
+command: no process within 2 s), V2b-7 (the bridge got its endpoint from the CLI's environment on every turn), V2b-12
+(417,153,592 bytes, SHA-256 0.21 s warm), V2b-14 (the init check, every turn), V2b-17 (the preflight and the isolation
+canary in the app). Gone under contract 9 (proposal 0002, section 6): V2b-8 to V2b-10, the CLI sandbox's re-measure;
+Saffron's sandbox is held by its probes and the live AC-7 and M-B3 checks. Not version-bound: V2b-11, V2b-13. **Not re-run
+on 2.1.334:** V2b-6 (a bridge that answers garbage or dies: fails closed), V2b-15 (no `control_request`), V2b-16
+(parallel calls) and V2b-18 (the order of `tool_use` and request): `spikes/s3-cli/v2b/driver.py` still speaks the 2b
+contract and was not ported. And M-C5, which joins M-B6 (ADR 0029, point 12), needs the positive control with a token,
+which this run may not read. Until those run, 2.1.334 stays Untested and the live run allows it with "Use this version
+anyway" in its own data folder (ADR 0043). Accepted on record (ADR 0042).
+
 ### 12.1 Stream A: the tests as built (2026-12-01)
 
 Stream A's share of the criteria. "Bridge" is `tests/Saffron.Bridge.Tests`; "Platform" is

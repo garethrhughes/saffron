@@ -97,3 +97,37 @@ Each of these is a guess until the first run. Fix the workflow, not the claim.
   defect and does not fail the job; every other miss does.
 - The window-frame transparency check, which needs KWin.
 - Publishing and releases (slice 9).
+
+## Live checks and the nightly run (local, the owner's machine)
+
+`scripts/fidelity/check-live.sh <empty dir>` runs the slice 2 manual checks live: the whole app (Debug build) on the
+real engine, the installed Claude Code CLI on model haiku, Saffron's own sandbox and git, driven over AT-SPI in the
+isolated session `run-headless.sh` starts. Three launches on one throwaway data folder (`scripts/fidelity/drive_live.py`
+lists what each checks), then the logs, the throwaway repository and this repository are checked on disk. It writes
+`<dir>/report.md`: each check with pass, fail or skipped and a line of evidence, screenshots of failures, the estimated
+cost and the duration. Not in CI: it needs a logged-in CLI and spends a little of the owner's subscription.
+
+- **The login.** The fixture (`--fidelity-fixture live`, banner "FIXTURE live: not your real data") passes the CLI's
+  existing login folder (`SAFFRON_LIVE_CLI`, default `~/.claude`) to the CLI as its config folder, in place of a token.
+  Nothing reads, copies or prints it; no keychain is read ([0043](decisions/0043-live-checks-and-the-nightly-run.md)).
+- **Where it runs.** Everything is under `/var/tmp/saffron-live-<id>`, never in a repository (the CLI leaves
+  placeholder files where it runs, feature 0004 Z-1; not `/tmp`, which the sandbox replaces). The root and the CLI's
+  session folders for it (`<login>/projects/-var-tmp-saffron-live-<id>*`, matched by name, never read) are deleted
+  afterwards; `KEEP=1` keeps the root.
+- **The CLI version.** The binary is pinned for the run: the installed CLI updates itself, and a binary that changes
+  under a pinned runtime is refused mid-run, as it should be. `SAFFRON_LIVE_VERSION=<v>` runs an installed version
+  beside the current one. A version not in `TestedVersions` is allowed with "Use this version anyway" in the run's own
+  data folder only.
+- **The model.** Prompts are narrow ("Use the run tool once with exactly this command: ..."), the checks read outcomes
+  (rows, events, files), and a scenario whose model did not make the asked-for call is tried once more, which the
+  report says.
+- **Needs:** what `check-slice1.sh` needs, plus the `claude` CLI logged in, `bubblewrap` and `libseccomp2`.
+
+`scripts/dev/nightly.sh` clones `main` into `/var/tmp/saffron-nightly-<stamp>` (never a working tree anyone uses), runs
+the local check set, `check-geometry.sh` and `check-live.sh` in the clone, and keeps the logs, the live report and its
+screenshots in `~/.local/state/saffron-nightly/<stamp>/` (the newest 14). On a failure it opens, or updates, one issue
+labelled `nightly` on `garethrhughes/saffron` with the gh CLI's own login; a pass closes it. The repository is public, so
+the issue holds only the failed steps, the failed checks' ids and names, the commit and the CLI version: no path, user
+name, command, task text, log line or file contents. `NIGHTLY_DRY_RUN=1` prints what it would send; `NIGHTLY_STEPS`
+narrows the steps. `scripts/dev/install-nightly.sh` sets it up as a systemd user timer at 02:30 local time (a night the
+machine is off is not made up); `scripts/dev/uninstall-nightly.sh` removes it.

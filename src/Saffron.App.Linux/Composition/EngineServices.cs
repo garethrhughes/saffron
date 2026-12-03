@@ -8,6 +8,7 @@ using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Notifications;
+using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Secrets;
@@ -69,6 +70,16 @@ public static class EngineServices
             Saffron.Git.GitTool git = new(
                 new Saffron.Git.GitOptions { PassThroughEnvironment = gitPassThrough }, provider.GetRequiredService<IFileIdentityReader>(),
                 loggers.CreateLogger<Saffron.Git.GitTool>());
+            IProcessLauncher launcher = new SystemProcessLauncher();
+#if SAFFRON_FIDELITY_HOOKS
+            // The live fixture only (Fidelity/LiveFixture.cs, scripts/fidelity/check-live.sh): turns use the CLI's existing
+            // login folder in place of a token, and new threads one named model. A build without the hooks has neither.
+            LiveOverrides? live = provider.GetService<LiveOverrides>();
+            if (live is not null)
+            {
+                launcher = new ExistingLoginLauncher(launcher, live.LoginFolder);
+            }
+#endif
             ClaudeCodeProvider adapter = new(
                 new ClaudeCodeOptions
                 {
@@ -86,7 +97,14 @@ public static class EngineServices
                     // The canary's repository and worktree with Saffron's git (section 7.1, X2c-B7).
                     MakeCanaryRepository = Saffron.Git.CanaryRepository.Maker(git),
                 },
-                new SystemProcessLauncher(), provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
+                launcher, provider.GetRequiredService<IFileIdentityReader>(), TimeProvider.System, loggers.CreateLogger<ClaudeCodeProvider>());
+            IProvider engineProvider = adapter;
+#if SAFFRON_FIDELITY_HOOKS
+            if (live?.ModelAlias is { } model)
+            {
+                engineProvider = new DefaultModelProvider(adapter, model);
+            }
+#endif
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
             EngineOptions options = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths))
             {
@@ -102,7 +120,7 @@ public static class EngineServices
                 // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038).
                 CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),
             };
-            return new SaffronEngine(options, store, adapter, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
+            return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
         services.AddSingleton<IEngineHost>(provider => provider.GetRequiredService<SaffronEngine>());
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Threads);

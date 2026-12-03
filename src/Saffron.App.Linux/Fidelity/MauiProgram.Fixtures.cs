@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Saffron.App.Linux.Composition;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Hosting;
@@ -34,13 +35,20 @@ public static partial class MauiProgram
     public const string EngineRuntimeMissingFixture = "engine-runtime-missing";
 
     /// <summary>
+    /// The real composition (engine, CLI adapter, bridge, command sandbox, Saffron's git) on a throwaway data folder, with
+    /// the CLI's existing login in place of a keychain token, an in-memory secret store and a set answer for Open folder
+    /// (scripts/fidelity/check-live.sh). It spends model time.
+    /// </summary>
+    public const string LiveFixture = "live";
+
+    /// <summary>
     /// What Open folder answers on the fakes, in place of the OS chooser (feature 0004, scripts/fidelity/check-slice2c.sh).
     /// The fakes never look at it: the project is named after its last part.
     /// </summary>
     public const string FixturePickedFolder = "/fixture/projects/orchard";
 
     static partial void CheckFixture(string name, ref bool known) =>
-        known = name is EngineFixture or EngineRuntimeMissingFixture || Fixtures.Create(name) is not null;
+        known = name is EngineFixture or EngineRuntimeMissingFixture or LiveFixture || Fixtures.Create(name) is not null;
 
     static partial void AddFixture(IServiceCollection services, LaunchOptions options, IAppPaths paths, ref bool added)
     {
@@ -52,6 +60,13 @@ public static partial class MauiProgram
         if (name is EngineFixture or EngineRuntimeMissingFixture)
         {
             AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture);
+            added = true;
+            return;
+        }
+
+        if (name == LiveFixture)
+        {
+            AddLiveEngine(services, paths);
             added = true;
             return;
         }
@@ -69,6 +84,27 @@ public static partial class MauiProgram
         services.AddSingleton<IChangesService>(world.Changes);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
         added = true;
+    }
+
+    // The real composition; then the overrides EngineServices reads in a hooks build, an in-memory secret store holding only
+    // a placeholder (never a credential: the launcher drops it), and Open folder's answer. The three variables are read
+    // here, once, at start-up. With no login folder named, the store stays empty and the window asks for a token: nothing
+    // can be spent by accident.
+    private static void AddLiveEngine(IServiceCollection services, IAppPaths paths)
+    {
+        string? login = Environment.GetEnvironmentVariable(LiveOverrides.LoginVariable);
+        string? model = Environment.GetEnvironmentVariable(LiveOverrides.ModelVariable);
+        string? picked = Environment.GetEnvironmentVariable(LiveOverrides.PickedFolderVariable);
+        services.AddSaffronEngine(paths);
+        InMemorySecretStore secrets = new();
+        if (login is { Length: > 0 } && Path.IsPathFullyQualified(login))
+        {
+            services.AddSingleton(new LiveOverrides(login, model is { Length: > 0 } ? model : null));
+            secrets.Put(Saffron.Providers.ClaudeCode.ClaudeCredentialScheme.Token.Key, LiveOverrides.Placeholder);
+        }
+
+        services.AddSingleton<ISecretStore>(secrets);
+        services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = picked is { Length: > 0 } ? picked : null });
     }
 
     // As Composition/EngineServices.cs composes it, but for the adapter and the keychain.

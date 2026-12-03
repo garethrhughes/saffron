@@ -1579,6 +1579,8 @@ Also kept and extended: `GitArgumentsTests` (the new lists and the new variable 
 | M-D5 | A generated 20,000-line change: the panel opens it without the window stalling |
 | M-D6 | After M-D1 to M-D5, search `logs/` for a changed file's name and for a line of it: count zero |
 
+**Automated (2026-12-03, [ADR 0043](../decisions/0043-live-checks-and-the-nightly-run.md)).** `scripts/fidelity/check-live.sh` runs these live on every nightly run (`scripts/dev/nightly.sh`; [docs/ci.md](../ci.md#live-checks-and-the-nightly-run-local-the-owners-machine)): the real app, engine, CLI (model haiku) and sandbox, read from AT-SPI, the database and the disk. Runs on 2026-12-03: CLI 2.1.334, 35 of 38 passed, 2 skipped, 1 false failure (this repository was being edited during the run), about $0.05, 285 s; CLI 2.1.335 through `nightly.sh` on a clone, 36 of 38 passed, 2 skipped, none failed, about $0.05, 311 s. **M-D1**, **M-D3** (the throwaway repository: `for-each-ref`, `status`, `log --all`, `count-objects -v` as before), **M-D4**, **M-D5** (time to the first lines and an AT-SPI read after it, reported) and **M-D6** are automated. **M-D2** (My checkout with the owner's own uncommitted work, and an edit by hand between turns) is not.
+
 ### 14.1 Integrated run (2026-12-01)
 
 The integrating developer ran streams A, B and C together for the first time (merged head `716f457`). Each had been

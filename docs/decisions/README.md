@@ -44,5 +44,6 @@
 | [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) | The run tool, the sandbox policy and the self-test (slice 2e) | Accepted on record (ADR 0042); point 3 residual (R-054) for the owner ([review](owner-review-2026-12-03.md)) | 2026-12-03 |
 | [0041](0041-spawn-contract-9.md) | Spawn contract 9: no Bash, the bridge's run allowed | Accepted on record (ADR 0042) | 2026-12-03 |
 | [0042](0042-what-comes-to-the-owner.md) | What comes to the owner, and what Claude decides on record | Accepted | 2026-12-03 |
+| [0043](0043-live-checks-and-the-nightly-run.md) | Live checks and the nightly run (the live fixture, an AT-SPI crash correction) | Accepted on record (ADR 0042) | 2026-12-03 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

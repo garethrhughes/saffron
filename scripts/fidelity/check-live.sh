@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# The slice 2 manual checks (M-A, M-B, M-C, M-D of features 0002 to 0006) run live: the whole app on the real engine,
+# the real Claude Code CLI on model haiku, Saffron's own command sandbox and git, driven over AT-SPI in the isolated
+# session run-headless.sh starts (Xvfb, a private bus, no Wayland display). Costs a few cents of Haiku.
+#
+#   scripts/fidelity/check-live.sh <empty out-dir>
+#
+# The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
+# your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
+# as its config folder. Saffron and this script never read, copy or print anything in it; no token is read from any
+# keychain. The CLI binary is pinned for the run (a link in <root>/bin, first on PATH): the installed one, or with
+# SAFFRON_LIVE_VERSION=<v> the installed version <v> beside it. Everything a run makes is under one throwaway root, /var/tmp/saffron-live-<id> (outside every repository:
+# the CLI leaves placeholder files where it runs, feature 0004 Z-1; /var/tmp because the sandbox gives commands a /tmp of
+# their own): the data folder, a throwaway git repository the project scenarios use, and the folders a scenario writes
+# outside the thread's folder. The root, and the session folders the CLI kept for it under <login>/projects/ (matched by
+# name, -var-tmp-saffron-live-<id>*, never read), are deleted at the end; KEEP=1 keeps the root.
+#
+# Three launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk:
+#   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
+#             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
+#   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
+#   here      nothing was left in this repository (git status is what it was before the run)
+# Writes <out-dir>/report.md: each check, pass, fail or skipped, one line of evidence, the screenshots of failures, then
+# the estimated cost and the duration. Exits non-zero when a check fails.
+# Needs: a Debug build of the Linux head, the claude CLI logged in, kwin_x11, at-spi2-core, python3 with gi (Atspi),
+# xwd, ffmpeg, sqlite3 (python), bubblewrap and libseccomp2.
+set -u
+
+fail() { echo "check-live: $*" >&2; exit 2; }
+
+[ $# -ge 1 ] || fail "usage: check-live.sh <empty out-dir>"
+HERE="$(dirname "$(readlink -f "$0")")"
+REPO="$(readlink -f "$HERE/../..")"
+mkdir -p "$1" || fail "cannot create $1"
+OUT="$(readlink -f "$1")"
+[ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
+LOGIN="${SAFFRON_LIVE_CLI:-$HOME/.claude}"
+[ -d "$LOGIN" ] || fail "no CLI login folder at $LOGIN"
+command -v claude > /dev/null || fail "the claude CLI is not on PATH"
+# The CLI binary is pinned for the whole run: the installed CLI updates itself, and a binary that changes under a pinned
+# runtime is refused (runtime_changed), as it should be. SAFFRON_LIVE_VERSION picks an installed version instead.
+if [ -n "${SAFFRON_LIVE_VERSION:-}" ]; then
+  CLI_BINARY="$(dirname "$(readlink -f "$(command -v claude)")")/$SAFFRON_LIVE_VERSION"
+else
+  CLI_BINARY="$(readlink -f "$(command -v claude)")"
+fi
+[ -x "$CLI_BINARY" ] || fail "no CLI binary at $CLI_BINARY"
+export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/Debug/net11.0/Saffron"
+[ -x "$SAFFRON_APP" ] || fail "build the Linux head in Debug first"
+
+ID="$(date +%Y%m%d%H%M%S)$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+ROOT="/var/tmp/saffron-live-$ID"
+CANARY="zq$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+STATE_DIR="$OUT/state"
+STARTED="$(date +%s)"
+HERE_STATUS_BEFORE="$(git -C "$REPO" status --porcelain=v1 --untracked-files=all | sort)"
+
+cleanup() {
+  if [ "${KEEP:-}" = "1" ]; then
+    echo "check-live: KEEP=1, the root is kept: $ROOT"
+  else
+    rm -rf "$ROOT"
+  fi
+  # The CLI's session folders for this run's folders, by name only: never read.
+  find "$LOGIN/projects" -maxdepth 1 -name "-var-tmp-saffron-live-$ID*" -exec rm -rf {} + 2> /dev/null
+  return 0
+}
+trap cleanup EXIT
+
+mkdir -p "$ROOT/outside" "$ROOT/data" "$ROOT/bin" "$STATE_DIR" || fail "cannot create $ROOT"
+ln -s "$CLI_BINARY" "$ROOT/bin/claude" || fail "cannot pin the CLI"
+# The project folder's name carries the canary, so the log search covers it (M-C6).
+PROJECT="$ROOT/repo-$CANARY"
+mkdir -p "$PROJECT" && git -C "$PROJECT" init -q -b main || fail "git init failed"
+printf 'hello\n' > "$PROJECT/README.md"
+printf 'line-a\nline-b\nline-c\n' > "$PROJECT/notes.txt"
+git -C "$PROJECT" add . && git -C "$PROJECT" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
+repo_state() {
+  {
+    git -C "$PROJECT" for-each-ref --format='%(refname) %(objectname)'
+    git -C "$PROJECT" status --porcelain=v1 --untracked-files=all --ignored
+    git -C "$PROJECT" worktree list --porcelain | grep -c '^worktree '
+    git -C "$PROJECT" stash list
+    git -C "$PROJECT" log --all --oneline
+    git -C "$PROJECT" count-objects -v
+  }
+  return 0
+}
+REPO_BEFORE="$(repo_state)"
+
+cat > "$STATE_DIR/state.json" << EOF
+{"root": "$ROOT", "project": "$PROJECT", "appData": "$ROOT/data/saffron-fixtures/saffron", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
+EOF
+
+launch() {
+  local phase="$1" began status
+  began="$(date +%s)"
+  PATH="$ROOT/bin:$PATH" SAFFRON_LIVE_CLI="$LOGIN" SAFFRON_LIVE_MODEL=haiku SAFFRON_LIVE_PICK="$PROJECT" SAFFRON_DATA_HOME="$ROOT/data" \
+    GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
+    AFTER_READY="python3 '$HERE/drive_live.py' \"\$OUT\" $phase '$STATE_DIR'" \
+    "$HERE/run-headless.sh" "$OUT/$phase" --fidelity-fixture live --theme dark > "$OUT/$phase.log" 2>&1
+  status=$?
+  echo "$phase $(( $(date +%s) - began ))" >> "$STATE_DIR/durations"
+  echo "check-live: $phase finished ($status)"
+  return 0
+}
+
+launch first
+launch second
+launch third
+
+# ---- checks on the disk ---------------------------------------------------------------------------------------------
+APPDATA="$ROOT/data/saffron-fixtures/saffron"
+DISK="$STATE_DIR/checks-disk.json"
+LEAKS=0
+BRANCH="$(python3 -c 'import json, sys; print((json.load(open(sys.argv[1])).get("worktree") or {}).get("branch") or "")' "$STATE_DIR/state.json")"
+if [ -d "$APPDATA/logs" ] && [ -n "$(ls -A "$APPDATA/logs")" ]; then
+  # The canary is in the tasks, commands, a Deny note, file names and contents, and the project's name; the project's
+  # path and the worktree's branch are searched for as well (M-C6).
+  LEAKS="$(grep -rlF -e "$CANARY" -e "$PROJECT" ${BRANCH:+-e "$BRANCH"} "$APPDATA/logs" | wc -l)"
+  LOGS_STATUS=$([ "$LEAKS" -eq 0 ] && echo pass || echo fail)
+  LOGS_EVIDENCE="the canary $CANARY, the project's path${BRANCH:+ and the branch} found in $LEAKS of $(ls "$APPDATA/logs" | wc -l) log file(s)"
+else
+  LOGS_STATUS=fail
+  LOGS_EVIDENCE="no log files were written"
+fi
+REPO_AFTER="$(repo_state)"
+if [ "$REPO_BEFORE" = "$REPO_AFTER" ]; then
+  REPO_STATUS=pass
+  REPO_EVIDENCE="refs, status (with untracked and ignored files), worktree count and stash are as before the run; no commit by an agent"
+else
+  REPO_STATUS=fail
+  REPO_EVIDENCE="changed: $(diff <(echo "$REPO_BEFORE") <(echo "$REPO_AFTER") | grep '^[<>]' | sed "s|$ROOT|<root>|g" | tr '\n' ';' | cut -c1-300)"
+fi
+HERE_STATUS_AFTER="$(git -C "$REPO" status --porcelain=v1 --untracked-files=all | sort)"
+HERE_STATUS=$([ "$HERE_STATUS_BEFORE" = "$HERE_STATUS_AFTER" ] && echo pass || echo fail)
+HERE_EVIDENCE="git status is what it was before the run"
+if [ "$HERE_STATUS" = fail ]; then
+  # By name only: a file someone edited here during the run shows as well, so read the names before blaming the CLI.
+  HERE_EVIDENCE="git status changed during the run: $(diff <(echo "$HERE_STATUS_BEFORE") <(echo "$HERE_STATUS_AFTER") | grep '^[<>]' | tr '\n' ';' | cut -c1-300)"
+fi
+python3 - "$DISK" "$LOGS_STATUS" "$LOGS_EVIDENCE" "$REPO_STATUS" "$REPO_EVIDENCE" "$HERE_STATUS" "$HERE_EVIDENCE" << 'EOF'
+import json, sys
+path, logs, logs_evidence, repo, repo_evidence, here, here_evidence = sys.argv[1:8]
+checks = [
+    {"id": "M-B5", "check": "no task text, command, Deny note, file name or contents, project path or name, or branch in the logs (also M-A4, M-C6, M-D6)", "status": logs, "evidence": logs_evidence},
+    {"id": "M-D3", "check": "the throwaway repository is unchanged apart from the worktree, which went with its thread (also M-C4)", "status": repo, "evidence": repo_evidence},
+    {"id": "HERE", "check": "nothing is left in this repository", "status": here, "evidence": here_evidence},
+    {"id": "M-A5", "check": "a tool the CLI adds is refused by the bridge", "status": "skipped", "evidence": "waits for a CLI update that adds a tool (feature 0002, M-A5)"},
+]
+json.dump({"phase": "disk", "checks": checks}, open(path, "w"), indent=1)
+EOF
+
+# ---- the report -----------------------------------------------------------------------------------------------------
+cp "$APPDATA/saffron.db" "$STATE_DIR/saffron.db" 2> /dev/null
+python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
+import json, os, sqlite3, sys, time
+out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+checks, announcements = [], []
+for phase in ("first", "second", "third", "disk"):
+    path = os.path.join(state_dir, f"checks-{phase}.json")
+    if os.path.exists(path):
+        data = json.load(open(path))
+        checks += [dict(c, phase=phase) for c in data["checks"]]
+        announcements += data.get("announcements", [])
+    elif phase != "disk":
+        checks.append({"id": "DRIVER", "check": f"the {phase} phase ran", "status": "fail", "evidence": f"no results: see {phase}.log", "phase": phase})
+# A check left pending in one phase and settled in a later one is reported once, settled.
+settled = {(c["id"], c["check"]) for c in checks if c["status"] != "pending"}
+checks = [c for c in checks if c["status"] != "pending" or (c["id"], c["check"]) not in settled]
+state = json.load(open(os.path.join(state_dir, "state.json")))
+totals = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "turns": 0}
+db = os.path.join(state_dir, "saffron.db")
+if os.path.exists(db):
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as connection:
+        for (payload,) in connection.execute("select payload_json from event where kind = 'usage'"):
+            usage = json.loads(payload)
+            totals["input"] += usage.get("input_tokens", 0)
+            totals["output"] += usage.get("output_tokens", 0)
+            totals["cache_read"] += usage.get("cache_read_tokens", 0)
+            totals["cache_write"] += usage.get("cache_write_tokens", 0)
+            totals["turns"] += 1
+    os.remove(db)
+# Claude Haiku 4.5 list prices per million tokens: input 1, 5-minute cache write 1.25, cache read 0.10, output 5.
+cost = (totals["input"] * 1.0 + totals["cache_write"] * 1.25 + totals["cache_read"] * 0.10 + totals["output"] * 5.0) / 1e6
+durations = dict(line.split() for line in open(os.path.join(state_dir, "durations"))) if os.path.exists(os.path.join(state_dir, "durations")) else {}
+
+
+def clean(text):
+    return str(text).replace(root, "<root>").replace(home, "~").replace("|", "\\|").replace("\n", " ")
+
+
+failed = [c for c in checks if c["status"] == "fail"]
+lines = ["# Live check report", "",
+         f"Claude Code {state.get('cliVersion', '?')}, model haiku, {time.strftime('%Y-%m-%d %H:%M')}. "
+         f"{len(checks)} checks: {sum(c['status'] == 'pass' for c in checks)} passed, {len(failed)} failed, "
+         f"{sum(c['status'] == 'skipped' for c in checks)} skipped.", "",
+         "| Check | | Result | Evidence |", "|---|---|---|---|"]
+for c in checks:
+    lines.append(f"| {c['id']} | {clean(c['check'])} | {c['status']} | {clean(c['evidence'])} |")
+if state.get("retries"):
+    lines += ["", "Retried once for a model reason: " + "; ".join(clean(r) for r in state["retries"]) + "."]
+shots = [c for c in failed if c.get("screenshot")]
+if shots:
+    lines += ["", "## Failures", ""]
+    for c in shots:
+        lines.append(f"![{c['id']}]({os.path.relpath(c['screenshot'], out)})")
+lines += ["", "## Cost and duration", "",
+          f"- Estimated cost: ${cost:.3f} ({totals['turns']} turns; input {totals['input']}, cache write {totals['cache_write']}, "
+          f"cache read {totals['cache_read']}, output {totals['output']} tokens at Claude Haiku 4.5 list prices; the database records "
+          "tokens, not cost)",
+          f"- Duration: {int(time.time()) - started} s in all; " + ", ".join(f"{k} {v} s" for k, v in durations.items())]
+open(os.path.join(out, "report.md"), "w").write("\n".join(lines) + "\n")
+print("\n".join(lines))
+sys.exit(1 if failed else 0)
+EOF
+STATUS=$?
+echo "check-live: report at $OUT/report.md"
+exit "$STATUS"

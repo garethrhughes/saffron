@@ -204,6 +204,12 @@ kinds on the first build (data under `/tmp`), and a third after review round 1 o
 project in a subfolder of its repository) with the data folder under `/var/tmp`, so the data folder's own rule hid it
 (review M3). The results below held in every round. About 3 cents in all. `tests/Saffron.Bridge.Tests/LiveCommandTests.cs`, skipped unless `SAFFRON_LIVE_CLI` is set.
 
+**Automated (2026-12-03, [ADR 0043](../decisions/0043-live-checks-and-the-nightly-run.md)).** Through the whole app as
+well, nightly: `scripts/fidelity/check-live.sh` checks AC-1 in a New worktree thread (`git status` runs after Allow
+once), AC-4 (Pause and SIGKILL of the app during a loop: no process left), AC-6 (`cd` carries over, an exported variable
+does not) and AC-7 (a command cannot list the snapshot store), all passed on 2.1.334. The four thread kinds and R-052's
+other two routes stay with `LiveCommandTests`.
+
 ### 6.1 R-052's three routes (AC-7)
 
 | Route | Read | Write | Result |

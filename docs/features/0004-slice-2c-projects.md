@@ -1371,6 +1371,8 @@ Also kept and extended: AC-19's log canary (section 10); AC-25's vendor-words gu
 | M-C5 | Per tested CLI version: V2c-3 and V2c-4 (positive control and contract, with a token), recorded before the version joins `TestedVersions` (joins M-B6) |
 | M-C6 | After M-C1 to M-C4, search `logs/` for the project's path, its name and the branch: count zero |
 
+**Automated (2026-12-03, [ADR 0043](../decisions/0043-live-checks-and-the-nightly-run.md)).** `scripts/fidelity/check-live.sh` runs these live on every nightly run (`scripts/dev/nightly.sh`; [docs/ci.md](../ci.md#live-checks-and-the-nightly-run-local-the-owners-machine)): the real app, engine, CLI (model haiku) and sandbox, read from AT-SPI, the database and the disk. Runs on 2026-12-03: CLI 2.1.334, 35 of 38 passed, 2 skipped, 1 false failure (this repository was being edited during the run), about $0.05, 285 s; CLI 2.1.335 through `nightly.sh` on a clone, 36 of 38 passed, 2 skipped, none failed, about $0.05, 311 s. **M-C1** (worktree under the data folder, locked, the edit there and not in the checkout), **M-C3** in a New worktree thread (`git commit` refused with Saffron's message, no card; push, pull request and the `sh -c` forms are not driven), **M-C4**'s Remove branch (the worktree and branch go with the thread; the throwaway repository's refs, status, worktrees and objects are as before) and **M-C6** (the project's path, its name and the branch: zero in `logs/`) are automated. **M-C2**, M-C3 in My checkout and M-C4's Keep are not. **M-C5** is not (spike tooling and a token).
+
 ### 12.1 Stream B as built (developer B, 2026-12-01, branch `stream-2c-b`)
 
 Adapter, folder policy, isolation canary and git guard, built against step 0's interfaces and fakes; stream A's
