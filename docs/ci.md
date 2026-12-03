@@ -5,7 +5,8 @@ every push to `main` since; until pull request #6 every run failed. Earlier vers
 that was wrong (corrections log, row 38). The failures, and what fixed each, are in that pull request: Semgrep (two
 reads of the event table), the sandbox probes on Ubuntu 24.04 (below), a git test that met the runner's system
 `safe.directory=*`, two tests that read state before it settled, and the fidelity check on GTK 4.14 (the theme's frame
-around a window drawn without a compositor).
+around a window drawn without a compositor, fixed in the app; and text metrics, so that check now runs in an `ubuntu:26.04`
+container).
 
 **The Windows and macOS jobs are off.** Decided by Gareth Hughes, 2026-12-03: "Disable the mac and windows builds for
 now"; Windows and macOS are paused (proposal 0002, P-1 and P-2). The job is kept in `ci.yml` with `if: false`; delete
@@ -18,7 +19,8 @@ Windows test run on the test projects that hold on every OS (the engine's own te
 
 | Job | Runner | What it does |
 |---|---|---|
-| Linux | `ubuntu-24.04` | The sandbox host's versions (information), locked restore, build (warnings are errors), the sandbox on stock 24.04 (must refuse commands as `user_namespaces_off`), an AppArmor profile for `/usr/bin/bwrap`, tests, `dotnet format --verify-no-changes`, generated tokens unchanged, the privacy guard, vulnerable-package list, then the GTK4 head launched under Xvfb and its element boxes compared with `docs/design/reference/Main.geometry.json` |
+| Linux | `ubuntu-24.04` | The sandbox host's versions (information), locked restore, build (warnings are errors), the sandbox on stock 24.04 (must refuse commands as `user_namespaces_off`), an AppArmor profile for `/usr/bin/bwrap`, tests, `dotnet format --verify-no-changes`, Release build, generated tokens unchanged, the privacy guard, vulnerable-package list |
+| Linux fidelity | `ubuntu-24.04`, in an `ubuntu:26.04` container (GTK 4.22, Pango 1.57) | Locked restore, build, then the GTK4 head launched under Xvfb: element boxes within 1 px of `docs/design/reference/` and sampled colours equal to the roles, six frames in three themes; the captures are kept as the `fidelity-linux` artifact |
 | Windows, macOS (**off**, see above) | `windows-2025`, `xcode-27` (Xcode 27.2 selected) | Installs the MAUI workload, locked restore, build of `Saffron.Desktop.slnf` (everything but the GTK4 projects), which includes the `Saffron.App` head, and the test projects that hold on every OS |
 | Semgrep | `ubuntu-24.04` | `p/owasp-top-ten`, `p/secrets`, `p/csharp`, `p/github-actions`; an ERROR finding fails the job |
 
@@ -69,7 +71,7 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
 5. `TreatAsLocalProperty="RestoreLockedMode"`: no longer needed in practice, both lockfiles are committed.
 6. A plain `net11.0` library referencing `Microsoft.Maui.Controls` is usable from the Windows head: **verified** (it built); Mac Catalyst unverified.
 7. On Ubuntu 24.04 the listed packages are enough for the head to start under Xvfb: **verified** (GTK 4.14). GTK 4.14's theme framed a window drawn without a compositor; the app's stylesheet takes that off.
-8. Geist metrics on the runner: see the fidelity step's result in the latest run.
+8. Geist renders with the same metrics on the runner: **false on Ubuntu 24.04**. With GTK 4.14 and Pango 1.52, text buttons are 2 px taller and a header's text narrower, so Main, MainMinimum and Providers missed by 2 to 40 px (CI run 47013317756). In an `ubuntu:26.04` container (GTK 4.22, Pango 1.57, as on the owner's machine) every frame is within 1 px, so the fidelity job runs there. What a 24.04 user sees is that 2 px taller text: not checked against the frames.
 9. `pipx` and Semgrep 1.164.0 on `ubuntu-24.04`: **verified**.
 10. `dotnet list package --vulnerable` keeps the sentence the job greps for: unverified (no vulnerable package yet).
 11. The pinned action commits ran as the tags named: **verified** (each ran).

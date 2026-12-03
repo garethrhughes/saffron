@@ -25,7 +25,7 @@ env:
 
 jobs:
   linux:
-    name: Linux (GTK4 head, fidelity)
+    name: Linux (build, tests, sandbox)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -111,8 +111,42 @@ jobs:
           dotnet list Saffron.slnx package --vulnerable --include-transitive --no-restore | tee vulnerable.txt
           if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
 
-      # WsNew, Main and Providers on the in-memory fakes, in each of the three themes: element boxes within
-      # 1 px of the reference, and sampled colours equal to the generated roles (feature brief 0001, AC-26).
+  # The fidelity check runs on the GTK and Pango the reference renders were checked against (GTK 4.22, Pango 1.57:
+  # Ubuntu 26.04 and the owner's machine). On the runner's own 24.04 (GTK 4.14, Pango 1.52) text is laid out up to
+  # 2 px taller and narrower, and Main, MainMinimum and Providers miss by 2 to 40 px (CI run 47013317756); in this
+  # container every frame is within 1 px (docs/ci.md).
+  fidelity:
+    name: Linux fidelity (GTK 4.22 under Xvfb)
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      # What checkout, setup-dotnet, the build (Native AOT for saffron-bridge) and the headless capture need.
+      - name: Install GTK 4, the capture tools and the build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            ca-certificates curl git libicu-dev procps util-linux \
+            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg clang zlib1g-dev
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore (locked)
+        run: dotnet restore Saffron.slnx --locked-mode
+
+      - name: Build (warnings are errors)
+        run: dotnet build Saffron.slnx --no-restore --configuration Debug
+
+      # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:
+      # element boxes within 1 px of the reference, and sampled colours equal to the generated roles (ADR 0015).
       - name: Launch the Linux head under Xvfb and compare element boxes and colours
         run: scripts/fidelity/check-geometry.sh out/fidelity Debug
 
