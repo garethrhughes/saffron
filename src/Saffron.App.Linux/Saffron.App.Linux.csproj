@@ -10,6 +10,10 @@
     <ApplicationId>$(SaffronApplicationId)</ApplicationId>
     <ApplicationTitle>$(SaffronDisplayName)</ApplicationTitle>
     <DebPackageName>$(SaffronChannel)</DebPackageName>
+    <!-- What Saffron runs besides GTK: the command sandbox (bubblewrap, libseccomp; ADR 0038), git (ADR 0012; the
+         version is checked at run time, ADR 0045) and the keychain (libsecret; ADR 0007). -->
+    <DebDepends>libgtk-4-1 (&gt;= 4.12.0), bubblewrap, libseccomp2, git, libsecret-1-0</DebDepends>
+    <DebDescription>Run coding agents and workflows against your project folders</DebDescription>
     <!-- The element-box dump and fixtures the fidelity check drives (ADR 0015). Debug builds have them;
          pass -p:SaffronFidelityHooks=true to add them to another configuration. Release builds do not. -->
     <SaffronFidelityHooks Condition="'$(SaffronFidelityHooks)' == '' and '$(Configuration)' == 'Debug'">true</SaffronFidelityHooks>
