@@ -20,7 +20,7 @@
 | [0016](0016-schedules-replace-no-inbox-watching.md) | Schedules replace "no inbox watching"; the handoff's newer decisions are settled | Accepted | 2026-11-30 |
 | [0017](0017-performance-budgets.md) | Performance budgets are targets, fixed after spike S2 | Accepted | 2026-11-30 |
 | [0018](0018-slice-0-departures-from-the-plan.md) | Slice 0: where the skeleton departs from the plan | Accepted on record (ADR 0042) | 2026-11-30 |
-| [0019](0019-slice-2-in-four-parts.md) | Slice 2 is built in four parts | Accepted | 2026-11-30 |
+| [0019](0019-slice-2-in-four-parts.md) | Slice 2 is built in four parts (2e added 2026-12-03; slice 2 complete) | Accepted, amended 2026-12-03 | 2026-11-30 |
 | [0020](0020-slice-2a-spawn-contract-pin-and-preflight.md) | Slice 2a: the CLI spawn contract, the pinned binary and the preflight | Accepted on record (ADR 0042) | 2026-12-01 |
 | [0021](0021-slice-2a-tool-calls-failure-and-retry.md) | Slice 2a: tool calls recorded on arrival, the Failed card and Retry | Accepted: on record (ADR 0042); points 2–4 by the owner, 2026-12-03 ([review](owner-review-2026-12-03.md)) | 2026-12-01 |
 | [0022](0022-blobs-per-thread.md) | Blobs are kept per thread, at `blobs/<threadId>/<sha256>` | Accepted on record (ADR 0042) | 2026-12-01 |

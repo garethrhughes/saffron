@@ -93,6 +93,10 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
   The release `.deb` installs Saffron's own profile for bwrap on 24.04 (`packaging/linux/README.md`,
   [0046](decisions/0046-apparmor-profile-for-bwrap-and-the-notice.md)); the first release build must be checked on a
   24.04 machine: install, `aa-status | grep bwrap`, then an agent command runs.
+  First local `.deb`, 2026-12-03 (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
+  -p:CreateDeb=true`, 38 MB): it carries postinst, postrm and the profile, depends on GTK, bubblewrap, libseccomp2, git
+  and libsecret, and installs, starts and removes cleanly in an `ubuntu:24.04` container. Still unchecked: the profile
+  loaded on a real 24.04 kernel. The package version is 0.0.0 until releases are set up (ADR 0009).
 
 ## Not in CI yet
 

@@ -4,6 +4,7 @@
 **Status:** Accepted. Gareth Hughes, 2026-11-30: "lets split this into 4, tools first", and the
 split below confirmed.
 **Amends:** the slice 2 row of [proposal 0001 §16](../proposals/0001-architecture-plan.md#16-build-order).
+**Amended:** 2026-12-03: a fifth part, 2e, added (see the end). **Slice 2 is complete as of 2026-12-03.**
 **Privacy:** screening all No (build order only; each part screens its own feature document) ·
 **Risks:** R-014, R-020, R-021
 
@@ -32,3 +33,18 @@ something that runs.
 - Until 2b, no tool can ask: anything outside the fixed policy is denied.
 - Until 2c, tools run only in a Scratchpad folder Saffron created.
 - The pay-back point (slice 4) does not move.
+
+## Amendment, 2026-12-03: part 2e, and slice 2 done
+
+The fifth part was added when the CLI's own sandbox could not run commands on default Ubuntu (Y-1):
+
+| Part | Scope | Runs at the end |
+|---|---|---|
+| **2e Command sandbox** | Saffron runs every agent command in its own bubblewrap and seccomp sandbox, through one `run` tool ([0038](0038-saffron-runs-commands-in-its-own-sandbox.md), [proposal 0002](../proposals/0002-saffron-owned-command-sandbox.md), [feature 0006](../features/0006-slice-2e-command-sandbox.md)) | An agent's command runs on default Ubuntu, asked first, with no root and no change to the system |
+
+Slice 2's end condition was seen by the owner in the app on 2026-12-03: an agent edited code in a worktree, asked
+before a command, and the diff showed. It is now checked automatically by `scripts/fidelity/check-live.sh` and the
+nightly run ([0043](0043-live-checks-and-the-nightly-run.md)). The owner answered slice 2's open decisions the same
+day ([owner review](owner-review-2026-12-03.md#answers-2026-12-03)); the follow-ups are built. Open past slice 2:
+issues #1, #4 (M-C5 needs it) and #5; R-056's profile proven only in a container.
+
