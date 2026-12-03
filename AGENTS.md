@@ -186,7 +186,7 @@ Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrid
 
 | Setting | Value |
 |---|---|
-| CI on pull requests | GitHub Actions, `.github/workflows/ci.yml`: written, not yet run ([docs/ci.md](docs/ci.md)). Until its first green run, a local report of the commands below is required |
+| CI on pull requests | GitHub Actions, `.github/workflows/ci.yml`, on every pull request and push to `main`: the Linux and Semgrep jobs ([docs/ci.md](docs/ci.md)). The Windows and macOS jobs are off: decided by Gareth Hughes, 2026-12-03, "Disable the mac and windows builds for now". A pull request whose run is not green carries a local report of the commands below |
 | Commands run before a PR | With `R` the repository path: `dotnet restore $R/Saffron.slnx --locked-mode`, `dotnet build $R/Saffron.slnx --no-restore` (warnings are errors), `dotnet test --solution $R/Saffron.slnx --no-build`, `dotnet format $R/Saffron.slnx --verify-no-changes --no-restore`, `node --test $R/scripts/__tests__/privacy-screening.test.mjs`, and for UI work `$R/scripts/fidelity/check-geometry.sh <empty dir>` |
 | Issue tracking | GitHub issues (no Jira) |
 | Privacy adoption point | Feature docs and proposals from 0001 |
@@ -205,8 +205,8 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 
 ## Not set up yet
 
-- CI has never run; the Windows and Mac Catalyst head (`src/Saffron.App`) has never been
-  built, and its two lockfiles come from the first CI run ([docs/ci.md](docs/ci.md)).
+- CI's Windows and macOS jobs are off (owner, 2026-12-03); `src/Saffron.App` built once on Windows, never on Mac
+  Catalyst; both of its lockfiles are committed ([docs/ci.md](docs/ci.md)).
 - The fidelity suite compares element boxes only; colour sampling and the pixel diff
   ([0015](docs/decisions/0015-design-fidelity.md)) are not built.
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and

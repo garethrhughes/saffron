@@ -2,7 +2,7 @@
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`. It was written on 2026-11-30 and has run on
 every push to `main` since; until pull request #6 every run failed. Earlier versions of this page said it had never run:
-that was wrong (corrections log, row 37). The failures, and what fixed each, are in that pull request: Semgrep (two
+that was wrong (corrections log, row 38). The failures, and what fixed each, are in that pull request: Semgrep (two
 reads of the event table), the sandbox probes on Ubuntu 24.04 (below), a git test that met the runner's system
 `safe.directory=*`, two tests that read state before it settled, and the fidelity check on GTK 4.14 (the theme's frame
 around a window drawn without a compositor).
@@ -85,7 +85,7 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
   `/usr/bin/bwrap` and libseccomp 2.5 or later (`bubblewrap libseccomp2` on Ubuntu; the CI job installs them). No root and
   no AppArmor change on Ubuntu 24.10 and later, which ship an AppArmor profile for bwrap. **Ubuntu 24.04 ships none**:
   with its user-namespace restriction on, bwrap fails (`loopback: Failed RTM_NEWADDR: Operation not permitted`), the app
-  refuses every command as `user_namespaces_off`, and `tests/Saffron.Sandbox.Tests` fails (R-055). The CI job checks that
+  refuses every command as `user_namespaces_off`, and `tests/Saffron.Sandbox.Tests` fails (R-056). The CI job checks that
   refusal, then installs an unconfined `userns` profile for `/usr/bin/bwrap` (the step "Give bwrap an AppArmor profile")
   so the probes run. Without bwrap or libseccomp the probes are skipped and the app refuses every command with the reason.
 
