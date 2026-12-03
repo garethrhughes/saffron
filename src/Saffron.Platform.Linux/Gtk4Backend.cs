@@ -39,6 +39,7 @@ public static class Gtk4Backend
         EntryCompletedNeverFires.Register(); // gaps 19, 24
         EntryAndEditorHaveNoAccessibleName.Register(); // gap 26
         GenericContainersHaveNoAccessibleName.Register(); // gap 28: a named container is a group
+        AccessibleTextResetCrashes.Register(); // live drive, 2026-12-03: a reset text crashes GTK 4.22's AT-SPI bridge
         EditorTrapsTab.Register(); // gap 25
         EditorIgnoresArrangedHeight.Register(); // gap 18
 

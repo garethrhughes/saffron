@@ -36,11 +36,11 @@ public sealed class GenericContainerNameTests
     /// </summary>
     [Theory]
     [InlineData(true, "Failure card", LabelChange.Set)]
-    [InlineData(true, "", LabelChange.Reset)]
-    [InlineData(true, null, LabelChange.Reset)]
+    [InlineData(true, "", LabelChange.Clear)]
+    [InlineData(true, null, LabelChange.Clear)]
     [InlineData(false, "Failure card", LabelChange.None)]
     [InlineData(false, null, LabelChange.None)]
-    public void The_label_follows_the_description_and_is_reset_when_it_is_cleared(bool inAccessibleTree, string? description, LabelChange change)
+    public void The_label_follows_the_description_and_is_cleared_when_the_description_is(bool inAccessibleTree, string? description, LabelChange change)
     {
         GenericContainersHaveNoAccessibleName.LabelChangeFor(inAccessibleTree, description).ShouldBe(change);
     }

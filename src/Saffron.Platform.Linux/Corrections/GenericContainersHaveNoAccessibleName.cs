@@ -13,8 +13,8 @@ public enum LabelChange
     /// <summary>The label is set to the description.</summary>
     Set,
 
-    /// <summary>The description was cleared: the label is reset, so the old name is not announced.</summary>
-    Reset,
+    /// <summary>The description was cleared: the label is set to the empty string, so the old name is not announced.</summary>
+    Clear,
 }
 
 /// <summary>
@@ -24,7 +24,7 @@ public enum LabelChange
 /// A content view or border the UI puts in the accessible tree (<c>AutomationProperties.IsInAccessibleTree</c>) is
 /// given the <c>group</c> role when its handler connects, before GTK realises its accessible context (the role
 /// cannot change after that), and its accessible label from the description, again whenever that changes; a
-/// description that is cleared resets the label. <c>IsInAccessibleTree</c> is read only when the handler connects
+/// description that is cleared sets the label empty (a reset crashes the AT-SPI bridge: <see cref="AccessibleTextResetCrashes"/>). <c>IsInAccessibleTree</c> is read only when the handler connects
 /// and when the description changes: setting it later does not change the role, so the UI sets it before the view
 /// is shown. Delete when the backend gives a container a role that can be named.
 /// </summary>
@@ -51,7 +51,7 @@ public static partial class GenericContainersHaveNoAccessibleName
 
     /// <summary>What to do to the label of a container when its description is <paramref name="description"/>.</summary>
     public static LabelChange LabelChangeFor(bool inAccessibleTree, string? description) =>
-        !inAccessibleTree ? LabelChange.None : string.IsNullOrEmpty(description) ? LabelChange.Reset : LabelChange.Set;
+        !inAccessibleTree ? LabelChange.None : string.IsNullOrEmpty(description) ? LabelChange.Clear : LabelChange.Set;
 
     /// <summary>The role to give a widget whose role is <paramref name="currentRole"/>, or null to leave it.</summary>
     public static int? RoleFor(bool inAccessibleTree, int currentRole) => inAccessibleTree && currentRole == GenericRole ? GroupRole : null;
@@ -98,8 +98,9 @@ public static partial class GenericContainersHaveNoAccessibleName
             case LabelChange.Set:
                 Gtk4Accessibility.SetLabel(native, name!);
                 break;
-            case LabelChange.Reset:
-                Gtk4Accessibility.ResetLabel(native);
+            case LabelChange.Clear:
+                // Not a reset, which crashes GTK 4.22's AT-SPI bridge (AccessibleTextResetCrashes); a group is never named from its content.
+                Gtk4Accessibility.SetLabel(native, string.Empty);
                 break;
             default:
                 break;

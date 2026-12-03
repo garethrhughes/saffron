@@ -95,6 +95,9 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
             [CssClassKey] = MapCssClass,
             [AccessibleNameKey] = MapAccessibleName,
             [SemanticProperties.DescriptionProperty.PropertyName] = MapAccessibleName,
+
+            // Never the backend's reset of a cleared hint (the "needs you" pill): it crashes the AT-SPI bridge.
+            [nameof(IView.Semantics)] = (handler, view) => AccessibleTextResetCrashes.Map(handler, view),
         };
         foreach (string property in adapter.MappedProperties)
         {
@@ -187,14 +190,20 @@ public static partial class Gtk4Accessibility
     private static readonly nuint StringType = 16 << 2;
 
     /// <summary>Sets the accessible name of <paramref name="widget"/>, as a screen reader announces it.</summary>
-    public static void SetLabel(Gtk.Widget widget, string label)
+    public static void SetLabel(Gtk.Widget widget, string label) => SetText(widget, AccessiblePropertyLabel, label);
+
+    /// <summary>
+    /// Sets an accessible text property (GtkAccessibleProperty) of <paramref name="widget"/>. There is deliberately no reset:
+    /// GTK 4.22's AT-SPI bridge crashes on one (<see cref="AccessibleTextResetCrashes"/>); a text that clears is set empty.
+    /// </summary>
+    public static void SetText(Gtk.Widget widget, int property, string text)
     {
+        ArgumentNullException.ThrowIfNull(widget);
         GValue value = default;
         g_value_init(ref value, StringType);
         try
         {
-            g_value_set_string(ref value, label);
-            int property = AccessiblePropertyLabel;
+            g_value_set_string(ref value, text);
             gtk_accessible_update_property_value(widget.Handle.DangerousGetHandle(), 1, ref property, ref value);
         }
         finally
@@ -202,16 +211,6 @@ public static partial class Gtk4Accessibility
             g_value_unset(ref value);
         }
     }
-
-    /// <summary>Takes the accessible label off <paramref name="widget"/>, so GTK names it as it would with none set.</summary>
-    public static void ResetLabel(Gtk.Widget widget)
-    {
-        ArgumentNullException.ThrowIfNull(widget);
-        gtk_accessible_reset_property(widget.Handle.DangerousGetHandle(), AccessiblePropertyLabel);
-    }
-
-    [LibraryImport(GtkLibrary)]
-    private static partial void gtk_accessible_reset_property(nint self, int property);
 
     [LibraryImport(GtkLibrary)]
     private static partial void gtk_accessible_update_property_value(nint self, int count, ref int properties, ref GValue values);
