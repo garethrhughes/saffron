@@ -89,7 +89,7 @@
              Buttons are native and keep their own clicks; the pill is marked Interactive. -->
         <Grid Grid.Row="0" d:DesignId.Id="header:top-bar" c:WindowRegion.Kind="Drag"
               HeightRequest="{x:Static d:Metrics+TopBar.Height}"
-              Padding="{x:Static d:Metrics+TopBar.Padding}"
+              Padding="{Binding TopBarPadding}"
               ColumnDefinitions="Auto,Auto,*,Auto,Auto"
               ColumnSpacing="{x:Static d:Metrics+TopBar.ItemGap}"
               BackgroundColor="{DynamicResource Color.RailBg}">

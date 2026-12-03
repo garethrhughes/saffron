@@ -67,9 +67,9 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
 1. `actions/setup-dotnet` installs SDK 11.0.100 on `ubuntu-24.04`, `windows-2025` and `xcode-27`: **verified**.
 2. The MAUI workloads install on `windows-2025` and `xcode-27`: **verified**. `macos-15` (Xcode 16.4) was refused: the Mac Catalyst workload 27.2 needs Xcode 27.2 and Mac Catalyst 17.0 at least.
 3. The MAUI workload accepts `Microsoft.Maui.Controls` 11.0.10 beside its own packs: **verified on Windows** (it built).
-4. `Saffron.App` builds: **verified on Windows**; on Mac Catalyst not yet (the jobs were turned off first).
+4. `Saffron.App` builds: **verified on Windows**, and **on Mac Catalyst locally** (2026-12-03, Xcode 27.2, macOS 26.6, arm64; locked restore with the committed lockfile). The Catalyst 27 SDK needs the UIKit scene lifecycle (MT7199), and the build trims even in Debug, so `Program.Main` roots `SceneDelegate`, which Info.plist names only as a string.
 5. `TreatAsLocalProperty="RestoreLockedMode"`: no longer needed in practice, both lockfiles are committed.
-6. A plain `net11.0` library referencing `Microsoft.Maui.Controls` is usable from the Windows head: **verified** (it built); Mac Catalyst unverified.
+6. A plain `net11.0` library referencing `Microsoft.Maui.Controls` is usable from the Windows head: **verified** (it built); and from the Mac Catalyst head: **verified locally** (it built and ran, 2026-12-03).
 7. On Ubuntu 24.04 the listed packages are enough for the head to start under Xvfb: **verified** (GTK 4.14). GTK 4.14's theme framed a window drawn without a compositor; the app's stylesheet takes that off.
 8. Geist renders with the same metrics on the runner: **false on Ubuntu 24.04**. With GTK 4.14 and Pango 1.52, text buttons are 2 px taller and a header's text narrower, so Main, MainMinimum and Providers missed by 2 to 40 px (CI run 47013317756). In an `ubuntu:26.04` container (GTK 4.22, Pango 1.57, as on the owner's machine) every frame is within 1 px, so the fidelity job runs there. What a 24.04 user sees is that 2 px taller text: not checked against the frames.
 9. `pipx` and Semgrep 1.164.0 on `ubuntu-24.04`: **verified**.

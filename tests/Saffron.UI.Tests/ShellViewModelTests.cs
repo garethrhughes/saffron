@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
+using Saffron.UI.Design;
 using Saffron.UI.Shell;
 using Shouldly;
 using Xunit;
@@ -104,6 +105,16 @@ public sealed class ShellViewModelTests
     }
 
     [Fact]
+    public void The_top_bar_keeps_the_systems_leading_window_buttons_clear()
+    {
+        // Linux and Windows: 12px in. macOS: the traffic lights' 60px and a 12px gap, so the toggle starts at 84 (delta, section 4).
+        Create().TopBarPadding.Left.ShouldBe(12);
+        ShellViewModel mac = new(new FakeWindowChrome { LeadingInset = Metrics.TopBar.MacWindowControlsClearance }, new FakeKeyboard());
+        mac.TopBarPadding.Left.ShouldBe(84);
+        mac.TopBarPadding.Right.ShouldBe(12);
+    }
+
+    [Fact]
     public void The_command_field_shows_the_shortcut_as_the_platform_writes_it()
     {
         Create().CommandBarShortcut.ShouldBe("described:Primary+K");
@@ -202,6 +213,8 @@ public sealed class ShellViewModelTests
         public List<string> Calls { get; } = [];
 
         public bool DrawsWindowControls { get; init; } = true;
+
+        public double LeadingInset { get; init; }
 
         public void Minimise() => Calls.Add("minimise");
 

@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Saffron starts on a Mac.** The Mac Catalyst build runs and shows the shell. Saffron's top bar is the title bar, with the traffic lights inside it. A provider can't be connected on macOS yet: the keychain store is still to come.
 - **Dev and installed builds side by side; git and Ubuntu 24.04 help.** A dev build is "Saffron Dev" with its own data. Git older than 2.35.2 asks before Saffron uses it. On Ubuntu 24.04 the .deb lets agent commands run, and other builds say once how to fix it.
 - **Commands see less, and not the runtime's placeholders.** Agent commands no longer see /mnt, /media or /srv, nor a remote URL in a worktree's main repository config, and their git status leaves out the empty placeholder files the agent runtime makes. CLI 2.1.334 and 2.1.335 are tested.
 - **Commands run on default Ubuntu.** Saffron now runs each agent command in its own sandbox (bubblewrap and seccomp): only the thread's folder is writable, home and Saffron's data are hidden, no network, and Stop ends every process. Still asks first. macOS and Windows: commands paused.

@@ -1,10 +1,12 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Settings;
 using Saffron.UI.Threads;
 using Saffron.UI.Workspace;
@@ -73,6 +75,10 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>True where the app draws minimise, maximise and close itself.</summary>
     public bool ShowsWindowControls => _windowChrome.DrawsWindowControls;
+
+    /// <summary>The top bar's padding, with the system's own window buttons kept clear at the leading edge (macOS).</summary>
+    public Thickness TopBarPadding => new(
+        Metrics.TopBar.PaddingHorizontal + _windowChrome.LeadingInset, 0, Metrics.TopBar.PaddingHorizontal, 0);
 
     [ObservableProperty]
     public partial RailDestination SelectedDestination { get; set; } = RailDestination.Workspace;

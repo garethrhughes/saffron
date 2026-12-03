@@ -207,8 +207,8 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 
 ## Not set up yet
 
-- CI's Windows and macOS jobs are off (owner, 2026-12-03); `src/Saffron.App` built once on Windows, never on Mac
-  Catalyst; both of its lockfiles are committed ([docs/ci.md](docs/ci.md)).
+- CI's Windows and macOS jobs are off (owner, 2026-12-03); `src/Saffron.App` built once on Windows, and on Mac Catalyst
+  locally (2026-12-03: the shell runs; keychain, folder picker and file identity are still stubs); both of its lockfiles are committed ([docs/ci.md](docs/ci.md)).
 - The fidelity suite compares element boxes only; colour sampling and the pixel diff
   ([0015](docs/decisions/0015-design-fidelity.md)) are not built.
 - .NET SDK 11 on every dev machine and CI image; the `maui` workload on macOS and

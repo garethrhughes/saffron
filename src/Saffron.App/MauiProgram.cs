@@ -49,7 +49,9 @@ public static class MauiProgram
         KeyCapStyle keyCaps = OperatingSystem.IsMacCatalyst() ? KeyCapStyle.AppleSymbols : KeyCapStyle.Words;
         builder.Services.AddSingleton(new LaunchOptions());
         builder.Services.AddSingleton<IAppPaths>(paths);
-        builder.Services.AddSingleton<IWindowChrome, SystemWindowChrome>();
+        // macOS draws its traffic lights over the top bar's leading edge (the title bar is hidden in SceneDelegate).
+        double leadingInset = OperatingSystem.IsMacCatalyst() ? Metrics.TopBar.MacWindowControlsClearance : 0;
+        builder.Services.AddSingleton<IWindowChrome>(new SystemWindowChrome(leadingInset));
         builder.Services.AddSingleton<IKeyboardService>(new PassiveKeyboardService(keyCaps));
         builder.Services.AddSingleton<IFolderPicker, UnavailableFolderPicker>();
         builder.Services.AddSingleton<ShellViewModel>();

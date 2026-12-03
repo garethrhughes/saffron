@@ -90,6 +90,14 @@ public static class Metrics
         public const double WindowButtonGlyphViewBox = 10;
         public const double WindowControlsLeadingMargin = 6;
 
+        /// <summary>
+        /// macOS: the traffic lights are drawn by the system, 60px wide from 12px in; the bar keeps them and one
+        /// item gap clear, so the side-panel toggle starts at 84 (delta, sections 3 and 4).
+        /// </summary>
+        public const double MacWindowControlsWidth = 60;
+        public const double MacWindowControlsLeft = 12;
+        public const double MacWindowControlsClearance = MacWindowControlsWidth + ItemGap;
+
         public static readonly Thickness Padding = new(PaddingHorizontal, 0);
         public static readonly Thickness CommandFieldPadding = new(CommandFieldPaddingHorizontal, 0);
         public static readonly Thickness PillPadding = new(PillPaddingHorizontal, PillPaddingVertical);
