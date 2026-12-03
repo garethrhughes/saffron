@@ -1,7 +1,7 @@
 # 0021 — Slice 2a: tool calls recorded on arrival, the Failed card and Retry
 
 **Date:** 2026-12-01
-**Status:** Accepted on record (ADR 0042), 2026-12-03 for points 1, 5 and 6; points 2 to 4 (the outcomes, the Failed card and Retry: additions to ADR 0011) are for the owner, item 8 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agent while designing and building
+**Status:** Accepted, 2026-12-03: points 1, 5 and 6 on record (ADR 0042); points 2 to 4 by the owner ([owner review](owner-review-2026-12-03.md), item 8). Earlier: Accepted on record (ADR 0042), 2026-12-03 for points 1, 5 and 6; points 2 to 4 (the outcomes, the Failed card and Retry: additions to ADR 0011) are for the owner, item 8 of the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agent while designing and building
 slice 2a (D-10, D-11, X-5) and **pending review by Gareth Hughes**. Nothing here has his answer yet.
 **Decided by:** pending review.
 **Amends / Supersedes:** if accepted, amends [0011](0011-thread-model.md): its last sentence, "A

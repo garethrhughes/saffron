@@ -1,7 +1,7 @@
 # 0027 — Projects and workspaces: a thread runs in a new worktree, in the user's checkout, or in the Scratchpad
 
 **Date:** 2026-12-01
-**Status:** Accepted on record (ADR 0042), 2026-12-03 except point 3's branch and worktree record in the user's repository and point 5's My checkout behaviour (item 6) and point 7's `workspace` event (item 8), which are for the owner: see the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agents while designing and building
+**Status:** Accepted, 2026-12-03: on record (ADR 0042), and point 3's branch and worktree record, point 5's My checkout behaviour and point 7's `workspace` event by the owner ([owner review](owner-review-2026-12-03.md), items 6 and 8). Earlier: Accepted on record (ADR 0042), 2026-12-03 except point 3's branch and worktree record in the user's repository and point 5's My checkout behaviour (item 6) and point 7's `workspace` event (item 8), which are for the owner: see the [owner review](owner-review-2026-12-03.md). Earlier: Proposed. Taken by the architect and the developer agents while designing and building
 slice 2c (O-5 to O-10, O-12, O-15, D-1 to D-5, D-9 to D-16, D-30 to D-33, X2c-A1, X2c-A8, X2c-A10,
 X2c-A11, X2c-C4, X2c-I5, X2c-I9 to X2c-I11, review fixes A3, A4, C, E and R2-4) and **pending review
 by Gareth Hughes**.

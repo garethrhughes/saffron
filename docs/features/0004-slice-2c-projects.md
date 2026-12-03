@@ -1893,6 +1893,7 @@ From the UI build (stream C), each with the minimal state built:
 ## Decisions
 
 - 2026-12-03, under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): O-1 to O-15 except O-5, O-10 and O-15, D-1 to D-34 except D-9, D-10 and D-33, Z-2 to Z-6, X2c-A1 to X2c-I11 and the review fixes are **accepted on record**. Z-3 is closed by ADR 0041; V2c-19 (R3-3) is closed by feature 0006 section 6.3. **For the owner:** Z-1, O-5, O-10, O-15, D-9, D-10 and D-33 (what is left in the user's repository and My checkout: item 6); R-042 (item 9); R-032 (item 3); R-033, R-036, R-041 (item 5). V2c-18 is a run with the owner's token, not a decision. See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md).
+- 2026-12-03, the owner answered his items: Z-1, O-5, O-10, O-15, D-9, D-10 and D-33, what is left in the repository, accepted (item 6); R-042 accepted (item 9). See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md#answers-2026-12-03).
 - Gareth Hughes, 2026-12-01: brief accepted, "Accept, run overnight-style".
 - New worktree is the default location; My checkout is offered as the frame draws it (brief
   default, accepted with the brief).

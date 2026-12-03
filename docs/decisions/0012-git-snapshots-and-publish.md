@@ -10,11 +10,11 @@ finishing a workflow never commits".
 **Amended by:** [0028](0028-saffron-runs-git-against-untrusted-repositories.md) (which git the app
 runs and how: `Saffron.Git`, a light pin, the repository's config overridden, no hooks in 2c);
 [0030](0030-git-guard-refuses-commit-and-publish.md) (the "deny by rule" made a guard that refuses
-when unsure, with read-only git folders and no network as the lock); both pending review;
+when unsure, with read-only git folders and no network as the lock); both accepted on record (ADR 0042), 2026-12-03;
 [0031](0031-snapshots-live-in-saffrons-own-store-per-thread.md) (the snapshot commit and its ref are
 kept in Saffron's own store per thread in the data folder, not in the user's repository; the ref
 name is kept) and [0032](0032-how-a-snapshot-is-made-and-when.md) ("after every step execution"
-becomes a baseline, a before-turn marker, after every turn and a catch-up); both pending review
+becomes a baseline, a before-turn marker, after every turn and a catch-up); 0031 accepted by the owner and 0032 accepted, 2026-12-03
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-003
 **Proposal:** [0001 §11](../proposals/0001-architecture-plan.md#11-workflows-and-running-create-feature), D-5
 

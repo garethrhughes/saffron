@@ -237,6 +237,36 @@ Reply with one line, for example: **"Accept all recommendations"**, or **"Accept
 
 I have replied in-line.
 
+## Answers, 2026-12-03
+
+Gareth Hughes answered inline above, and confirmed items 3 and 6 in chat: "Yes, those are accepted now".
+
+1. R-030: accepted, (a). [0026](0026-exception-r-030-exact-always-allow.md) is Accepted.
+2. R-051: changed. Git 2.35.2 or newer runs without a prompt (2.35.2 carries the safe.directory fix); an older or
+   unrecognised git shows a warning with "Use this git anyway", like the CLI's untested-version card, because
+   for example Ubuntu 22.04 ships 2.34.1 with the fix backported. No requirement to test every version.
+   Follow-up: Claude.
+3. R-046, R-047, R-032: accepted, (a), on infosec's condition that no snapshot or diff content goes to an agent or a
+   provider until the gaps are fixed. A bad exclude file is treated as none and recording carries on.
+4. R-054: accepted, (b). Follow-up: Claude hides the main repository's `.git/config` from a worktree's commands,
+   and `/mnt`, `/media` and `/srv`; (a) stands until then.
+5. CLI leftover risks (R-024, R-026, R-027, R-028, R-033, R-036, R-041): accepted, (a).
+6. Your repository (R-034, R-035, R-037, R-038, R-039, Z-1): accepted, (a). His note: long term he wants a
+   "software factory" with minimal input. Agents not writing git doesn't block that, because Saffron's own
+   `publish` step ([0010](0010-workflow-format-v1.md)) commits, pushes and opens PRs. An opt-in to publish
+   without asking would amend [0012](0012-git-snapshots-and-publish.md) and comes to the owner when the publish
+   slice is built.
+7. Snapshots in Saffron's store (R-043, R-048): accepted, (a).
+   [0031](0031-snapshots-live-in-saffrons-own-store-per-thread.md) is Accepted.
+8. Thread model additions: accepted, (a): "if it's just new events that's accepted".
+9. R-042: accepted, (a).
+10. P-8: declined. The bug report is not sent.
+11. R-055: accepted, (a). Follow-up: Claude ports the V2b driver to contract 9 and runs the checks.
+12. R-056: (b) now. The `.deb` will install an AppArmor profile for `/usr/bin/bwrap`, which amends proposal 0002's
+    no-system-change rule for the `.deb` only. No `.deb` build exists yet, so the profile and its install step are
+    prepared for the first release build. AppImage and dev-build users get a one-time message naming the cause and
+    the fix. Follow-up: Claude.
+
 ## Appendix: accepted on record (ADR 0042), 2026-12-03
 
 Counted by record. Items that went to the owner are not in these counts.

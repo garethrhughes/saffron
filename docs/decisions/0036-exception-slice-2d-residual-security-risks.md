@@ -1,7 +1,7 @@
 # 0036 — Security exception: three residual risks of snapshots and the diff (R-051, R-052, R-046)
 
 **Date:** 2026-12-01
-**Status:** For the owner: (a) R-051 is item 2 and (c) R-046 is item 3 of the [owner review](owner-review-2026-12-03.md). (b) R-052 is closed by the live test of feature 0006 section 6.1, accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed. Infosec's first verdict on slice 2d was REQUIRES CHANGES at `c394fb6`; its
+**Status:** Accepted by the owner, 2026-12-03 ([owner review](owner-review-2026-12-03.md)): (c) R-046 accepted, item 3, on infosec's condition that no snapshot or diff content goes to an agent or a provider until the gaps are fixed; (a) R-051 changed, item 2: git 2.35.2 or newer runs without a prompt, an older or unrecognised git shows a warning with "Use this git anyway"; (b) R-052 closed, accepted on record (ADR 0042). Earlier: For the owner: (a) R-051 is item 2 and (c) R-046 is item 3 of the [owner review](owner-review-2026-12-03.md). (b) R-052 is closed by the live test of feature 0006 section 6.1, accepted on record (ADR 0042), 2026-12-03. Earlier: Proposed. Infosec's first verdict on slice 2d was REQUIRES CHANGES at `c394fb6`; its
 findings F-1 to F-10 were treated in review round 1 (feature 0005 section 14.2). The re-audit at
 `89f3ece` is APPROVED WITH EXCEPTION: it confirmed the three exceptions below (E-1, E-2, E-3) on
 the terms written here, conditional on the decision records being corrected to match the code. This

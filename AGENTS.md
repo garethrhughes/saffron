@@ -21,8 +21,8 @@ The architecture plan is approved
 ([proposal 0001](docs/proposals/0001-architecture-plan.md), 2026-11-30). Slices 0 and 1
 are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
 Slice 2 ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools, 2b permissions, 2c projects, 2d snapshots
-and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; twelve of their
-decisions wait on the owner (below). 2e, Saffron's own command sandbox
+and the diff (features 0002 to 0005), and the design answers of 2026-12-01, are merged into `main`; the owner
+answered their review on 2026-12-03 (below). 2e, Saffron's own command sandbox
 ([feature 0006](docs/features/0006-slice-2e-command-sandbox.md)), is merged into `main`
 (2026-12-03). CI is green on Linux; the Windows and Mac Catalyst jobs are off by the
 owner's decision of 2026-12-03 ([docs/ci.md](docs/ci.md)).
@@ -118,13 +118,12 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 ## Open
 
 - Offering the subscription-token path in a public build: deferred by the owner (R-006).
-- Slice 2's decisions (ADRs 0018 to 0041, features 0002 to 0006, proposal 0002): sorted under
-  [0042](docs/decisions/0042-what-comes-to-the-owner.md) on 2026-12-03. Routine ones are accepted on
-  record; twelve items wait on the owner in
-  [owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md) (R-030, R-051, R-046/R-047,
-  R-054, the CLI-trust risks, what lands in the user's repository, snapshot storage (0031), the thread
-  model additions, R-042, P-8), R-055 (no CLI version after 2.1.332 trusted yet) and R-056 (no
-  commands on stock Ubuntu 24.04).
+- Slice 2's decisions: the owner answered the review on 2026-12-03
+  ([owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md#answers-2026-12-03)); the rest
+  are accepted on record ([0042](docs/decisions/0042-what-comes-to-the-owner.md)). Follow-ups for Claude:
+  the git version warning (R-051), hiding the main `.git/config`, `/mnt`, `/media` and `/srv` from
+  commands (R-054), the CLI checks on contract 9 (R-055), and the Ubuntu 24.04 AppArmor profile in the
+  `.deb` and the one-time message (R-056).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
@@ -224,7 +223,7 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 - A thread's snapshots live only in `<data>/snapshots/<thread>/` (Saffron's own store; nothing of
   a snapshot is written into a user's repository). Snapshot and diff logic is `src/Saffron.Git` (git)
   and `src/Saffron.Core/Changes` (engine)
-  ([0031](docs/decisions/0031-snapshots-live-in-saffrons-own-store-per-thread.md), pending review).
+  ([0031](docs/decisions/0031-snapshots-live-in-saffrons-own-store-per-thread.md), accepted by the owner 2026-12-03).
 - Colour comes only from `src/Saffron.UI/Design/Generated` (built from `tokens.css` by
   `tools/Saffron.Tokens.Generator`), sizes only from `Metrics`, fonts only from
   `TextStyles`. A raw colour in C# or XAML fails the build.

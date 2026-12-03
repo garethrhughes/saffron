@@ -1654,6 +1654,7 @@ copied into the Saffron collection's designer-questions note.
 ## Decisions
 
 - 2026-12-03, under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): O-1, O-3, O-5 to O-9, D-1 to D-24 except D-10, D-11 and D-13, Y-1 to Y-7, X2b-A1 to X2b-I7 and the review fixes are **accepted on record**. **For the owner:** O-2 and D-10 (exact Always allow, R-030: item 1); O-4, D-11 and D-13 (new events and quit with a request waiting, additions to ADR 0011: item 8); R-024, R-026 to R-028 (item 5). See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md).
+- 2026-12-03, the owner answered his items: O-2 and D-10, exact Always allow (R-030), accepted (item 1); O-4, D-11 and D-13, the new events, accepted (item 8). See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md#answers-2026-12-03).
 - Gareth Hughes, 2026-12-01: brief accepted, "Accept, run overnight-style".
 - Bash is the only new tool in 2b; every Bash call asks unless an Always-allow rule matches
   (brief default, accepted with the brief).

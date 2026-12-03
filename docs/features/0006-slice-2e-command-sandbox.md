@@ -292,6 +292,7 @@ for 2e (infosec F-4). No second assessment is opened. Infosec review is required
 ## Decisions
 
 - 2026-12-03, under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): P-4, P-5, P-6 and D-1 to D-12 are **accepted on record**, and so is OQ-2 (a); OQ-1 goes to the designer. R-029 and R-052 are closed on record. **For the owner:** P-8, sending the upstream report (item 10); R-054's residual (item 4). See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md).
+- 2026-12-03, the owner answered his items: P-8 declined, the upstream report is not sent (item 10); R-054 accepted as (b), with hiding as a follow-up (item 4); R-056: the `.deb` installs an AppArmor profile for `/usr/bin/bwrap` (item 12). See the [owner review 2026-12-03](../decisions/owner-review-2026-12-03.md#answers-2026-12-03).
 
 Taken on the owner's behalf, **pending review** by Gareth Hughes:
 
