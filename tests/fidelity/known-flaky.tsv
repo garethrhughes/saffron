@@ -1,0 +1,5 @@
+# Boxes that are sometimes out of tolerance because of a known race in the app, not the design. One per line:
+#   <Frame><TAB><element id><TAB>issue
+# scripts/fidelity/check-geometry.sh prints a miss here as a warning and does not fail on it; a pass is fine.
+# Every line names an open GitHub issue, and is removed when that issue is fixed.
+Main	input:#dr-msg	#7

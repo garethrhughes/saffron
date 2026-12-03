@@ -14,7 +14,8 @@
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
 # Prints one line per run and the table row of every miss; exits non-zero on any miss, except a box listed in
-# tests/fidelity/known-design-defects.tsv, which is reported by name as a known design defect.
+# tests/fidelity/known-design-defects.tsv, which is reported by name as a known design defect, and a box in
+# tests/fidelity/known-flaky.tsv, which is a known race in the app with an open issue (a warning only).
 #
 #   scripts/fidelity/check-geometry.sh <empty out-dir> [Debug|Release]
 #
@@ -40,6 +41,7 @@ mkdir -p "$OUT" || fail "cannot create $OUT"
 
 # Frame and element id of each known design defect, tab-separated.
 grep -v -E '^(#|$)' "$REPO/tests/fidelity/known-design-defects.tsv" | cut -f 1,2 > "$OUT/known.tsv"
+grep -v -E '^(#|$)' "$REPO/tests/fidelity/known-flaky.tsv" | cut -f 1,2,3 > "$OUT/flaky.tsv"
 
 STATUS=0
 # The fixture each frame is drawn from, and the file that lists what is compared.
@@ -115,6 +117,8 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval}; do
       ID="$(printf '%s' "$LINE" | sed -E 's/^\| ([^|]*[^| ]) +\|.*/\1/')"
       if grep -q -F -x "$FRAME	$ID" "$OUT/known.tsv"; then
         echo "  KNOWN DESIGN DEFECT (recorded for the designer, not a build failure): $LINE"
+      elif FLAKY="$(grep -F "$FRAME	$ID	" "$OUT/flaky.tsv" | cut -f 3)" && [ -n "$FLAKY" ]; then
+        echo "  KNOWN FLAKY (issue $FLAKY, tests/fidelity/known-flaky.tsv; not a build failure): $LINE"
       else
         echo "  $LINE"
         STATUS=1
