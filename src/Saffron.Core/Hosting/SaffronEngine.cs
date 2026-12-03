@@ -31,6 +31,16 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     public Commands.ICommandSandbox? CommandSandbox { get; init; }
 
     /// <summary>
+    /// Whether AppArmor restricts unprivileged user namespaces on this computer (Ubuntu 24.04's
+    /// <c>kernel.apparmor_restrict_unprivileged_userns</c>), asked when the sandbox reports namespaces off: only then does
+    /// Saffron's AppArmor profile fix it, and the user is told so once (R-056). Given by the head; none: never.
+    /// </summary>
+    public Func<bool>? AppArmorRestrictsUserNamespaces { get; init; }
+
+    /// <summary>Saffron's AppArmor profile for bwrap as this build ships it, for the notice's commands (R-056); null when none.</summary>
+    public string? AppArmorProfileFile { get; init; }
+
+    /// <summary>
     /// The in-app hub the runtime's bridge reaches (feature 0003, section 2.4). Given by the head. None: every run it would
     /// open is refused, so a turn with tools fails closed.
     /// </summary>
@@ -134,6 +144,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Projects.ProjectService _projects;
     private readonly Git.IGitTool _git;
     private readonly Changes.ChangesService _changes;
+    private readonly MachineNotices _notices;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -159,13 +170,15 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _projects = new Projects.ProjectService(
             store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
         options.Changes.Validate();
+        _notices = new MachineNotices(store, time, options.AppArmorRestrictsUserNamespaces, options.AppArmorProfileFile, loggers.CreateLogger<MachineNotices>());
         Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, options.Paths.SnapshotRoot, loggers.CreateLogger<Changes.SnapshotRecorder>());
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
-            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>()), options.HomeDirectory, loggers.CreateLogger<ThreadEngine>());
+            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>()), options.HomeDirectory, _notices,
+            loggers.CreateLogger<ThreadEngine>());
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
-        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
+        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
     public IThreadService Threads => _threads;
@@ -260,6 +273,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         // Feature 0004: git found and pinned at every start (section 3.1), before a preflight the settings may run, whose
         // isolation canary makes its worktree with this git (section 7.1).
         await _settings.ResolveGitAsync(cancellationToken).ConfigureAwait(false);
+        await _notices.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         // The projects before the selection that may name one.

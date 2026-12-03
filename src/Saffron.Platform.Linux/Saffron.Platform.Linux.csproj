@@ -20,4 +20,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Platforms.Linux.Gtk4" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Saffron's AppArmor profile for bwrap (R-056, ADR 0046), copied beside the app as apparmor/saffron-bwrap: the .deb's
+         postinst installs it from there, and the notice for every other build names it in the commands it shows. -->
+    <Content Include="..\..\packaging\linux\apparmor\saffron-bwrap" Link="apparmor\saffron-bwrap" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,63 @@
+#!/bin/sh
+# Saffron's .deb postinst (R-056, ADR 0046). On a system whose AppArmor keeps programs with no profile out of user
+# namespaces (Ubuntu 24.04), bubblewrap cannot set up the sandbox Saffron runs agent commands in. This installs and
+# loads Saffron's AppArmor profile for /usr/bin/bwrap, only when:
+#   - AppArmor is on and restricts unprivileged user namespaces, and
+#   - no other profile in /etc/apparmor.d already names /usr/bin/bwrap (Ubuntu 24.10 and later ship one).
+# Where another profile appears later (an upgrade to 24.10), Saffron's own is removed at the next configure.
+# It never fails the install: a profile that does not load is taken away again and the app says what to do.
+set -e
+
+PACKAGE="${DPKG_MAINTSCRIPT_PACKAGE:-saffron}"
+SOURCE="/usr/lib/$PACKAGE/apparmor/saffron-bwrap"
+PROFILE="/etc/apparmor.d/$PACKAGE-bwrap"
+MARKER="Saffron's AppArmor profile for bubblewrap"
+RESTRICT="/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+ENABLED="/sys/module/apparmor/parameters/enabled"
+
+# Another profile file that attaches to /usr/bin/bwrap, by name ("profile <name> /usr/bin/bwrap") or by path.
+other_bwrap_profile() {
+  for file in /etc/apparmor.d/*; do
+    [ -f "$file" ] || continue
+    [ "$file" = "$PROFILE" ] && continue
+    if grep -q -E '^[[:space:]]*(profile[[:space:]]+[^[:space:]]+[[:space:]]+)?/usr/bin/bwrap([[:space:]]|$)' "$file" 2>/dev/null; then
+      echo "$file"
+      return 0
+    fi
+  done
+  return 1
+}
+
+ours_installed() { [ -f "$PROFILE" ] && grep -q -F "$MARKER" "$PROFILE"; }
+
+apparmor_on() { [ -r "$ENABLED" ] && [ "$(cat "$ENABLED" 2>/dev/null)" = "Y" ] && command -v apparmor_parser > /dev/null 2>&1; }
+
+case "$1" in
+  configure) ;;
+  *) exit 0 ;;
+esac
+
+if other="$(other_bwrap_profile)"; then
+  if ours_installed; then
+    # The system now has its own profile for bwrap: Saffron's goes, and the system's is loaded again in its place
+    # (both use the profile name bwrap, so removing Saffron's by name would unload the system's).
+    rm -f "$PROFILE"
+    if apparmor_on; then apparmor_parser -r -W "$other" > /dev/null 2>&1 || true; fi
+    echo "saffron: $other now covers bubblewrap; Saffron's AppArmor profile was removed."
+  fi
+  exit 0
+fi
+
+apparmor_on || exit 0
+[ -r "$RESTRICT" ] && [ "$(cat "$RESTRICT" 2>/dev/null)" = "1" ] || exit 0
+[ -f "$SOURCE" ] || exit 0
+
+install -m 0644 -o root -g root "$SOURCE" "$PROFILE"
+if apparmor_parser -r -W "$PROFILE" > /dev/null 2>&1; then
+  echo "saffron: installed $PROFILE so bubblewrap can sandbox agent commands."
+else
+  rm -f "$PROFILE"
+  echo "saffron: the AppArmor profile for bubblewrap did not load; agent commands stay off until it is fixed (see Saffron's notice)." >&2
+fi
+
+exit 0

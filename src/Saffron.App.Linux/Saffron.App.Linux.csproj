@@ -81,6 +81,9 @@
        does not publish: it gets an empty digest, which matches no image, so such a build fails closed. -->
   <Import Project="..\Saffron.Bridge\Saffron.Bridge.Publish.targets" />
 
+  <!-- The .deb's maintainer scripts: the AppArmor profile for bwrap (R-056, ADR 0046; packaging/linux/README.md). -->
+  <Import Project="..\..\packaging\linux\Saffron.Deb.targets" />
+
   <Target Name="SaffronBridgeImageConstant" BeforeTargets="CoreCompile" DependsOnTargets="SaffronPublishBridge">
     <PropertyGroup>
       <_SaffronBridgeImageSource>$(IntermediateOutputPath)BridgeImage.g.cs</_SaffronBridgeImageSource>

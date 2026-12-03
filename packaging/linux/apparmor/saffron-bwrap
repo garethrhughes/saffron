@@ -1,0 +1,58 @@
+# Saffron's AppArmor profile for bubblewrap (risk R-056, ADR 0046). Installed as /etc/apparmor.d/saffron-bwrap by the
+# Saffron .deb, only where AppArmor restricts unprivileged user namespaces and no other profile names /usr/bin/bwrap.
+#
+# Ubuntu 24.04 stops a program with no profile from using what a new user namespace gives it, so bwrap cannot set up
+# the sandbox Saffron runs every agent command in. Ubuntu 24.10 and later ship this same rule set as
+# /etc/apparmor.d/bwrap-userns-restrict; this file is that profile, written for 24.04's AppArmor 4.0. It is the
+# narrow form: bwrap itself may use the user namespace and its capabilities there, and every program it starts runs
+# stacked with unpriv_bwrap, which denies all capabilities, so bwrap cannot be used to get round the restriction.
+#
+# The profile names are Ubuntu's own (bwrap, unpriv_bwrap): on a system that later gains Ubuntu's file, the two
+# define the same profile instead of two that both claim /usr/bin/bwrap, and Saffron's postinst removes this one.
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {
+  allow capability,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+
+  # Every program bwrap starts is stacked with unpriv_bwrap: no capabilities inside the sandbox (bwrap sets
+  # no-new-privs, so a stack is the only transition allowed).
+  allow pix /** -> &bwrap//&unpriv_bwrap,
+
+  include if exists <local/saffron-bwrap>
+}
+
+profile unpriv_bwrap flags=(attach_disconnected,mediate_deleted) {
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+
+  allow pix /** -> &unpriv_bwrap,
+
+  audit deny capability,
+
+  include if exists <local/saffron-unpriv-bwrap>
+}

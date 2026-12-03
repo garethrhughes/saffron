@@ -119,6 +119,10 @@ public static class EngineServices
 
                 // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038).
                 CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),
+
+                // R-056 (ADR 0046): AppArmor's user-namespace restriction, and the profile beside the app, for the one-time notice.
+                AppArmorRestrictsUserNamespaces = Saffron.Platform.Linux.Sandbox.AppArmorUserNamespaces.Restricted,
+                AppArmorProfileFile = Saffron.Platform.Linux.Sandbox.AppArmorUserNamespaces.ShippedProfile(AppContext.BaseDirectory),
             };
             return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });

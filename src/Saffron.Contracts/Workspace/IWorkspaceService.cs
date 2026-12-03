@@ -24,4 +24,10 @@ public interface IWorkspaceService
 
     /// <summary>Removes the project from the list and its draft; touches no file. Refused while it has threads (O-8).</summary>
     Task<RemoveProjectResult> RemoveProjectAsync(string projectId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user closed the notice's dialog (R-056): it is not shown again on this computer's data, and the snapshot's notice
+    /// is cleared. A notice that is not showing is ignored.
+    /// </summary>
+    Task DismissNoticeAsync(MachineNoticeKind kind, CancellationToken cancellationToken);
 }

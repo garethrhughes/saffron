@@ -1,0 +1,17 @@
+<Project>
+  <!-- Saffron's additions to the GTK4 backend's .deb (dotnet publish -r linux-x64 -p:CreateDeb=true; R-056, ADR 0046).
+       The backend's targets stage the publish output under /usr/lib/<package>/, which already holds
+       apparmor/saffron-bwrap (Saffron.Platform.Linux copies it beside the app), write DEBIAN/control and build the
+       package. This adds the maintainer scripts that install and remove the AppArmor profile for bwrap. -->
+  <Target Name="SaffronDebMaintainerScripts"
+          Condition="'$(_DebEnabled)' == 'true'"
+          AfterTargets="_PrepareDebStagingDir;_GenerateDebControlFile"
+          BeforeTargets="CreateDeb">
+    <Error Condition="!Exists('$(_DebStagingDir)$(_DebInstallPrefix)/apparmor/saffron-bwrap')"
+           Text="The .deb has no apparmor/saffron-bwrap under $(_DebInstallPrefix): the postinst would install nothing." />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)deb/postinst;$(MSBuildThisFileDirectory)deb/postrm"
+          DestinationFolder="$(_DebStagingDir)/DEBIAN" />
+    <Exec Command="chmod 0755 &quot;$(_DebStagingDir)/DEBIAN/postinst&quot; &quot;$(_DebStagingDir)/DEBIAN/postrm&quot;" />
+    <Message Importance="normal" Text="Deb: added Saffron's postinst and postrm (AppArmor profile for bwrap)" />
+  </Target>
+</Project>

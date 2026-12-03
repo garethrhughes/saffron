@@ -26,7 +26,7 @@ internal sealed partial class ThreadEngine(
     IAppPaths paths, IThreadStore store, BlobStore blobs, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
     ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, IBridgeHub hub, IProcessInspector processes, IUserNotifier notifier,
     Projects.ProjectService projects, Git.IGitTool git, Changes.SnapshotRecorder recorder, Changes.ChangesOptions changes, Commands.CommandRunner commands, string? homeDirectory,
-    ILogger<ThreadEngine> logger) : IThreadService
+    Hosting.MachineNotices notices, ILogger<ThreadEngine> logger) : IThreadService
 {
     public const string ScratchpadLabel = "Scratchpad";
 

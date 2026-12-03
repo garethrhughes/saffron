@@ -25,11 +25,28 @@ public sealed record ThreadSelected(ThreadId Id) : WorkspaceSelection;
 /// <summary>The side panel's footer line: the default provider and how it is signed in.</summary>
 public sealed record ProviderFooter(string ProviderName, string CredentialLabel, ProviderConnection Connection);
 
+/// <summary>Something about this computer the user is told once, in a dialog (R-056, ADR 0046).</summary>
+public enum MachineNoticeKind
+{
+    /// <summary>
+    /// AppArmor stops bubblewrap from using a user namespace (Ubuntu 24.04), so Saffron's sandbox can run no command.
+    /// The fix is a system change only the user can make: Saffron's AppArmor profile for bwrap, or Ubuntu 24.10 or later.
+    /// </summary>
+    UserNamespacesRestricted,
+}
+
+/// <param name="ProfileFile">
+/// For <see cref="MachineNoticeKind.UserNamespacesRestricted"/>: Saffron's AppArmor profile as this build ships it, for the
+/// commands the dialog shows; null when this build has none.
+/// </param>
+public sealed record MachineNotice(MachineNoticeKind Kind, string? ProfileFile = null);
+
 /// <param name="Scratchpad">The Scratchpad's threads, the one with the latest activity first (DQ-19).</param>
 /// <param name="NeedsYou">The threads waiting on the user, the one that has waited longest first: the top bar's pill (items 18, 19).</param>
+/// <param name="Notice">A notice about this computer not yet dismissed (R-056); null when there is none.</param>
 public sealed record WorkspaceSnapshot(
     IReadOnlyList<ThreadRow> Scratchpad, IReadOnlyList<ProjectRow> Projects,
-    WorkspaceSelection Selection, IReadOnlyList<ThreadId> NeedsYou, ProviderFooter? Footer)
+    WorkspaceSelection Selection, IReadOnlyList<ThreadId> NeedsYou, ProviderFooter? Footer, MachineNotice? Notice = null)
 {
     public int NeedsYouCount => NeedsYou.Count;
 }
@@ -50,6 +67,9 @@ public sealed record SelectionChanged(WorkspaceSelection Selection) : WorkspaceD
 public sealed record NeedsYouChanged(IReadOnlyList<ThreadId> OldestFirst) : WorkspaceDelta;
 
 public sealed record ProviderFooterChanged(ProviderFooter? Footer) : WorkspaceDelta;
+
+/// <summary>A notice about this computer appeared, or was dismissed (null).</summary>
+public sealed record MachineNoticeChanged(MachineNotice? Notice) : WorkspaceDelta;
 
 /// <summary>A project was added or changed (its availability, its threads). <paramref name="Index"/> is its place in the list.</summary>
 public sealed record ProjectChanged(ProjectRow Project, int Index) : WorkspaceDelta;

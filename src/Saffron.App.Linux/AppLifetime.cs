@@ -6,6 +6,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.UI.Controls;
@@ -112,7 +113,10 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             new DialogPresenter(services.GetRequiredService<IKeyboardService>()));
         return new SessionViewModels(
             providers,
-            new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>()),
+            new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())
+            {
+                Clipboard = services.GetService<IClipboardWriter>(),
+            },
             new SettingsViewModel(providers, new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui)));
     }
 

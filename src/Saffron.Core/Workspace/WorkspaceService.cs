@@ -82,12 +82,13 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     private readonly ThreadEngine _threads;
     private readonly ProjectService _projects;
     private readonly IGitTool _git;
+    private readonly MachineNotices _notices;
     private readonly EngineLifecycle _lifecycle;
     private readonly TimeProvider _time;
     private readonly ILogger<WorkspaceService> _logger;
 
     public WorkspaceService(
-        IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects, IGitTool git, EngineLifecycle lifecycle,
+        IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects, IGitTool git, MachineNotices notices, EngineLifecycle lifecycle,
         TimeProvider time, ILogger<WorkspaceService> logger)
     {
         _store = store;
@@ -96,10 +97,12 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         _threads = threads;
         _projects = projects;
         _git = git;
+        _notices = notices;
         _lifecycle = lifecycle;
         _time = time;
         _logger = logger;
         _settings.Changed += OnSettingsChanged;
+        _notices.Changed += OnNoticeChanged;
     }
 
     /// <summary>The remembered selection; a new-thread form for a project no longer listed is the Scratchpad's.</summary>
@@ -176,11 +179,19 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         await _store.WriteAsync(new WriteCommand([new SetDraft(DraftScopes.Of(source), text, _time.GetUtcNow())], Flush: false), cancellationToken).ConfigureAwait(false);
     }
 
+    public Task DismissNoticeAsync(MachineNoticeKind kind, CancellationToken cancellationToken)
+    {
+        _lifecycle.EnsureReady();
+        return _notices.DismissAsync(kind, cancellationToken);
+    }
+
     public void Complete()
     {
         _catalog.Deltas.CompleteAll();
         _catalog.WorkingChanged.CompleteAll();
     }
+
+    private void OnNoticeChanged() => _catalog.Deltas.Publish(new WorkspaceDeltaBatch([new MachineNoticeChanged(_notices.Current)]));
 
     private void OnSettingsChanged()
     {
@@ -194,7 +205,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         Channel<WorkspaceDeltaBatch> channel;
         lock (_catalog.Gate)
         {
-            snapshot = new WorkspaceSnapshot(_catalog.Rows(), _projects.Rows(), _catalog.Selection, _catalog.NeedsYou(), _settings.Footer);
+            snapshot = new WorkspaceSnapshot(_catalog.Rows(), _projects.Rows(), _catalog.Selection, _catalog.NeedsYou(), _settings.Footer, _notices.Current);
             channel = _catalog.Deltas.Add();
         }
 

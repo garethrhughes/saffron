@@ -5,6 +5,7 @@ using Microsoft.Maui;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
@@ -118,6 +119,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     private ITimer? _refusalTimer;
     private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
     private bool _hasSnapshot;
+    private MachineNoticeKind? _noticeShowing;
 
     public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders)
     {
@@ -127,6 +129,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
         services.Providers.Changed += OnProvidersChanged;
+        services.Dialogs.PropertyChanged += OnDialogChanged;
     }
 
     /// <summary>Whether the Changes panel is open, for every thread this window shows (feature 0005, O-12): in memory, closed at start.</summary>
@@ -134,6 +137,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     /// <summary>The window's one modal dialog, which the window draws over everything (frame Dialogs).</summary>
     public DialogPresenter Dialogs => _services.Dialogs;
+
+    /// <summary>Where a notice's Copy commands puts them (R-056). None: the notice offers OK only.</summary>
+    public IClipboardWriter? Clipboard { get; init; }
 
     /// <summary>The Open folder row's words (Main.dc.html lines 74 to 77).</summary>
     public string OpenFolderText { get; } = PlaceSentences.OpenFolder;
@@ -286,6 +292,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         Rebuild();
+        ShowNotice();
     }
 
     /// <summary>The rail's "New thread": a new Scratchpad thread. A project is never offered in slice 1.</summary>
@@ -295,10 +302,56 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _services.Providers.Changed -= OnProvidersChanged;
+        _services.Dialogs.PropertyChanged -= OnDialogChanged;
         _refusalTimer?.Dispose();
         _openFolderKey?.Dispose();
         _subscription?.Dispose();
         (Current as IDisposable)?.Dispose();
+    }
+
+    /// <summary>
+    /// A notice about this computer (R-056): shown once, in the window's dialog, when no other dialog is up (a second
+    /// dialog would be answered at once and never seen); closing it, by either button, dismisses it for good.
+    /// </summary>
+    private void ShowNotice()
+    {
+        if (_snapshot.Notice is not { } notice || _noticeShowing is not null || Dialogs.Current is not null)
+        {
+            return;
+        }
+
+        _noticeShowing = notice.Kind;
+        _ = AskNoticeAsync(notice);
+    }
+
+    private async Task AskNoticeAsync(MachineNotice notice)
+    {
+        DialogRequest dialog = WorkspaceNotices.DialogFor(notice, Clipboard is not null);
+        int answer = await Dialogs.ShowAsync(dialog).ConfigureAwait(false);
+        _services.Ui.Post(() =>
+        {
+            if (WorkspaceNotices.IsCopy(dialog, answer) && notice.ProfileFile is { } profile)
+            {
+                Clipboard?.SetText(WorkspaceNotices.InstallCommands(profile));
+            }
+
+            // Gone here at once, so nothing applied before the engine's own answer shows it again.
+            if (_snapshot.Notice?.Kind == notice.Kind)
+            {
+                _snapshot = _snapshot with { Notice = null };
+            }
+
+            _noticeShowing = null;
+        });
+        await Task.Run(() => _workspace.DismissNoticeAsync(notice.Kind, CancellationToken.None)).ConfigureAwait(false);
+    }
+
+    private void OnDialogChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(DialogPresenter.Current) && Dialogs.Current is null)
+        {
+            ShowNotice();
+        }
     }
 
     /// <summary>An upsert by id for a changed row; the index is where the row sits afterwards.</summary>
@@ -310,6 +363,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
         NeedsYouChanged changed => snapshot with { NeedsYou = changed.OldestFirst },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
+        MachineNoticeChanged changed => snapshot with { Notice = changed.Notice },
         ProjectChanged changed => WithProject(snapshot, changed),
         ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(project => project.Id != removed.ProjectId)] },
         _ => snapshot,

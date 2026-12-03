@@ -1,0 +1,45 @@
+#!/bin/sh
+# Saffron's .deb postrm (R-056, ADR 0046): on remove or purge, takes away the AppArmor profile for bubblewrap that the
+# postinst installed, and nothing else. A file without Saffron's marker is never touched. When another profile names
+# /usr/bin/bwrap, it is loaded again in place of Saffron's (both use the profile name bwrap); otherwise Saffron's
+# profiles are unloaded from the kernel before the file goes.
+set -e
+
+PACKAGE="${DPKG_MAINTSCRIPT_PACKAGE:-saffron}"
+PROFILE="/etc/apparmor.d/$PACKAGE-bwrap"
+MARKER="Saffron's AppArmor profile for bubblewrap"
+ENABLED="/sys/module/apparmor/parameters/enabled"
+
+case "$1" in
+  remove|purge) ;;
+  *) exit 0 ;;
+esac
+
+[ -f "$PROFILE" ] && grep -q -F "$MARKER" "$PROFILE" || exit 0
+
+other=""
+for file in /etc/apparmor.d/*; do
+  [ -f "$file" ] || continue
+  [ "$file" = "$PROFILE" ] && continue
+  if grep -q -E '^[[:space:]]*(profile[[:space:]]+[^[:space:]]+[[:space:]]+)?/usr/bin/bwrap([[:space:]]|$)' "$file" 2>/dev/null; then
+    other="$file"
+    break
+  fi
+done
+
+apparmor_on=false
+if [ -r "$ENABLED" ] && [ "$(cat "$ENABLED" 2>/dev/null)" = "Y" ] && command -v apparmor_parser > /dev/null 2>&1; then
+  apparmor_on=true
+fi
+
+if [ -z "$other" ] && [ "$apparmor_on" = true ]; then
+  apparmor_parser -R "$PROFILE" > /dev/null 2>&1 || true
+fi
+
+rm -f "$PROFILE"
+
+if [ -n "$other" ] && [ "$apparmor_on" = true ]; then
+  apparmor_parser -r -W "$other" > /dev/null 2>&1 || true
+fi
+
+exit 0

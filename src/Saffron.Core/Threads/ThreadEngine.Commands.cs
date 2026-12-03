@@ -24,6 +24,11 @@ internal sealed partial class ThreadEngine
             ? (string.IsNullOrEmpty(homeDirectory) ? SandboxReasons.HomeUnknown : SandboxReasons.StartFailed)
             : await commands.CheckAsync(() => (SelfTestPolicy(), SelfTestHidden())).WaitAsync(cancellationToken).ConfigureAwait(false);
         string? refusal = unavailable is null ? null : SandboxMessages.For(unavailable);
+        if (unavailable is not null)
+        {
+            notices.SandboxRefused(unavailable);
+        }
+
         PermissionDecision decision = await DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken, refusal).ConfigureAwait(false);
         if (decision is PermissionDenied denied)
         {
@@ -45,6 +50,7 @@ internal sealed partial class ThreadEngine
         CommandResult result = await commands.RunAsync(policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout), live: null, either.Token).ConfigureAwait(false);
         if (result.SandboxFailure is string reason)
         {
+            notices.SandboxRefused(reason);
             // Logged once, by the runner (1093).
             return new CommandReply(SandboxMessages.For(reason), IsError: true, Allowed: true);
         }

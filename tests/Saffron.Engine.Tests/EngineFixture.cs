@@ -81,6 +81,12 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Where the engine runs commands (feature 0006): a plain child process, so the engine's part can be tested anywhere.</summary>
     public FakeCommandSandbox CommandSandbox { get; } = new();
 
+    /// <summary>What the head says of AppArmor's user-namespace restriction when the sandbox reports namespaces off (R-056).</summary>
+    public bool AppArmorRestricts { get; set; }
+
+    /// <summary>Where the head says this build's AppArmor profile is (R-056).</summary>
+    public const string ProfileFile = "/opt/saffron/apparmor/saffron-bwrap";
+
     /// <summary>The runtime's own login folder, which no project may be or be inside.</summary>
     public string RuntimeFolder => Path.Combine(HomeDirectory, ".runtime");
 
@@ -111,6 +117,8 @@ public sealed class EngineFixture : IAsyncDisposable
             Notifier = Notifier,
             Changes = Changes,
             CommandSandbox = CommandSandbox,
+            AppArmorRestrictsUserNamespaces = () => AppArmorRestricts,
+            AppArmorProfileFile = ProfileFile,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

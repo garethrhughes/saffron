@@ -204,6 +204,21 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         return feed.ReadAsync(() => StateFor(source), cancellationToken);
     }
 
+    /// <summary>Every notice the UI dismissed (R-056).</summary>
+    public List<MachineNoticeKind> DismissedNotices { get; } = [];
+
+    /// <summary>As the engine does: the dismissal is noted and the notice is cleared for every observer.</summary>
+    public Task DismissNoticeAsync(MachineNoticeKind kind, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            DismissedNotices.Add(kind);
+        }
+
+        Publish(new MachineNoticeChanged(null));
+        return Task.CompletedTask;
+    }
+
     public Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken)
     {
         lock (_gate)
@@ -248,6 +263,7 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         SelectionChanged changed => snapshot with { Selection = changed.Selection },
         NeedsYouChanged changed => snapshot with { NeedsYou = changed.OldestFirst },
         ProviderFooterChanged changed => snapshot with { Footer = changed.Footer },
+        MachineNoticeChanged changed => snapshot with { Notice = changed.Notice },
         ProjectChanged changed => snapshot with { Projects = [.. snapshot.Projects.Where(row => row.Id != changed.Project.Id).Take(changed.Index), changed.Project, .. snapshot.Projects.Where(row => row.Id != changed.Project.Id).Skip(changed.Index)] },
         ProjectRemoved removed => snapshot with { Projects = [.. snapshot.Projects.Where(row => row.Id != removed.ProjectId)] },
         _ => snapshot,
