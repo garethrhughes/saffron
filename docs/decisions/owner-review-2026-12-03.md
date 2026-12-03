@@ -183,6 +183,24 @@ checks weren't re-run: four because the old spike driver uses the 2b contract, a
   live run's evidence.
 - **Recommendation: (a).** Until then you press "Use this version anyway" once per new version, as you did today.
 
+### 12. No agent commands on stock Ubuntu 24.04 (R-056)
+
+Ubuntu 24.04 LTS blocks the user namespaces Saffron's sandbox needs, and ships no exception for bwrap (24.10 and
+later do). There every command is refused: the agent is told why and the file tools still work, but nothing tells
+the user how to fix it. Every fix needs root.
+
+- **Why you:** kind 3 (what users see) and a change to proposal 0002's rule that Saffron changes nothing on the
+  system.
+- **Options:**
+  - (a) show the user a one-time message naming the cause and the fix (the AppArmor profile below, or upgrading),
+    and change nothing on the system;
+  - (b) as (a), and the `.deb` installs an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces (what
+    CI does); the AppImage can't, so AppImage users still get (a);
+  - (c) leave it as it is: commands are refused, with the reason given to the agent only.
+  - Not offered: switching the restriction off for the whole machine (`sysctl`), which weakens every program.
+- **Recommendation: (a) now, (b) later.** The message costs nothing and keeps the no-system-change rule. The
+  `.deb` profile is worth it once releases exist, because 24.04 is the most common Ubuntu for years yet.
+
 ## Your answer
 
 Reply with one line, for example: **"Accept all recommendations"**, or **"Accept all except 4 (a), 6 (c)"**.
