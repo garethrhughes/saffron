@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Commands see less, and not the runtime's placeholders.** Agent commands no longer see /mnt, /media or /srv, nor a remote URL in a worktree's main repository config, and their git status leaves out the empty placeholder files the agent runtime makes. CLI 2.1.334 and 2.1.335 are tested.
 - **Commands run on default Ubuntu.** Saffron now runs each agent command in its own sandbox (bubblewrap and seccomp): only the thread's folder is writable, home and Saffron's data are hidden, no network, and Stop ends every process. Still asks first. macOS and Windows: commands paused.
 - **The top bar says which threads need you.** The pill counts the threads waiting on you (9+ above nine); click it to open the one that has waited longest, and again for the next. The window's title names the open thread.
 - **Clearer start-up and empty states.** If Saffron can't start, a page says why, with Copy details and Quit. The side panel says No threads yet, and the system notification shows only when Saffron's window isn't in front.

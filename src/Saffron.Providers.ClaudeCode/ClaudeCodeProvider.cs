@@ -266,6 +266,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
         TurnClock clock = new(_time);
         PermissionTool? tool = bridged ? new PermissionTool(host, request, clock, _logger, cancellationToken) : null;
         LeftoverRecord? leftovers = RecordLeftovers(request);
+        if (leftovers is not null)
+        {
+            // Issue #2: what the CLI is about to make in the working folder, kept out of the agent's git while empty.
+            host.NoteRuntimeStubs(CliLeftovers.Stubs(leftovers, request.WorkingDirectory));
+        }
+
         (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool);
         if (process is null)
         {

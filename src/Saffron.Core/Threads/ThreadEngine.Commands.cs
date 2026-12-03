@@ -31,10 +31,15 @@ internal sealed partial class ThreadEngine
         }
 
         string start;
+        IReadOnlyList<string> stubs;
         lock (entry.Gate)
         {
             start = entry.CommandDirectory ?? policy!.WorkingDirectory;
+            stubs = turn.RuntimeStubs;
         }
+
+        // Issue #2: the runtime's stubs still empty now are kept out of this command's git.
+        policy = Commands.CommandPolicy.IgnoringRuntimeStubs(policy!, stubs);
 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         CommandResult result = await commands.RunAsync(policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout), live: null, either.Token).ConfigureAwait(false);
@@ -66,7 +71,8 @@ internal sealed partial class ThreadEngine
     /// git dir, which a command could otherwise rewrite for the user's own git to follow (feature 0006, live test). Null
     /// when the home folder is not known: it could not be hidden, so no command runs (review M5).
     /// </summary>
-    private SandboxPolicy? CommandPolicyFor(string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree)
+    private SandboxPolicy? CommandPolicyFor(
+        string workingDirectory, FolderKind kind, IReadOnlyList<string> writeProtected, string? gitDirectory, string? gitWorkTree, string? commonDirectory)
     {
         if (string.IsNullOrEmpty(homeDirectory))
         {
@@ -79,7 +85,10 @@ internal sealed partial class ThreadEngine
             readOnly.Add(Path.Combine(gitWorkTree, ".git"));
         }
 
-        return Commands.CommandPolicy.For(workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
+        SandboxPolicy policy = Commands.CommandPolicy.For(workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
+
+        // R-054 option (b): a worktree's commands read the main repository's config only as the settings git needs.
+        return kind == FolderKind.Worktree && commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;
     }
 
     /// <summary>The self-test's own folder in the data folder, made here, so no thread's folder can fail it (review m3).</summary>

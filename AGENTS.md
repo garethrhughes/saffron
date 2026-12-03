@@ -121,8 +121,7 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Slice 2's decisions: the owner answered the review on 2026-12-03
   ([owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md#answers-2026-12-03)); the rest
   are accepted on record ([0042](docs/decisions/0042-what-comes-to-the-owner.md)). Follow-ups for Claude:
-  the git version warning (R-051), hiding the main `.git/config`, `/mnt`, `/media` and `/srv` from
-  commands (R-054), the CLI checks on contract 9 (R-055), and the Ubuntu 24.04 AppArmor profile in the
+  the git version warning (R-051), and the Ubuntu 24.04 AppArmor profile in the
   `.deb` and the one-time message (R-056).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's

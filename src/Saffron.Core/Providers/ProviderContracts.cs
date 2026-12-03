@@ -195,6 +195,15 @@ public interface ITurnHost
     /// <param name="timeout">The agent's timeout, in milliseconds, as given; the runner clamps it.</param>
     ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken) =>
         ValueTask.FromResult(new CommandReply(Commands.SandboxMessages.For(Commands.SandboxReasons.UnsupportedPlatform), IsError: true, Allowed: false));
+
+    /// <summary>
+    /// Issue #2: the absolute paths of the empty stubs the runtime makes in the working folder as it starts, each absent
+    /// before this turn. While one is still an empty regular file, the turn's commands' git does not list it. Called once,
+    /// before the runtime starts; a later call replaces the list. A host with no command runner ignores it.
+    /// </summary>
+    void NoteRuntimeStubs(IReadOnlyList<string> paths)
+    {
+    }
 }
 
 /// <summary>

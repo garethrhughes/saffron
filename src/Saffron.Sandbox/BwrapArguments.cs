@@ -12,13 +12,19 @@ namespace Saffron.Sandbox;
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
 /// the working folder bound read-write; each read-only folder bound over it; the environment cleared and set from the
-/// policy, sorted by name; the filter from <paramref name="seccompFd"/>.
+/// policy, sorted by name; the filter from <paramref name="seccompFd"/>. Before the environment, each of the policy's files
+/// laid read-only over its path from its own descriptor.
 /// </summary>
 public static class BwrapArguments
 {
-    public static IReadOnlyList<string> For(SandboxPolicy policy, int seccompFd, string program, IReadOnlyList<string> arguments)
+    public static IReadOnlyList<string> For(SandboxPolicy policy, int seccompFd, string program, IReadOnlyList<string> arguments) =>
+        For(policy, seccompFd, [], program, arguments);
+
+    /// <param name="fileFds">One descriptor for each of the policy's <see cref="SandboxPolicy.Files"/>, in order, holding its content.</param>
+    public static IReadOnlyList<string> For(SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, string program, IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(fileFds);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
         string work = policy.WorkingDirectory;
@@ -61,6 +67,17 @@ public static class BwrapArguments
         foreach (string folder in hidden.Where(folder => IsInside(folder, work) || around.Any(shown => IsInside(folder, shown) && !IsInside(work, folder))))
         {
             list.AddRange(["--tmpfs", folder]);
+        }
+
+        // Last of the mounts: each file laid read-only over its path, so no bind above can show what it covers (R-054 b, issue #2).
+        if (fileFds.Count != policy.Files.Count)
+        {
+            throw new ArgumentException("One descriptor is needed for each file of the policy.", nameof(fileFds));
+        }
+
+        for (int index = 0; index < policy.Files.Count; index++)
+        {
+            list.AddRange(["--ro-bind-data", fileFds[index].ToString(CultureInfo.InvariantCulture), policy.Files[index].Path]);
         }
 
         list.AddRange(["--chdir", work, "--clearenv"]);

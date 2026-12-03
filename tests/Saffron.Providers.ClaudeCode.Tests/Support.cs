@@ -290,6 +290,11 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
         return ValueTask.FromResult(CommandAnswer ?? (Decision is PermissionDenied denied ? new CommandReply(denied.Message, IsError: true, Allowed: false) : new CommandReply("ok", IsError: false, Allowed: true)));
     }
 
+    /// <summary>Called with the stubs the adapter names (issue #2).</summary>
+    public Action<IReadOnlyList<string>>? StubsNoted { get; set; }
+
+    public void NoteRuntimeStubs(IReadOnlyList<string> paths) => StubsNoted?.Invoke(paths);
+
     public List<ProcessMark> Marks { get; } = [];
 
     public List<RunId> Forgotten { get; } = [];

@@ -17,7 +17,17 @@ public sealed record SandboxPolicy(
     /// sees the rest of the work tree, so its git does not report every other file as deleted (feature 0006, review M4).
     /// </summary>
     public IReadOnlyList<string> ReadOnlyAround { get; init; } = [];
+
+    /// <summary>
+    /// Files laid read-only over their path after every bind (R-054 option (b); issue #2): a host file whose content a command
+    /// must not read, shown as <see cref="SandboxFile.Content"/> instead (a worktree's main repository config), or a file of
+    /// Saffron's made in the sandbox's own <c>/run</c>. A host file that is not there is left out.
+    /// </summary>
+    public IReadOnlyList<SandboxFile> Files { get; init; } = [];
 }
+
+/// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
+public sealed record SandboxFile(string Path, string Content);
 
 /// <summary>
 /// Runs one program in a sandbox (proposal 0002, section 4; ADR 0038). One implementation per platform, in

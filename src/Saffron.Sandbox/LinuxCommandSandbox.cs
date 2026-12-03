@@ -87,6 +87,28 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
+        List<SafeFileHandle> files = [];
+        try
+        {
+            foreach (SandboxFile file in resolved.Files)
+            {
+                files.Add(SeccompProgram.Sealed("saffron-file", System.Text.Encoding.UTF8.GetBytes(file.Content)));
+            }
+
+            return Started(resolved, filter, nothing, files, program, arguments);
+        }
+        finally
+        {
+            foreach (SafeFileHandle file in files)
+            {
+                file.Dispose();
+            }
+        }
+    }
+
+    private static BwrapProcess Started(
+        SandboxPolicy resolved, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, string program, IReadOnlyList<string> arguments)
+    {
         ProcessStartInfo info = new(BwrapPath)
         {
             UseShellExecute = false,
@@ -96,9 +118,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             StandardInputHandle = nothing,
             WorkingDirectory = "/",
             KillOnParentExit = true,
-            InheritedHandles = [filter],
+            InheritedHandles = [filter, .. files],
         };
-        foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), program, arguments))
+        List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
+        foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, program, arguments))
         {
             info.ArgumentList.Add(argument);
         }
@@ -174,10 +197,40 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
         }
 
-        IEnumerable<string> hiddenNames = accountHome is null ? policy.Hidden : [.. policy.Hidden, accountHome];
+        IEnumerable<string> hiddenNames = [.. policy.Hidden, .. accountHome is null ? [] : new[] { accountHome }, .. SystemFolders];
         List<string> hidden = [.. hiddenNames.Select(FolderPaths.Resolved).OfType<string>().Where(Directory.Exists).Distinct(StringComparer.Ordinal)];
         List<string> around = [.. policy.ReadOnlyAround.Select(FolderPaths.Resolved).OfType<string>().Where(folder => Directory.Exists(folder) && BwrapArguments.IsInside(work, folder))];
-        return policy with { WorkingDirectory = work, ReadOnlyInside = [.. readOnly.Distinct(StringComparer.Ordinal)], Hidden = hidden, ReadOnlyAround = around };
+        List<SandboxFile> files = [.. policy.Files.Select(file => Laid(file, work)).OfType<SandboxFile>()];
+        return policy with { WorkingDirectory = work, ReadOnlyInside = [.. readOnly.Distinct(StringComparer.Ordinal)], Hidden = hidden, ReadOnlyAround = around, Files = files };
+    }
+
+    /// <summary>
+    /// Folders hidden from every command where they exist, as the home folder is (R-054 option (b)): other drives and
+    /// mounted media, and served data. A working folder inside one is still bound inside it.
+    /// </summary>
+    internal static IReadOnlyList<string> SystemFolders { get; } = ["/mnt", "/media", "/srv"];
+
+    /// <summary>The run folder the sandbox makes empty for itself: a file of Saffron's laid there is not the host's.</summary>
+    private const string OwnRun = "/run/";
+
+    /// <summary>
+    /// Where a policy's file is laid (R-054 b, issue #2). One in the sandbox's own <c>/run</c> as it is. A host file by the
+    /// path the kernel reaches, links followed (they are the user's, outside the working folder): left out when it is not a
+    /// regular file there; one in the working folder, which a command could change, is <see cref="SandboxReasons.ProtectedPathUnsafe"/>.
+    /// </summary>
+    private static SandboxFile? Laid(SandboxFile file, string work)
+    {
+        if (file.Path.StartsWith(OwnRun, StringComparison.Ordinal))
+        {
+            return file.Path.Split('/').Any(step => step is "." or "..") ? throw new SandboxStartException(SandboxReasons.StartFailed) : file;
+        }
+
+        if (FolderPaths.Resolved(file.Path) is not string resolved || !File.Exists(resolved) || new FileInfo(resolved).LinkTarget is not null)
+        {
+            return null;
+        }
+
+        return BwrapArguments.IsInside(resolved, work) ? throw new SandboxStartException(SandboxReasons.ProtectedPathUnsafe) : file with { Path = resolved };
     }
 
     /// <summary>The path of <paramref name="entry"/> below <paramref name="folder"/> ("" for the folder itself), or null when it is not inside it.</summary>

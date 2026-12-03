@@ -250,6 +250,90 @@ public sealed class SandboxProbeTests : IDisposable
         (await File.ReadAllTextAsync(link, TestContext.Current.CancellationToken)).ShouldBe("gitdir: /somewhere\n");
     }
 
+    [Fact]
+    public async Task F8_mnt_media_and_srv_show_nothing()
+    {
+        // R-054 option (b): other drives and served folders are hidden where they exist (this machine's /mnt and /media hold
+        // entries; a CI runner's /mnt does).
+        CommandResult result = await _rig.ShAsync("for p in /mnt /media /srv; do if [ -d \"$p\" ]; then ls -A \"$p\"; fi; done; echo end");
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.Trim().ShouldBe("end");
+    }
+
+    [Fact]
+    public async Task F9_a_worktree_command_cannot_read_the_main_repositorys_config_and_its_git_still_works()
+    {
+        (string tree, SandboxPolicy policy) = Worktree(sha256: false);
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy,
+            "cat ../main/.git/config; git config --get remote.origin.url; git config --list --show-origin; grep -rs SECRETTOKEN ../main/.git; "
+            + "echo changed >> hello.txt; echo status; git status --short; echo log; git log --oneline -1; echo diff; git diff --stat",
+            tree, Wait, null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldNotContain("SECRETTOKEN");
+        result.Kept.ShouldNotContain("example.com");
+        result.Kept.ShouldContain("status\n M hello.txt\nlog\n");
+        result.Kept.ShouldContain(" init\ndiff\n hello.txt | 1 +");
+    }
+
+    [Fact]
+    public async Task F9b_a_sha256_worktree_still_reads_its_repository_with_the_config_covered()
+    {
+        (string tree, SandboxPolicy policy) = Worktree(sha256: true);
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy, "git rev-parse --show-object-format; git log --oneline -1; grep -rs SECRETTOKEN ../main/.git; echo end", tree, Wait, null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldStartWith("sha256\n");
+        result.Kept.ShouldContain(" init\n");
+        result.Kept.ShouldNotContain("SECRETTOKEN");
+    }
+
+    /// <summary>A main repository with a token in its remote URL and a worktree of it, under the rig; the worktree thread's policy.</summary>
+    private (string Tree, SandboxPolicy Policy) Worktree(bool sha256)
+    {
+        string main = Path.Combine(_rig.Root, "main");
+        string tree = Path.Combine(_rig.Root, "wt");
+        Directory.CreateDirectory(main);
+        SandboxRig.Git(main, sha256 ? ["init", "-q", "--object-format=sha256"] : ["init", "-q"]);
+        File.WriteAllText(Path.Combine(main, "hello.txt"), "hello\n");
+        SandboxRig.Git(main, "add", ".");
+        SandboxRig.Git(main, "-c", "user.name=probe", "-c", "user.email=probe@invalid", "commit", "-qm", "init");
+        SandboxRig.Git(main, "remote", "add", "origin", "https://probe:SECRETTOKEN@example.com/r.git");
+        SandboxRig.Git(main, "worktree", "add", "-q", tree, "-b", "probe");
+        string common = Path.Combine(main, ".git");
+        string git = Path.Combine(common, "worktrees", "wt");
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        SandboxPolicy policy = CommandPolicy.For(tree, [git, common, Path.Combine(tree, ".git")], home, _rig.Data, git, tree);
+        return (tree, CommandPolicy.HidingRepositoryConfig(policy, common));
+    }
+
+    // --- the runtime's stubs (issue #2)
+
+    [Fact]
+    public async Task The_runtimes_empty_stubs_are_not_in_git_status_and_a_real_file_of_the_same_kind_is()
+    {
+        string work = _rig.Work;
+        File.WriteAllText(Path.Combine(work, ".env"), string.Empty);
+        File.WriteAllText(Path.Combine(work, "package.json"), string.Empty);
+        File.WriteAllText(Path.Combine(work, ".env.local"), "REAL=1\n");
+        File.WriteAllText(Path.Combine(work, "yarn.lock"), string.Empty);
+        string[] stubs = [Path.Combine(work, ".env"), Path.Combine(work, "package.json"), Path.Combine(work, ".env.local")];
+        SandboxPolicy policy = CommandPolicy.IgnoringRuntimeStubs(_rig.Policy, stubs);
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy, "git status --short --untracked-files=all; echo x > /run/saffron-git-excludes && echo WROTE; true", work, Wait, null, TestContext.Current.CancellationToken);
+
+        string[] lines = result.Kept.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.ShouldContain("?? .env.local");
+        lines.ShouldContain("?? yarn.lock");
+        lines.ShouldNotContain("?? .env");
+        lines.ShouldNotContain("?? package.json");
+        lines.ShouldNotContain("WROTE");
+    }
+
     // --- protected paths a command could change (infosec F-1, F-2; review M1, m5)
 
     [Theory]

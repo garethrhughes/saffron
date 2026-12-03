@@ -93,6 +93,72 @@ public sealed class CommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_stubs_the_adapter_names_are_kept_out_of_the_commands_git_while_they_are_empty()
+    {
+        // Issue #2: the adapter names what its runtime made this turn; each command's git ignores those still empty.
+        TaskCompletionSource<CommandReply> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CommandReply> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeTurn turn = new FakeTurn().Session();
+        turn.Host((host, _) =>
+        {
+            string folder = _fixture.Provider.Requests[^1].WorkingDirectory;
+            File.WriteAllText(Path.Combine(folder, ".env"), string.Empty);
+            File.WriteAllText(Path.Combine(folder, ".npmrc"), string.Empty);
+            host.NoteRuntimeStubs([Path.Combine(folder, ".env"), Path.Combine(folder, ".npmrc")]);
+            return Task.CompletedTask;
+        });
+        PermissionRequest one = Command("c1", "echo x > .npmrc");
+        PermissionRequest two = Command("c2", "true");
+        turn.Emit(new ToolCallStarted("c1", one.Tool, one.Effect, one.Target, one.InputJson, one.Verdict));
+        turn.Host(async (host, cancellationToken) => first.TrySetResult(await host.RunCommandAsync(one, timeout: null, cancellationToken)));
+        turn.Emit(new ToolCallStarted("c2", two.Tool, two.Effect, two.Target, two.InputJson, two.Verdict));
+        turn.Host(async (host, cancellationToken) => second.TrySetResult(await host.RunCommandAsync(two, timeout: null, cancellationToken)));
+        (ThreadId thread, ThreadView view) = await StartAsync(Ending(turn, ("c1", first.Task), ("c2", second.Task)));
+        await using (view)
+        {
+            await AllowAsync(thread, view);
+            await first.Task.WaitAsync(Token);
+            await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.Input.StartsWith("true", StringComparison.Ordinal));
+            await AllowAsync(thread, view);
+            await second.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.CommandSandbox.Started[^2].Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/.env\n/.npmrc\n")]);
+
+        // The first command wrote to .npmrc: from then on it is the project's, and only .env is ignored.
+        _fixture.CommandSandbox.Started[^1].Files.ShouldBe([new SandboxFile(CommandPolicy.RuntimeStubsExcludeFile, "/.env\n")]);
+    }
+
+    [Fact]
+    public async Task A_worktree_threads_commands_see_the_main_repositorys_config_only_as_the_settings_git_needs()
+    {
+        // R-054 option (b).
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "saffron-project");
+        string common = Path.Combine(project, ".git");
+        Directory.CreateDirectory(common);
+        await File.WriteAllTextAsync(Path.Combine(common, "config"), "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://t:SECRET@x/r\n", Token);
+        _fixture.Git.MakesFolders = true;
+        _fixture.Git.AddRepository(project, new Core.Git.RepositoryFacts(project, common, common, string.Empty, "main", null), [new Contracts.Workspace.BaseBranch("main", false)]);
+        string projectId = ((Contracts.Workspace.ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(Ending(Running((Command("c1", "true"), reply)), ("c1", reply.Task)));
+
+        StartThreadResult started = await _fixture.Engine.Threads.StartAsync(
+            new ProjectSource(projectId), "Run it", new Placement(WorkspaceKind.Worktree, "main"), Token);
+        ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await AllowAsync(thread, view);
+            await reply.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.CommandSandbox.Started[^1].Files.ShouldBe([new SandboxFile(Path.Combine(common, "config"), "[core]\n\trepositoryformatversion = 0\n")]);
+    }
+
+    [Fact]
     public async Task A_command_where_the_sandbox_cannot_run_is_refused_by_a_fixed_rule_and_nothing_runs_or_asks()
     {
         _fixture.CommandSandbox.Missing = SandboxReasons.BwrapMissing;

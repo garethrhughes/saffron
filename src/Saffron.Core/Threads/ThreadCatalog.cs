@@ -86,6 +86,9 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     /// <summary>The sandbox policy of the turn's commands (feature 0006, section 3.3), set once its folder is known; null before, and for a turn that never started.</summary>
     public Commands.SandboxPolicy? CommandPolicy { get; set; }
 
+    /// <summary>The empty stubs the adapter said its runtime made this turn (issue #2); read and written under the thread's lock.</summary>
+    public IReadOnlyList<string> RuntimeStubs { get; set; } = [];
+
     /// <summary>Completes when the turn has ended and everything it wrote is committed.</summary>
     public Task Completion => _done.Task;
 

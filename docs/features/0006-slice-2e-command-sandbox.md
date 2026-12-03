@@ -355,6 +355,27 @@ final diff (1.164.0, p/csharp, p/secrets, p/security-audit, 62 files: the same s
 17 files only partly parsed), and the live rerun in four kinds (section 6). Found while fixing: a working folder named
 through a link was not where the wrapper looked for it inside the sandbox; folders are now passed resolved.
 
+## 9. Follow-ups: R-054 (b) and issue #2 (2026-12-03)
+
+Accepted on record (ADR 0042), within the owner's answer to item 4 and Z-1 (item 6). Amends section 3.1 and ADR 0040.
+
+| Change | As built | Tests |
+|---|---|---|
+| `/mnt`, `/media`, `/srv` hidden | Added to the hidden folders by the Linux sandbox (`LinuxCommandSandbox.SystemFolders`), each where it exists, through its links; a working folder inside one is still bound inside it | Probe `F8_mnt_media_and_srv_show_nothing` (this machine's `/mnt` and `/media` hold entries) |
+| A worktree's main `.git/config` | `CommandPolicy.HidingRepositoryConfig`: the common dir's `config` is covered by a read-only file (`--ro-bind-data` from a sealed memfd) holding only `core.repositoryformatversion`, the file-system `core` keys (`bare`, `filemode`, `symlinks`, `ignorecase`, `precomposeunicode`, `protecthfs`, `protectntfs`, `autocrlf`, `eol`, `safecrlf`, `checkstat`, `trustctime`) and every plain `extensions` key. A quoted or continued value, a subsection or an include is dropped. Read at the turn's start | Probes `F9_…` (status, log, diff work; the token is in no file of the main `.git`) and `F9b_…` (a sha256 repository still reads); `CommandPolicyTests`; engine `A_worktree_threads_commands_see_the_main_repositorys_config_only_as_the_settings_git_needs` |
+| The CLI's stubs in `git status` (issue #2) | Before the spawn the adapter names to Core the placeholder files absent from the working folder (`CliLeftovers.Stubs`, `ITurnHost.NoteRuntimeStubs`). For each command, Core names those that are now empty regular files, not links nor reached through one, anchored at the work tree's root, in `/run/saffron-git-excludes`, which `core.excludesFile` names in command scope. A stub with content, one there before the turn, or a link is never named | Probe `The_runtimes_empty_stubs_are_not_in_git_status_and_a_real_file_of_the_same_kind_is`; `CommandPolicyTests`; engine `The_stubs_the_adapter_names_…`; adapter `The_placeholder_files_absent_before_the_spawn_are_named_to_core_…` |
+| The stubs in a listing | Not hidden: a mount can cover a file's content but not take its name out of a folder, and an overlay would send the agent's writes elsewhere. The run tool's description says the empty placeholders are the runtime's and are removed after the turn | `McpResultTests.The_run_tool_says_the_runtimes_empty_placeholders_are_not_the_projects` |
+
+**Live run** (`LiveCommandTests`, CLI 2.1.335, haiku, under `/var/tmp`, all four kinds passed): in the worktree,
+`git status --short --untracked-files=all` printed nothing while `ls -A` listed the 17 placeholder files, and `cat` of the main
+`.git/config` returned only `[core]` with `repositoryformatversion`, `filemode` and `bare`. The checkout, Scratchpad and
+subfolder runs still read a repository's own config, remote URL included (R-054's accepted residual).
+
+What it does not cover: a repository's own `core.excludesFile` is overridden while stubs remain (more files listed, none
+hidden); a stub the agent fills during a command is still left out of that command's `git status`; the Scratchpad has no
+record, so its stubs are only named in the description; `ls` lists them everywhere. My checkout and a subfolder project
+still read their own config (the owner's (b) names worktrees).
+
 ## Upstream report (P-8): drafted, not sent
 
 > **Claude Code 2.1.33x on Ubuntu 24.04+ with `kernel.apparmor_restrict_unprivileged_userns=1`: sandboxed Bash cannot

@@ -60,7 +60,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>Where a turn runs, the folder policy's kind, what it may not write, and why it cannot run, if it cannot.</summary>
     /// <param name="GitDirectory">The thread's own git folder, and <paramref name="GitWorkTree"/> its root: the agent's git is pinned to them (review round 3).</param>
-    private sealed record TurnFolder(string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null);
+    /// <param name="CommonDirectory">A worktree's main repository git folder, whose config its commands see only in part (R-054 b).</param>
+    private sealed record TurnFolder(
+        string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, string? Problem, string? GitDirectory = null, string? GitWorkTree = null, string? CommonDirectory = null);
 
     private async Task<TurnFolder> TurnFolderAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
@@ -74,7 +76,7 @@ internal sealed partial class ThreadEngine
         if (workspace.Kind == WorkspaceKind.Worktree)
         {
             string? problem = Directory.Exists(workspace.WorkingDirectory) ? null : WorkspaceMissingCode;
-            return new TurnFolder(workspace.WorkingDirectory, FolderKind.Worktree, protectedFolders, problem, workspace.GitDirectory, WorktreeRoot(workspace));
+            return new TurnFolder(workspace.WorkingDirectory, FolderKind.Worktree, protectedFolders, problem, workspace.GitDirectory, WorktreeRoot(workspace), workspace.CommonDirectory);
         }
 
         if (projects.Find(entry.ProjectId) is not ProjectRecord project || !projects.IsAvailable(project))

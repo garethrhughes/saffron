@@ -58,6 +58,21 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void Each_file_is_laid_read_only_from_its_own_descriptor_after_every_bind_and_hidden_folder()
+    {
+        SandboxPolicy policy = Worktree with
+        {
+            Files = [new SandboxFile("/home/u/code/proj/.git/config", "x"), new SandboxFile("/run/saffron-git-excludes", "y")],
+        };
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(policy, 42, [7, 8], "/bin/bash", ["-c", "echo hi"]);
+
+        string.Join(' ', arguments).ShouldContain(
+            "--ro-bind /home/u/code/proj/.git/worktrees/t /home/u/code/proj/.git/worktrees/t "
+            + "--ro-bind-data 7 /home/u/code/proj/.git/config --ro-bind-data 8 /run/saffron-git-excludes --chdir ");
+    }
+
+    [Fact]
     public void The_seccomp_rules_are_exactly_these()
     {
         SeccompRules.Describe(SeccompRules.All).ShouldBe(

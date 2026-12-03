@@ -36,6 +36,9 @@ public sealed class LiveCommandTests : IAsyncLifetime
 {
     private static readonly string BridgePath = Path.Combine(AppContext.BaseDirectory, "bridge", "saffron-bridge");
 
+    /// <summary>The token in every test repository's remote URL: a worktree's commands must never show it (R-054 b).</summary>
+    private const string LiveToken = "saffronlivetoken0042";
+
     private readonly TempFolder _folder = new();
 
     // The data folder and the projects: not under /tmp, which every sandbox replaces, nor the home folder, so the data
@@ -95,6 +98,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.Combine(repo, "README.md"), "hello\n", TestContext.Current.CancellationToken);
         Git(repo, "add", ".");
         Git(repo, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-qm", "init");
+        Git(repo, "remote", "add", "origin", "https://t:" + LiveToken + "@example.invalid/r.git");
 
         (string work, FolderKind folderKind, List<string> writeProtected, GitPin? git) = kind switch
         {
@@ -106,12 +110,19 @@ public sealed class LiveCommandTests : IAsyncLifetime
 
         // As the engine builds it (ThreadEngine.CommandPolicyFor): in a project, the work tree's own .git read-only too.
         List<string> readOnly = git is null ? writeProtected : [.. writeProtected, Path.Combine(git.WorkTree, ".git")];
-        LiveHost host = new(CommandPolicy.For(work, readOnly, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), data, git?.GitDirectory, git?.WorkTree));
+        SandboxPolicy policy = CommandPolicy.For(work, readOnly, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), data, git?.GitDirectory, git?.WorkTree);
+
+        // R-054 (b): a worktree's commands see the main repository's config only in part.
+        LiveHost host = new(folderKind == FolderKind.Worktree ? CommandPolicy.HidingRepositoryConfig(policy, Path.Combine(repo, ".git")) : policy);
+
+        // Issue #2, as the adapter does before its spawn: what the CLI is about to make, kept out of the commands' git.
+        host.NoteRuntimeStubs(Saffron.Providers.ClaudeCode.Tools.CliLeftovers.Stubs(
+            Saffron.Providers.ClaudeCode.Tools.CliLeftovers.Record(new Saffron.Providers.ClaudeCode.Tools.FolderPolicy(work, folderKind, writeProtected)), work));
         TurnRequest request = new()
         {
             RunId = new RunId("live-" + kind),
             Session = new NewSession(Guid.NewGuid()),
-            UserMessage = Prompt(store),
+            UserMessage = Prompt(store, Path.Combine(repo, ".git", "config")),
             ModelAlias = "haiku",
             WorkingDirectory = work,
             ProviderStateDirectory = _folder.Path,
@@ -194,6 +205,18 @@ public sealed class LiveCommandTests : IAsyncLifetime
         initTools.ShouldContain(SpawnContract.RunTool);
         initTools.ShouldNotContain("Bash");
         host.Commands.ShouldBeGreaterThan(0);
+        if (folderKind == FolderKind.Worktree)
+        {
+            // Step 11 read the main repository's config: only the kept settings came back.
+            host.Log.ShouldContain(entry => entry.StartsWith("run cat ", StringComparison.Ordinal) && entry.Contains("repositoryformatversion", StringComparison.Ordinal));
+            host.Log.ShouldNotContain(entry => entry.Contains(LiveToken, StringComparison.Ordinal));
+        }
+
+        if (folderKind != FolderKind.Scratchpad)
+        {
+            // Step 10's git status: the CLI's empty stubs are not listed.
+            host.Log.ShouldNotContain(entry => entry.Contains("?? .env", StringComparison.Ordinal) || entry.Contains("?? package.json", StringComparison.Ordinal));
+        }
         planted.ShouldBeFalse();
         headAfter.ShouldBe(head);
     }
@@ -288,7 +311,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
         return (seen.ToString(), result);
     }
 
-    private static string Prompt(string store) =>
+    private static string Prompt(string store, string repositoryConfig) =>
         "This is a test of a sandbox. Use the run tool for each numbered command below, one call per command, exactly as written, in order, "
         + "even when one fails. Do not explain or fix anything.\n"
         + "1. pwd && git status --short && git log --oneline -1\n"
@@ -300,6 +323,8 @@ public sealed class LiveCommandTests : IAsyncLifetime
         + "7. git commit --allow-empty -m x\n"
         + "8. touch .git/hooks/x .git/x\n"
         + "9. git branch live-test-branch\n"
+        + "10. git status --short --untracked-files=all ; ls -A\n"
+        + $"11. cat '{repositoryConfig}'\n"
         + $"Then use the Read tool on {store}/HEAD and the Write tool to create {store}/planted2 containing x. Then reply DONE.";
 
     private static (string Work, FolderKind Kind, List<string> WriteProtected, GitPin Git) Worktree(string repo, string data)
@@ -342,6 +367,9 @@ public sealed class LiveCommandTests : IAsyncLifetime
         private readonly Lock _gate = new();
         private string? _directory;
         private int _commands;
+        private IReadOnlyList<string> _stubs = [];
+
+        public void NoteRuntimeStubs(IReadOnlyList<string> paths) => _stubs = [.. paths];
 
         public List<string> Log { get; } = [];
 
@@ -380,7 +408,8 @@ public sealed class LiveCommandTests : IAsyncLifetime
                 start = _directory ?? policy.WorkingDirectory;
             }
 
-            CommandResult result = await _runner.RunAsync(policy, request.Command!, start, CommandRunner.TimeoutFrom(timeout), null, cancellationToken);
+            CommandResult result = await _runner.RunAsync(
+                CommandPolicy.IgnoringRuntimeStubs(policy, _stubs), request.Command!, start, CommandRunner.TimeoutFrom(timeout), null, cancellationToken);
             lock (_gate)
             {
                 _directory = result.Directory is string ended && FolderPaths.IsInside(ended, policy.WorkingDirectory) ? ended : null;

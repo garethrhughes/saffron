@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace Saffron.Core.Commands;
 
 /// <summary>
@@ -71,5 +74,207 @@ public static class CommandPolicy
         bool subfolder = !string.Equals(Path.TrimEndingDirectorySeparator(tree), Path.TrimEndingDirectorySeparator(workingDirectory), StringComparison.Ordinal)
             && Diagnostics.FolderPaths.IsInside(workingDirectory, tree);
         return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment) { ReadOnlyAround = subfolder ? [tree] : [] };
+    }
+
+    /// <summary>
+    /// Where a command's git finds the runtime's stubs to ignore (issue #2): a file in the sandbox's own <c>/run</c>, named by
+    /// <c>core.excludesFile</c> in command scope. Only there while the turn has stubs.
+    /// </summary>
+    public const string RuntimeStubsExcludeFile = "/run/saffron-git-excludes";
+
+    private const string ConfigFile = "config";
+
+    /// <summary>
+    /// The <c>core</c> settings a worktree's git needs from its main repository's config to read the repository and the work
+    /// tree as the user's git does (the format, and how the file system behaves). Nothing that names a remote, a program,
+    /// a credential, a header or another file.
+    /// </summary>
+    private static readonly string[] KeptCoreKeys =
+    [
+        "bare", "filemode", "symlinks", "ignorecase", "precomposeunicode", "protecthfs", "protectntfs", "autocrlf", "eol", "safecrlf", "checkstat", "trustctime",
+    ];
+
+    /// <summary>
+    /// R-054 option (b): in a worktree thread, the main repository's config (in <paramref name="commonDirectory"/>) is shown
+    /// to commands as only what <see cref="RepositoryConfigKept"/> keeps, so a token in a remote URL, a header or a helper
+    /// cannot be read; git status, log and diff still work. A config that cannot be read is covered all the same.
+    /// </summary>
+    public static SandboxPolicy HidingRepositoryConfig(SandboxPolicy policy, string commonDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentException.ThrowIfNullOrEmpty(commonDirectory);
+        string path = Path.Combine(commonDirectory, ConfigFile);
+        string text;
+        try
+        {
+            text = File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            text = string.Empty;
+        }
+
+        return policy with { Files = [.. policy.Files, new SandboxFile(path, RepositoryConfigKept(text))] };
+    }
+
+    /// <summary>
+    /// The settings of a git config <paramref name="text"/> that are kept for a command (R-054 option (b)): the repository's
+    /// format version (0 when absent), the <see cref="KeptCoreKeys"/> and every <c>extensions</c> key, each only when its
+    /// line is plain (a bare key or <c>key = value</c> of letters, digits and <c>.-_+</c>, a comment after it allowed).
+    /// Anything else, a subsection, a quoted or continued value, an include, is dropped. Keys come out in lower case.
+    /// </summary>
+    public static string RepositoryConfigKept(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string version = "0";
+        List<(string Key, string Value)> core = [];
+        List<(string Key, string Value)> extensions = [];
+        string? section = null;
+        foreach (string raw in text.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] is '#' or ';')
+            {
+                continue;
+            }
+
+            if (line[0] == '[')
+            {
+                // Only a plain [core] or [extensions] header on a line of its own; anything else ends what is kept.
+                section = line[^1] == ']' && line.IndexOfAny([' ', '\t', '"', '.']) < 0 ? line[1..^1].ToLowerInvariant() : null;
+                continue;
+            }
+
+            if (section is not ("core" or "extensions") || PlainSetting(line) is not (string key, string value))
+            {
+                continue;
+            }
+
+            if (section == "extensions")
+            {
+                extensions.Add((key, value));
+            }
+            else if (key == "repositoryformatversion")
+            {
+                version = value;
+            }
+            else if (KeptCoreKeys.Contains(key, StringComparer.Ordinal))
+            {
+                core.Add((key, value));
+            }
+        }
+
+        StringBuilder kept = new StringBuilder("[core]\n\trepositoryformatversion = ").Append(version).Append('\n');
+        foreach ((string key, string value) in core)
+        {
+            kept.Append('\t').Append(key).Append(" = ").Append(value).Append('\n');
+        }
+
+        if (extensions.Count > 0)
+        {
+            kept.Append("[extensions]\n");
+            foreach ((string key, string value) in extensions)
+            {
+                kept.Append('\t').Append(key).Append(" = ").Append(value).Append('\n');
+            }
+        }
+
+        return kept.ToString();
+    }
+
+    /// <summary>A plain <c>key = value</c> or bare <c>key</c> line, its key lower-cased; null for anything else.</summary>
+    private static (string Key, string Value)? PlainSetting(string line)
+    {
+        int equals = line.IndexOf('=', StringComparison.Ordinal);
+        string key = (equals < 0 ? line : line[..equals]).Trim();
+        string value = equals < 0 ? "true" : line[(equals + 1)..];
+        int comment = value.IndexOfAny(['#', ';']);
+        if (comment >= 0)
+        {
+            value = value[..comment];
+        }
+
+        value = value.Trim();
+        return key.Length > 0 && key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && value.Length > 0
+            && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '+')
+            ? (key.ToLowerInvariant(), value)
+            : null;
+    }
+
+    /// <summary>
+    /// Issue #2: the runtime's stubs, made empty in the working folder as it started this turn, kept out of the agent's
+    /// <c>git status</c>. Of <paramref name="stubs"/> (each absent before the turn), only one that is now an empty regular
+    /// file, not a link nor reached through one, inside the work tree, is named, anchored at the work tree's root, in a file
+    /// at <see cref="RuntimeStubsExcludeFile"/> that <c>core.excludesFile</c> names in command scope. A stub with content is
+    /// the project's and is never named. With none to name the policy is returned as it is.
+    /// </summary>
+    public static SandboxPolicy IgnoringRuntimeStubs(SandboxPolicy policy, IReadOnlyList<string> stubs)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(stubs);
+        if (stubs.Count == 0 || !policy.Environment.TryGetValue("GIT_WORK_TREE", out string? tree))
+        {
+            return policy;
+        }
+
+        string root = Path.TrimEndingDirectorySeparator(tree);
+        StringBuilder patterns = new();
+        foreach (string stub in stubs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (stub.StartsWith(root + "/", StringComparison.Ordinal) && IsEmptyRegularFile(stub) && Pattern(stub[(root.Length + 1)..]) is string pattern)
+            {
+                patterns.Append(pattern).Append('\n');
+            }
+        }
+
+        if (patterns.Length == 0)
+        {
+            return policy;
+        }
+
+        Dictionary<string, string> environment = new(policy.Environment, StringComparer.Ordinal);
+        int count = int.Parse(environment["GIT_CONFIG_COUNT"], CultureInfo.InvariantCulture);
+        string number = count.ToString(CultureInfo.InvariantCulture);
+        environment["GIT_CONFIG_KEY_" + number] = "core.excludesFile";
+        environment["GIT_CONFIG_VALUE_" + number] = RuntimeStubsExcludeFile;
+        environment["GIT_CONFIG_COUNT"] = (count + 1).ToString(CultureInfo.InvariantCulture);
+        return policy with { Environment = environment, Files = [.. policy.Files, new SandboxFile(RuntimeStubsExcludeFile, patterns.ToString())] };
+    }
+
+    /// <summary>Now an empty regular file, reached by its own path: no link at it or on the way to it.</summary>
+    private static bool IsEmptyRegularFile(string path)
+    {
+        try
+        {
+            FileInfo file = new(path);
+            return file.LinkTarget is null && file.Exists && file.Length == 0
+                && string.Equals(Diagnostics.FolderPaths.Resolved(path), path, StringComparison.Ordinal);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>An exclude pattern for exactly <paramref name="relative"/> from the work tree's root; null for a name a line cannot hold plainly (a line break, a trailing space).</summary>
+    private static string? Pattern(string relative)
+    {
+        if (relative.Length == 0 || relative.EndsWith(' ') || relative.Contains('\n', StringComparison.Ordinal) || relative.Contains('\r', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        StringBuilder pattern = new("/");
+        foreach (char c in relative)
+        {
+            if (c is '*' or '?' or '[' or '\\')
+            {
+                pattern.Append('\\');
+            }
+
+            pattern.Append(c);
+        }
+
+        return pattern.ToString();
     }
 }

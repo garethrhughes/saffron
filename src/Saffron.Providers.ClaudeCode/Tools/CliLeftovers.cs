@@ -89,6 +89,18 @@ public static class CliLeftovers
     /// <summary>Before a project turn: what is absent and the exclude file's bytes (Core's <see cref="LeftoverTidy.Record"/>).</summary>
     public static LeftoverRecord Record(FolderPolicy folder) => LeftoverTidy.Record(Places(folder), ExcludeFile(folder));
 
+    /// <summary>
+    /// Issue #2: of a record, the placeholder files absent from <paramref name="workingDirectory"/> before the spawn: what the
+    /// CLI makes there as it starts, which Core keeps out of the agent's git while they are empty
+    /// (<see cref="ITurnHost.NoteRuntimeStubs"/>). Folders are not named: git lists no empty folder.
+    /// </summary>
+    public static IReadOnlyList<string> Stubs(LeftoverRecord record, string workingDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        HashSet<string> files = [.. FolderPlaceholders.Files.Select(name => Path.Combine(workingDirectory, name))];
+        return [.. record.AbsentPaths.Where(files.Contains)];
+    }
+
     /// <summary>After the turn, the CLI gone (Core's <see cref="LeftoverTidy.Tidy"/> with the recorded block).</summary>
     public static TidyResult Tidy(LeftoverRecord record) => LeftoverTidy.Tidy(record, ExcludeBlockBytes);
 

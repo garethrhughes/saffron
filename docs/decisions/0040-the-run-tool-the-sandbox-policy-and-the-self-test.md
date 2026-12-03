@@ -54,6 +54,16 @@ a thread useful on a machine without bwrap.
 - **Negative:** Saffron owns the filter and binds (R-054). Output is not yet live in a command tab.
 - **Owed:** C-1, C-2, C-4 on other distributions, C-7; the refusal card's design.
 
+## Amendment, 2026-12-03: R-054 option (b) and issue #2 built
+
+Point 3's policy gains three things, accepted on record (ADR 0042); the owner chose (b) for R-054 (item 4):
+`/mnt`, `/media` and `/srv` are hidden like the home folder where they exist; in a worktree thread the main repository's
+`config` is covered by a read-only file holding only its format version, the file-system `core` settings and the
+`extensions`, so git status, log and diff still work and no remote URL is readable; and the CLI's empty placeholder files
+made this turn are left out of the agent's `git status` through `core.excludesFile` (command scope) naming a read-only file
+in the sandbox's `/run`. A listing still shows them: the run tool's description says they are the runtime's
+([feature 0006](../features/0006-slice-2e-command-sandbox.md), section 9).
+
 ## Related Decisions
 
 [0038](0038-saffron-runs-commands-in-its-own-sandbox.md), [0041](0041-spawn-contract-9.md),

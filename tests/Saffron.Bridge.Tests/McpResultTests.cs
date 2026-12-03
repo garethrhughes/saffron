@@ -55,6 +55,15 @@ public sealed class McpResultTests
     }
 
     [Fact]
+    public void The_run_tool_says_the_runtimes_empty_placeholders_are_not_the_projects()
+    {
+        // Issue #2: git status leaves them out, but a listing still shows them.
+        McpResults.RunDescription.ShouldContain(
+            "- Empty placeholder files and folders that appear in the working folder as a turn starts (such as an empty .env, package.json or node_modules) "
+            + "belong to the agent runtime, not to the project: don't treat them as project files or report them. git status leaves them out, and in a project Saffron removes them after the turn.\n");
+    }
+
+    [Fact]
     public void A_failed_call_result_says_isError_and_a_good_one_leaves_it_out()
     {
         JsonSerializer.Serialize(McpResults.CallText(Server, "Exit code 1", isError: true), McpJsonContext.Default.CallToolResult).ShouldContain("\"isError\":true");

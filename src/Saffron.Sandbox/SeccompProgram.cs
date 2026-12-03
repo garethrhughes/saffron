@@ -71,10 +71,15 @@ internal static partial class SeccompProgram
     /// A fresh, sealed, close-on-exec memfd holding the program, read from its start. The caller hands it to the one
     /// child that needs it (<c>ProcessStartInfo.InheritedHandles</c>) and disposes it once that child has started.
     /// </summary>
-    public static SafeFileHandle Handle()
+    public static SafeFileHandle Handle() => Sealed("saffron-seccomp", Compiled());
+
+    /// <summary>
+    /// A fresh, sealed, close-on-exec memfd holding <paramref name="program"/>, read from its start: the filter, or a file a
+    /// policy lays in the sandbox (<c>--ro-bind-data FD</c>). Nothing can change it between here and bwrap reading it.
+    /// </summary>
+    public static SafeFileHandle Sealed(string name, byte[] program)
     {
-        byte[] program = Compiled();
-        int fd = memfd_create("saffron-seccomp", MemfdCloexec | MemfdAllowSealing);
+        int fd = memfd_create(name, MemfdCloexec | MemfdAllowSealing);
         if (fd < 0)
         {
             throw new SandboxStartException(SandboxReasons.StartFailed);

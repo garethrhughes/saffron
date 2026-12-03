@@ -438,6 +438,15 @@ internal sealed partial class ThreadEngine
 
         public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken) =>
             engine.RunCommandAsync(entry, turn, granted, stepExecutionId, request, timeout, cancellationToken);
+
+        public void NoteRuntimeStubs(IReadOnlyList<string> paths)
+        {
+            ArgumentNullException.ThrowIfNull(paths);
+            lock (entry.Gate)
+            {
+                turn.RuntimeStubs = [.. paths];
+            }
+        }
     }
 
     // Section 10: names, codes, kinds, counts and times only. Never a command, a note, an input, a rule's words or text.

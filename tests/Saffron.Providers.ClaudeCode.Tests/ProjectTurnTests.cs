@@ -240,6 +240,32 @@ public sealed class ProjectTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task The_placeholder_files_absent_before_the_spawn_are_named_to_core_and_one_already_there_is_not()
+    {
+        // Issue #2: Core keeps these out of the agent's git while they are empty. package.json is the project's own.
+        await File.WriteAllTextAsync(Path.Combine(_checkout, "package.json"), "{}\n", TestContext.Current.CancellationToken);
+        IReadOnlyList<string>? named = null;
+        int spawnsWhenNamed = -1;
+        _fixture.Host.StubsNoted = paths =>
+        {
+            named = paths;
+            spawnsWhenNamed = _fixture.Launcher.Starts.Count;
+        };
+        _fixture.EnqueueBridged(Recorded.Lines("tools", cwd: _checkout));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(CheckoutRequest());
+
+        events[^1].ShouldBe(new TurnCompleted());
+        spawnsWhenNamed.ShouldBe(0);
+        named.ShouldNotBeNull();
+        named.ShouldContain(Path.Combine(_checkout, ".env"));
+        named.ShouldContain(Path.Combine(_checkout, "yarn.lock"));
+        named.ShouldNotContain(Path.Combine(_checkout, "package.json"));
+        named.ShouldAllBe(path => Path.GetDirectoryName(path) == _checkout);
+        named.Count.ShouldBe(16);
+    }
+
+    [Fact]
     public async Task A_turn_cut_short_is_tidied_before_the_threads_next_turn()
     {
         // The pending record of a turn whose app died: what was absent then, and is now an empty CLI entry, goes.

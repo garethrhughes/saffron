@@ -86,6 +86,8 @@ public static class McpResults
         + "- There is no network: downloads, package installs and API calls fail.\n"
         + "- The rest of the home folder is not visible.\n"
         + "- The repository's .git folder can be read but not written: git status, log and diff work; commit, add and checkout do not.\n"
+        + "- Empty placeholder files and folders that appear in the working folder as a turn starts (such as an empty .env, package.json or node_modules) "
+        + "belong to the agent runtime, not to the project: don't treat them as project files or report them. git status leaves them out, and in a project Saffron removes them after the turn.\n"
         + "- The working directory carries over from one call to the next (a `cd` stays in effect). Environment variables, shell functions and background processes do not.\n"
         + "- Every process the command started is ended when the call returns.\n"
         + "- Standard input is empty: a command that waits for input gets end of file.\n\n"
