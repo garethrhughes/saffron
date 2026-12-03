@@ -1,0 +1,4 @@
+# LF in every checkout, Windows included: .editorconfig asks for LF, and dotnet format (IDE0055) and the generated-token
+# check compare text as committed. Without this a Windows checkout turned LF into CRLF and the build failed on formatting
+# (docs/ci.md, CI run 47000338274).
+* text=auto eol=lf

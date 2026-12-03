@@ -506,6 +506,24 @@ public sealed class SandboxProbeTests : IDisposable
         reason.ShouldBeNull();
     }
 
+    /// <summary>
+    /// Stock Ubuntu 24.04: AppArmor restricts unprivileged user namespaces and ships no profile for bwrap, so the sandbox
+    /// cannot start. Saffron must say why ("user namespaces off"), not "couldn't start". Only where that is known to be
+    /// the machine's state: CI runs it before it installs a profile for bwrap.
+    /// </summary>
+    [Fact]
+    public async Task Where_bwrap_has_no_namespace_privileges_commands_are_refused_as_user_namespaces_off()
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable("SAFFRON_EXPECT_NAMESPACES_OFF") == "1",
+            "Runs only where bwrap is known to lack namespace privileges (CI, before its AppArmor profile is installed): set SAFFRON_EXPECT_NAMESPACES_OFF=1.");
+
+        string? reason = await _rig.Runner.CheckAsync(_rig.Policy, [_rig.Database]);
+        CommandResult result = await _rig.ShAsync("echo ok");
+
+        (reason, result.SandboxFailure, result.Kept).ShouldBe((SandboxReasons.NamespacesOff, SandboxReasons.NamespacesOff, string.Empty));
+    }
+
     // --- R-052: a command cannot read or write the snapshot store (AC-7)
 
     [Fact]
