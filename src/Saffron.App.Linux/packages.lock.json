@@ -409,13 +409,6 @@
           "Serilog": "4.2.0"
         }
       }
-    },
-    "net11.0/linux-x64": {
-      "SQLite": {
-        "type": "Transitive",
-        "resolved": "3.53.4",
-        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
-      }
     }
   }
 }
