@@ -45,5 +45,8 @@
 | [0041](0041-spawn-contract-9.md) | Spawn contract 9: no Bash, the bridge's run allowed | Accepted on record (ADR 0042) | 2026-12-03 |
 | [0042](0042-what-comes-to-the-owner.md) | What comes to the owner, and what Claude decides on record | Accepted | 2026-12-03 |
 | [0043](0043-live-checks-and-the-nightly-run.md) | Live checks and the nightly run (the live fixture, an AT-SPI crash correction) | Accepted on record (ADR 0042) | 2026-12-03 |
+| [0044](0044-build-channel.md) | Build channel: dev and installed builds side by side | Accepted on record (ADR 0042) | 2026-12-03 |
+| [0045](0045-git-older-than-2-35-2-asks.md) | Git older than 2.35.2 asks: "Use this git anyway" (R-051) | Accepted on record (ADR 0042); behaviour the owner's, 2026-12-03 | 2026-12-03 |
+| [0046](0046-apparmor-profile-for-bwrap-and-the-notice.md) | Ubuntu 24.04: an AppArmor profile for bwrap in the .deb, and a one-time notice (R-056) | Accepted on record (ADR 0042); option (b) the owner's, 2026-12-03 | 2026-12-03 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

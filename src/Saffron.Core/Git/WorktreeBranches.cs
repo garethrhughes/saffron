@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
-using Saffron.Contracts.Workspace;
 using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Workspace;
 
 namespace Saffron.Core.Git;
 

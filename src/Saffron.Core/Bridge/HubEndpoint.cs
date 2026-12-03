@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using Saffron.Core.Diagnostics;
 using Saffron.Contracts.Hosting;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Bridge;
 

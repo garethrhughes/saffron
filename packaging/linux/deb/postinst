@@ -51,6 +51,8 @@ fi
 apparmor_on || exit 0
 [ -r "$RESTRICT" ] && [ "$(cat "$RESTRICT" 2>/dev/null)" = "1" ] || exit 0
 [ -f "$SOURCE" ] || exit 0
+# A file of that name that Saffron did not write is someone else's: left alone.
+if [ -e "$PROFILE" ] && ! ours_installed; then exit 0; fi
 
 install -m 0644 -o root -g root "$SOURCE" "$PROFILE"
 if apparmor_parser -r -W "$PROFILE" > /dev/null 2>&1; then

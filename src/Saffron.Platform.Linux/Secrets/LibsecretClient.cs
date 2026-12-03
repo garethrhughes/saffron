@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using Saffron.Core.Secrets;
 using Saffron.Contracts.Hosting;
+using Saffron.Core.Secrets;
 
 namespace Saffron.Platform.Linux.Secrets;
 

@@ -121,8 +121,11 @@ Do not revisit these without the owner saying so. Detail is in the linked record
 - Slice 2's decisions: the owner answered the review on 2026-12-03
   ([owner-review-2026-12-03](docs/decisions/owner-review-2026-12-03.md#answers-2026-12-03)); the rest
   are accepted on record ([0042](docs/decisions/0042-what-comes-to-the-owner.md)). Follow-ups for Claude:
-  the git version warning (R-051), and the Ubuntu 24.04 AppArmor profile in the
-  `.deb` and the one-time message (R-056).
+  all built: hiding the main `.git/config`, `/mnt`, `/media` and `/srv` from commands (R-054), the CLI
+  checks on contract 9 (R-055), the build channel ([0044](docs/decisions/0044-build-channel.md)), the git
+  version warning ([0045](docs/decisions/0045-git-older-than-2-35-2-asks.md), R-051), and the Ubuntu 24.04
+  AppArmor profile and one-time notice ([0046](docs/decisions/0046-apparmor-profile-for-bwrap-and-the-notice.md),
+  R-056; not yet proven on a 24.04 machine).
 - From the design pass, not confirmed: the missed-run policy for schedules, where
   Schedules sits in the navigation, and the design gaps DQ-1 to DQ-11 in the plan's
   section 14.
@@ -238,5 +241,10 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
   variant whose content draws its own fill swaps it from `ContentButton.PointerState`.
 - `src/Saffron.Sandbox` (references `Saffron.Core` only) is the only place bwrap arguments and seccomp rules appear;
   `SandboxPlacementTests` holds it. Core's `Commands` runs a command through `ICommandSandbox`.
+- Every per-install name (data folder, `~/.saffron`, keychain service, app id, socket folder, worktree lock and branch
+  prefix, window title) comes from `Saffron.Contracts.Hosting.AppIdentity`, built from the channel
+  (`-p:SaffronChannel=`; Release `saffron`, otherwise `saffron-dev`) ([0044](docs/decisions/0044-build-channel.md)).
+- `packaging/linux/` holds what the `.deb` adds: the AppArmor profile for bwrap and its postinst and postrm
+  ([0046](docs/decisions/0046-apparmor-profile-for-bwrap-and-the-notice.md), its README).
 - A dialog is a `DialogRequest` shown through `DialogPresenter`, drawn in the window; a
   chip list is a `Popover` (both in `src/Saffron.UI/Controls`).

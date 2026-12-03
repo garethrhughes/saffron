@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Notifications;
-using Saffron.Contracts.Hosting;
 
 namespace Saffron.Platform.Linux.Notifications;
 
