@@ -130,7 +130,11 @@ jobs:
             out/fidelity/**/app.log
           if-no-files-found: warn
 
+  # OFF: decided by Gareth Hughes, 2026-12-03, "Disable the mac and windows builds for now": Windows and macOS are
+  # paused (proposal 0002, P-1 and P-2). To turn the Windows and macOS jobs back on, delete the `if: false` line below;
+  # the job is kept as it was last run (CI run 47001504936 and after, docs/ci.md).
   desktop:
+    if: false
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
