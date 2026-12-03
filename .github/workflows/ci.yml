@@ -68,7 +68,7 @@ jobs:
 
       # Ubuntu 24.04 as it ships: AppArmor restricts unprivileged user namespaces and no profile names bwrap, so the
       # sandbox cannot start. Saffron must refuse commands there as "user namespaces off" (feature 0006, section 4, C-4;
-      # R-055). The step fails unless that one test ran and passed.
+      # R-056). The step fails unless that one test ran and passed.
       - name: Sandbox on stock Ubuntu 24.04 refuses commands as user namespaces off
         shell: bash
         env:
@@ -196,8 +196,18 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build Saffron.Desktop.slnf --no-restore --configuration Debug
 
+      # The test projects that hold on every OS. The engine's own (Engine, Providers.ClaudeCode, Bridge, Git) run it on
+      # Linux: on Windows and macOS it fails closed until slice 9 (file identity, the hub, process groups; feature 0002
+      # D-16, feature 0003 D-22), and there 291 of them failed in 38 minutes (CI run 47001504936). They run in the Linux job.
       - name: Test
-        run: dotnet test --solution Saffron.Desktop.slnf --no-build --configuration Debug
+        shell: bash
+        run: |
+          status=0
+          for project in Saffron.Core.Tests Saffron.Architecture.Tests Saffron.Storage.Sqlite.Tests Saffron.UI.Tests \
+              Saffron.Platform.Tests Saffron.Sandbox.Tests Saffron.Tokens.Generator.Tests Saffron.Fidelity.Compare.Tests; do
+            dotnet test --project "tests/$project/$project.csproj" --no-build --configuration Debug || status=1
+          done
+          exit "$status"
 
   static-analysis:
     name: Semgrep

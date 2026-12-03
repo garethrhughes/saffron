@@ -25,11 +25,20 @@ public sealed class LogEventIdTests
         ("Saffron.Platform", "Saffron.Platform"),
         ("Saffron.Platform.Linux", "Saffron.Platform.Linux"),
         ("Saffron.UI", "Saffron.UI"),
-        ("Saffron.App.Linux", "Saffron"),
+        .. LinuxHere,
     ];
 
-    /// <summary>The Windows and Mac Catalyst head is not built on Linux (docs/ci.md); read when it is there.</summary>
-    private static readonly (string Project, string Assembly)[] Optional = [("Saffron.App", "Saffron.App")];
+    /// <summary>
+    /// Read when there. The Windows and Mac Catalyst head is not built on Linux, and the GTK4 head is built on Linux only
+    /// (docs/ci.md; the desktop CI job builds Saffron.Desktop.slnf, which leaves it out).
+    /// </summary>
+    private static readonly (string Project, string Assembly)[] Optional = [("Saffron.App", "Saffron.App"), .. LinuxElsewhere];
+
+    private static (string Project, string Assembly) LinuxHead => ("Saffron.App.Linux", "Saffron");
+
+    private static (string Project, string Assembly)[] LinuxHere => OperatingSystem.IsLinux() ? [LinuxHead] : [];
+
+    private static (string Project, string Assembly)[] LinuxElsewhere => OperatingSystem.IsLinux() ? [] : [LinuxHead];
 
     [Fact]
     public void Every_logger_message_event_id_is_used_once_in_the_solution()
