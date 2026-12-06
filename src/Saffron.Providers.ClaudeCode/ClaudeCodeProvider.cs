@@ -801,7 +801,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private PolicyPaths PathsFor(FolderPolicy folder)
     {
         string home = _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.HomeVariable) is { Length: > 0 } set ? set : "~";
-        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : SpawnContract.LoginDirectory(home), folder.WorkingDirectory, folder.Kind, folder.WriteProtected);
+        return new PolicyPaths(_options.DataDirectory!, home == "~" ? "~/.claude" : SpawnContract.LoginDirectory(home), folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.ReadOnlyFolders);
     }
 
     /// <summary>

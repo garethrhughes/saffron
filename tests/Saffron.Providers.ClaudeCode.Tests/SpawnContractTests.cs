@@ -76,8 +76,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(9);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(9);
+        SpawnContract.Version.ShouldBe(10);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(10);
     }
 
     [Fact]
@@ -550,19 +550,60 @@ public sealed class SpawnContractTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Bash")]
-    [InlineData("Read,Grep,Glob,Edit")]
-    [InlineData("Read,Grep,Glob,Edit,Write")]
     [InlineData("Read,Grep,Glob,Edit,Write,Bash,WebFetch")]
     [InlineData("Read,Read,Glob,Edit,Write,Bash")]
     [InlineData("read,grep,glob,edit,write")]
     [InlineData("Read,Grep,Glob,Edit,NotebookEdit")]
-    public void A_turn_that_grants_anything_but_no_tools_or_the_six_is_refused_before_anything_is_started(string tools)
+    [InlineData("mcp__saffron-bridge__run")]
+    public void A_turn_that_grants_anything_but_a_subset_of_the_six_is_refused_before_anything_is_started(string tools)
     {
         Should.Throw<NotSupportedException>(() => _fixture.Provider.StreamAsync(_fixture.Request(tools: tools.Split(',')), _fixture.Host, TestContext.Current.CancellationToken));
 
         _fixture.Launcher.Starts.ShouldBeEmpty();
         _fixture.Host.Reads.ShouldBe(0);
+    }
+
+    /// <summary>Contract 10 (feature 0007, section 4): an agent's tools, its instructions and its skills.</summary>
+    [Fact]
+    public void An_agents_turn_passes_only_its_tools_its_instructions_and_its_skills_folder()
+    {
+        PolicyPaths paths = new("/d", "/h/.claude", "/w", FolderKind.Scratchpad, [], ["/d/runs/t1/skills"]);
+        BridgeLaunch bridge = new("/opt/bridge", "endpoint", "capability", paths);
+
+        List<string> arguments = SpawnContract.Arguments("sonnet", new NewSession(Guid.Parse(Recorded.Session)), ["Grep", "Read"], bridge, "/d/runs/t1/instructions.md", "/d/runs/t1/skills");
+
+        arguments[arguments.IndexOf("--tools") + 1].ShouldBe("Read,Grep");
+        arguments[arguments.IndexOf("--add-dir") + 1].ShouldBe("/d/runs/t1/skills");
+        arguments[arguments.IndexOf("--append-system-prompt-file") + 1].ShouldBe("/d/runs/t1/instructions.md");
+        System.Text.Json.Nodes.JsonNode policy = System.Text.Json.Nodes.JsonNode.Parse(arguments[arguments.IndexOf("--settings") + 1])!;
+        policy["permissions"]!["ask"]!.AsArray().Select(node => (string)node!).ShouldBe(["Read", "Grep"]);
+        policy["permissions"]!["allow"]!.AsArray().ShouldBeEmpty();
+        string[] deny = [.. policy["permissions"]!["deny"]!.AsArray().Select(node => (string)node!)];
+        deny.ShouldContain("Glob");
+        deny.ShouldContain("Edit");
+        deny.ShouldContain("Write");
+        deny.ShouldContain(SpawnContract.RunTool);
+        deny.ShouldContain("Edit(//d/runs/t1/skills/**)");
+        SpawnContract.CliToolsFor(["Grep", "Read"]).ShouldBe(["Read", "Grep"]);
+        SpawnContract.CliToolsFor(["Bash"]).ShouldBe([SpawnContract.RunTool]);
+    }
+
+    [Fact]
+    public void A_text_only_agent_gets_its_instructions_and_no_skills_folder()
+    {
+        List<string> arguments = SpawnContract.Arguments("sonnet", new NewSession(Guid.Parse(Recorded.Session)), [], bridge: null, "/d/runs/t1/instructions.md", skillsDirectory: null);
+
+        arguments[arguments.IndexOf("--tools") + 1].ShouldBe(string.Empty);
+        arguments[arguments.IndexOf("--append-system-prompt-file") + 1].ShouldBe("/d/runs/t1/instructions.md");
+        arguments.ShouldNotContain("--add-dir");
+    }
+
+    [Fact]
+    public void The_full_set_with_no_skills_is_the_2b_policy_byte_for_byte()
+    {
+        PolicyPaths paths = new("/d", "/h/.claude", "/w");
+
+        SpawnContract.Policy(paths, ["Bash", "Write", "Edit", "Glob", "Grep", "Read"]).ShouldBe(SpawnContract.Policy(paths));
     }
 
     [Fact]

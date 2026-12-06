@@ -12,7 +12,8 @@ namespace Saffron.Providers.ClaudeCode;
 /// <param name="WorkingDirectory">The thread's folder: readable again inside the hidden data folder.</param>
 /// <param name="Kind">Which protected set the deny rules name (feature 0004, section 5.1).</param>
 /// <param name="WriteProtected">The git dir, the common dir and a tree hooks folder: file tools may not write them (section 5.3). From slice 2e commands are kept off them by Saffron's sandbox, not by <c>denyWrite</c>.</param>
-public sealed record PolicyPaths(string DataDirectory, string ClaudeHome, string WorkingDirectory, FolderKind Kind = FolderKind.Scratchpad, IReadOnlyList<string>? WriteProtected = null);
+/// <param name="ReadOnly">The thread's skills folder (feature 0007, V3a-3): readable, and every edit in it denied.</param>
+public sealed record PolicyPaths(string DataDirectory, string ClaudeHome, string WorkingDirectory, FolderKind Kind = FolderKind.Scratchpad, IReadOnlyList<string>? WriteProtected = null, IReadOnlyList<string>? ReadOnly = null);
 
 /// <summary>What a turn with tools needs to reach the hub (feature 0003, sections 2.4 and 3.1). The capability is secret: never logged or written.</summary>
 public sealed record BridgeLaunch(string ExecutablePath, string Endpoint, string Capability, PolicyPaths Paths);
@@ -35,8 +36,10 @@ public static class SpawnContract
     /// and the isolation canary in the preflight (section 7). 7 and 8: review rounds 3 and 4 of slice 2c (the git pin). 9:
     /// slice 2e (feature 0006, section 3.6; proposal 0002, section 6): Bash removed, the bridge's <c>run</c> allowed, the
     /// <c>sandbox</c> keys and the three Bash deny rules gone, <c>init</c> no longer checks <c>sandbox_enabled</c>.
+    /// 10: slice 3a (feature 0007, section 4): any subset of the tools, those not granted denied by name; the agent's
+    /// instructions with <c>--append-system-prompt-file</c>; its skills with <c>--add-dir</c>, every edit in them denied.
     /// </summary>
-    public const int Version = 9;
+    public const int Version = 10;
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -240,18 +243,29 @@ public static class SpawnContract
     /// </summary>
     public static string PolicySettings { get; } = WriteTextOnlyPolicy();
 
-    /// <summary>The granted set is the empty set (a text-only turn) or exactly <see cref="GrantedTools"/>, in any order.</summary>
+    /// <summary>The granted set is any subset of <see cref="GrantedTools"/>, each once, in any order (contract 10: an agent's <c>tools:</c>).</summary>
     public static bool IsSupportedToolSet(IReadOnlyCollection<string> tools)
     {
         ArgumentNullException.ThrowIfNull(tools);
-        return tools.Count == 0 || (tools.Count == GrantedTools.Count && tools.Distinct(StringComparer.Ordinal).Count() == GrantedTools.Count && tools.All(GrantedTools.Contains));
+        return tools.Distinct(StringComparer.Ordinal).Count() == tools.Count && tools.All(GrantedTools.Contains);
     }
 
-    /// <summary>What the CLI is checked against for Core's granted set: none for a text-only turn, else <see cref="CliTools"/>.</summary>
+    /// <summary>The granted file tools, in <see cref="Tools"/>'s order: what <c>--tools</c> passes.</summary>
+    public static IReadOnlyList<string> FileToolsFor(IReadOnlyCollection<string> granted)
+    {
+        ArgumentNullException.ThrowIfNull(granted);
+        return [.. Tools.Where(granted.Contains)];
+    }
+
+    /// <summary>
+    /// What the CLI's <c>init</c> must list for Core's granted set: none for a text-only turn, else the granted file tools
+    /// and, when the command tool is granted, the bridge's <see cref="RunTool"/>. A tool the policy denies by name is not
+    /// listed (checked on 2.1.337, feature 0007, section 9).
+    /// </summary>
     public static IReadOnlyList<string> CliToolsFor(IReadOnlyCollection<string> granted)
     {
         ArgumentNullException.ThrowIfNull(granted);
-        return granted.Count == 0 ? [] : CliTools;
+        return granted.Count == 0 ? [] : [.. FileToolsFor(granted), .. granted.Contains(CoreCommandTool) ? (string[])[RunTool] : []];
     }
 
     /// <summary>
@@ -260,13 +274,15 @@ public static class SpawnContract
     /// so no Bash). Without (departure X2b-B1): slice 2a's text-only contract, with <c>--permission-prompts none</c> and no
     /// bridge. Departure X-1: never <c>--permission-mode</c>.
     /// </summary>
-    public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null)
+    /// <param name="instructionsFile">The agent's instructions, added to the CLI's own system prompt (V3a-1); null for none.</param>
+    /// <param name="skillsDirectory">The agent's skills, readable through <c>--add-dir</c> (V3a-3); null for none.</param>
+    public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null, string? instructionsFile = null, string? skillsDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tools);
         if (!IsSupportedToolSet(tools))
         {
-            throw new NotSupportedException("This adapter runs with no tools or with the five file tools and the command tool.");
+            throw new NotSupportedException("This adapter runs with a subset of the five file tools and the command tool.");
         }
 
         if (tools.Count > 0 && bridge is null)
@@ -291,10 +307,19 @@ public static class SpawnContract
             [
                 "--mcp-config", McpConfig(bridge!.ExecutablePath),
                 "--disable-slash-commands",
-                "--tools", string.Join(',', Tools),
+                "--tools", string.Join(',', FileToolsFor(tools)),
                 "--permission-prompt-tool", PromptTool,
-                "--settings", Policy(bridge.Paths),
+                "--settings", Policy(bridge.Paths, tools),
             ]);
+            if (skillsDirectory is not null)
+            {
+                arguments.AddRange(["--add-dir", skillsDirectory]);
+            }
+        }
+
+        if (instructionsFile is not null)
+        {
+            arguments.AddRange(["--append-system-prompt-file", instructionsFile]);
         }
 
         arguments.AddRange(["--model", modelAlias]);
@@ -334,7 +359,7 @@ public static class SpawnContract
         ArgumentNullException.ThrowIfNull(request);
         bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
-            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge),
+            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null),
             Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
                 : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
@@ -393,28 +418,51 @@ public static class SpawnContract
     /// guards nothing, and Saffron's own sandbox runs every command. The git deny rules went with Bash: the hub's git guard
     /// and the read-only git folders hold that lock.
     /// </summary>
-    public static string Policy(PolicyPaths paths)
+    /// <param name="granted">Core's granted tools (default every one): a file tool or the command tool not granted is denied by name, which removes it from the model's context.</param>
+    public static string Policy(PolicyPaths paths, IReadOnlyCollection<string>? granted = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
+        granted ??= GrantedTools;
+        bool commands = granted.Contains(CoreCommandTool);
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
             writer.WriteStartObject("permissions");
             writer.WriteStartArray("ask");
-            foreach (string tool in Tools)
+            foreach (string tool in FileToolsFor(granted))
             {
                 writer.WriteStringValue(tool);
             }
 
             writer.WriteEndArray();
             writer.WriteStartArray("allow");
-            writer.WriteStringValue(RunTool);
+            if (commands)
+            {
+                writer.WriteStringValue(RunTool);
+            }
+
             writer.WriteEndArray();
             writer.WriteStartArray("deny");
             foreach (string tool in DeniedTools)
             {
                 writer.WriteStringValue(tool);
+            }
+
+            foreach (string tool in Tools.Where(tool => !granted.Contains(tool)))
+            {
+                writer.WriteStringValue(tool);
+            }
+
+            if (!commands)
+            {
+                writer.WriteStringValue(RunTool);
+            }
+
+            // Feature 0007 (V3a-3): the skills are read, never written. An absolute path is written with a leading "//".
+            foreach (string readOnly in paths.ReadOnly ?? [])
+            {
+                writer.WriteStringValue("Edit(/" + readOnly + "/**)");
             }
 
             writer.WriteStringValue(CoreCommandTool);

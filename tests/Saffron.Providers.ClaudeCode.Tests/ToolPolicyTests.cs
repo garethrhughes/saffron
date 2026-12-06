@@ -250,6 +250,27 @@ public sealed class ToolPolicyTests
     }
 
     /// <summary>A working folder and, beside it, a deep folder outside it, under a new temp folder.</summary>
+    /// <summary>Feature 0007 (V3a-3): the thread's skills folder is read, never written, and nothing beside it is reached.</summary>
+    [Fact]
+    public void The_skills_folder_is_read_only_and_only_it_is_reachable_outside_the_working_folder()
+    {
+        using RealFolders folders = new();
+        File.WriteAllText(Path.Combine(folders.Deep, "SKILL.md"), "x");
+        FolderPolicy policy = FolderPolicy.Scratchpad(folders.Work) with { ReadOnly = [folders.Deep] };
+        string skill = Path.Combine(folders.Deep, "SKILL.md");
+        string beside = Path.Combine(Path.GetDirectoryName(folders.Deep)!, "other.md");
+
+        FolderToolPolicy.Verdict("Read", FilePath(skill), policy, SpawnContract.GrantedTools).ShouldBe(ToolVerdict.Allowed);
+        FolderToolPolicy.Verdict("Grep", $$"""{"pattern":"x","path":"{{folders.Deep}}"}""", policy, SpawnContract.GrantedTools).ShouldBe(ToolVerdict.Allowed);
+        FolderToolPolicy.Verdict("Glob", $$"""{"pattern":"../**","path":"{{folders.Deep}}"}""", policy, SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict("Edit", FilePath(skill), policy, SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict("Write", FilePath(skill), policy, SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict("Read", FilePath(beside), policy, SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.Verdict("Read", FilePath(skill), FolderPolicy.Scratchpad(folders.Work), SpawnContract.GrantedTools).ShouldBe(ToolVerdict.OutsideFolder);
+        FolderToolPolicy.ListingVerdict(skill + "\nnotes.md", policy, "Grep").ShouldBe(ToolVerdict.Allowed);
+        FolderToolPolicy.ListingVerdict(beside, policy, "Grep").ShouldBe(ToolVerdict.OutsideFolder);
+    }
+
     private sealed class RealFolders : IDisposable
     {
         private readonly string _root = Directory.CreateTempSubdirectory("saffron-policy-").FullName;

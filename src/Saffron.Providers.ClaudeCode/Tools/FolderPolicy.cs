@@ -11,14 +11,20 @@ namespace Saffron.Providers.ClaudeCode.Tools;
 /// Absolute folders commands may not write: the git dir, the common dir, a hooks folder. A file tool in any of them is
 /// refused as <see cref="ToolVerdict.Repository"/>, reads included (section 5.1).
 /// </param>
-public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected)
+/// <param name="ReadOnly">
+/// Absolute folders outside the working folder that Read, Grep and Glob may reach and nothing may write: the thread's
+/// skills (feature 0007, section 4; V3a-3). Empty for a thread with no skill.
+/// </param>
+public sealed record FolderPolicy(string WorkingDirectory, FolderKind Kind, IReadOnlyList<string> WriteProtected, IReadOnlyList<string>? ReadOnly = null)
 {
+    public IReadOnlyList<string> ReadOnlyFolders => ReadOnly ?? [];
+
     public static FolderPolicy Scratchpad(string workingDirectory) => new(workingDirectory, FolderKind.Scratchpad, []);
 
     public static FolderPolicy For(TurnRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return new FolderPolicy(request.WorkingDirectory, request.Folder, request.WriteProtectedDirectories);
+        return new FolderPolicy(request.WorkingDirectory, request.Folder, request.WriteProtectedDirectories, request.SkillsDirectory is string skills ? [skills] : []);
     }
 
     /// <summary>The write-protected folders inside the working folder that are not git folders: a tree hooks folder (section 5.4), relative, '/'-separated.</summary>

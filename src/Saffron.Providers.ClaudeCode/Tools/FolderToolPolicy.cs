@@ -73,6 +73,12 @@ public static class FolderToolPolicy
 
     private static ToolVerdict GrantedVerdict(string name, JsonElement root, FolderPolicy folder)
     {
+        // Feature 0007 (V3a-3): a read in one of the thread's read-only folders, its skills. A write there is outside below.
+        if (ReadsReadOnlyFolder(name, root, folder))
+        {
+            return name == "Glob" && Text(root, "pattern") is string skillPattern && PatternLeaves(skillPattern) ? ToolVerdict.OutsideFolder : ToolVerdict.Allowed;
+        }
+
         string workingDirectory = folder.WorkingDirectory;
         bool outside = name switch
         {
@@ -105,6 +111,21 @@ public static class FolderToolPolicy
         bool kept = folder.Kind == FolderKind.Scratchpad ? IsPlaceholder(written, workingDirectory) : IsProjectProtected(written, folder);
         return kept ? ToolVerdict.Protected : ToolVerdict.Allowed;
     }
+
+    /// <summary>A Read of a file, or a Grep or Glob of a folder, inside one of the policy's read-only folders.</summary>
+    private static bool ReadsReadOnlyFolder(string name, JsonElement root, FolderPolicy folder)
+    {
+        string? path = name switch
+        {
+            "Read" => Text(root, "file_path"),
+            "Grep" or "Glob" => Text(root, "path"),
+            _ => null,
+        };
+        return path is not null && InReadOnlyFolder(path, folder);
+    }
+
+    private static bool InReadOnlyFolder(string path, FolderPolicy folder) =>
+        !path.StartsWith(Home, StringComparison.Ordinal) && folder.ReadOnlyFolders.Any(readOnly => FolderPaths.IsInside(Unresolved(path, folder.WorkingDirectory), readOnly));
 
     /// <summary>
     /// A path or pattern the call names that is in a git folder: the file's path; a search's folder; a Glob's pattern or a
@@ -274,8 +295,12 @@ public static class FolderToolPolicy
     /// its input said. Each line is taken as a path (a count's <c>:N</c> taken off), relative to the folder; a line
     /// that is not a path (<c>Found 2 files</c>) reads as a name inside it.
     /// </summary>
-    public static bool ListsPathOutside(string text, string workingDirectory)
+    public static bool ListsPathOutside(string text, string workingDirectory) => ListsPathOutside(text, workingDirectory, []);
+
+    /// <summary>As <see cref="ListsPathOutside(string, string)"/>; an entry inside one of <paramref name="readOnly"/> is not outside.</summary>
+    public static bool ListsPathOutside(string text, string workingDirectory, IReadOnlyList<string> readOnly)
     {
+        ArgumentNullException.ThrowIfNull(readOnly);
         ArgumentNullException.ThrowIfNull(text);
         foreach (string line in text.Split('\n'))
         {
@@ -285,7 +310,8 @@ public static class FolderToolPolicy
                 continue;
             }
 
-            if (EntryOutside(entry, workingDirectory))
+            // Only an absolute entry can be in a read-only folder: a relative one is the working folder's.
+            if (EntryOutside(entry, workingDirectory) && (!Path.IsPathRooted(entry) || readOnly.All(folder => EntryOutside(entry, folder))))
             {
                 return true;
             }
@@ -309,7 +335,7 @@ public static class FolderToolPolicy
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(folder);
-        if (ListsPathOutside(text, folder.WorkingDirectory))
+        if (ListsPathOutside(text, folder.WorkingDirectory, folder.ReadOnlyFolders))
         {
             return ToolVerdict.OutsideFolder;
         }
