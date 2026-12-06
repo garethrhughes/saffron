@@ -37,7 +37,7 @@ public sealed record CheckpointInFlight(string ThreadId, long Seq, string Text, 
 /// <summary>Inserts the message event at the reserved sequence number and deletes the in-flight row.</summary>
 public sealed record CloseInFlight(StoredEvent Message) : WriteOp;
 
-/// <summary>Removes the thread; its events and any in-flight row go with it.</summary>
+/// <summary>Removes the thread; its events, any in-flight row and its copy go with it, and content no other thread copied.</summary>
 public sealed record DeleteThread(string ThreadId) : WriteOp;
 
 /// <param name="ValueJson">Null removes the setting.</param>
@@ -102,6 +102,23 @@ public sealed record SnapshotRecord(
 
 /// <summary>Written in the same flushed command as its <c>snapshot</c> event (section 6.3).</summary>
 public sealed record InsertSnapshot(SnapshotRecord Snapshot) : WriteOp;
+
+/// <summary>One file of a copied definition: an agent file, or a file of a skill ('/'-separated path inside its folder).</summary>
+public sealed record DefinitionFileCopy(string Path, string Hash, byte[] Bytes);
+
+/// <summary>
+/// The thread's copy of its agent and skills (feature 0007, section 3): written once, with the thread, and never
+/// changed. Internal data (definitions may name project details): never logged. Goes with its thread.
+/// </summary>
+/// <param name="AgentFile">The agent file; its <c>Path</c> is the file name.</param>
+public sealed record ThreadCopyRecord(string ThreadId, string AgentName, string AgentRoot, DefinitionFileCopy AgentFile, IReadOnlyList<SkillCopyRecord> Skills);
+
+/// <param name="Root">"project" or "home".</param>
+/// <param name="ManifestHash">Over every file's path and hash (<c>DefinitionStore.ManifestHash</c>).</param>
+public sealed record SkillCopyRecord(string Name, string Root, string ManifestHash, IReadOnlyList<DefinitionFileCopy> Files);
+
+/// <summary>Written in the same command as the thread's <see cref="InsertThread"/>. A content hash already stored is not written again.</summary>
+public sealed record InsertThreadCopy(ThreadCopyRecord Copy) : WriteOp;
 
 /// <param name="Flush">Commit at once; the write completes after the commit (feature brief 0001, section 3.3).</param>
 /// <param name="ThreadId">The thread whose run is stopped if this cannot be written. Null when no run depends on it.</param>
@@ -198,4 +215,7 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>A thread's snapshots, in <c>n</c> order (feature 0005, section 7.1). Empty for a thread with none.</summary>
     Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>The thread's copy of its agent and skills, or null for a thread with no agent (feature 0007, section 3).</summary>
+    Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken);
 }

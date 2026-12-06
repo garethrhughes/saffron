@@ -29,6 +29,7 @@ public static class MigrationScripts
         [3] = "ab1be49226fa296184f468b06bb2e73449ac7f5c4f33cad4e78c762ef82c9373",
         [4] = "a35f84ec4438c3963edfade37963ebd6b233425935915aed0f02cba9fc68b393",
         [5] = "13499f4223c0307612cffa81db92e6f8df0f527aee87160e91acd7846b87a6ef",
+        [6] = "1e889b330a8ba0dadf0e1a09efa0874a23f6525a7f843e73a07f44702f69268f",
     };
 
     public static IReadOnlyList<MigrationScript> Embedded { get; } = Load();

@@ -93,5 +93,7 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 
     public Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadSnapshotsAsync(threadId, cancellationToken);
 
+    public Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken) => inner.ReadThreadCopyAsync(threadId, cancellationToken);
+
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }

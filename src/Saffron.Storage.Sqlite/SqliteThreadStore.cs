@@ -269,6 +269,58 @@ public sealed partial class SqliteThreadStore : IThreadStore
         },
         cancellationToken);
 
+    public Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand definitions = connection.CreateCommand();
+            definitions.CommandText = "SELECT d.kind, d.name, d.root, d.hash, c.bytes FROM thread_definition d LEFT JOIN definition_content c ON c.hash = d.hash WHERE d.thread_id = $thread ORDER BY d.kind, d.position";
+            definitions.Parameters.AddWithValue("$thread", threadId);
+            (string Name, string Root, DefinitionFileCopy File)? agent = null;
+            List<(string Name, string Root, string Hash)> skills = [];
+            using (SqliteDataReader reader = definitions.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    if (reader.GetString(0) == "agent")
+                    {
+                        agent = (reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), (byte[])reader.GetValue(4)));
+                    }
+                    else
+                    {
+                        skills.Add((reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+                    }
+                }
+            }
+
+            if (agent is not { } found)
+            {
+                return null;
+            }
+
+            using SqliteCommand files = connection.CreateCommand();
+            files.CommandText = "SELECT f.skill, f.path, f.hash, c.bytes FROM thread_definition_file f JOIN definition_content c ON c.hash = f.hash WHERE f.thread_id = $thread ORDER BY f.skill, f.path";
+            files.Parameters.AddWithValue("$thread", threadId);
+            Dictionary<string, List<DefinitionFileCopy>> bySkill = new(StringComparer.Ordinal);
+            using (SqliteDataReader reader = files.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    string skill = reader.GetString(0);
+                    if (!bySkill.TryGetValue(skill, out List<DefinitionFileCopy>? list))
+                    {
+                        bySkill[skill] = list = [];
+                    }
+
+                    list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3)));
+                }
+            }
+
+            return (ThreadCopyRecord?)new ThreadCopyRecord(
+                threadId, found.Name, found.Root, found.File,
+                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))]);
+        },
+        cancellationToken);
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -655,6 +707,31 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 break;
             case DeleteThread delete:
                 Execute(transaction, "DELETE FROM thread WHERE id = $a", delete.ThreadId);
+                // Feature 0007, AC-9: content no remaining thread copied goes with the last thread that did.
+                Execute(
+                    transaction,
+                    "DELETE FROM definition_content WHERE hash NOT IN (SELECT hash FROM thread_definition WHERE kind = 'agent' UNION SELECT hash FROM thread_definition_file)");
+                break;
+            case InsertThreadCopy { Copy: var copy }:
+                InsertContent(transaction, copy.AgentFile);
+                Execute(
+                    transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'agent', $b, $c, $d, 0)",
+                    copy.ThreadId, copy.AgentName, copy.AgentRoot, copy.AgentFile.Hash);
+                for (int index = 0; index < copy.Skills.Count; index++)
+                {
+                    SkillCopyRecord skill = copy.Skills[index];
+                    Execute(
+                        transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'skill', $b, $c, $d, $e)",
+                        copy.ThreadId, skill.Name, skill.Root, skill.ManifestHash, index);
+                    foreach (DefinitionFileCopy file in skill.Files)
+                    {
+                        InsertContent(transaction, file);
+                        Execute(
+                            transaction, "INSERT INTO thread_definition_file (thread_id, skill, path, hash) VALUES ($a, $b, $c, $d)",
+                            copy.ThreadId, skill.Name, file.Path, file.Hash);
+                    }
+                }
+
                 break;
             case SetSetting { ValueJson: null } setting:
                 Execute(transaction, "DELETE FROM setting WHERE key = $a", setting.Key);
@@ -719,6 +796,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 throw new SqliteException("Unknown write: " + op.GetType().Name, SqliteError);
         }
     }
+
+    private void InsertContent(SqliteTransaction transaction, DefinitionFileCopy file) =>
+        Execute(transaction, "INSERT INTO definition_content (hash, bytes) VALUES ($a, $b) ON CONFLICT (hash) DO NOTHING", file.Hash, file.Bytes);
 
     private void InsertEvent(SqliteTransaction transaction, StoredEvent stored) => Execute(
         transaction, "INSERT INTO event (thread_id, seq, step_execution_id, kind, ts, payload_json, blob_ref, ref_seq) VALUES ($a, $b, $c, $d, $e, $f, $g, $h)",
