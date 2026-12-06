@@ -150,7 +150,7 @@ public static class RunSentences
             RunErrorKind.StorageFailed => "Saffron couldn't save this thread.",
             _ => ForError(card.Kind, card.RetryAfter, words, zone),
         };
-        bool saysSaved = card.CanRetry && card.ToolCallsFinished > 0 && card.Kind is not (RunErrorKind.UsageLimit or RunErrorKind.ClosedWhileWaiting);
+        bool saysSaved = card.CanRetry && card.ToolCallsFinished > 0 && card.Kind is not (RunErrorKind.UsageLimit or RunErrorKind.ClosedWhileWaiting or RunErrorKind.OutputInvalid);
         return saysSaved ? $"{kind} {EverythingSaved}" : kind;
     }
 

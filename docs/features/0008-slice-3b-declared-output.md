@@ -1,7 +1,7 @@
 # 0008 — Slice 3b: declared output
 
 **Date:** 2026-12-07
-**Status:** Building on `main`: steps 1 (Core and engine) and 2 (adapter, spawn contract 11) built and checked live; step 3 (the thread view) next.
+**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86). Owed: an infosec review, and a `check-live.sh` scenario that shows the returned block in the app.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "continue with next part of the slice", after 3a
 ([feature 0007](0007-slice-3a-agent-and-skill-files.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -172,14 +172,14 @@ Checked on CLI 2.1.337 (section 9):
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | The agent's returned JSON is stored in the `step_finished` event in `saffron.db` (class `internal`, as the agent's messages are). Nothing of it is logged (AC-7) |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | The agent's returned JSON is stored in the `step_finished` event in `saffron.db` (class `confidential`, as the agent's messages are). Nothing of it is logged (AC-7) |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The JSON is the agent's own reply; the declaration's field names and `shows` reach the same provider as the instructions do since 3a |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | It is an event of the thread and goes with it, as every event does |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Same provider, same call; a retry is one more call of the same kind |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
 
 **Result:** one Yes (Q1), covered by the existing assessment [PIA 0001](../privacy/0001-architecture-plan.md): the event
-log already holds the agent's messages; the data inventory's event row gains the returned JSON when the build lands.
+log already holds the agent's messages; the data inventory's event row names the returned JSON (added with the build).
 
 ## Risks
 

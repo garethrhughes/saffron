@@ -599,6 +599,28 @@ public static class Metrics
     }
 
     /// <summary>
+    /// PLACEHOLDER (feature 0008, DQ-86): what an agent returned, after WsDone's step card (lines 88 to 93): a 1px box,
+    /// radius 10, padding 12 by 9; the "Returned" eyebrow, then each field, its name 10 before the value and fields 6 apart;
+    /// a one_of value in WsDone's pill (1px, fully round, 10 by 3).
+    /// </summary>
+    public static class ReturnedBlock
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public const double PaddingHorizontal = 12;
+        public const double PaddingVertical = 9;
+        public const double FieldGap = 6;
+        public const double NameGap = 10;
+        public const double LineGap = 2;
+        public const double PillRadius = 999;
+        public const double PillPaddingHorizontal = 10;
+        public const double PillPaddingVertical = 3;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+        public static readonly Thickness PillPadding = new(PillPaddingHorizontal, PillPaddingVertical);
+    }
+
+    /// <summary>
     /// The Events view of the right-hand panel (DQ-16, docs/design/ThreadSingle.dc.html, aside "Events"): rows 30 high,
     /// 16 in from the panel's edges, the seq, the time, the kind and the fields 10 apart, all Geist Mono 12; a filter
     /// field 16 in, 10 above the list.

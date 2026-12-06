@@ -590,6 +590,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             case UserMessageItem user:
                 yield return new UserMessageRow(user.Seq, user.Text);
                 break;
+            case ReturnedItem returned:
+                yield return new ReturnedRow(returned);
+                break;
+            case AskedAgainItem asked:
+                yield return new AskedAgainRow(asked.Seq);
+                break;
             case ToolCallItem tool:
                 yield return new ToolCallRow(tool, GroupPosition.Only);
                 break;
