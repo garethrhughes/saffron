@@ -14,6 +14,10 @@
          version is checked at run time, ADR 0045) and the keychain (libsecret; ADR 0007). -->
     <DebDepends>libgtk-4-1 (&gt;= 4.12.0), bubblewrap, libseccomp2, git, libsecret-1-0</DebDepends>
     <DebDescription>Run coding agents and workflows against your project folders</DebDescription>
+    <!-- The packages' version (.deb, AppImage): the product version and a build number, so every package installs over
+         the one before. The build number is the UTC minute of the build unless -p:SaffronBuildNumber= gives one. -->
+    <SaffronBuildNumber Condition="'$(SaffronBuildNumber)' == ''">$([System.DateTime]::UtcNow.ToString("yyyyMMddHHmm"))</SaffronBuildNumber>
+    <ApplicationDisplayVersion>$(Version)+$(SaffronBuildNumber)</ApplicationDisplayVersion>
     <!-- The element-box dump and fixtures the fidelity check drives (ADR 0015). Debug builds have them;
          pass -p:SaffronFidelityHooks=true to add them to another configuration. Release builds do not. -->
     <SaffronFidelityHooks Condition="'$(SaffronFidelityHooks)' == '' and '$(Configuration)' == 'Debug'">true</SaffronFidelityHooks>

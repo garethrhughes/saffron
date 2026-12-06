@@ -30,7 +30,7 @@
 
     <Product>Saffron</Product>
     <Authors>Gareth Hughes</Authors>
-    <Version>0.0.0</Version>
+    <Version>0.1.0</Version>
     <NeutralLanguage>en</NeutralLanguage>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
