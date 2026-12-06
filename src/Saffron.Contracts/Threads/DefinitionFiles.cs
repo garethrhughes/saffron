@@ -33,7 +33,7 @@ public sealed record DefinitionSaved(DefinitionRef Ref, string Version) : Defini
 
 public enum DefinitionSaveRefusal
 {
-    /// <summary>Saffron's parser refuses the text; <see cref="DefinitionNotSaved.Detail"/> is the reason with its line.</summary>
+    /// <summary>Saffron's parser refuses the text; <see cref="DefinitionNotSaved.Detail"/> is the reason, <see cref="DefinitionNotSaved.Line"/> its line.</summary>
     Problem,
 
     /// <summary>The file changed on disk since it was opened.</summary>
@@ -49,5 +49,5 @@ public enum DefinitionSaveRefusal
     Gone,
 }
 
-/// <summary>Nothing was written.</summary>
-public sealed record DefinitionNotSaved(DefinitionSaveRefusal Reason, string? Detail = null) : DefinitionSaveResult;
+/// <summary>Nothing was written. <see cref="Line"/> is the line of the text a <see cref="DefinitionSaveRefusal.Problem"/> is on, when it has one (DQ-88).</summary>
+public sealed record DefinitionNotSaved(DefinitionSaveRefusal Reason, string? Detail = null, int? Line = null) : DefinitionSaveResult;

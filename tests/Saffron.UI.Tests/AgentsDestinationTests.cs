@@ -82,15 +82,128 @@ public sealed class AgentsDestinationTests : IDisposable
         Agents.Text += "Again.\n";
         await Agents.SaveCommand.ExecuteAsync(null);
         await _harness.Ui.Until(() => Agents.HasStatus);
-        Agents.Status.ShouldBe("Not saved: the file changed on disk since it was opened.");
+        Agents.Status.ShouldBe(AgentsViewModel.ChangedOnDisk);
         Agents.ShowsReload.ShouldBeTrue();
         Agents.IsDirty.ShouldBeTrue();
 
-        Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "developer.md, line 2: The name is missing.");
+        Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "The name is missing.", 2);
         await Agents.SaveCommand.ExecuteAsync(null);
-        await _harness.Ui.Until(() => Agents.Status.Contains("line 2", StringComparison.Ordinal));
-        Agents.Status.ShouldBe("Not saved. developer.md, line 2: The name is missing.");
+        await _harness.Ui.Until(() => Agents.Status.Contains("Line 2", StringComparison.Ordinal));
+        Agents.Status.ShouldBe("Not saved. Line 2: The name is missing.");
         Agents.ShowsReload.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_AgentsMarkdown_fixture_opens_developer_with_its_third_line_edited_as_the_frame_draws()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.AgentsMarkdown)!);
+        ThreadSource place = new ProjectSource("saffron");
+        AgentsViewModel agents = new(harness.Services, () => place, (_, _) => Task.CompletedTask, _ => Task.FromResult(false));
+        agents.OpenWhenShown(Developer, Fixtures.EditedDefinition(Fixtures.AgentsMarkdown));
+
+        await agents.ShowAsync();
+        await harness.Ui.Until(() => agents.IsDirty);
+
+        agents.ChangedLines.ShouldBe([3]);
+        agents.Line.ShouldBe(SaveLine.Unsaved);
+        agents.Text.Split('\n').Length.ShouldBe(20);
+        agents.Agents.Single(row => row.HasChanges).Name.ShouldBe("developer");
+    }
+
+    [Fact]
+    public async Task A_clean_file_says_Saved_and_Save_is_not_available()
+    {
+        await ShowAsync();
+
+        (Agents.Line, Agents.ShowsDiscard, Agents.SaveCommand.CanExecute(null)).ShouldBe((SaveLine.Saved, false, false));
+    }
+
+    [Fact]
+    public async Task Changes_show_Unsaved_changes_with_Discard_and_Save_and_the_rows_accent_dot()
+    {
+        await ShowAsync();
+
+        Agents.Text += "\nMore.\n";
+
+        (Agents.Line, Agents.ShowsDiscard, Agents.SaveCommand.CanExecute(null)).ShouldBe((SaveLine.Unsaved, true, true));
+        Agents.Agents.Single(row => row.Name == "developer").HasChanges.ShouldBeTrue();
+        Agents.Agents.Where(row => row.Name != "developer").ShouldAllBe(row => !row.HasChanges);
+    }
+
+    [Fact]
+    public async Task Try_in_a_thread_says_why_it_is_not_available_while_there_are_changes()
+    {
+        await ShowAsync();
+        Agents.TryTooltip.ShouldBeEmpty();
+
+        Agents.Text += "\nMore.\n";
+
+        (Agents.CanTry, Agents.TryTooltip).ShouldBe((false, "Save or discard your changes first."));
+    }
+
+    [Fact]
+    public async Task Discard_puts_the_saved_text_back_without_asking()
+    {
+        await ShowAsync();
+        string saved = Agents.Text;
+        Agents.Text += "\nMore.\n";
+
+        Agents.DiscardCommand.Execute(null);
+
+        (Agents.Text, Agents.IsDirty, Agents.Line).ShouldBe((saved, false, SaveLine.Saved));
+        _harness.Dialogs.Current.ShouldBeNull();
+        Agents.Agents.ShouldAllBe(row => !row.HasChanges);
+    }
+
+    [Fact]
+    public async Task The_lines_changed_since_the_save_are_marked_for_the_gutter()
+    {
+        await ShowAsync();
+        string[] lines = Agents.Text.Split('\n');
+        lines[2] = lines[2] + " Edited.";
+
+        Agents.Text = string.Join('\n', lines);
+
+        Agents.ChangedLines.ShouldBe([3]);
+    }
+
+    [Fact]
+    public async Task A_refusal_names_its_line_and_marks_it_in_the_editor()
+    {
+        await ShowAsync();
+        Agents.Text += "\nMore.\n";
+        Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "tests lists a choice twice.", 7);
+
+        await Agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => Agents.Line == SaveLine.Refused);
+
+        (Agents.Status, Agents.RefusedLine, Agents.ShowsDiscard).ShouldBe(("Not saved. Line 7: tests lists a choice twice.", 7, true));
+    }
+
+    [Fact]
+    public async Task A_file_changed_on_disk_offers_only_Reload()
+    {
+        await ShowAsync();
+        Agents.Text += "\nMore.\n";
+        Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
+
+        await Agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => Agents.Line == SaveLine.ChangedOnDisk);
+
+        (Agents.Status, Agents.ShowsReload, Agents.ShowsDiscard, Agents.ShowsSave).ShouldBe(("The file changed on disk since you opened it.", true, false, false));
+    }
+
+    [Fact]
+    public async Task A_skill_opens_its_SKILL_md_in_the_same_editor_and_cannot_be_tried()
+    {
+        DefinitionRef skill = new(DefinitionKind.Skill, "ci-local", AgentOrigin.Project);
+        Threads.DefinitionFiles[skill] = new DefinitionDocument(skill, ".saffron/skills/ci-local/SKILL.md", "---\nname: ci-local\ndescription: Runs CI.\n---\n", "v1", null);
+        await ShowAsync();
+
+        Agents.Skills.Single(row => row.Name == "ci-local").SelectCommand.Execute(Agents.Skills.Single(row => row.Name == "ci-local"));
+        await _harness.Ui.Until(() => Agents.Name == "ci-local");
+
+        (Agents.EditorLabel, Agents.ShownPath, Agents.CanTry).ShouldBe(("SKILL.md", ".saffron/skills/ci-local/SKILL.md", false));
     }
 
     [Fact]
@@ -102,7 +215,7 @@ public sealed class AgentsDestinationTests : IDisposable
         Rail(RailDestination.Workspace);
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.Dialogs.Current!.Title.ShouldBe(AgentsViewModel.DiscardTitle);
-        _harness.Dialogs.Current.Body[0].ShouldBe(new DialogRun("developer", DialogRunStyle.Strong));
+        _harness.Dialogs.Current.Body.ShouldBe([new DialogRun("developer", DialogRunStyle.Strong), new DialogRun(" has changes that aren't saved.")]);
         _harness.Dialogs.Choose(0);
         _shell.SelectedDestination.ShouldBe(RailDestination.AgentsAndSkills);
         Agents.IsDirty.ShouldBeTrue();
@@ -164,9 +277,10 @@ public sealed class AgentsDestinationTests : IDisposable
     }
 
     [Fact]
-    public async Task Import_a_skill_runs_the_import_into_the_place_and_reads_the_list_again()
+    public async Task Import_from_a_folder_runs_the_import_into_the_place_and_reads_the_list_again()
     {
         await ShowAsync();
+        AgentsViewModel.ImportItem.ShouldBe("Import from a folder…");
         int lists = Threads.DefinitionLists.Count;
         _harness.Folders.Answer = "/home/someone/code/skills";
         Threads.ImportPreview = new ImportPreview("p1", "skills", ImportTarget.Project, "saffron", [], ["ci-local"], [], 0);

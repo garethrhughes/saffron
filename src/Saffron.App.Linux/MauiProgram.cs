@@ -116,5 +116,30 @@ public static partial class MauiProgram
         CssClassOf: ControlClasses.GetClass,
         CssClassProperty: ControlClasses.ClassProperty.PropertyName,
         EditorKey: ComposerView.HandleKey,
-        EditorNaturalHeight: ComposerView.ApplyNaturalHeight);
+        EditorNaturalHeight: ComposerView.ApplyNaturalHeight,
+        EditorGutter: GutterOf);
+
+    /// <summary>The line gutter the UI declares on an editor (DQ-88), in the platform's terms; null when it has none.</summary>
+    private static Gtk4EditorGutter? GutterOf(Microsoft.Maui.Controls.BindableObject editor)
+    {
+        if (!EditorGutter.GetShows(editor))
+        {
+            return null;
+        }
+
+        return new Gtk4EditorGutter(
+            [.. EditorGutter.GetChanged(editor)],
+            EditorGutter.GetMarked(editor),
+            Number: Colour(EditorGutter.GetNumberColor(editor), Metrics.Agents.GutterNumberOpacity),
+            Bar: Colour(EditorGutter.GetBarColor(editor), 1),
+            MarkedBar: Colour(EditorGutter.GetMarkedColor(editor), 1),
+            MarkedTint: Colour(EditorGutter.GetMarkedColor(editor), Metrics.Agents.GutterTintOpacity),
+            Width: Metrics.Agents.GutterWidth,
+            BarLeft: Metrics.Agents.GutterLeft,
+            BarWidth: Metrics.Agents.GutterBarWidth,
+            NumberEnd: Metrics.Agents.GutterNumberEnd);
+    }
+
+    private static Gtk4Colour Colour(Microsoft.Maui.Graphics.Color? colour, double opacity) =>
+        colour is null ? default : new Gtk4Colour(colour.Red, colour.Green, colour.Blue, colour.Alpha * opacity);
 }

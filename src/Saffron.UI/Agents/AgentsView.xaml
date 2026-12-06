@@ -60,7 +60,8 @@
 
             <c:ContentButton Grid.Column="2" Variant="Raised" d:DesignId.Id="button:Try in a thread" VerticalOptions="Center"
                              Command="{Binding TryInThreadCommand}" IsEnabled="{Binding CanTry}"
-                             SemanticProperties.Description="{x:Static a:AgentsViewModel.TryButton}">
+                             SemanticProperties.Description="{x:Static a:AgentsViewModel.TryButton}"
+                             ToolTipProperties.Text="{Binding TryTooltip}">
                 <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
                         Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
                     <Border.StrokeShape>
@@ -92,35 +93,68 @@
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.EditorRadius}" />
                     </Border.StrokeShape>
+                    <!-- The line-number gutter, the accent bar beside changed lines and a refused line tinted (DQ-88). -->
                     <Editor Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.DefinitionEditor}"
                             TextColor="{DynamicResource Color.TextPrimary}" AutoSize="Disabled"
                             IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.DefinitionEditor}"
+                            c:EditorGutter.Shows="True"
+                            c:EditorGutter.Changed="{Binding ChangedLines}"
+                            c:EditorGutter.Marked="{Binding RefusedLine}"
+                            c:EditorGutter.NumberColor="{DynamicResource Color.TextSecondary}"
+                            c:EditorGutter.BarColor="{DynamicResource Color.Accent}"
+                            c:EditorGutter.MarkedColor="{DynamicResource Color.Danger}"
                             SemanticProperties.Description="{Binding EditorLabel}" />
                 </Border>
-                <!-- Under the editor: why the text was not saved or does not load, Reload, and Save (DQ-88). -->
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.HeaderGap}">
-                    <Label Grid.Column="0" Text="{Binding Status}" Style="{StaticResource Text.CaptionWrap}"
-                           TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center" IsVisible="{Binding HasStatus}" />
+                <!-- Under the editor (AgentsSheet, DQ-88): Saved, Unsaved changes, a refusal or a change on disk; Reload,
+                     Discard and Save (filled while there are changes; Ctrl+S anywhere on the screen). -->
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.SaveLineGap}"
+                      MinimumHeightRequest="{x:Static d:Metrics+Agents.SaveLineMinHeight}">
+                    <Label Grid.Column="0" Text="{x:Static a:AgentsViewModel.SavedLine}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" IsVisible="{Binding ShowsSaved}" />
+                    <HorizontalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Agents.SaveLineMarkGap}" VerticalOptions="Center"
+                                           IsVisible="{Binding ShowsUnsaved}">
+                        <Ellipse WidthRequest="{x:Static d:Metrics+Agents.SaveLineDot}" HeightRequest="{x:Static d:Metrics+Agents.SaveLineDot}"
+                                 Fill="{DynamicResource Color.Accent}" VerticalOptions="Center" />
+                        <Label Text="{x:Static a:AgentsViewModel.UnsavedLine}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Agents.SaveLineMarkGap}"
+                          VerticalOptions="Center" IsVisible="{Binding ShowsRefused}">
+                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Cross}"
+                              c:Icon.Size="{x:Static d:Metrics+Agents.SaveLineIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Agents.SaveLineCrossStroke}"
+                              Stroke="{DynamicResource Color.Danger}" VerticalOptions="Start"
+                              Margin="{x:Static d:Metrics+Agents.SaveLineIconMargin}" />
+                        <Label Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Text.CaptionWrap}"
+                               TextColor="{DynamicResource Color.Danger}" />
+                    </Grid>
+                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Agents.SaveLineMarkGap}"
+                          VerticalOptions="Center" IsVisible="{Binding ShowsChangedOnDisk}">
+                        <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Warn}"
+                              c:Icon.Size="{x:Static d:Metrics+Agents.SaveLineIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Agents.SaveLineWarnStroke}"
+                              Stroke="{DynamicResource Color.Warn}" VerticalOptions="Start"
+                              Margin="{x:Static d:Metrics+Agents.SaveLineIconMargin}" />
+                        <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.ChangedOnDisk}" Style="{StaticResource Text.CaptionWrap}"
+                               TextColor="{DynamicResource Color.Warn}" />
+                    </Grid>
                     <Button Grid.Column="1" Text="{x:Static a:AgentsViewModel.ReloadButton}"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                            Command="{Binding ReloadCommand}" IsVisible="{Binding ShowsReload}" VerticalOptions="Center" />
-                    <!-- Save: PLACEHOLDER (DQ-88), the raised button of the frame's Try in a thread; Ctrl+S. -->
-            <c:ContentButton Grid.Column="2" Variant="Raised" d:DesignId.Id="button:Save" VerticalOptions="Center"
-                             Command="{Binding SaveCommand}" IsEnabled="{Binding IsDirty}"
-                             SemanticProperties.Description="{x:Static a:AgentsViewModel.SaveButton}"
-                             ToolTipProperties.Text="{Binding SaveKeyCap}">
-                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
-                        Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
-                    </Border.StrokeShape>
-                    <Label Text="{x:Static a:AgentsViewModel.SaveButton}" Style="{StaticResource Text.BodyMedium}"
-                           TextColor="{DynamicResource Color.TitleInk}" />
-                </Border>
-            </c:ContentButton>
-
+                            Command="{Binding ReloadCommand}" IsVisible="{Binding ShowsReload}" VerticalOptions="Center"
+                            SemanticProperties.Description="{x:Static a:AgentsViewModel.ReloadButton}" />
+                    <Button Grid.Column="2" d:DesignId.Id="button:Discard" Text="{x:Static a:AgentsViewModel.DiscardButton}"
+                            Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
+                            Command="{Binding DiscardCommand}" IsVisible="{Binding ShowsDiscard}" VerticalOptions="Center"
+                            SemanticProperties.Description="{x:Static a:AgentsViewModel.DiscardButton}" />
+                    <Button Grid.Column="3" d:DesignId.Id="button:Save" Text="{x:Static a:AgentsViewModel.SaveButton}"
+                            Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{Binding SaveClass}"
+                            Command="{Binding SaveCommand}" IsVisible="{Binding ShowsSave}" VerticalOptions="Center"
+                            SemanticProperties.Description="{x:Static a:AgentsViewModel.SaveButton}"
+                            ToolTipProperties.Text="{Binding SaveKeyCap}" />
                 </Grid>
             </Grid>
 

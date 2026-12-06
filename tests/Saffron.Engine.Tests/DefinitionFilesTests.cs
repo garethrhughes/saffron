@@ -82,7 +82,9 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
 
         DefinitionNotSaved problem = (await Threads.SaveDefinitionAsync(Place, DeveloperRef, "---\nname: developer\n---\n", document.Version, Token)).ShouldBeOfType<DefinitionNotSaved>();
         problem.Reason.ShouldBe(DefinitionSaveRefusal.Problem);
-        problem.Detail!.ShouldContain("developer.md");
+        // The line apart from the reason, so the editor can mark it (DQ-88).
+        problem.Line.ShouldNotBeNull();
+        problem.Detail.ShouldNotBeNull().ShouldNotContain("developer.md");
         Read("agents/developer.md").ShouldBe(Developer);
 
         string edited = Developer.Replace("Build it.", "Build it well.", StringComparison.Ordinal);

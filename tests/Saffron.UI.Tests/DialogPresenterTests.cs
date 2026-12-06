@@ -106,4 +106,63 @@ public sealed class DialogPresenterTests
         (_keyboard.Press(Escape), _keyboard.Press(Tab), _keyboard.Press(Enter)).ShouldBe((false, false, false));
         dialogs.Current.ShouldBeNull();
     }
+
+    private static DialogRequest WithFindings() => ThreeButtons() with
+    {
+        Findings =
+        [
+            new DialogFinding(DialogFindingMark.Ok, 2, "agents to import", ["triage", "release-notes"], IsOpen: true),
+            new DialogFinding(DialogFindingMark.Warn, 3, "lines tell agents to branch, commit, push or open pull requests", ["triage (3)"]),
+        ],
+    };
+
+    [Fact]
+    public void A_finding_opened_by_the_request_starts_open_and_the_others_closed()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+
+        _ = dialogs.ShowAsync(WithFindings());
+
+        (dialogs.IsOpen(0), dialogs.IsOpen(1)).ShouldBe((true, false));
+    }
+
+    [Fact]
+    public void Shift_Tab_from_the_first_button_reaches_the_last_finding_and_Enter_there_opens_it_without_answering()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        Task<int> answer = dialogs.ShowAsync(WithFindings());
+
+        _keyboard.Press(ShiftTab).ShouldBeTrue();
+        (dialogs.FocusIndex, dialogs.FocusedFinding).ShouldBe((-1, 1));
+        _keyboard.Press(Enter).ShouldBeTrue();
+
+        dialogs.IsOpen(1).ShouldBeTrue();
+        answer.IsCompleted.ShouldBeFalse();
+        dialogs.Current.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void Toggling_an_open_finding_closes_it()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        _ = dialogs.ShowAsync(WithFindings());
+
+        dialogs.ToggleFinding(0);
+
+        dialogs.IsOpen(0).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Tab_from_the_last_button_goes_round_to_the_first_finding_then_the_buttons()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        _ = dialogs.ShowAsync(WithFindings() with { FocusedButton = 2 });
+
+        _keyboard.Press(Tab);
+        dialogs.FocusedFinding.ShouldBe(0);
+        _keyboard.Press(Tab);
+        _keyboard.Press(Tab);
+
+        (dialogs.FocusIndex, dialogs.FocusedFinding).ShouldBe((0, -1));
+    }
 }

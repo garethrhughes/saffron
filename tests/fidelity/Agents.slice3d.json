@@ -51,7 +51,8 @@
       "id": "button:New agent or skill"
     },
     {
-      "id": "button:Import a skill"
+      "id": "button:Import from a folder…",
+      "reference": "button:Import a skill"
     },
     {
       "id": "main",

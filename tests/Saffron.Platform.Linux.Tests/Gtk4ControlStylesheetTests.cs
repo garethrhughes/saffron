@@ -34,6 +34,7 @@ public sealed partial class Gtk4ControlStylesheetTests
         TextAreas:
         [
             new Gtk4TextAreaStyle("composer", PaddingVertical: 15, PaddingHorizontal: 16, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.375),
+            new Gtk4TextAreaStyle("gutter-editor", PaddingVertical: 12, PaddingHorizontal: 14, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.7, PaddingLeft: 0),
         ],
         EditorScrollBar: new Gtk4ScrollBarStyle(ThumbHex: "#5c6370", Width: 17, CornerRadius: 18));
 
@@ -134,6 +135,24 @@ public sealed partial class Gtk4ControlStylesheetTests
     }
 
     [Fact]
+    public void A_text_area_with_a_gutter_takes_its_own_left_padding()
+    {
+        Rules.ShouldContain("textview.sf.gutter-editor { padding: 12px 14px 12px 0px; line-height: 1.7; outline: none; }");
+    }
+
+    [Fact]
+    public void A_text_area_with_a_gutter_draws_the_gutter_on_its_own_background()
+    {
+        Rules.ShouldContain("textview.sf.gutter-editor > border { background: none; background-color: transparent; }");
+    }
+
+    [Fact]
+    public void A_text_area_without_a_gutter_has_no_gutter_rule()
+    {
+        Css.ShouldNotContain("textview.sf.composer > border");
+    }
+
+    [Fact]
     public void A_text_areas_selection_is_the_given_colour_at_the_given_alpha_with_its_own_ink()
     {
         Rules.ShouldContain("textview.sf.composer > text > selection { background-color: alpha(#61afef, 0.28); color: #f0f1f2; }");
@@ -162,7 +181,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void Every_length_in_the_stylesheet_was_supplied_by_the_spec()
     {
-        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px", "19px", "20px", "21px", "22px"];
+        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px", "19px", "20px", "21px", "22px", "0px"];
 
         Length().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
     }

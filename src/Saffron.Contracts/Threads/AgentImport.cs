@@ -39,6 +39,9 @@ public enum ImportNoticeKind
 
     /// <summary>Tools the source forbids (<c>disallowedTools</c>, or it only plans) are left out; <see cref="ImportNotice.Detail"/> lists them.</summary>
     ToolsNarrowed,
+
+    /// <summary>An agent or skill with lines that conflict with Saffron (section 5); <see cref="ImportNotice.Detail"/> is the count.</summary>
+    ConflictingLines,
 }
 
 /// <param name="Name">The agent or skill the notice is about.</param>
@@ -48,11 +51,12 @@ public abstract record ImportPreviewResult;
 
 /// <summary>
 /// What an import would do. <see cref="From"/> is the chosen folder's own name, never its full path; <see cref="ConflictLines"/>
-/// counts the lines that conflict with Saffron (section 5). Nothing is written until <c>ImportAsync</c> with <see cref="Id"/>.
+/// counts the lines that conflict with Saffron (section 5). <see cref="SharedSkill"/> is the skill made from the shared files,
+/// when it is among <see cref="Skills"/>. Nothing is written until <c>ImportAsync</c> with <see cref="Id"/>.
 /// </summary>
 public sealed record ImportPreview(
     string Id, string From, ImportTarget Into, string? ProjectName, IReadOnlyList<string> Agents, IReadOnlyList<string> Skills,
-    IReadOnlyList<ImportNotice> Notices, int ConflictLines) : ImportPreviewResult
+    IReadOnlyList<ImportNotice> Notices, int ConflictLines, string? SharedSkill = null) : ImportPreviewResult
 {
     public bool HasAnything => Agents.Count > 0 || Skills.Count > 0;
 }
@@ -60,7 +64,7 @@ public sealed record ImportPreview(
 /// <summary>Why an import cannot be previewed or done.</summary>
 public enum ImportRefusal
 {
-    /// <summary>The folder has no agent and no skill to import.</summary>
+    /// <summary>The folder has no agent and no skill to import; <see cref="ImportRefused.Detail"/> is the folder's own name.</summary>
     NothingToImport,
 
     /// <summary>The folder cannot be read (gone, not a folder, a link, over a limit); <see cref="ImportRefused.Detail"/> says which.</summary>

@@ -324,27 +324,34 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         ImportTarget target = into is ProjectSource ? ImportTarget.Project : ImportTarget.EveryProject;
         try
         {
-            string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
-            if (folder is null)
+            ImportPreview? preview = null;
+            ImportChoice choice = ImportChoice.PickAnother;
+
+            // "Pick another folder…" (DQ-87) opens the picker again; any other answer ends the loop.
+            while (choice == ImportChoice.PickAnother)
+            {
+                string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
+                if (folder is null)
+                {
+                    return false;
+                }
+
+                ImportPreviewResult result = await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false);
+                DialogRequest dialog = result is ImportPreview previewed
+                    ? ImportSentences.PreviewDialog(previewed)
+                    : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target);
+                preview = result as ImportPreview;
+                choice = ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
+            }
+
+            if (preview is null || choice is not (ImportChoice.AsWritten or ImportChoice.Rewrite))
             {
                 return false;
             }
 
-            ImportPreviewResult result = await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false);
-            if (result is not ImportPreview preview)
-            {
-                ImportRefused refused = (ImportRefused)result;
-                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(refused.Reason, refused.Detail, target)).ConfigureAwait(false);
-                return false;
-            }
-
-            DialogRequest dialog = ImportSentences.PreviewDialog(preview);
-            if (ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false)) is not bool rewrite)
-            {
-                return false;
-            }
-
-            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(preview.Id, rewrite, CancellationToken.None)).ConfigureAwait(false);
+            bool rewrite = choice == ImportChoice.Rewrite;
+            string previewId = preview.Id;
+            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(previewId, rewrite, CancellationToken.None)).ConfigureAwait(false);
             if (done is ImportFailed failed)
             {
                 await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target)).ConfigureAwait(false);

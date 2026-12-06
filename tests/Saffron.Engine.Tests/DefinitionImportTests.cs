@@ -67,6 +67,19 @@ public sealed class DefinitionImportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_preview_names_the_shared_skill_and_each_file_with_conflicting_lines()
+    {
+        await _fixture.StartAsync();
+
+        ImportPreview preview = await PreviewAsync();
+
+        preview.SharedSkill.ShouldBe("engineering-rules");
+        preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.ConflictingLines).ShouldBe(
+            [new ImportNotice(ImportNoticeKind.ConflictingLines, "engineering-rules", "1"), new ImportNotice(ImportNoticeKind.ConflictingLines, "developer", "1")],
+            ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task An_import_into_the_home_folder_is_offered_to_a_thread_and_runs()
     {
         await _fixture.StartAsync();
@@ -180,7 +193,8 @@ public sealed class DefinitionImportTests : IAsyncDisposable
         string empty = Path.Combine(_fixture.Root, "empty");
         Directory.CreateDirectory(empty);
 
-        (await Threads.PreviewImportAsync(new ScratchpadSource(), empty, Token)).ShouldBe(new ImportRefused(ImportRefusal.NothingToImport));
+        // The folder's own name, so the dialog can say where it looked (DQ-87); never its full path.
+        (await Threads.PreviewImportAsync(new ScratchpadSource(), empty, Token)).ShouldBe(new ImportRefused(ImportRefusal.NothingToImport, "empty"));
     }
 
     [Fact]

@@ -55,6 +55,7 @@ public sealed record Gtk4FieldStyle(
 /// <summary>
 /// A frameless multi-line text area (stock <c>Editor</c>): the composer's input, whose box MAUI draws around
 /// it. <paramref name="LineHeight"/> is the factor GTK multiplies the font's own line height by.
+/// <paramref name="PaddingLeft"/>, when given, replaces the horizontal padding on the left (a gutter is there).
 /// </summary>
 public sealed record Gtk4TextAreaStyle(
     string CssClass,
@@ -63,7 +64,8 @@ public sealed record Gtk4TextAreaStyle(
     string InkHex,
     string CaretHex,
     Gtk4SelectionStyle Selection,
-    double LineHeight);
+    double LineHeight,
+    double? PaddingLeft = null);
 
 /// <summary>The scroll bar of the scroller around an editor (<see cref="Gtk4Stylesheet.EditorScrollerClass"/>).</summary>
 public sealed record Gtk4ScrollBarStyle(string ThumbHex, double Width, double CornerRadius);
@@ -232,8 +234,15 @@ public static class Gtk4Stylesheet
         CultureInfo invariant = CultureInfo.InvariantCulture;
         string selector = $"textview.{TextViewClass}.{area.CssClass}";
         css.Append(invariant, $"{selector}, {selector} > text {{ background: none; background-color: transparent; color: {area.InkHex}; caret-color: {area.CaretHex}; }}\n");
-        css.Append(invariant, $"{selector} {{ padding: {area.PaddingVertical}px {area.PaddingHorizontal}px; line-height: {area.LineHeight}; outline: none; }}\n");
+        string padding = area.PaddingLeft is { } left
+            ? string.Create(invariant, $"{area.PaddingVertical}px {area.PaddingHorizontal}px {area.PaddingVertical}px {left}px")
+            : string.Create(invariant, $"{area.PaddingVertical}px {area.PaddingHorizontal}px");
+        css.Append(invariant, $"{selector} {{ padding: {padding}; line-height: {area.LineHeight}; outline: none; }}\n");
         css.Append(invariant, $"{selector} > text > selection {{ {SelectionDeclarations(area.Selection)} }}\n");
+        if (area.PaddingLeft is not null)
+        {
+            css.Append(invariant, $"{selector} > border {{ background: none; background-color: transparent; }}\n");
+        }
     }
 
     /// <summary>At its maximum height an editor's scroller shows the theme's light thumb in a trough (spike S6).</summary>

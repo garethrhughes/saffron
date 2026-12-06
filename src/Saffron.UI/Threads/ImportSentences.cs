@@ -5,18 +5,33 @@ using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
 
+/// <summary>What the user answered the import dialog.</summary>
+public enum ImportChoice
+{
+    Cancel,
+    AsWritten,
+    Rewrite,
+    PickAnother,
+}
+
 /// <summary>
-/// The words of "Import agents from a folder" (feature 0009, section 7). There is no frame for them yet: each is a
-/// PLACEHOLDER (DQ-87), in the delete dialog's pattern: a body naming what happens, one warning row per kind of notice.
+/// The words of "Import agents from a folder" (feature 0009, section 7) as the designer drew them (AgentsSheet, DQ-87): one
+/// 600 px dialog, used from the agent chip's list and from the Agents and skills side panel. The sentence names the folder
+/// and the destination in Geist Mono; one row per kind of finding with its count, each opening to list its names; the
+/// flagged-lines row last and the only one in warn; a line on what Rewrite does; Cancel (focused), Import as written,
+/// Import and rewrite (filled).
 /// </summary>
 public static class ImportSentences
 {
-    /// <summary>The pinned item at the foot of the agent chip's list.</summary>
+    /// <summary>The pinned item at the foot of the agent chip's list (as built).</summary>
     public const string Choice = "Import agents from a folder…";
+
+    /// <summary>The Agents and skills side panel's item, in place of "Import a skill" (DQ-87).</summary>
+    public const string PanelChoice = "Import from a folder…";
 
     public const string Title = "Import agents";
 
-    public const string NothingTitle = "Nothing to import";
+    public const string NothingTitle = "Nothing to import here";
 
     public const string Cancel = "Cancel";
 
@@ -26,127 +41,173 @@ public static class ImportSentences
 
     public const string ImportAndRewrite = "Import and rewrite";
 
+    public const string PickAnother = "Pick another folder…";
+
     public const string Close = "Close";
 
-    /// <summary>At most this many names in one row; the rest are counted.</summary>
-    private const int NamesShown = 4;
-
-    /// <summary>The preview's buttons, in the order drawn: Cancel first and focused, the rewrite at the right (raised).</summary>
+    /// <summary>The preview of an import, or what was found when nothing would be written.</summary>
     public static DialogRequest PreviewDialog(ImportPreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
         if (!preview.HasAnything)
         {
-            return new DialogRequest(NothingTitle, [new DialogRun("Everything in this folder is already here, or cannot be imported.")], Warnings(preview), [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0, DialogWidth.Wide);
+            return new DialogRequest(
+                NothingTitle,
+                [new DialogRun("Everything in "), new DialogRun(Clean(preview.From), DialogRunStyle.Literal), new DialogRun(" is already here, or can't be imported.")],
+                [],
+                NothingButtons,
+                FocusedButton: 1,
+                CancelButton: 1,
+                DialogWidth.Import,
+                Findings(preview));
         }
 
-        IReadOnlyList<DialogButton> buttons = preview.ConflictLines > 0
-            ? [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ImportAsWritten, DialogButtonKind.Ghost), new DialogButton(ImportAndRewrite, DialogButtonKind.Raised)]
-            : [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Import, DialogButtonKind.Raised)];
-        return new DialogRequest(Title, Body(preview), Warnings(preview), buttons, FocusedButton: 0, CancelButton: 0, DialogWidth.Wide);
+        bool flagged = preview.ConflictLines > 0;
+        IReadOnlyList<DialogButton> buttons = flagged
+            ? [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ImportAsWritten, DialogButtonKind.Raised), new DialogButton(ImportAndRewrite, DialogButtonKind.Filled)]
+            : [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Import, DialogButtonKind.Filled)];
+        IReadOnlyList<DialogRun>? note = flagged
+            ? [new DialogRun("Rewrite adds a short \"In Saffron\" note to each of those files and compares with "), new DialogRun("HEAD", DialogRunStyle.Mono),
+               new DialogRun(" where they compare with a base branch. Their own words are left alone.")]
+            : null;
+        return new DialogRequest(Title, Body(preview), [], buttons, FocusedButton: 0, CancelButton: 0, DialogWidth.Import, Findings(preview), note);
     }
 
-    /// <summary>The answer to a preview dialog: null to cancel, otherwise whether to rewrite.</summary>
-    public static bool? Answer(DialogRequest dialog, int answer)
+    /// <summary>A folder with no agents and no skills: what was looked for, Pick another folder…, Close (focused).</summary>
+    public static DialogRequest NothingDialog(string? folder) => new(
+        NothingTitle,
+        [
+            new DialogRun(Clean(folder ?? string.Empty), DialogRunStyle.Literal), new DialogRun(" has no "), new DialogRun("agents/", DialogRunStyle.Literal),
+            new DialogRun(" folder of agents, and no skills. Pick the folder that holds them, or a project that keeps them in its own hidden folder."),
+        ],
+        [],
+        NothingButtons,
+        FocusedButton: 1,
+        CancelButton: 1,
+        DialogWidth.Import);
+
+    private static IReadOnlyList<DialogButton> NothingButtons => [new DialogButton(PickAnother, DialogButtonKind.Raised), new DialogButton(Close, DialogButtonKind.Filled)];
+
+    /// <summary>The answer to a dialog of this flow.</summary>
+    public static ImportChoice Answer(DialogRequest dialog, int answer)
     {
         ArgumentNullException.ThrowIfNull(dialog);
-        if (answer <= 0 || answer >= dialog.Buttons.Count || dialog.Title == NothingTitle)
+        if (answer < 0 || answer >= dialog.Buttons.Count)
         {
-            return null;
+            return ImportChoice.Cancel;
         }
 
-        return dialog.Buttons[answer].Text == ImportAndRewrite;
+        return dialog.Buttons[answer].Text switch
+        {
+            ImportAndRewrite => ImportChoice.Rewrite,
+            ImportAsWritten or Import => ImportChoice.AsWritten,
+            PickAnother => ImportChoice.PickAnother,
+            _ => ImportChoice.Cancel,
+        };
     }
 
-    /// <summary>"From <c>source</c> into <c>.saffron/</c> in <b>app</b>: 11 agents and 1 skill. The folder is left as it is."</summary>
+    /// <summary>"From <c>agents</c> into <c>.saffron/</c> in this project: 11 agents and the skill <c>engineering-rules</c>."</summary>
     public static IReadOnlyList<DialogRun> Body(ImportPreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
-        List<DialogRun> runs = [new("From "), new(preview.From, DialogRunStyle.Mono), new(" into ")];
-        if (preview.Into == ImportTarget.Project)
+        List<DialogRun> runs = [new("From "), new(Clean(preview.From), DialogRunStyle.Literal), new(" into ")];
+        runs.Add(preview.Into == ImportTarget.Project
+            ? new DialogRun(AppIdentity.ProjectFolderName + "/", DialogRunStyle.Literal)
+            : new DialogRun("~/" + AppIdentity.GlobalFolderName + "/", DialogRunStyle.Literal));
+        runs.Add(new DialogRun(preview.Into == ImportTarget.Project ? " in this project: " : " in your home folder: "));
+        if (preview.Agents.Count > 0)
         {
-            runs.Add(new DialogRun(AppIdentity.ProjectFolderName + "/", DialogRunStyle.Mono));
-            runs.Add(new DialogRun(" in "));
-            runs.Add(new DialogRun(preview.ProjectName ?? string.Empty, DialogRunStyle.Strong));
-        }
-        else
-        {
-            runs.Add(new DialogRun("~/" + AppIdentity.GlobalFolderName + "/", DialogRunStyle.Mono));
-            runs.Add(new DialogRun(", for every project"));
+            runs.Add(new DialogRun(Count(preview.Agents.Count, "agent", "agents")));
         }
 
-        runs.Add(new DialogRun($": {Count(preview.Agents.Count, "agent")} and {Count(preview.Skills.Count, "skill")}. The folder is left as it is; later changes to it don't follow."));
-        return runs;
-    }
-
-    /// <summary>One row per kind of notice, in the order the user should weigh them; the conflicting lines last.</summary>
-    public static IReadOnlyList<IReadOnlyList<DialogRun>> Warnings(ImportPreview preview)
-    {
-        ArgumentNullException.ThrowIfNull(preview);
-        List<IReadOnlyList<DialogRun>> rows = [];
-        void Row(ImportNoticeKind kind, string lead, string? tail = null)
+        if (preview.Skills.Count > 0)
         {
-            ImportNotice[] notices = [.. preview.Notices.Where(notice => notice.Kind == kind)];
-            if (notices.Length > 0)
+            runs.Add(new DialogRun(preview.Agents.Count > 0 ? " and " : string.Empty));
+            if (preview.Skills.Count == 1)
             {
-                rows.Add([new DialogRun(lead), .. Names(notices.Select(notice => notice.Name)), new DialogRun(tail ?? ".")]);
+                runs.Add(new DialogRun("the skill "));
+                runs.Add(new DialogRun(Clean(preview.Skills[0]), DialogRunStyle.Literal));
+            }
+            else
+            {
+                runs.Add(new DialogRun(Count(preview.Skills.Count, "skill", "skills")));
             }
         }
 
-        foreach (ImportNotice problem in preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.Problem).Take(NamesShown))
+        runs.Add(new DialogRun("."));
+        return runs;
+    }
+
+    /// <summary>One row per kind of finding, in the frame's order; the flagged lines last.</summary>
+    public static IReadOnlyList<DialogFinding> Findings(ImportPreview preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        List<DialogFinding> rows = [];
+        void Row(DialogFindingMark mark, int count, string one, string many, IEnumerable<string> names, bool open = false)
         {
-            rows.Add([new DialogRun("Not imported: "), new DialogRun(Clean(problem.Name), DialogRunStyle.Mono), new DialogRun($". {Clean(problem.Detail ?? string.Empty, int.MaxValue)}")]);
+            if (count > 0)
+            {
+                rows.Add(new DialogFinding(mark, count, count == 1 ? one : many, [.. names], open));
+            }
         }
 
-        int moreProblems = preview.Notices.Count(notice => notice.Kind == ImportNoticeKind.Problem) - NamesShown;
-        if (moreProblems > 0)
-        {
-            rows.Add([new DialogRun($"And {Count(moreProblems, "more file")} with a problem.")]);
-        }
+        ImportNotice[] Of(ImportNoticeKind kind) => [.. preview.Notices.Where(notice => notice.Kind == kind)];
+        static IEnumerable<string> Names(IEnumerable<ImportNotice> notices) => notices.Select(notice => Clean(notice.Name)).Distinct(StringComparer.Ordinal);
 
-        Row(ImportNoticeKind.Orchestrator, "Not imported: ", ". They drive other agents; workflows will do that.");
-        Row(ImportNoticeKind.KeptChanged, "Kept as they are, changed since they were imported: ");
-        Row(ImportNoticeKind.KeptNotImported, "Kept as they are, not written by an import: ");
-        foreach (IGrouping<string, ImportNotice> tool in preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.ToolsLeftOut)
-            .SelectMany(notice => (notice.Detail ?? string.Empty).Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(name => (Tool: name, Notice: notice)))
-            .GroupBy(pair => pair.Tool, pair => pair.Notice, StringComparer.Ordinal)
-            .Take(NamesShown))
-        {
-            rows.Add([new DialogRun(Clean(tool.Key), DialogRunStyle.Mono), new DialogRun(" is left out of "), .. Names(tool.Select(notice => notice.Name)), new DialogRun(": Saffron does not offer it.")]);
-        }
+        Row(DialogFindingMark.Ok, preview.Agents.Count, "agent to import", "agents to import", preview.Agents.Select(name => Clean(name)), open: true);
+        string[] shared = preview.SharedSkill is { } skill && preview.Skills.Contains(skill, StringComparer.Ordinal) ? [skill] : [];
+        Row(DialogFindingMark.Ok, shared.Length, "skill made from the shared files (RULES.md, rules/, templates/)", string.Empty, shared.Select(name => Clean(name)));
+        string[] skills = [.. preview.Skills.Except(shared, StringComparer.Ordinal)];
+        Row(DialogFindingMark.Ok, skills.Length, "skill to import", "skills to import", skills.Select(name => Clean(name)));
 
-        foreach (ImportNotice narrowed in preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.ToolsNarrowed).Take(NamesShown))
-        {
-            rows.Add([new DialogRun(Clean(narrowed.Name), DialogRunStyle.Mono), new DialogRun($" does not get {Clean(narrowed.Detail ?? string.Empty)}: its file forbids them.")]);
-        }
+        ImportNotice[] orchestrators = Of(ImportNoticeKind.Orchestrator);
+        Row(DialogFindingMark.Left, orchestrators.Length, "not imported: it drives other agents, which workflows do here", "not imported: they drive other agents, which workflows do here", Names(orchestrators));
+        ImportNotice[] problems = Of(ImportNoticeKind.Problem);
+        Row(DialogFindingMark.Left, problems.Length, "not imported: Saffron can't read it", "not imported: Saffron can't read them",
+            problems.Select(notice => notice.Detail is { } detail ? $"{Clean(notice.Name)} ({Clean(detail, int.MaxValue)})" : Clean(notice.Name)));
 
-        Row(ImportNoticeKind.ModelLeftOut, "Their model is left out, as the provider does not list it: ");
-        Row(ImportNoticeKind.SummaryOnly, "Return only a summary, as Saffron has no fields for their role: ");
-        Row(ImportNoticeKind.DescriptionShortened, "Description shortened to 500 characters: ");
-        int links = preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.LinksNotBrought)
-            .Sum(notice => int.TryParse(notice.Detail, NumberStyles.None, CultureInfo.InvariantCulture, out int count) ? count : 0);
-        if (links > 0)
-        {
-            rows.Add([new DialogRun($"{Count(links, "link")} to files not brought in, kept as written, in "),
-                .. Names(preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.LinksNotBrought).Select(notice => notice.Name)), new DialogRun(".")]);
-        }
+        ImportNotice[] summaryOnly = Of(ImportNoticeKind.SummaryOnly);
+        Row(DialogFindingMark.Info, summaryOnly.Length, "agent returns only a summary: its role isn't one Saffron knows", "agents return only a summary: their role isn't one Saffron knows", Names(summaryOnly));
 
-        if (preview.ConflictLines > 0)
-        {
-            rows.Add([new DialogRun($"{Count(preview.ConflictLines, "line")} {(preview.ConflictLines == 1 ? "tells" : "tell")} the agent to branch, commit, push or open a pull request, which Saffron does itself. "
-                + "Import and rewrite adds a note at the top of each file that has one.")]);
-        }
+        string[] leftOut = [.. LeftOut(preview)];
+        Row(DialogFindingMark.Info, leftOut.Length, "tool or model left out (not on Saffron's list, or not offered by the provider)", "tools and models left out (not on Saffron's list, or not offered by the provider)", leftOut);
 
+        ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
+        Row(DialogFindingMark.Info, shortened.Length, "description cut to 500 characters", "descriptions cut to 500 characters", Names(shortened));
+
+        ImportNotice[] links = Of(ImportNoticeKind.LinksNotBrought);
+        Row(DialogFindingMark.Info, links.Sum(notice => Number(notice.Detail)), "link to a file outside the folder not brought in", "links to files outside the folder not brought in", Names(links));
+
+        ImportNotice[] changed = Of(ImportNoticeKind.KeptChanged);
+        Row(DialogFindingMark.Info, changed.Length, "file kept as it is: changed since an earlier import", "files kept as they are: changed since an earlier import", Names(changed));
+        ImportNotice[] foreign = Of(ImportNoticeKind.KeptNotImported);
+        Row(DialogFindingMark.Info, foreign.Length, "file kept as it is: not written by an import", "files kept as they are: not written by an import", Names(foreign));
+
+        Row(DialogFindingMark.Warn, preview.ConflictLines, "line tells agents to branch, commit, push or open pull requests", "lines tell agents to branch, commit, push or open pull requests",
+            Of(ImportNoticeKind.ConflictingLines).Select(notice => $"{Clean(notice.Name)} ({Number(notice.Detail).ToString(CultureInfo.InvariantCulture)})"));
         return rows;
+    }
+
+    /// <summary>Each tool or model left out, with the agents it is left out of: "WebFetch (reviewer, infosec)".</summary>
+    private static IEnumerable<string> LeftOut(ImportPreview preview)
+    {
+        IEnumerable<(string Item, string Agent)> tools = preview.Notices
+            .Where(notice => notice.Kind is ImportNoticeKind.ToolsLeftOut or ImportNoticeKind.ToolsNarrowed or ImportNoticeKind.ModelLeftOut)
+            .SelectMany(notice => (notice.Detail ?? string.Empty).Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(item => (Item: item, Agent: notice.Name)));
+        return tools
+            .GroupBy(pair => pair.Item, pair => pair.Agent, StringComparer.Ordinal)
+            .Select(group => $"{Clean(group.Key)} ({string.Join(", ", group.Distinct(StringComparer.Ordinal).Select(agent => Clean(agent)))})");
     }
 
     /// <summary>The dialog for an import that could not be previewed or done: its reason and Close.</summary>
     public static DialogRequest RefusedDialog(ImportRefusal reason, string? detail, ImportTarget into) =>
-        new(Title, [new DialogRun(Reason(reason, detail, into))], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
+        reason == ImportRefusal.NothingToImport
+            ? NothingDialog(detail)
+            : new(Title, [new DialogRun(Reason(reason, detail, into))], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
 
     public static string Reason(ImportRefusal reason, string? detail, ImportTarget into) => reason switch
     {
-        ImportRefusal.NothingToImport => "This folder has no agents or skills to import. Pick a folder with an agents folder in it, or the project that holds one.",
+        ImportRefusal.NothingToImport => "This folder has no agents or skills to import.",
         ImportRefusal.FolderUnreadable => "The folder could not be read" + (detail is null ? "." : $": {detail}"),
         ImportRefusal.TargetUnwritable => $"Saffron could not write to {(into == ImportTarget.Project ? AppIdentity.ProjectFolderName + "/" : "~/" + AppIdentity.GlobalFolderName + "/")}: it, or its agents or skills folder, is a link or cannot be written." + (detail is null ? string.Empty : $" {detail}"),
         ImportRefusal.SourceChanged => "The folder, or what was already imported, changed after the preview. Nothing was imported; try again.",
@@ -154,25 +215,6 @@ public static class ImportSentences
         ImportRefusal.PreviewExpired => "The preview was more than ten minutes old. Nothing was imported; try again.",
         _ => "The agents could not be imported.",
     };
-
-    private static IEnumerable<DialogRun> Names(IEnumerable<string> names)
-    {
-        string[] all = [.. names.Distinct(StringComparer.Ordinal)];
-        for (int index = 0; index < Math.Min(all.Length, NamesShown); index++)
-        {
-            if (index > 0)
-            {
-                yield return new DialogRun(", ");
-            }
-
-            yield return new DialogRun(Clean(all[index]), DialogRunStyle.Mono);
-        }
-
-        if (all.Length > NamesShown)
-        {
-            yield return new DialogRun($" and {all.Length - NamesShown} more");
-        }
-    }
 
     /// <summary>
     /// A string from the imported folder as the dialog shows it: control and format characters (bidi marks among them)
@@ -184,11 +226,13 @@ public static class ImportSentences
         System.Text.StringBuilder shown = new(Math.Min(text.Length, max));
         foreach (char character in text.AsSpan(0, Math.Min(text.Length, max)))
         {
-            shown.Append(char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format ? '\uFFFD' : character);
+            shown.Append(char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format ? '�' : character);
         }
 
         return shown.ToString();
     }
 
-    private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : string.Create(CultureInfo.InvariantCulture, $"{count} {noun}s");
+    private static int Number(string? text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int count) ? count : 0;
+
+    private static string Count(int count, string one, string many) => string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? one : many)}");
 }

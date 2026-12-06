@@ -27,6 +27,26 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
+
+    /// <summary>Its file is open with changes not saved: the row carries the accent dot (DQ-88).</summary>
+    [ObservableProperty]
+    public partial bool HasChanges { get; set; }
+}
+
+/// <summary>What the line under the editor says (AgentsSheet, DQ-88).</summary>
+public enum SaveLine
+{
+    /// <summary>"Saved", and Save not available.</summary>
+    Saved,
+
+    /// <summary>The accent dot and "Unsaved changes", with Discard and a filled Save.</summary>
+    Unsaved,
+
+    /// <summary>The danger cross and why the text was not saved, or does not load; the line it names is marked.</summary>
+    Refused,
+
+    /// <summary>The warn triangle, "The file changed on disk since you opened it.", and Reload; nothing overwrites it.</summary>
+    ChangedOnDisk,
 }
 
 /// <summary>
@@ -47,7 +67,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public const string NewItem = "New agent or skill";
 
-    public const string ImportItem = "Import a skill";
+    /// <summary>The side panel's import, in place of "Import a skill": a folder can hold both (DQ-87).</summary>
+    public const string ImportItem = ImportSentences.PanelChoice;
 
     public const string FormButton = "Form";
 
@@ -60,6 +81,15 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public const string TryButton = "Try in a thread";
 
     public const string ReloadButton = "Reload";
+
+    public const string SavedLine = "Saved";
+
+    public const string UnsavedLine = "Unsaved changes";
+
+    public const string ChangedOnDisk = "The file changed on disk since you opened it.";
+
+    /// <summary>Try in a thread's tooltip while there are changes (DQ-88).</summary>
+    public const string TryWhileUnsaved = "Save or discard your changes first.";
 
     /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
     public const string UsedInLabel = "USED IN WORKFLOWS";
@@ -144,25 +174,88 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     /// <summary>The Markdown view's text: the whole file, front matter and instructions.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsDirty), nameof(CanTry))]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [NotifyPropertyChangedFor(nameof(IsDirty), nameof(CanTry), nameof(TryTooltip), nameof(Line), nameof(ShowsDiscard))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(DiscardCommand))]
     public partial string Text { get; set; } = string.Empty;
 
     public bool IsDirty => HasDocument && Text != _savedText;
 
+    /// <summary>The 1-based lines that differ from the file as saved: the gutter's accent bars (DQ-88).</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<int> ChangedLines { get; private set; } = [];
+
+    /// <summary>The line a refusal names, tinted in the editor (DQ-88); null when there is none.</summary>
+    [ObservableProperty]
+    public partial int? RefusedLine { get; private set; }
+
     /// <summary>The line under the editor: why the text does not load, or why it was not saved; empty otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStatus), nameof(CanTry))]
+    [NotifyPropertyChangedFor(nameof(HasStatus), nameof(CanTry), nameof(TryTooltip), nameof(Line))]
     public partial string Status { get; private set; } = string.Empty;
 
     public bool HasStatus => Status.Length > 0;
 
-    /// <summary>The file changed on disk since it was opened: the line offers Reload.</summary>
+    /// <summary>The file changed on disk since it was opened: the line offers Reload, and only Reload.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Line), nameof(ShowsDiscard), nameof(ShowsSave))]
     public partial bool ShowsReload { get; private set; }
+
+    /// <summary>What the line under the editor says.</summary>
+    public SaveLine Line => ShowsReload ? SaveLine.ChangedOnDisk : HasStatus ? SaveLine.Refused : IsDirty ? SaveLine.Unsaved : SaveLine.Saved;
+
+    public bool ShowsSaved => Line == SaveLine.Saved;
+
+    public bool ShowsUnsaved => Line == SaveLine.Unsaved;
+
+    public bool ShowsRefused => Line == SaveLine.Refused;
+
+    public bool ShowsChangedOnDisk => Line == SaveLine.ChangedOnDisk;
+
+    /// <summary>Save's look: filled while there are changes, the raised button (disabled) when clean (DQ-88).</summary>
+    public string SaveClass => IsDirty ? ControlClasses.TextFilled : ControlClasses.TextRaised;
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(Line))
+        {
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsSaved)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsUnsaved)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsRefused)));
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(ShowsChangedOnDisk)));
+        }
+        else if (e.PropertyName == nameof(IsDirty))
+        {
+            base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(SaveClass)));
+        }
+    }
+
+    /// <summary>Discard, bare, beside Save while there are changes.</summary>
+    public bool ShowsDiscard => IsDirty && !ShowsReload;
+
+    /// <summary>Save, filled while there are changes, disabled when clean; not shown beside Reload.</summary>
+    public bool ShowsSave => !ShowsReload;
 
     /// <summary>Try in a thread: an agent, saved, whose file loads.</summary>
     public bool CanTry => IsAgent && !IsDirty && Status.Length == 0;
+
+    /// <summary>Why Try in a thread is not available while there are changes; empty otherwise.</summary>
+    public string TryTooltip => IsAgent && IsDirty ? TryWhileUnsaved : string.Empty;
+
+    partial void OnTextChanged(string value)
+    {
+        ChangedLines = HasDocument ? global::Saffron.UI.Agents.ChangedLines.Of(_savedText, value) : [];
+        MarkChanges();
+    }
+
+    private void MarkChanges()
+    {
+        foreach (DefinitionRowViewModel row in All())
+        {
+            row.HasChanges = IsDirty && Equals(row.Ref, Document?.Ref);
+        }
+    }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
@@ -184,10 +277,19 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         return RefreshAsync(Opened);
     }
 
-    /// <summary>The definition the next showing opens, when the place lists it (a fixture's, or a later deep link).</summary>
-    public void OpenWhenShown(DefinitionRef wanted) => _wanted = wanted;
+    /// <summary>
+    /// The definition the next showing opens, when the place lists it (a fixture's, or a later deep link); a fixture may
+    /// also give the text typed into it once it is open, to draw unsaved changes.
+    /// </summary>
+    public void OpenWhenShown(DefinitionRef wanted, string? typed = null)
+    {
+        _wanted = wanted;
+        _typed = typed is null ? null : (wanted, typed);
+    }
 
     private DefinitionRef? _wanted;
+
+    private (DefinitionRef Ref, string Text)? _typed;
 
     /// <summary>True while the destination is shown.</summary>
     public bool IsShown => _saveKey is not null;
@@ -293,6 +395,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         {
             row.IsSelected = Equals(row.Ref, Document?.Ref);
         }
+
+        MarkChanges();
     }
 
     private Task SelectAsync(DefinitionRowViewModel row)
@@ -342,11 +446,20 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
             _documentPlace = place;
             Load(document, rowProblem);
+            if (_typed is { } typed && Equals(typed.Ref, document.Ref))
+            {
+                _typed = null;
+                EditorTextReplacement.Replace(Text, typed.Text, value => Text = value);
+            }
         });
     }
 
+    /// <summary>Why the file as opened does not load, which Discard shows again.</summary>
+    private string? _documentProblem;
+
     private void Load(DefinitionDocument document, string? rowProblem)
     {
+        _documentProblem = document.Problem;
         _savedText = document.Text;
         _version = document.Version;
         _rowProblem = rowProblem;
@@ -354,12 +467,23 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         EditorTextReplacement.Replace(Text, document.Text, value => Text = value);
         Status = document.Problem ?? rowProblem ?? string.Empty;
         ShowsReload = false;
+        RefusedLine = null;
+        ChangedLines = [];
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShownPath));
+        NotifyDirty();
+        Mark();
+    }
+
+    private void NotifyDirty()
+    {
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(CanTry));
+        OnPropertyChanged(nameof(TryTooltip));
+        OnPropertyChanged(nameof(Line));
+        OnPropertyChanged(nameof(ShowsDiscard));
         SaveCommand.NotifyCanExecuteChanged();
-        Mark();
+        DiscardCommand.NotifyCanExecuteChanged();
     }
 
     private void Close()
@@ -375,6 +499,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Text = string.Empty;
         Status = string.Empty;
         ShowsReload = false;
+        RefusedLine = null;
+        ChangedLines = [];
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShownPath));
         Mark();
@@ -404,6 +530,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                 _version = saved.Version;
                 Status = _rowProblem ?? string.Empty;
                 ShowsReload = false;
+                RefusedLine = null;
+                ChangedLines = global::Saffron.UI.Agents.ChangedLines.Of(_savedText, Text);
                 bool renamed = !Equals(saved.Ref, document.Ref);
                 if (renamed)
                 {
@@ -419,19 +547,36 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                     _ = RefreshAsync(keep: saved.Ref);
                 }
 
-                OnPropertyChanged(nameof(IsDirty));
-                OnPropertyChanged(nameof(CanTry));
-                SaveCommand.NotifyCanExecuteChanged();
+                NotifyDirty();
+                MarkChanges();
             }
             else if (result is DefinitionNotSaved refused)
             {
                 Status = Sentence(refused);
                 ShowsReload = refused.Reason == DefinitionSaveRefusal.ChangedOnDisk;
+                RefusedLine = refused.Reason == DefinitionSaveRefusal.Problem ? refused.Line : null;
             }
 
             done.SetResult();
         });
         await done.Task.ConfigureAwait(false);
+    }
+
+    private bool CanDiscard() => IsDirty;
+
+    /// <summary>Puts the text as saved back, without asking: the user chose it beside Save (DQ-88).</summary>
+    [RelayCommand(CanExecute = nameof(CanDiscard))]
+    private void Discard()
+    {
+        if (!IsDirty)
+        {
+            return;
+        }
+
+        EditorTextReplacement.Replace(Text, _savedText, value => Text = value);
+        Status = _documentProblem ?? _rowProblem ?? string.Empty;
+        RefusedLine = null;
+        NotifyDirty();
     }
 
     [RelayCommand]
@@ -487,7 +632,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         DialogRequest dialog = new(
             DiscardTitle,
-            [new DialogRun(Name, DialogRunStyle.Strong), new DialogRun(" has changes that are not saved.")],
+            [new DialogRun(Name, DialogRunStyle.Strong), new DialogRun(" has changes that aren't saved.")],
             [],
             [new DialogButton(CancelButton, DialogButtonKind.Ghost), new DialogButton(DiscardButton, DialogButtonKind.Danger)],
             FocusedButton: 0,
@@ -511,8 +656,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
         {
+            DefinitionSaveRefusal.Problem when refused.Line is int line => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Not saved. Line {line}: {refused.Detail}"),
             DefinitionSaveRefusal.Problem => $"Not saved. {refused.Detail}",
-            DefinitionSaveRefusal.ChangedOnDisk => "Not saved: the file changed on disk since it was opened.",
+            DefinitionSaveRefusal.ChangedOnDisk => ChangedOnDisk,
             DefinitionSaveRefusal.NameTaken => "Not saved: an agent of that name is already there.",
             DefinitionSaveRefusal.Gone => "Not saved: the file is no longer there.",
             _ => "Not saved: the folder, or the file, is a link or cannot be written.",

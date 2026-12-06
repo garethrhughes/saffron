@@ -870,6 +870,38 @@ public static class Metrics
         public const double SmallButtonPaddingVertical = 5;
         public const double SmallButtonPaddingHorizontal = 10;
 
+        /// <summary>
+        /// AgentsMarkdown (DQ-88): the editor's box pads 4 on the left, then a 3 px bar column and a 34 px number column whose
+        /// numbers end 12 before the text; so the gutter is 41 wide, the bar at 4 and the numbers end at 29. Numbers at
+        /// 0.7 opacity; a refused line tinted with danger at 12%.
+        /// </summary>
+        public const double GutterLeft = 4;
+        public const double GutterBarWidth = 3;
+        public const double GutterNumberColumn = 34;
+        public const double GutterNumberGap = 12;
+        public const double GutterWidth = GutterLeft + GutterBarWidth + GutterNumberColumn;
+        public const double GutterNumberEnd = GutterWidth - GutterNumberGap;
+        public const double GutterNumberOpacity = 0.7;
+        public const double GutterTintOpacity = 0.12;
+
+        /// <summary>The text starts after the gutter: the text view's own left padding is none.</summary>
+        public const double EditorPaddingLeft = 0;
+
+        /// <summary>The line under the editor (AgentsSheet, DQ-88): at least 33 tall, its parts 8 apart; a mark 7 before its words.</summary>
+        public const double SaveLineMinHeight = 33;
+        public const double SaveLineGap = 8;
+        public const double SaveLineMarkGap = 7;
+        public const double SaveLineDot = 7;
+        public const double SaveLineIconSize = 12;
+        public const double SaveLineIconTop = 2;
+        public const double SaveLineCrossStroke = 3;
+        public const double SaveLineWarnStroke = 2.2;
+
+        /// <summary>The side-panel row's accent dot while its file has changes (AgentsMarkdown).</summary>
+        public const double RowDot = 7;
+
+        public static readonly Thickness SaveLineIconMargin = new(0, SaveLineIconTop, 0, 0);
+
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
         public static readonly Thickness ViewGroupPadding = new(ViewGroupPaddingAll);
         public static readonly Thickness ViewButtonPadding = new(ViewButtonPaddingHorizontal, ViewButtonPaddingVertical);
@@ -1019,6 +1051,37 @@ public static class Metrics
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);
         public static readonly Thickness WarningIconMargin = new(0, WarningIconTop, 0, 0);
+    }
+
+    /// <summary>
+    /// The import dialog (docs/design/AgentsSheet.dc.html, DQ-87): 600 wide, one row per finding with a 1px border-light rule
+    /// above, padding 7 0; a 14px mark at stroke 2.2 in a 16 column, the count in at least 22, 10 apart; a 12px chevron at
+    /// stroke 2.4; the names 2 under and 52 in; the list 4 under the body and the note 4 under the list when there is one.
+    /// </summary>
+    public static class ImportDialog
+    {
+        public const double Width = 600;
+        public const double RuleWidth = 1;
+        public const double RowPaddingVertical = 7;
+        public const double RowGap = 10;
+        public const double MarkColumn = 16;
+        public const double MarkSize = 14;
+        public const double MarkStroke = 2.2;
+        public const double CountWidth = 22;
+        public const double ChevronSize = 12;
+        public const double ChevronStroke = 2.4;
+        public const double NamesTop = 2;
+        public const double NamesIndent = 52;
+        public const double ListTop = 4;
+        public const double NoteTop = 4;
+
+        /// <summary>A literal in the sentence (a folder, a skill): Geist Mono 12.5 in the title ink.</summary>
+        public const double LiteralSize = 12.5;
+
+        public static readonly Thickness RowPadding = new(0, RowPaddingVertical);
+        public static readonly Thickness NamesMargin = new(NamesIndent, NamesTop, 0, 0);
+        public static readonly Thickness ListMargin = new(0, ListTop, 0, 0);
+        public static readonly Thickness NoteMargin = new(0, NoteTop, 0, 0);
     }
 
     /// <summary>

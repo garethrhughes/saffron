@@ -39,6 +39,12 @@ public static class IconPaths
     public const string Branch = "M6 3v12|M18 9a9 9 0 0 1-9 9|M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6|M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6";
     public const string Check = "m4 12 5 5L20 6";
 
+    /// <summary>A cross: a finding not brought in (AgentsSheet, DQ-87), a save refused (DQ-88).</summary>
+    public const string Cross = "M6 6l12 12|M18 6 6 18";
+
+    /// <summary>A closed row that opens (AgentsSheet, DQ-87); <see cref="Chevron"/> points down when it is open.</summary>
+    public const string ChevronRight = "m9 6 6 6-6 6";
+
     /// <summary>docs/design/ThreadSingle.dc.html: the header's More button (three dots drawn as 1.2 circles at stroke 2.4).</summary>
     public const string More = "M3.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M10.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M17.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0";
 

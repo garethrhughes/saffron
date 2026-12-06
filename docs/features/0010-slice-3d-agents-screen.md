@@ -141,7 +141,12 @@ the two example workflow rows above them are not drawn until slice 4 (Import a c
 
 - **DQ-88** (designer) The Markdown view of the agent editor is not drawn: built as the whole file in the frame's
   instructions box, with a Save button in the header and one status line under the editor. Also: where Save lives,
-  what the place is when a user has several projects, and how a skill opens before the Skills screen.
+  what the place is when a user has several projects, and how a skill opens before the Skills screen. **Answered
+  2026-12-07 and built** (design answers, item 10): a line-number gutter with a 3 px bar beside changed lines
+  (`EditorHasNoLineGutter`), the line under the editor (Saved; Unsaved changes with Discard and Save; "Not saved. Line
+  n: …" with the line tinted; the file changed on disk with Reload), Try unavailable while there are changes, the
+  side-panel dot, and a skill's SKILL.md in the same editor. Checked by `AgentsMarkdown.slice3d.json`; View, Form and
+  Discard are compared on y, w and h only (GTK's whole-pixel text widths move the right-aligned groups 1.5 px left).
 
 ## 7. Check results (2026-12-07)
 
