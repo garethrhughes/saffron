@@ -354,9 +354,7 @@ def scenario_main():
     xinput.key("End", modifiers=("Control",))
     time.sleep(0.4)
 
-    check("Tab reaches Events", tab_to("Events") >= 0)
-    xinput.key(" ")
-    time.sleep(0.6)
+    toggle_events()
     shot("thread-events")
     check("the Events view lists the thread's events", has_label("state_changed") and has_label("step_started"))
 
@@ -422,6 +420,13 @@ def press(name):
         xinput.key(" ")
         time.sleep(0.5)
     return reached >= 0
+
+
+def toggle_events():
+    """Opens or closes the right panel on its Events view with Ctrl+Shift+E: Events is not a header button (DQ-80)."""
+    xinput.key("e", modifiers=("Control", "Shift"))
+    time.sleep(0.5)
+    return True
 
 
 def save_token():
@@ -491,11 +496,11 @@ def scenario_engine_a():
     check("a follow-up gets its reply in the same thread", wait_for(lambda: has_label("Done.") and find("Pause") is None, 10))
     check("the composer is empty after sending", text_of("Message this thread") == "")
     shot("a5-follow-up")
-    check("Events is reachable", press("Events"))
+    check("Events opens from its chord", toggle_events())
     for kind in ("message", "state_changed", "step_started", "usage", "step_finished"):
         check(f"the event log lists {kind}", has_label(kind))
     shot("a6-events")
-    press("Events")
+    toggle_events()
 
     check("a thread whose token is refused can be started", new_thread("please reject this"))
     check("a refused token is an error row", wait_for(lambda: has_label("Anthropic didn't accept your Claude token."), 8))
@@ -531,10 +536,10 @@ def scenario_engine_b():
     check("the first thread opens", open_thread(CANARY))
     check("its interrupted reply is back", wait_for(lambda: has_label("Interrupted") and has_label("Provider interface"), 5))
     check("its follow-up and reply are back", has_label("short reply please") and has_label("Done."))
-    press("Events")
+    toggle_events()
     check("its event log is back", wait_for(lambda: has_label("usage") and has_label("step_finished"), 5))
     shot("b2-restored-thread")
-    press("Events")
+    toggle_events()
     check("the broken thread still shows its error", open_thread("broken stream") and wait_for(lambda: has_label("The run stopped because of a provider error. Send a message to try again."), 5))
     # The in-memory secret store of this check forgets its token between launches; the real keychain does not.
     record["tokenAfterRelaunch"] = "missing" if has_label("Not connected") else "present"

@@ -9,14 +9,14 @@ Run through run-headless.sh on a 2d fixture, never directly:
 
 The fidelity hooks draw a Changes fixture with the panel open, so each scenario starts from an open panel.
 Scenarios (the fixture each needs is in check-slice2d.sh):
-  toggle        the Diff button is a button with its key cap; the panel is a region named Changes; Ctrl+Shift+D closes it
-                and opens it again; the button does the same from the keyboard
+  toggle        the Changes button is a button with no key cap (it is in the tooltip); the panel is a region named
+                Changes; Ctrl+Shift+D closes it and opens it again; the button does the same from the keyboard
   keys          the scope group, the file list and the diff are three stops, in that order; Right and Left choose
                 Whole thread and This round; Down, End and Home move the selection and the diff follows; a row is
                 named with its kind; Escape puts focus in the composer and leaves the panel open; Ctrl+Shift+D from
                 inside the panel closes it and focus is in the composer
   long          changes-20000-lines: End, Home, Page Down and the arrows move the diff
-  not-recorded  changes-not-recorded: the panel says so; with the panel closed the Diff button's name says so
+  not-recorded  changes-not-recorded: the panel says so; open or closed, the Changes button's name says so (DQ-72)
   scratchpad    changes-scratchpad: the button is there and the panel says why it is empty
   empty         changes-no-changes: the sentence, and no file list or diff to stop on
   open-whole-thread, open-second-file, open-focus   leave a state for check-slice2d.sh's capture
@@ -48,6 +48,9 @@ BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group", "panel")
 COMPOSER = "Message this thread"
 NOT_RECORDED = "Changes from the last turn could not be recorded."
+# The header's Changes button (frame ThreadHeader) and its name while some changes weren't recorded (DQ-72).
+CHANGES = "Changes"
+CHANGES_NOT_RECORDED = "Changes, some changes weren't recorded"
 checks = []
 record = {"scenario": SCENARIO, "checks": checks}
 
@@ -179,9 +182,10 @@ def scenario_toggle():
     check("the panel is a region named Changes", group("Changes") is not None, names(GROUPS))
     check("the scope group is named Diff scope", group("Diff scope") is not None, names(GROUPS))
     check("This round is pressed and says so; Whole thread is not", button("This round, selected") is not None and button("Whole thread") is not None, names(BUTTONS))
-    entry = button("Diff")
-    check("Diff is a button with that name", entry is not None and entry["sensitive"], names(BUTTONS))
-    check("its key cap says Ctrl Shift D", "Ctrl Shift D" in labels(), labels())
+    entry = button(CHANGES)
+    check("Changes is a button with that name", entry is not None and entry["sensitive"], names(BUTTONS))
+    check("the view switch names its buttons apart from it", button("Changes view, selected") is not None and button("Events view") is not None, names(BUTTONS))
+    check("it has no key cap (DQ-80)", "Ctrl Shift D" not in labels(), labels())
     check("three files are listed, each named with its kind", file_rows() == [
         "Modified, src/core/session.ts", "Modified, src/providers/provider.ts", "Added, test/providers/contract.cancel.test.ts"], file_rows())
     check("the first file's lines are named with their kind first", group("Added: provider: Provider,") is not None and group("Changes in src/core/session.ts") is not None,
@@ -191,7 +195,7 @@ def scenario_toggle():
     check("the region is gone with it", group("Diff scope") is None and not file_rows(), names(GROUPS))
     xinput.key("d", ("Control", "Shift"))
     check("Ctrl+Shift+D opens it again, with its files", wait_for(lambda: panel_open() and len(file_rows()) == 3), file_rows())
-    check("Tab reaches the Diff button", tab_to("Diff") >= 0, focused_name())
+    check("Tab reaches the Changes button", tab_to(CHANGES) >= 0, focused_name())
     xinput.key("Return")
     check("Enter on the button closes the panel", wait_for(lambda: not panel_open()))
     xinput.key(" ")
@@ -257,10 +261,10 @@ def scenario_long():
     time.sleep(1.5)
     first = "Changes in data/fixtures.generated.ts"
     check("the 20,000-line file is open at its top", wait_for(lambda: group(first) is not None))
-    # The Diff button has the same name as the diff: reach the list before it, then one more stop.
+    # Reach the list before the diff, then one more stop.
     check("Tab reaches the file list", tab_to("Changed files") >= 0, focused_name())
     xinput.key("Tab")
-    check("and then the diff, a group and not the button", wait_for(lambda: focused_entry() is not None and focused_entry()["name"] == "Diff" and focused_entry()["role"] in GROUPS), focused_entry())
+    check("and then the diff, a group", wait_for(lambda: focused_entry() is not None and focused_entry()["name"] == "Diff" and focused_entry()["role"] in GROUPS), focused_entry())
     xinput.key("End")
     check("End goes to the last line", wait_for(lambda: any("id: 19998," in name for name in names(GROUPS))), [name for name in names(GROUPS) if ":" in name][-3:])
     check("the top is no longer drawn", group(first) is None)
@@ -288,16 +292,16 @@ def scenario_not_recorded():
     time.sleep(1.0)
     check("the panel says the last turn's changes could not be recorded", NOT_RECORDED in labels(), labels())
     check("the last round that was recorded is still listed", len(file_rows()) == 3, file_rows())
-    check("the Diff button's name says so", button("Diff, changes could not be recorded") is not None, names(BUTTONS))
+    check("the Changes button's name says so", button(CHANGES_NOT_RECORDED) is not None, names(BUTTONS))
     xinput.key("d", ("Control", "Shift"))
     check("Ctrl+Shift+D closes the panel", wait_for(lambda: not panel_open()))
-    check("with the panel closed the button still says so", button("Diff, changes could not be recorded") is not None, names(BUTTONS))
+    check("with the panel closed the button still says so", button(CHANGES_NOT_RECORDED) is not None, names(BUTTONS))
 
 
 def scenario_scratchpad():
     time.sleep(1.0)
     sentence = "The Scratchpad has no repository, so Saffron keeps no record of changes here."
-    check("a Scratchpad thread has the Diff button", button("Diff") is not None, names(BUTTONS))
+    check("a Scratchpad thread has the Changes button", button(CHANGES) is not None, names(BUTTONS))
     check("its panel is open and says why it is empty", sentence in labels(), labels())
     check("there is no file to list", not file_rows(), file_rows())
 
@@ -365,7 +369,7 @@ def scenario_real():
     time.sleep(2.0)
     check("the thread is in the side panel", wait_for(lambda: any(name.startswith(title) for name in names(BUTTONS)), 15), names(BUTTONS)[:20])
     check("and opens from it", click_button_starting(title))
-    check("the thread has the Diff button", wait_for(lambda: button("Diff") is not None, 10), names(BUTTONS)[:20])
+    check("the thread has the Changes button", wait_for(lambda: button(CHANGES) is not None, 10), names(BUTTONS)[:20])
     check("the panel is closed at start (O-12)", not panel_open() and not file_rows(), file_rows())
     xinput.key("d", ("Control", "Shift"))
     check("Ctrl+Shift+D opens the panel on This round", wait_for(lambda: button("This round, selected") is not None, 10), names(BUTTONS)[:20])

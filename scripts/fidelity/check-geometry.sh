@@ -6,7 +6,7 @@
 #     Providers; for WsNew tests/fidelity/WsNew.slice2c.json on the new-thread-project fixture, with the project,
 #     New worktree and main chips; for Main tests/fidelity/Main.slice2d.json on the thread-with-changes fixture, with
 #     Open folder and the Changes panel open; for MainMinimum the same fixture against
-#     tests/fidelity/MainMinimum.reference.json, which is the rule of feature 0005, section 10.5 written as boxes: a
+#     tests/fidelity/MainMinimum.reference.json, which is the answer to DQ-71 and DQ-81 written as boxes: a
 #     regression guard from the design's own rule, not a designer frame, and its lines are labelled so;
 #     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture, against
 #     reference/ThreadCards.geometry.json (a single-agent card is drawn there since delta 2026-12-01, DQ-32); for WsApproval
@@ -80,7 +80,7 @@ reference_of() {
 # Said on every line of a frame no designer drew, so a pass is never read as agreement with a designer frame.
 judge_of() {
   case "$1" in
-    MainMinimum) echo " (REGRESSION GUARD written from the design's own rule, feature 0005 section 10.5; not a designer frame)" ;;
+    MainMinimum) echo " (REGRESSION GUARD written from the design's own rule, the answer to DQ-71 and DQ-81; not a designer frame)" ;;
     *) echo "" ;;
   esac
   return 0

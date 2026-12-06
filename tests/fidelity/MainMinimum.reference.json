@@ -1,6 +1,6 @@
 {
- "frame": "Main at the minimum window (no frame: feature 0005, section 10.5)",
- "title": "The Changes panel at 960 by 640, from the rule of section 10.5 (PROVISIONAL, DQ-71): rail 56, side panel 248, thread column 356, panel 300",
+ "frame": "Main at the minimum window (no frame: DQ-71 and DQ-81, answered 2026-12-07)",
+ "title": "The Changes panel at 960 by 640, from the answer to DQ-71 and DQ-81 (DELTA-2026-12-07): rail 56, side panel 248, thread region 656; the panel keeps its 420 (360 to 640) and, the window being under 1180, overlays the thread at its right edge",
  "viewport": {
   "w": 960,
   "h": 640
@@ -18,18 +18,18 @@
   {
    "tag": "aside",
    "label": "Changes",
-   "x": 660,
+   "x": 540,
    "y": 102,
-   "w": 300,
+   "w": 420,
    "h": 538
   },
   {
-   "tag": "h2",
-   "label": "Changes",
-   "x": 677,
-   "y": 118.5,
-   "w": 83.5,
-   "h": 19
+   "tag": "div",
+   "label": "Panel view",
+   "x": 557,
+   "y": 114,
+   "w": 128.5,
+   "h": 27.5
   },
   {
    "tag": "div",
