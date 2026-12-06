@@ -184,6 +184,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Settings = settings;
         Agents = workspace.Agents;
         workspace.Agents.OpensWorkspace += (_, _) => SelectedDestination = RailDestination.Workspace;
+        workspace.OpensAgents += (_, _) => Go(RailDestination.AgentsAndSkills);
         workspace.PropertyChanged += (_, args) =>
         {
             switch (args.PropertyName)

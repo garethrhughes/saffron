@@ -115,6 +115,22 @@ public sealed class AgentsDestinationTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_the_agent_moves_to_agents_and_skills_and_opens_that_agent()
+    {
+        // DQ-86: the second miss's card opens the thread's agent so its declaration can be fixed.
+        AppSession session = new(_harness.World.Host, _harness.Ui, _shell, () =>
+            new SessionViewModels(_harness.Providers, new WorkspaceViewModel(_harness.World.Workspace, _harness.Services, _harness.Folders), new SettingsViewModel(_harness.Providers)));
+        await session.StartAsync(Token);
+        await _harness.Ui.Until(() => _shell.Workspace?.CurrentPlace is ProjectSource);
+
+        _shell.Workspace!.OpenAgent(Developer);
+
+        _shell.SelectedDestination.ShouldBe(RailDestination.AgentsAndSkills);
+        await _harness.Ui.Until(() => Agents.Document is not null);
+        Agents.Name.ShouldBe("developer");
+    }
+
+    [Fact]
     public async Task Try_in_a_thread_opens_the_workspace_on_a_new_thread_with_the_agent_chosen()
     {
         Threads.Agents = [new AgentChoice("developer", "Builds.", AgentOrigin.Project, null, "sonnet")];

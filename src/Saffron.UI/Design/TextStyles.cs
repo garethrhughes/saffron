@@ -91,6 +91,15 @@ public static class TextStyles
     public const string ChipLabel = "Text.ChipLabel";
     public const string ToolRow = "Text.ToolRow";
 
+    /// <summary>A returned field's value (ThreadReturned, DQ-86): 13.5px at 1.5, wrapped, never cut.</summary>
+    public const string ReturnedValue = "Text.ReturnedValue";
+
+    /// <summary>A returned literal (a path, a number, a one_of value): Geist Mono 12.5 in the value's 1.5, wrapped.</summary>
+    public const string ReturnedMono = "Text.ReturnedMono";
+
+    /// <summary>The returned block's { } JSON toggle: 11px.</summary>
+    public const string ReturnedToggle = "Text.ReturnedToggle";
+
     /// <summary>A tool row's status word (States, DQ-34): Geist Mono 11.5 in the row's 1.6.</summary>
     public const string ToolStatus = "Text.ToolStatus";
 
@@ -179,6 +188,9 @@ public static class TextStyles
         new(CaptionLoose, Fonts.Geist400, 12, LooseLineHeight, SingleLine: false),
         new(ChipLabel, Fonts.Geist500, 12, InheritedLineHeight),
         new(ToolRow, Fonts.GeistMono400, 12.5, 1.6),
+        new(ReturnedValue, Fonts.Geist400, 13.5, LooseLineHeight, SingleLine: false),
+        new(ReturnedMono, Fonts.GeistMono400, 12.5, LooseLineHeight, SingleLine: false),
+        new(ReturnedToggle, Fonts.Geist400, 11, InheritedLineHeight),
         new(ToolStatus, Fonts.GeistMono400, 11.5, 1.6),
         new(ToolTail, Fonts.GeistMono400, 11.5, 1.5),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
