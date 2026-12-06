@@ -184,6 +184,19 @@
         "dependencies": {
           "Saffron.Core": "[0.0.0, )"
         }
+      },
+      "saffron.yaml": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.0.0, )",
+          "YamlDotNet": "[18.1.1, )"
+        }
+      },
+      "YamlDotNet": {
+        "type": "CentralTransitive",
+        "requested": "[18.1.1, )",
+        "resolved": "18.1.1",
+        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       }
     }
   }

@@ -1,0 +1,90 @@
+namespace Saffron.Core.Definitions;
+
+/// <summary>Which root a definition came from (feature 0007, section 2): the project's <c>.saffron/</c> or the home one.</summary>
+public enum DefinitionRootKind
+{
+    Project,
+    Home,
+}
+
+/// <summary>A folder definitions are read from: a project's <c>.saffron/</c> or <c>~/.saffron/</c> (the channel's).</summary>
+public sealed record DefinitionRoot(DefinitionRootKind Kind, string Path);
+
+/// <summary>Why a definition cannot be used: the file, the line when there is one, and one line of reason (AC-7).</summary>
+public sealed record DefinitionProblem(string File, int? Line, string Reason)
+{
+    public override string ToString() => Line is int line ? $"{File}, line {line}: {Reason}" : $"{File}: {Reason}";
+}
+
+/// <summary>
+/// An agent file as parsed (feature 0007, section 1.2). <see cref="Tools"/> are Saffron's tool names; an empty list is
+/// no tools (D-4, the owner's). <see cref="ReservedKeys"/> are keys a later slice uses: the file loads, with a notice.
+/// </summary>
+public sealed record AgentDefinition(
+    string Name,
+    string Description,
+    string? Model,
+    IReadOnlyList<string> Tools,
+    IReadOnlyList<string> Skills,
+    ReturnsDeclaration Returns,
+    string Instructions,
+    IReadOnlyList<string> ReservedKeys);
+
+/// <summary>A skill's <c>SKILL.md</c> as parsed (section 1.3).</summary>
+public sealed record SkillDefinition(string Name, string Description, string Body);
+
+/// <summary>One file of a skill: its path inside the skill folder ('/'-separated), its bytes and their SHA-256.</summary>
+public sealed record SkillFile(string Path, byte[] Bytes, string Hash);
+
+/// <summary>A skill with every file in its folder, and the hash of its manifest (section 3).</summary>
+public sealed record LoadedSkill(SkillDefinition Skill, DefinitionRootKind Root, IReadOnlyList<SkillFile> Files, string ManifestHash);
+
+/// <summary>An agent ready to copy into a thread: the file's bytes and hash, read in the same pass as what was parsed.</summary>
+public sealed record LoadedAgent(AgentDefinition Agent, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedSkill> Skills);
+
+/// <summary>Whether an agent in the list can be chosen.</summary>
+public enum AgentListingState
+{
+    Ready,
+
+    /// <summary>The same name is in the project's root, which wins (AC-8).</summary>
+    Hidden,
+
+    /// <summary>The file, or a skill it carries, has a problem (AC-7).</summary>
+    Problem,
+}
+
+/// <summary>An agent as the chip's menu lists it. <see cref="Description"/> is null when the file could not be read that far.</summary>
+public sealed record AgentListing(string Name, DefinitionRootKind Root, string? Description, AgentListingState State, DefinitionProblem? Problem);
+
+/// <summary>Thrown by the parsers for a file Saffron cannot use. <see cref="Line"/> is the file's line, 1-based, when known.</summary>
+public sealed class DefinitionFormatException : Exception
+{
+    public DefinitionFormatException()
+    {
+    }
+
+    public DefinitionFormatException(string message)
+        : base(message)
+    {
+    }
+
+    public DefinitionFormatException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public DefinitionFormatException(int? line, string message)
+        : base(message)
+    {
+        Line = line;
+    }
+
+    public DefinitionFormatException(int? line, string message, Exception innerException)
+        : base(message, innerException)
+    {
+        Line = line;
+    }
+
+    public int? Line { get; }
+}

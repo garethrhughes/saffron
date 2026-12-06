@@ -5,6 +5,7 @@
     <Project Path="src/Saffron.Bridge/Saffron.Bridge.csproj" />
     <Project Path="src/Saffron.Core/Saffron.Core.csproj" />
     <Project Path="src/Saffron.Storage.Sqlite/Saffron.Storage.Sqlite.csproj" />
+    <Project Path="src/Saffron.Yaml/Saffron.Yaml.csproj" />
     <Project Path="src/Saffron.Providers.ClaudeCode/Saffron.Providers.ClaudeCode.csproj" />
     <Project Path="src/Saffron.Git/Saffron.Git.csproj" />
     <Project Path="src/Saffron.Sandbox/Saffron.Sandbox.csproj" />

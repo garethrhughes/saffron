@@ -1,0 +1,271 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Saffron.Core.Definitions;
+
+/// <summary>The types a returned field may have (feature 0007, section 1.2).</summary>
+public enum ReturnFieldType
+{
+    Text,
+    Number,
+    Boolean,
+    OneOf,
+    Path,
+    Paths,
+    List,
+    Objects,
+}
+
+/// <summary>
+/// One field an agent returns. <see cref="Values"/> only for <see cref="ReturnFieldType.OneOf"/>; <see cref="Fields"/>
+/// only for <see cref="ReturnFieldType.Objects"/>, one level deep.
+/// </summary>
+public sealed record ReturnField(string Name, ReturnFieldType Type, string? Shows, IReadOnlyList<string> Values, IReadOnlyList<ReturnField> Fields);
+
+/// <summary>
+/// The JSON an agent declares it returns (ADR 0010; feature 0007, section 1.2). Parsed and checked in 3a; asked for and
+/// checked against a reply in 3b. No <c>returns:</c> block is <see cref="Default"/>: <c>{ summary: text }</c>.
+/// </summary>
+public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Fields)
+{
+    public const int MaxFields = 32;
+
+    private const int MaxValues = 32;
+    private const int MaxShowsLength = 200;
+
+    public static ReturnsDeclaration Default { get; } =
+        new([new ReturnField("summary", ReturnFieldType.Text, "The step's one-line summary", [], [])]);
+
+    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldNamePattern();
+
+    /// <summary>Reads a <c>returns:</c> mapping. Throws <see cref="DefinitionFormatException"/> with the file's line.</summary>
+    internal static ReturnsDeclaration Parse(YamlMap mapping) => new(ParseFields(mapping, nested: false));
+
+    /// <summary>The JSON Schema: an object with every field required and no others (section 1.2).</summary>
+    public string ToJsonSchema()
+    {
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
+        {
+            WriteObject(writer, Fields);
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static List<ReturnField> ParseFields(YamlMap mapping, bool nested)
+    {
+        if (mapping.Entries.Count == 0)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(mapping), "returns has no fields.");
+        }
+
+        if (mapping.Entries.Count > MaxFields)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(mapping), $"returns has more than {MaxFields} fields.");
+        }
+
+        List<ReturnField> fields = [];
+        foreach ((YamlScalar keyNode, YamlNode valueNode) in mapping.Entries)
+        {
+            string name = FrontMatter.Text(keyNode, "A field name", 64);
+            if (!FieldNamePattern().IsMatch(name))
+            {
+                throw new DefinitionFormatException(FrontMatter.FileLine(keyNode), $"The field name {name} is not lower-case letters, digits and underscores.");
+            }
+
+            fields.Add(ParseField(name, valueNode, nested));
+        }
+
+        return fields;
+    }
+
+    private static ReturnField ParseField(string name, YamlNode node, bool nested)
+    {
+        int line = FrontMatter.FileLine(node);
+        if (node is not YamlMap map)
+        {
+            throw new DefinitionFormatException(line, $"The field {name} is not a set of keys and values (type, shows).");
+        }
+
+        string? typeName = null;
+        string? shows = null;
+        IReadOnlyList<string> values = [];
+        IReadOnlyList<ReturnField> fields = [];
+        YamlNode? valuesNode = null;
+        YamlNode? fieldsNode = null;
+        foreach ((YamlScalar keyNode, YamlNode valueNode) in map.Entries)
+        {
+            string key = keyNode.Value;
+            switch (key)
+            {
+                case "type":
+                    typeName = FrontMatter.Text(valueNode, $"The type of {name}", 32);
+                    break;
+                case "shows":
+                    shows = FrontMatter.Text(valueNode, $"shows of {name}", MaxShowsLength);
+                    break;
+                case "values":
+                    valuesNode = valueNode;
+                    break;
+                case "fields":
+                    fieldsNode = valueNode;
+                    break;
+                default:
+                    throw new DefinitionFormatException(FrontMatter.FileLine(keyNode), $"The field {name} has an unknown key {key}.");
+            }
+        }
+
+        ReturnFieldType type = typeName switch
+        {
+            null => throw new DefinitionFormatException(line, $"The field {name} has no type."),
+            "text" => ReturnFieldType.Text,
+            "number" => ReturnFieldType.Number,
+            "boolean" => ReturnFieldType.Boolean,
+            "one_of" => ReturnFieldType.OneOf,
+            "path" => ReturnFieldType.Path,
+            "paths" => ReturnFieldType.Paths,
+            "list" => ReturnFieldType.List,
+            "objects" => ReturnFieldType.Objects,
+            _ => throw new DefinitionFormatException(line, $"The field {name} has an unknown type {typeName}."),
+        };
+
+        if (type == ReturnFieldType.OneOf)
+        {
+            values = ParseValues(name, valuesNode ?? throw new DefinitionFormatException(line, $"The field {name} is one_of with no values."));
+        }
+        else if (valuesNode is not null)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(valuesNode), $"The field {name} has values but is not one_of.");
+        }
+
+        if (type == ReturnFieldType.Objects)
+        {
+            if (nested)
+            {
+                throw new DefinitionFormatException(line, $"The field {name} is objects inside objects; one level only.");
+            }
+
+            fields = fieldsNode is YamlMap fieldMap
+                ? ParseFields(fieldMap, nested: true)
+                : throw new DefinitionFormatException(line, $"The field {name} is objects with no fields.");
+        }
+        else if (fieldsNode is not null)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(fieldsNode), $"The field {name} has fields but is not objects.");
+        }
+
+        return new ReturnField(name, type, shows, values, fields);
+    }
+
+    private static List<string> ParseValues(string name, YamlNode node)
+    {
+        if (node is not YamlList sequence || sequence.Items.Count == 0)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(node), $"The values of {name} are not a list.");
+        }
+
+        if (sequence.Items.Count > MaxValues)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(node), $"{name} has more than {MaxValues} values.");
+        }
+
+        List<string> values = [];
+        foreach (YamlNode child in sequence.Items)
+        {
+            string value = FrontMatter.Text(child, $"A value of {name}", 64);
+            if (values.Contains(value, StringComparer.Ordinal))
+            {
+                throw new DefinitionFormatException(FrontMatter.FileLine(child), $"{name} has the value {value} twice.");
+            }
+
+            values.Add(value);
+        }
+
+        return values;
+    }
+
+    private static void WriteObject(Utf8JsonWriter writer, IReadOnlyList<ReturnField> fields)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("type", "object");
+        writer.WriteStartObject("properties");
+        foreach (ReturnField field in fields)
+        {
+            writer.WritePropertyName(field.Name);
+            WriteField(writer, field);
+        }
+
+        writer.WriteEndObject();
+        writer.WriteStartArray("required");
+        foreach (ReturnField field in fields)
+        {
+            writer.WriteStringValue(field.Name);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteBoolean("additionalProperties", false);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteField(Utf8JsonWriter writer, ReturnField field)
+    {
+        if (field.Type == ReturnFieldType.Objects)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", "array");
+            WriteDescription(writer, field);
+            writer.WritePropertyName("items");
+            WriteObject(writer, field.Fields);
+            writer.WriteEndObject();
+            return;
+        }
+
+        writer.WriteStartObject();
+        switch (field.Type)
+        {
+            case ReturnFieldType.Text:
+            case ReturnFieldType.Path:
+                writer.WriteString("type", "string");
+                break;
+            case ReturnFieldType.Number:
+                writer.WriteString("type", "number");
+                break;
+            case ReturnFieldType.Boolean:
+                writer.WriteString("type", "boolean");
+                break;
+            case ReturnFieldType.OneOf:
+                writer.WriteString("type", "string");
+                writer.WriteStartArray("enum");
+                foreach (string value in field.Values)
+                {
+                    writer.WriteStringValue(value);
+                }
+
+                writer.WriteEndArray();
+                break;
+            case ReturnFieldType.Paths:
+            case ReturnFieldType.List:
+                writer.WriteString("type", "array");
+                writer.WriteStartObject("items");
+                writer.WriteString("type", "string");
+                writer.WriteEndObject();
+                break;
+            default:
+                throw new InvalidOperationException("Unknown field type.");
+        }
+
+        WriteDescription(writer, field);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteDescription(Utf8JsonWriter writer, ReturnField field)
+    {
+        if (field.Shows is not null)
+        {
+            writer.WriteString("description", field.Shows);
+        }
+    }
+}

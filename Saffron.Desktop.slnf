@@ -6,6 +6,7 @@
       "src/Saffron.Bridge.Protocol/Saffron.Bridge.Protocol.csproj",
       "src/Saffron.Core/Saffron.Core.csproj",
       "src/Saffron.Storage.Sqlite/Saffron.Storage.Sqlite.csproj",
+      "src/Saffron.Yaml/Saffron.Yaml.csproj",
       "src/Saffron.Providers.ClaudeCode/Saffron.Providers.ClaudeCode.csproj",
       "src/Saffron.Git/Saffron.Git.csproj",
       "src/Saffron.Sandbox/Saffron.Sandbox.csproj",

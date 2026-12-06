@@ -49,5 +49,6 @@
 | [0045](0045-git-older-than-2-35-2-asks.md) | Git older than 2.35.2 asks: "Use this git anyway" (R-051) | Accepted on record (ADR 0042); behaviour the owner's, 2026-12-03 | 2026-12-03 |
 | [0046](0046-apparmor-profile-for-bwrap-and-the-notice.md) | Ubuntu 24.04: an AppArmor profile for bwrap in the .deb, and a one-time notice (R-056) | Accepted on record (ADR 0042); option (b) the owner's, 2026-12-03 | 2026-12-03 |
 | [0047](0047-park-the-nightly-run.md) | Park the nightly run; it returns on the self-hosted runner | Accepted (owner) | 2026-12-06 |
+| [0048](0048-slice-3-in-four-parts.md) | Slice 3 is built in four parts: files, declared output, import, the Agents screen | Accepted (owner) | 2026-12-06 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

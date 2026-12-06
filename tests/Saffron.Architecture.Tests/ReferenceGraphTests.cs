@@ -18,6 +18,7 @@ public sealed class ReferenceGraphTests
         ["Saffron.Bridge.Protocol"] = [],
         ["Saffron.Bridge"] = ["Saffron.Bridge.Protocol"],
         ["Saffron.Storage.Sqlite"] = ["Saffron.Core"],
+        ["Saffron.Yaml"] = ["Saffron.Core"],
         ["Saffron.Providers.ClaudeCode"] = ["Saffron.Core"],
         ["Saffron.Sandbox"] = ["Saffron.Core"],
         ["Saffron.Git"] = ["Saffron.Core"],
@@ -78,6 +79,13 @@ public sealed class ReferenceGraphTests
     public void The_store_uses_the_sqlite_package_and_nothing_else()
     {
         ProjectFile.Named("Saffron.Storage.Sqlite").PackageReferences.ShouldBe(["Microsoft.Data.Sqlite"]);
+    }
+
+    /// <summary>Feature 0007, V3a-4: YAML is read in its own project, so Core keeps no package.</summary>
+    [Fact]
+    public void The_yaml_reader_uses_the_yamldotnet_package_and_nothing_else()
+    {
+        ProjectFile.Named("Saffron.Yaml").PackageReferences.ShouldBe(["YamlDotNet"]);
     }
 
     [Fact]
