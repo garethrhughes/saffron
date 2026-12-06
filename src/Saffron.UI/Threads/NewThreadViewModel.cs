@@ -65,6 +65,9 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     private string OpenFolderKeyCap { get; }
 
+    /// <summary>What "Import agents from a folder…" at the foot of the agent list runs, given the form's source (feature 0009, DQ-87).</summary>
+    public Func<ThreadSource, Task>? ImportAgents { get; set; }
+
     /// <summary>Raised on the UI thread when a chip's list closes; true when Escape closed it, so focus goes back to the chip.</summary>
     public event Action<ChipMenu, bool>? MenuClosed;
 
@@ -440,6 +443,30 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             yield return PopoverItem.Option(
                 agent.Name, new RelayCommand(() => ChooseAgent(agent)), isCurrent: current,
                 detail: agent.Unavailable ?? agent.Description ?? string.Empty, detailIsWarning: !agent.CanChoose, isEnabled: agent.CanChoose);
+        }
+
+        if (ImportAgents is not null)
+        {
+            yield return PopoverItem.Separator();
+            yield return PopoverItem.Option(ImportSentences.Choice, new RelayCommand(ImportFromList), icon: IconPaths.OpenFolder, isPinned: true);
+        }
+    }
+
+    private void ImportFromList()
+    {
+        Close(byKeyboard: false);
+        if (ImportAgents is { } import)
+        {
+            _ = import(Source);
+        }
+    }
+
+    /// <summary>After an import: the agent list again, read afresh, so the new agents show (feature 0009, section 7).</summary>
+    public void ShowAgentsAgain()
+    {
+        if (OpenMenu != ChipMenu.Agent && ToggleAgentMenuCommand.CanExecute(null))
+        {
+            ToggleAgentMenuCommand.Execute(null);
         }
     }
 

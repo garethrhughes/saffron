@@ -1,7 +1,7 @@
 # 0009 — Slice 3c: import from a folder
 
 **Date:** 2026-12-07
-**Status:** Building on `main`.
+**Status:** Built on `main` (2026-12-07): Core's Claude-format adapter and planner, the engine's preview and import (migration 0007), the agent list's import item and the preview dialog (placeholders, DQ-87). **Slice 3's exit is met** (V3c-2, live). Owed: an infosec review.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Continue to 3c", after 3b
 ([feature 0008](0008-slice-3b-declared-output.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -267,3 +267,26 @@ data inventory gains the `definition_import` row with the build.
 - **DQ-87** (designer) Where "Import agents from a folder" lives before the Agents and skills screen, and how the
   preview (what is imported, kept, left out, the conflicting lines) is drawn. Built as a pinned item in the agent chip's
   list and one wide dialog with warning rows.
+
+## 10. Check results
+
+- **V3c-1** `RepositoryAgentsImportTests` reads the repository's `.claude/` in place: 11 agents (all but the two
+  orchestrators) and `engineering-rules` convert, are written to a temporary root, and load through `DefinitionStore`
+  with their skill, as written and with the rewrite. It found two things the design had missed (below).
+- **V3c-2** Live, 2026-12-07, CLI 2.1.337, on the live check's project (`harness import --folder <repository>
+  --project … --rewrite`, then `turn --agent developer --existing-login`): the preview found the project's hidden
+  folder, 11 agents, `engineering-rules` and 11 conflicting lines; the import wrote them. The `developer` thread ran on
+  the default model (`sonnet`) with its five tools, read the folder with Glob and Read (its one `run` call was denied by
+  the harness's answer), and ended `completed` with all five role-table fields (`tests: not_run`,
+  `files_changed: []`). About US$0.08.
+
+**Found while building, decided on record (ADR 0042):**
+
+- Claude-format front matter is not always YAML: `design.md` and `infosec.md` have a description with an unquoted
+  `: ` in it, which strict YAML refuses and the other tool accepts. The importer reads such front matter as plain
+  `key: value` lines (`LooseFrontMatterReader`), only after YAML fails to parse it and never after one of the reader's
+  own refusals (alias, depth, size). Saffron's own files stay strict.
+- The vendor-words rule (`VendorWordsTests`) keeps the CLI's name out of Core, so the planner does not name the hidden
+  folder: a folder with no `agents/` is read through its one hidden subfolder that has `agents/`.
+- A target root is writable only when its parent exists (a project folder, or the home folder).
+

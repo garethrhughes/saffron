@@ -273,6 +273,62 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Import agents from a folder (feature 0009, section 7): the folder picker, the preview in one dialog, then the import
+    /// as the user answers; the agent list opens again with the new agents. Nothing is written before the answer.
+    /// </summary>
+    public async Task ImportAgentsAsync(NewThreadViewModel form, ThreadSource into)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        if (Interlocked.Exchange(ref _picking, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
+            if (folder is null)
+            {
+                return;
+            }
+
+            ImportPreviewResult result = await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false);
+            ImportTarget target = into is ProjectSource ? ImportTarget.Project : ImportTarget.EveryProject;
+            if (result is not ImportPreview preview)
+            {
+                ImportRefused refused = (ImportRefused)result;
+                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(refused.Reason, refused.Detail, target)).ConfigureAwait(false);
+                return;
+            }
+
+            DialogRequest dialog = ImportSentences.PreviewDialog(preview);
+            if (ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false)) is not bool rewrite)
+            {
+                return;
+            }
+
+            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(preview.Id, rewrite, CancellationToken.None)).ConfigureAwait(false);
+            if (done is ImportFailed failed)
+            {
+                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target)).ConfigureAwait(false);
+                return;
+            }
+
+            _services.Ui.Post(() =>
+            {
+                if (ReferenceEquals(Current, form))
+                {
+                    form.ShowAgentsAgain();
+                }
+            });
+        }
+        finally
+        {
+            Volatile.Write(ref _picking, 0);
+        }
+    }
+
     public void Apply(WorkspaceDeltaBatch batch)
     {
         WorkspaceSelection before = _snapshot.Selection;
@@ -424,6 +480,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
                 break;
             case NewThreadSelected fresh:
                 NewThreadViewModel form = new(_services, _workspace, fresh.Source) { OpenFolder = OpenFolderCommand };
+                form.ImportAgents = source => ImportAgentsAsync(form, source);
                 form.SetProjects(_snapshot.Projects);
                 Current = form;
                 form.Activate();

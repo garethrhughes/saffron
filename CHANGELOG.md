@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Import agents from a folder.** At the foot of the agent list, pick a folder of Claude-format agents: Saffron shows what it will copy, then writes them to .saffron/ with tools, declared fields and the shared rules as one skill. Lines telling agents to commit or push can get a note.
 - **Agents return what they declare.** An agent's `returns:` fields are asked for on every reply and shown under its message. A reply that doesn't match is asked for once more; a second miss stops the thread with Retry.
 - **Agents as files.** Put an agent in `.saffron/agents/<name>.md`, in a project or your home folder, with its instructions, model, tools and skills. Choose it on a new thread's agent chip. The thread keeps its own copy, so later edits don't change it. No `tools:` line means no tools.
 - **Dev and installed builds side by side; git and Ubuntu 24.04 help.** A dev build is "Saffron Dev" with its own data. Git older than 2.35.2 asks before Saffron uses it. On Ubuntu 24.04 the .deb lets agent commands run, and other builds say once how to fix it.
