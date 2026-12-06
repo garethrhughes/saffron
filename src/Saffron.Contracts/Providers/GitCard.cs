@@ -5,7 +5,20 @@ namespace Saffron.Contracts.Providers;
 /// older than <see cref="Workspace.GitRequirements.Floor"/>, or a version Saffron cannot read; it runs once the user says
 /// "Use this git anyway" (R-051).
 /// </summary>
-public enum GitState { Ready, NotFound, NotSafe, Changed, Unconfirmed }
+public enum GitState
+{
+    Ready,
+    NotFound,
+    NotSafe,
+    Changed,
+    Unconfirmed,
+
+    /// <summary>Refused: the git found is a script, not a program (delta 2026-12-07, Providers).</summary>
+    Script,
+
+    /// <summary>Refused: the git found didn't answer with its version at all (delta 2026-12-07, Providers).</summary>
+    NoVersion,
+}
 
 /// <summary>The Git row's answer (X2c-I2, amending the step-0 freeze).</summary>
 /// <param name="Version">git's version as it reports it; null when it was not found or not run.</param>

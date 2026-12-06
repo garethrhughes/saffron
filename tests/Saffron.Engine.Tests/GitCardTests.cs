@@ -31,6 +31,21 @@ public sealed class GitCardTests : IAsyncDisposable
         card.ShouldBe(new GitCard(state, shown));
     }
 
+    /// <summary>Delta 2026-12-07, Providers: a script and a git with no version at all each have a sentence of their own.</summary>
+    [Theory]
+    [InlineData(GitRefusalCodes.Script, GitState.Script)]
+    [InlineData(GitRefusalCodes.NoVersion, GitState.NoVersion)]
+    [InlineData("refused_owner", GitState.NotSafe)]
+    public async Task A_refused_git_says_which_refusal(string code, GitState state)
+    {
+        _fixture.Git.Found = new GitAvailability(GitStatus.Refused, null, code, "/usr/bin/git");
+        await _fixture.StartAsync();
+
+        GitCard card = await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token);
+
+        card.State.ShouldBe(state);
+    }
+
     /// <summary>DQ-53: the Git row's path line is where git was found, with the home folder as <c>~</c>.</summary>
     [Theory]
     [InlineData("/usr/bin/git", "/usr/bin/git")]

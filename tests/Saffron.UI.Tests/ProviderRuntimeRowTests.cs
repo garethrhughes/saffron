@@ -63,12 +63,12 @@ public sealed class ProviderRuntimeRowTests
     }
 
     [Theory]
-    [InlineData(RuntimeTrust.NotChecked, "Not checked", "Saffron hasn't checked Claude Code yet. Check again to find it and test it.")]
+    [InlineData(RuntimeTrust.NotChecked, "Not checked", "Saffron hasn't checked this version yet.")]
     [InlineData(RuntimeTrust.Changed, "Changed", "The Claude Code file changed after Saffron checked it. Check again to look at it afresh.")]
-    [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Saffron won't run this copy of Claude Code: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.")]
+    [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Another account can change this file, so Saffron won't run it. Fix its permissions, then Check again.")]
     [InlineData(RuntimeTrust.Untested, "Not a tested version", "Saffron was tested with 2.1.330. A newer version can change how it runs tools, so Saffron won't run it until you say so.")]
-    [InlineData(RuntimeTrust.PreflightFailed, "Check failed", "Claude Code didn't pass Saffron's check, so Saffron won't run it.")]
-    [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Saffron can't check Claude Code on this operating system yet, so it won't run it.")]
+    [InlineData(RuntimeTrust.PreflightFailed, "Check failed", "Saffron couldn't finish checking this version. Check again.")]
+    [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Claude Code can't be used on this operating system yet.")]
     [InlineData(RuntimeTrust.Blocked, "Blocked", "This version would load a project's Claude files (CLAUDE.md, settings, hooks), so Saffron won't run it. Install a different version, then Check again.")]
     public void Every_state_but_trusted_shows_a_cross_its_status_and_one_sentence(RuntimeTrust trust, string status, string sentence)
     {
@@ -86,8 +86,8 @@ public sealed class ProviderRuntimeRowTests
     /// pinned, so the state is Unusable, and the trust says why. The row must say why, not "Can't be run".
     /// </summary>
     [Theory]
-    [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Saffron won't run this copy of Claude Code: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.")]
-    [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Saffron can't check Claude Code on this operating system yet, so it won't run it.")]
+    [InlineData(RuntimeTrust.Unsafe, "Not safe to run", "Another account can change this file, so Saffron won't run it. Fix its permissions, then Check again.")]
+    [InlineData(RuntimeTrust.UnsupportedPlatform, "Not supported here", "Claude Code can't be used on this operating system yet.")]
     public void A_program_refused_when_it_was_resolved_says_why_as_the_engine_sends_it(RuntimeTrust trust, string status, string sentence)
     {
         ProviderCardViewModel card = Card(trust, state: RuntimeState.Unusable);
@@ -116,6 +116,20 @@ public sealed class ProviderRuntimeRowTests
         };
 
         new ProviderCardViewModel(world.Providers, card).StatusText.ShouldBe(header);
+    }
+
+    /// <summary>Delta 2026-12-07, Providers: Not supported here has no button; Not checked offers Check now; the rest Check again.</summary>
+    [Theory]
+    [InlineData(RuntimeTrust.UnsupportedPlatform, false, "")]
+    [InlineData(RuntimeTrust.NotChecked, true, "Check now")]
+    [InlineData(RuntimeTrust.Unsafe, true, "Check again")]
+    [InlineData(RuntimeTrust.PreflightFailed, true, "Check again")]
+    [InlineData(RuntimeTrust.Changed, true, "Check again")]
+    public void The_program_row_offers_the_check_its_sentence_names(RuntimeTrust trust, bool shows, string label)
+    {
+        ProviderCardViewModel card = Card(trust);
+
+        (card.ShowsRuntimeCheck, card.RuntimeCheckText).ShouldBe((shows, label));
     }
 
     [Fact]

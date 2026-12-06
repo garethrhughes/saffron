@@ -65,6 +65,9 @@ public static class TextStyles
     public const string PanelTitle = "Text.PanelTitle";
     public const string Eyebrow = "Text.Eyebrow";
     public const string SectionLabel = "Text.SectionLabel";
+
+    /// <summary>A group's label on a settings page (ProvidersCard, "Tools Saffron runs"): 11 px, 600, tracked 0.07 em.</summary>
+    public const string GroupLabel = "Text.GroupLabel";
     public const string ThreadTitle = "Text.ThreadTitle";
     public const string ThreadText = "Text.ThreadText";
     public const string ComposerInput = "Text.ComposerInput";
@@ -156,6 +159,7 @@ public static class TextStyles
         new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
         new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
         new(SectionLabel, Fonts.Geist500, 11, InheritedLineHeight, TrackingEm: 0.07),
+        new(GroupLabel, Fonts.Geist600, 11, InheritedLineHeight, TrackingEm: 0.07),
         new(ThreadTitle, Fonts.Geist600, 17, 1.3),
         new(ThreadText, Fonts.Geist400, 14, 1.6, SingleLine: false),
         new(ComposerInput, Fonts.Geist400, 14, InheritedLineHeight),

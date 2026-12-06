@@ -20,8 +20,8 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
 {
     public const string Missing = "git_missing";
     public const string Changed = "git_changed";
-    public const string RefusedScript = "refused_script";
-    public const string RefusedNoVersion = "refused_no_version";
+    public const string RefusedScript = GitRefusalCodes.Script;
+    public const string RefusedNoVersion = GitRefusalCodes.NoVersion;
     public const string RefusedChangedDuringCheck = "refused_changed_during_check";
     public const string RefusedUnsupportedPlatform = "refused_unsupported_platform";
     public const string RefusedUnreadable = "refused_unreadable";

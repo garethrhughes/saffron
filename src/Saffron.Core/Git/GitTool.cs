@@ -18,6 +18,16 @@ public sealed record GitAvailability(GitStatus Status, string? Version, string? 
     public static GitAvailability NotResolved { get; } = new(GitStatus.Missing, null, "git_not_resolved");
 }
 
+/// <summary>The refusal codes the Providers card's Git row words on its own (delta 2026-12-07); the rest say Not safe to run.</summary>
+public static class GitRefusalCodes
+{
+    /// <summary>The file git resolves to is not a native executable.</summary>
+    public const string Script = "refused_script";
+
+    /// <summary>Git did not answer <c>--version</c>.</summary>
+    public const string NoVersion = "refused_no_version";
+}
+
 /// <summary>
 /// The user's "Use this git anyway" for one git binary (R-051): where it was found, the version it reported (null when it
 /// could not be read) and its content's SHA-256. A git that differs in any of the three asks again.

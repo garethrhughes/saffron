@@ -852,6 +852,15 @@ public static class Metrics
         public const double InfoIconStroke = 2;
         public const double InfoIconNudge = 1;
 
+        /// <summary>
+        /// ProvidersCard, "Tools Saffron runs" (delta 2026-12-07, item 8): the group's label 10 px further down than the
+        /// cards' gap, then 8 to its card.
+        /// </summary>
+        public const double ToolsLabelTop = 10;
+        public const double ToolsGap = 8;
+
+        public static readonly Thickness ToolsLabelMargin = new(0, ToolsLabelTop, 0, 0);
+
         public static readonly Thickness DataLinePadding = new(RowPaddingHorizontal, DataLinePaddingVertical);
         public static readonly Thickness InfoIconMargin = new(0, InfoIconNudge, 0, 0);
 
@@ -891,6 +900,10 @@ public static class Metrics
         public const double DiamondRadius = 1;
         public const double Glyph = 12;
         public const double GlyphStroke = 3;
+
+        /// <summary>ProvidersCard, "Git older than 2.35.2": the warn triangle beside the status, 12 px at stroke 2.2.</summary>
+        public const double Caution = 12;
+        public const double CautionStroke = 2.2;
     }
 
     /// <summary>
