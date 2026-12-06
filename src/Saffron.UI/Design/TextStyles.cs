@@ -107,6 +107,18 @@ public static class TextStyles
     /// <summary>A file row's A, M or D (Main.dc.html lines 198 to 200): Geist Mono 12, weight 600.</summary>
     public const string DiffMark = "Text.DiffMark";
 
+    /// <summary>A sentence in the diff (ChangesPanel, DQ-68): Geist 12, in the diff's 20.4 px row.</summary>
+    public const string DiffNote = "Text.DiffNote";
+
+    /// <summary>A later hunk's "Line 214" (DQ-69): Geist Mono 11, in the diff's 20.4 px row.</summary>
+    public const string DiffDivider = "Text.DiffDivider";
+
+    /// <summary>A hidden character's code point (DQ-74): Geist Mono 10 on a 15 px line.</summary>
+    public const string DiffTag = "Text.DiffTag";
+
+    /// <summary>The sentence where the diff would be (DQ-67): 12.5 px at 1.5, wrapping.</summary>
+    public const string DiffSentence = "Text.DiffSentence";
+
     /// <summary>A dialog's title: 15px, 600 (docs/design/Dialogs.dc.html).</summary>
     public const string DialogTitle = "Text.DialogTitle";
 
@@ -185,6 +197,10 @@ public static class TextStyles
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
         new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
+        new(DiffNote, Fonts.Geist400, 12, DiffLineHeight),
+        new(DiffDivider, Fonts.GeistMono400, 11, DiffLineHeight * 12 / 11),
+        new(DiffTag, Fonts.GeistMono400, 10, 1.5),
+        new(DiffSentence, Fonts.Geist400, 12.5, LooseLineHeight, SingleLine: false),
         new(DialogTitle, Fonts.Geist600, 15, InheritedLineHeight),
         new(PopoverDetail, Fonts.Geist400, 12, PopoverDetailLineHeight, SingleLine: false),
         new(PopoverTrailing, Fonts.Geist400, 11, InheritedLineHeight),

@@ -58,6 +58,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
+        Changes.ProvidersRequested += services.OpenProviders;
         DiffKeyCap = services.Keyboard.Describe(DiffChord);
         EventsKeyCap = services.Keyboard.Describe(EventsChord);
         MoreMenu = [new PopupMenuItem(PlaceSentences.DeleteThreadItem, new RelayCommand(DeleteFromMenu), IconPaths.Trash, services.Keyboard.Describe(DeleteChord), IsDanger: true)];
@@ -462,6 +463,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         Changes.Announced -= OnChangesAnnounced;
+        Changes.ProvidersRequested -= _services.OpenProviders;
         Changes.Dispose();
         _subscription?.Dispose();
         EventLog.Dispose();

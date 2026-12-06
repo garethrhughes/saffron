@@ -738,6 +738,59 @@ public static class Metrics
 
         /// <summary>The file list's height for <paramref name="rows"/> rows in view.</summary>
         public static double FileListHeight(int rows) => rows * FileRowSlot;
+
+        /// <summary>
+        /// One column of a diff line: Geist Mono's advance is 600 of its 1000 units (assets/fonts/GeistMono-Regular.ttf),
+        /// 7.2 at 12 px. The diff is as wide as its widest line in columns (DQ-70).
+        /// </summary>
+        public const double MonoAdvance = 12 * 0.6;
+
+        /// <summary>DQ-74: a hidden character's tag, Geist Mono 10 on a 15 px line, padding 0 3, margin 0 1, radius 3 (ChangesPanel).</summary>
+        public const double TagRadius = 3;
+        public const double TagPaddingHorizontal = 3;
+        public const double TagMarginHorizontal = 1;
+        public const double TagLineHeight = 15;
+
+        /// <summary>The widest tag, "U+E0041": seven columns at 10 px, its padding and margins; less the one column its U+FFFD took.</summary>
+        public const double TagExtraWidth = (7 * 10 * 0.6) + (2 * TagPaddingHorizontal) + (2 * TagMarginHorizontal) - MonoAdvance;
+
+        public static readonly Thickness TagPadding = new(TagPaddingHorizontal, 0);
+        public static readonly Thickness TagMargin = new(TagMarginHorizontal, 0);
+
+        /// <summary>How far Left and Right move the diff sideways: eight columns (DQ-70).</summary>
+        public const double SidewaysStep = 8 * MonoAdvance;
+
+        /// <summary>DQ-70: the fade at the diff's right edge while anything is cut.</summary>
+        public const double FadeWidth = 24;
+
+        /// <summary>
+        /// DQ-69: a later hunk's divider: a 10 px dashed stub, 8, "Line 214" in 11 px, 8, the dashed rest (ChangesPanel,
+        /// padding 6 16 2). Drawn in the diff's fixed 20.4 px row, its text on the row's centre.
+        /// </summary>
+        public const double DividerStub = 10;
+        public const double DividerGap = 8;
+        public const double DividerDash = 3;
+        public const double DividerStroke = 1;
+
+        /// <summary>DQ-73: a note under the list: a 12 px info icon at stroke 2.2, 2 px down, 6 before the line.</summary>
+        public const double NoteIconSize = 12;
+        public const double NoteIconStroke = 2.2;
+        public const double NoteIconGap = 6;
+        public static readonly Thickness NoteIconMargin = new(0, 2, 0, 0);
+
+        /// <summary>DQ-67: the sentence where the diff would be, a 14 px spinner 8 before it while something is happening.</summary>
+        public const double SentenceSpinnerSize = 14;
+        public const double SentenceGap = 8;
+
+        /// <summary>DQ-67: Open Providers under the sentence: a raised button, padding 4 9, 12 px, 6 below the sentence.</summary>
+        public static readonly Thickness SmallButtonPadding = new(9, 4);
+        public const double SentenceButtonGap = 6;
+
+        /// <summary>DQ-7: the scope group with nothing to list.</summary>
+        public const double DisabledOpacity = 0.5;
+
+        /// <summary>The width of a line of <paramref name="columns"/> monospace columns with <paramref name="tags"/> tags, its 16 px each side included.</summary>
+        public static double DiffWidthOf(int columns, int tags) => (2 * DiffLinePaddingHorizontal) + (columns * MonoAdvance) + (tags * TagExtraWidth);
     }
 
     /// <summary>Settings: providers (docs/design/Providers.dc.html).</summary>

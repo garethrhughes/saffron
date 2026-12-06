@@ -65,6 +65,8 @@ public sealed class GeneratedPaletteTests
         Hex(palette.FocusRing).ShouldBe(Css[theme]["accent"] + "ff");
         Hex(palette.WarnWash).ShouldBe(Css[theme]["warn"] + "24");
         Hex(palette.WarnMark).ShouldBe(Css[theme]["warn"] + "38");
+        Hex(palette.WarnTag).ShouldBe(Css[theme]["warn"] + "29");
+        Hex(palette.TermBgClear).ShouldBe(Css[theme]["term-bg"] + "00");
         Hex(palette.MarkPetalCentre).ShouldBe("#a78bfaff");
         Hex(palette.MarkPetalSide).ShouldBe("#8b5cf6ff");
         Hex(palette.SaffronGold).ShouldBe("#fbbf24ff");

@@ -47,7 +47,7 @@ SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "keys"
 BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group", "panel")
 COMPOSER = "Message this thread"
-NOT_RECORDED = "Changes from the last turn could not be recorded."
+NOT_RECORDED = "Changes from the last turn couldn't be recorded."
 checks = []
 record = {"scenario": SCENARIO, "checks": checks}
 
@@ -296,7 +296,7 @@ def scenario_not_recorded():
 
 def scenario_scratchpad():
     time.sleep(1.0)
-    sentence = "The Scratchpad has no repository, so Saffron keeps no record of changes here."
+    sentence = "The Scratchpad has no repository, so changes aren't recorded here."
     check("a Scratchpad thread has the Diff button", button("Diff") is not None, names(BUTTONS))
     check("its panel is open and says why it is empty", sentence in labels(), labels())
     check("there is no file to list", not file_rows(), file_rows())

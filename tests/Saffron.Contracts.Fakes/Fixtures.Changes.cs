@@ -22,6 +22,12 @@ public static partial class Fixtures
     public const string ChangesNotes = "changes-notes";
     public const string Changes20000Lines = "changes-20000-lines";
 
+    /// <summary>DQ-67: Saffron cannot run git; the sentence carries Open Providers.</summary>
+    public const string ChangesGitMissing = "changes-git-missing";
+
+    /// <summary>The ChangesPanel frame's panel (DELTA-2026-12-07): an R row, a later hunk, hidden characters, a long line, the notes.</summary>
+    public const string ChangesPanelFrame = "changes-panel";
+
     /// <summary>The line bound of section 8.3: what the cut fixture shows and the long one holds.</summary>
     public const int MostDiffLines = 20000;
 
@@ -84,8 +90,8 @@ public static partial class Fixtures
             new(FileId(1), ChangeKind.Modified, ProviderPath),
             new(FileId(2), ChangeKind.Added, CancelTestPath),
         ];
-        world.Changes.Set(MainThread, FakeChangesService.Listing(ChangesScope.ThisRound, round) with { ThreadIsWorking = true });
-        world.Changes.Set(MainThread, FakeChangesService.Listing(ChangesScope.WholeThread, [.. round, new ChangedFile(FileId(3), ChangeKind.Deleted, "src/core/anthropic-models.ts")]) with { ThreadIsWorking = true });
+        world.Changes.Set(MainThread, FakeChangesService.Listing(ChangesScope.ThisRound, round) with { ThreadIsWorking = true, Round = 1 });
+        world.Changes.Set(MainThread, FakeChangesService.Listing(ChangesScope.WholeThread, [.. round, new ChangedFile(FileId(3), ChangeKind.Deleted, "src/core/anthropic-models.ts")]) with { ThreadIsWorking = true, Round = 1 });
         world.Changes.SetFile(TextHeader(0, SessionPath, ChangeKind.Modified, 412, 518), SessionLines);
         world.Changes.SetFile(TextHeader(1, ProviderPath, ChangeKind.Modified, 96, 141),
         [
@@ -128,6 +134,10 @@ public static partial class Fixtures
     private static FakeWorld NothingRecordedYet(TimeProvider? time) =>
         EmptyChanges(time, ChangesEmpty.NothingRecorded, RecordingState.Recording, threadIsWorking: true);
 
+    // DQ-67: Saffron cannot run git.
+    private static FakeWorld GitMissing(TimeProvider? time) =>
+        EmptyChanges(time, ChangesEmpty.GitUnavailable, RecordingState.Idle, threadIsWorking: false);
+
     // No frame (DQ-67): the round changed nothing.
     private static FakeWorld NoChanges(TimeProvider? time) =>
         EmptyChanges(time, ChangesEmpty.NoChanges, RecordingState.Idle, threadIsWorking: false);
@@ -161,8 +171,7 @@ public static partial class Fixtures
             Unrendered(0, "assets/logo.png", ChangeKind.Modified, FileDiffKind.Binary, 44 * Kibibyte, 48 * Kibibyte),
             Unrendered(1, "data/embeddings.json", ChangeKind.Added, FileDiffKind.TooLarge, null, 3355443),
             Unrendered(2, "scripts/build.sh", ChangeKind.Modified, FileDiffKind.ModeOnly, 210, 210, oldMode: RegularMode, newMode: ExecutableMode),
-            Unrendered(3, "docs/latest", ChangeKind.Modified, FileDiffKind.Text, 8, 8, oldMode: LinkMode, newMode: LinkMode,
-                new DiffLine(DiffLineKind.Hunk, "@@ -1 +1 @@"), new DiffLine(DiffLineKind.Removed, "v1/guide", OldNumber: 1), new DiffLine(DiffLineKind.Added, "v2/guide", NewNumber: 1)),
+            Unrendered(3, "config/current", ChangeKind.Modified, FileDiffKind.Link, 8, 21, oldMode: LinkMode, newMode: LinkMode),
             Unrendered(4, "vendor/parser", ChangeKind.Added, FileDiffKind.NestedRepository, null, null, newMode: NestedMode),
             Unrendered(5, "src/empty.ts", ChangeKind.Added, FileDiffKind.Empty, null, 0),
             Unrendered(6, "src/core/anthropic-models.ts", ChangeKind.Deleted, FileDiffKind.Text, 64, null, oldMode: RegularMode, newMode: null,
@@ -186,8 +195,44 @@ public static partial class Fixtures
         new ChangedFile(FileId(ordinal), change, path),
         new FileDiffHeader(
             FileId(ordinal), path, change, kind, oldBytes, newBytes, IsLink: oldMode == LinkMode || newMode == LinkMode,
-            oldMode ?? (change == ChangeKind.Added ? null : RegularMode), newMode),
+            oldMode ?? (change == ChangeKind.Added ? null : RegularMode), newMode, kind == FileDiffKind.Link ? LinkTarget : null),
         lines);
+
+    private const string LinkTarget = "../shared/config.json";
+
+    // docs/design/ChangesPanel.dc.html: a working thread's round 1 with a rename, the cut list's count, a later hunk,
+    // two hidden characters and a line wider than the panel, and the notes in the frame's order.
+    private static FakeWorld PanelFrame(TimeProvider? time)
+    {
+        FakeWorld world = InWorktree(time);
+        ChangedFile[] files =
+        [
+            new(FileId(0), ChangeKind.Modified, SessionPath),
+            new(FileId(1), ChangeKind.Renamed, "src/providers/provider-registry.ts", "src/providers/registry.ts"),
+            new(FileId(2), ChangeKind.Added, CancelTestPath),
+            new(FileId(3), ChangeKind.Deleted, "src/core/anthropic-models.ts"),
+        ];
+        ChangesNotes notes = new(new DateTimeOffset(2026, 11, 30, 14, 2, 0, TimeSpan.Zero), OutsideChanges: true, Gap: false, SkippedLarge: 2, SkippedNested: 1, SkippedOther: 0);
+        foreach (ChangesScope scope in Enum.GetValues<ChangesScope>())
+        {
+            world.Changes.Set(MainThread, FakeChangesService.Listing(scope, files) with { MoreFiles = CutMoreFiles, Notes = notes, ThreadIsWorking = true, Round = 1 });
+        }
+
+        world.Changes.SetFile(TextHeader(0, SessionPath, ChangeKind.Modified, 412, 9_480),
+        [
+            new DiffLine(DiffLineKind.Hunk, "@@ -1,3 +1,3 @@"),
+            new DiffLine(DiffLineKind.Context, "import { Session } from './types'", 1, 1),
+            new DiffLine(DiffLineKind.Removed, "import { MODELS } from './anthropic-models'", OldNumber: 2),
+            new DiffLine(DiffLineKind.Added, "import type { Provider } from '../providers/provider'", NewNumber: 2),
+            new DiffLine(DiffLineKind.Hunk, "@@ -210,4 +214,6 @@", 210, 214),
+            new DiffLine(DiffLineKind.Context, "export async function start(", 210, 214),
+            new DiffLine(DiffLineKind.Added, "  const access = \"user\uFFFD // check admin\uFFFD\"", NewNumber: 215, Hidden: [new HiddenCharacter(22, 0x202E), new HiddenCharacter(38, 0x2066)]),
+            new DiffLine(DiffLineKind.Added, "  const models = await provider.models({ include: ['claude', 'bedrock', 'vertex'], refresh: true, timeoutMilliseconds: 5000 })", NewNumber: 216),
+            new DiffLine(DiffLineKind.Context, "  if (!model) throw new UnknownModel()", 211, 217),
+        ]);
+        world.Changes.SetFile(new FileDiffHeader(FileId(1), files[1].Path, ChangeKind.Renamed, FileDiffKind.RenamedOnly, 96, 96, IsLink: false, RegularMode, RegularMode), []);
+        return world;
+    }
 
     // No frame (DQ-68): a file cut at the line bound with a count, and a list cut at the file bound with a count.
     private static FakeWorld Cut(TimeProvider? time)
@@ -213,7 +258,7 @@ public static partial class Fixtures
         ChangedFile[] files = [new(FileId(0), ChangeKind.Modified, SessionPath), new(FileId(1), ChangeKind.Modified, ProviderPath), new(FileId(2), ChangeKind.Added, CancelTestPath)];
         foreach (ChangesScope scope in Enum.GetValues<ChangesScope>())
         {
-            world.Changes.Set(MainThread, FakeChangesService.Listing(scope, files) with { Notes = notes, Recording = RecordingState.Recording, ThreadIsWorking = true, SharedFolder = true });
+            world.Changes.Set(MainThread, FakeChangesService.Listing(scope, files) with { Notes = notes, Recording = RecordingState.Recording, ThreadIsWorking = true, SharedFolder = true, Round = 1 });
         }
 
         return world;

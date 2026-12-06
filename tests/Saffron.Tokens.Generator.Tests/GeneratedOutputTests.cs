@@ -27,6 +27,8 @@ public sealed partial class GeneratedOutputTests
         ("DangerHover", "danger", 12),
         ("DangerPress", "danger", 20),
         ("WindowEdge", "title-ink", 10),
+        ("WarnTag", "warn", 16),
+        ("TermBgClear", "term-bg", 0),
     ];
 
     // Item 1 of the delta: "hover-wash over the fill" for a raised button, as one opaque colour.

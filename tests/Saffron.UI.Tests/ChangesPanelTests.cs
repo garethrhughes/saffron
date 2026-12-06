@@ -310,7 +310,7 @@ public sealed class ChangesPanelTests : IDisposable
     }
 
     [Fact]
-    public async Task A_later_hunk_keeps_gits_own_header_and_only_the_first_gives_way_to_the_path()
+    public async Task A_later_hunk_is_a_divider_and_only_the_first_gives_way_to_the_path()
     {
         (Harness harness, ChangesViewModel panel) = CreateEmpty();
         ChangedFile file = File(0, ChangeKind.Modified, "notes.txt");
@@ -319,23 +319,23 @@ public sealed class ChangesPanelTests : IDisposable
         [
             new DiffLine(DiffLineKind.Hunk, "@@ -1,2 +1,2 @@"), new DiffLine(DiffLineKind.Removed, "one", OldNumber: 1), new DiffLine(DiffLineKind.Added, "uno", NewNumber: 1),
             new DiffLine(DiffLineKind.Note, "No newline at end of file"),
-            new DiffLine(DiffLineKind.Hunk, "@@ -40,3 +40,3 @@ section"), new DiffLine(DiffLineKind.Context, "forty", 40, 40),
+            new DiffLine(DiffLineKind.Hunk, "@@ -40,3 +41,3 @@ section", 40, 41), new DiffLine(DiffLineKind.Context, "forty", 40, 41),
         ]);
 
         panel.Open();
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
 
-        Texts(panel).ShouldBe(["@@ notes.txt", "- one", "+ uno", "No newline at end of file", "@@ -40,3 +40,3 @@ section", "  forty"]);
+        Texts(panel).ShouldBe(["@@ notes.txt", "- one", "+ uno", "No newline at end of file", "Line 41", "  forty"]);
         panel.Lines.Rows.Select(line => line.Kind).ShouldBe([DiffRowKind.FileHeader, DiffRowKind.Removed, DiffRowKind.Added, DiffRowKind.Note, DiffRowKind.Hunk, DiffRowKind.Context]);
     }
 
     [Theory]
-    [InlineData(ChangesEmpty.Scratchpad, ChangesScope.ThisRound, RecordingState.Idle, "The Scratchpad has no repository, so Saffron keeps no record of changes here.")]
-    [InlineData(ChangesEmpty.NotARepository, ChangesScope.ThisRound, RecordingState.Idle, "This folder is not a git repository Saffron can use, so changes are not recorded.")]
-    [InlineData(ChangesEmpty.GitUnavailable, ChangesScope.ThisRound, RecordingState.Idle, "Saffron cannot run git, so changes are not recorded. See Settings, Providers.")]
+    [InlineData(ChangesEmpty.Scratchpad, ChangesScope.ThisRound, RecordingState.Idle, "The Scratchpad has no repository, so changes aren't recorded here.")]
+    [InlineData(ChangesEmpty.NotARepository, ChangesScope.ThisRound, RecordingState.Idle, "This folder isn't a git repository, so changes aren't recorded.")]
+    [InlineData(ChangesEmpty.GitUnavailable, ChangesScope.ThisRound, RecordingState.Idle, "Saffron can't run git, so changes aren't recorded.")]
     [InlineData(ChangesEmpty.NothingRecorded, ChangesScope.ThisRound, RecordingState.Recording, "Recording the starting point…")]
-    [InlineData(ChangesEmpty.NothingRecorded, ChangesScope.ThisRound, RecordingState.Idle, "Nothing has been recorded for this thread yet.")]
-    [InlineData(ChangesEmpty.NoRoundYet, ChangesScope.ThisRound, RecordingState.Idle, "Changes appear when this turn ends.")]
+    [InlineData(ChangesEmpty.NothingRecorded, ChangesScope.ThisRound, RecordingState.Idle, "Nothing recorded yet. Changes are recorded at the end of each turn.")]
+    [InlineData(ChangesEmpty.NoRoundYet, ChangesScope.ThisRound, RecordingState.Idle, "Changes show when this turn ends.")]
     [InlineData(ChangesEmpty.NoChanges, ChangesScope.ThisRound, RecordingState.Idle, "No changes in this round.")]
     [InlineData(ChangesEmpty.NoChanges, ChangesScope.WholeThread, RecordingState.Idle, "No changes yet.")]
     [InlineData(ChangesEmpty.Unreadable, ChangesScope.ThisRound, RecordingState.Idle, "These changes can no longer be read.")]
@@ -362,7 +362,7 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesScratchpad, Fixtures.OutlineThread);
 
-        panel.EmptyText.ShouldBe("The Scratchpad has no repository, so Saffron keeps no record of changes here.");
+        panel.EmptyText.ShouldBe("The Scratchpad has no repository, so changes aren't recorded here.");
     }
 
     [Fact]
@@ -381,11 +381,12 @@ public sealed class ChangesPanelTests : IDisposable
     }
 
     [Fact]
-    public async Task A_working_thread_says_it_shows_the_last_finished_round()
+    public async Task A_working_thread_says_which_round_it_shows_under_the_list()
     {
         (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        (panel.HasStatus, panel.StatusText, panel.StatusIsDanger).ShouldBe((true, "Showing the last finished round.", false));
+        panel.HasStatus.ShouldBeFalse();
+        panel.Notes.ShouldBe(["Working. Showing round 1; round 2 shows when it ends."]);
     }
 
     [Fact]
@@ -399,7 +400,7 @@ public sealed class ChangesPanelTests : IDisposable
 
         harness.World.Changes.SetRecording(Thread, RecordingState.Failed, threadIsWorking: false);
         await harness.Ui.Until(() => panel.StatusIsDanger);
-        panel.StatusText.ShouldBe("Changes from the last turn could not be recorded.");
+        panel.StatusText.ShouldBe("Changes from the last turn couldn't be recorded.");
 
         harness.World.Changes.SetRecording(Thread, RecordingState.Idle, threadIsWorking: false);
         await harness.Ui.Until(() => !panel.HasStatus);
@@ -415,7 +416,7 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesNotRecorded);
 
-        (panel.StatusText, panel.StatusIsDanger).ShouldBe(("Changes from the last turn could not be recorded.", true));
+        (panel.StatusText, panel.StatusIsDanger).ShouldBe(("Changes from the last turn couldn't be recorded.", true));
         panel.Files.Count.ShouldBe(3);
         panel.Lines.Count.ShouldBe(15);
     }
@@ -425,13 +426,14 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesNotes);
 
-        // The fixture's clock is UTC, as the harness's time zone is.
+        // The fixture's clock is UTC, as the harness's time zone is; the thread is working on round 1 (DQ-82).
         panel.Notes.ShouldBe(
         [
-            "Changes before 14:02 were not recorded.",
+            "Working. Showing round 1; round 2 shows when it ends.",
             "Includes changes made outside this thread.",
-            "Includes earlier turns whose changes could not be recorded on their own.",
-            "2 files too large to record. 1 nested repository is not recorded. 1 other file could not be recorded.",
+            "Includes earlier turns whose changes couldn't be recorded on their own.",
+            "2 files too large to record. 1 nested repository isn't recorded. 1 other file couldn't be recorded.",
+            "Changes before 14:02 weren't recorded.",
             "Everything that changed in this folder since the thread began.",
         ]);
         panel.HasNotes.ShouldBeTrue();
@@ -441,20 +443,9 @@ public sealed class ChangesPanelTests : IDisposable
     [Fact]
     public async Task A_list_with_no_note_has_no_line_under_it()
     {
-        (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
+        (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesBinary);
 
         (panel.HasNotes, panel.Notes.Count).ShouldBe((false, 0));
-    }
-
-    [Theory]
-    [InlineData(1, 0, 0, "1 file too large to record.")]
-    [InlineData(0, 2, 0, "2 nested repositories are not recorded.")]
-    [InlineData(0, 0, 3, "3 other files could not be recorded.")]
-    public void The_skip_counts_agree_with_their_numbers(int large, int nested, int other, string line)
-    {
-        ChangesNotes notes = new(RecordedFrom: null, OutsideChanges: false, Gap: false, large, nested, other);
-
-        ChangesSentences.Notes(notes, sharedFolder: false, TimeZoneInfo.Utc).ShouldBe([line]);
     }
 
     [Fact]
@@ -466,7 +457,7 @@ public sealed class ChangesPanelTests : IDisposable
 
         panel.Select(panel.Files[1]);
         await harness.Ui.Until(() => !panel.IsFileLoading);
-        Texts(panel).ShouldBe(["@@ data/embeddings.json", "Too large to show. 3.2 MB."]);
+        Texts(panel).ShouldBe(["@@ data/embeddings.json", "Too large to show: 3.2 MB."]);
 
         (Harness cutHarness, ChangesViewModel cut) = await OpenedAsync(Fixtures.ChangesCut);
         await cutHarness.Ui.Until(() => cut.Lines.Count == Fixtures.MostDiffLines + 1);
@@ -487,10 +478,10 @@ public sealed class ChangesPanelTests : IDisposable
             return Texts(panel);
         }
 
-        (await ShownAsync(2)).ShouldBe(["@@ scripts/build.sh", "Mode changed from 100644 to 100755"]);
-        (await ShownAsync(3)).ShouldBe(["@@ docs/latest", "Symbolic link", "- v1/guide", "+ v2/guide"]);
-        (await ShownAsync(4)).ShouldBe(["@@ vendor/parser", "A nested repository: not shown"]);
-        (await ShownAsync(5)).ShouldBe(["@@ src/empty.ts", "Empty file"]);
+        (await ShownAsync(2)).ShouldBe(["@@ scripts/build.sh", "Only its mode changed: 644 \u2192 755."]);
+        (await ShownAsync(3)).ShouldBe(["@@ config/current", "A link, now to ../shared/config.json."]);
+        (await ShownAsync(4)).ShouldBe(["@@ vendor/parser", "A nested repository. Saffron doesn't record inside it."]);
+        (await ShownAsync(5)).ShouldBe(["@@ src/empty.ts", "Empty file."]);
         (await ShownAsync(6)).ShouldBe(["@@ src/core/anthropic-models.ts", "- export const MODELS = {", "- }"]);
     }
 
@@ -514,7 +505,7 @@ public sealed class ChangesPanelTests : IDisposable
     {
         FileDiffHeader header = new("id", "a.bin", change, FileDiffKind.Binary, oldBytes, newBytes, IsLink: false, null, null);
 
-        ChangesSentences.ForFile(header).ShouldBe([sentence]);
+        ChangesSentences.ForFile(header).Select(row => row.Text).ShouldBe([sentence]);
     }
 
     [Theory]

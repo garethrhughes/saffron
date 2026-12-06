@@ -87,4 +87,21 @@ public static class ChangesKeys
             _ => null,
         };
     }
+
+    /// <summary>DQ-70: the diff moves sideways a step for Left (-1) and Right (+1); null for every other key.</summary>
+    public static int? SidewaysFor(KeyChord chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        if (chord.Modifiers != KeyModifiers.None)
+        {
+            return null;
+        }
+
+        return chord.Key switch
+        {
+            KeyboardStop.Left => -1,
+            KeyboardStop.Right => 1,
+            _ => null,
+        };
+    }
 }
