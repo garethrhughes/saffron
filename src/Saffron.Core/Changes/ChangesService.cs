@@ -182,7 +182,18 @@ internal sealed partial class ChangesService(
         (ChangesEmpty empty, IReadOnlyList<ChangedFile> files, int more, ChangesNotes notes) = await ReadListAsync(entry, scope, look, cancellationToken).ConfigureAwait(false);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         ChangesListed(logger, scope, files.Count, more, empty, milliseconds);
-        return new ChangesSnapshot(scope, empty, files, more, notes, look.Recording, look.Working, SharedFolder: workspace is { Kind: WorkspaceKind.Checkout });
+        return new ChangesSnapshot(scope, empty, files, more, notes, look.Recording, look.Working, SharedFolder: workspace is { Kind: WorkspaceKind.Checkout }, RoundOf(scope, look.Rows));
+    }
+
+    /// <summary>DQ-82: the round a scope's list ends at, as the turns that have ended up to its newer snapshot.</summary>
+    private static int RoundOf(ChangesScope scope, SnapshotRecord[] rows)
+    {
+        if (SnapshotPairs.For(scope, rows) is not SnapshotPair pair)
+        {
+            return 0;
+        }
+
+        return rows.Count(row => row.Kind == SnapshotKinds.AfterTurn && row.N <= pair.To.N);
     }
 
     private async Task<(ChangesEmpty Empty, IReadOnlyList<ChangedFile> Files, int More, ChangesNotes Notes)> ReadListAsync(
@@ -257,7 +268,9 @@ internal sealed partial class ChangesService(
         for (int ordinal = 0; ordinal < list.Entries.Count; ordinal++)
         {
             ChangedEntry changed = list.Entries[ordinal];
-            files.Add(new ChangedFile(IdOf(pair.From.CommitId, pair.To.CommitId, ordinal), KindOf(changed.Change), DiffText.Path(changed.Path.Span, options.MostLineCharacters)));
+            files.Add(new ChangedFile(
+                IdOf(pair.From.CommitId, pair.To.CommitId, ordinal), KindOf(changed.Change), DiffText.Path(changed.Path.Span, options.MostLineCharacters),
+                changed.Change == RawChange.Renamed ? DiffText.Path(changed.OldPath.Span, options.MostLineCharacters) : null));
         }
 
         return (ChangesEmpty.None, files, Math.Max(0, list.Total - list.Entries.Count), notes);
@@ -295,6 +308,7 @@ internal sealed partial class ChangesService(
     {
         RawChange.Added => ChangeKind.Added,
         RawChange.Deleted => ChangeKind.Deleted,
+        RawChange.Renamed => ChangeKind.Renamed,
         _ => ChangeKind.Modified,
     };
 
@@ -387,7 +401,7 @@ internal sealed partial class ChangesService(
 
             if (changed.OldId == changed.NewId && changed.OldMode != AbsentMode && changed.NewMode != AbsentMode)
             {
-                return (header with { Kind = FileDiffKind.ModeOnly }, null);
+                return (header with { Kind = changed.OldMode == changed.NewMode ? FileDiffKind.RenamedOnly : FileDiffKind.ModeOnly }, null);
             }
 
             DiffLimits limits = new(options.MostBlobBytes, options.MostLines, options.MostPatchBytes);
@@ -396,7 +410,15 @@ internal sealed partial class ChangesService(
                 : patch.Binary ? FileDiffKind.Binary
                 : patch.TotalLines == 0 ? FileDiffKind.Empty
                 : FileDiffKind.Text;
-            return (header with { Kind = kind, OldBytes = patch.OldBytes, NewBytes = patch.NewBytes }, patch);
+            header = header with { Kind = kind, OldBytes = patch.OldBytes, NewBytes = patch.NewBytes };
+
+            // DQ-68: a link after the change is said with where it points, from its one added line, and no line is sent.
+            if (kind == FileDiffKind.Text && changed.NewMode == LinkMode && patch.Lines.FirstOrDefault(line => line.Marker == PatchMarkers.Added) is PatchLine target)
+            {
+                return (header with { Kind = FileDiffKind.Link, LinkTarget = DiffText.Line(target.Text, options.MostLineCharacters).Text }, patch);
+            }
+
+            return (header, patch);
         }
         catch (GitOperationException)
         {
@@ -443,7 +465,8 @@ internal sealed partial class ChangesService(
             PatchMarkers.Note => DiffLineKind.Note,
             _ => DiffLineKind.Context,
         };
-        return new DiffLine(kind, DiffText.Line(line.Text, options.MostLineCharacters).Text, line.OldNumber, line.NewNumber);
+        (string text, _, IReadOnlyList<HiddenCharacter> hidden) = DiffText.Line(line.Text, options.MostLineCharacters);
+        return new DiffLine(kind, text, line.OldNumber, line.NewNumber, hidden.Count == 0 ? null : hidden);
     }
 
     /// <summary>Section 8.2: the removed lines and the added lines are the same but for a carriage return at their ends.</summary>

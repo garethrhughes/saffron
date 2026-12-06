@@ -4,10 +4,10 @@ using Saffron.Core.Git;
 namespace Saffron.Git;
 
 /// <summary>
-/// Reads <c>--raw -z</c> output of <c>diff-files</c> and <c>diff-tree</c> without rename detection (feature 0005, section
-/// 8.1): for each entry <c>:&lt;old mode&gt; &lt;new mode&gt; &lt;old id&gt; &lt;new id&gt; &lt;status&gt;</c>, a NUL, the path's
-/// bytes, a NUL. Works on bytes: a path is never text it has to unquote. The whole output must be entries of that shape,
-/// or nothing is returned.
+/// Reads <c>--raw -z</c> output of <c>diff-files</c> and <c>diff-tree</c> (feature 0005, section 8.1): for each entry
+/// <c>:&lt;old mode&gt; &lt;new mode&gt; &lt;old id&gt; &lt;new id&gt; &lt;status&gt;</c>, a NUL, the path's bytes, a NUL; for a
+/// rename or a copy (a status of R or C and its score) the path it had, a NUL, the path it has, a NUL (DQ-65). Works on
+/// bytes: a path is never text it has to unquote. The whole output must be entries of that shape, or nothing is returned.
 /// </summary>
 internal static class RawDiffParser
 {
@@ -28,9 +28,23 @@ internal static class RawDiffParser
                 return null;
             }
 
+            ReadOnlySpan<byte> meta = output[1..metaEnd];
             ReadOnlySpan<byte> rest = output[(metaEnd + 1)..];
+            ReadOnlySpan<byte> oldPath = [];
+            if (HasTwoPaths(meta))
+            {
+                int oldEnd = rest.IndexOf((byte)0);
+                if (oldEnd <= 0)
+                {
+                    return null;
+                }
+
+                oldPath = rest[..oldEnd];
+                rest = rest[(oldEnd + 1)..];
+            }
+
             int pathEnd = rest.IndexOf((byte)0);
-            if (pathEnd <= 0 || Entry(output[1..metaEnd], rest[..pathEnd]) is not ChangedEntry entry)
+            if (pathEnd <= 0 || Entry(meta, rest[..pathEnd], oldPath) is not ChangedEntry entry)
             {
                 return null;
             }
@@ -42,7 +56,14 @@ internal static class RawDiffParser
         return entries;
     }
 
-    private static ChangedEntry? Entry(ReadOnlySpan<byte> meta, ReadOnlySpan<byte> path)
+    /// <summary>The status is the meta's last field: R or C, then the score.</summary>
+    private static bool HasTwoPaths(ReadOnlySpan<byte> meta)
+    {
+        int status = meta.LastIndexOf((byte)' ') + 1;
+        return status > 0 && status < meta.Length && meta[status] is (byte)'R' or (byte)'C';
+    }
+
+    private static ChangedEntry? Entry(ReadOnlySpan<byte> meta, ReadOnlySpan<byte> path, ReadOnlySpan<byte> oldPath)
     {
         if (!Ascii.IsValid(meta))
         {
@@ -61,9 +82,10 @@ internal static class RawDiffParser
             'D' => RawChange.Deleted,
             'M' => RawChange.Modified,
             'T' => RawChange.TypeChanged,
+            'R' => RawChange.Renamed,
             _ => RawChange.Other,
         };
-        return new ChangedEntry(change, parts[0], parts[1], parts[2], parts[3], path.ToArray());
+        return new ChangedEntry(change, parts[0], parts[1], parts[2], parts[3], path.ToArray(), change == RawChange.Renamed ? oldPath.ToArray() : default);
     }
 
     private static bool IsMode(string text) => text.Length == ModeLength && text.All(digit => digit is >= '0' and <= '7');

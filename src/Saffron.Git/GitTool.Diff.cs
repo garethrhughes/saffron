@@ -47,7 +47,8 @@ public sealed partial class GitTool
         ArgumentNullException.ThrowIfNull(limits);
         string git = SnapshotGit();
         StoreSession store = await DiffStoreAsync(git, place, "diff_patch", fromCommit, toCommit, cancellationToken).ConfigureAwait(false);
-        if (!IsObjectId(entry.OldId) || !IsObjectId(entry.NewId) || PathText(entry.Path.Span) is not string path)
+        string? oldPath = entry.Change == RawChange.Renamed ? PathText(entry.OldPath.Span) : null;
+        if (!IsObjectId(entry.OldId) || !IsObjectId(entry.NewId) || PathText(entry.Path.Span) is not string path || (entry.Change == RawChange.Renamed && oldPath is null))
         {
             // A name that is not UTF-8 cannot be handed back to git through .NET (R-047).
             throw Fail("diff_patch", SnapshotCodes.GitFailed);
@@ -68,7 +69,8 @@ public sealed partial class GitTool
         }
 
         GitRun patch = await _runner.RunAsync(
-            git, "diff_patch", GitCommands.Patch(place.StoreDirectory, fromCommit, toCommit, path), readOnly: true, store.Drivers, _options.DiffTimeout, cancellationToken,
+            git, "diff_patch", oldPath is null ? GitCommands.Patch(place.StoreDirectory, fromCommit, toCommit, path) : GitCommands.RenamePatch(place.StoreDirectory, fromCommit, toCommit, oldPath, path),
+            readOnly: true, store.Drivers, _options.DiffTimeout, cancellationToken,
             new GitCall(new StoreCall(Diff: true), MostOutputBytes: limits.MostOutputBytes)).ConfigureAwait(false);
         bool cut = patch is { OutputTooLarge: true, TimedOut: false, ExitCode: 0 };
         if (!patch.Succeeded && !cut)

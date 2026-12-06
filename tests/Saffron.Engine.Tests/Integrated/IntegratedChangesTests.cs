@@ -355,10 +355,9 @@ public sealed class IntegratedChangesTests : IAsyncDisposable
         (files["script.sh"].Header.Kind, files["script.sh"].Header.OldMode, files["script.sh"].Header.NewMode, files["script.sh"].Lines.Count)
             .ShouldBe((FileDiffKind.ModeOnly, "100644", "100755", 0));
 
-        // A link is its text, with git's own note that the text has no final newline.
-        (files["link"].Header.Kind, files["link"].Header.IsLink, files["link"].Header.NewMode).ShouldBe((FileDiffKind.Text, true, "120000"));
-        files["link"].Lines.Select(line => (line.Kind, line.Text)).ShouldBe(
-            [(DiffLineKind.Hunk, "@@ -0,0 +1 @@"), (DiffLineKind.Added, "README.md"), (DiffLineKind.Note, "No newline at end of file")]);
+        // A link is said with where it now points, and no line is sent (DQ-68).
+        (files["link"].Header.Kind, files["link"].Header.IsLink, files["link"].Header.NewMode, files["link"].Header.LinkTarget).ShouldBe((FileDiffKind.Link, true, "120000", "README.md"));
+        files["link"].Lines.ShouldBeEmpty();
 
         // No final newline on either side: a note after each.
         files["tail.txt"].Lines.Select(line => (line.Kind, line.Text)).ShouldBe(
@@ -372,6 +371,41 @@ public sealed class IntegratedChangesTests : IAsyncDisposable
         files["endings.txt"].Lines.Select(line => (line.Kind, line.Text)).ShouldBe(
             [(DiffLineKind.Hunk, "@@ -1,2 +1,2 @@"), (DiffLineKind.Removed, "one"), (DiffLineKind.Removed, "two"), (DiffLineKind.Added, "one"), (DiffLineKind.Added, "two")]);
         files["endings.txt"].End.LineEndingsOnly.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_rename_a_tab_a_hidden_character_and_the_round_reach_the_panel()
+    {
+        // DQ-65, DQ-69, DQ-74 and DQ-82 with the real tool: an R with both paths, the later hunk's first new line, tabs of
+        // four, a code point the panel marks, and the round shown.
+        _world.MakeRepository();
+        await _world.StartAsync();
+        string[] lines = [.. Enumerable.Range(1, 30).Select(number => "line " + number)];
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "src/registry.ts", string.Join('\n', lines) + "\n")));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        await _world.RowsAsync(thread, attempts: 2);
+        (await _world.ListAsync(thread, ChangesScope.ThisRound)).Round.ShouldBe(1);
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            File.Delete(Path.Combine(folder, "src", "registry.ts"));
+            string[] edited = [.. lines];
+            edited[1] = "\tline 2\u202E";
+            edited[27] = "line twenty-eight";
+            SnapshotWorld.Write(folder, "src/provider-registry.ts", string.Join('\n', edited) + "\n");
+        }));
+        await _world.SendAsync(thread, turn: 2);
+        await _world.RowsAsync(thread, attempts: 3);
+
+        ChangesSnapshot listed = await _world.ListAsync(thread, ChangesScope.ThisRound);
+        listed.Round.ShouldBe(2);
+        listed.Files.Select(file => (file.Kind, file.OldPath, file.Path)).ShouldBe([(ChangeKind.Renamed, "src/registry.ts", "src/provider-registry.ts")]);
+        (FileDiffHeader header, List<DiffLine> shown, _) = await FileAsync(thread, ChangesScope.ThisRound, listed.Files[0].Id);
+        (header.Kind, header.Change).ShouldBe((FileDiffKind.Text, ChangeKind.Renamed));
+        shown.Where(line => line.Kind == DiffLineKind.Hunk).Select(line => line.NewNumber).ShouldBe([1, 25]);
+        DiffLine tabbed = shown.Single(line => line.Kind == DiffLineKind.Added && line.Text.Contains("line 2", StringComparison.Ordinal));
+        tabbed.Text.ShouldBe("    line 2\uFFFD");
+        tabbed.Hidden.ShouldNotBeNull().ShouldBe([new HiddenCharacter(10, 0x202E)]);
+        shown.Where(line => line.Kind != DiffLineKind.Hunk && line.Hidden is not null).ShouldBe([tabbed]);
     }
 
     [Theory]

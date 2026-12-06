@@ -80,7 +80,7 @@ internal static class PatchParser
             {
                 (oldNumber, oldLeft, newNumber, newLeft) = Hunk(line);
                 inHeader = false;
-                Add(new PatchLine(PatchMarkers.Hunk, Text(line), null, null));
+                Add(new PatchLine(PatchMarkers.Hunk, Text(line), oldNumber, newNumber));
             }
             else if (!inHeader && line.Length > 0 && line[0] == (byte)PatchMarkers.Note)
             {

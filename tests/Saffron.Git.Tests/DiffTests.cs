@@ -61,27 +61,28 @@ public sealed class DiffTests : IDisposable
 
         ChangeList list = await tool.ListChangesAsync(place, from, to, 2000, Token);
 
-        // Rename detection is off (O-10): a rename is a deletion and an addition.
+        // A rename is one entry with both paths (DQ-65), where O-10 had a deletion and an addition.
         list.TooLargeToList.ShouldBeFalse();
-        list.Total.ShouldBe(5);
+        list.Total.ShouldBe(4);
         list.Entries.Select(entry => (entry.Change, PathOf(entry))).ShouldBe(
         [
-            (RawChange.Added, "added.txt"), (RawChange.Deleted, "moved.txt"), (RawChange.Added, "renamed.txt"), (RawChange.Modified, "src/edited.txt"), (RawChange.Deleted, "src/removed.txt"),
+            (RawChange.Added, "added.txt"), (RawChange.Renamed, "renamed.txt"), (RawChange.Modified, "src/edited.txt"), (RawChange.Deleted, "src/removed.txt"),
         ]);
-        ChangedEntry edited = list.Entries[3];
+        Encoding.UTF8.GetString(list.Entries[1].OldPath.Span).ShouldBe("moved.txt");
+        ChangedEntry edited = list.Entries[2];
         edited.ShouldBe(edited with { OldMode = "100644", NewMode = "100644", NewId = _sandbox.BlobIdOf(Path.Combine(repository, "src", "edited.txt")) });
         edited.OldId.ShouldNotBe(edited.NewId);
         list.Entries[0].ShouldBe(list.Entries[0] with { OldMode = "000000", NewMode = "100644", OldId = Zero });
-        list.Entries[4].ShouldBe(list.Entries[4] with { OldMode = "100644", NewMode = "000000", NewId = Zero });
+        list.Entries[3].ShouldBe(list.Entries[3] with { OldMode = "100644", NewMode = "000000", NewId = Zero });
 
         // The first files only, and the count of all; the other way round, an addition is a deletion; nothing against itself.
         ChangeList firstTwo = await tool.ListChangesAsync(place, from, to, 2, Token);
-        firstTwo.Entries.Select(PathOf).ShouldBe(["added.txt", "moved.txt"]);
-        firstTwo.Total.ShouldBe(5);
+        firstTwo.Entries.Select(PathOf).ShouldBe(["added.txt", "renamed.txt"]);
+        firstTwo.Total.ShouldBe(4);
         (await tool.ListChangesAsync(place, to, from, 2000, Token)).Entries[0].Change.ShouldBe(RawChange.Deleted);
         ChangeList nothing = await tool.ListChangesAsync(place, to, to, 2000, Token);
         (nothing.Entries.Count, nothing.Total, nothing.TooLargeToList).ShouldBe((0, 0, false));
-        (await tool.ListChangesAsync(place, from, to, 0, Token)).Total.ShouldBe(5);
+        (await tool.ListChangesAsync(place, from, to, 0, Token)).Total.ShouldBe(4);
 
         // Within a working folder, only that folder's files are listed.
         ChangeList scoped = await tool.ListChangesAsync(place with { Scope = "src" }, from, to, 2000, Token);
@@ -101,7 +102,7 @@ public sealed class DiffTests : IDisposable
         FilePatch patch = await PatchAsync(tool, place, from, to, "notes.txt");
 
         patch.ShouldBe(patch with { Binary = false, TooLarge = false, TotalLines = 11, TotalIsAtLeast = false, OldBytes = 87, NewBytes = 94 });
-        patch.Lines[0].ShouldBe(patch.Lines[0] with { Marker = PatchMarkers.Hunk, OldNumber = null, NewNumber = null });
+        patch.Lines[0].ShouldBe(patch.Lines[0] with { Marker = PatchMarkers.Hunk, OldNumber = 2, NewNumber = 2 });
         patch.Lines[0].Text.ShouldStartWith("@@ -2,8 +2,8 @@");
         patch.Lines.Skip(1).ShouldBe(
         [
@@ -142,20 +143,51 @@ public sealed class DiffTests : IDisposable
 
         // A carriage return stays in the text: Core notes and drops it (section 8.2).
         added.ShouldBe(added with { OldBytes = null, NewBytes = 11, TotalLines = 3 });
-        added.Lines.ShouldBe([new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1,2 @@", null, null), new PatchLine(PatchMarkers.Added, "new\r", null, 1), new PatchLine(PatchMarkers.Added, "lines", null, 2)]);
+        added.Lines.ShouldBe([new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1,2 @@", 0, 1), new PatchLine(PatchMarkers.Added, "new\r", null, 1), new PatchLine(PatchMarkers.Added, "lines", null, 2)]);
         deleted.ShouldBe(deleted with { OldBytes = 18, NewBytes = null, TotalLines = 3 });
-        deleted.Lines.ShouldBe([new PatchLine(PatchMarkers.Hunk, "@@ -1,2 +0,0 @@", null, null), new PatchLine(PatchMarkers.Removed, "was here", 1, null), new PatchLine(PatchMarkers.Removed, "and here", 2, null)]);
+        deleted.Lines.ShouldBe([new PatchLine(PatchMarkers.Hunk, "@@ -1,2 +0,0 @@", 1, 0), new PatchLine(PatchMarkers.Removed, "was here", 1, null), new PatchLine(PatchMarkers.Removed, "and here", 2, null)]);
         empty.ShouldBe(new FilePatch(Binary: false, OldBytes: null, NewBytes: 0, TooLarge: false, empty.Lines, TotalLines: 0, TotalIsAtLeast: false));
         empty.Lines.ShouldBeEmpty();
         openEnd.Lines.ShouldBe(
         [
-            new PatchLine(PatchMarkers.Hunk, "@@ -1,2 +1,2 @@", null, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -1,2 +1,2 @@", 1, 1),
             new PatchLine(PatchMarkers.Context, "first", 1, 1),
             new PatchLine(PatchMarkers.Removed, "last", 2, null),
             new PatchLine(PatchMarkers.Note, "No newline at end of file", null, null),
             new PatchLine(PatchMarkers.Added, "last", null, 2),
         ]);
         openEnd.TotalLines.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task A_renamed_files_patch_compares_the_path_it_had_with_the_path_it_has()
+    {
+        string[] lines = [.. Enumerable.Range(1, 12).Select(number => "line " + number)];
+        (GitTool tool, SnapshotPlace place, string from, string to, _) = await AroundAsync(
+            repository =>
+            {
+                Directory.CreateDirectory(Path.Combine(repository, "src"));
+                File.WriteAllText(Path.Combine(repository, "src", "registry.ts"), string.Join('\n', lines) + "\n");
+                File.WriteAllText(Path.Combine(repository, "same.txt"), "kept as it was\n");
+            },
+            repository =>
+            {
+                File.Delete(Path.Combine(repository, "src", "registry.ts"));
+                File.WriteAllText(Path.Combine(repository, "src", "provider-registry.ts"), string.Join('\n', lines) + "\nline 13\n");
+                File.Move(Path.Combine(repository, "same.txt"), Path.Combine(repository, "moved.txt"));
+            });
+
+        ChangeList list = await tool.ListChangesAsync(place, from, to, 2000, Token);
+        ChangedEntry renamed = list.Entries.Single(entry => PathOf(entry) == "src/provider-registry.ts");
+        ChangedEntry moved = list.Entries.Single(entry => PathOf(entry) == "moved.txt");
+        FilePatch patch = await tool.ReadPatchAsync(place, from, to, renamed, Roomy, Token);
+        FilePatch unchanged = await tool.ReadPatchAsync(place, from, to, moved, Roomy, Token);
+
+        list.Entries.Select(entry => (entry.Change, Encoding.UTF8.GetString(entry.OldPath.Span), PathOf(entry))).ShouldBe(
+            [(RawChange.Renamed, "same.txt", "moved.txt"), (RawChange.Renamed, "src/registry.ts", "src/provider-registry.ts")]);
+        patch.Lines.Where(line => line.Marker != PatchMarkers.Context).ShouldBe(
+            [new PatchLine(PatchMarkers.Hunk, "@@ -10,3 +10,4 @@ line 9", 10, 10), new PatchLine(PatchMarkers.Added, "line 13", null, 13)]);
+        (unchanged.Lines.Count, unchanged.TotalLines, unchanged.OldBytes, unchanged.NewBytes).ShouldBe((0, 0, 15L, 15L));
     }
 
     [Fact]
@@ -275,12 +307,12 @@ public sealed class DiffTests : IDisposable
 
         // A mode change with an edit: the old mode and new mode lines are header, not content.
         (await PatchAsync(tool, place, from, to, "edited.sh")).Lines.ShouldBe(
-            [new PatchLine(PatchMarkers.Hunk, "@@ -1 +1,2 @@", null, null), new PatchLine(PatchMarkers.Context, "#!/bin/sh", 1, 1), new PatchLine(PatchMarkers.Added, "exit 0", null, 2)]);
+            [new PatchLine(PatchMarkers.Hunk, "@@ -1 +1,2 @@", 1, 1), new PatchLine(PatchMarkers.Context, "#!/bin/sh", 1, 1), new PatchLine(PatchMarkers.Added, "exit 0", null, 2)]);
 
         // A link's text, each side without a final newline.
         (await PatchAsync(tool, place, from, to, "link")).Lines.ShouldBe(
         [
-            new PatchLine(PatchMarkers.Hunk, "@@ -1 +1 @@", null, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -1 +1 @@", 1, 1),
             new PatchLine(PatchMarkers.Removed, "README.md", 1, null), new PatchLine(PatchMarkers.Note, "No newline at end of file", null, null),
             new PatchLine(PatchMarkers.Added, "script.sh", null, 1), new PatchLine(PatchMarkers.Note, "No newline at end of file", null, null),
         ]);
@@ -289,8 +321,8 @@ public sealed class DiffTests : IDisposable
         FilePatch typed = await PatchAsync(tool, place, from, to, "becomes-link");
         typed.Lines.ShouldBe(
         [
-            new PatchLine(PatchMarkers.Hunk, "@@ -1 +0,0 @@", null, null), new PatchLine(PatchMarkers.Removed, "a file", 1, null),
-            new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1 @@", null, null), new PatchLine(PatchMarkers.Added, "README.md", null, 1),
+            new PatchLine(PatchMarkers.Hunk, "@@ -1 +0,0 @@", 1, 0), new PatchLine(PatchMarkers.Removed, "a file", 1, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1 @@", 0, 1), new PatchLine(PatchMarkers.Added, "README.md", null, 1),
             new PatchLine(PatchMarkers.Note, "No newline at end of file", null, null),
         ]);
         typed.TotalLines.ShouldBe(5);
@@ -329,7 +361,7 @@ public sealed class DiffTests : IDisposable
             FilePatch patch = await tool.ReadPatchAsync(place, from, to, entry, Roomy, Token);
             patch.Lines.ShouldBe(
             [
-                new PatchLine(PatchMarkers.Hunk, "@@ -1,4 +1,6 @@", null, null),
+                new PatchLine(PatchMarkers.Hunk, "@@ -1,4 +1,6 @@", 1, 1),
                 new PatchLine(PatchMarkers.Removed, "-- a/x", 1, null),
                 new PatchLine(PatchMarkers.Added, "++ b/y", null, 1),
                 new PatchLine(PatchMarkers.Context, "keep", 2, 2),
