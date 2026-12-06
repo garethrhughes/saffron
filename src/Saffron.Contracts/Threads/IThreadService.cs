@@ -50,6 +50,15 @@ public interface IThreadService
     /// <summary>The agent chip's menu for a new thread in <paramref name="source"/>: the built-in first, then the project's, then every project's (AC-1, AC-8).</summary>
     Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// What importing the Claude-format agents in <paramref name="folder"/> into <paramref name="into"/>'s definitions would
+    /// do (feature 0009). Reads the folder; writes nothing.
+    /// </summary>
+    Task<ImportPreviewResult> PreviewImportAsync(ThreadSource into, string folder, CancellationToken cancellationToken);
+
+    /// <summary>Does the import previewed as <paramref name="previewId"/>, as written or with Saffron's rewrite (section 5).</summary>
+    Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken);
+
     /// <summary>Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working.</summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 

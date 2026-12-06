@@ -1,0 +1,82 @@
+namespace Saffron.Contracts.Threads;
+
+/// <summary>Where an import writes (feature 0009, section 6): the project's <c>.saffron/</c>, or the home one.</summary>
+public enum ImportTarget
+{
+    Project,
+    EveryProject,
+}
+
+/// <summary>Something the preview tells the user before anything is written (feature 0009, section 7).</summary>
+public enum ImportNoticeKind
+{
+    /// <summary>An agent that drives other agents (<c>create-feature</c>, <c>jira-feature</c>): not imported.</summary>
+    Orchestrator,
+
+    /// <summary>A source file that cannot be converted; <see cref="ImportNotice.Detail"/> is the reason.</summary>
+    Problem,
+
+    /// <summary>A file of the same name is in the target and was changed since an import wrote it: kept.</summary>
+    KeptChanged,
+
+    /// <summary>A file of the same name is in the target and no import wrote it: kept.</summary>
+    KeptNotImported,
+
+    /// <summary>Tools Saffron does not offer, left out; <see cref="ImportNotice.Detail"/> names them.</summary>
+    ToolsLeftOut,
+
+    /// <summary>A model the provider does not list, left out; <see cref="ImportNotice.Detail"/> names it.</summary>
+    ModelLeftOut,
+
+    /// <summary>No role in the table: the agent returns only a summary.</summary>
+    SummaryOnly,
+
+    /// <summary>The description was longer than 500 characters and was cut.</summary>
+    DescriptionShortened,
+
+    /// <summary>Relative links to files the import does not bring; <see cref="ImportNotice.Detail"/> is the count.</summary>
+    LinksNotBrought,
+}
+
+/// <param name="Name">The agent or skill the notice is about.</param>
+public sealed record ImportNotice(ImportNoticeKind Kind, string Name, string? Detail = null);
+
+public abstract record ImportPreviewResult;
+
+/// <summary>
+/// What an import would do. <see cref="From"/> is the chosen folder's own name, never its full path; <see cref="ConflictLines"/>
+/// counts the lines that conflict with Saffron (section 5). Nothing is written until <c>ImportAsync</c> with <see cref="Id"/>.
+/// </summary>
+public sealed record ImportPreview(
+    string Id, string From, ImportTarget Into, string? ProjectName, IReadOnlyList<string> Agents, IReadOnlyList<string> Skills,
+    IReadOnlyList<ImportNotice> Notices, int ConflictLines) : ImportPreviewResult
+{
+    public bool HasAnything => Agents.Count > 0 || Skills.Count > 0;
+}
+
+/// <summary>Why an import cannot be previewed or done.</summary>
+public enum ImportRefusal
+{
+    /// <summary>The folder has no agent and no skill to import.</summary>
+    NothingToImport,
+
+    /// <summary>The folder cannot be read (gone, not a folder, a link, over a limit); <see cref="ImportRefused.Detail"/> says which.</summary>
+    FolderUnreadable,
+
+    /// <summary>The target <c>.saffron</c>, <c>agents</c> or <c>skills</c> is a link, or cannot be written.</summary>
+    TargetUnwritable,
+
+    /// <summary>The source changed between the preview and the import; nothing was written.</summary>
+    SourceChanged,
+
+    /// <summary>The preview is no longer held (ten minutes, or a restart).</summary>
+    PreviewExpired,
+}
+
+public sealed record ImportRefused(ImportRefusal Reason, string? Detail = null) : ImportPreviewResult;
+
+public abstract record ImportResult;
+
+public sealed record ImportDone(IReadOnlyList<string> Agents, IReadOnlyList<string> Skills) : ImportResult;
+
+public sealed record ImportFailed(ImportRefusal Reason, string? Detail = null) : ImportResult;

@@ -120,6 +120,20 @@ public sealed record SkillCopyRecord(string Name, string Root, string ManifestHa
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>. A content hash already stored is not written again.</summary>
 public sealed record InsertThreadCopy(ThreadCopyRecord Copy) : WriteOp;
 
+/// <summary>
+/// Where an imported agent file or skill folder came from (feature 0009, section 6). Paths are absolute and name the
+/// user's folders: internal, never logged.
+/// </summary>
+/// <param name="Kind">"agent" or "skill".</param>
+/// <param name="WrittenHash">The agent file's SHA-256, or the skill's manifest hash, as written.</param>
+public sealed record ImportOriginRecord(string Target, string Kind, string Source, string SourceHash, string WrittenHash, bool Rewritten, DateTimeOffset ImportedAt);
+
+/// <summary>Records <paramref name="Origin"/>, replacing a row for the same target.</summary>
+public sealed record SetImportOrigin(ImportOriginRecord Origin) : WriteOp;
+
+/// <summary>Forgets the origin of <paramref name="Target"/> (its file is gone).</summary>
+public sealed record ForgetImportOrigin(string Target) : WriteOp;
+
 /// <param name="Flush">Commit at once; the write completes after the commit (feature brief 0001, section 3.3).</param>
 /// <param name="ThreadId">The thread whose run is stopped if this cannot be written. Null when no run depends on it.</param>
 public sealed record WriteCommand(IReadOnlyList<WriteOp> Ops, bool Flush, string? ThreadId = null);
@@ -218,4 +232,7 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>The thread's copy of its agent and skills, or null for a thread with no agent (feature 0007, section 3).</summary>
     Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>Every import origin whose target is under <paramref name="root"/> (feature 0009, section 6).</summary>
+    Task<IReadOnlyList<ImportOriginRecord>> ReadImportOriginsAsync(string root, CancellationToken cancellationToken);
 }

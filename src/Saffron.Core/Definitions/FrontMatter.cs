@@ -143,6 +143,9 @@ internal sealed partial class FrontMatter
         };
     }
 
+    /// <summary>The value of <paramref name="key"/> as read, or null; for another tool's format (feature 0009).</summary>
+    public YamlNode? Value(string key) => Node(key);
+
     /// <summary>Marks <paramref name="key"/> as known without reading it. True when present.</summary>
     public bool Reserve(string key) => Node(key) is not null;
 

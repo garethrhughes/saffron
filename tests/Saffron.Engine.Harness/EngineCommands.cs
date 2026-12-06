@@ -134,6 +134,7 @@ internal static class EngineCommands
             "projects" => await ProjectsAsync(engine),
             "project-remove" => await RemoveProjectAsync(engine, arguments),
             "changes" => await ChangesAsync(engine, paths, arguments),
+            "import" => await ImportAsync(engine, arguments),
             _ => await TurnAsync(engine, paths, arguments, launcher),
         };
     }
@@ -175,6 +176,44 @@ internal static class EngineCommands
             _ => "unknown",
         });
         return result is ProjectAdded ? 0 : 1;
+    }
+
+    /// <summary>Feature 0009: the preview as the dialog would show it, then the import (unless --preview-only).</summary>
+    private static async Task<int> ImportAsync(SaffronEngine engine, string[] arguments)
+    {
+        if (Option(arguments, "--folder") is not string folder)
+        {
+            Console.Error.WriteLine(Usage.Text);
+            return 2;
+        }
+
+        ThreadSource into = Option(arguments, "--project") is string project ? new ProjectSource(project) : new ScratchpadSource();
+        ImportPreviewResult result = await engine.Threads.PreviewImportAsync(into, folder, CancellationToken.None);
+        if (result is not ImportPreview preview)
+        {
+            Console.WriteLine($"refused: {((ImportRefused)result).Reason} {((ImportRefused)result).Detail}");
+            return 1;
+        }
+
+        Console.WriteLine($"preview: from {preview.From} into {preview.Into} {preview.ProjectName}; agents [{string.Join(", ", preview.Agents)}]; skills [{string.Join(", ", preview.Skills)}]; conflicting lines {preview.ConflictLines}");
+        foreach (ImportNotice notice in preview.Notices)
+        {
+            Console.WriteLine($"  {notice.Kind} {notice.Name} {notice.Detail}");
+        }
+
+        if (arguments.Contains("--preview-only"))
+        {
+            return 0;
+        }
+
+        ImportResult done = await engine.Threads.ImportAsync(preview.Id, arguments.Contains("--rewrite"), CancellationToken.None);
+        Console.WriteLine(done switch
+        {
+            ImportDone written => $"imported: agents [{string.Join(", ", written.Agents)}]; skills [{string.Join(", ", written.Skills)}]",
+            ImportFailed failed => $"failed: {failed.Reason} {failed.Detail}",
+            _ => "unknown",
+        });
+        return done is ImportDone ? 0 : 1;
     }
 
     private static async Task<int> ProjectsAsync(SaffronEngine engine)

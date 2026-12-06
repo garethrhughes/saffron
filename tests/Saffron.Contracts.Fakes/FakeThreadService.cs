@@ -229,6 +229,29 @@ public sealed class FakeThreadService : IThreadService
 
     public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(Agents);
 
+    /// <summary>What <see cref="PreviewImportAsync"/> returns: by default nothing to import.</summary>
+    public ImportPreviewResult ImportPreview { get; set; } = new ImportRefused(ImportRefusal.NothingToImport);
+
+    /// <summary>What <see cref="ImportAsync"/> returns.</summary>
+    public ImportResult ImportResult { get; set; } = new ImportDone([], []);
+
+    /// <summary>Every preview asked for (source, folder) and every import (id, rewrite), in order.</summary>
+    public List<(ThreadSource Into, string Folder)> ImportPreviews { get; } = [];
+
+    public List<(string Id, bool Rewrite)> Imports { get; } = [];
+
+    public Task<ImportPreviewResult> PreviewImportAsync(ThreadSource into, string folder, CancellationToken cancellationToken)
+    {
+        ImportPreviews.Add((into, folder));
+        return Task.FromResult(ImportPreview);
+    }
+
+    public Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken)
+    {
+        Imports.Add((previewId, rewrite));
+        return Task.FromResult(ImportResult);
+    }
+
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
     {
         ThreadHeader header;

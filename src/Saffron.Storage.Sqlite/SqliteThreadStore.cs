@@ -269,6 +269,26 @@ public sealed partial class SqliteThreadStore : IThreadStore
         },
         cancellationToken);
 
+    public Task<IReadOnlyList<ImportOriginRecord>> ReadImportOriginsAsync(string root, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            // A prefix match by substr, not LIKE: a path may hold % or _.
+            command.CommandText = "SELECT target, kind, source, source_hash, written_hash, rewritten, imported_at FROM definition_import WHERE substr(target, 1, length($root)) = $root ORDER BY target";
+            command.Parameters.AddWithValue("$root", root);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<ImportOriginRecord> origins = [];
+            while (reader.Read())
+            {
+                origins.Add(new ImportOriginRecord(
+                    reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetInt64(5) == 1,
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))));
+            }
+
+            return (IReadOnlyList<ImportOriginRecord>)origins;
+        },
+        cancellationToken);
+
     public Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken) => Read(
         connection =>
         {
@@ -786,6 +806,15 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     "INSERT INTO git_snapshot (thread_id, n, kind, commit_id, tree_id, head_commit, step_execution_id, event_seq, gap, skipped_large, skipped_nested, skipped_other, created_at) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j, $k, $l, $m)",
                     snapshot.ThreadId, snapshot.N, snapshot.Kind, snapshot.CommitId, snapshot.TreeId, snapshot.HeadCommit, snapshot.StepExecutionId, snapshot.EventSeq,
                     snapshot.Gap ? 1 : 0, snapshot.Skips.TooLarge, snapshot.Skips.Nested, snapshot.Skips.Other, snapshot.CreatedAt.ToUnixTimeMilliseconds());
+                break;
+            case SetImportOrigin { Origin: var origin }:
+                Execute(
+                    transaction,
+                    "INSERT INTO definition_import (target, kind, source, source_hash, written_hash, rewritten, imported_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (target) DO UPDATE SET kind = excluded.kind, source = excluded.source, source_hash = excluded.source_hash, written_hash = excluded.written_hash, rewritten = excluded.rewritten, imported_at = excluded.imported_at",
+                    origin.Target, origin.Kind, origin.Source, origin.SourceHash, origin.WrittenHash, origin.Rewritten ? 1 : 0, origin.ImportedAt.ToUnixTimeMilliseconds());
+                break;
+            case ForgetImportOrigin forgetOrigin:
+                Execute(transaction, "DELETE FROM definition_import WHERE target = $a", forgetOrigin.Target);
                 break;
             case ForgetLiveProcess forget:
                 Execute(transaction, "DELETE FROM live_process WHERE run_id = $a", forget.RunId);

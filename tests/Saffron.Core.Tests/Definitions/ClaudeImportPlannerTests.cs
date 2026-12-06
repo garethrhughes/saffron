@@ -1,0 +1,149 @@
+using System.Text;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Definitions;
+using Saffron.Core.Definitions.Import;
+using Saffron.Yaml;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Definitions;
+
+/// <summary>Feature 0009, section 1: a folder read within 3a's limits; a bad file is named and the rest still plan (AC-1, AC-5, AC-9).</summary>
+public sealed class ClaudeImportPlannerTests : IDisposable
+{
+    private static readonly YamlDotNetReader Yaml = new();
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "saffron-import-" + Guid.NewGuid().ToString("N"));
+
+    public ClaudeImportPlannerTests() => Directory.CreateDirectory(_root);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Write(string relative, string text)
+    {
+        string file = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+        return file;
+    }
+
+    private static string Agent(string name, string body = "Do the work.") => $"---\nname: {name}\ndescription: The {name}.\n---\n\n{body}\n";
+
+    private Task<ImportPlan> PlanAsync(string? folder = null) => ClaudeImportPlanner.PlanAsync(Yaml, folder ?? _root, ["sonnet"], Token);
+
+    [Fact]
+    public async Task Agents_the_shared_files_and_skills_are_planned_and_the_orchestrators_named()
+    {
+        Write("agents/developer.md", Agent("developer", "Read [rules](../RULES.md). Then git push."));
+        Write("agents/reviewer.md", Agent("reviewer"));
+        Write("agents/create-feature.md", Agent("create-feature"));
+        Write("RULES.md", "# Rules\n\nCompare `<base>...HEAD`.\n");
+        Write("rules/dotnet.md", "# .NET\n");
+        Write("templates/docs/risk-register.md", "# Risks\n");
+        Write("skills/ci-local/SKILL.md", "---\nname: ci-local\ndescription: Run CI.\n---\n\nRun it.\n");
+
+        ImportPlan plan = await PlanAsync();
+
+        plan.From.ShouldBe(Path.GetFileName(_root));
+        plan.Agents.Select(agent => agent.Name).ShouldBe(["developer", "reviewer"]);
+        plan.Skills.Select(skill => skill.Name).ShouldBe(["engineering-rules", "ci-local"]);
+        plan.Skills[0].Files.Select(file => file.Path).ShouldBe(["SKILL.md", "RULES.md", "rules/dotnet.md", "templates/docs/risk-register.md"]);
+        plan.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.Orchestrator, "create-feature"));
+        plan.ConflictLines.ShouldBe(2);
+
+        // The rewrite: the note in the shared SKILL.md, the range in RULES.md; as written, neither.
+        PlannedFile rules = plan.Skills[0].Files.Single(file => file.Path == "RULES.md");
+        Encoding.UTF8.GetString(rules.Plain).ShouldContain("<base>...HEAD");
+        Encoding.UTF8.GetString(rules.Rewritten).ShouldContain("Compare `HEAD`.");
+        Encoding.UTF8.GetString(plan.Skills[0].Files[0].Rewritten).ShouldContain("In Saffron.");
+        Encoding.UTF8.GetString(plan.Skills[0].Files[0].Plain).ShouldNotContain("In Saffron.");
+        AgentParser.Parse(Yaml, "developer.md", plan.Agents[0].Plain).Instructions.ShouldContain("](engineering-rules/RULES.md)");
+    }
+
+    [Fact]
+    public async Task A_folder_holding_a_claude_folder_is_read_through_it()
+    {
+        Write(".claude/agents/developer.md", Agent("developer"));
+
+        (await PlanAsync()).Agents.ShouldHaveSingleItem().Name.ShouldBe("developer");
+    }
+
+    [Fact]
+    public async Task A_bad_agent_is_named_with_its_reason_and_the_others_still_plan()
+    {
+        Write("agents/developer.md", Agent("developer"));
+        Write("agents/broken.md", "no front matter");
+        Write("agents/wrong.md", Agent("other"));
+        File.WriteAllBytes(Path.Combine(_root, "agents", "latin.md"), [0x2D, 0x2D, 0x2D, 0x0A, 0xE9, 0x0A]);
+
+        ImportPlan plan = await PlanAsync();
+
+        plan.Agents.ShouldHaveSingleItem().Name.ShouldBe("developer");
+        plan.Notices.Where(notice => notice.Kind == ImportNoticeKind.Problem).Select(notice => notice.Name).ShouldBe(["broken", "latin", "wrong"]);
+        plan.Notices.Single(notice => notice.Name == "broken").Detail.ShouldBe("agents/broken.md, line 1: The file does not start with front matter (a line of ---).");
+    }
+
+    [Fact]
+    public async Task A_link_is_never_followed()
+    {
+        string outside = Path.Combine(_root, "outside");
+        Write("outside/secret.md", Agent("secret"));
+        Write("agents/developer.md", Agent("developer"));
+        File.CreateSymbolicLink(Path.Combine(_root, "agents", "secret.md"), Path.Combine(outside, "secret.md"));
+        Directory.CreateDirectory(Path.Combine(_root, "skills"));
+        Write("outside/linked/SKILL.md", "---\nname: linked\ndescription: x\n---\n\nx\n");
+        Directory.CreateSymbolicLink(Path.Combine(_root, "skills", "linked"), Path.Combine(outside, "linked"));
+        Directory.CreateSymbolicLink(Path.Combine(_root, "rules"), outside);
+
+        ImportPlan plan = await PlanAsync();
+
+        plan.Agents.ShouldHaveSingleItem().Name.ShouldBe("developer");
+        plan.Skills.ShouldBeEmpty();
+        plan.Notices.ShouldContain(notice => notice.Kind == ImportNoticeKind.Problem && notice.Name == "engineering-rules");
+        AgentParser.Parse(Yaml, "developer.md", plan.Agents[0].Plain).Skills.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_linked_folder_to_import_from_is_refused()
+    {
+        string real = Path.Combine(_root, "real");
+        Write("real/agents/developer.md", Agent("developer"));
+        string link = Path.Combine(_root, "link");
+        Directory.CreateSymbolicLink(link, real);
+
+        (await Should.ThrowAsync<ImportFolderException>(() => PlanAsync(link))).Reason.ShouldBe(ImportRefusal.FolderUnreadable);
+    }
+
+    [Fact]
+    public async Task An_agent_over_the_size_limit_is_a_problem()
+    {
+        Write("agents/big.md", Agent("big", new string('x', DefinitionStore.MaxAgentBytes)));
+
+        ImportPlan plan = await PlanAsync();
+
+        plan.Agents.ShouldBeEmpty();
+        plan.Notices.ShouldHaveSingleItem().Detail.ShouldBe("agents/big.md: The file is larger than 256 KiB.");
+    }
+
+    [Fact]
+    public async Task The_fingerprint_changes_when_a_source_file_does()
+    {
+        string file = Write("agents/developer.md", Agent("developer"));
+        string before = (await PlanAsync()).Fingerprint;
+
+        File.WriteAllText(file, Agent("developer", "Changed."));
+
+        (await PlanAsync()).Fingerprint.ShouldNotBe(before);
+    }
+
+    [Fact]
+    public async Task An_empty_folder_plans_nothing()
+    {
+        ImportPlan plan = await PlanAsync();
+
+        plan.Agents.ShouldBeEmpty();
+        plan.Skills.ShouldBeEmpty();
+    }
+}

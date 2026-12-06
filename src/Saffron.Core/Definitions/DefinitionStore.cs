@@ -186,7 +186,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
     /// The skill's files, walked one folder at a time so that no link is ever entered (infosec review of 3a, L-5): a link
     /// anywhere is refused before anything under it is read.
     /// </summary>
-    private static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken)
+    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken)
     {
         List<SkillFile> files = [];
         long total = 0;
@@ -238,7 +238,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         return files;
     }
 
-    private static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken)
+    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken)
     {
         if (IsLink(file))
         {
@@ -254,7 +254,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         return await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Decode(byte[] bytes)
+    internal static string Decode(byte[] bytes)
     {
         try
         {
@@ -266,14 +266,14 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         }
     }
 
-    private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
+    internal static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
 
     /// <summary>
     /// Whether the root folder itself, or any part of <paramref name="path"/> below it, is a link (infosec review of 3a,
     /// M-1): a repository's <c>.saffron</c>, <c>agents</c> or <c>skills</c> pointing elsewhere is never followed. What is
     /// above the root (the project folder and its parents) is the user's own and may be linked.
     /// </summary>
-    private static bool HasLinkFrom(string root, string path)
+    internal static bool HasLinkFrom(string root, string path)
     {
         string current = Path.TrimEndingDirectorySeparator(root);
         if (IsLink(current))

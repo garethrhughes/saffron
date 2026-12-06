@@ -1,0 +1,231 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Definitions;
+using Saffron.Core.Definitions.Import;
+using Saffron.Core.Storage;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// Import from a folder (feature 0009): a preview that reads and writes nothing, held for ten minutes, then the import,
+/// which reads the folder again and writes only what the preview showed.
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    private const string OriginAgent = "agent";
+    private const string OriginSkill = "skill";
+
+    private static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(10);
+
+    private readonly ConcurrentDictionary<string, HeldImport> _imports = new(StringComparer.Ordinal);
+
+    public Task<ImportPreviewResult> PreviewImportAsync(ThreadSource into, string folder, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(into);
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        return Task.Run(
+            async () =>
+            {
+                Planned planned;
+                try
+                {
+                    planned = await PlanImportAsync(into, folder, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ImportFolderException refused)
+                {
+                    return new ImportRefused(refused.Reason, refused.Detail);
+                }
+
+                if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
+                {
+                    return new ImportRefused(ImportRefusal.NothingToImport);
+                }
+
+                DateTimeOffset now = time.GetUtcNow();
+                foreach ((string id, HeldImport held) in _imports)
+                {
+                    if (now - held.At > PreviewLifetime)
+                    {
+                        _imports.TryRemove(id, out _);
+                    }
+                }
+
+                string previewId = Guid.CreateVersion7(now).ToString("N");
+                _imports[previewId] = new HeldImport(into, folder, planned, now);
+                List<string> agents = [.. planned.Writes(skill: false)];
+                List<string> skills = [.. planned.Writes(skill: true)];
+                ImportPreviewed(logger, agents.Count, skills.Count, planned.Notices.Count, planned.Plan.ConflictLines);
+                return (ImportPreviewResult)new ImportPreview(
+                    previewId, planned.Plan.From, planned.Target, planned.ProjectName, agents, skills, planned.Notices, planned.Plan.ConflictLines);
+            },
+            CancellationToken.None);
+    }
+
+    public Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentException.ThrowIfNullOrWhiteSpace(previewId);
+        return Task.Run(
+            async () =>
+            {
+                if (!_imports.TryRemove(previewId, out HeldImport? held) || time.GetUtcNow() - held.At > PreviewLifetime)
+                {
+                    return new ImportFailed(ImportRefusal.PreviewExpired);
+                }
+
+                Planned again;
+                try
+                {
+                    again = await PlanImportAsync(held.Into, held.Folder, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ImportFolderException refused)
+                {
+                    return new ImportFailed(refused.Reason, refused.Detail);
+                }
+
+                // The folder, or what the target holds, changed since the preview: nothing is written that the user did not see.
+                if (again.Plan.Fingerprint != held.Planned.Plan.Fingerprint || !again.Actions.SequenceEqual(held.Planned.Actions)
+                    || again.Root != held.Planned.Root)
+                {
+                    return new ImportFailed(ImportRefusal.SourceChanged);
+                }
+
+                return (ImportResult)await WriteImportAsync(again, rewrite, cancellationToken).ConfigureAwait(false);
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>Plans the import and decides, for each planned agent and skill, what the writer does with the target's file.</summary>
+    private async Task<Planned> PlanImportAsync(ThreadSource into, string folder, CancellationToken cancellationToken)
+    {
+        (string root, ImportTarget target, string? projectName) = ImportRoot(into)
+            ?? throw new ImportFolderException(ImportRefusal.TargetUnwritable, null);
+        if (!ImportWriter.IsWritable(root))
+        {
+            throw new ImportFolderException(ImportRefusal.TargetUnwritable, null);
+        }
+
+        IReadOnlyList<string> models = [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)];
+        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken).ConfigureAwait(false);
+        Dictionary<string, string> written = (await store.ReadImportOriginsAsync(root + Path.DirectorySeparatorChar, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(origin => origin.Target, origin => origin.WrittenHash, StringComparer.Ordinal);
+        List<(string Name, bool Skill, ImportAction Action)> actions = [];
+        List<ImportNotice> notices = [.. plan.Notices];
+        foreach (PlannedSkill skill in plan.Skills)
+        {
+            ImportAction action = await ImportWriter.DecideAsync(ImportWriter.SkillTarget(root, skill.Name), skill: true, written, cancellationToken).ConfigureAwait(false);
+            actions.Add((skill.Name, true, action));
+        }
+
+        foreach (PlannedAgent agent in plan.Agents)
+        {
+            ImportAction action = await ImportWriter.DecideAsync(ImportWriter.AgentTarget(root, agent.Name), skill: false, written, cancellationToken).ConfigureAwait(false);
+            actions.Add((agent.Name, false, action));
+        }
+
+        foreach ((string name, _, ImportAction action) in actions)
+        {
+            if (action is ImportAction.KeepChanged or ImportAction.KeepNotImported)
+            {
+                notices.Add(new ImportNotice(action == ImportAction.KeepChanged ? ImportNoticeKind.KeptChanged : ImportNoticeKind.KeptNotImported, name));
+            }
+        }
+
+        return new Planned(plan, root, target, projectName, actions, notices);
+    }
+
+    private async Task<ImportResult> WriteImportAsync(Planned planned, bool rewrite, CancellationToken cancellationToken)
+    {
+        string root = planned.Root;
+        List<WriteOp> ops = [];
+        List<string> agents = [];
+        List<string> skills = [];
+        DateTimeOffset now = time.GetUtcNow();
+        try
+        {
+            Directory.CreateDirectory(root);
+            ImportWriter.SweepLeftovers(root);
+            foreach (ImportOriginRecord origin in await store.ReadImportOriginsAsync(root + Path.DirectorySeparatorChar, cancellationToken).ConfigureAwait(false))
+            {
+                if (!File.Exists(origin.Target) && !Directory.Exists(origin.Target))
+                {
+                    ops.Add(new ForgetImportOrigin(origin.Target));
+                }
+            }
+
+            foreach (PlannedSkill skill in planned.Plan.Skills)
+            {
+                if (!planned.WillWrite(skill.Name, skill: true))
+                {
+                    continue;
+                }
+
+                string hash = ImportWriter.WriteSkill(root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))]);
+                ops.Add(new SetImportOrigin(new ImportOriginRecord(ImportWriter.SkillTarget(root, skill.Name), OriginSkill, skill.Source, skill.SourceHash, hash, rewrite, now)));
+                skills.Add(skill.Name);
+            }
+
+            foreach (PlannedAgent agent in planned.Plan.Agents)
+            {
+                if (!planned.WillWrite(agent.Name, skill: false))
+                {
+                    continue;
+                }
+
+                string hash = ImportWriter.WriteAgent(root, agent.Name, System.Text.Encoding.UTF8.GetBytes(rewrite ? agent.Rewritten : agent.Plain));
+                ops.Add(new SetImportOrigin(new ImportOriginRecord(ImportWriter.AgentTarget(root, agent.Name), OriginAgent, agent.Source, agent.SourceHash, hash, rewrite, now)));
+                agents.Add(agent.Name);
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // What was written keeps its origin, so a later import can update it.
+            await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
+            ImportStopped(logger, agents.Count, skills.Count);
+            return new ImportFailed(ImportRefusal.TargetUnwritable, "A file could not be written.");
+        }
+
+        await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
+        Imported(logger, agents.Count, skills.Count, rewrite);
+        return new ImportDone(agents, skills);
+    }
+
+    /// <summary>The project's <c>.saffron/</c> for a project, the home one from the Scratchpad (section 6); null when there is none.</summary>
+    private (string Root, ImportTarget Target, string? ProjectName)? ImportRoot(ThreadSource into)
+    {
+        if (into is ProjectSource project)
+        {
+            return projects.Find(project.ProjectId) is ProjectRecord record
+                ? (Path.Combine(record.Path, AppIdentity.ProjectFolderName), ImportTarget.Project, record.Name)
+                : null;
+        }
+
+        return homeDirectory is null ? null : (Path.Combine(homeDirectory, AppIdentity.GlobalFolderName), ImportTarget.EveryProject, null);
+    }
+
+    [LoggerMessage(EventId = 1097, Level = LogLevel.Information, Message = "Import previewed: {Agents} agents and {Skills} skills to write, {Notices} notices, {Conflicts} conflicting lines")]
+    private static partial void ImportPreviewed(ILogger logger, int agents, int skills, int notices, int conflicts);
+
+    [LoggerMessage(EventId = 1098, Level = LogLevel.Information, Message = "Imported {Agents} agents and {Skills} skills (rewritten: {Rewritten})")]
+    private static partial void Imported(ILogger logger, int agents, int skills, bool rewritten);
+
+    [LoggerMessage(EventId = 1099, Level = LogLevel.Warning, Message = "An import stopped part way: a file could not be written; {Agents} agents and {Skills} skills were written")]
+    private static partial void ImportStopped(ILogger logger, int agents, int skills);
+
+    /// <summary>A plan with the target decided: what is written, updated or kept.</summary>
+    private sealed record Planned(
+        ImportPlan Plan, string Root, ImportTarget Target, string? ProjectName, IReadOnlyList<(string Name, bool Skill, ImportAction Action)> Actions,
+        IReadOnlyList<ImportNotice> Notices)
+    {
+        public IEnumerable<string> Writes(bool skill) =>
+            Actions.Where(action => action.Skill == skill && action.Action is ImportAction.Write or ImportAction.Update).Select(action => action.Name);
+
+        public bool WillWrite(string name, bool skill) =>
+            Actions.Any(action => action.Name == name && action.Skill == skill && action.Action is ImportAction.Write or ImportAction.Update);
+    }
+
+    private sealed record HeldImport(ThreadSource Into, string Folder, Planned Planned, DateTimeOffset At);
+}
