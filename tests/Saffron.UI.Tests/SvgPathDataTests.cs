@@ -98,7 +98,7 @@ public sealed class SvgPathDataTests
     {
         FieldInfo[] icons = typeof(IconPaths).GetFields(BindingFlags.Public | BindingFlags.Static);
 
-        icons.Length.ShouldBe(35);
+        icons.Length.ShouldBe(37);
         foreach (FieldInfo icon in icons)
         {
             SvgPathData.Parse((string)icon.GetRawConstantValue()!, 1).Figures.Count.ShouldBeGreaterThan(0, icon.Name);
