@@ -120,7 +120,7 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
 - The window-frame transparency check, which needs KWin.
 - Publishing and releases (slice 9).
 
-## Live checks and the nightly run (local, the owner's machine)
+## Live checks (local, by hand)
 
 `scripts/fidelity/check-live.sh <empty dir>` runs the slice 2 manual checks live: the whole app (Debug build) on the
 real engine, the installed Claude Code CLI on model haiku, Saffron's own sandbox and git, driven over AT-SPI in the
@@ -145,11 +145,5 @@ cost and the duration. Not in CI: it needs a logged-in CLI and spends a little o
   report says.
 - **Needs:** what `check-slice1.sh` needs, plus the `claude` CLI logged in, `bubblewrap` and `libseccomp2`.
 
-`scripts/dev/nightly.sh` clones `main` into `/var/tmp/saffron-nightly-<stamp>` (never a working tree anyone uses), runs
-the local check set, `check-geometry.sh` and `check-live.sh` in the clone, and keeps the logs, the live report and its
-screenshots in `~/.local/state/saffron-nightly/<stamp>/` (the newest 14). On a failure it opens, or updates, one issue
-labelled `nightly` on `garethrhughes/saffron` with the gh CLI's own login; a pass closes it. The repository is public, so
-the issue holds only the failed steps, the failed checks' ids and names, the commit and the CLI version: no path, user
-name, command, task text, log line or file contents. `NIGHTLY_DRY_RUN=1` prints what it would send; `NIGHTLY_STEPS`
-narrows the steps. `scripts/dev/install-nightly.sh` sets it up as a systemd user timer at 02:30 local time (a night the
-machine is off is not made up); `scripts/dev/uninstall-nightly.sh` removes it.
+The nightly run that ran these on a timer is parked ([0047](decisions/0047-park-the-nightly-run.md)); it returns as a
+scheduled GitHub Actions job on the owner's self-hosted runner.

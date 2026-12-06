@@ -174,9 +174,9 @@ Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrid
 
 - The plan is approved. A change to it goes in `docs/decisions/` as a short record,
   with one line here.
-- Manual checks of the app run as `scripts/fidelity/check-live.sh`; `scripts/dev/nightly.sh` runs them
-  and the check set at 02:30 and reports failures as one `nightly` GitHub issue
-  ([0043](docs/decisions/0043-live-checks-and-the-nightly-run.md)).
+- Manual checks of the app run as `scripts/fidelity/check-live.sh`, by hand
+  ([0043](docs/decisions/0043-live-checks-and-the-nightly-run.md)). The nightly run is parked; it returns as a
+  GitHub Actions job on the owner's self-hosted runner ([0047](docs/decisions/0047-park-the-nightly-run.md)).
 - Only three kinds of decision go to the owner: security exceptions, changes to a settled
   decision, and user-visible behaviour or data leaving the machine. Everything else is decided
   and recorded "accepted on record" ([0042](docs/decisions/0042-what-comes-to-the-owner.md)).

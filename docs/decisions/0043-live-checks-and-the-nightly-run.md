@@ -1,7 +1,7 @@
 # 0043 — Live checks and the nightly run
 
 **Date:** 2026-12-03
-**Status:** Accepted on record (ADR 0042)
+**Status:** Accepted on record (ADR 0042); point 4, the nightly run, parked by [0047](0047-park-the-nightly-run.md)
 **Decided by:** Claude (developer agent), under [ADR 0042](0042-what-comes-to-the-owner.md): routine, none of the three
 kinds that go to the owner
 **Amends:** nothing settled. Adds a Debug-only fixture and a correction to the GTK4 backend
