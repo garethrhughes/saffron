@@ -89,6 +89,7 @@ public static partial class Fixtures
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
+        ChangesGitMissing, ChangesPanelFrame,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -137,6 +138,8 @@ public static partial class Fixtures
             Changes20000Lines => LongDiff(time),
             ThreadReturned => WithReturned(time),
             SecondMiss => MissedTwice(time),
+            ChangesGitMissing => GitMissing(time),
+            ChangesPanelFrame => PanelFrame(time),
             _ => null,
         };
         if (world is not null && parts.Length == 2)

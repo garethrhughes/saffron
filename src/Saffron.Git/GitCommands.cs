@@ -186,7 +186,7 @@ public static class GitCommands
 
     /// <summary>Command 14: the files that differ between two snapshot commits.</summary>
     public static IReadOnlyList<string> ChangedFiles(string store, string fromCommit, string toCommit, string scope) => Scoped(
-        [NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", fromCommit, toCommit], scope);
+        [NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", FindRenames, RenameLimit, "--no-ext-diff", "--no-textconv", fromCommit, toCommit], scope);
 
     /// <summary>Command 15.</summary>
     public static IReadOnlyList<string> BlobSize(string store, string objectId) => [NoPager, GitDir + store, "cat-file", "-s", objectId];
@@ -197,6 +197,20 @@ public static class GitCommands
         NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-p", "-U3", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
         "--diff-algorithm=myers", fromCommit, toCommit, PathsFollow, path,
     ];
+
+    /// <summary>Command 16 for a rename (DQ-65): both paths, literal, after <c>--</c>, so git pairs them as the list did.</summary>
+    public static IReadOnlyList<string> RenamePatch(string store, string fromCommit, string toCommit, string oldPath, string path) =>
+    [
+        NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-p", "-U3", FindRenames, RenameLimit, "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
+        "--diff-algorithm=myers", fromCommit, toCommit, PathsFollow, oldPath, path,
+    ];
+
+    /// <summary>
+    /// Rename detection (DQ-65, replacing O-10's <c>--no-renames</c>), bounded here and not by a config: past this many
+    /// files on either side git pairs only exact renames, so the cost that grows with the square of the files stays small.
+    /// </summary>
+    private const string FindRenames = "-M";
+    private const string RenameLimit = "-l1000";
 
     private static IReadOnlyList<string> Scoped(IReadOnlyList<string> arguments, string scope) =>
         scope.Length == 0 ? arguments : [.. arguments, PathsFollow, scope];

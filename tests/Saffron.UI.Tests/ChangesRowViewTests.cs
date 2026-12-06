@@ -71,15 +71,50 @@ public sealed class ChangesRowViewTests
     }
 
     [Fact]
-    public void Added_removed_and_plain_lines_are_pooled_apart_and_the_secondary_ones_together()
+    public void Each_look_of_a_diff_line_is_pooled_apart()
     {
-        static object Key(DiffLineKind kind) => DiffLineRowTemplate.Instance.KeyOf(DiffLineRow.From(new DiffLine(kind, "text")));
+        static object Key(DiffLineKind kind) => DiffLineRowTemplate.Instance.KeyOf(DiffLineRow.From(new DiffLine(kind, "text", 1, 1)));
 
-        object[] keys = [Key(DiffLineKind.Added), Key(DiffLineKind.Removed), Key(DiffLineKind.Context), Key(DiffLineKind.Hunk)];
+        object[] keys =
+        [
+            Key(DiffLineKind.Added), Key(DiffLineKind.Removed), Key(DiffLineKind.Context), Key(DiffLineKind.Hunk), Key(DiffLineKind.Note),
+            DiffLineRowTemplate.Instance.KeyOf(DiffLineRow.FileHeader("a.txt")),
+        ];
 
-        keys.Distinct().Count().ShouldBe(4);
-        Key(DiffLineKind.Note).ShouldBeSameAs(Key(DiffLineKind.Hunk));
-        DiffLineRowTemplate.Instance.KeyOf(DiffLineRow.FileHeader("a.txt")).ShouldBeSameAs(Key(DiffLineKind.Hunk));
+        keys.Distinct().Count().ShouldBe(6);
+    }
+
+    [Fact]
+    public void A_later_hunk_draws_its_line_number_between_two_dashed_lines()
+    {
+        View view = Line(DiffLineRow.From(new DiffLine(DiffLineKind.Hunk, "@@ -210,4 +214,6 @@", 210, 214)));
+
+        Tree(view).OfType<Label>().Single().Text.ShouldBe("Line 214");
+        Tree(view).OfType<Microsoft.Maui.Controls.Shapes.Line>().Count().ShouldBe(2);
+        Tree(view).OfType<Microsoft.Maui.Controls.Shapes.Line>().ShouldAllBe(line => line.StrokeDashArray.Count == 2);
+        view.HeightRequest.ShouldBe(Metrics.DiffPanel.DiffLineHeight, Tolerance);
+    }
+
+    [Fact]
+    public void A_line_with_hidden_characters_draws_each_as_a_tag_and_a_pooled_view_drops_them()
+    {
+        View view = Line(DiffLineRow.From(new DiffLine(DiffLineKind.Added, "a\uFFFDb", NewNumber: 1, Hidden: [new HiddenCharacter(1, 0x202E)])));
+
+        Tree(view).OfType<Border>().Single().Content.ShouldBeOfType<Label>().Text.ShouldBe("U+202E");
+        Tree(view).OfType<Label>().Where(label => label.IsVisible && label.Parent is not Border).Select(label => label.Text).ShouldBe(["+ a", "b"]);
+
+        view.BindingContext = DiffLineRow.From(new DiffLine(DiffLineKind.Added, "plain", NewNumber: 2));
+
+        Tree(view).OfType<Border>().ShouldBeEmpty();
+        Tree(view).OfType<Label>().Single(label => label.IsVisible).Text.ShouldBe("+ plain");
+    }
+
+    [Fact]
+    public void A_renamed_rows_mark_is_r_and_its_path_names_both()
+    {
+        View view = File(new ChangedFileRow(new ChangedFile("a:b:0", ChangeKind.Renamed, "src/b.ts", "src/a.ts"), _ => { }));
+
+        Tree(view).OfType<Label>().Select(label => label.Text).ShouldBe(["R", "src/{a.ts \u2192 b.ts}"]);
     }
 
     [Fact]

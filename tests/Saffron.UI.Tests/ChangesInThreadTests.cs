@@ -143,7 +143,7 @@ public sealed class ChangesInThreadTests
 
         thread.ToggleChangesCommand.Execute(null);
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
-        (thread.Changes.StatusText, thread.Changes.StatusIsDanger).ShouldBe(("Changes from the last turn could not be recorded.", true));
+        (thread.Changes.StatusText, thread.Changes.StatusIsDanger).ShouldBe(("Changes from the last turn couldn't be recorded.", true));
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class ChangesInThreadTests
         thread.ToggleChangesCommand.Execute(null);
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
 
-        thread.Changes.EmptyText.ShouldBe("The Scratchpad has no repository, so Saffron keeps no record of changes here.");
+        thread.Changes.EmptyText.ShouldBe("The Scratchpad has no repository, so changes aren't recorded here.");
     }
 
     [Fact]

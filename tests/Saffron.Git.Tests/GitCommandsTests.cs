@@ -112,12 +112,12 @@ public sealed class GitCommandsTests
         { "13 delete refs", [.. GitCommands.DeleteRefs(Store)], ["--no-pager", "--git-dir=" + Store, "update-ref", "--stdin", "-z"] },
         {
             "14 changed files", [.. GitCommands.ChangedFiles(Store, Sha, Other, string.Empty)],
-            ["--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", Sha, Other]
+            ["--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "-M", "-l1000", "--no-ext-diff", "--no-textconv", Sha, Other]
         },
         {
             "14 changed files, scoped", [.. GitCommands.ChangedFiles(Store, Sha, Other, "packages/app")],
             [
-                "--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", Sha, Other,
+                "--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "-M", "-l1000", "--no-ext-diff", "--no-textconv", Sha, Other,
                 "--", "packages/app",
             ]
         },
@@ -127,6 +127,13 @@ public sealed class GitCommandsTests
             [
                 "--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-p", "-U3", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
                 "--diff-algorithm=myers", Sha, Other, "--", "--output=x",
+            ]
+        },
+        {
+            "16 patch of a rename", [.. GitCommands.RenamePatch(Store, Sha, Other, "--old", "--output=x")],
+            [
+                "--no-pager", "--literal-pathspecs", "--git-dir=" + Store, "diff-tree", "-r", "-p", "-U3", "-M", "-l1000", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
+                "--diff-algorithm=myers", Sha, Other, "--", "--old", "--output=x",
             ]
         },
     };

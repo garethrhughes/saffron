@@ -76,6 +76,8 @@ public sealed class ThemeDark : ResourceDictionary
         this["Color.DangerHover"] = SaffronPalette.Dark.DangerHover;
         this["Color.DangerPress"] = SaffronPalette.Dark.DangerPress;
         this["Color.WindowEdge"] = SaffronPalette.Dark.WindowEdge;
+        this["Color.WarnTag"] = SaffronPalette.Dark.WarnTag;
+        this["Color.TermBgClear"] = SaffronPalette.Dark.TermBgClear;
         this["Color.RaisedHover"] = SaffronPalette.Dark.RaisedHover;
         this["Color.RaisedPress"] = SaffronPalette.Dark.RaisedPress;
         this["Color.TopBarFieldBorder"] = SaffronPalette.Dark.TopBarFieldBorder;

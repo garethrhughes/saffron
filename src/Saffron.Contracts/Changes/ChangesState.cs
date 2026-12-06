@@ -9,11 +9,13 @@ public enum ChangesEmpty
     None, Scratchpad, NotARepository, GitUnavailable, NothingRecorded, NoRoundYet, NoChanges, Unreadable, TooLargeToList,
 }
 
-public enum ChangeKind { Added, Modified, Deleted }
+/// <summary>Renamed: git paired a removed path with an added one by their content (DQ-65).</summary>
+public enum ChangeKind { Added, Modified, Deleted, Renamed }
 
 /// <param name="Id">Opaque. The UI hands it back to open the file and never reads it.</param>
 /// <param name="Path">For display only: '/'-separated, made safe to draw by Core.</param>
-public sealed record ChangedFile(string Id, ChangeKind Kind, string Path);
+/// <param name="OldPath">A rename's path before, as <paramref name="Path"/>; null for every other kind.</param>
+public sealed record ChangedFile(string Id, ChangeKind Kind, string Path, string? OldPath = null);
 
 /// <param name="RecordedFrom">Set when the thread's first snapshot is a late baseline: changes before it were not recorded.</param>
 /// <param name="OutsideChanges">The folder changed between this thread's turns: Whole thread includes changes made outside it.</param>
@@ -30,9 +32,10 @@ public enum RecordingState { Idle, Recording, Failed }
 /// <param name="MoreFiles">Files beyond the list's bound.</param>
 /// <param name="ThreadIsWorking">A turn is running: what is listed is the last finished round.</param>
 /// <param name="SharedFolder">A My checkout thread: the folder is the user's, and other hands may change it.</param>
+/// <param name="Round">The round the list ends at, counted from 1 (DQ-82); 0 when no round has ended.</param>
 public sealed record ChangesSnapshot(
     ChangesScope Scope, ChangesEmpty Empty, IReadOnlyList<ChangedFile> Files, int MoreFiles, ChangesNotes Notes,
-    RecordingState Recording, bool ThreadIsWorking, bool SharedFolder);
+    RecordingState Recording, bool ThreadIsWorking, bool SharedFolder, int Round = 0);
 
 /// <summary>A change to one Changes subscription's view state. A closed set; the view model ignores a kind it does not know.</summary>
 public abstract record ChangesDelta;

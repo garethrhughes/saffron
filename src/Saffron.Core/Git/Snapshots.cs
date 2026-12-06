@@ -25,13 +25,17 @@ public sealed record SnapshotSkips(int TooLarge, int Nested, int Other)
 /// </param>
 public sealed record TreeCapture(string Tree, string? Head, SnapshotSkips Skips, string Seed, bool StoreMade);
 
-/// <summary>A raw entry's status (section 8.1). Other: a letter that cannot arise between two trees; drawn as modified, not trusted.</summary>
-public enum RawChange { Added, Deleted, Modified, TypeChanged, Other }
+/// <summary>
+/// A raw entry's status (section 8.1). Other: a letter that cannot arise between two trees; drawn as modified, not trusted.
+/// Renamed: git paired a deletion with an addition by their content (DQ-65).
+/// </summary>
+public enum RawChange { Added, Deleted, Modified, TypeChanged, Other, Renamed }
 
 /// <param name="OldMode">Six octal digits as git prints them; <c>000000</c> when the file did not exist.</param>
 /// <param name="OldId">The blob's id; all zeros when the file did not exist.</param>
 /// <param name="Path">The path's bytes as git printed them, relative to the work tree's top.</param>
-public sealed record ChangedEntry(RawChange Change, string OldMode, string NewMode, string OldId, string NewId, ReadOnlyMemory<byte> Path);
+/// <param name="OldPath">A rename's path before, as <paramref name="Path"/>; empty for every other entry.</param>
+public sealed record ChangedEntry(RawChange Change, string OldMode, string NewMode, string OldId, string NewId, ReadOnlyMemory<byte> Path, ReadOnlyMemory<byte> OldPath = default);
 
 /// <param name="Entries">The first entries, at most the number asked for, in git's order.</param>
 /// <param name="Total">Every entry git listed, those beyond <paramref name="Entries"/> included.</param>
@@ -57,8 +61,8 @@ public sealed record FilePatch(bool Binary, long? OldBytes, long? NewBytes, bool
 /// The line without its marker. For a hunk header, the whole line as git printed it (<c>@@ -a,b +c,d @@ …</c>); for a note,
 /// git's words without the backslash and the space.
 /// </param>
-/// <param name="OldNumber">The line's number before the change: context and removed lines only.</param>
-/// <param name="NewNumber">The line's number after the change: context and added lines only.</param>
+/// <param name="OldNumber">The line's number before the change: context and removed lines, and a hunk header's first line on that side.</param>
+/// <param name="NewNumber">The line's number after the change: context and added lines, and a hunk header's first line on that side (DQ-69).</param>
 public sealed record PatchLine(char Marker, string Text, int? OldNumber, int? NewNumber);
 
 /// <summary>What a <see cref="PatchLine"/> is, by the character a unified diff starts the line with.</summary>

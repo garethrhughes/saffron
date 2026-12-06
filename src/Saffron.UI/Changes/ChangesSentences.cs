@@ -4,8 +4,8 @@ using Saffron.Contracts.Changes;
 namespace Saffron.UI.Changes;
 
 /// <summary>
-/// Every word the Changes panel says (feature 0005, sections 8.3 and 10.2). The frame draws the title, the two scope
-/// buttons and a diff; every other sentence here is PLACEHOLDER copy the design proposes (DQ-67, DQ-68, DQ-73).
+/// Every word the Changes panel says (feature 0005, sections 8.3 and 10.2), as the designer wrote them on 2026-12-07
+/// (DELTA-2026-12-07-design-answers.md, frame ChangesPanel: DQ-65 to DQ-69, DQ-73, DQ-74, DQ-82, DQ-84, DQ-85).
 /// </summary>
 public static class ChangesSentences
 {
@@ -20,40 +20,56 @@ public static class ChangesSentences
     public const string DiffButton = "Diff";
     public const string DiffButtonNotRecorded = "Diff, changes could not be recorded";
 
-    public const string LastFinishedRound = "Showing the last finished round.";
     public const string Recording = "Recording changes…";
-    public const string NotRecorded = "Changes from the last turn could not be recorded.";
+    public const string NotRecorded = "Changes from the last turn couldn't be recorded.";
     public const string Unreadable = "These changes can no longer be read.";
 
-    /// <summary>PLACEHOLDER (DQ-85): a list that is slow to arrive. Section 10.2 proposes no sentence for it.</summary>
-    public const string Reading = "Reading changes\u2026";
-    public const string SymbolicLink = "Symbolic link";
+    /// <summary>DQ-85: a list that is slow to arrive, after 300 ms, with the spinner.</summary>
+    public const string Reading = "Reading changes…";
+
+    /// <summary>DQ-67: the starting point is being recorded; with the spinner.</summary>
+    public const string RecordingStart = "Recording the starting point…";
+
+    /// <summary>DQ-67: the small button beside "Saffron can't run git".</summary>
+    public const string OpenProviders = "Open Providers";
+
+    /// <summary>
+    /// PLACEHOLDER (no frame; design question): a rename whose content and mode are as they were. The answers give no
+    /// sentence for it.
+    /// </summary>
+    public const string RenamedOnly = "Only its name changed.";
 
     private const long Kibibyte = 1024;
     private const long Mebibyte = Kibibyte * Kibibyte;
+    private const string Arrow = "→";
+    private const char Separator = '/';
+    private const int ModeDigits = 3;
 
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     /// <summary>A scope button's accessible name: it says which of the two is pressed (section 10.4).</summary>
     public static string ScopeName(string label, bool selected) => selected ? $"{label}, selected" : label;
 
-    /// <summary>The sentence in place of the list, or empty when there is one.</summary>
-    public static string ForEmpty(ChangesEmpty why, ChangesScope scope, RecordingState recording) => why switch
+    /// <summary>
+    /// The sentence in place of the list (DQ-67), or empty when there is one. <paramref name="filesChanged"/>: how many
+    /// files changed when there are too many to list, 0 when that is not known.
+    /// </summary>
+    public static string ForEmpty(ChangesEmpty why, ChangesScope scope, RecordingState recording, int filesChanged) => why switch
     {
         ChangesEmpty.None => string.Empty,
-        ChangesEmpty.Scratchpad => "The Scratchpad has no repository, so Saffron keeps no record of changes here.",
-        ChangesEmpty.NotARepository => "This folder is not a git repository Saffron can use, so changes are not recorded.",
-        ChangesEmpty.GitUnavailable => "Saffron cannot run git, so changes are not recorded. See Settings, Providers.",
-        ChangesEmpty.NothingRecorded => recording == RecordingState.Recording ? "Recording the starting point…" : "Nothing has been recorded for this thread yet.",
-        ChangesEmpty.NoRoundYet => "Changes appear when this turn ends.",
+        ChangesEmpty.Scratchpad => "The Scratchpad has no repository, so changes aren't recorded here.",
+        ChangesEmpty.NotARepository => "This folder isn't a git repository, so changes aren't recorded.",
+        ChangesEmpty.GitUnavailable => "Saffron can't run git, so changes aren't recorded.",
+        ChangesEmpty.NothingRecorded => recording == RecordingState.Recording ? RecordingStart : "Nothing recorded yet. Changes are recorded at the end of each turn.",
+        ChangesEmpty.NoRoundYet => "Changes show when this turn ends.",
         ChangesEmpty.NoChanges => scope == ChangesScope.ThisRound ? "No changes in this round." : "No changes yet.",
-        ChangesEmpty.TooLargeToList => "Too many files changed to list.",
+        ChangesEmpty.TooLargeToList => filesChanged > 0 ? string.Create(Invariant, $"Too many files changed to list: {filesChanged:N0}.") : "Too many files changed to list.",
         _ => Unreadable,
     };
 
     /// <summary>
-    /// The one line above the file list, and whether it is drawn in the danger ink. A failed recording is said whenever
-    /// the thread records at all; the other two only beside a list or "no changes", where they describe what is shown.
+    /// The one line above the file list, and whether it is drawn in the danger ink (DQ-73): a failed recording whenever
+    /// the thread records at all, and a snapshot being taken beside a list or "no changes".
     /// </summary>
     public static (string Text, bool IsDanger) Status(ChangesSnapshot snapshot)
     {
@@ -64,24 +80,24 @@ public static class ChangesSentences
             return (NotRecorded, true);
         }
 
-        if (snapshot.Empty is not (ChangesEmpty.None or ChangesEmpty.NoChanges))
-        {
-            return (string.Empty, false);
-        }
-
-        return snapshot.Recording == RecordingState.Recording ? (Recording, false)
-            : snapshot.ThreadIsWorking ? (LastFinishedRound, false)
+        return snapshot.Empty is ChangesEmpty.None or ChangesEmpty.NoChanges && snapshot.Recording == RecordingState.Recording
+            ? (Recording, false)
             : (string.Empty, false);
     }
 
-    /// <summary>The lines under the file list, one per note, My checkout's last (section 10.2).</summary>
-    public static IReadOnlyList<string> Notes(ChangesNotes notes, bool sharedFolder, TimeZoneInfo zone)
+    /// <summary>
+    /// The lines under the file list, one each, in the frame's order (DQ-73, DQ-82, DQ-84): the turn still working, the
+    /// changes made outside the thread, the earlier turns folded in, what was not recorded, a late start, then My
+    /// checkout's.
+    /// </summary>
+    public static IReadOnlyList<string> Notes(ChangesSnapshot snapshot, DateTimeOffset now, TimeZoneInfo zone)
     {
-        ArgumentNullException.ThrowIfNull(notes);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ChangesNotes notes = snapshot.Notes;
         List<string> lines = [];
-        if (notes.RecordedFrom is { } from)
+        if (snapshot.ThreadIsWorking && snapshot.Round > 0)
         {
-            lines.Add(string.Create(Invariant, $"Changes before {TimeZoneInfo.ConvertTime(from, zone):HH:mm} were not recorded."));
+            lines.Add(string.Create(Invariant, $"Working. Showing round {snapshot.Round}; round {snapshot.Round + 1} shows when it ends."));
         }
 
         if (notes.OutsideChanges)
@@ -91,21 +107,26 @@ public static class ChangesSentences
 
         if (notes.Gap)
         {
-            lines.Add("Includes earlier turns whose changes could not be recorded on their own.");
+            lines.Add("Includes earlier turns whose changes couldn't be recorded on their own.");
         }
 
         string[] skips =
         [
             .. Skip(notes.SkippedLarge, "file too large to record.", "files too large to record."),
-            .. Skip(notes.SkippedNested, "nested repository is not recorded.", "nested repositories are not recorded."),
-            .. Skip(notes.SkippedOther, "other file could not be recorded.", "other files could not be recorded."),
+            .. Skip(notes.SkippedNested, "nested repository isn't recorded.", "nested repositories aren't recorded."),
+            .. Skip(notes.SkippedOther, "other file couldn't be recorded.", "other files couldn't be recorded."),
         ];
         if (skips.Length > 0)
         {
             lines.Add(string.Join(' ', skips));
         }
 
-        if (sharedFolder)
+        if (notes.RecordedFrom is { } from)
+        {
+            lines.Add($"Changes before {When(from, now, zone)} weren't recorded.");
+        }
+
+        if (snapshot.SharedFolder)
         {
             lines.Add("Everything that changed in this folder since the thread began.");
         }
@@ -113,22 +134,74 @@ public static class ChangesSentences
         return lines;
     }
 
-    /// <summary>The list's last row when it was cut at the file bound (section 8.3).</summary>
+    /// <summary>DQ-84: "14:02" today, "5 Dec at 14:02" another day this year, "5 Dec 2025 at 14:02" another year.</summary>
+    public static string When(DateTimeOffset at, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(at, zone);
+        DateTimeOffset today = TimeZoneInfo.ConvertTime(now, zone);
+        return local.Date == today.Date ? local.ToString("HH:mm", Invariant)
+            : local.Year == today.Year ? local.ToString("d MMM 'at' HH:mm", Invariant)
+            : local.ToString("d MMM yyyy 'at' HH:mm", Invariant);
+    }
+
+    /// <summary>The list's last row when it was cut at the file bound (DQ-66).</summary>
     public static string MoreFiles(int count) => string.Create(Invariant, $"and {count:N0} more {(count == 1 ? "file" : "files")}");
 
-    /// <summary>The note lines under a file's "@@ path" line, from its header alone (X2d-0-2): none for ordinary text.</summary>
-    public static IReadOnlyList<string> ForFile(FileDiffHeader header)
+    /// <summary>
+    /// A rename's two paths as git draws them (DQ-65): the folders both share at the start and the end outside the
+    /// braces, <c>src/providers/{registry.ts → provider-registry.ts}</c>; with nothing shared, the two whole paths.
+    /// </summary>
+    public static string RenamedPath(string oldPath, string path)
+    {
+        ArgumentNullException.ThrowIfNull(oldPath);
+        ArgumentNullException.ThrowIfNull(path);
+        string[] before = oldPath.Split(Separator);
+        string[] after = path.Split(Separator);
+        int head = 0;
+        while (head < before.Length - 1 && head < after.Length - 1 && before[head] == after[head])
+        {
+            head++;
+        }
+
+        int tail = 0;
+        while (tail < before.Length - head - 1 && tail < after.Length - head - 1 && before[^(tail + 1)] == after[^(tail + 1)])
+        {
+            tail++;
+        }
+
+        // A last part both share is the file's name: the braces then hold the folders that differ, which may be none.
+        if (tail == 0 && before[^1] == after[^1])
+        {
+            tail = 1;
+        }
+
+        if (head == 0 && tail == 0)
+        {
+            return $"{oldPath} {Arrow} {path}";
+        }
+
+        string Middle(string[] parts) => string.Join(Separator, parts[head..^tail]);
+        string start = head == 0 ? string.Empty : string.Join(Separator, before[..head]) + Separator;
+        string end = tail == 0 ? string.Empty : Separator + string.Join(Separator, before[^tail..]);
+        return $"{start}{{{Middle(before)} {Arrow} {Middle(after)}}}{end}";
+    }
+
+    /// <summary>The lines under a file's "@@ path" line, from its header alone (DQ-68): none for ordinary text.</summary>
+    public static IReadOnlyList<DiffLineRow> ForFile(FileDiffHeader header)
     {
         ArgumentNullException.ThrowIfNull(header);
         return header.Kind switch
         {
-            FileDiffKind.Text => header.IsLink ? [SymbolicLink] : [],
-            FileDiffKind.Binary => [Binary(header.OldBytes, header.NewBytes)],
-            FileDiffKind.TooLarge => [(header.NewBytes ?? header.OldBytes) is { } bytes ? $"Too large to show. {Size(bytes)}." : "Too large to show."],
-            FileDiffKind.ModeOnly => [$"Mode changed from {header.OldMode} to {header.NewMode}"],
-            FileDiffKind.NestedRepository => ["A nested repository: not shown"],
-            FileDiffKind.Empty => ["Empty file"],
-            _ => [Unreadable],
+            FileDiffKind.Text => [],
+            FileDiffKind.Link when header.LinkTarget is { } target => [DiffLineRow.Note([new DiffRun("A link, now to ", DiffRunKind.Text), new DiffRun(target, DiffRunKind.Code), new DiffRun(".", DiffRunKind.Text)])],
+            FileDiffKind.Binary => [DiffLineRow.Note(Binary(header.OldBytes, header.NewBytes))],
+            FileDiffKind.TooLarge => [DiffLineRow.Note((header.NewBytes ?? header.OldBytes) is { } bytes ? $"Too large to show: {Size(bytes)}." : "Too large to show.")],
+            FileDiffKind.ModeOnly => [DiffLineRow.Note($"Only its mode changed: {Mode(header.OldMode)} {Arrow} {Mode(header.NewMode)}.")],
+            FileDiffKind.NestedRepository => [DiffLineRow.Note("A nested repository. Saffron doesn't record inside it.")],
+            FileDiffKind.Empty => [DiffLineRow.Note("Empty file.")],
+            FileDiffKind.RenamedOnly => [DiffLineRow.Note(RenamedOnly)],
+            _ => [DiffLineRow.Note(Unreadable)],
         };
     }
 
@@ -151,25 +224,33 @@ public static class ChangesSentences
         return lines;
     }
 
-    /// <summary>"A", "M" or "D": the mark at the row's left (Main.dc.html lines 198 to 200; D is PLACEHOLDER, DQ-65).</summary>
+    /// <summary>"A", "M", "D" or "R": the mark at the row's left (Main.dc.html lines 198 to 200; DQ-65).</summary>
     public static string Mark(ChangeKind kind) => kind switch
     {
         ChangeKind.Added => "A",
         ChangeKind.Deleted => "D",
+        ChangeKind.Renamed => "R",
         _ => "M",
     };
 
-    /// <summary>A file row's accessible name: "Modified, src/core/session.ts" (section 10.4).</summary>
-    public static string FileName(ChangeKind kind, string path)
+    /// <summary>A file row's accessible name: "Modified, src/core/session.ts"; a rename's names both paths (section 10.4).</summary>
+    public static string FileName(ChangeKind kind, string path, string? oldPath = null)
     {
         string word = kind switch
         {
             ChangeKind.Added => "Added",
             ChangeKind.Deleted => "Deleted",
+            ChangeKind.Renamed => "Renamed",
             _ => "Modified",
         };
-        return $"{word}, {path}";
+        return kind == ChangeKind.Renamed && oldPath is not null ? $"{word}, {oldPath} to {path}" : $"{word}, {path}";
     }
+
+    /// <summary>A later hunk's divider (DQ-69): "Line 214", its first line after the change.</summary>
+    public static string LineDivider(int newLine) => string.Create(Invariant, $"Line {newLine}");
+
+    /// <summary>A hidden character's tag (DQ-74): its code point, "U+202E".</summary>
+    public static string CodePoint(int value) => string.Create(Invariant, $"U+{value:X4}");
 
     /// <summary>A diff line's accessible name, its kind first: "Added: provider: Provider," (section 10.4).</summary>
     public static string LineName(DiffRowKind kind, string text)
@@ -179,7 +260,6 @@ public static class ChangesSentences
         return kind switch
         {
             DiffRowKind.FileHeader => $"Changes in {said}",
-            DiffRowKind.Hunk => $"Section: {said}",
             DiffRowKind.Added => $"Added: {said}",
             DiffRowKind.Removed => $"Removed: {said}",
             DiffRowKind.Context => $"Unchanged: {said}",
@@ -195,6 +275,9 @@ public static class ChangesSentences
         < Mebibyte => string.Create(Invariant, $"{(double)bytes / Kibibyte:0.#} KB"),
         _ => string.Create(Invariant, $"{(double)bytes / Mebibyte:0.#} MB"),
     };
+
+    /// <summary>A file's permission bits as people write them: 100755 is 755.</summary>
+    private static string Mode(string? mode) => mode is { Length: > ModeDigits } ? mode[^ModeDigits..] : mode ?? string.Empty;
 
     private static string Binary(long? oldBytes, long? newBytes) => (oldBytes, newBytes) switch
     {

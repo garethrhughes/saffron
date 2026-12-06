@@ -23,6 +23,10 @@ public static class DerivedRoles
         ("danger-hover", "danger", 12),
         ("danger-press", "danger", 20),
         ("window-edge", "title-ink", 10),
+
+        // DQ-74: a hidden character's tag. DQ-70: where the diff's right-edge fade starts, term-bg with nothing of it showing.
+        ("warn-tag", "warn", 16),
+        ("term-bg-clear", "term-bg", 0),
     ];
 
     /// <summary>

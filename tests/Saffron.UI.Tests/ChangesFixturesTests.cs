@@ -112,7 +112,7 @@ public sealed class ChangesFixturesTests
 
         headers.Select(header => header.Kind).ShouldBe(
         [
-            FileDiffKind.Binary, FileDiffKind.TooLarge, FileDiffKind.ModeOnly, FileDiffKind.Text, FileDiffKind.NestedRepository, FileDiffKind.Empty, FileDiffKind.Text,
+            FileDiffKind.Binary, FileDiffKind.TooLarge, FileDiffKind.ModeOnly, FileDiffKind.Link, FileDiffKind.NestedRepository, FileDiffKind.Empty, FileDiffKind.Text,
         ]);
         (headers[0].OldBytes, headers[0].NewBytes).ShouldBe((44 * 1024, 48 * 1024));
         (headers[2].OldMode, headers[2].NewMode).ShouldBe(("100644", "100755"));

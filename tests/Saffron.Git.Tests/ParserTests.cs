@@ -35,6 +35,30 @@ public sealed class ParserTests
         RawDiffParser.Parse(Bytes($":100644 100644 {long256} {long256} M\0x\0")).ShouldNotBeNull().Single().OldId.ShouldBe(long256);
     }
 
+    [Fact]
+    public void A_rename_names_both_paths_its_old_one_first()
+    {
+        // The score follows the R, then the path it had and the path it has (DQ-65).
+        byte[] output = Bytes($":100644 100644 {A} {B} R087\0src/registry.ts\0src/provider-registry.ts\0:100644 100644 {A} {B} M\0next\0");
+
+        IReadOnlyList<ChangedEntry> entries = RawDiffParser.Parse(output).ShouldNotBeNull();
+
+        entries.Select(entry => (entry.Change, Encoding.Latin1.GetString(entry.OldPath.Span), Encoding.Latin1.GetString(entry.Path.Span))).ShouldBe(
+            [(RawChange.Renamed, "src/registry.ts", "src/provider-registry.ts"), (RawChange.Modified, string.Empty, "next")]);
+    }
+
+    [Theory]
+    [InlineData(":100644 100644 A B R100|old|")]
+    [InlineData(":100644 100644 A B R100|old||")]
+    [InlineData(":100644 100644 A B R100|old")]
+    [InlineData(":100644 100644 A B R100||new|")]
+    public void A_rename_without_both_paths_is_refused_whole(string shape)
+    {
+        string output = shape.Replace('|', '\0').Replace(" A ", $" {A} ", StringComparison.Ordinal).Replace(" B", $" {B}", StringComparison.Ordinal);
+
+        RawDiffParser.Parse(Bytes(output)).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("100644 100644 A B M|x|")]
     [InlineData(":100644 100644 A B M|x")]
@@ -68,11 +92,11 @@ public sealed class ParserTests
         parsed.TotalLines.ShouldBe(8);
         parsed.Lines.ShouldBe(
         [
-            new PatchLine(PatchMarkers.Hunk, "@@ -1 +1,2 @@ void Main()", null, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -1 +1,2 @@ void Main()", 1, 1),
             new PatchLine(PatchMarkers.Removed, "old", 1, null),
             new PatchLine(PatchMarkers.Added, "new", null, 1),
             new PatchLine(PatchMarkers.Added, "more", null, 2),
-            new PatchLine(PatchMarkers.Hunk, "@@ -10,3 +11,2 @@", null, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -10,3 +11,2 @@", 10, 11),
             new PatchLine(PatchMarkers.Context, "ten", 10, 11),
             new PatchLine(PatchMarkers.Removed, "eleven", 11, null),
             new PatchLine(PatchMarkers.Context, "twelve", 12, 12),
@@ -90,7 +114,7 @@ public sealed class ParserTests
 
         parsed.Lines.ShouldBe(
         [
-            new PatchLine(PatchMarkers.Hunk, "@@ -1,5 +1,5 @@", null, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -1,5 +1,5 @@", 1, 1),
             new PatchLine(PatchMarkers.Removed, "-- a/x", 1, null),
             new PatchLine(PatchMarkers.Added, "++ b/x", null, 1),
             new PatchLine(PatchMarkers.Context, "@@ -9 +9 @@", 2, 2),
@@ -111,8 +135,8 @@ public sealed class ParserTests
 
         parsed.Lines.ShouldBe(
         [
-            new PatchLine(PatchMarkers.Hunk, "@@ -1 +0,0 @@", null, null), new PatchLine(PatchMarkers.Removed, "a file", 1, null),
-            new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1 @@", null, null), new PatchLine(PatchMarkers.Added, "target", null, 1),
+            new PatchLine(PatchMarkers.Hunk, "@@ -1 +0,0 @@", 1, 0), new PatchLine(PatchMarkers.Removed, "a file", 1, null),
+            new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1 @@", 0, 1), new PatchLine(PatchMarkers.Added, "target", null, 1),
             new PatchLine(PatchMarkers.Note, "No newline at end of file", null, null),
         ]);
     }

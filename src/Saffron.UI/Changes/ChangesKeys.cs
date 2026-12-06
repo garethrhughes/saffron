@@ -19,13 +19,14 @@ public static class ChangesKeys
 
     /// <summary>
     /// The scope group: Left is This round and Right is Whole thread, as they are drawn; Space or Enter presses the one
-    /// that is not pressed. The group is one stop with two choices, so choosing follows the arrow (X2d-C3).
+    /// that is not pressed. The group is one stop with two choices, so choosing follows the arrow (X2d-C3, DQ-83). A
+    /// disabled group (DQ-7) takes no key.
     /// </summary>
     public static bool ForScope(ChangesViewModel changes, KeyChord chord)
     {
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(chord);
-        if (chord.Modifiers != KeyModifiers.None)
+        if (chord.Modifiers != KeyModifiers.None || !changes.CanChooseScope)
         {
             return false;
         }
@@ -84,6 +85,23 @@ public static class ChangesKeys
             KeyboardStop.PageDown => ListKey.PageDown,
             KeyboardStop.Home => ListKey.Home,
             KeyboardStop.End => ListKey.End,
+            _ => null,
+        };
+    }
+
+    /// <summary>DQ-70: the diff moves sideways a step for Left (-1) and Right (+1); null for every other key.</summary>
+    public static int? SidewaysFor(KeyChord chord)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        if (chord.Modifiers != KeyModifiers.None)
+        {
+            return null;
+        }
+
+        return chord.Key switch
+        {
+            KeyboardStop.Left => -1,
+            KeyboardStop.Right => 1,
             _ => null,
         };
     }

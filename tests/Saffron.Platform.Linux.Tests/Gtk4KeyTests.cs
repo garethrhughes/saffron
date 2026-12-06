@@ -149,11 +149,20 @@ public sealed class Gtk4KeyTests
     [Fact]
     public void A_keyboard_stop_draws_its_focus_ring_inside_its_edge_and_only_for_keyboard_focus()
     {
-        string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 2);
+        string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 2, 2);
 
         css.ShouldContain(".sf-key-stop:focus-visible { outline: 2px solid #61afef; outline-offset: -2px; }");
         css.ShouldContain(".sf-key-stop { outline: none; }");
         css.ShouldNotContain(":focus {");
+    }
+
+    [Fact]
+    public void A_keyboard_stop_that_asks_for_it_draws_its_ring_outside_its_edge()
+    {
+        // DQ-7 (2026-12-07): the scope group's ring is 2px outside, as a button's is; the lists' stays inside.
+        string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 2, 2);
+
+        css.ShouldEndWith(".sf-key-stop.sf-ring-outside:focus-visible { outline-offset: 2px; }\n");
     }
 
     [Fact]

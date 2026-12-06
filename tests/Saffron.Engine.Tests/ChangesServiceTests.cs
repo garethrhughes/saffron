@@ -240,10 +240,10 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         (headers["script.sh"].Kind, headers["script.sh"].OldMode, headers["script.sh"].NewMode).ShouldBe((FileDiffKind.ModeOnly, "100644", "100755"));
         rest["script.sh"].ShouldBe([nothing]);
 
-        // A link is shown as its text, never followed; a deleted file as its lines, removed.
-        (headers["link"].Kind, headers["link"].IsLink, headers["link"].OldMode, headers["link"].NewMode).ShouldBe((FileDiffKind.Text, true, null, "120000"));
-        rest["link"].OfType<DiffLinesAppended>().Single().Lines.Where(line => line.Kind is DiffLineKind.Added or DiffLineKind.Note).Select(line => line.Text)
-            .ShouldBe(["gone.txt", "No newline at end of file"]);
+        // A link is said with its text, never followed, and sends no line (DQ-68); a deleted file is its lines, removed.
+        (headers["link"].Kind, headers["link"].IsLink, headers["link"].OldMode, headers["link"].NewMode, headers["link"].LinkTarget)
+            .ShouldBe((FileDiffKind.Link, true, null, "120000", "gone.txt"));
+        rest["link"].ShouldBe([nothing]);
         (headers["gone.txt"].Kind, headers["gone.txt"].Change, headers["gone.txt"].NewMode).ShouldBe((FileDiffKind.Text, ChangeKind.Deleted, null));
         rest["gone.txt"].OfType<DiffLinesAppended>().Single().Lines.Select(line => (line.Kind, line.Text)).ShouldBe([(DiffLineKind.Hunk, "@@ -1,1 +0,0 @@"), (DiffLineKind.Removed, "was here")]);
 
@@ -264,7 +264,9 @@ public sealed class ChangesServiceTests : IAsyncDisposable
 
         file.Path.ShouldBe("evil\uFFFDtxt.exe");
         ((FileDiffOpened)deltas[0]).Header.Path.ShouldBe("evil\uFFFDtxt.exe");
-        ((DiffLinesAppended)deltas[1]).Lines[1].ShouldBe(new DiffLine(DiffLineKind.Added, "        if (admin\uFFFD) \uFFFDreturn;", null, 1));
+        DiffLine line = ((DiffLinesAppended)deltas[1]).Lines[1];
+        line.ShouldBe(line with { Kind = DiffLineKind.Added, Text = "    if (admin\uFFFD) \uFFFDreturn;", OldNumber = null, NewNumber = 1 });
+        line.Hidden.ShouldNotBeNull().ShouldBe([new HiddenCharacter(13, 0x202E), new HiddenCharacter(16, 0x200B)]);
     }
 
     [Fact]

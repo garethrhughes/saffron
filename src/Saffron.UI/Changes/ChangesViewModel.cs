@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
@@ -27,10 +28,10 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     /// <summary>How long the selection must rest before a key's file is read, so holding a key does not start a git per row.</summary>
     public const int FileRestMilliseconds = 150;
 
-    /// <summary>PLACEHOLDER (DQ-66): the frame gives the list no height limit. Built: this many rows, then it scrolls.</summary>
+    /// <summary>DQ-66: at most this many rows, then the list scrolls.</summary>
     public const int MostFileRowsShown = 8;
 
-    /// <summary>How long a list may take before the panel says it is being read: a list that arrives sooner never shows the sentence.</summary>
+    /// <summary>DQ-85: how long a list may take before the panel says it is being read: a list that arrives sooner never shows the sentence.</summary>
     public const int ReadingDelayMilliseconds = 300;
 
     private Subscription? _list;
@@ -49,6 +50,9 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
     /// <summary>Raised on the UI thread with the selected row's index when a key moved the selection: the view keeps it in sight.</summary>
     public event Action<int>? SelectionMoved;
+
+    /// <summary>Raised when Open Providers was pressed under "Saffron can't run git" (DQ-67).</summary>
+    public event Action? ProvidersRequested;
 
     public VirtualRows<ChangedFileRow> Files { get; } = new();
 
@@ -77,12 +81,31 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     [ObservableProperty]
     public partial bool HasFiles { get; private set; }
 
-    /// <summary>The sentence in place of the list (section 10.2); empty when there is a list.</summary>
+    /// <summary>The sentence in place of the list (DQ-67); empty when there is a list.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasEmptyText))]
+    [NotifyPropertyChangedFor(nameof(HasEmptyText), nameof(ShowsSpinner))]
     public partial string EmptyText { get; private set; } = string.Empty;
 
     public bool HasEmptyText => EmptyText.Length > 0;
+
+    /// <summary>DQ-67, DQ-85: the 14 px spinner beside the sentence while something is happening.</summary>
+    public bool ShowsSpinner => EmptyText is ChangesSentences.Reading or ChangesSentences.RecordingStart;
+
+    /// <summary>DQ-67: "Saffron can't run git" carries a small Open Providers.</summary>
+    [ObservableProperty]
+    public partial bool ShowsOpenProviders { get; private set; }
+
+    /// <summary>DQ-7: the scope group is disabled while neither scope can have anything to list.</summary>
+    [ObservableProperty]
+    public partial bool CanChooseScope { get; private set; } = true;
+
+    /// <summary>DQ-70: how wide the diff is, its widest line's width: it scrolls sideways through it, all its lines together.</summary>
+    [ObservableProperty]
+    public partial double DiffWidth { get; private set; }
+
+    /// <summary>Open Providers (DQ-67).</summary>
+    [RelayCommand]
+    private void OpenProviders() => ProvidersRequested?.Invoke();
 
     /// <summary>The line above the list: a round still running, a snapshot being taken, or one that failed.</summary>
     [ObservableProperty]
@@ -252,11 +275,14 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         Selected = null;
         Files.Reset([]);
         Lines.Reset([]);
+        DiffWidth = 0;
         IsLoaded = false;
         IsFileLoading = false;
         HasFiles = false;
         VisibleFileRows = 0;
         EmptyText = string.Empty;
+        ShowsOpenProviders = false;
+        CanChooseScope = true;
         StatusText = string.Empty;
         StatusIsDanger = false;
         Notes = [];
@@ -367,6 +393,7 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
             Selected = null;
             IsFileLoading = false;
             Lines.Reset([]);
+            DiffWidth = 0;
             return;
         }
 
@@ -381,11 +408,13 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
     private void ShowState(ChangesSnapshot snapshot)
     {
-        string sentence = ChangesSentences.ForEmpty(snapshot.Empty, snapshot.Scope, snapshot.Recording);
+        string sentence = ChangesSentences.ForEmpty(snapshot.Empty, snapshot.Scope, snapshot.Recording, snapshot.MoreFiles);
         bool replaces = sentence.Length > 0 && sentence != EmptyText;
         EmptyText = sentence;
+        ShowsOpenProviders = snapshot.Empty == ChangesEmpty.GitUnavailable;
+        CanChooseScope = snapshot.Empty is not (ChangesEmpty.Scratchpad or ChangesEmpty.NotARepository or ChangesEmpty.GitUnavailable or ChangesEmpty.NothingRecorded);
         (StatusText, StatusIsDanger) = ChangesSentences.Status(snapshot);
-        Notes = snapshot.Empty is ChangesEmpty.None or ChangesEmpty.NoChanges ? ChangesSentences.Notes(snapshot.Notes, snapshot.SharedFolder, time.LocalTimeZone) : [];
+        Notes = snapshot.Empty is ChangesEmpty.None or ChangesEmpty.NoChanges ? ChangesSentences.Notes(snapshot, time.GetUtcNow(), time.LocalTimeZone) : [];
         if (replaces)
         {
             Announced?.Invoke(sentence);
@@ -417,7 +446,9 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         _file?.Dispose();
         _openId = row.Id;
         IsFileLoading = true;
-        Lines.Reset([DiffLineRow.FileHeader(row.Path)]);
+        DiffLineRow header = DiffLineRow.FileHeader(row.Path);
+        Lines.Reset([header]);
+        DiffWidth = header.Width;
         ChangesScope scope = Scope;
         string id = row.Id;
         _file = Subscription.Start(token => PrepareAsync(changes.ObserveFileAsync(thread, scope, id, token), token), ui, Apply);
@@ -426,6 +457,7 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
     private void Apply(FilePart part)
     {
         Lines.AddRange(part.Rows);
+        DiffWidth = Math.Max(DiffWidth, part.Width);
         if (part.IsLast)
         {
             IsFileLoading = false;
@@ -471,7 +503,7 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
                 switch (delta)
                 {
                     case FileDiffOpened opened:
-                        rows.AddRange(ChangesSentences.ForFile(opened.Header).Select(DiffLineRow.Note));
+                        rows.AddRange(ChangesSentences.ForFile(opened.Header));
                         break;
                     case DiffLinesAppended appended:
                         rows.EnsureCapacity(rows.Count + appended.Lines.Count);
@@ -498,17 +530,17 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
             if (rows.Count > 0 || isLast)
             {
-                yield return new FilePart(rows, isLast);
+                yield return new FilePart(rows, isLast, rows.Count == 0 ? 0 : rows.Max(static row => row.Width));
             }
         }
 
         if (failed)
         {
-            yield return new FilePart([DiffLineRow.Note(ChangesSentences.Unreadable)], IsLast: true);
+            yield return new FilePart([DiffLineRow.Note(ChangesSentences.Unreadable)], IsLast: true, Width: 0);
         }
     }
 
-    private sealed record FilePart(IReadOnlyList<DiffLineRow> Rows, bool IsLast);
+    private sealed record FilePart(IReadOnlyList<DiffLineRow> Rows, bool IsLast, double Width);
 
     /// <param name="Failed">The list's stream ended with an exception: there is nothing to list and the panel says so.</param>
     private sealed record ListPart(ChangesSnapshot? Snapshot, ChangedFileRow[] Rows, RecordingChanged? Recording, bool Failed = false);

@@ -35,6 +35,10 @@ public sealed class VirtualList : ScrollView
     public static readonly BindableProperty NearTopCommandProperty = BindableProperty.Create(
         nameof(NearTopCommand), typeof(ICommand), typeof(VirtualList));
 
+    public static readonly BindableProperty ContentWidthProperty = BindableProperty.Create(
+        nameof(ContentWidth), typeof(double), typeof(VirtualList), 0d,
+        propertyChanged: (list, _, _) => ((VirtualList)list).OnContentWidthChanged());
+
     private readonly Canvas _canvas;
     private readonly Dictionary<object, View> _realised = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Stack<View>> _pool = [];
@@ -55,7 +59,11 @@ public sealed class VirtualList : ScrollView
         Orientation = ScrollOrientation.Vertical;
         Content = _canvas;
         Scrolled += OnScrolled;
-        SizeChanged += (_, _) => Refresh();
+        SizeChanged += (_, _) =>
+        {
+            UpdateCut();
+            Refresh();
+        };
         _canvas.SizeChanged += (_, _) => ApplyScroll();
     }
 
@@ -80,6 +88,32 @@ public sealed class VirtualList : ScrollView
         get => (ICommand?)GetValue(NearTopCommandProperty);
         set => SetValue(NearTopCommandProperty, value);
     }
+
+    /// <summary>
+    /// How wide the rows are, when they may be wider than the list: every row is this wide and the list scrolls
+    /// sideways, all its rows together (the diff, DQ-70). 0: the rows are the list's width and it scrolls only down.
+    /// </summary>
+    public double ContentWidth
+    {
+        get => (double)GetValue(ContentWidthProperty);
+        set => SetValue(ContentWidthProperty, value);
+    }
+
+    /// <summary>Set to scroll sideways through <see cref="ContentWidth"/>.</summary>
+    public bool ScrollsSideways
+    {
+        get => Orientation == ScrollOrientation.Both;
+        set => Orientation = value ? ScrollOrientation.Both : ScrollOrientation.Vertical;
+    }
+
+    /// <summary>True while rows reach past the list's right edge: the diff's fade shows (DQ-70).</summary>
+    public bool IsCutAtRight { get; private set; }
+
+    /// <summary>Raised on the UI thread when <see cref="IsCutAtRight"/> changed.</summary>
+    public event Action? CutAtRightChanged;
+
+    /// <summary>How wide the canvas is: the rows' width or the list's, whichever is wider.</summary>
+    private double CanvasWidth => ScrollsSideways ? Math.Max(Width, ContentWidth) : Width;
 
     public IVirtualRowTemplate? RowTemplate { get; set; }
 
@@ -130,6 +164,24 @@ public sealed class VirtualList : ScrollView
         _layout.UserScrolledTo(target, Viewport);
         _restore = _layout.StickToBottom ? null : _layout.AnchorAt(Math.Max(0, target - TopInset));
         PostScroll();
+        return true;
+    }
+
+    /// <summary>Moves the rows sideways by <paramref name="step"/>, within their width. Returns false when it cannot move that way.</summary>
+    public bool ScrollSideways(double step)
+    {
+        if (!IsVisible || Width <= 0 || !ScrollsSideways)
+        {
+            return false;
+        }
+
+        double target = Math.Clamp(ScrollX + step, 0, Math.Max(0, CanvasWidth - Width));
+        if (Math.Abs(target - ScrollX) <= ScrollTolerance)
+        {
+            return false;
+        }
+
+        _ = ScrollToAsync(target, ScrollY, false);
         return true;
     }
 
@@ -196,9 +248,9 @@ public sealed class VirtualList : ScrollView
         _layout.Reset(Source?.Count ?? 0);
         ReleaseAll();
         _restore = null;
-        if (!FollowsTail && ScrollY > 0)
+        if (!FollowsTail && (ScrollY > 0 || ScrollX > 0))
         {
-            // Other rows altogether (another file's lines): they are read from their top.
+            // Other rows altogether (another file's lines): they are read from their top and their start.
             _lastScrollY = 0;
             _ = ScrollToAsync(0, 0, false);
         }
@@ -236,6 +288,7 @@ public sealed class VirtualList : ScrollView
 
         // Whether this was the restore landing or the user moving on, the anchor has done its work.
         _restore = null;
+        UpdateCut();
         Refresh();
         if (!_layout.StickToBottom && VirtualListLayout.IsNearTop(args.ScrollY, Height) && NearTopCommand?.CanExecute(null) == true)
         {
@@ -254,15 +307,15 @@ public sealed class VirtualList : ScrollView
         _refreshing = true;
         try
         {
-            if (_measuredWidth != Width)
+            if (_measuredWidth != CanvasWidth)
             {
                 // Wrapping depends on the width: every height is stale.
-                _measuredWidth = Width;
+                _measuredWidth = CanvasWidth;
                 if (FixedRowHeight > 0)
                 {
                     foreach (View view in _realised.Values)
                     {
-                        ((IView)view).Measure(Width, FixedRowHeight);
+                        ((IView)view).Measure(CanvasWidth, FixedRowHeight);
                     }
                 }
                 for (int index = 0; index < _layout.Count; index++)
@@ -328,7 +381,7 @@ public sealed class VirtualList : ScrollView
             }
 
             double before = _layout.HeightOf(index);
-            double height = Math.Ceiling(((IView)view!).Measure(Width, double.PositiveInfinity).Height);
+            double height = Math.Ceiling(((IView)view!).Measure(CanvasWidth, double.PositiveInfinity).Height);
             MeasureCount++;
             RowMeasured?.Invoke(index);
             _layout.SetHeight(index, height);
@@ -447,7 +500,24 @@ public sealed class VirtualList : ScrollView
         if (Math.Abs(ScrollY - y) > ScrollTolerance)
         {
             _lastScrollY = Math.Min(_lastScrollY, y);
-            _ = ScrollToAsync(0, y, false);
+            _ = ScrollToAsync(ScrollX, y, false);
+        }
+    }
+
+    private void OnContentWidthChanged()
+    {
+        ((IView)_canvas).InvalidateMeasure();
+        UpdateCut();
+        Refresh();
+    }
+
+    private void UpdateCut()
+    {
+        bool cut = ScrollsSideways && Width > 0 && ScrollX + Width < CanvasWidth - ScrollTolerance;
+        if (cut != IsCutAtRight)
+        {
+            IsCutAtRight = cut;
+            CutAtRightChanged?.Invoke();
         }
     }
 
@@ -473,7 +543,9 @@ public sealed class VirtualList : ScrollView
             public Size Measure(double widthConstraint, double heightConstraint)
             {
                 ((IView)canvas._sentinel).Measure(1, 1);
-                return new Size(double.IsInfinity(widthConstraint) ? canvas._list.Width : widthConstraint, canvas._list.Extent);
+                VirtualList list = canvas._list;
+                double width = list.ScrollsSideways ? list.CanvasWidth : double.IsInfinity(widthConstraint) ? list.Width : widthConstraint;
+                return new Size(width, list.Extent);
             }
 
             public Size ArrangeChildren(Rect bounds)
@@ -482,6 +554,7 @@ public sealed class VirtualList : ScrollView
                 if (list.Source is { } source)
                 {
                     RowRange range = list._range;
+                    double rowWidth = list.ScrollsSideways ? Math.Max(bounds.Width, list.CanvasWidth) : bounds.Width;
                     for (int index = range.First; index <= range.Last && index < source.Count; index++)
                     {
                         if (list._realised.TryGetValue(source.RowAt(index), out View? view))
@@ -499,15 +572,17 @@ public sealed class VirtualList : ScrollView
 
                             if (list._unmeasured.Remove(view))
                             {
-                                ((IView)view).Measure(bounds.Width, list.FixedRowHeight);
+                                ((IView)view).Measure(rowWidth, list.FixedRowHeight);
                             }
 
-                            ((IView)view).Arrange(new Rect(0, top, bounds.Width, bottom - top));
+                            ((IView)view).Arrange(new Rect(0, top, rowWidth, bottom - top));
                         }
                     }
                 }
 
-                ((IView)canvas._sentinel).Arrange(new Rect(0, Math.Max(0, list.Extent - 1), 1, 1));
+                // With rows wider than the list, the sentinel also holds the extent sideways.
+                double right = list.ScrollsSideways ? Math.Max(0, Math.Max(bounds.Width, list.CanvasWidth) - 1) : 0;
+                ((IView)canvas._sentinel).Arrange(new Rect(right, Math.Max(0, list.Extent - 1), 1, 1));
                 return new Size(bounds.Width, list.Extent);
             }
         }
