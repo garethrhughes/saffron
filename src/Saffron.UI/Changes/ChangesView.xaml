@@ -2,7 +2,7 @@
 <!-- The Changes panel (docs/design/Main.dc.html lines 189 to 218; feature 0005, section 10): the header row with the
      scope switch, the file list, the diff of the open file. Three parts later slices reuse (section 10.7): the frame
      and header row, the file list, the diff list. The Commit bar (lines 219 to 223) is slice 5's and is left out.
-     Every sentence but the title and the two scope names is PLACEHOLDER copy (DQ-67, DQ-68, DQ-73). -->
+     The states, sentences, divider, tags and sideways scroll are the designer's of 2026-12-07 (ChangesPanel.dc.html). -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -26,8 +26,10 @@
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
                   ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
                 <ContentView Grid.Column="0" x:Name="ViewSwitchSlot" VerticalOptions="Center" HorizontalOptions="Start" />
+                <!-- DQ-83: the ring 2 px outside, as a button's. DQ-7: disabled at 50% while there is nothing to list. -->
                 <Border Grid.Column="1" x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
-                        VerticalOptions="Center"
+                        VerticalOptions="Center" c:KeyboardStop.RingOutside="True"
+                        IsEnabled="{Binding CanChooseScope}"
                         Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"
                         BackgroundColor="{DynamicResource Color.SurfaceRaised}"
                         AutomationProperties.IsInAccessibleTree="True"
@@ -35,9 +37,15 @@
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeRadius}" />
                     </Border.StrokeShape>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding CanChooseScope}" Value="False">
+                            <Setter Property="Opacity" Value="{x:Static d:Metrics+DiffPanel.DisabledOpacity}" />
+                        </DataTrigger>
+                    </Border.Triggers>
                     <HorizontalStackLayout Spacing="{x:Static d:Metrics+DiffPanel.ScopeGap}">
                         <c:ContentButton Variant="Segment" d:DesignId.Id="button:This round"
                                          SemanticProperties.Description="{Binding ThisRoundName}"
+                                         IsEnabled="{Binding CanChooseScope}"
                                          Clicked="OnThisRound">
                             <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
                                 <Border.StrokeShape>
@@ -60,6 +68,7 @@
                         </c:ContentButton>
                         <c:ContentButton Variant="Segment" d:DesignId.Id="button:Whole thread"
                                          SemanticProperties.Description="{Binding WholeThreadName}"
+                                         IsEnabled="{Binding CanChooseScope}"
                                          Clicked="OnWholeThread">
                             <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
                                 <Border.StrokeShape>
@@ -84,7 +93,7 @@
                 </Border>
             </Grid>
 
-            <!-- PLACEHOLDER (DQ-73): the round still running, a snapshot being taken, or one that failed (in danger). -->
+            <!-- DQ-73: a snapshot being taken, or one that failed (in danger). -->
             <Label Grid.Row="1" x:Name="Status" Text="{Binding StatusText}" Style="{StaticResource Text.CaptionWrap}"
                    TextColor="{DynamicResource Color.TextSecondary}"
                    Padding="{x:Static d:Metrics+DiffPanel.StatusPadding}"
@@ -112,14 +121,21 @@
                                VerticalScrollBarVisibility="Never" />
             </ContentView>
 
-            <!-- PLACEHOLDER (DQ-73): one line per note, My checkout's last. -->
+            <!-- DQ-73, DQ-82, DQ-84: one line per note, 12 px text-secondary after a 12 px info icon, in the frame's order. -->
             <VerticalStackLayout Grid.Row="3" Spacing="{x:Static d:Metrics+DiffPanel.NoteGap}"
                                  Padding="{x:Static d:Metrics+DiffPanel.NotesPadding}"
                                  BindableLayout.ItemsSource="{Binding Notes}" IsVisible="{Binding HasNotes}">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="x:String">
-                        <Label Text="{Binding .}" Style="{StaticResource Text.CaptionWrap}"
-                               TextColor="{DynamicResource Color.TextSecondary}" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+DiffPanel.NoteIconGap}">
+                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Info}"
+                                  c:Icon.Size="{x:Static d:Metrics+DiffPanel.NoteIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+DiffPanel.NoteIconStroke}"
+                                  Stroke="{DynamicResource Color.TextSecondary}"
+                                  Margin="{x:Static d:Metrics+DiffPanel.NoteIconMargin}" VerticalOptions="Start" />
+                            <Label Grid.Column="1" Text="{Binding .}" Style="{StaticResource Text.CaptionWrap}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" />
+                        </Grid>
                     </DataTemplate>
                 </BindableLayout.ItemTemplate>
             </VerticalStackLayout>
@@ -133,8 +149,11 @@
                              AutomationProperties.IsInAccessibleTree="True"
                              SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
                              IsVisible="{Binding HasFiles}">
+                    <!-- DQ-70: never wrapped; the diff scrolls sideways through its widest line, all its lines together. -->
                     <c:VirtualList x:Name="DiffList"
                                    SemanticProperties.Description="{x:Static g:ChangesSentences.DiffList}"
+                                   ScrollsSideways="True"
+                                   ContentWidth="{Binding DiffWidth}"
                                    Source="{Binding Lines}"
                                    RowTemplate="{x:Static g:DiffLineRowTemplate.Instance}"
                                    FixedRowHeight="{x:Static d:Metrics+DiffPanel.DiffLineHeight}"
@@ -142,11 +161,45 @@
                                    BottomInset="{x:Static d:Metrics+DiffPanel.DiffPaddingVertical}"
                                    FollowsTail="False" />
                 </ContentView>
-                <!-- PLACEHOLDER (DQ-67): why there is nothing to list. -->
-                <Label x:Name="Empty" Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionWrap}"
-                       TextColor="{DynamicResource Color.TextSecondary}"
-                       Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"
-                       VerticalOptions="Start" IsVisible="{Binding HasEmptyText}" />
+                <!-- DQ-70: a 24 px fade at the right edge while anything is cut. -->
+                <BoxView x:Name="Fade" WidthRequest="{x:Static d:Metrics+DiffPanel.FadeWidth}" HorizontalOptions="End"
+                         InputTransparent="True" IsVisible="False">
+                    <BoxView.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="{DynamicResource Color.TermBgClear}" Offset="0" />
+                            <GradientStop Color="{DynamicResource Color.TermBg}" Offset="1" />
+                        </LinearGradientBrush>
+                    </BoxView.Background>
+                </BoxView>
+                <!-- DQ-67, DQ-85: why there is nothing to list, 12.5 px; a 14 px spinner while something is happening; Open
+                     Providers when Saffron can't run git. -->
+                <VerticalStackLayout Padding="{x:Static d:Metrics+DiffPanel.SentencePadding}"
+                                     Spacing="{x:Static d:Metrics+DiffPanel.SentenceButtonGap}"
+                                     VerticalOptions="Start" IsVisible="{Binding HasEmptyText}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+DiffPanel.SentenceGap}">
+                        <Path Grid.Column="0" x:Name="Spinner"
+                              c:Icon.Data="{x:Static c:IconPaths.Spinner}"
+                              c:Icon.ViewBox="{x:Static d:Metrics+NewThreadStates.SpinnerViewBox}"
+                              c:Icon.Size="{x:Static d:Metrics+DiffPanel.SentenceSpinnerSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+NewThreadStates.SpinnerStroke}"
+                              Stroke="{DynamicResource Color.TextSecondary}"
+                              VerticalOptions="Center" IsVisible="{Binding ShowsSpinner}" />
+                        <Label Grid.Column="1" x:Name="Empty" Text="{Binding EmptyText}" Style="{StaticResource Text.DiffSentence}"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                    </Grid>
+                    <c:ContentButton Variant="Raised" d:DesignId.Id="button:Open Providers" HorizontalOptions="Start"
+                                     Command="{Binding OpenProvidersCommand}" IsVisible="{Binding ShowsOpenProviders}"
+                                     SemanticProperties.Description="{x:Static g:ChangesSentences.OpenProviders}">
+                        <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                Padding="{x:Static d:Metrics+DiffPanel.SmallButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                            </Border.StrokeShape>
+                            <Label Text="{x:Static g:ChangesSentences.OpenProviders}" Style="{StaticResource Text.CaptionMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                        </Border>
+                    </c:ContentButton>
+                </VerticalStackLayout>
             </Grid>
         </Grid>
     </Grid>

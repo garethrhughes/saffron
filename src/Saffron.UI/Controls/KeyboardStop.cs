@@ -27,6 +27,10 @@ public static class KeyboardStop
     public static readonly BindableProperty KeysProperty =
         BindableProperty.CreateAttached("Keys", typeof(Func<KeyChord, bool>), typeof(KeyboardStop), null);
 
+    /// <summary>True for a stop whose focus ring is drawn outside its edge, as a button's is (the scope group, DQ-7); the lists' is inside.</summary>
+    public static readonly BindableProperty RingOutsideProperty =
+        BindableProperty.CreateAttached("RingOutside", typeof(bool), typeof(KeyboardStop), false);
+
     /// <summary>Every key a stop may be offered, without modifiers: what a head listens for.</summary>
     public static IReadOnlyList<string> KeyNamesOffered { get; } = [Up, Down, Left, Right, Home, End, PageUp, PageDown, Space, KeyNames.Enter, KeyNames.Escape];
 
@@ -39,6 +43,10 @@ public static class KeyboardStop
     public static Func<KeyChord, bool>? GetKeys(BindableObject view) => (Func<KeyChord, bool>?)view.GetValue(KeysProperty);
 
     public static void SetKeys(BindableObject view, Func<KeyChord, bool>? value) => view.SetValue(KeysProperty, value);
+
+    public static bool GetRingOutside(BindableObject view) => (bool)view.GetValue(RingOutsideProperty);
+
+    public static void SetRingOutside(BindableObject view, bool value) => view.SetValue(RingOutsideProperty, value);
 
     /// <summary>Called by the platform when keyboard focus enters or leaves <paramref name="stop"/> or anything inside it.</summary>
     public static void SetFocused(View stop, bool focused)

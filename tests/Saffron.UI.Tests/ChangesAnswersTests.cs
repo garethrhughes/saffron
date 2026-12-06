@@ -275,6 +275,15 @@ public sealed class ChangesAnswersTests : IDisposable
         ChangesKeys.SidewaysFor(new KeyChord(KeyModifiers.Shift, KeyboardStop.Left)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task A_disabled_scope_group_takes_no_arrow()
+    {
+        (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesGitMissing);
+
+        ChangesKeys.ForScope(panel, Key(KeyboardStop.Right)).ShouldBeFalse();
+        panel.IsThisRound.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(Fixtures.ChangesScratchpad, false)]
     [InlineData(Fixtures.ChangesGitMissing, false)]

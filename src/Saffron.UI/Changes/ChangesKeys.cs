@@ -19,13 +19,14 @@ public static class ChangesKeys
 
     /// <summary>
     /// The scope group: Left is This round and Right is Whole thread, as they are drawn; Space or Enter presses the one
-    /// that is not pressed. The group is one stop with two choices, so choosing follows the arrow (X2d-C3).
+    /// that is not pressed. The group is one stop with two choices, so choosing follows the arrow (X2d-C3, DQ-83). A
+    /// disabled group (DQ-7) takes no key.
     /// </summary>
     public static bool ForScope(ChangesViewModel changes, KeyChord chord)
     {
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(chord);
-        if (chord.Modifiers != KeyModifiers.None)
+        if (chord.Modifiers != KeyModifiers.None || !changes.CanChooseScope)
         {
             return false;
         }

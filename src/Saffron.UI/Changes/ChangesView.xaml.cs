@@ -9,6 +9,10 @@ namespace Saffron.UI.Changes;
 
 public sealed partial class ChangesView : ContentView
 {
+    private const uint SpinTurnMilliseconds = 800;
+    private const string SpinAnimation = "spin";
+    private const double FullTurn = 360;
+
     private ChangesViewModel? _changes;
 
     public ChangesView()
@@ -18,7 +22,10 @@ public sealed partial class ChangesView : ContentView
         // Three stops in the Tab order (section 10.4): the scope group, the file list, the diff.
         KeyboardStop.SetKeys(ScopeGroup, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForScope(changes, chord)));
         KeyboardStop.SetKeys(FileStop, chord => Leaves(chord) || (_changes is { } changes && ChangesKeys.ForFiles(changes, chord)));
-        KeyboardStop.SetKeys(DiffStop, chord => Leaves(chord) || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move)));
+        KeyboardStop.SetKeys(DiffStop, chord => Leaves(chord)
+            || (ChangesKeys.ForDiff(chord) is { } move && DiffList.HandleKey(move))
+            || (ChangesKeys.SidewaysFor(chord) is { } direction && DiffList.ScrollSideways(direction * Metrics.DiffPanel.SidewaysStep)));
+        DiffList.CutAtRightChanged += () => Fade.IsVisible = DiffList.IsCutAtRight;
     }
 
     /// <summary>
@@ -63,6 +70,7 @@ public sealed partial class ChangesView : ContentView
             _changes.PropertyChanged += OnChangesChanged;
             _changes.SelectionMoved += OnSelectionMoved;
             SizeFileList(_changes);
+            Spin(_changes.ShowsSpinner);
         }
     }
 
@@ -76,10 +84,25 @@ public sealed partial class ChangesView : ContentView
         {
             SizeFileList(changes);
         }
+        else if (args.PropertyName == nameof(ChangesViewModel.ShowsSpinner) && _changes is { } spinning)
+        {
+            Spin(spinning.ShowsSpinner);
+        }
     }
 
     // The list is as tall as its rows up to the eighth (DQ-66); XAML cannot multiply.
     private void SizeFileList(ChangesViewModel changes) => FileStop.HeightRequest = Metrics.DiffPanel.FileListHeight(changes.VisibleFileRows);
 
     private void OnSelectionMoved(int index) => FileList.BringIntoView(index);
+
+    // The spinner turns once every 800 ms while it shows, as the composer's does (DQ-54, DQ-67).
+    private void Spin(bool on)
+    {
+        Spinner.AbortAnimation(SpinAnimation);
+        Spinner.Rotation = 0;
+        if (on)
+        {
+            new Animation(turn => Spinner.Rotation = turn, 0, FullTurn).Commit(Spinner, SpinAnimation, length: SpinTurnMilliseconds, repeat: () => true);
+        }
+    }
 }
