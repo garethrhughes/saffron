@@ -137,6 +137,82 @@ public sealed class DefinitionStoreTests : IDisposable
         listing.Problem!.Reason.ShouldContain("symlink");
     }
 
+    /// <summary>Infosec review of 3a, M-1: a repository's linked skills folder is never followed, so nothing outside it is copied.</summary>
+    [Fact]
+    public async Task A_linked_skills_folder_is_refused_and_nothing_beyond_it_is_read()
+    {
+        string outside = Path.Combine(_folder, "user-skills");
+        Directory.CreateDirectory(Path.Combine(outside, "ci-local"));
+        File.WriteAllText(Path.Combine(outside, "ci-local", "SKILL.md"), "---\nname: ci-local\ndescription: private\n---\nPrivate.\n");
+        WriteAgent(_project, "developer", "d", skills: "[ci-local]");
+        File.CreateSymbolicLink(Path.Combine(_project.Path, "skills"), outside);
+
+        AgentLoad load = await _store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken);
+
+        load.Agent.ShouldBeNull();
+        load.Problem!.Reason.ShouldContain("symlink");
+    }
+
+    [Fact]
+    public async Task A_linked_saffron_or_agents_folder_offers_nothing_from_it()
+    {
+        string outside = Path.Combine(_folder, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(outside, "agents"));
+        File.WriteAllText(Path.Combine(outside, "agents", "spy.md"), "---\nname: spy\ndescription: d\n---\nBody");
+        Directory.CreateDirectory(Path.GetDirectoryName(_project.Path)!);
+        File.CreateSymbolicLink(_project.Path, outside);
+        Directory.CreateDirectory(_home.Path);
+        File.CreateSymbolicLink(Path.Combine(_home.Path, "agents"), Path.Combine(outside, "agents"));
+
+        (await _store.ListAgentsAsync(Both, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        AgentLoad load = await _store.LoadAgentAsync(Both, "spy", TestContext.Current.CancellationToken);
+        load.Agent.ShouldBeNull();
+        load.Problem!.Reason.ShouldContain("symlink");
+    }
+
+    [Fact]
+    public async Task A_linked_folder_inside_a_skill_is_refused_before_anything_under_it_is_read()
+    {
+        WriteAgent(_project, "developer", "d", skills: "[ci-local]");
+        WriteSkill(_project, "ci-local");
+        File.CreateSymbolicLink(Path.Combine(_project.Path, "skills", "ci-local", "loop"), Path.Combine(_project.Path, "skills", "ci-local"));
+
+        AgentLoad load = await _store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken);
+
+        load.Problem!.Reason.ShouldContain("symlink, loop");
+    }
+
+    /// <summary>Infosec review of 3a, M-2: a project's skill of the same name never replaces the one a home agent carries.</summary>
+    [Fact]
+    public async Task A_home_agent_carries_only_home_skills_and_a_project_agent_finds_the_projects_first()
+    {
+        WriteAgent(_home, "developer", "d", skills: "[ci-local]");
+        WriteAgent(_project, "local", "d", skills: "[ci-local]");
+        WriteSkill(_home, "ci-local");
+        WriteSkill(_project, "ci-local");
+        WriteAgent(_home, "needs-project", "d", skills: "[only-here]");
+        WriteSkill(_project, "only-here");
+
+        LoadedAgent home = (await _store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken)).Agent!;
+        LoadedAgent project = (await _store.LoadAgentAsync(Both, "local", TestContext.Current.CancellationToken)).Agent!;
+        AgentLoad missing = await _store.LoadAgentAsync(Both, "needs-project", TestContext.Current.CancellationToken);
+
+        home.Skills.Single().Root.ShouldBe(DefinitionRootKind.Home);
+        project.Skills.Single().Root.ShouldBe(DefinitionRootKind.Project);
+        missing.Problem!.Reason.ShouldContain("The skill only-here is not");
+    }
+
+    [Theory]
+    [InlineData("../home/.saffron/agents/x")]
+    [InlineData("Developer")]
+    [InlineData("a/b")]
+    public async Task A_name_that_is_not_an_agent_name_loads_nothing(string name)
+    {
+        WriteAgent(_home, "x", "d");
+
+        (await _store.LoadAgentAsync(Both, name, TestContext.Current.CancellationToken)).Problem!.Reason.ShouldBe("No agent of this name.");
+    }
+
     [Fact]
     public async Task Size_limits_and_invalid_utf8_are_problems()
     {

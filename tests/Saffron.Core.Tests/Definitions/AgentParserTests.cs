@@ -40,6 +40,42 @@ public sealed class AgentParserTests
         agent.ReservedKeys.ShouldBeEmpty();
     }
 
+    /// <summary>Infosec review of 3a, M-3: aliases are refused, so a file of aliases of aliases cannot be walked into billions of values.</summary>
+    [Theory]
+    [InlineData("---\nname: a\ndescription: &d words\nmodel: *d\n---\nBody")]
+    [InlineData("---\nname: a\ndescription: d\nreturns:\n  x: &l text\n  y: *l\n---\nBody")]
+    public void Anchors_and_aliases_are_refused(string text)
+    {
+        DefinitionFormatException problem = Should.Throw<DefinitionFormatException>(() => AgentParser.Parse(Yaml, "a.md", text));
+
+        problem.Message.ShouldContain("anchors and aliases");
+    }
+
+    [Fact]
+    public void A_billion_laughs_is_refused_at_once()
+    {
+        System.Text.StringBuilder text = new("---\nname: a\ndescription: d\nx0: &x0 [l, l, l, l, l, l, l, l, l, l]\n");
+        for (int level = 1; level < 10; level++)
+        {
+            text.Append($"x{level}: &x{level} [" + string.Join(", ", Enumerable.Repeat($"*x{level - 1}", 10)) + "]\n");
+        }
+
+        text.Append("---\nBody");
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+
+        Should.Throw<DefinitionFormatException>(() => AgentParser.Parse(Yaml, "a.md", text.ToString()));
+
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void A_control_character_in_a_value_is_refused()
+    {
+        DefinitionFormatException problem = Should.Throw<DefinitionFormatException>(() => AgentParser.Parse(Yaml, "a.md", "---\nname: a\ndescription: d\nmodel: \"haiku\\r\\u001b[2J\"\n---\nBody"));
+
+        problem.Message.ShouldContain("control character");
+    }
+
     [Fact]
     public void No_tools_line_is_no_tools_and_no_returns_is_a_summary()
     {

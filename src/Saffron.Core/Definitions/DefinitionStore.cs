@@ -15,6 +15,9 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
     public const int MaxSkillFiles = 200;
     public const int MaxSkillBytes = 4 * 1024 * 1024;
 
+    /// <summary>The most folder levels in a skill (infosec review of 3a, L-5).</summary>
+    public const int MaxSkillDepth = 8;
+
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <inheritdoc/>
@@ -48,10 +51,17 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
     public async Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(name);
+        if (!FrontMatter.NamePattern().IsMatch(name))
+        {
+            // Infosec review of 3a, L-2: the name becomes part of a path.
+            return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
+        }
+
         foreach (DefinitionRoot root in roots)
         {
             string file = Path.Combine(root.Path, AgentsFolder, name + ".md");
-            if (File.Exists(file) || IsLink(file))
+            if (File.Exists(file) || IsLink(file) || HasLinkFrom(root.Path, file))
             {
                 return await LoadFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
             }
@@ -79,7 +89,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
     private static List<string> AgentFiles(DefinitionRoot root)
     {
         string folder = Path.Combine(root.Path, AgentsFolder);
-        if (!Directory.Exists(folder) || IsLink(folder))
+        if (!Directory.Exists(folder) || HasLinkFrom(root.Path, folder))
         {
             return [];
         }
@@ -95,13 +105,22 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         string? description = null;
         try
         {
+            if (HasLinkFrom(root.Path, file))
+            {
+                throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
+            }
+
             byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken).ConfigureAwait(false);
             AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             description = agent.Description;
+
+            // Infosec review of 3a, M-2: an agent from every project's folder carries only every project's skills, so a
+            // repository cannot change what the user's own agent reads. A project's agent finds the project's first.
+            IReadOnlyList<DefinitionRoot> skillRoots = root.Kind == DefinitionRootKind.Home ? [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home)] : roots;
             List<LoadedSkill> skills = [];
             foreach (string skill in agent.Skills)
             {
-                LoadedSkill? loaded = await LoadSkillAsync(roots, skill, cancellationToken).ConfigureAwait(false);
+                LoadedSkill? loaded = await LoadSkillAsync(skillRoots, skill, cancellationToken).ConfigureAwait(false);
                 skills.Add(loaded ?? throw new DefinitionFormatException(null, $"The skill {skill} is not in this project's or every project's skills."));
             }
 
@@ -126,7 +145,8 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         foreach (DefinitionRoot root in roots)
         {
             string folder = Path.Combine(root.Path, SkillsFolder, name);
-            if (!Directory.Exists(folder) && !IsLink(folder))
+            bool linked = HasLinkFrom(root.Path, folder);
+            if (!Directory.Exists(folder) && !linked)
             {
                 continue;
             }
@@ -134,9 +154,9 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
             string shown = Shown(root, Path.Combine(folder, SkillParser.FileName));
             try
             {
-                if (IsLink(folder))
+                if (linked)
                 {
-                    throw new DefinitionFormatException(null, "The skill's folder is a symlink.");
+                    throw new DefinitionFormatException(null, "The skill's folder, or a folder on its way, is a symlink.");
                 }
 
                 List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken).ConfigureAwait(false);
@@ -155,27 +175,48 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         return null;
     }
 
+    /// <summary>
+    /// The skill's files, walked one folder at a time so that no link is ever entered (infosec review of 3a, L-5): a link
+    /// anywhere is refused before anything under it is read.
+    /// </summary>
     private static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken)
     {
         List<SkillFile> files = [];
         long total = 0;
-        foreach (string entry in Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        Stack<(string Folder, int Depth)> pending = new([(folder, 0)]);
+        List<string> found = [];
+        while (pending.TryPop(out (string Folder, int Depth) next))
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly))
+            {
+                string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
+                if (IsLink(entry))
+                {
+                    throw new DefinitionFormatException(null, $"The skill has a symlink, {relative}.");
+                }
+
+                if (Directory.Exists(entry))
+                {
+                    if (next.Depth + 1 > MaxSkillDepth)
+                    {
+                        throw new DefinitionFormatException(null, $"The skill has folders more than {MaxSkillDepth} deep.");
+                    }
+
+                    pending.Push((entry, next.Depth + 1));
+                    continue;
+                }
+
+                found.Add(entry);
+                if (found.Count > MaxSkillFiles)
+                {
+                    throw new DefinitionFormatException(null, $"The skill has more than {MaxSkillFiles} files.");
+                }
+            }
+        }
+
+        foreach (string entry in found.Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
-            if (IsLink(entry))
-            {
-                throw new DefinitionFormatException(null, $"The skill has a symlink, {relative}.");
-            }
-
-            if (Directory.Exists(entry))
-            {
-                continue;
-            }
-
-            if (files.Count == MaxSkillFiles)
-            {
-                throw new DefinitionFormatException(null, $"The skill has more than {MaxSkillFiles} files.");
-            }
 
             byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken).ConfigureAwait(false);
             total += bytes.Length;
@@ -219,6 +260,36 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
     }
 
     private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
+
+    /// <summary>
+    /// Whether the root folder itself, or any part of <paramref name="path"/> below it, is a link (infosec review of 3a,
+    /// M-1): a repository's <c>.saffron</c>, <c>agents</c> or <c>skills</c> pointing elsewhere is never followed. What is
+    /// above the root (the project folder and its parents) is the user's own and may be linked.
+    /// </summary>
+    private static bool HasLinkFrom(string root, string path)
+    {
+        string current = Path.TrimEndingDirectorySeparator(root);
+        if (IsLink(current))
+        {
+            return true;
+        }
+
+        foreach (string part in Path.GetRelativePath(current, path).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part is "." or "..")
+            {
+                return true;
+            }
+
+            current = Path.Combine(current, part);
+            if (IsLink(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The file as a problem names it: relative to its root, with the root's own name in front.</summary>
     private static string Shown(DefinitionRoot root, string file) =>

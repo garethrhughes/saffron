@@ -86,6 +86,10 @@ ADR 0011 that a thread copies its definitions when it starts (gap G17). Nothing 
 
 Other folders under `.saffron/` (workflows, schedules, reports, `connections.yml`) are ignored in 3a.
 
+A project's agent finds a skill in the project's `skills/` first, then the home one. An agent from the home folder finds
+its skills in the home folder only, so a repository's skill of the same name never changes what the user's own agent
+reads (infosec review, M-2).
+
 ### 1.2 An agent file
 
 ```markdown
@@ -126,9 +130,12 @@ the skill. Other files in the folder are part of the skill.
 
 ### 1.4 Limits (D-6)
 
-An agent file at most 256 KiB; a skill at most 200 files and 4 MiB in all; no file is followed through a symlink, and a
-symlink anywhere in a skill folder is a load error (a skill must not carry a link to `~/.ssh` into the thread's copy).
-Files are read as UTF-8; a byte-order mark is allowed, invalid UTF-8 is a load error.
+An agent file at most 256 KiB; a skill at most 200 files, 8 folder levels and 4 MiB in all; no file is followed through
+a symlink, and a symlink anywhere from the root folder (`.saffron` itself) down to the file is a load error: a linked
+`.saffron`, `agents`, `skills` or skill folder offers nothing, and a skill is walked one folder at a time so no link is
+ever entered (a skill must not carry a link to `~/.ssh` into the thread's copy; infosec review, M-1). Files are read as
+UTF-8; a byte-order mark is allowed, invalid UTF-8 is a load error. YAML anchors and aliases are refused, as are more
+than 10,000 values and nesting deeper than 32 (M-3); a value with a control character is refused (L-1).
 
 ## 2. The store
 
@@ -287,9 +294,20 @@ D-6 the limits; D-7 no watcher.
   placeholders following the project list (DQ-8); the composer chips are not in the fidelity suite's boxes.
 - **CLI 2.1.337** is not in `TestedVersions` (R-055); every check here ran on it.
 - **The Windows and Mac Catalyst lockfiles** of `src/Saffron.App` gain YamlDotNet and are not regenerated on Linux.
-- **Two timing-sensitive tests** failed once each under the whole solution's load and pass alone and in their
+- **Infosec review, 2026-12-06: BLOCK, three Medium findings fixed** (M-1 links on the way, M-2 home agents' skills,
+  M-3 YAML aliases; with L-2 the run folder's paths and the agent name). Still open, Low:
+  - L-1: an agent's `model:` is not checked against the provider's models (section 1.2 says it is); control
+    characters are refused.
+  - L-3: no cap on the number of agents listed, and each agent reads its skills again when the list opens.
+  - L-4: the `Edit(//…)` deny is written for a Unix path; a Windows path needs the CLI's `//c/...` form before the
+    Windows job returns (the folder policy still refuses the write).
+  - L-5: a gap between the link check and the read (needs a local process), and a FIFO in a skill would block the read.
+  - A project's agent can carry the user's home skills by name (by design); R-057 notes it.
+- **Three timing-sensitive tests** failed once each under the whole solution's load and pass alone and in their
   project's run: `BridgedTurnTests.A_pending_request_suspends_idle_and_the_tool_ceiling_and_the_ceiling_runs_from_the_allow`
-  and `ProviderSettingsTests.A_rejected_token_blocks_the_composer_until_another_is_saved`. Neither touches 3a's code.
+  and `ProviderSettingsTests.A_rejected_token_blocks_the_composer_until_another_is_saved`; and on CI once,
+  `ChangesInThreadTests.A_thread_that_is_no_longer_shown_does_not_follow_the_flag` (a disposed thread view still
+  hearing one late activity update). None touches 3a's code.
 
 ## 9. Check results
 

@@ -158,7 +158,15 @@ internal sealed partial class ThreadEngine
                 string folder = Path.Combine(skills, skill.Name);
                 foreach (DefinitionFileCopy file in skill.Files)
                 {
-                    string target = Path.Combine(folder, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                    // Infosec review of 3a, L-2: the copy's paths were made by enumeration under the skill's folder; checked
+                    // again here, so a changed database cannot write outside the run folder.
+                    string target = Path.GetFullPath(Path.Combine(folder, file.Path.Replace('/', Path.DirectorySeparatorChar)));
+                    if (Path.IsPathRooted(file.Path) || file.Path.Contains('\\', StringComparison.Ordinal)
+                        || !target.StartsWith(Path.GetFullPath(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException("A skill file's path in the thread's copy leaves its folder.");
+                    }
+
                     PrivateFiles.CreateDirectory(Path.GetDirectoryName(target)!);
                     PrivateFiles.WriteAllBytes(target, file.Bytes);
                 }

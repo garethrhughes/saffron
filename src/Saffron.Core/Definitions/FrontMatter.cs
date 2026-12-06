@@ -59,7 +59,11 @@ internal sealed partial class FrontMatter
         {
             // An error found at the end of the input is shown on the last line of the front matter, not on the fence.
             int line = Math.Clamp(exception.Line + 1, 2, Math.Max(2, end));
-            string reason = exception.DuplicateKey ? "The front matter has a key more than once." : "The front matter is not valid YAML.";
+            // A refusal of the reader's own (no inner exception: an alias, too deep, too many values) says which; a parse
+            // error of the library is not shown, as its words are not Saffron's.
+            string reason = exception.DuplicateKey ? "The front matter has a key more than once."
+                : exception.InnerException is null ? $"The front matter is refused: {exception.Message}"
+                : "The front matter is not valid YAML.";
             throw new DefinitionFormatException(line, reason, exception);
         }
 
@@ -166,6 +170,12 @@ internal sealed partial class FrontMatter
         if (value.Contains('\n', StringComparison.Ordinal))
         {
             throw new DefinitionFormatException(FileLine(node), $"{what} is more than one line.");
+        }
+
+        // Infosec review of 3a, L-1: a value can reach a log line or an argument; no control character gets there.
+        if (value.Any(char.IsControl))
+        {
+            throw new DefinitionFormatException(FileLine(node), $"{what} has a control character.");
         }
 
         if (value.Length > maxLength)
