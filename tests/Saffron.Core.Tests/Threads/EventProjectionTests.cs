@@ -26,6 +26,113 @@ public sealed class EventProjectionTests
         EventProjection.ToItem(Event(EventKinds.StepFinished, """{"outcome":"completed"}""")).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("approved", ReturnedMeaning.Ok)]
+    [InlineData("done", ReturnedMeaning.Ok)]
+    [InlineData("passed", ReturnedMeaning.Ok)]
+    [InlineData("changes_requested", ReturnedMeaning.Danger)]
+    [InlineData("failed", ReturnedMeaning.Danger)]
+    [InlineData("needs_info", ReturnedMeaning.NeedsYou)]
+    [InlineData("shipped", ReturnedMeaning.Plain)]
+    public void A_one_of_value_is_coloured_by_what_Saffron_knows_it_means(string value, ReturnedMeaning meaning)
+    {
+        // DQ-86: approved, done, passed ok; changes_requested, failed danger; a value that asks for the user warn.
+        string payload = $$$"""{"outcome":"completed","output":{"status":"{{{value}}}"},"types":{"status":"one_of"}}""";
+
+        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Meaning.ShouldBe(meaning);
+    }
+
+    [Fact]
+    public void A_text_field_has_no_meaning_even_when_its_words_are_known()
+    {
+        string payload = """{"outcome":"completed","output":{"summary":"passed"},"types":{"summary":"text"}}""";
+
+        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Meaning.ShouldBe(ReturnedMeaning.Plain);
+    }
+
+    [Fact]
+    public void A_declared_field_the_reply_left_out_is_listed_as_not_returned_in_declaration_order()
+    {
+        // DQ-86: "Not returned" for an absent field, in its declared place.
+        string payload = """{"outcome":"completed","output":{"summary":"Done","files":[]},"types":{"summary":"text","notes":"text","files":"paths"}}""";
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Fields.Select(field => (field.Name, field.IsReturned)).ShouldBe([("summary", true), ("notes", false), ("files", true)]);
+    }
+
+    [Fact]
+    public void An_empty_list_is_returned_with_no_lines()
+    {
+        string payload = """{"outcome":"completed","output":{"follow_ups":[]},"types":{"follow_ups":"list"}}""";
+
+        ReturnedField field = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0];
+
+        field.IsReturned.ShouldBeTrue();
+        field.Lines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_objects_line_keeps_each_pair_and_marks_a_nested_path_as_literal()
+    {
+        // ThreadReturned: "severity: high · file: src/core/session.ts", the file in Geist Mono.
+        string payload = """{"outcome":"completed","output":{"findings":[{"severity":"high","file":"src/a.ts"}]},"types":{"findings":"objects","findings.severity":"text","findings.file":"path"}}""";
+
+        ReturnedField field = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields.ShouldHaveSingleItem();
+
+        field.Objects.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe([new ReturnedPair("severity", "high", Literal: false), new ReturnedPair("file", "src/a.ts", Literal: true)]);
+        field.Lines.ShouldBe(["severity: high · file: src/a.ts"]);
+    }
+
+    [Fact]
+    public void The_returned_item_carries_the_reply_as_indented_json()
+    {
+        // DQ-86: { } JSON swaps the rows for the raw JSON, read-only.
+        string payload = """{"outcome":"completed","output":{"summary":"Done","score":3},"types":{"summary":"text","score":"number"}}""";
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Json.ShouldBe("{\n  \"summary\": \"Done\",\n  \"score\": 3\n}");
+    }
+
+    [Fact]
+    public void A_long_reply_s_json_is_cut_and_says_how_many_lines_are_left()
+    {
+        string items = string.Join(',', Enumerable.Range(0, EventProjection.MaxJsonLines + 10).Select(index => $"\"f{index}\""));
+        string payload = $$$"""{"outcome":"completed","output":{"files":[{{{items}}}]},"types":{"files":"paths"}}""";
+
+        string[] lines = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json.Split('\n');
+
+        lines.Length.ShouldBe(EventProjection.MaxJsonLines + 1);
+        lines[^1].ShouldBe("And 14 more lines.");
+    }
+
+    [Fact]
+    public void Asked_again_carries_the_time_it_was_asked()
+    {
+        string payload = """{"role":"user","text":"Return it again","origin":"asked_again"}""";
+
+        EventProjection.ToItem(Event(EventKinds.Message, payload)).ShouldBe(new AskedAgainItem(7, At));
+    }
+
+    [Fact]
+    public void A_turn_end_snapshot_that_failed_is_a_not_recorded_row_with_its_time()
+    {
+        // DQ-75: a divider at the end of the turn whose changes weren't recorded.
+        string failed = """{"kind":"after_turn","outcome":"failed","code":"git_failed"}""";
+
+        EventProjection.ToItem(Event(EventKinds.Snapshot, failed)).ShouldBe(new ChangesNotRecordedItem(7, At));
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"after_turn","outcome":"written","n":2,"commit":"abc"}""")]
+    [InlineData("""{"kind":"before_turn","outcome":"failed","code":"git_failed"}""")]
+    [InlineData("""{"kind":"baseline","outcome":"failed","code":"git_failed"}""")]
+    public void Any_other_snapshot_draws_no_row(string payload)
+    {
+        EventProjection.ToItem(Event(EventKinds.Snapshot, payload)).ShouldBeNull();
+    }
+
     private sealed class ReturnedFieldComparer : IEqualityComparer<ReturnedField>
     {
         public bool Equals(ReturnedField? x, ReturnedField? y) => x is not null && y is not null && x.Name == y.Name && x.Kind == y.Kind && x.Lines.SequenceEqual(y.Lines);

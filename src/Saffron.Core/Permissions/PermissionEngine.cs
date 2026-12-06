@@ -44,6 +44,25 @@ public static class PermissionRules
 
     /// <summary>The catching rule as the card says it (DQ-36).</summary>
     public const string EveryCommandSentence = "Every command asks first in this thread.";
+
+    /// <summary>The rule line when Always allow isn't offered (ThreadCards; delta 2026-12-07, Transcript).</summary>
+    public const string NotPlainSentence = "Only a plain command can be always allowed. This one has a pipe, a redirect or a substitution.";
+
+    /// <summary>The card's rule line: why it asks, or, when no rule could cover the command, why Always allow isn't offered.</summary>
+    public static string SentenceFor(ApprovalOfferKind offer) => offer == ApprovalOfferKind.None ? NotPlainSentence : EveryCommandSentence;
+
+    /// <summary>
+    /// The row's last line for a refusal (DQ-58): Saffron's own sentence for the git guard's commit or push, never what the
+    /// agent is told (delta 2026-12-07, Transcript); otherwise what the agent was told.
+    /// </summary>
+    public static string RowTailFor(PermissionEvaluation evaluation)
+    {
+        ArgumentNullException.ThrowIfNull(evaluation);
+        return evaluation.Rule == GitPublish ? GitPublishTail : evaluation.Message!;
+    }
+
+    /// <summary>The git guard's tail on a refused row (States).</summary>
+    public const string GitPublishTail = "Saffron makes commits and pushes itself. Agents can't.";
 }
 
 /// <summary>What the agent is told when a call is denied (D-24): Core's plain sentences, which the adapter only wraps.</summary>

@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Git;
 using Saffron.Core.Storage;
 using Saffron.Core.Text;
 
@@ -17,6 +19,27 @@ public static class EventProjection
 
     /// <summary>The most items of one returned list the thread draws.</summary>
     public const int MaxShownLines = 50;
+
+    /// <summary>The most lines of a reply's JSON the returned block's { } JSON view draws (as L-3: a long reply cannot hold up the window).</summary>
+    public const int MaxJsonLines = 400;
+
+    /// <summary>A nested field's type is kept under <c>parent.child</c>; a field name never holds a dot.</summary>
+    public const char NestedSeparator = '.';
+
+    private static readonly JsonWriterOptions IndentedJson = new() { Indented = true };
+
+    /// <summary>The <c>one_of</c> values Saffron knows the meaning of (DQ-86). Any other is plain.</summary>
+    private static readonly Dictionary<string, ReturnedMeaning> KnownMeanings = new(StringComparer.Ordinal)
+    {
+        ["approved"] = ReturnedMeaning.Ok,
+        ["done"] = ReturnedMeaning.Ok,
+        ["passed"] = ReturnedMeaning.Ok,
+        ["changes_requested"] = ReturnedMeaning.Danger,
+        ["failed"] = ReturnedMeaning.Danger,
+        ["needs_info"] = ReturnedMeaning.NeedsYou,
+        ["needs_input"] = ReturnedMeaning.NeedsYou,
+        ["needs_you"] = ReturnedMeaning.NeedsYou,
+    };
 
     /// <summary>The row the thread view draws for an event, or null for a kind it does not draw.</summary>
     public static ThreadItem? ToItem(StoredEvent stored)
@@ -41,6 +64,8 @@ public static class EventProjection
                     return new ToolCallItem(stored.Seq, call.Tool, KindOf(call.Effect), call.Target, ToolCallStatus.Running, Tail: null);
                 case EventKinds.StepFinished:
                     return ReturnedOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!);
+                case EventKinds.Snapshot:
+                    return NotRecordedOf(stored);
                 default:
                     return null;
             }
@@ -59,7 +84,7 @@ public static class EventProjection
     {
         if (message.Origin == MessageOrigins.AskedAgain)
         {
-            return new AskedAgainItem(stored.Seq);
+            return new AskedAgainItem(stored.Seq, stored.At);
         }
 
         if (message.Origin != MessageOrigins.Retry)
@@ -72,8 +97,20 @@ public static class EventProjection
     }
 
     /// <summary>
+    /// DQ-75: a turn's end whose snapshot failed is a divider in the transcript; any other snapshot draws nothing. A failed
+    /// baseline or before-turn snapshot is not: the turn's end records its changes with the gap.
+    /// </summary>
+    public static ChangesNotRecordedItem? NotRecordedOf(StoredEvent stored)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        SnapshotPayload payload = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.SnapshotPayload)!;
+        return payload is { Kind: SnapshotKinds.AfterTurn, Outcome: SnapshotOutcomes.Failed } ? new ChangesNotRecordedItem(stored.Seq, stored.At) : null;
+    }
+
+    /// <summary>
     /// The returned block of a completed agent step (feature 0008, section 6), or null for a step that returned nothing:
-    /// the assistant's, a failed or stopped one. Each field in the order the step kept them, drawn as its declared type.
+    /// the assistant's, a failed or stopped one. Each declared field in declaration order, drawn as its declared type; a
+    /// declared field the reply left out is "Not returned" in its place (DQ-86). A field with no declared type follows.
     /// </summary>
     public static ReturnedItem? ReturnedOf(long seq, StepFinishedPayload payload)
     {
@@ -83,41 +120,82 @@ public static class EventProjection
             return null;
         }
 
+        IReadOnlyDictionary<string, string> types = payload.Types ?? new Dictionary<string, string>(StringComparer.Ordinal);
         List<ReturnedField> fields = [];
-        foreach (JsonProperty property in output.EnumerateObject())
+        foreach ((string name, string type) in types.Where(pair => !pair.Key.Contains(NestedSeparator, StringComparison.Ordinal)))
         {
-            string? type = payload.Types is { } types && types.TryGetValue(property.Name, out string? named) ? named : null;
-            fields.Add(FieldOf(property.Name, type, property.Value));
+            fields.Add(output.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null
+                ? FieldOf(name, type, value, types)
+                : new ReturnedField(name, ValueKindOf(type), [], IsReturned: false));
         }
 
-        return new ReturnedItem(seq, fields);
+        foreach (JsonProperty property in output.EnumerateObject().Where(property => !types.ContainsKey(property.Name)))
+        {
+            fields.Add(FieldOf(property.Name, type: null, property.Value, types));
+        }
+
+        return new ReturnedItem(seq, fields, IndentedOf(output));
     }
 
-    private static ReturnedField FieldOf(string name, string? type, JsonElement value)
+    private static ReturnedValueKind ValueKindOf(string? type) => type switch
     {
-        ReturnedValueKind kind = type switch
-        {
-            "number" or "boolean" => ReturnedValueKind.Value,
-            "one_of" => ReturnedValueKind.Status,
-            "path" or "paths" => ReturnedValueKind.Paths,
-            "list" => ReturnedValueKind.List,
-            "objects" => ReturnedValueKind.Objects,
-            _ => ReturnedValueKind.Text,
-        };
+        "number" or "boolean" => ReturnedValueKind.Value,
+        "one_of" => ReturnedValueKind.Status,
+        "path" or "paths" => ReturnedValueKind.Paths,
+        "list" => ReturnedValueKind.List,
+        "objects" => ReturnedValueKind.Objects,
+        _ => ReturnedValueKind.Text,
+    };
+
+    private static ReturnedField FieldOf(string name, string? type, JsonElement value, IReadOnlyDictionary<string, string> types)
+    {
+        ReturnedValueKind kind = ValueKindOf(type);
         if (value.ValueKind != JsonValueKind.Array)
         {
-            return new ReturnedField(name, kind, [Scalar(value)]);
+            string shown = Scalar(value);
+            ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? KnownMeanings.GetValueOrDefault(shown, ReturnedMeaning.Plain) : ReturnedMeaning.Plain;
+            return new ReturnedField(name, kind, [shown], meaning);
         }
 
         // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
         int count = value.GetArrayLength();
-        List<string> lines = [.. value.EnumerateArray().Take(MaxShownLines).Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Scalar(item))];
+        List<JsonElement> shownItems = [.. value.EnumerateArray().Take(MaxShownLines)];
+        List<string> lines = [.. shownItems.Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Scalar(item))];
+        List<IReadOnlyList<ReturnedPair>>? objects = kind == ReturnedValueKind.Objects
+            ? [.. shownItems.Select(item => PairsOf(name, item, types))]
+            : null;
         if (count > MaxShownLines)
         {
-            lines.Add($"And {count - MaxShownLines} more.");
+            string more = $"And {count - MaxShownLines} more.";
+            lines.Add(more);
+            objects?.Add([new ReturnedPair(string.Empty, more, Literal: false)]);
         }
 
-        return new ReturnedField(name, kind, lines);
+        return new ReturnedField(name, kind, lines, Objects: objects);
+    }
+
+    /// <summary>An object's pairs; a nested field declared a path, number or boolean is literal, drawn in Geist Mono.</summary>
+    private static IReadOnlyList<ReturnedPair> PairsOf(string parent, JsonElement item, IReadOnlyDictionary<string, string> types) =>
+        item.ValueKind != JsonValueKind.Object
+            ? [new ReturnedPair(string.Empty, Scalar(item), Literal: false)]
+            : [.. item.EnumerateObject().Select(property => new ReturnedPair(
+                property.Name,
+                Scalar(property.Value),
+                types.TryGetValue(parent + NestedSeparator + property.Name, out string? nested) && ValueKindOf(nested) is ReturnedValueKind.Value or ReturnedValueKind.Paths))];
+
+    /// <summary>The reply indented two spaces; past <see cref="MaxJsonLines"/>, cut with a line that counts the rest.</summary>
+    private static string IndentedOf(JsonElement output)
+    {
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, IndentedJson))
+        {
+            output.WriteTo(writer);
+        }
+
+        string[] lines = Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n").Split('\n');
+        return lines.Length <= MaxJsonLines
+            ? string.Join('\n', lines)
+            : string.Join('\n', lines.Take(MaxJsonLines)) + $"\nAnd {lines.Length - MaxJsonLines} more lines.";
     }
 
     private static string ObjectLine(JsonElement item) =>

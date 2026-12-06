@@ -101,7 +101,8 @@ public sealed class DecisionWordsTests : IAsyncDisposable
 
         ToolCallItem live = view.ToolCalls.ShouldHaveSingleItem();
         (live.Status, live.Decision).ShouldBe((ToolCallStatus.Refused, ToolCallDecision.None));
-        live.Tail.ShouldNotBeNull().ShouldStartWith("Saffron never lets an agent commit");
+        // Delta 2026-12-07, Transcript: the row's tail is Saffron's own sentence, never what the agent is told.
+        live.Tail.ShouldBe("Saffron makes commits and pushes itself. Agents can't.");
         later.ToolCalls.ShouldHaveSingleItem().ShouldBe(live);
         _fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'tool_result'").ShouldBe(["refused"]);
     }

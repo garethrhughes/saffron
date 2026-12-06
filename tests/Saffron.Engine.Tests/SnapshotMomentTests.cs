@@ -437,6 +437,34 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_turn_whose_changes_were_not_recorded_ends_with_a_row_that_says_so()
+    {
+        // DQ-75: a divider at the end of the turn, live and when the thread is opened again.
+        await _world.StartAsync();
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        await _world.AttemptsAsync(thread, 2);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        _world.Git.FailNextCapture(SnapshotCodes.GitFailed, times: 8);
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "notes.txt", "one\n")));
+
+        await _world.SendAsync(thread, turn: 2);
+        List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 4);
+        await view.WaitForAsync(seen => seen.Items.OfType<ChangesNotRecordedItem>().Any());
+
+        attempts[3].ShouldBe(new SnapshotPayload(SnapshotKinds.AfterTurn, SnapshotOutcomes.Failed, Code: SnapshotCodes.GitFailed));
+        ChangesNotRecordedItem live = view.Items.OfType<ChangesNotRecordedItem>().ShouldHaveSingleItem();
+        view.Items[^1].ShouldBe(live);
+        await using ThreadView later = Fixture.Observe(thread);
+        await later.WaitForStateAsync(ThreadState.Done);
+        // Read back, the time is the store's, to the millisecond.
+        ChangesNotRecordedItem stored = later.Items.OfType<ChangesNotRecordedItem>().ShouldHaveSingleItem();
+        stored.Seq.ShouldBe(live.Seq);
+        (stored.At - live.At).Duration().ShouldBeLessThan(TimeSpan.FromMilliseconds(1));
+        later.Items[^1].ShouldBe(stored);
+    }
+
+    [Fact]
     public async Task An_exception_nobody_expected_from_a_snapshot_still_leaves_the_turn_alone()
     {
         // AC-7 holds whatever the git tool throws: a defect there must not fail a turn that had nothing to do with it.

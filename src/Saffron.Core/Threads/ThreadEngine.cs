@@ -107,7 +107,7 @@ internal sealed partial class ThreadEngine(
             else if (record.State == ThreadState.Failed)
             {
                 // The card is a projection of the events, so it is there again after a restart (section 5.2).
-                entry.Failure = await FailureFromStoreAsync(entry.Id, cancellationToken).ConfigureAwait(false);
+                entry.Failure = await FailureFromStoreAsync(entry.Id, entry.Agent, cancellationToken).ConfigureAwait(false);
             }
 
             // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
@@ -362,8 +362,9 @@ internal sealed partial class ThreadEngine(
         },
         Chips(entry.Agent?.Name ?? AgentName, entry.ModelAlias, agentMenu: false));
 
-    private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished) =>
-        new(kind, retryable && !NotRetryable.Contains(kind), retryAfter, finished);
+    /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>
+    private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished, ThreadAgent? agent) =>
+        new(kind, retryable && !NotRetryable.Contains(kind), retryAfter, finished, kind == RunErrorKind.OutputInvalid ? AgentRefOf(agent) : null);
 
     /// <summary>Leaving Failed, for any reason, takes the card away. Called under the thread's lock.</summary>
     private static void ClearFailure(ThreadEntry entry)
@@ -419,6 +420,11 @@ internal sealed partial class ThreadEngine(
         // step end than it has items.
         IReadOnlyList<StoredEvent> ends = await store.ReadEventsAsync(threadId, lastSeq + 1, page.Count + 1, [EventKinds.StepFinished], cancellationToken).ConfigureAwait(false);
         List<ThreadItem> returned = [.. ends.Where(end => end.Seq >= page[0].Seq).Select(EventProjection.ToItem).OfType<ReturnedItem>()];
+
+        // DQ-75: a turn's end whose changes were not recorded is drawn from its snapshot, not a paged kind either. A turn
+        // brackets at most two snapshots and the thread's baseline adds two more, and each turn begins with a message.
+        IReadOnlyList<StoredEvent> snapshots = await store.ReadEventsAsync(threadId, lastSeq + 1, (2 * page.Count) + 2, [EventKinds.Snapshot], cancellationToken).ConfigureAwait(false);
+        returned.AddRange(snapshots.Where(snapshot => snapshot.Seq >= page[0].Seq).Select(EventProjection.ToItem).OfType<ChangesNotRecordedItem>());
         return returned.Count == 0 ? items : [.. items.Concat(returned).OrderBy(item => item.Seq)];
     }
 
@@ -482,7 +488,7 @@ internal sealed partial class ThreadEngine(
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call), call.StepExecutionId, refSeq: call.Seq)));
         }
 
-        entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished);
+        entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished, entry.Agent);
 
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(StepOutcomes.Interrupted), stepExecutionId)));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Error, Error(kind, retryable: true, retryAfter: null, "app_exited"), stepExecutionId)));
@@ -1330,7 +1336,7 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <summary>The card of a thread that was Failed when the app last stopped, from its last error and its last step.</summary>
-    private async Task<FailureCard?> FailureFromStoreAsync(string threadId, CancellationToken cancellationToken)
+    private async Task<FailureCard?> FailureFromStoreAsync(string threadId, ThreadAgent? agent, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredEvent> errors = await store.ReadEventsAsync(threadId, long.MaxValue, 1, [EventKinds.Error], cancellationToken).ConfigureAwait(false);
         if (errors.Count == 0 || ReadPayload(errors[0].PayloadJson, EventJson.Default.ErrorPayload) is not ErrorPayload error)
@@ -1339,7 +1345,7 @@ internal sealed partial class ThreadEngine(
         }
 
         StepTools tools = await ReadLastStepToolsAsync(threadId, cancellationToken).ConfigureAwait(false);
-        return Card(RunErrorNames.Parse(error.Kind), error.Retryable, error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null, tools.Finished);
+        return Card(RunErrorNames.Parse(error.Kind), error.Retryable, error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null, tools.Finished, agent);
     }
 
     private sealed record StepTools(IReadOnlyList<StoredEvent> Open, int Finished);
@@ -1408,7 +1414,7 @@ internal sealed partial class ThreadEngine(
                 ops.Add(new AppendEvent(error));
                 Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, failed.Kind, failed.Retryable, failed.RetryAfter)]));
                 LogTurnFailed(logger, failed.Kind, failed.Code);
-                entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls);
+                entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls, entry.Agent);
                 Post(entry, new FailureChanged(entry.Failure));
                 if (failed.ForgetSession && entry.Session is not null)
                 {
