@@ -166,13 +166,70 @@ public static class PlaceSentences
     /// <summary>A side-panel project row's accessible name (section 9.5).</summary>
     public static string ProjectRowName(string name, bool missing) => missing ? $"{name}, folder missing" : name;
 
-    /// <summary>The header chip's drawn text (section 9.3): the branch and "worktree" as drawn, "my checkout", or the place's label.</summary>
+    /// <summary>The longest branch the header chip draws whole (DQ-80, frame ThreadHeader).</summary>
+    public const int ChipBranchLength = 24;
+
+    /// <summary>The id at the end of a branch Saffron names, which a cut keeps (frame ThreadHeader: "…-3fa2c1").</summary>
+    private const int BranchIdLength = 6;
+
+    private const string Ellipsis = "\u2026";
+    private const string WorktreeSuffix = "· worktree";
+
+    /// <summary>
+    /// The header chip's drawn text (section 9.3; DQ-80): a worktree's branch, cut in the middle to
+    /// <see cref="ChipBranchLength"/>, "my checkout", or the place's label. A worktree's "· worktree" is
+    /// <see cref="ChipSuffix"/>, drawn after it in the secondary ink.
+    /// </summary>
     public static string ChipText(ThreadLocation location) => location.Workspace switch
     {
-        WorkspaceKind.Worktree => $"{location.Branch} · worktree",
+        WorkspaceKind.Worktree => CutBranch(location.Branch ?? string.Empty),
         WorkspaceKind.Checkout => MyCheckoutChip,
         _ => location.Label,
     };
+
+    /// <summary>"· worktree" after a worktree's branch (frame ThreadHeader); empty for any other place.</summary>
+    public static string ChipSuffix(ThreadLocation location) => location.Workspace == WorkspaceKind.Worktree ? WorktreeSuffix : string.Empty;
+
+    /// <summary>
+    /// The chip's tooltip (DQ-80): the whole branch and its base, then the folder's path, which the header no longer
+    /// draws. A Scratchpad thread's is its label.
+    /// </summary>
+    public static string ChipTooltip(ThreadLocation location)
+    {
+        string place = location.Workspace switch
+        {
+            WorkspaceKind.Worktree when location.BaseBranch is { } baseBranch => $"{location.Branch} {WorktreeSuffix}, {From} {baseBranch}",
+            WorkspaceKind.Worktree => $"{location.Branch} {WorktreeSuffix}",
+            WorkspaceKind.Checkout => MyCheckoutChip,
+            _ => location.Label,
+        };
+        return location.DisplayPath is { Length: > 0 } path ? $"{place}\n{path}" : place;
+    }
+
+    /// <summary>
+    /// A branch cut in the middle to <see cref="ChipBranchLength"/> characters (DQ-80): its start, cut back to the last
+    /// separator, an ellipsis, and its 6-character id with the separator before it. A shorter branch is whole.
+    /// </summary>
+    public static string CutBranch(string branch)
+    {
+        ArgumentNullException.ThrowIfNull(branch);
+        if (branch.Length <= ChipBranchLength)
+        {
+            return branch;
+        }
+
+        int tailLength = IsSeparator(branch[^(BranchIdLength + 1)]) ? BranchIdLength + 1 : BranchIdLength;
+        string head = branch[..(ChipBranchLength - Ellipsis.Length - tailLength)];
+        int separator = head.LastIndexOfAny(['-', '/', '_', '.']);
+        if (separator > 0)
+        {
+            head = head[..(separator + 1)];
+        }
+
+        return head + Ellipsis + branch[^tailLength..];
+    }
+
+    private static bool IsSeparator(char character) => character is '-' or '/' or '_' or '.';
 
     /// <summary>The header chip's accessible name: the place in words, with a worktree's base (O-12).</summary>
     public static string ChipName(ThreadLocation location) => location.Workspace switch

@@ -5,6 +5,7 @@ using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Changes;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Threads;
@@ -26,10 +27,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public const int PageSize = 200;
 
     /// <summary>
-    /// Opens and closes the Changes panel from anywhere in the window while a thread is shown (feature 0005, section 10.3;
-    /// DQ-76): Ctrl+Shift+D on Linux and Windows, where a shell owns Ctrl+D; ⌘D on macOS (delta 2026-12-01, item 5).
+    /// Changes: opens and closes the Changes panel from anywhere in the window while a thread is shown (feature 0005,
+    /// section 10.3; DQ-76): Ctrl+Shift+D on Linux and Windows, where a shell owns Ctrl+D; ⌘D on macOS (delta 2026-12-01,
+    /// item 5). Named Changes, as its button and its panel are (answers of 2026-12-07).
     /// </summary>
-    public static readonly KeyChord DiffChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
+    public static readonly KeyChord ChangesChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
 
     /// <summary>Opens and closes the right-hand panel on its Events view: Ctrl+Shift+E on Linux and Windows, ⌘E on macOS (DQ-16, item 5).</summary>
     public static readonly KeyChord EventsChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "E");
@@ -42,11 +44,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private readonly ThreadServices _services;
     private Subscription? _subscription;
     private IDisposable? _menuEscape;
-    private IDisposable? _diffKey;
+    private IDisposable? _changesKey;
     private IDisposable? _eventsKey;
     private bool _isShown;
     private long _oldestLoadedSeq;
     private bool _isLoadingOlder;
+    private readonly string _eventsKeyCap;
+    private readonly string _deleteKeyCap;
+    private readonly RelayCommand _eventsFromMenu;
+    private readonly RelayCommand _deleteFromMenu;
     private FailureCardRow? _card;
     private ApprovalCardRow? _approval;
 
@@ -59,9 +65,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        DiffKeyCap = services.Keyboard.Describe(DiffChord);
-        EventsKeyCap = services.Keyboard.Describe(EventsChord);
-        MoreMenu = [new PopupMenuItem(PlaceSentences.DeleteThreadItem, new RelayCommand(DeleteFromMenu), IconPaths.Trash, services.Keyboard.Describe(DeleteChord), IsDanger: true)];
+        ChangesButtonTooltip = $"{ChangesSentences.ChangesButton} ({services.Keyboard.Describe(ChangesChord)})";
+        _eventsKeyCap = services.Keyboard.Describe(EventsChord);
+        _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
+        _eventsFromMenu = new RelayCommand(EventsFromMenu);
+        _deleteFromMenu = new RelayCommand(DeleteFromMenu);
+        MoreMenu = BuildMoreMenu();
         Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand };
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
@@ -96,10 +105,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>The right-hand panel is open, on either view (DQ-16).</summary>
     public bool IsPanelOpen => ChangesPanel.IsOpen;
 
-    /// <summary>The panel is open on Changes: the Diff button's border is the accent.</summary>
+    /// <summary>The panel is open on Changes: the Changes button's border is the accent.</summary>
     public bool IsChangesOpen => ChangesPanel.IsOpen && ChangesPanel.View == ThreadPanelView.Changes;
 
-    /// <summary>The panel is open on Events: the Events button's border is the accent.</summary>
+    /// <summary>The panel is open on Events (the switch at its top, Ctrl+Shift+E, or Events in the ⋯ menu).</summary>
     public bool IsEventsOpen => ChangesPanel.IsOpen && ChangesPanel.View == ThreadPanelView.Events;
 
     /// <summary>The segmented control's state: which view the panel shows (selected even while it is closed).</summary>
@@ -107,34 +116,68 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public bool IsEventsView => ChangesPanel.View == ThreadPanelView.Events;
 
-    /// <summary>The Events button's words and key cap as this platform writes it: "Ctrl Shift E", or "⌘E" on macOS.</summary>
-    public string EventsButtonText { get; } = "Events";
-
-    public string EventsKeyCap { get; }
-
     /// <summary>The segmented control's two names (frame ThreadSingle).</summary>
     public string ChangesViewText { get; } = ChangesSentences.Title;
 
     public string EventsViewText { get; } = "Events";
 
-    /// <summary>The ⋯ button's menu (DQ-23): Delete thread…. Rename… and Copy thread link are not built (build review).</summary>
-    public IReadOnlyList<PopupMenuItem> MoreMenu { get; }
+    /// <summary>
+    /// The two buttons' accessible names: apart from the header's Changes button, and saying which is pressed, as the
+    /// scope group's do (section 10.4).
+    /// </summary>
+    public string ChangesViewName => ChangesSentences.ScopeName($"{ChangesViewText} view", IsChangesView);
+
+    public string EventsViewName => ChangesSentences.ScopeName($"{EventsViewText} view", IsEventsView);
+
+    /// <summary>
+    /// The ⋯ button's menu (DQ-23; ThreadHeader): Delete thread…, under Events once the header has no room for Terminal
+    /// (Terminal is a later slice's). DQ-23's extras are for later.
+    /// </summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<PopupMenuItem> MoreMenu { get; private set; }
+
+    /// <summary>The menu's width: the frame's 240, or 260 while it holds Events with its key cap (ThreadHeader).</summary>
+    public double MoreMenuWidth => HoldsEvents ? Metrics.PopupMenu.WideWidth : Metrics.PopupMenu.Width;
+
+    // Events goes into the ⋯ menu with Terminal, at the step where Terminal no longer fits (DQ-80).
+    private bool HoldsEvents => HeaderFit >= HeaderFit.Compact;
+
+    /// <summary>How far the header has given way (DQ-80). The view sets it from the widths it measures.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsFullChip), nameof(ShowsCompactChip), nameof(ShowsActivityText), nameof(ShowsChangesText), nameof(ShowsChangesIcon), nameof(MoreMenuWidth))]
+    public partial HeaderFit HeaderFit { get; set; }
+
+    /// <summary>The location chip in full, or as its icon once the title is cut to 120 (DQ-80).</summary>
+    public bool ShowsFullChip => HeaderFit < HeaderFit.Compact;
+
+    public bool ShowsCompactChip => !ShowsFullChip;
+
+    /// <summary>"Working" beside its dot, or the dot alone (DQ-80).</summary>
+    public bool ShowsActivityText => HeaderFit < HeaderFit.Compact;
+
+    /// <summary>Changes as its word, or as the panel icon at the last step (DQ-80).</summary>
+    public bool ShowsChangesText => HeaderFit < HeaderFit.ChangesIcon;
+
+    public bool ShowsChangesIcon => !ShowsChangesText;
 
     /// <summary>The ⋯ menu is open: Escape or a click outside it closes it.</summary>
     [ObservableProperty]
     public partial bool IsMoreMenuOpen { get; private set; }
 
-    /// <summary>The Diff button's key cap as this platform writes it: "Ctrl D", or "⌘D" on macOS.</summary>
-    public string DiffKeyCap { get; }
+    public string ChangesButtonText { get; } = ChangesSentences.ChangesButton;
 
-    public string DiffButtonText { get; } = ChangesSentences.DiffButton;
+    /// <summary>The key is in the tooltip, not on the button (DQ-80): "Changes (Ctrl Shift D)", or "⌘D" on macOS.</summary>
+    public string ChangesButtonTooltip { get; }
 
-    /// <summary>The thread's last snapshot could not be written: the Diff button's name says so with the panel closed (O-11, AC-7).</summary>
+    /// <summary>
+    /// Some changes weren't recorded: the Changes button carries the warn dot, open or closed, and its name says so, until
+    /// a later turn is recorded (DQ-72; O-11, AC-7).
+    /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DiffButtonName))]
+    [NotifyPropertyChangedFor(nameof(ChangesButtonName))]
     public partial bool ChangesNotRecorded { get; private set; }
 
-    public string DiffButtonName => ChangesNotRecorded ? ChangesSentences.DiffButtonNotRecorded : ChangesSentences.DiffButton;
+    public string ChangesButtonName => ChangesNotRecorded ? ChangesSentences.ChangesButtonNotRecorded : ChangesSentences.ChangesButton;
 
     public IRelayCommand OpenProvidersCommand { get; }
 
@@ -166,16 +209,31 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool HasOlder { get; private set; }
 
-    /// <summary>The project's path, the home folder as <c>~</c>, beside the title (Main.dc.html line 102); empty for the Scratchpad.</summary>
+    /// <summary>
+    /// The project's path, the home folder as <c>~</c>; empty for the Scratchpad. The header no longer draws it (DQ-80): it
+    /// is in the chip's tooltip, and the composer's @ looks under it.
+    /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasHeaderPath))]
     public partial string HeaderPath { get; private set; } = string.Empty;
 
-    public bool HasHeaderPath => HeaderPath.Length > 0;
-
-    /// <summary>The header chip's text: "&lt;branch&gt; · worktree", "my checkout", or the place's name (section 9.3).</summary>
+    /// <summary>The header chip's text: a worktree's branch cut to 24, "my checkout", or the place's name (section 9.3; DQ-80).</summary>
     [ObservableProperty]
     public partial string LocationChipText { get; private set; } = string.Empty;
+
+    /// <summary>"· worktree" after the branch, in the secondary ink (ThreadHeader); empty for any other place.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLocationChipSuffix))]
+    public partial string LocationChipSuffix { get; private set; } = string.Empty;
+
+    public bool HasLocationChipSuffix => LocationChipSuffix.Length > 0;
+
+    /// <summary>The chip's tooltip: the whole branch and its base, then the folder's path (DQ-80).</summary>
+    [ObservableProperty]
+    public partial string LocationChipTooltip { get; private set; } = string.Empty;
+
+    /// <summary>The chip as its icon (DQ-80): the branch, the folder for My checkout, the page for the Scratchpad.</summary>
+    [ObservableProperty]
+    public partial string LocationIcon { get; private set; } = IconPaths.ScratchpadThread;
 
     /// <summary>The header chip's accessible name, with a worktree's base (O-12).</summary>
     [ObservableProperty]
@@ -189,7 +247,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowsFolderIcon { get; private set; }
 
-    /// <summary>The thread is shown: it follows the engine, listens for the Diff chord, and opens its panel if the window's is open.</summary>
+    /// <summary>The thread is shown: it follows the engine, listens for the Changes chord, and opens its panel if the window's is open.</summary>
     public void Activate()
     {
         _subscription ??= Subscription.Start(token => _services.Threads.ObserveAsync(Id, PageSize, token), _services.Ui, Apply);
@@ -199,7 +257,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         _isShown = true;
-        _diffKey = _services.Keyboard.Register(DiffChord, () =>
+        _changesKey = _services.Keyboard.Register(ChangesChord, () =>
         {
             ToggleChanges();
             return true;
@@ -330,11 +388,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
     public Task StopThreadAsync() => Task.Run(() => _services.Threads.StopAsync(Id, CancellationToken.None));
 
-    /// <summary>The Diff button and its chord: opens the panel on Changes, switches an open panel to it, or closes it (O-12, DQ-16).</summary>
+    /// <summary>The Changes button and its chord: opens the panel on Changes, switches an open panel to it, or closes it (O-12, DQ-16).</summary>
     [RelayCommand]
     private void ToggleChanges() => Toggle(ThreadPanelView.Changes);
 
-    /// <summary>The Events button and its chord: the same for the Events view (DQ-16).</summary>
+    /// <summary>The Events chord and Events in the ⋯ menu: the same for the Events view (DQ-16, DQ-80).</summary>
     [RelayCommand]
     private void ToggleEvents() => Toggle(ThreadPanelView.Events);
 
@@ -366,6 +424,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsEventsOpen));
         OnPropertyChanged(nameof(IsChangesView));
         OnPropertyChanged(nameof(IsEventsView));
+        OnPropertyChanged(nameof(ChangesViewName));
+        OnPropertyChanged(nameof(EventsViewName));
         if (IsChangesOpen)
         {
             Changes.Open();
@@ -413,6 +473,26 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         });
     }
 
+    partial void OnHeaderFitChanged(HeaderFit value)
+    {
+        MoreMenu = BuildMoreMenu();
+    }
+
+    // Delete thread… always; Events above it, and a line between, once the header has given way (ThreadHeader).
+    private IReadOnlyList<PopupMenuItem> BuildMoreMenu()
+    {
+        PopupMenuItem delete = new(PlaceSentences.DeleteThreadItem, _deleteFromMenu, IconPaths.Trash, _deleteKeyCap, IsDanger: true);
+        return HoldsEvents
+            ? [new PopupMenuItem(EventsViewText, _eventsFromMenu, IconPaths.Events, _eventsKeyCap), delete with { StartsGroup = true }]
+            : [delete];
+    }
+
+    private void EventsFromMenu()
+    {
+        SetMoreMenu(false);
+        ToggleEvents();
+    }
+
     private void DeleteFromMenu()
     {
         SetMoreMenu(false);
@@ -455,8 +535,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services.Providers.Changed -= OnProvidersChanged;
         _menuEscape?.Dispose();
-        _diffKey?.Dispose();
-        _diffKey = null;
+        _changesKey?.Dispose();
+        _changesKey = null;
         _eventsKey?.Dispose();
         _eventsKey = null;
         if (_isShown)
@@ -578,6 +658,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         HeaderPath = header.Location.DisplayPath ?? string.Empty;
         Composer.ProjectPath = HeaderPath;
         LocationChipText = PlaceSentences.ChipText(header.Location);
+        LocationChipSuffix = PlaceSentences.ChipSuffix(header.Location);
+        LocationChipTooltip = PlaceSentences.ChipTooltip(header.Location);
+        LocationIcon = header.Location.Workspace switch
+        {
+            WorkspaceKind.Worktree => IconPaths.Branch,
+            WorkspaceKind.Checkout => IconPaths.Project,
+            _ => IconPaths.ScratchpadThread,
+        };
         LocationChipName = PlaceSentences.ChipName(header.Location);
         ShowsBranchIcon = header.Location.Workspace == WorkspaceKind.Worktree;
         ShowsFolderIcon = header.Location.Workspace == WorkspaceKind.Checkout;

@@ -1,0 +1,199 @@
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Changes;
+using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// The thread header as the designer answered it on 2026-12-07 (frame ThreadHeader; DQ-80, DQ-72, Diff or Changes): no
+/// path and no key caps, the Changes button with its not-recorded dot, what gives way as the header narrows, and the
+/// ⋯ menu that takes what no longer fits.
+/// </summary>
+public sealed class ThreadHeaderTests
+{
+    private static readonly KeyChord ChangesChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
+    private static readonly KeyChord EventsChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "E");
+
+    // The 1136 px header of the frame with everything shown: the title, the worktree chip, Working, Pause, Changes, ⋯.
+    private static readonly HeaderWidths Wide = new(Title: 340, Chip: 205, ChipIcon: 24, Activity: 63, ActivityDot: 7, Pause: 63.5, Changes: 75.5, ChangesIcon: 33, More: 30);
+
+    private static async Task<ThreadViewModel> OpenAsync(Harness harness)
+    {
+        ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
+        thread.Activate();
+        await harness.Ui.Until(() => thread.Title.Length > 0);
+        return thread;
+    }
+
+    [Theory]
+    [InlineData("saffron/add-a-cancel-test-for-the-3fa2c1", "saffron/add-a-…-3fa2c1")]
+    [InlineData("feat/provider-interface", "feat/provider-interface")]
+    [InlineData("exactly-twenty-four-char", "exactly-twenty-four-char")]
+    [InlineData("averyveryverylongbranchnamewithnoseparators", "averyveryverylong…rators")]
+    public void A_branch_is_cut_in_the_middle_to_24_characters_keeping_its_start_and_its_id(string branch, string shown)
+    {
+        PlaceSentences.CutBranch(branch).ShouldBe(shown);
+    }
+
+    [Fact]
+    public async Task The_worktree_chip_has_the_cut_branch_then_worktree_and_the_path_is_in_its_tooltip()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        (thread.LocationChipText, thread.LocationChipSuffix, thread.HasLocationChipSuffix).ShouldBe(("feat/provider-interface", "· worktree", true));
+        thread.LocationChipTooltip.ShouldBe("feat/provider-interface · worktree, from main\n~/Documents/saffron");
+    }
+
+    [Fact]
+    public async Task The_changes_button_is_called_changes_and_its_key_is_in_its_tooltip()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        (thread.ChangesButtonText, thread.ChangesButtonName).ShouldBe(("Changes", "Changes"));
+        thread.ChangesButtonTooltip.ShouldBe($"Changes ({harness.Keyboard.Describe(ChangesChord)})");
+    }
+
+    [Fact]
+    public async Task Changes_that_werent_recorded_put_the_warn_dot_on_the_button_until_a_later_turn_is_recorded()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: true));
+        await harness.Ui.Until(() => thread.ChangesNotRecorded);
+        thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded");
+
+        harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: false));
+        await harness.Ui.Until(() => !thread.ChangesNotRecorded);
+        thread.ChangesButtonName.ShouldBe("Changes");
+    }
+
+    [Fact]
+    public void With_room_for_everything_nothing_gives_way()
+    {
+        ThreadHeaderFit.Choose(Wide, 1136 - 40).ShouldBe(new HeaderFitResult(HeaderFit.Full, 340));
+    }
+
+    [Fact]
+    public void First_the_title_is_cut_at_its_end()
+    {
+        // Every other part with its gaps: 205 + 63 + 8 + 63.5 + 75.5 + 30 + 6 gaps of 12 = 517.
+        ThreadHeaderFit.Choose(Wide, 760 - 40).ShouldBe(new HeaderFitResult(HeaderFit.TitleCut, 720 - 517));
+    }
+
+    [Fact]
+    public void Below_120_px_of_title_the_chip_becomes_its_icon_and_working_its_dot()
+    {
+        // The parts at the second step: 24 + 7 + 8 + 63.5 + 75.5 + 30 + 6 gaps of 12 = 280.
+        ThreadHeaderFit.Choose(Wide, 600 - 40).ShouldBe(new HeaderFitResult(HeaderFit.Compact, 560 - 280));
+    }
+
+    [Fact]
+    public void Last_changes_becomes_the_panel_icon()
+    {
+        // The parts at the last step: 24 + 7 + 8 + 63.5 + 33 + 30 + 6 gaps of 12 = 237.5; the title takes what is left.
+        ThreadHeaderFit.Choose(Wide, 400 - 40).ShouldBe(new HeaderFitResult(HeaderFit.ChangesIcon, 360 - 237.5));
+    }
+
+    [Fact]
+    public void Absent_parts_take_no_gap()
+    {
+        HeaderWidths done = Wide with { Activity = 0, ActivityDot = 0, Pause = 0 };
+
+        // 340 + 205 + 8 + 75.5 + 30 and 4 gaps of 12 = 706.5.
+        ThreadHeaderFit.Choose(done, 706.5).Fit.ShouldBe(HeaderFit.Full);
+        ThreadHeaderFit.Choose(done, 706).Fit.ShouldBe(HeaderFit.TitleCut);
+    }
+
+    [Fact]
+    public void A_short_title_is_never_widened_to_120()
+    {
+        HeaderWidths shortTitle = Wide with { Title = 80 };
+
+        ThreadHeaderFit.Choose(shortTitle, 560).ShouldBe(new HeaderFitResult(HeaderFit.Compact, 80));
+    }
+
+    [Fact]
+    public async Task While_everything_fits_the_more_menu_holds_delete_thread_only()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        thread.MoreMenu.Select(item => (item.Text, item.StartsGroup)).ShouldBe([("Delete thread…", false)]);
+        thread.MoreMenuWidth.ShouldBe(Metrics.PopupMenu.Width);
+    }
+
+    [Fact]
+    public async Task When_the_header_narrows_events_moves_into_the_more_menu_above_delete_thread()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        thread.HeaderFit = HeaderFit.Compact;
+
+        thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.StartsGroup)).ShouldBe(
+        [
+            ("Events", harness.Keyboard.Describe(EventsChord), false),
+            ("Delete thread…", harness.Keyboard.Describe(ThreadViewModel.DeleteChord), true),
+        ]);
+        thread.MoreMenuWidth.ShouldBe(Metrics.PopupMenu.WideWidth);
+    }
+
+    [Fact]
+    public async Task Events_in_the_more_menu_opens_the_panel_on_events_and_closes_the_menu()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+        thread.HeaderFit = HeaderFit.ChangesIcon;
+        thread.ToggleMoreMenuCommand.Execute(null);
+
+        thread.MoreMenu[0].Command.Execute(null);
+
+        (thread.IsMoreMenuOpen, thread.IsEventsOpen).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task The_header_says_which_parts_are_drawn_at_each_step()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        thread.HeaderFit = HeaderFit.TitleCut;
+        (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((true, true, true));
+        thread.HeaderFit = HeaderFit.Compact;
+        (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((false, false, true));
+        thread.HeaderFit = HeaderFit.ChangesIcon;
+        (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((false, false, false));
+    }
+
+    [Fact]
+    public async Task The_panels_view_switch_names_its_buttons_apart_from_the_header_button_and_says_which_is_pressed()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        (thread.ChangesViewName, thread.EventsViewName).ShouldBe(("Changes view, selected", "Events view"));
+        thread.ShowEventsViewCommand.Execute(null);
+        (thread.ChangesViewName, thread.EventsViewName).ShouldBe(("Changes view", "Events view, selected"));
+    }
+
+    [Theory]
+    [InlineData(1440, 420, 420, false)]
+    [InlineData(1180, 420, 420, false)]
+    [InlineData(1179, 420, 420, true)]
+    [InlineData(960, 420, 420, true)]
+    [InlineData(1440, 300, 360, false)]
+    [InlineData(1440, 700, 640, false)]
+    public void The_right_panel_is_360_to_640_wide_and_overlays_the_thread_under_1180(double window, double asked, double width, bool overlays)
+    {
+        Metrics.DiffPanel.Place(window, asked).ShouldBe(new RightPanelPlacement(width, overlays));
+    }
+}

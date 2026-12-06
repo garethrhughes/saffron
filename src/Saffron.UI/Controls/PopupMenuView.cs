@@ -17,12 +17,19 @@ public sealed class PopupMenuView : ContentView
         nameof(Items), typeof(IReadOnlyList<PopupMenuItem>), typeof(PopupMenuView),
         propertyChanged: (menu, _, _) => ((PopupMenuView)menu).Build());
 
+    /// <summary>240 (frame Dialogs), or 260 when the menu holds what the thread header had no room for (ThreadHeader).</summary>
+    public static readonly BindableProperty MenuWidthProperty = BindableProperty.Create(
+        nameof(MenuWidth), typeof(double), typeof(PopupMenuView), Metrics.PopupMenu.Width,
+        propertyChanged: (menu, _, width) => ((PopupMenuView)menu)._box.WidthRequest = (double)width);
+
+    private readonly Border _box;
+
     private readonly VerticalStackLayout _rows = new() { Spacing = Metrics.PopupMenu.RowGap };
     private readonly List<ContentButton> _buttons = [];
 
     public PopupMenuView()
     {
-        Border box = new()
+        Border box = _box = new()
         {
             WidthRequest = Metrics.PopupMenu.Width,
             StrokeThickness = Metrics.PopupMenu.Border,
@@ -44,6 +51,12 @@ public sealed class PopupMenuView : ContentView
         set => SetValue(ItemsProperty, value);
     }
 
+    public double MenuWidth
+    {
+        get => (double)GetValue(MenuWidthProperty);
+        set => SetValue(MenuWidthProperty, value);
+    }
+
     /// <summary>Puts keyboard focus on the first row: where it goes when the menu opens.</summary>
     public bool FocusFirst() => _buttons.Count > 0 && _buttons[0].Focus();
 
@@ -53,6 +66,14 @@ public sealed class PopupMenuView : ContentView
         _buttons.Clear();
         foreach (PopupMenuItem item in Items ?? [])
         {
+            if (item.StartsGroup && _rows.Count > 0)
+            {
+                BoxView line = new() { HeightRequest = Metrics.PopupMenu.SeparatorHeight, Margin = Metrics.PopupMenu.SeparatorMargin, InputTransparent = true };
+                line.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+                AutomationProperties.SetIsInAccessibleTree(line, false);
+                _rows.Add(line);
+            }
+
             ContentButton button = Row(item);
             _buttons.Add(button);
             _rows.Add(button);

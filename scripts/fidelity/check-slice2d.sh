@@ -23,7 +23,7 @@
 #                   started and no token is used. Needs REAL_DATA (the folder given to the harness as --data),
 #                   REAL_THREAD (how the thread's title starts), REAL_ROUND and REAL_WHOLE (the rows expected, as
 #                   "Modified, README.md|Added, notes/new.txt"), REAL_LINE (one diff line's name, "Added: ...").
-# The geometry of the panel's frame, header row and Diff button is checked by check-geometry.sh (Main, MainMinimum).
+# The geometry of the panel's frame, header row and Changes button is checked by check-geometry.sh (Main, MainMinimum).
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), xwininfo, ffmpeg. Environment: PARTS narrows what runs;
 # FIXTURES and THEMES narrow the captures; MEASURE_SECONDS sets how long the diff is scrolled (default 6).
 set -u

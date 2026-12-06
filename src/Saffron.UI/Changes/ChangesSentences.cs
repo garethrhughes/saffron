@@ -16,9 +16,12 @@ public static class ChangesSentences
     public const string FileList = "Changed files";
     public const string DiffList = "Diff";
 
-    /// <summary>The Diff button (Main.dc.html line 107) and its name when the last snapshot failed (section 10.3, AC-7).</summary>
-    public const string DiffButton = "Diff";
-    public const string DiffButtonNotRecorded = "Diff, changes could not be recorded";
+    /// <summary>
+    /// The thread header's Changes button (frame ThreadHeader; Diff or Changes, 2026-12-07) and its accessible name while
+    /// some changes weren't recorded (DQ-72), when it carries the warn dot.
+    /// </summary>
+    public const string ChangesButton = "Changes";
+    public const string ChangesButtonNotRecorded = "Changes, some changes weren't recorded";
 
     public const string Recording = "Recording changes…";
     public const string NotRecorded = "Changes from the last turn couldn't be recorded.";
