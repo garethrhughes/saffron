@@ -45,6 +45,32 @@ public sealed class FailureCardTests : IDisposable
     }
 
     [Fact]
+    public void A_second_miss_offers_retry_open_the_agent_and_stop_and_open_the_agent_opens_it()
+    {
+        // AgentsSheet, "When the second reply doesn't match" (DQ-86).
+        DefinitionRef developer = new(DefinitionKind.Agent, "developer", AgentOrigin.Project);
+        List<DefinitionRef> opened = [];
+        ThreadViewModel thread = new(_harness.Services, Id) { OpenAgent = opened.Add };
+        FailureCard card = new(RunErrorKind.OutputInvalid, CanRetry: true, null, 0, developer);
+        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Failed, [new UserMessageItem(1, "Tidy my notes")], 1, HasOlder: false, Free, card))));
+        FailureCardRow row = CardRow(thread);
+
+        row.ButtonLabels.ShouldBe(["Retry", "Open the agent", "Stop the thread"]);
+        row.OpenAgentCommand.Execute(null);
+
+        opened.ShouldBe([developer]);
+    }
+
+    [Fact]
+    public void Any_other_failure_does_not_offer_open_the_agent()
+    {
+        ThreadViewModel thread = new(_harness.Services, Id) { OpenAgent = _ => { } };
+        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Failed, [new UserMessageItem(1, "Tidy my notes")], 1, HasOlder: false, Free, Card()))));
+
+        CardRow(thread).OffersAgent.ShouldBeFalse();
+    }
+
+    [Fact]
     public void Without_a_card_there_is_no_card_row()
     {
         Shown(null).Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty();

@@ -11,10 +11,22 @@ public static class ReturnedJson
     /// <summary>The type's name as an agent file writes it: <c>text</c>, <c>one_of</c>, <c>paths</c> and so on.</summary>
     public static string TypeName(ReturnFieldType type) => JsonNamingPolicy.SnakeCaseLower.ConvertName(type.ToString());
 
+    /// <summary>Each top-level field's type by name in declaration order, then each object's fields as <c>parent.child</c>.</summary>
     public static Dictionary<string, string> TypesOf(ReturnsDeclaration declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
-        return declaration.Fields.ToDictionary(field => field.Name, field => TypeName(field.Type), StringComparer.Ordinal);
+        // An object's own fields follow it as "parent.child", so the thread can draw a nested path in Geist Mono (DQ-86).
+        Dictionary<string, string> types = new(StringComparer.Ordinal);
+        foreach (ReturnField field in declaration.Fields)
+        {
+            types[field.Name] = TypeName(field.Type);
+            foreach (ReturnField nested in field.Fields)
+            {
+                types[field.Name + "." + nested.Name] = TypeName(nested.Type);
+            }
+        }
+
+        return types;
     }
 
     /// <summary>The checked object rewritten with its fields, and each object's in a list, in declaration order.</summary>

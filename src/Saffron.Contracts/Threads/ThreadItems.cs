@@ -30,18 +30,40 @@ public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks,
 /// </remarks>
 public enum ReturnedValueKind { Text, Value, Status, Paths, List, Objects }
 
+/// <summary>
+/// What a <c>one_of</c> value means to Saffron, which decides its mark and colour (DQ-86): approved, done and passed are
+/// Ok; changes_requested and failed are Danger; a value that asks for the user is NeedsYou; any other is Plain.
+/// </summary>
+public enum ReturnedMeaning { Plain, Ok, Danger, NeedsYou }
+
+/// <summary>One <c>name: value</c> of an object's line. <paramref name="Literal"/>: a path, number or boolean, drawn in Geist Mono.</summary>
+public sealed record ReturnedPair(string Name, string Value, bool Literal);
+
 /// <param name="Name">The declared field's name, the user's own word.</param>
-/// <param name="Lines">The value as lines to draw; one line for a single value, none for an empty list.</param>
-public sealed record ReturnedField(string Name, ReturnedValueKind Kind, IReadOnlyList<string> Lines);
+/// <param name="Lines">The value as lines to draw; one line for a single value, none for an empty list or a field not returned.</param>
+/// <param name="Meaning">For a <see cref="ReturnedValueKind.Status"/> value: what Saffron knows it to mean.</param>
+/// <param name="IsReturned">False for a declared field the reply left out: drawn "Not returned" (DQ-86).</param>
+/// <param name="Objects">For <see cref="ReturnedValueKind.Objects"/>: each line's pairs, so names and literal values are drawn apart.</param>
+public sealed record ReturnedField(
+    string Name, ReturnedValueKind Kind, IReadOnlyList<string> Lines, ReturnedMeaning Meaning = ReturnedMeaning.Plain, bool IsReturned = true,
+    IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects = null);
 
 /// <summary>What an agent's step returned (feature 0008, AC-2): each declared field in declaration order, under its message. Keyed by the <c>step_finished</c>'s seq.</summary>
-public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields) : ThreadItem(Seq);
+/// <param name="Json">The reply as indented JSON, for the block's { } JSON view (DQ-86); cut at a number of lines.</param>
+public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields, string Json = "") : ThreadItem(Seq);
 
 /// <summary>
 /// Saffron asked the agent again because its reply did not match the declared fields (feature 0008, section 6). Keyed by
 /// the seq of the message it sent, which is not drawn as the user's.
 /// </summary>
-public sealed record AskedAgainItem(long Seq) : ThreadItem(Seq);
+/// <param name="At">When it was asked, for the divider's time (DQ-86).</param>
+public sealed record AskedAgainItem(long Seq, DateTimeOffset? At = null) : ThreadItem(Seq);
+
+/// <summary>
+/// The end of a turn whose changes could not be recorded (DQ-75): a divider in the transcript. Keyed by the seq of the
+/// failed <c>snapshot</c> event.
+/// </summary>
+public sealed record ChangesNotRecordedItem(long Seq, DateTimeOffset At) : ThreadItem(Seq);
 
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
@@ -68,7 +90,8 @@ public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string T
 /// <param name="CanRetry">False for a kind that cannot be retried; the card then offers Open Providers instead.</param>
 /// <param name="RetryAfter">For a usage limit: Retry stays disabled until then.</param>
 /// <param name="ToolCallsFinished">Calls that finished in the step that broke; the card's sentence counts them.</param>
-public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffset? RetryAfter, int ToolCallsFinished);
+/// <param name="Agent">For <see cref="RunErrorKind.OutputInvalid"/>: the thread's agent, which the card's Open the agent opens (DQ-86).</param>
+public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffset? RetryAfter, int ToolCallsFinished, DefinitionRef? Agent = null);
 
 /// <summary>What Always allow would store for the waiting call (feature 0003, section 4.3); None: the button is not drawn.</summary>
 public enum ApprovalOfferKind { None, Prefix, Exact }

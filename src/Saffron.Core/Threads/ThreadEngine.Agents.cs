@@ -27,6 +27,11 @@ internal sealed class NoYamlReader : IYamlReader
 internal sealed partial class ThreadEngine
 {
     private const string RootProject = "project";
+
+    /// <summary>The definition a thread's agent was copied from, for the failure card's Open the agent (DQ-86); null for the assistant.</summary>
+    private static DefinitionRef? AgentRefOf(ThreadAgent? agent) => agent is null
+        ? null
+        : new DefinitionRef(DefinitionKind.Agent, agent.Name, agent.Copy.AgentRoot == RootProject ? AgentOrigin.Project : AgentOrigin.EveryProject);
     private const string RootHome = "home";
     private const string InstructionsFileName = "instructions.md";
     private const string RunSkillsFolder = "skills";

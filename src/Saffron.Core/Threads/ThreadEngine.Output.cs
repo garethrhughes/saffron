@@ -54,7 +54,7 @@ internal sealed partial class ThreadEngine
                 entry, EventKinds.StepStarted,
                 JsonSerializer.Serialize(new StepStartedPayload(entry.Agent?.Name ?? AgentName, entry.ModelAlias, runId.Value, entry.Agent?.Hash, attempt), EventJson.Default.StepStartedPayload),
                 nextStep)));
-            Post(entry, new ItemsAppended([new AskedAgainItem(asked.Seq)]));
+            Post(entry, new ItemsAppended([new AskedAgainItem(asked.Seq, asked.At)]));
             OutputAskedAgain(logger, problems.Count, attempt);
             written = Queue(new WriteCommand(ops, Flush: true));
         }

@@ -78,6 +78,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public ThreadId Id { get; }
 
+    /// <summary>Opens an agent on Agents and skills: the second miss's Open the agent (DQ-86). Null: the card does not offer it.</summary>
+    public Action<DefinitionRef>? OpenAgent { get; init; }
+
     public VirtualRows<TranscriptRow> Rows { get; } = new();
 
     public ComposerViewModel Composer { get; }
@@ -591,10 +594,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new UserMessageRow(user.Seq, user.Text);
                 break;
             case ReturnedItem returned:
-                yield return new ReturnedRow(returned);
+                yield return new ReturnedRow(returned, MeasureAgain);
                 break;
             case AskedAgainItem asked:
-                yield return new AskedAgainRow(asked.Seq);
+                yield return new AskedAgainRow(asked.Seq, RunSentences.ClockTime(asked.At, _services.Time.LocalTimeZone));
+                break;
+            case ChangesNotRecordedItem notRecorded:
+                yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
                 break;
             case ToolCallItem tool:
                 yield return new ToolCallRow(tool, GroupPosition.Only);
@@ -672,6 +678,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Rows.RemoveRange(first + kept, last - first + 1 - kept);
         Rows.InsertRange(first + kept, replacement[kept..]);
         Regroup(first + kept, replacement.Length - kept);
+    }
+
+    /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>
+    private void MeasureAgain(TranscriptRow row)
+    {
+        int index = Rows.LastIndexOf(shown => ReferenceEquals(shown, row));
+        if (index >= 0)
+        {
+            Rows.Invalidate(index);
+        }
+    }
+
+    /// <summary>Why, on a turn whose changes weren't recorded (DQ-75): the panel, open on its Changes view.</summary>
+    [RelayCommand]
+    private void OpenNotRecordedChanges()
+    {
+        ChangesPanel.View = ThreadPanelView.Changes;
+        ChangesPanel.IsOpen = true;
     }
 
     /// <summary>A row a replacement need not swap: the same model line, or a closed block with the same parsed block.</summary>
@@ -784,7 +808,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             RunSentences.ForFailureCard(card, _services.Providers.Words, _services.Time.LocalTimeZone),
             RetryFromCardAsync,
             StopThreadAsync,
-            OpenProvidersCommand);
+            OpenProvidersCommand,
+            OpenAgent);
         // DQ-18: a usage limit does not hold Retry; its sentence says when the limit resets.
         _card = row;
         Composer.IsRetryNote = card.CanRetry;

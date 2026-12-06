@@ -44,6 +44,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _name = ToolText("Color.Ok", LineBreakMode.NoWrap);
         private readonly Label _target = ToolText("Color.TextPrimary", LineBreakMode.HeadTruncation);
         private readonly Label _status = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
+        private readonly BoxView _workingDot = StatusShape(Metrics.ToolBox.WorkingDot, Metrics.ToolBox.WorkingDot / 2, 0);
+        private readonly BoxView _waitingDiamond = StatusShape(Metrics.ToolBox.WaitingDiamond, Metrics.ToolBox.WaitingDiamondRadius, 45);
         private readonly Label _tail = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
         private readonly Label _tail2 = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, TextStyles.ToolTail);
         private ToolCallRow? _row;
@@ -87,7 +89,7 @@ public sealed partial class TranscriptRowTemplate
             };
             _lines.Add(_name, 0, 0);
             _lines.Add(_target, 1, 0);
-            _lines.Add(_status, 2, 0);
+            _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
             _target.SizeChanged += (_, _) => ShowTarget();
@@ -118,6 +120,24 @@ public sealed partial class TranscriptRowTemplate
             ShowTarget();
             ShowStatus(_row);
             ShowPosition(_row);
+        }
+
+        /// <summary>States: the mark before a running or waiting row's word, in warn; hidden on any other row.</summary>
+        private static BoxView StatusShape(double size, double radius, double rotation)
+        {
+            BoxView shape = new()
+            {
+                WidthRequest = size,
+                HeightRequest = size,
+                CornerRadius = radius,
+                Rotation = rotation,
+                VerticalOptions = LayoutOptions.Center,
+                InputTransparent = true,
+                IsVisible = false,
+            };
+            shape.SetDynamicResource(BoxView.ColorProperty, "Color.Warn");
+            AutomationProperties.SetIsInAccessibleTree(shape, false);
+            return shape;
         }
 
         private static BoxView Join(LayoutOptions edge)
@@ -167,6 +187,8 @@ public sealed partial class TranscriptRowTemplate
         {
             _status.Text = row.StatusText;
             _status.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
+            _workingDot.IsVisible = row.StatusMark == ToolStatusMark.Working;
+            _waitingDiamond.IsVisible = row.StatusMark == ToolStatusMark.NeedsYou;
 
             // A file call's tail is one line; a command's is its last two (D-17).
             IReadOnlyList<string> tail = row.TailLines;
@@ -218,36 +240,16 @@ public sealed partial class TranscriptRowTemplate
     /// </summary>
     private sealed class RetriedRowView : ContentView
     {
-        private readonly Label _label = new() { VerticalOptions = LayoutOptions.Center };
-        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Center };
+        private readonly Label _label = DividerWords("Color.TextSecondary");
+        private readonly Label _time = new();
         private readonly Label _note = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
 
         public RetriedRowView()
         {
-            _label.SetDynamicResource(StyleProperty, TextStyles.Caption);
-            _label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            _time.SetDynamicResource(StyleProperty, TextStyles.Mono11);
-            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             _note.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
             _note.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            BoxView rule = new() { HeightRequest = Metrics.RetriedRow.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
-            DesignId.SetId(rule, RetriedRuleId);
-            Grid line = new()
-            {
-                ColumnSpacing = Metrics.RetriedRow.Gap,
-                ColumnDefinitions =
-                [
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Auto),
-                ],
-            };
-            line.Add(TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), 0, 0);
-            line.Add(_label, 1, 0);
-            line.Add(rule, 2, 0);
-            line.Add(_time, 3, 0);
+            Grid line = DividerLine(
+                TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), [_label], _time, RetriedRuleId);
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
             Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, _note } };
@@ -267,7 +269,8 @@ public sealed partial class TranscriptRowTemplate
 
     /// <summary>
     /// The failure card (WsFailed lines 91 to 99): the cross mark and title, the paragraph, and Retry
-    /// (primary) or Open Providers, then Stop the thread (raised). Switch provider is not drawn: there is one
+    /// (primary) or Open Providers, then Open the agent for a reply that missed twice (AgentsSheet, DQ-86), then Stop the
+    /// thread (raised, 33 px as ThreadCards draws it since 2026-12-07). Switch provider is not drawn: there is one
     /// adapter. Retry's hover, pressed, focus and disabled looks are the placeholders of DQ-7.
     /// </summary>
     private sealed class FailureCardView : ContentView
@@ -277,6 +280,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _body = new();
         private readonly ContentButton _retry;
         private readonly Button _providers = new() { Text = RunSentences.OpenProviders, VerticalOptions = LayoutOptions.Center };
+        private readonly Button _agent = new() { Text = RunSentences.OpenTheAgent, VerticalOptions = LayoutOptions.Center };
         private readonly Button _stop = new() { Text = RunSentences.StopTheThread, VerticalOptions = LayoutOptions.Center };
         private FailureCardRow? _row;
 
@@ -301,14 +305,15 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(_title, 1, 0);
 
             _retry = PrimaryButton(RunSentences.Retry);
-            foreach (Button button in new[] { _providers, _stop })
+            foreach (Button button in new[] { _providers, _agent, _stop })
             {
                 button.SetDynamicResource(StyleProperty, TextStyles.TextButton);
                 ControlClasses.SetClass(button, ControlClasses.TextRaised);
             }
 
             DesignId.SetId(_stop, $"button:{RunSentences.StopTheThread}");
-            HorizontalStackLayout buttons = new() { Spacing = Metrics.FailureCard.ButtonGap, Children = { _retry, _providers, _stop } };
+            DesignId.SetId(_agent, $"button:{RunSentences.OpenTheAgent}");
+            HorizontalStackLayout buttons = new() { Spacing = Metrics.FailureCard.ButtonGap, Children = { _retry, _providers, _agent, _stop } };
 
             _card = new Border
             {
@@ -346,6 +351,8 @@ public sealed partial class TranscriptRowTemplate
             _retry.Command = row?.RetryCommand;
             _providers.IsVisible = row?.OffersProviders == true;
             _providers.Command = row?.OpenProvidersCommand;
+            _agent.IsVisible = row?.OffersAgent == true;
+            _agent.Command = row?.OpenAgentCommand;
             _stop.Command = row?.StopCommand;
         }
 

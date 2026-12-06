@@ -134,6 +134,16 @@ public sealed class DeclaredOutputTests : IAsyncDisposable
         {
             view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.OutputInvalid);
             view.Failure.CanRetry.ShouldBeTrue();
+
+            // DQ-86: the card's Open the agent opens the thread's agent.
+            view.Failure.Agent.ShouldBe(new DefinitionRef(DefinitionKind.Agent, "developer", AgentOrigin.EveryProject));
+            view.Items.OfType<AskedAgainItem>().ShouldHaveSingleItem().At.ShouldNotBeNull();
+        }
+
+        await using (ThreadView later = _fixture.Observe(thread))
+        {
+            await later.WaitForAsync(seen => seen.Failure is not null);
+            later.Failure!.Agent.ShouldBe(new DefinitionRef(DefinitionKind.Agent, "developer", AgentOrigin.EveryProject));
         }
 
         _fixture.Column("SELECT json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'").ShouldBe(["output_invalid"]);

@@ -514,6 +514,12 @@ public static class Metrics
         public const double TailRule = 2;
         public const double TailRuleGap = 10;
         public const double TailIndent = NameColumn + ColumnGap;
+
+        /// <summary>States: the mark before a running or waiting row's word, 6 before it: a 7px dot, a 6px diamond (radius 1).</summary>
+        public const double StatusMarkGap = 6;
+        public const double WorkingDot = 7;
+        public const double WaitingDiamond = 6;
+        public const double WaitingDiamondRadius = 1;
     }
 
     /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>
@@ -616,25 +622,46 @@ public static class Metrics
     }
 
     /// <summary>
-    /// PLACEHOLDER (feature 0008, DQ-86): what an agent returned, after WsDone's step card (lines 88 to 93): a 1px box,
-    /// radius 10, padding 12 by 9; the "Returned" eyebrow, then each field, its name 10 before the value and fields 6 apart;
-    /// a one_of value in WsDone's pill (1px, fully round, 10 by 3).
+    /// What an agent returned (ThreadReturned and AgentsSheet, DQ-86): a 1px box, radius 10, on surface-alt. The header row:
+    /// padding 8 10 8 14, its parts 10 apart, a 1px rule under it; the { } JSON toggle 1px, radius 7, padding 2 by 8. Each
+    /// field: a 150 column for the name and the value 12 after it, padding 8 by 14, a 1px rule above every field but the
+    /// first; the name 2 down. A one_of value's mark is 11 (the diamond 7), 7 before the word; paths 2 apart.
     /// </summary>
     public static class ReturnedBlock
     {
         public const double Border = 1;
         public const double Radius = 10;
-        public const double PaddingHorizontal = 12;
-        public const double PaddingVertical = 9;
-        public const double FieldGap = 6;
-        public const double NameGap = 10;
+        public const double HeaderGap = 10;
+        public const double ToggleBorder = 1;
+        public const double ToggleRadius = 7;
+        public const double ToggleGap = 6;
+        public const double NameColumn = 150;
+        public const double ColumnGap = 12;
+        public const double FieldPaddingVertical = 8;
+        public const double FieldPaddingHorizontal = 14;
+        public const double NameTop = 2;
+        public const double Rule = 1;
+        public const double MarkSize = 11;
+        public const double MarkStroke = 3;
+        public const double MarkGap = 7;
         public const double LineGap = 2;
-        public const double PillRadius = 999;
-        public const double PillPaddingHorizontal = 10;
-        public const double PillPaddingVertical = 3;
 
-        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
-        public static readonly Thickness PillPadding = new(PillPaddingHorizontal, PillPaddingVertical);
+        /// <summary>A literal inside an object's line: Geist Mono 12.5 in the line's body text.</summary>
+        public const double MonoSize = 12.5;
+
+        public static readonly Thickness HeaderPadding = new(14, 8, 10, 8);
+        public static readonly Thickness TogglePadding = new(8, 2);
+        public static readonly Thickness FieldPadding = new(FieldPaddingHorizontal, FieldPaddingVertical);
+    }
+
+    /// <summary>
+    /// The end of a turn whose changes weren't recorded (ChangesPanel, DQ-75): as the Retried divider, a 12px warn
+    /// triangle at stroke 2.2, the sentence and Why 12px, the rule and the time, 8 apart.
+    /// </summary>
+    public static class NotRecordedRow
+    {
+        public const double IconSize = 12;
+        public const double IconStroke = 2.2;
     }
 
     /// <summary>

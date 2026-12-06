@@ -3,7 +3,8 @@
 # in-memory fakes for each of the WsNew, Main, Providers, WsFailed and WsApproval frames in each of the three themes,
 # and for Main again at the minimum window (MainMinimum: 960 by 640, no frame), then compares
 #   - its element boxes with docs/design/reference/<Frame>.geometry.json (tests/fidelity/<Frame>.slice1.json for
-#     Providers; for WsNew tests/fidelity/WsNew.slice2c.json on the new-thread-project fixture, with the project,
+#     Providers; for ThreadReturned tests/fidelity/ThreadReturned.slice3b.json on the thread-returned fixture, the
+#     returned block of DQ-86; for WsNew tests/fidelity/WsNew.slice2c.json on the new-thread-project fixture, with the project,
 #     New worktree and main chips; for Main tests/fidelity/Main.slice2d.json on the thread-with-changes fixture, with
 #     Open folder and the Changes panel open; for MainMinimum the same fixture against
 #     tests/fidelity/MainMinimum.reference.json, which is the rule of feature 0005, section 10.5 written as boxes: a
@@ -51,6 +52,7 @@ fixture_of() {
     Main|MainMinimum) echo "thread-with-changes" ;;
     WsFailed) echo "failed-after-tools" ;;
     WsApproval) echo "waiting-approval" ;;
+    ThreadReturned) echo "thread-returned" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -62,6 +64,7 @@ expectations_of() {
     WsNew) echo "$REPO/tests/fidelity/$1.slice2c.json" ;;
     Main|MainMinimum) echo "$REPO/tests/fidelity/$1.slice2d.json" ;;
     Agents) echo "$REPO/tests/fidelity/$1.slice3d.json" ;;
+    ThreadReturned) echo "$REPO/tests/fidelity/$1.slice3b.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -86,7 +89,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents ThreadReturned}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

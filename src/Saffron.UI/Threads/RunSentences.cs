@@ -89,8 +89,7 @@ public static class RunSentences
         RunErrorKind.SandboxCheckoutGit => $"{words.Runtime} can't run commands in your own checkout with this version. Start a New worktree thread to run commands.",
         RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",
         RunErrorKind.ClosedWhileWaiting => "Saffron was closed while the agent was waiting for you. Retry asks again.",
-        // PLACEHOLDER (feature 0008, DQ-86): no frame draws it.
-        RunErrorKind.OutputInvalid => "The agent did not return the fields it declares.",
+        RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
         _ => "The run stopped.",
     };
 
@@ -114,6 +113,9 @@ public static class RunSentences
     public const string Retry = "Retry";
     public const string StopTheThread = "Stop the thread";
     public const string OpenProviders = "Open Providers";
+
+    /// <summary>The second miss's card: opens the agent on Agents and skills so its declaration can be fixed (DQ-86).</summary>
+    public const string OpenTheAgent = "Open the agent";
 
     /// <summary>The composer's placeholder while the failure card offers Retry (WsFailed).</summary>
     public const string RetryNotePlaceholder = "Add a note for when it resumes";
@@ -148,6 +150,9 @@ public static class RunSentences
             RunErrorKind.ProcessExited => "The run stopped unexpectedly.",
             RunErrorKind.Interrupted => "The run was interrupted.",
             RunErrorKind.StorageFailed => "Saffron couldn't save this thread.",
+
+            // AgentsSheet, "When the second reply doesn't match" (DQ-86).
+            RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares. It was asked twice.",
             _ => ForError(card.Kind, card.RetryAfter, words, zone),
         };
         bool saysSaved = card.CanRetry && card.ToolCallsFinished > 0 && card.Kind is not (RunErrorKind.UsageLimit or RunErrorKind.ClosedWhileWaiting or RunErrorKind.OutputInvalid);

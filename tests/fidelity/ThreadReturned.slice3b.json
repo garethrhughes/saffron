@@ -1,0 +1,19 @@
+{
+  "frame": "ThreadReturned.dc.html",
+  "note": "Delta 2026-12-07, DQ-86: the returned block on the thread-returned fixture (ThreadReturned's seven fields). The block's left edge, width and height, and the { } JSON toggle's and the status mark's left edges and sizes. Tops are left out: the transcript sits on the composer, and the thread header and the model line above the block belong to other answers. The rows and their rules have no design id: they are reviewed by eye against reference/ThreadReturned.*.png.",
+  "elements": [
+    {
+      "id": "section:Returned",
+      "compare": ["x", "w", "h"]
+    },
+    {
+      "id": "button:{ } JSON",
+      "compare": ["x", "w", "h"]
+    },
+    {
+      "id": "svg:returned-mark",
+      "reference": "svg:Failed",
+      "compare": ["x", "w", "h"]
+    }
+  ]
+}

@@ -133,6 +133,17 @@ public sealed class ToolRowTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ToolCallStatus.Running, ToolStatusMark.Working)]
+    [InlineData(ToolCallStatus.WaitingForYou, ToolStatusMark.NeedsYou)]
+    [InlineData(ToolCallStatus.Succeeded, ToolStatusMark.None)]
+    [InlineData(ToolCallStatus.Refused, ToolStatusMark.None)]
+    public void Running_and_waiting_rows_draw_their_mark_before_the_word(ToolCallStatus status, ToolStatusMark mark)
+    {
+        // States, "Tool rows": the working dot before running, the needs-you diamond before waiting for you.
+        new ToolCallRow(Call(1, status: status), GroupPosition.Only).StatusMark.ShouldBe(mark);
+    }
+
+    [Theory]
     [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce, "allowed once · done", "Color.Ok")]
     [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, "always allowed · done", "Color.Ok")]
     [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, "allowed once · failed", "Color.Danger")]

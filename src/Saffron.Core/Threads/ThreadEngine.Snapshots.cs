@@ -447,6 +447,12 @@ internal sealed partial class ThreadEngine
                 Post(entry, new ChangesRecordingChanged(NotRecorded: true));
             }
 
+            // DQ-75: the end of a turn whose changes weren't recorded is a row of the transcript.
+            if (EventProjection.NotRecordedOf(stored) is ChangesNotRecordedItem notRecorded)
+            {
+                Post(entry, new ItemsAppended([notRecorded]));
+            }
+
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: true));
         }
 

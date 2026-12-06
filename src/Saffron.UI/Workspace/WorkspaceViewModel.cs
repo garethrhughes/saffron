@@ -139,6 +139,19 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     /// <summary>The window's one modal dialog, which the window draws over everything (frame Dialogs).</summary>
     public DialogPresenter Dialogs => _services.Dialogs;
 
+    /// <summary>Raised when a thread's Open the agent sends the user to Agents and skills (DQ-86): the shell switches destination.</summary>
+    public event EventHandler? OpensAgents;
+
+    /// <summary>
+    /// Opens <paramref name="agent"/> on Agents and skills (the second miss's Open the agent, DQ-86): the destination opens
+    /// it when it next lists the Workspace's place, which is the open thread's.
+    /// </summary>
+    public void OpenAgent(DefinitionRef agent)
+    {
+        Agents.OpenWhenShown(agent);
+        OpensAgents?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>The Agents and skills destination, which lists the place this Workspace is on (feature 0010).</summary>
     public Agents.AgentsViewModel Agents { get; }
 
@@ -528,7 +541,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         switch (selection)
         {
             case ThreadSelected selected:
-                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel);
+                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel) { OpenAgent = OpenAgent };
                 thread.Removed += () =>
                 {
                     // The engine moves the selection when a thread goes; until that arrives, show nothing stale.

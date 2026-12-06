@@ -88,6 +88,7 @@ public static partial class Fixtures
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
+        ThreadReturned, SecondMiss,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -134,6 +135,8 @@ public static partial class Fixtures
             ChangesCut => Cut(time),
             ChangesNotes => WithEveryNote(time),
             Changes20000Lines => LongDiff(time),
+            ThreadReturned => WithReturned(time),
+            SecondMiss => MissedTwice(time),
             _ => null,
         };
         if (world is not null && parts.Length == 2)
@@ -410,6 +413,9 @@ public static partial class Fixtures
     /// <summary>Core's sentence for the one catching rule of slice 2b (feature 0003, section 4.4, DQ-36).</summary>
     private const string EveryCommandAsks = "Every command asks first in this thread.";
 
+    /// <summary>Core's rule line when Always allow isn't offered (ThreadCards, delta 2026-12-07).</summary>
+    private const string OnlyPlainCommands = "Only a plain command can be always allowed. This one has a pipe, a redirect or a substitution.";
+
     // docs/design/WsApproval.dc.html lines 90 to 108 (feature 0003, section 6.2): one Read row, then each waiting
     // command's row and the card for the oldest. A Scratchpad thread, so the frame's workflow strip, step header,
     // Changes panel and chips are not drawn; the title names no step (DQ-35).
@@ -432,7 +438,7 @@ public static partial class Fixtures
             cards.Add(new ApprovalCard(
                 RequestSeq: seq++, callSeq, "Bash", ToolKind.Command, command.Command,
                 "It adds a dev dependency so the contract tests can fake a provider that stalls.",
-                EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0));
+                command.Offer == ApprovalOfferKind.None ? OnlyPlainCommands : EveryCommandAsks, command.Offer, OfferLabel: null, MoreWaiting: 0));
         }
 
         world.Threads.AddThread(

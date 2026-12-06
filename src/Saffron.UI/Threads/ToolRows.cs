@@ -21,6 +21,9 @@ public enum GroupPosition
     Last,
 }
 
+/// <summary>The mark before a tool row's status word (States): the working dot while it runs, the needs-you diamond while it waits.</summary>
+public enum ToolStatusMark { None, Working, NeedsYou }
+
 /// <summary>
 /// One tool call: a fixed-height row of the box its consecutive calls share (feature 0002, section 6.2). Its
 /// height is known without measuring: 20 a line, plus the box's border and padding at the top of the first
@@ -51,7 +54,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public string Target { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusMark), nameof(HasTail), nameof(TailLines), nameof(TailText), nameof(Lines), nameof(TailHeight), nameof(Height), nameof(AccessibleName))]
     public partial ToolCallStatus Status { get; private set; }
 
     [ObservableProperty]
@@ -80,6 +83,14 @@ public sealed partial class ToolCallRow : TranscriptRow
         ToolCallStatus.Failed => "Color.Danger",
         ToolCallStatus.Interrupted => "Color.TextSecondary",
         _ => "Color.Warn",
+    };
+
+    /// <summary>The mark drawn before the status word (States; delta 2026-12-07, Transcript).</summary>
+    public ToolStatusMark StatusMark => Status switch
+    {
+        ToolCallStatus.Running => ToolStatusMark.Working,
+        ToolCallStatus.WaitingForYou => ToolStatusMark.NeedsYou,
+        _ => ToolStatusMark.None,
     };
 
     /// <summary>The frames draw reads and writes in ok and commands in warn; the kind decides, never the name (D-15).</summary>
@@ -174,7 +185,8 @@ public sealed class RetriedRow(long seq, string note, string time) : TranscriptR
 /// </summary>
 public sealed partial class FailureCardRow : TranscriptRow
 {
-    public FailureCardRow(FailureCard card, string body, Func<Task> retry, Func<Task> stop, IRelayCommand openProviders)
+    /// <param name="openAgent">Opens an agent on Agents and skills; the card offers it for a reply that missed twice (DQ-86).</param>
+    public FailureCardRow(FailureCard card, string body, Func<Task> retry, Func<Task> stop, IRelayCommand openProviders, Action<DefinitionRef>? openAgent = null)
         : base(long.MaxValue)
     {
         Card = card;
@@ -182,6 +194,8 @@ public sealed partial class FailureCardRow : TranscriptRow
         RetryCommand = new AsyncRelayCommand(retry, () => IsRetryEnabled);
         StopCommand = new AsyncRelayCommand(stop);
         OpenProvidersCommand = openProviders;
+        OffersAgent = card is { Kind: RunErrorKind.OutputInvalid, Agent: not null } && openAgent is not null;
+        OpenAgentCommand = new RelayCommand(() => openAgent?.Invoke(card.Agent!), () => OffersAgent);
         IsRetryEnabled = card.CanRetry;
     }
 
@@ -207,10 +221,15 @@ public sealed partial class FailureCardRow : TranscriptRow
     /// <summary>A kind that cannot be retried offers Open Providers in Retry's place, unless the Providers page cannot fix it.</summary>
     public bool OffersProviders => !Card.CanRetry && RunSentences.CardLeadsToProviders(Card.Kind);
 
+    /// <summary>Open the agent, between Retry and Stop the thread: a reply that missed its declared fields twice (AgentsSheet, DQ-86).</summary>
+    public bool OffersAgent { get; }
+
     /// <summary>The buttons the card draws, in order. Switch provider is never one of them: there is one adapter.</summary>
-    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.Retry, RunSentences.StopTheThread]
+    public IReadOnlyList<string> ButtonLabels => OffersRetry ? [RunSentences.Retry, .. OffersAgent ? [RunSentences.OpenTheAgent] : Array.Empty<string>(), RunSentences.StopTheThread]
         : OffersProviders ? [RunSentences.OpenProviders, RunSentences.StopTheThread]
         : [RunSentences.StopTheThread];
+
+    public IRelayCommand OpenAgentCommand { get; }
 
     public IAsyncRelayCommand RetryCommand { get; }
 

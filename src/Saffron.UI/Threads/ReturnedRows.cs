@@ -1,15 +1,35 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
 
 namespace Saffron.UI.Threads;
 
-/// <summary>The words of a returned block (feature 0008, section 6). No frame draws them: PLACEHOLDER, DQ-86.</summary>
+/// <summary>The words of a returned block and its dividers (ThreadReturned and AgentsSheet, DQ-86).</summary>
 public static class ReturnedSentences
 {
-    /// <summary>The block's eyebrow.</summary>
+    /// <summary>The header row's label, drawn in capitals.</summary>
     public const string Title = "Returned";
 
-    /// <summary>The line drawn where Saffron asked the agent again.</summary>
-    public const string AskedAgain = "Asked again: the reply did not match the declared fields.";
+    /// <summary>The header row's toggle that swaps the rows for the raw JSON.</summary>
+    public const string JsonToggle = "{ } JSON";
+
+    /// <summary>The toggle's accessible names, by what pressing it shows.</summary>
+    public const string ShowJson = "Show the returned JSON";
+    public const string ShowFields = "Show the returned fields";
+
+    /// <summary>An empty list.</summary>
+    public const string None = "None";
+
+    /// <summary>A declared field the reply left out.</summary>
+    public const string NotReturned = "Not returned";
+
+    /// <summary>The divider drawn where Saffron asked the agent again.</summary>
+    public const string AskedAgain = "Asked again: the reply didn't match the declared fields.";
+
+    /// <summary>"7 fields", "1 field".</summary>
+    public static string FieldCount(int count) => count == 1 ? "1 field" : count.ToString(CultureInfo.InvariantCulture) + " fields";
 }
 
 /// <summary>One declared field and its value as lines, as Core shaped them.</summary>
@@ -21,26 +41,105 @@ public sealed class ReturnedFieldRow(ReturnedField field)
 
     public IReadOnlyList<string> Lines { get; } = field.Lines;
 
+    /// <summary>An object's pairs, per line; null for any other kind.</summary>
+    public IReadOnlyList<IReadOnlyList<ReturnedPair>>? Objects { get; } = field.Objects;
+
+    /// <summary>"Not returned" for a field the reply left out, "None" for an empty list (both secondary); null otherwise.</summary>
+    public string? Placeholder { get; } = !field.IsReturned ? ReturnedSentences.NotReturned : field.Lines.Count == 0 ? ReturnedSentences.None : null;
+
+    /// <summary>A one_of value's mark (DQ-86): the tick, the cross, the needs-you diamond, or none.</summary>
+    public StatusMarkKind Mark { get; } = field.Kind != ReturnedValueKind.Status ? StatusMarkKind.None : field.Meaning switch
+    {
+        ReturnedMeaning.Ok => StatusMarkKind.Done,
+        ReturnedMeaning.Danger => StatusMarkKind.Stopped,
+        ReturnedMeaning.NeedsYou => StatusMarkKind.NeedsYou,
+        _ => StatusMarkKind.None,
+    };
+
+    /// <summary>The value's ink: a one_of value's meaning (ok, danger, warn), else the primary text.</summary>
+    public string ColourRole => Mark switch
+    {
+        StatusMarkKind.Done => "Color.Ok",
+        StatusMarkKind.Stopped => "Color.Danger",
+        StatusMarkKind.NeedsYou => "Color.Warn",
+        _ => "Color.TextPrimary",
+    };
+
     /// <summary>"files: src/a.cs, b.md".</summary>
-    public string AccessibleName => $"{Name}: {string.Join(", ", Lines)}";
+    public string AccessibleName => $"{Name}: {Placeholder ?? string.Join(", ", Lines)}";
 }
 
 /// <summary>
-/// PLACEHOLDER (feature 0008, DQ-86): what an agent's step returned, under its message: each declared field in
-/// declaration order, its name then its value.
+/// What an agent's step returned, under its message (ThreadReturned, DQ-86): a header row with the label, the field
+/// count and the { } JSON toggle, then each declared field in declaration order, or the raw JSON while the toggle is on.
 /// </summary>
-public sealed class ReturnedRow(ReturnedItem item) : TranscriptRow(item.Seq)
+public sealed partial class ReturnedRow : TranscriptRow
 {
+    /// <param name="toggled">Told when the toggle changed the block, so the thread measures it again.</param>
+    public ReturnedRow(ReturnedItem item, Action<ReturnedRow>? toggled = null)
+        : base(item.Seq)
+    {
+        Fields = [.. item.Fields.Select(field => new ReturnedFieldRow(field))];
+        Json = item.Json;
+        CountText = ReturnedSentences.FieldCount(Fields.Count);
+        ToggleJsonCommand = new RelayCommand(() =>
+        {
+            ShowsJson = !ShowsJson;
+            toggled?.Invoke(this);
+        });
+    }
+
     public string Title { get; } = ReturnedSentences.Title;
 
-    public IReadOnlyList<ReturnedFieldRow> Fields { get; } = [.. item.Fields.Select(field => new ReturnedFieldRow(field))];
+    public string CountText { get; }
 
-    /// <summary>The block is read as one: "Returned. summary: Done. tests: passed."</summary>
-    public string AccessibleName => Title + ". " + string.Join(". ", Fields.Select(shown => shown.AccessibleName.TrimEnd('.'))) + ".";
+    public string JsonLabel { get; } = ReturnedSentences.JsonToggle;
+
+    public IReadOnlyList<ReturnedFieldRow> Fields { get; }
+
+    /// <summary>The reply as indented JSON, read-only.</summary>
+    public string Json { get; }
+
+    /// <summary>True while the rows are swapped for the raw JSON.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ToggleName))]
+    public partial bool ShowsJson { get; private set; }
+
+    /// <summary>The toggle's accessible name: what pressing it shows.</summary>
+    public string ToggleName => ShowsJson ? ReturnedSentences.ShowFields : ReturnedSentences.ShowJson;
+
+    public IRelayCommand ToggleJsonCommand { get; }
+
+    /// <summary>The block is read as one: "Returned, 2 fields. summary: Done. tests: passed."</summary>
+    public string AccessibleName => $"{Title}, {CountText}. " + string.Join(". ", Fields.Select(shown => shown.AccessibleName.TrimEnd('.'))) + ".";
 }
 
-/// <summary>PLACEHOLDER (feature 0008, DQ-86): Saffron asked the agent again; drawn in place of the message it sent.</summary>
-public sealed class AskedAgainRow(long seq) : TranscriptRow(seq)
+/// <summary>Saffron asked the agent again (DQ-86): a divider with the retry icon, the sentence, a rule and the time.</summary>
+/// <param name="time">When it was asked, "14:41" in the user's time zone; empty when not known.</param>
+public sealed class AskedAgainRow(long seq, string time) : TranscriptRow(seq)
 {
     public string Text { get; } = ReturnedSentences.AskedAgain;
+
+    public string Time { get; } = time;
+
+    public string AccessibleName => Time.Length > 0 ? $"{Text} {Time}" : Text;
+}
+
+/// <summary>
+/// The end of a turn whose changes weren't recorded (DQ-75; ChangesPanel): a divider in warn with the triangle, the
+/// sentence, Why, which opens the Changes panel, a rule and the time.
+/// </summary>
+public sealed class ChangesNotRecordedRow(long seq, string time, IRelayCommand why) : TranscriptRow(seq)
+{
+    public const string Sentence = "Changes from this turn couldn't be recorded.";
+
+    public string Text { get; } = Sentence;
+
+    public string WhyLabel { get; } = "Why";
+
+    public string Time { get; } = time;
+
+    public IRelayCommand WhyCommand { get; } = why;
+
+    public string AccessibleName => Time.Length > 0 ? $"{Text} {Time}" : Text;
 }

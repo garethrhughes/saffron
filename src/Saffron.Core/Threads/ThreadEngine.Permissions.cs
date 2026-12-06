@@ -167,7 +167,7 @@ internal sealed partial class ThreadEngine
                     stepExecutionId, refSeq: call.Seq);
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
-                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.EveryCommandSentence,
+                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Offer!.Kind),
                     evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);
@@ -192,7 +192,7 @@ internal sealed partial class ThreadEngine
                 if (!allowed)
                 {
                     // DQ-58: every no that is not the user's is a fixed rule's, and its row says refused.
-                    entry.DeniedTails[request.CallId] = evaluation.Message!;
+                    entry.DeniedTails[request.CallId] = PermissionRules.RowTailFor(evaluation);
                     entry.Refused.Add(request.CallId);
                 }
                 else if (evaluation.By == PermissionBy.ThreadRule)

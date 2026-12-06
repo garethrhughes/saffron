@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -46,18 +47,39 @@ public sealed class ReturnedRowTests : IDisposable
     private static IEnumerable<Label> Labels(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>();
 
     [Fact]
-    public void A_miss_is_one_line_and_the_returned_block_follows_the_agents_message()
+    public void A_miss_is_one_divider_with_its_time_and_the_returned_block_follows_the_agents_message()
     {
+        DateTimeOffset at = new(2026, 12, 7, 14, 41, 0, TimeSpan.Zero);
         ThreadViewModel thread = Shown(
             new UserMessageItem(1, "Change it"),
             new AgentMessageItem(4, [], IsStreaming: false, WasInterrupted: false, "sonnet"),
-            new AskedAgainItem(6),
+            new AskedAgainItem(6, at),
             new AgentMessageItem(8, [], IsStreaming: false, WasInterrupted: false, "sonnet"),
             Returned);
 
         thread.Rows.Rows.Select(row => row.GetType().Name).ShouldBe(
             ["UserMessageRow", "ModelLineRow", "AskedAgainRow", "ModelLineRow", "ReturnedRow"]);
-        thread.Rows.Rows.OfType<AskedAgainRow>().Single().Text.ShouldBe("Asked again: the reply did not match the declared fields.");
+        AskedAgainRow asked = thread.Rows.Rows.OfType<AskedAgainRow>().Single();
+        asked.Text.ShouldBe("Asked again: the reply didn't match the declared fields.");
+        asked.Time.ShouldBe(RunSentences.ClockTime(at, _harness.Services.Time.LocalTimeZone));
+    }
+
+    [Fact]
+    public void The_asked_again_divider_draws_its_icon_sentence_rule_and_time()
+    {
+        View view = Bound(new AskedAgainRow(6, "14:41"));
+
+        Labels(view).Select(label => label.Text).ShouldBe(["Asked again: the reply didn't match the declared fields.", "14:41"]);
+        SemanticProperties.GetDescription(view).ShouldBe("Asked again: the reply didn't match the declared fields. 14:41");
+    }
+
+    [Fact]
+    public void The_header_row_names_the_block_counts_its_fields_and_offers_json()
+    {
+        ReturnedRow row = new(Returned);
+
+        (row.Title, row.CountText, row.JsonLabel).ShouldBe(("Returned", "4 fields", "{ } JSON"));
+        new ReturnedRow(new ReturnedItem(2, [new ReturnedField("summary", ReturnedValueKind.Text, ["Hi"])])).CountText.ShouldBe("1 field");
     }
 
     [Fact]
@@ -66,9 +88,9 @@ public sealed class ReturnedRowTests : IDisposable
         ReturnedRow row = new(Returned);
         View view = Bound(row);
 
-        Labels(view).Select(label => label.Text).ShouldBe(
-            ["RETURNED", "summary", "Both findings fixed.", "tests", "passed", "files_changed", "src/a.cs", "b.md", "score", "3.5"]);
-        SemanticProperties.GetDescription(view).ShouldBe("Returned. summary: Both findings fixed. tests: passed. files_changed: src/a.cs, b.md. score: 3.5.");
+        Labels(view).Where(label => label.IsVisible).Select(label => label.Text).ShouldBe(
+            ["RETURNED", "4 fields", "{ } JSON", "summary", "Both findings fixed.", "tests", "passed", "files_changed", "src/a.cs", "b.md", "score", "3.5"]);
+        SemanticProperties.GetDescription(view).ShouldBe("Returned, 4 fields. summary: Both findings fixed. tests: passed. files_changed: src/a.cs, b.md. score: 3.5.");
     }
 
     [Fact]
@@ -78,14 +100,83 @@ public sealed class ReturnedRowTests : IDisposable
 
         view.BindingContext = new ReturnedRow(new ReturnedItem(12, [new ReturnedField("summary", ReturnedValueKind.Text, ["Hello"])]));
 
-        Labels(view).Select(label => label.Text).ShouldBe(["RETURNED", "summary", "Hello"]);
+        Labels(view).Where(label => label.IsVisible).Select(label => label.Text).ShouldBe(["RETURNED", "1 field", "{ } JSON", "summary", "Hello"]);
     }
 
     [Fact]
-    public void A_second_miss_says_the_agent_did_not_return_its_fields_and_offers_retry()
+    public void An_empty_list_says_none_and_a_field_not_returned_says_so()
+    {
+        // DQ-86: both in secondary ink.
+        ReturnedRow row = new(new ReturnedItem(
+            3,
+            [
+                new ReturnedField("follow_ups", ReturnedValueKind.List, []),
+                new ReturnedField("notes", ReturnedValueKind.Text, [], IsReturned: false),
+            ]));
+
+        row.Fields.Select(field => field.Placeholder).ShouldBe(["None", "Not returned"]);
+        Labels(Bound(row)).Where(label => label.IsVisible).Select(label => label.Text).ShouldContain("Not returned");
+        row.AccessibleName.ShouldBe("Returned, 2 fields. follow_ups: None. notes: Not returned.");
+    }
+
+    [Theory]
+    [InlineData(ReturnedMeaning.Ok, StatusMarkKind.Done, "Color.Ok")]
+    [InlineData(ReturnedMeaning.Danger, StatusMarkKind.Stopped, "Color.Danger")]
+    [InlineData(ReturnedMeaning.NeedsYou, StatusMarkKind.NeedsYou, "Color.Warn")]
+    [InlineData(ReturnedMeaning.Plain, StatusMarkKind.None, "Color.TextPrimary")]
+    public void A_one_of_value_takes_its_meanings_mark_and_colour(ReturnedMeaning meaning, StatusMarkKind mark, string role)
+    {
+        ReturnedFieldRow field = new(new ReturnedField("status", ReturnedValueKind.Status, ["changes_requested"], meaning));
+
+        (field.Mark, field.ColourRole).ShouldBe((mark, role));
+    }
+
+    [Fact]
+    public void Json_swaps_the_rows_for_the_raw_reply_and_back()
+    {
+        ReturnedRow row = new(Returned with { Json = "{\n  \"summary\": \"Both findings fixed.\"\n}" });
+        View view = Bound(row);
+
+        row.ToggleJsonCommand.Execute(null);
+
+        row.ShowsJson.ShouldBeTrue();
+        Labels(view).Where(label => label.IsVisible && IsShown(label)).Select(label => label.Text).ShouldBe(
+            ["RETURNED", "4 fields", "{ } JSON", "{\n  \"summary\": \"Both findings fixed.\"\n}"]);
+        row.ToggleJsonCommand.Execute(null);
+        row.ShowsJson.ShouldBeFalse();
+        Labels(view).Where(label => label.IsVisible && IsShown(label)).Select(label => label.Text).ShouldContain("Both findings fixed.");
+    }
+
+    [Fact]
+    public void Turning_json_on_has_the_thread_measure_the_block_again()
+    {
+        ThreadViewModel thread = Shown(new UserMessageItem(1, "Change it"), Returned);
+        List<int> invalidated = [];
+        thread.Rows.Invalidated += invalidated.Add;
+
+        thread.Rows.Rows.OfType<ReturnedRow>().Single().ToggleJsonCommand.Execute(null);
+
+        invalidated.ShouldBe([1]);
+    }
+
+    [Fact]
+    public void A_second_miss_says_the_agent_was_asked_twice()
     {
         string body = RunSentences.ForFailureCard(new FailureCard(RunErrorKind.OutputInvalid, CanRetry: true, null, ToolCallsFinished: 3), _harness.Services.Providers.Words, TimeZoneInfo.Utc);
 
-        body.ShouldBe("The agent did not return the fields it declares.");
+        body.ShouldBe("The agent didn't return the fields it declares. It was asked twice.");
+    }
+
+    private static bool IsShown(Element element)
+    {
+        for (Element? at = element; at is not null; at = at.Parent)
+        {
+            if (at is VisualElement { IsVisible: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
