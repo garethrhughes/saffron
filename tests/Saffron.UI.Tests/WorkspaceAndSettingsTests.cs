@@ -462,7 +462,6 @@ public sealed class SettingsAndSessionTests
 
     [Theory]
     [InlineData(RailDestination.Workflows, "Workflows")]
-    [InlineData(RailDestination.AgentsAndSkills, "Agents and skills")]
     [InlineData(RailDestination.RunHistory, "Run history")]
     public async Task A_destination_that_is_not_built_shows_its_name_and_not_built_yet(RailDestination destination, string title)
     {

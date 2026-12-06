@@ -36,11 +36,14 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
 /// </summary>
 public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 {
-    public const string PanelTitle = "Agents and skills";
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string PanelTitle = "AGENTS AND SKILLS";
 
-    public const string AgentsLabel = "Agents";
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string AgentsLabel = "AGENTS";
 
-    public const string SkillsLabel = "Skills";
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string SkillsLabel = "SKILLS";
 
     public const string NewItem = "New agent or skill";
 
@@ -58,11 +61,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public const string ReloadButton = "Reload";
 
-    public const string UsedInLabel = "Used in workflows";
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string UsedInLabel = "USED IN WORKFLOWS";
 
     public const string NotInAWorkflow = "Not in a workflow yet.";
 
-    public const string OnDiskLabel = "On disk";
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string OnDiskLabel = "ON DISK";
 
     public const string ImportCopyButton = "Import a copy";
 
@@ -118,10 +123,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         : $"Saved under ~/{AppIdentity.GlobalFolderName}/, offered in every project.";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(IsAgent), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry))]
+    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(ShowsNothingOpen), nameof(IsAgent), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry))]
     public partial DefinitionDocument? Document { get; private set; }
 
     public bool HasDocument => Document is not null;
+
+    public bool ShowsNothingOpen => Document is null;
 
     public bool IsAgent => Document?.Ref.Kind == DefinitionKind.Agent;
 
@@ -174,8 +181,16 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             SaveCommand.Execute(null);
             return true;
         });
-        return RefreshAsync(keep: Document?.Ref);
+        return RefreshAsync(Opened);
     }
+
+    /// <summary>The definition the next showing opens, when the place lists it (a fixture's, or a later deep link).</summary>
+    public void OpenWhenShown(DefinitionRef wanted) => _wanted = wanted;
+
+    private DefinitionRef? _wanted;
+
+    /// <summary>True while the destination is shown.</summary>
+    public bool IsShown => _saveKey is not null;
 
     /// <summary>The destination is left. Call on the UI thread.</summary>
     public void Hide()
@@ -210,14 +225,28 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _services.Ui.Post(() =>
         {
+            if (!Equals(_place(), place))
+            {
+                // The Workspace moved while the list was read: the refresh that follows the move shows the new place.
+                shown.SetResult();
+                return;
+            }
+
             bool moved = !Equals(Place, place);
             Place = place;
             OnPropertyChanged(nameof(Footer));
             Fill(Agents, catalog.Agents);
             Fill(Skills, catalog.Skills);
-            DefinitionRowViewModel? open = All().FirstOrDefault(row => Equals(row.Ref, keep))
+            // A wanted definition is kept until a list that has it is shown (a refresh may be dropped for a newer one).
+            DefinitionRowViewModel? wanted = _wanted is null ? null : All().FirstOrDefault(row => Equals(row.Ref, _wanted));
+            if (wanted is not null)
+            {
+                _wanted = null;
+            }
+
+            DefinitionRowViewModel? open = wanted ?? All().FirstOrDefault(row => Equals(row.Ref, keep))
                 ?? (moved || Document is null ? Agents.FirstOrDefault() : null);
-            if (open is not null && (moved || !Equals(open.Ref, Document?.Ref)) && !IsDirty)
+            if (open is not null && (moved || !Equals(open.Ref, Opened)) && !IsDirty)
             {
                 _ = OpenAsync(open);
             }
@@ -262,9 +291,15 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>The definition open, or being opened: what a refresh keeps.</summary>
+    public DefinitionRef? Opened => _opening ?? Document?.Ref;
+
+    private DefinitionRef? _opening;
+
     private async Task OpenAsync(DefinitionRowViewModel row)
     {
         int load = Interlocked.Increment(ref _loads);
+        _opening = row.Ref;
         ThreadSource place = Place;
         DefinitionDocument? document = await Task.Run(() => _services.Threads.ReadDefinitionAsync(place, row.Ref, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
@@ -273,6 +308,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 return;
             }
+
+            _opening = null;
 
             if (document is null)
             {
@@ -395,7 +432,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         if (await _import(Place).ConfigureAwait(false))
         {
-            await RefreshAsync(keep: Document?.Ref).ConfigureAwait(false);
+            await RefreshAsync(keep: Opened).ConfigureAwait(false);
         }
     }
 

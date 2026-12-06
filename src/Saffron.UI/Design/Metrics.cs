@@ -741,6 +741,47 @@ public static class Metrics
     }
 
     /// <summary>Settings: providers (docs/design/Providers.dc.html).</summary>
+    /// <summary>The Agents and skills destination (docs/design/Agents.dc.html; feature 0010).</summary>
+    public static class Agents
+    {
+        public const double HeaderPaddingTop = 18;
+        public const double HeaderPaddingHorizontal = 24;
+        public const double HeaderPaddingBottom = 14;
+        public const double HeaderGap = 12;
+        public const double TitleGap = 12;
+        public const double ViewGroupPaddingAll = 2;
+        public const double ViewGroupGap = 2;
+        public const double ViewGroupRadius = 8;
+        public const double ViewButtonRadius = 6;
+        public const double ViewButtonPaddingVertical = 4;
+        public const double ViewButtonPaddingHorizontal = 10;
+        public const double BodyPadding = 24;
+        public const double FieldGap = 6;
+        public const double EditorRadius = 10;
+        public const double EditorBorder = 1;
+        public const double EditorPaddingVertical = 12;
+        public const double EditorPaddingHorizontal = 14;
+        public const double EditorMinHeight = 96;
+        public const double AsideWidth = 300;
+        public const double AsidePaddingVertical = 18;
+        public const double AsidePaddingHorizontal = 20;
+        public const double AsideGap = 18;
+        public const double AsideSectionGap = 8;
+        public const double AsideDiskGap = 10;
+        public const double AsideSectionPaddingTop = 16;
+        public const double AsideButtonGap = 8;
+        public const double SmallButtonPaddingVertical = 5;
+        public const double SmallButtonPaddingHorizontal = 10;
+
+        public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
+        public static readonly Thickness ViewGroupPadding = new(ViewGroupPaddingAll);
+        public static readonly Thickness ViewButtonPadding = new(ViewButtonPaddingHorizontal, ViewButtonPaddingVertical);
+        public static readonly Thickness SmallButtonPadding = new(SmallButtonPaddingHorizontal, SmallButtonPaddingVertical);
+        /// <summary>The frame's aside is border-box: its 1px left border is inside the 300, so its content starts 21 in.</summary>
+        public static readonly Thickness AsidePadding = new(AsidePaddingHorizontal + 1, AsidePaddingVertical, AsidePaddingHorizontal, AsidePaddingVertical);
+        public static readonly Thickness AsideSectionPadding = new(0, AsideSectionPaddingTop, 0, 0);
+    }
+
     public static class Providers
     {
         public const double HeaderPaddingTop = 18;

@@ -159,4 +159,21 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
         log.ShouldContain("A definition file was saved");
         log.ShouldContain("A definition file was not saved");
     }
+
+    [Fact]
+    public async Task An_agent_edited_through_the_destination_runs_with_its_new_instructions_slice_3d_exit()
+    {
+        await _fixture.StartAsync();
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, DeveloperRef, Token))!;
+        string edited = Developer.Replace("Build it.", "EDITED-IN-3D: build it in one commit.", StringComparison.Ordinal);
+        (await Threads.SaveDefinitionAsync(Place, DeveloperRef, edited, document.Version, Token)).ShouldBeOfType<DefinitionSaved>();
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done"}"""));
+        StartThreadResult started = await Threads.StartAsync(Place, "Change nothing", new Placement(WorkspaceKind.Scratchpad, null), "developer", Token);
+        await using ThreadView view = _fixture.Observe(started.ShouldBeOfType<ThreadStarted>().Id);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[0].InstructionsFile!, Token)).ShouldContain("EDITED-IN-3D: build it in one commit.");
+        _fixture.Provider.Requests[0].GrantedTools.ShouldBe(["Read", "Edit"]);
+    }
 }

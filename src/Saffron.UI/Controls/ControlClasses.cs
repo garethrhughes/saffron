@@ -35,6 +35,9 @@ public static class ControlClasses
     /// <summary>The composer's text area: no frame of its own.</summary>
     public const string ComposerInput = "composer-input";
 
+    /// <summary>The Agents and skills destination's Markdown view: its box is drawn by its owner (feature 0010).</summary>
+    public const string DefinitionEditor = "definition-editor";
+
     public static readonly BindableProperty ClassProperty =
         BindableProperty.CreateAttached("Class", typeof(string), typeof(ControlClasses), null);
 

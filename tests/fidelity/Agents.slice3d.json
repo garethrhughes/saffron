@@ -1,0 +1,87 @@
+{
+  "frame": "Agents.dc.html",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Agents and skills"
+    },
+    {
+      "id": "button:New agent or skill"
+    },
+    {
+      "id": "button:Import a skill"
+    },
+    {
+      "id": "main",
+      "reference": "main:developer .saffron/agents/developer.md Form Mark"
+    },
+    {
+      "id": "header:definition",
+      "reference": "header:developer .saffron/agents/developer.md Form Mark"
+    },
+    {
+      "id": "h1:definition-name",
+      "reference": "h1:developer"
+    },
+    {
+      "id": "div:View"
+    },
+    {
+      "id": "button:Form"
+    },
+    {
+      "id": "button:Markdown"
+    },
+    {
+      "id": "button:Try in a thread"
+    },
+    {
+      "id": "aside:Where this agent is used"
+    },
+    {
+      "id": "h2:Used in workflows"
+    }
+  ]
+}

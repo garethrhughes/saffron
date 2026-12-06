@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Agents and skills main column (docs/design/Agents.dc.html, main; feature 0010, section 3): the header, the
+     Markdown view of the file (the frame's instructions box, filling the column; DQ-88) and the right column. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:a="clr-namespace:Saffron.UI.Agents"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             x:Class="Saffron.UI.Agents.AgentsView"
+             x:DataType="a:AgentsViewModel">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
+
+        <!-- Header: 18/24/14, a bottom border inside it. -->
+        <Grid Grid.Row="0" Grid.RowSpan="2" d:DesignId.Id="header:definition" RowDefinitions="Auto,Auto" RowSpacing="0"
+              IsVisible="{Binding HasDocument}">
+        <Grid Grid.Row="0" Padding="{x:Static d:Metrics+Agents.HeaderPadding}"
+              ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.HeaderGap}"
+              IsVisible="{Binding HasDocument}">
+            <HorizontalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Agents.TitleGap}" VerticalOptions="Center">
+                <Label d:DesignId.Id="h1:definition-name" Text="{Binding Name}" Style="{StaticResource Text.PageTitle}"
+                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="End"
+                       SemanticProperties.HeadingLevel="Level1" />
+                <Label Text="{Binding ShownPath}" Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="End" />
+            </HorizontalStackLayout>
+
+            <!-- View: Form (slice 8, not available) and Markdown (pressed). -->
+            <Border Grid.Column="1" d:DesignId.Id="div:View" StrokeThickness="0" VerticalOptions="Center"
+                    Padding="{x:Static d:Metrics+Agents.ViewGroupPadding}"
+                    BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                    AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="View">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.ViewGroupRadius}" />
+                </Border.StrokeShape>
+                <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.ViewGroupGap}">
+                    <c:ContentButton Variant="Segment" d:DesignId.Id="button:Form" IsEnabled="False"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.FormButton}"
+                                     ToolTipProperties.Text="{x:Static a:AgentsViewModel.FormTooltip}">
+                        <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Agents.ViewButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.ViewButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Label Text="{x:Static a:AgentsViewModel.FormButton}" Style="{StaticResource Text.Caption}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                        </Border>
+                    </c:ContentButton>
+                    <c:ContentButton Variant="Segment" d:DesignId.Id="button:Markdown"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.MarkdownButton}">
+                        <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Agents.ViewButtonPadding}"
+                                BackgroundColor="{DynamicResource Color.Surface}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.ViewButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Label Text="{x:Static a:AgentsViewModel.MarkdownButton}" Style="{StaticResource Text.Caption}"
+                                   TextColor="{DynamicResource Color.TitleInk}" />
+                        </Border>
+                    </c:ContentButton>
+                </HorizontalStackLayout>
+            </Border>
+
+            <c:ContentButton Grid.Column="2" Variant="Raised" d:DesignId.Id="button:Try in a thread" VerticalOptions="Center"
+                             Command="{Binding TryInThreadCommand}" IsEnabled="{Binding CanTry}"
+                             SemanticProperties.Description="{x:Static a:AgentsViewModel.TryButton}">
+                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                        Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{x:Static a:AgentsViewModel.TryButton}" Style="{StaticResource Text.BodyMedium}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </c:ContentButton>
+        </Grid>
+        <BoxView Grid.Row="1" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                 Color="{DynamicResource Color.BorderColor}" />
+        </Grid>
+
+        <!-- Nothing open: one line in the middle. -->
+        <Label Grid.Row="2" Text="{x:Static a:AgentsViewModel.NothingOpen}" Style="{StaticResource Text.Body}"
+               TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" VerticalOptions="Center"
+               IsVisible="{Binding ShowsNothingOpen}" />
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="0" IsVisible="{Binding HasDocument}">
+            <!-- The Markdown view: the whole file in the frame's instructions box, filling the column. -->
+            <Grid Grid.Column="0" Padding="{x:Static d:Metrics+Agents.BodyPadding}"
+                  RowDefinitions="Auto,*,Auto" RowSpacing="{x:Static d:Metrics+Agents.FieldGap}">
+                <Label Grid.Row="0" Text="{Binding EditorLabel}" Style="{StaticResource Text.CaptionMedium}"
+                       TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                <Border Grid.Row="1" d:DesignId.Id="textarea:definition"
+                        StrokeThickness="{x:Static d:Metrics+Agents.EditorBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                        BackgroundColor="{DynamicResource Color.TermBg}" MinimumHeightRequest="{x:Static d:Metrics+Agents.EditorMinHeight}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.EditorRadius}" />
+                    </Border.StrokeShape>
+                    <Editor Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.DefinitionEditor}"
+                            TextColor="{DynamicResource Color.TextPrimary}" AutoSize="Disabled"
+                            IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.DefinitionEditor}"
+                            SemanticProperties.Description="{Binding EditorLabel}" />
+                </Border>
+                <!-- Under the editor: why the text was not saved or does not load, Reload, and Save (DQ-88). -->
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.HeaderGap}">
+                    <Label Grid.Column="0" Text="{Binding Status}" Style="{StaticResource Text.CaptionWrap}"
+                           TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center" IsVisible="{Binding HasStatus}" />
+                    <Button Grid.Column="1" Text="{x:Static a:AgentsViewModel.ReloadButton}"
+                            Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                            Command="{Binding ReloadCommand}" IsVisible="{Binding ShowsReload}" VerticalOptions="Center" />
+                    <!-- Save: PLACEHOLDER (DQ-88), the raised button of the frame's Try in a thread; Ctrl+S. -->
+            <c:ContentButton Grid.Column="2" Variant="Raised" d:DesignId.Id="button:Save" VerticalOptions="Center"
+                             Command="{Binding SaveCommand}" IsEnabled="{Binding IsDirty}"
+                             SemanticProperties.Description="{x:Static a:AgentsViewModel.SaveButton}"
+                             ToolTipProperties.Text="{Binding SaveKeyCap}">
+                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                        Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{x:Static a:AgentsViewModel.SaveButton}" Style="{StaticResource Text.BodyMedium}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </c:ContentButton>
+
+                </Grid>
+            </Grid>
+
+            <!-- The right column: Used in workflows (none until slice 4) and On disk. Safety is not built (feature 0010). -->
+            <Grid Grid.Column="1" d:DesignId.Id="aside:Where this agent is used" WidthRequest="{x:Static d:Metrics+Agents.AsideWidth}">
+            <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="Start"
+                     Color="{DynamicResource Color.BorderColor}" />
+            <VerticalStackLayout Padding="{x:Static d:Metrics+Agents.AsidePadding}"
+                                 Spacing="{x:Static d:Metrics+Agents.AsideGap}">
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+Agents.AsideSectionGap}">
+                    <Label d:DesignId.Id="h2:Used in workflows" Text="{x:Static a:AgentsViewModel.UsedInLabel}"
+                           Style="{StaticResource Text.SectionLabel}"
+                           TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                    <Label Text="{x:Static a:AgentsViewModel.NotInAWorkflow}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </VerticalStackLayout>
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="0">
+                    <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                             Color="{DynamicResource Color.BorderColor}" VerticalOptions="Start" />
+                    <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+Agents.AsideSectionPadding}"
+                                         Spacing="{x:Static d:Metrics+Agents.AsideDiskGap}">
+                        <Label d:DesignId.Id="h2:On disk" Text="{x:Static a:AgentsViewModel.OnDiskLabel}"
+                               Style="{StaticResource Text.SectionLabel}"
+                               TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                        <Label Text="{Binding OnDiskText}" Style="{StaticResource Text.CaptionLoose}"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.AsideButtonGap}">
+                            <!-- The frame's small raised button: 1px border, radius 8, 5 by 10, 12px at 500. -->
+                            <c:ContentButton Variant="Raised" d:DesignId.Id="button:Import a copy" Command="{Binding ImportCommand}"
+                                             SemanticProperties.Description="{x:Static a:AgentsViewModel.ImportCopyButton}">
+                                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                        Padding="{x:Static d:Metrics+Agents.SmallButtonPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                                    </Border.StrokeShape>
+                                    <Label Text="{x:Static a:AgentsViewModel.ImportCopyButton}" Style="{StaticResource Text.CaptionMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" />
+                                </Border>
+                            </c:ContentButton>
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </Grid>
+            </VerticalStackLayout>
+            </Grid>
+        </Grid>
+    </Grid>
+</ContentView>

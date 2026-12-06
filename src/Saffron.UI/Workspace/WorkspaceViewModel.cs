@@ -366,6 +366,12 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         NeedsYouCount = _snapshot.NeedsYouCount;
         ApplyFooter(_snapshot.Footer);
         ApplyTitles();
+        if (!Equals(before, _snapshot.Selection) && Agents.IsShown)
+        {
+            // The Agents and skills destination lists the Workspace's place (feature 0010, AC-2).
+            _ = Agents.RefreshAsync(Agents.Opened);
+        }
+
         if (first || !Equals(before, _snapshot.Selection))
         {
             Show(_snapshot.Selection);

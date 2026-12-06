@@ -18,6 +18,7 @@ public static partial class Fixtures
     public const string WsNew = "WsNew";
     public const string Main = "Main";
     public const string Providers = "Providers";
+    public const string Agents = "Agents";
     public const string FirstRun = "first-run";
     public const string KeychainUnavailable = "keychain-unavailable";
     public const string KeychainLocked = "keychain-locked";
@@ -73,12 +74,15 @@ public static partial class Fixtures
     public static readonly ThreadId ScriptedThread = new("fixture-scripted");
     public static readonly ProviderId Provider = new("anthropic");
 
+    /// <summary>The definition the Agents fixture opens, as the frame does.</summary>
+    public static readonly DefinitionRef OpenDefinition = new(DefinitionKind.Agent, "developer", AgentOrigin.Project);
+
     /// <summary>12:30 on the day the frames were exported: the usage-limit fixture's reset time.</summary>
     public static readonly DateTimeOffset UsageLimitResetsAt = new(2026, 11, 30, 12, 30, 0, TimeSpan.Zero);
 
     public static IReadOnlyList<string> Names { get; } =
     [
-        WsNew, Main, Providers, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
+        WsNew, Main, Providers, Agents, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
@@ -95,6 +99,7 @@ public static partial class Fixtures
             WsNew => NewThread(time),
             Main => ActiveThread(time),
             Providers => Connected(time, FixtureScreen.Providers),
+            Agents => AgentsAndSkills(time),
             FirstRun => NotConnected(time, ProviderConnection.NotConnected, SecretStoreProblem.None, SendBlock.CredentialMissing, isStored: false),
             KeychainUnavailable => NotConnected(time, ProviderConnection.SecretStoreUnavailable, SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, isStored: false),
             KeychainLocked => Locked(time),
@@ -260,7 +265,48 @@ public static partial class Fixtures
     }
 
     /// <summary>The frames' side panel, a connected provider and the Main frame's thread.</summary>
-    private static FakeWorld Connected(TimeProvider? time, FixtureScreen screen)
+    /// <summary>
+    /// Agents.dc.html's example content (feature 0010, section 6): seven agents with their models, two skills, and
+    /// <c>developer</c> open in the Markdown view, the Workspace on a new thread of the project.
+    /// </summary>
+    private static FakeWorld AgentsAndSkills(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Agents, new NewThreadSelected(new ProjectSource(ProjectSaffron)));
+        static DefinitionRow Agent(string name, string model) => new(new DefinitionRef(DefinitionKind.Agent, name, AgentOrigin.Project), model, null);
+        static DefinitionRow Skill(string name) => new(new DefinitionRef(DefinitionKind.Skill, name, AgentOrigin.Project), null, null);
+        world.Threads.Definitions = new DefinitionCatalog(
+            ProjectSaffron,
+            [Agent("architect", "opus"), Agent("developer", "sonnet"), Agent("reviewer", "sonnet"), Agent("infosec", "opus"),
+             Agent("design", "sonnet"), Agent("technical-writer", "sonnet"), Agent("release", "sonnet")],
+            [Skill("caveman"), Skill("ci-local")]);
+        DefinitionRef developer = OpenDefinition;
+        world.Threads.DefinitionFiles[developer] = new DefinitionDocument(
+            developer, ".saffron/agents/developer.md",
+            """
+            ---
+            name: developer
+            description: Implements an approved plan in small commits and hands a diff to the reviewer.
+            model: sonnet
+            tools: [Read, Edit, Write, Grep, Bash]
+            skills: [ci-local, caveman]
+            returns:
+              summary: { type: text, shows: "The step's one-line summary" }
+              files_changed: { type: paths, shows: "File list in the diff panel" }
+              tests: { type: [passed, failed, not_run], shows: "Status mark on the step" }
+              touches_security: { type: boolean, shows: "The \"Security check needed?\" condition" }
+            ---
+
+            [YOUR DEVELOPER AGENT'S INSTRUCTIONS]
+
+            Written as Markdown and saved to the file above.
+
+            """,
+            "fixture",
+            null);
+        return world;
+    }
+
+    private static FakeWorld Connected(TimeProvider? time, FixtureScreen screen, WorkspaceSelection? selection = null)
     {
         FakeWorld world = new(time) { Screen = screen, Reply = ExampleReply };
         world.Use(new FakeProviderSettings(Card(ProviderConnection.Connected, SecretStoreProblem.None, isStored: true, Runtime(RuntimeState.Found))));
@@ -275,7 +321,7 @@ public static partial class Fixtures
                 new ProjectRow("squirrel-notes", "squirrel-notes", []),
                 new ProjectRow("fragile", "fragile", []),
             ],
-            new NewThreadSelected(new ScratchpadSource()),
+            selection ?? new NewThreadSelected(new ScratchpadSource()),
             NeedsYou: [WorkflowFileThread],
             new ProviderFooter(ProviderName, CredentialLabel, ProviderConnection.Connected)))
         {

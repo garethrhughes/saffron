@@ -12,6 +12,7 @@ public sealed partial class ShellPage : ContentPage
 
     private const string WorkspacePanelId = "aside:Projects and threads";
     private const string SettingsPanelId = "aside:Settings sections";
+    private const string AgentsPanelId = "aside:Agents and skills";
 
     private readonly ShellViewModel _shell;
     private SettingsViewModel? _settings;
@@ -59,8 +60,12 @@ public sealed partial class ShellPage : ContentPage
             }
         }
 
-        bool settings = _shell.SelectedDestination == RailDestination.Settings;
-        string panel = settings ? SettingsPanelId : WorkspacePanelId;
+        string panel = _shell.SelectedDestination switch
+        {
+            RailDestination.Settings => SettingsPanelId,
+            RailDestination.AgentsAndSkills => AgentsPanelId,
+            _ => WorkspacePanelId,
+        };
         DesignId.SetId(SidePanel, panel);
         SemanticProperties.SetDescription(SidePanel, panel[(panel.IndexOf(':', StringComparison.Ordinal) + 1)..]);
         SectionNotBuilt.IsVisible = _settings is { IsProviders: false };

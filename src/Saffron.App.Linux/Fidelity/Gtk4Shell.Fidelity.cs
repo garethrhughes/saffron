@@ -80,6 +80,11 @@ public sealed partial class Gtk4Shell
             {
                 shell.OpenProviders();
             }
+            else if (world?.Screen == FixtureScreen.Agents)
+            {
+                shell.Agents?.OpenWhenShown(Fixtures.OpenDefinition);
+                shell.SelectedDestination = RailDestination.AgentsAndSkills;
+            }
 
             // The Changes panel is closed at start (feature 0005, O-12); its fixtures are drawn with it open.
             if (world is not null && options.FidelityFixture is { } fixture && OpensChangesPanel(fixture) && shell.Workspace is { } workspace)

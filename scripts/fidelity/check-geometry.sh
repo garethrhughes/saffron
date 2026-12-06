@@ -61,6 +61,7 @@ expectations_of() {
     WsApproval) echo "$REPO/tests/fidelity/WsApproval.slice2b.json" ;;
     WsNew) echo "$REPO/tests/fidelity/$1.slice2c.json" ;;
     Main|MainMinimum) echo "$REPO/tests/fidelity/$1.slice2d.json" ;;
+    Agents) echo "$REPO/tests/fidelity/$1.slice3d.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -85,7 +86,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

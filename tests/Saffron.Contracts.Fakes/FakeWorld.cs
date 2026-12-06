@@ -9,6 +9,9 @@ public enum FixtureScreen
 {
     Workspace,
     Providers,
+
+    /// <summary>The Agents and skills destination (feature 0010).</summary>
+    Agents,
 }
 
 /// <summary>

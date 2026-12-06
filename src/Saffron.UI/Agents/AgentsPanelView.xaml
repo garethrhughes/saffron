@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Agents and skills side panel (docs/design/Agents.dc.html, aside "Agents and skills"; feature 0010, section 2). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:a="clr-namespace:Saffron.UI.Agents"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             x:Class="Saffron.UI.Agents.AgentsPanelView"
+             x:DataType="a:AgentsViewModel">
+    <ContentView.Resources>
+        <Style x:Key="RowBox" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="0" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+SidePanel.RowRadius}" />
+            </Setter>
+        </Style>
+
+        <!-- A row: the name, and an agent's model at the right in Geist Mono 11. Selected: surface-active, title ink at 500. -->
+        <DataTemplate x:Key="Row" x:DataType="a:DefinitionRowViewModel">
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Name}"
+                             Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
+                <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                        <Label Grid.Column="0" Text="{Binding Name}" Style="{StaticResource Text.Body}"
+                               TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="TailTruncation"
+                               VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="Style" Value="{StaticResource Text.BodyMedium}" />
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <Label Grid.Column="1" Text="{Binding Model}" Style="{StaticResource Text.Mono11}"
+                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasModel}"
+                               VerticalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </Grid>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
+        <Label Grid.Row="0" d:DesignId.Id="p:Agents and skills" Text="{x:Static a:AgentsViewModel.PanelTitle}"
+               Style="{StaticResource Text.PanelTitle}" Margin="{x:Static d:Metrics+SidePanel.TitleMargin}"
+               TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+
+        <ScrollView Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
+                                 Spacing="{x:Static d:Metrics+SidePanel.ListGap}">
+                <Label Text="{x:Static a:AgentsViewModel.AgentsLabel}" Style="{StaticResource Text.Eyebrow}"
+                       Margin="{x:Static d:Metrics+SidePanel.FirstSectionLabelMargin}"
+                       TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                                     BindableLayout.ItemsSource="{Binding Agents}"
+                                     BindableLayout.ItemTemplate="{StaticResource Row}" />
+                <Label Text="{x:Static a:AgentsViewModel.SkillsLabel}" Style="{StaticResource Text.Eyebrow}"
+                       Margin="{x:Static d:Metrics+SidePanel.SectionLabelMargin}"
+                       TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                                     BindableLayout.ItemsSource="{Binding Skills}"
+                                     BindableLayout.ItemTemplate="{StaticResource Row}" />
+
+                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:New agent or skill"
+                                 SemanticProperties.Description="{x:Static a:AgentsViewModel.NewItem}"
+                                 Command="{Binding NewAgentCommand}">
+                    <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.NewDefinition}"
+                                  c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                                  Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.NewItem}" Style="{StaticResource Text.Body}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </c:ContentButton>
+                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:Import a skill"
+                                 SemanticProperties.Description="{x:Static a:AgentsViewModel.ImportItem}"
+                                 Command="{Binding ImportCommand}">
+                    <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.ImportDefinition}"
+                                  c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                                  Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.ImportItem}" Style="{StaticResource Text.Body}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </c:ContentButton>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="0">
+            <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                     Color="{DynamicResource Color.BorderColor}" />
+            <Label Grid.Row="1" Text="{Binding Footer}" Style="{StaticResource Text.CaptionWrap}"
+                   Padding="{x:Static d:Metrics+SidePanel.FooterPadding}"
+                   TextColor="{DynamicResource Color.TextSecondary}" />
+        </Grid>
+    </Grid>
+</ContentView>

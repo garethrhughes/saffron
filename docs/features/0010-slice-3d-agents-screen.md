@@ -1,7 +1,7 @@
 # 0010 — Slice 3d: the Agents and skills screen
 
 **Date:** 2026-12-07
-**Status:** Building on `main`.
+**Status:** Built (2026-12-07). The live scenario (an agent edited in the app and run) is owed in `check-live.sh`.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Do 3d now", after 3c ([feature 0009](0009-slice-3c-import.md)) and the
 four-part split ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md): "The Agents and skills destination with the
 Markdown view of the editor (`Agents.dc.html`), save, 'Try in a thread'; checked against the reference renders").
@@ -88,15 +88,17 @@ place empty; the reason shows when it is opened.
 ## 3. The main column (Markdown view)
 
 - **Header** (18/24/14 padding, a bottom border): the name (21, 600, title ink), the path (12, secondary), the View
-  group (Form, Markdown; Markdown pressed; Form not available, its tooltip "The Form view comes in a later version"),
-  **Save** (placeholder, DQ-88: raised, between the group and Try; not available while nothing changed; Ctrl+S), Try in
-  a thread.
+  group (Form, Markdown; Markdown pressed, shown by its fill; both labels at 400 so the group keeps the frame's width;
+  Form not available, its tooltip "The Form view comes in a later version."), Try in a thread.
 - **Body** (24 padding): the label "Agent file" (or "SKILL.md") as the frame's field labels (12, 500, title ink), and
   one editor as the frame's instructions box (term-bg, border, radius 10, 12/14 padding, Geist Mono 12.5, line height
-  1.7) filling the rest. Under it one line: the problem (danger ink) or nothing; "Reload" when the file changed on disk.
-- **Right column** (300 wide, a left border, 18/20 padding): "USED IN WORKFLOWS" with "Not in a workflow yet." (until
-  slice 4); "ON DISK" with the frame's sentence (the home variant: "A file in your home .saffron folder, offered in every
-  project.") and "Import a copy". No Safety section (out of scope).
+  1.7) filling the rest. Under it one line: the problem (danger ink) or nothing; "Reload" when the file changed on disk;
+  and **Save** at its right (placeholder, DQ-88: the frame's raised button; not available while nothing changed;
+  Ctrl+S). Save is not in the header, where it would move the frame's View group and Try in a thread.
+- **Right column** (300 wide with its left border inside, as the frame's border-box; 18/20 padding): "USED IN
+  WORKFLOWS" with "Not in a workflow yet." (until slice 4); "ON DISK" with the frame's sentence (the home variant: "A
+  file in your home .saffron folder, offered in every project.") and "Import a copy" (the frame's small raised button,
+  5/10, 12 at 500). No Safety section (out of scope).
 
 ## 4. Try in a thread
 
@@ -113,8 +115,10 @@ buttons Cancel (focused) and Discard (danger).
 Fixture `agents` (the design's example content: seven agents, two skills, `developer` open). Expectations
 `tests/fidelity/Agents.slice3d.json` list the elements drawn: the shell's, `aside:Agents and skills`, the two action
 buttons, `main`, `header`, `h1:developer`, `div:View`, `button:Form`, `button:Markdown`, `button:Try in a thread`,
-`aside:Where this agent is used`, `h2:Used in workflows`, `h2:On disk`, `button:Import a copy`. Not compared: the Form
-view's fields (not drawn), Export, Safety, the workflow rows. Save sits where the frame has no element.
+`aside:Where this agent is used`, `h2:Used in workflows`. Not compared: the Form view's fields (not drawn), Export,
+Safety, the workflow rows, and `h2:On disk` and `button:Import a copy`, which sit 28 px higher than the frame because
+the two example workflow rows above them are not drawn until slice 4 (Import a copy's own size is the frame's,
+99 by 29). Save sits under the editor, where the frame has no element.
 
 ## Privacy screening
 
@@ -138,3 +142,16 @@ view's fields (not drawn), Export, Safety, the workflow rows. Save sits where th
 - **DQ-88** (designer) The Markdown view of the agent editor is not drawn: built as the whole file in the frame's
   instructions box, with a Save button in the header and one status line under the editor. Also: where Save lives,
   what the place is when a user has several projects, and how a skill opens before the Skills screen.
+
+## 7. Check results (2026-12-07)
+
+| Check | Result |
+|---|---|
+| `dotnet build`, warnings as errors | Pass |
+| `dotnet test` (whole solution) | Pass: engine `DefinitionFilesTests` (8, among them the exit: an agent saved through the destination runs with its new instructions), UI `AgentsDestinationTests` (9) |
+| `dotnet format --verify-no-changes` | Pass |
+| Privacy guard | Pass |
+| `check-geometry.sh`, frame Agents | 26 of 26 boxes within 1 px in dark, light and flexoki-dark; 4 of 4 sampled colours equal their role |
+| The other frames (WsNew, Main, MainMinimum, Providers, WsFailed, WsApproval) | Unchanged, within tolerance |
+| Live: an agent edited in the app and run | Owed (`check-live.sh`) |
+

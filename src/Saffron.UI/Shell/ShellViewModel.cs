@@ -164,7 +164,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool ShowsSettings => Stage == AppStage.Ready && SelectedDestination == RailDestination.Settings;
 
-    public bool ShowsAgents => Stage == AppStage.Ready && SelectedDestination == RailDestination.AgentsAndSkills && !IsNotBuilt(SelectedDestination);
+    public bool ShowsAgents => Stage == AppStage.Ready && SelectedDestination == RailDestination.AgentsAndSkills;
 
     /// <summary>A destination that is not built: its rail icon at 40px, its name and "Not in this version yet." (DQ-25, frame Dialogs).</summary>
     public bool ShowsNotBuilt => Stage == AppStage.Ready && IsNotBuilt(SelectedDestination);
@@ -345,7 +345,7 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void CloseWindow() => _windowChrome.Close();
 
-    private static bool IsNotBuilt(RailDestination destination) => destination is RailDestination.Workflows or RailDestination.AgentsAndSkills or RailDestination.RunHistory;
+    private static bool IsNotBuilt(RailDestination destination) => destination is RailDestination.Workflows or RailDestination.RunHistory;
 
     private void UpdateWindowTitle()
     {

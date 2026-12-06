@@ -127,6 +127,12 @@ public static class TextStyles
     /// <summary>The Events view's filter field: Geist 12 (ThreadSingle), not the token field's mono.</summary>
     public const string FilterField = "Control.FilterField";
 
+    /// <summary>The agent file's Markdown view: Geist Mono 12.5 at 1.7, the frame's instructions box (Agents.dc.html).</summary>
+    public const string DefinitionEditor = "Control.DefinitionEditor";
+
+    public const double DefinitionEditorSize = 12.5;
+    public const double DefinitionEditorLineHeight = 1.7;
+
     /// <summary>The composer's 14px text at the frame's 1.6 line height.</summary>
     public const double ComposerInputSize = 14;
     public const double ComposerInputLineHeight = 1.6;
@@ -207,6 +213,7 @@ public static class TextStyles
         resources[Field] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.GeistMono400, Entry.FontSizeProperty, FieldSize);
         resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
         resources[FilterField] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.Geist400, Entry.FontSizeProperty, FilterFieldSize);
+        resources[DefinitionEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, DefinitionEditorSize);
     }
 
     /// <summary>The line-height factor a platform's text engine needs for a CSS line height (see <see cref="TextRendering"/>).</summary>

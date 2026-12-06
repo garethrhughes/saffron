@@ -12,6 +12,7 @@
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              xmlns:w="clr-namespace:Saffron.UI.Workspace"
              xmlns:s="clr-namespace:Saffron.UI.Settings"
+             xmlns:ag="clr-namespace:Saffron.UI.Agents"
              x:Class="Saffron.UI.Shell.ShellPage"
              x:DataType="shell:ShellViewModel">
     <ContentPage.Resources>
@@ -303,6 +304,9 @@
                 <Grid Grid.Column="0" IsVisible="{Binding ShowsSettings}">
                     <s:SettingsPanelView BindingContext="{Binding Settings}" />
                 </Grid>
+                <Grid Grid.Column="0" IsVisible="{Binding ShowsAgents}">
+                    <ag:AgentsPanelView BindingContext="{Binding Agents}" />
+                </Grid>
                 <BoxView Grid.Column="1" WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
                          Color="{DynamicResource Color.BorderColor}" />
             </Grid>
@@ -319,6 +323,11 @@
                             <t:ThreadView BindingContext="{Binding OpenThread}" />
                         </Grid>
                     </Grid>
+                </Grid>
+
+                <!-- Agents and skills (feature 0010). -->
+                <Grid IsVisible="{Binding ShowsAgents}">
+                    <ag:AgentsView BindingContext="{Binding Agents}" />
                 </Grid>
 
                 <!-- Settings: Providers, or a section that is not built. -->
