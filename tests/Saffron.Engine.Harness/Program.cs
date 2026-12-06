@@ -39,6 +39,7 @@ internal static class Usage
         saffron-harness threads --data <folder>
         saffron-harness show    --data <folder> --thread <id>
         saffron-harness turn    --data <folder> --message <text> --project <id> --place worktree|checkout [--base <branch>] [...]
+        saffron-harness turn    ... [--agent <name>]   (an agent file from the project's or the home .saffron/, feature 0007)
         saffron-harness delete  --data <folder> --thread <id> [--canary <text>] [--remove]
         saffron-harness allow-untested --data <folder>
         saffron-harness project-add    --data <folder> --folder <path>

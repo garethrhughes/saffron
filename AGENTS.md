@@ -23,8 +23,8 @@ are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-stream
 **Slice 2 is complete (2026-12-03)** ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools,
 2b permissions, 2c projects, 2d snapshots and the diff, 2e Saffron's own command sandbox (features 0002 to 0006),
 and the design answers of 2026-12-01; the owner answered its review on 2026-12-03. **Slice 3, agents and skills as
-files, is in four parts** ([0048](docs/decisions/0048-slice-3-in-four-parts.md)); 3a, the files, is in progress
-([feature 0007](docs/features/0007-slice-3a-agent-and-skill-files.md)). A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
+files, is in four parts** ([0048](docs/decisions/0048-slice-3-in-four-parts.md)); 3a, the files, is built (2026-12-06;
+[feature 0007](docs/features/0007-slice-3a-agent-and-skill-files.md), infosec review and the live chip scenario owed). A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
 -p:CreateDeb=true`) and installs on Ubuntu 24.04; releases are not set up yet. CI is green on Linux; the Windows and Mac Catalyst jobs are off by the
 owner's decision of 2026-12-03 ([docs/ci.md](docs/ci.md)).
 
@@ -240,6 +240,8 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
 - A button with content is a `ContentButton`. Its hover, pressed, focus and disabled
   looks follow the designer's states table (`ButtonStates`, delta 2026-12-01 item 1); a
   variant whose content draws its own fill swaps it from `ContentButton.PointerState`.
+- `src/Saffron.Yaml` (references `Saffron.Core` only) is the only place YamlDotNet appears; Core reads agent and skill
+  files through its `IYamlReader` (feature 0007).
 - `src/Saffron.Sandbox` (references `Saffron.Core` only) is the only place bwrap arguments and seccomp rules appear;
   `SandboxPlacementTests` holds it. Core's `Commands` runs a command through `ICommandSandbox`.
 - Every per-install name (data folder, `~/.saffron`, keychain service, app id, socket folder, worktree lock and branch

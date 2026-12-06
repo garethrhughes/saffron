@@ -275,16 +275,23 @@ internal static class EngineCommands
         }
         else
         {
-            // Feature 0004: --project <id> --place worktree|checkout [--base <branch>] starts a project thread.
+            // Feature 0004: --project <id> --place worktree|checkout [--base <branch>] starts a project thread. Feature
+            // 0007: --agent <name> runs an agent file from the project's or the home .saffron/.
+            string? agent = Option(arguments, "--agent");
             StartThreadResult started = Option(arguments, "--project") is string project
                 ? await engine.Threads.StartAsync(
                     new ProjectSource(project), message,
                     new Placement(Option(arguments, "--place") == "checkout" ? WorkspaceKind.Checkout : WorkspaceKind.Worktree, Option(arguments, "--base")),
-                    CancellationToken.None)
-                : await engine.Threads.StartAsync(new ScratchpadSource(), message, CancellationToken.None);
+                    agent, CancellationToken.None)
+                : await engine.Threads.StartAsync(new ScratchpadSource(), message, placement: null, agent, CancellationToken.None);
             if (started is not ThreadStarted created)
             {
-                Console.WriteLine($"refused: {((ThreadRefused)started).Reason}");
+                Console.WriteLine(started switch
+                {
+                    AgentRefused refusedAgent => $"refused: {refusedAgent.Reason}",
+                    ThreadRefused refused => $"refused: {refused.Reason}",
+                    _ => $"refused: {started}",
+                });
                 return 1;
             }
 

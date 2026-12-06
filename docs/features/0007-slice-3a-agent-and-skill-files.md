@@ -1,7 +1,7 @@
 # 0007 — Slice 3a: agent and skill files
 
 **Date:** 2026-12-06
-**Status:** Draft. Brief written before the build, on branch `feature/slice-3a-agent-files`.
+**Status:** Built on `main`, 2026-12-06 (steps 1 to 5; section 8 lists what is owed). Infosec review not yet run.
 **Source:** Manual: Gareth Hughes, 2026-12-06, "Lets proceed with 3a today and see how far we get, write the brief",
 after the four-part split ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his
 behalf and accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md), except D-4 and D-8,
@@ -37,7 +37,7 @@ ADR 0011 that a thread copies its definitions when it starts (gap G17). Nothing 
   conversion to JSON Schema (built and tested; first used in 3b).
 - Storage: migration `0006_definitions.sql`, the thread's copy of its agent and skills, by content hash.
 - Core: choosing an agent for a new thread; the thread's turns use the copy (instructions, skills, model, tools).
-- `TurnRequest` gains `Instructions` and `SkillDirectories`; the Claude Code adapter passes them (spawn contract 10).
+- `TurnRequest` gains `InstructionsFile` and `SkillsDirectory`; the Claude Code adapter passes them (spawn contract 10).
 - The tool list: a thread is offered the agent's tools only, as a subset of the folder kind's set; a tool not listed is
   not offered at all (G9).
 - UI: the agent chip gets a menu (the slice 2 `Popover` chip list), showing each agent's name, where it is from and,
@@ -159,23 +159,31 @@ CREATE TABLE thread_definition (      -- what a thread copied
   name TEXT NOT NULL,
   root TEXT NOT NULL,                 -- 'project' | 'home'
   hash TEXT NOT NULL,                 -- the agent file's hash, or the skill's manifest hash
-  manifest_json TEXT,                 -- a skill: [{ path, hash }]
+  position INTEGER NOT NULL,          -- a skill's place in the agent's skills: list
   PRIMARY KEY (thread_id, kind, name));
+CREATE TABLE thread_definition_file ( -- a skill's files: path and content hash
+  thread_id TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+  skill TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL);
 ```
 
+As built: a skill's files are rows of `thread_definition_file`, not a `manifest_json` column, and the thread row has no
+`agent_name`: a thread with an agent has a `thread_definition` row of kind `agent`, one without has none ("assistant").
+
 - When a thread starts with an agent, the agent file and each skill's files are written in the same transaction as the
-  thread row. The thread row gains `agent_name` (null: "assistant").
-- Every turn rebuilds the thread's run folder from the copy when it is missing: `<data>/runs/<thread>/agent.md` and
-  `<data>/runs/<thread>/skills/<name>/...`, files read-only. The database is the record; the folder is a cache.
+  thread row.
+- Every turn rewrites the thread's run folder from the copy: `<data>/runs/<thread>/instructions.md` (the agent body and
+  the Skills section) and `<data>/runs/<thread>/skills/<name>/...`, owner-only files (0600). The database is the
+  record; the folder is a cache.
 - Deleting a thread deletes its `thread_definition` rows (cascade), its run folder, and any `definition_content` row no
   thread refers to any more, in the same deletion path as its snapshots (AC-9).
 - The `step_started` event's agent name is the agent's; its payload gains the agent file's hash.
 
 ## 4. A turn with an agent
 
-- `TurnRequest` gains `Instructions` (string, null when no agent) and `SkillDirectories` (the run folder's skill
-  folders). Core builds `Instructions` as the agent body, then a short "Skills" section listing each skill's name,
-  description and the absolute path of its `SKILL.md`, so the model reads a skill when it needs it.
+- `TurnRequest` gains `InstructionsFile` (the run folder's `instructions.md`, null when no agent) and `SkillsDirectory`
+  (the run folder's `skills/`, null when the agent has no skill). Core writes the instructions as the agent body, then
+  a short "Skills" section listing each skill's name, description and the absolute path of its `SKILL.md`, so the
+  model reads a skill when it needs it.
 - `GrantedTools` is the agent's tools intersected with the folder kind's set (`ScratchpadPolicy.Tools` today), mapped
   to the adapter's names in the adapter. An empty list is a text-only turn, as today.
 - The adapter (`Saffron.Providers.ClaudeCode`), **spawn contract 10**:
@@ -184,7 +192,8 @@ CREATE TABLE thread_definition (      -- what a thread copied
   - accepts any subset of its granted tools, not only the empty or full set, and checks `init` against that subset
     (**V3a-2**);
   - adds the run folder's `skills/` with `--add-dir`; `FolderToolPolicy` allows only reads there and the policy denies
-    `Edit` and `Write` on it; nothing else in the data folder is reachable, and commands still cannot see the data
+    every edit on it (`Edit(//<skills>/**)`, which covers `Write` too); the tools not granted, and the bridge's `run`
+    when commands are not granted, are denied by name, which leaves them out of `init`; nothing else in the data folder is reachable, and commands still cannot see the data
     folder (**V3a-3**).
   - Raising the contract means the preflight counts as not run on the next start, as for every contract change.
 - The bridge denies a call to a tool the turn was not granted with the fixed reason `not_granted`, recorded like other
@@ -197,7 +206,8 @@ CREATE TABLE thread_definition (      -- what a thread copied
   second line, and a problem or "hidden by the project's" in place of the description where there is one; those rows
   are disabled. DQ-8 (what a chevron chip opens) is still open; this follows the existing chip list.
 - The agent is chosen before the first message only; after that the chip shows the name without a menu.
-- Choosing an agent with a `model:` sets the model chip; the user can still change the model before sending.
+- Choosing an agent with a `model:` sets the model chip. As built the model chip still has no menu (DQ-20), so the
+  model cannot be changed before sending; that comes with the model chip's own list.
 - Keyboard: the chip opens with Enter or Space, rows move with the arrow keys, Escape closes; each row has a semantic
   description that includes a disabled row's reason.
 
@@ -226,7 +236,7 @@ Each is run against the real CLI and written into section 9 of this document bef
 | AC-11 | Log canary: an agent body with a marker string; the marker is in no log file |
 | Contract 10 | `SpawnContractTests` (argument golden files with and without instructions, a tool subset); `GitArgumentsTests` and `SandboxPlacementTests` unchanged |
 | UI | View-model tests for the chip list; the chip's menu checked against the reference frame's chip list geometry at both window sizes |
-| Live | `check-live.sh` gains one scenario: a hand-written agent with a code word in its instructions and `tools: [Read]`; the reply has the code word and an Edit request is not offered |
+| Live | As built: `saffron-harness turn --agent` on the real CLI (section 9, "Live"). The `check-live.sh` scenario that drives the chip over AT-SPI is owed (section 8) |
 
 ## Privacy screening
 
@@ -269,7 +279,17 @@ D-6 the limits; D-7 no watcher.
 
 ## 8. What is owed
 
-Filled in at the end of the build.
+- **Infosec review** of steps 3 to 5 (a new kind of content reaches the model; files are copied from a repository).
+- **The `check-live.sh` scenario** that chooses an agent on the chip over AT-SPI. The engine and adapter path is
+  checked live with the harness (section 9); the chip is checked by view-model tests only.
+- **The model chip's list**, so an agent's model can be changed before sending (section 5).
+- **The chip list has no frame.** Its words (`AgentSentences`: "Agents", "This project", "Every project") are
+  placeholders following the project list (DQ-8); the composer chips are not in the fidelity suite's boxes.
+- **CLI 2.1.337** is not in `TestedVersions` (R-055); every check here ran on it.
+- **The Windows and Mac Catalyst lockfiles** of `src/Saffron.App` gain YamlDotNet and are not regenerated on Linux.
+- **Two timing-sensitive tests** failed once each under the whole solution's load and pass alone and in their
+  project's run: `BridgedTurnTests.A_pending_request_suspends_idle_and_the_tool_ceiling_and_the_ceiling_runs_from_the_allow`
+  and `ProviderSettingsTests.A_rejected_token_blocks_the_composer_until_another_is_saved`. Neither touches 3a's code.
 
 ## 9. Check results
 
@@ -285,14 +305,22 @@ see R-055), model haiku, the owner's login, in a scratch folder. Cost about US$0
 - **V3a-3: passes, with a change to section 4.** `--add-dir <run folder>/skills` under
   `blockReadsOutsideWorkingDirectories`: the model read `skills/ci-local/SKILL.md`. An added folder is a working folder
   to the CLI, so it could also be written; Saffron's `FolderToolPolicy` (every file tool goes through the bridge's
-  `approve`) allows `Read`, `Grep` and `Glob` inside it and refuses `Edit` and `Write` there, and the policy adds
-  `Edit(<skills>/**)` and `Write(<skills>/**)` deny rules. A `CLAUDE.md` in the added folder or a skill folder was **not**
+  `approve`) allows `Read`, `Grep` and `Glob` inside it and refuses `Edit` and `Write` there, and the policy adds an
+  `Edit(//<skills>/**)` deny rule (the CLI's `Edit` rules cover every file-editing tool, `Write` included). A `CLAUDE.md` in the added folder or a skill folder was **not**
   loaded, also with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` (which the adapter's built-from-nothing
   environment never sets anyway).
 - **V3a-4: passes.** YamlDotNet (High reputation; its static generator is AOT-tested upstream). 3a uses only its
   representation model (`YamlStream`, no reflection): every node keeps its line for AC-7's reasons, and unknown keys are
   refused by Saffron's own mapping. The trim and AOT analyzers confirm it when the package is added; the lockfiles
   change with it.
+
+- **Live, after the build (contract 10): passes.** `saffron-harness turn --agent reader` on a project's
+  `.saffron/agents/reader.md` (`model: haiku`, `tools: [Read, Grep]`, `skills: [notes]`, instructions "begin your reply
+  with PINEAPPLE"; the skill's `word.txt` held MANGO), My checkout of a folder that is not a repository. The CLI got
+  `--tools Read,Grep`, `Glob`, `Edit`, `Write` and `run` denied by name, `--add-dir` and an `Edit(//…/skills/**)` deny,
+  and `--append-system-prompt-file`; `init` listed `[Grep, Read]`. The model read `SKILL.md` and `word.txt` in the run
+  folder (both `Read` calls allowed by `FolderToolPolicy`) and replied "PINEAPPLE … Your secret word is MANGO". The
+  copy rows named the agent and the skill from `project`; the log held neither word. About US$0.01.
 
 ## Decisions
 
