@@ -107,10 +107,21 @@ public static class PlaceSentences
         _ => "That folder is already open.",
     };
 
-    /// <summary>In place of the composer when a project's folder is missing (DQ-51).</summary>
-    public static string ProjectMissing(string displayPath) => displayPath.Length > 0
-        ? $"This project's folder isn't at {displayPath} any more. Put it back, or remove the project."
-        : "This project's folder isn't where it was any more. Put it back, or remove the project.";
+    /// <summary>The danger button in place of the composer in a thread whose project's folder is missing (delta 2026-12-07, Projects).</summary>
+    public const string DeleteThisThread = "Delete this thread…";
+
+    /// <summary>
+    /// In place of the composer when a project's folder is missing (DQ-51), in three runs: the path is drawn in Geist
+    /// Mono. In a thread it ends "Put it back to carry on, or delete this thread." (delta 2026-12-07, Projects); in the
+    /// new-thread form, where the project can be removed, "Put it back, or remove the project.".
+    /// </summary>
+    public static (string Lead, string Path, string Tail) ProjectMissingRuns(string displayPath, bool inThread)
+    {
+        string end = inThread ? "Put it back to carry on, or delete this thread." : "Put it back, or remove the project.";
+        return displayPath.Length > 0
+            ? ("This project's folder isn't at ", displayPath, $" any more. {end}")
+            : ($"This project's folder isn't where it was any more. {end}", string.Empty, string.Empty);
+    }
 
     /// <summary>
     /// A base branch's age in the base list (DQ-48; Projects.dc.html writes "2 h", "3 d", "5 w"): minutes under an hour,

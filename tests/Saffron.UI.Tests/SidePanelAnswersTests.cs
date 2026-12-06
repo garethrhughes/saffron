@@ -146,6 +146,30 @@ public sealed class SidePanelAnswersTests
         (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Broken, harness.Providers.Words.Runtime + " not found"));
     }
 
+    [Theory]
+    [InlineData(ProviderConnection.SecretStoreUnavailable, "Keychain unavailable")]
+    [InlineData(ProviderConnection.SecretStoreLocked, "Keychain locked")]
+    public void A_keychain_that_cannot_be_used_draws_the_danger_dot_in_the_footer(ProviderConnection connection, string reason)
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", connection))]));
+
+        (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Broken, reason));
+    }
+
+    [Fact]
+    public void A_runtime_not_yet_checked_draws_the_ring_in_the_footer()
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+
+        workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", ProviderConnection.RuntimeNotTrusted))]));
+
+        (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Waiting, harness.Providers.Words.Runtime + " not checked"));
+    }
+
     [Fact]
     public void The_whole_footer_opens_providers()
     {

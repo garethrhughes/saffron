@@ -278,6 +278,24 @@ public static class Metrics
     }
 
     /// <summary>
+    /// In place of the composer when a project's folder is missing (Projects.dc.html, "A thread in a missing project"):
+    /// a card with a 1 px border, radius 12, <c>surface</c>, padding 14, gap 12; a 16 px warn triangle at stroke 2; the
+    /// path in Geist Mono 12.
+    /// </summary>
+    public static class MissingProject
+    {
+        public const double Border = 1;
+        public const double Radius = 12;
+        public const double PaddingAll = 14;
+        public const double Gap = 12;
+        public const double IconSize = 16;
+        public const double IconStroke = 2;
+        public const double PathFontSize = 12;
+
+        public static readonly Thickness Padding = new(PaddingAll);
+    }
+
+    /// <summary>
     /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
     /// <c>pop-shadow</c> at 0 12 32, 4 px padding, at least 240 wide and at most 360 tall; rows 32 px, radius 7,
     /// padding 7 9, a 13 px check column. <see cref="MaxWidth"/> is the frame's widest list (Where it runs, 340), so a
