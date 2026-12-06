@@ -28,7 +28,7 @@ files, is in four parts** ([0048](docs/decisions/0048-slice-3-in-four-parts.md))
 3b, declared output, is built (2026-12-07; [feature 0008](docs/features/0008-slice-3b-declared-output.md), spawn contract 11;
 infosec passed with comments, fixed; the live scenario owed; the returned block is a placeholder, DQ-86).
 3c, import, is built (2026-12-07; [feature 0009](docs/features/0009-slice-3c-import.md)): **slice 3's exit is met** (the imported
-`developer` returned valid JSON live); infosec review owed; the import dialog is a placeholder, DQ-87. A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
+`developer` returned valid JSON live); infosec passed with comments, fixed; the import dialog is a placeholder, DQ-87. A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
 -p:CreateDeb=true`) and installs on Ubuntu 24.04; releases are not set up yet. CI is green on Linux; the Windows and Mac Catalyst jobs are off by the
 owner's decision of 2026-12-03 ([docs/ci.md](docs/ci.md)).
 

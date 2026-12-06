@@ -1,0 +1,312 @@
+using System.Text;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Definitions;
+using Saffron.Core.Definitions.Import;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// The Agents and skills destination's files (feature 0010): list a place's definitions, open one as text, and save it
+/// only when Saffron's parser loads it, never through a link and never over a change made on disk since it was opened.
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    private const string NewAgentName = "new-agent";
+
+    private const string NewAgentTemplate = """
+        ---
+        name: NAME
+        description: What this agent is for, in one line.
+        tools: [Read, Grep, Glob]
+        returns:
+          summary: { type: text }
+        ---
+
+        The agent's instructions, in Markdown.
+        """;
+
+    public Task<DefinitionCatalog> ListDefinitionsAsync(ThreadSource place, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(place);
+        return Task.Run(
+            async () =>
+            {
+                List<DefinitionRoot> roots = Roots(place);
+                IReadOnlyList<AgentListing> listed = await Definitions.ListAgentsAsync(roots, cancellationToken).ConfigureAwait(false);
+                List<DefinitionRow> agents = [.. listed.Select(listing => new DefinitionRow(
+                    new DefinitionRef(DefinitionKind.Agent, listing.Name, OriginOf(listing.Root)),
+                    listing.State == AgentListingState.Ready ? listing.Model : null,
+                    listing.State switch
+                    {
+                        AgentListingState.Hidden => "Hidden by this project's agent of the same name.",
+                        AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
+                        _ => null,
+                    }))];
+                List<DefinitionRow> skills = [];
+                HashSet<string> seen = new(StringComparer.Ordinal);
+                foreach (DefinitionRoot root in roots)
+                {
+                    foreach (string name in SkillNames(root.Path))
+                    {
+                        skills.Add(new DefinitionRow(
+                            new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null,
+                            seen.Add(name) ? null : "Hidden by this project's skill of the same name."));
+                    }
+                }
+
+                string? project = place is ProjectSource { ProjectId: var id } && projects.Find(id) is { } record ? record.Name : null;
+                return new DefinitionCatalog(project, agents, skills);
+            },
+            CancellationToken.None);
+    }
+
+    public Task<DefinitionDocument?> ReadDefinitionAsync(ThreadSource place, DefinitionRef definition, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(definition);
+        return Task.Run(
+            async () =>
+            {
+                if (FileOf(place, definition) is not (string root, string file) || DefinitionStore.HasLinkFrom(root, file) || !File.Exists(file))
+                {
+                    return null;
+                }
+
+                try
+                {
+                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken).ConfigureAwait(false);
+                    string text = DefinitionStore.Decode(bytes);
+                    return new DefinitionDocument(definition, Shown(definition), text, DefinitionStore.Hash(bytes), ProblemOf(definition, text));
+                }
+                catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            },
+            CancellationToken.None);
+    }
+
+    public Task<DefinitionSaveResult> SaveDefinitionAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(text);
+        return Task.Run(
+            async () =>
+            {
+                DefinitionSaveResult result = await SaveCoreAsync(place, definition, text, version, cancellationToken).ConfigureAwait(false);
+                if (result is DefinitionNotSaved refused)
+                {
+                    DefinitionRefused(logger, refused.Reason);
+                }
+                else
+                {
+                    DefinitionSavedLog(logger, definition.Kind);
+                }
+
+                return result;
+            },
+            CancellationToken.None);
+    }
+
+    public Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(place);
+        return Task.Run(
+            () =>
+            {
+                if (ImportRoot(place) is not (string root, ImportTarget target, _) || !ImportWriter.IsWritable(root))
+                {
+                    return (DefinitionSaveResult)new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+                }
+
+                string name = NewAgentName;
+                for (int index = 2; File.Exists(ImportWriter.AgentTarget(root, name)) || DefinitionStore.IsLink(ImportWriter.AgentTarget(root, name)); index++)
+                {
+                    name = $"{NewAgentName}-{index}";
+                }
+
+                try
+                {
+                    Directory.CreateDirectory(root);
+                    string version = ImportWriter.WriteAgent(root, name, replace: false, bytes: Encoding.UTF8.GetBytes(NewAgentTemplate.Replace("name: NAME", "name: " + name, StringComparison.Ordinal) + "\n"));
+                    DefinitionSavedLog(logger, DefinitionKind.Agent);
+                    return new DefinitionSaved(new DefinitionRef(DefinitionKind.Agent, name, target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject), version);
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+                }
+            },
+            CancellationToken.None);
+    }
+
+    private async Task<DefinitionSaveResult> SaveCoreAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
+    {
+        if (FileOf(place, definition) is not (string root, string file))
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Gone);
+        }
+
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length > DefinitionStore.MaxAgentBytes)
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"The file is larger than {DefinitionStore.MaxAgentBytes / 1024} KiB.");
+        }
+
+        if (ProblemOf(definition, text) is string problem)
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, problem);
+        }
+
+        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, file))
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+        }
+
+        if (!File.Exists(file))
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Gone);
+        }
+
+        try
+        {
+            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken).ConfigureAwait(false);
+            if (DefinitionStore.Hash(current) != version)
+            {
+                return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
+            }
+
+            if (definition.Kind == DefinitionKind.Skill)
+            {
+                string folder = Path.GetDirectoryName(file)!;
+                string temporary = Path.Combine(folder, $".save-{Guid.NewGuid():N}");
+                await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
+                File.Move(temporary, file, overwrite: true);
+                return new DefinitionSaved(definition, DefinitionStore.Hash(bytes));
+            }
+
+            string name = AgentParser.Parse(yaml, AgentNameIn(text) + ".md", text).Name;
+            string target = ImportWriter.AgentTarget(root, name);
+            if (name != definition.Name && (File.Exists(target) || DefinitionStore.IsLink(target)))
+            {
+                return new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
+            }
+
+            string saved = ImportWriter.WriteAgent(root, name, bytes, replace: name == definition.Name);
+            if (name != definition.Name)
+            {
+                File.Delete(file);
+            }
+
+            return new DefinitionSaved(definition with { Name = name }, saved);
+        }
+        catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+        }
+    }
+
+    /// <summary>
+    /// Why Saffron's own parser refuses <paramref name="text"/>, with its line; null when it loads. An agent may be renamed
+    /// by its <c>name:</c> (the file follows), so its name is checked against itself; a skill's must stay its folder's.
+    /// </summary>
+    private string? ProblemOf(DefinitionRef definition, string text)
+    {
+        string shown = Path.GetFileName(Shown(definition));
+        try
+        {
+            if (definition.Kind == DefinitionKind.Agent)
+            {
+                AgentParser.Parse(yaml, (AgentNameIn(text) ?? definition.Name) + ".md", text);
+            }
+            else
+            {
+                SkillParser.Parse(yaml, definition.Name, text);
+            }
+
+            return null;
+        }
+        catch (DefinitionFormatException problem)
+        {
+            return new DefinitionProblem(shown, problem.Line, problem.Message).ToString();
+        }
+    }
+
+    /// <summary>The <c>name:</c> an agent's text gives, when it is a name Saffron accepts; null otherwise (the parser then says why).</summary>
+    private static string? AgentNameIn(string text)
+    {
+        foreach (string line in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Skip(1))
+        {
+            if (line.TrimEnd() == "---")
+            {
+                break;
+            }
+
+            if (line.StartsWith("name:", StringComparison.Ordinal) && line[5..].Trim().Trim('"', '\'') is { } name && FrontMatter.NamePattern().IsMatch(name))
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The root and the file of a definition in a place; null when the place has no such root.</summary>
+    private (string Root, string File)? FileOf(ThreadSource place, DefinitionRef definition)
+    {
+        if (!FrontMatter.NamePattern().IsMatch(definition.Name))
+        {
+            return null;
+        }
+
+        DefinitionRootKind kind = definition.Origin == AgentOrigin.Project ? DefinitionRootKind.Project : DefinitionRootKind.Home;
+        if (Roots(place).FirstOrDefault(root => root.Kind == kind) is not { } found)
+        {
+            return null;
+        }
+
+        string file = definition.Kind == DefinitionKind.Agent
+            ? ImportWriter.AgentTarget(found.Path, definition.Name)
+            : Path.Combine(ImportWriter.SkillTarget(found.Path, definition.Name), SkillParser.FileName);
+        return (found.Path, file);
+    }
+
+    private static string Shown(DefinitionRef definition)
+    {
+        string root = definition.Origin == AgentOrigin.Project ? AppIdentity.ProjectFolderName : "~/" + AppIdentity.GlobalFolderName;
+        return definition.Kind == DefinitionKind.Agent
+            ? $"{root}/{DefinitionStore.AgentsFolder}/{definition.Name}.md"
+            : $"{root}/{DefinitionStore.SkillsFolder}/{definition.Name}/{SkillParser.FileName}";
+    }
+
+    private static AgentOrigin OriginOf(DefinitionRootKind root) => root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject;
+
+    /// <summary>The skill folders of a root that have a <c>SKILL.md</c>, in order; no link is entered.</summary>
+    private static IEnumerable<string> SkillNames(string root)
+    {
+        string folder = Path.Combine(root, DefinitionStore.SkillsFolder);
+        if (!Directory.Exists(folder) || DefinitionStore.HasLinkFrom(root, Path.Combine(folder, "_")))
+        {
+            return [];
+        }
+
+        return Directory.EnumerateDirectories(folder)
+            .Where(entry => !DefinitionStore.IsLink(entry) && File.Exists(Path.Combine(entry, SkillParser.FileName)))
+            .Select(Path.GetFileName).OfType<string>()
+            .Where(name => FrontMatter.NamePattern().IsMatch(name))
+            .Order(StringComparer.Ordinal);
+    }
+
+    [LoggerMessage(EventId = 1100, Level = LogLevel.Information, Message = "A definition file was saved ({Kind})")]
+    private static partial void DefinitionSavedLog(ILogger logger, DefinitionKind kind);
+
+    [LoggerMessage(EventId = 1101, Level = LogLevel.Information, Message = "A definition file was not saved: {Reason}")]
+    private static partial void DefinitionRefused(ILogger logger, DefinitionSaveRefusal reason);
+}

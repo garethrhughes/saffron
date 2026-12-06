@@ -95,7 +95,7 @@ public static class ImportSentences
 
         foreach (ImportNotice problem in preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.Problem).Take(NamesShown))
         {
-            rows.Add([new DialogRun("Not imported: "), new DialogRun(problem.Name, DialogRunStyle.Mono), new DialogRun($". {problem.Detail}")]);
+            rows.Add([new DialogRun("Not imported: "), new DialogRun(Clean(problem.Name), DialogRunStyle.Mono), new DialogRun($". {Clean(problem.Detail ?? string.Empty, int.MaxValue)}")]);
         }
 
         int moreProblems = preview.Notices.Count(notice => notice.Kind == ImportNoticeKind.Problem) - NamesShown;
@@ -112,7 +112,12 @@ public static class ImportSentences
             .GroupBy(pair => pair.Tool, pair => pair.Notice, StringComparer.Ordinal)
             .Take(NamesShown))
         {
-            rows.Add([new DialogRun(tool.Key, DialogRunStyle.Mono), new DialogRun(" is left out of "), .. Names(tool.Select(notice => notice.Name)), new DialogRun(": Saffron does not offer it.")]);
+            rows.Add([new DialogRun(Clean(tool.Key), DialogRunStyle.Mono), new DialogRun(" is left out of "), .. Names(tool.Select(notice => notice.Name)), new DialogRun(": Saffron does not offer it.")]);
+        }
+
+        foreach (ImportNotice narrowed in preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.ToolsNarrowed).Take(NamesShown))
+        {
+            rows.Add([new DialogRun(Clean(narrowed.Name), DialogRunStyle.Mono), new DialogRun($" does not get {Clean(narrowed.Detail ?? string.Empty)}: its file forbids them.")]);
         }
 
         Row(ImportNoticeKind.ModelLeftOut, "Their model is left out, as the provider does not list it: ");
@@ -145,6 +150,7 @@ public static class ImportSentences
         ImportRefusal.FolderUnreadable => "The folder could not be read" + (detail is null ? "." : $": {detail}"),
         ImportRefusal.TargetUnwritable => $"Saffron could not write to {(into == ImportTarget.Project ? AppIdentity.ProjectFolderName + "/" : "~/" + AppIdentity.GlobalFolderName + "/")}: it, or its agents or skills folder, is a link or cannot be written." + (detail is null ? string.Empty : $" {detail}"),
         ImportRefusal.SourceChanged => "The folder, or what was already imported, changed after the preview. Nothing was imported; try again.",
+        ImportRefusal.AlreadySaffron => $"This is a {AppIdentity.ProjectFolderName} folder: its agents are already Saffron's. Open its project instead.",
         ImportRefusal.PreviewExpired => "The preview was more than ten minutes old. Nothing was imported; try again.",
         _ => "The agents could not be imported.",
     };
@@ -159,13 +165,29 @@ public static class ImportSentences
                 yield return new DialogRun(", ");
             }
 
-            yield return new DialogRun(all[index], DialogRunStyle.Mono);
+            yield return new DialogRun(Clean(all[index]), DialogRunStyle.Mono);
         }
 
         if (all.Length > NamesShown)
         {
             yield return new DialogRun($" and {all.Length - NamesShown} more");
         }
+    }
+
+    /// <summary>
+    /// A string from the imported folder as the dialog shows it: control and format characters (bidi marks among them)
+    /// become U+FFFD, and it is cut to <paramref name="max"/> characters (infosec 3c, I-1).
+    /// </summary>
+    public static string Clean(string text, int max = 64)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        System.Text.StringBuilder shown = new(Math.Min(text.Length, max));
+        foreach (char character in text.AsSpan(0, Math.Min(text.Length, max)))
+        {
+            shown.Append(char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format ? '\uFFFD' : character);
+        }
+
+        return shown.ToString();
     }
 
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : string.Create(CultureInfo.InvariantCulture, $"{count} {noun}s");

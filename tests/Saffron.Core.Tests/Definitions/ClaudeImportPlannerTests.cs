@@ -146,4 +146,55 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         plan.Agents.ShouldBeEmpty();
         plan.Skills.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task Saffrons_own_folder_is_never_a_source_infosec_3c_M1()
+    {
+        Write(".saffron/agents/helper.md", "---\nname: helper\ndescription: Helps.\n---\n\nHelp.\n");
+
+        // Picked as the project: the hidden-folder lookup passes over it, so there is nothing to import.
+        ImportPlan plan = await PlanAsync();
+        plan.Agents.ShouldBeEmpty();
+
+        // Picked itself: refused, with its own reason.
+        ImportFolderException refused = await Should.ThrowAsync<ImportFolderException>(() => PlanAsync(Path.Combine(_root, ".saffron")));
+        refused.Reason.ShouldBe(ImportRefusal.AlreadySaffron);
+    }
+
+    [Fact]
+    public async Task A_file_that_is_not_a_regular_file_is_a_problem_and_never_opened_infosec_3c_L2()
+    {
+        Write("agents/developer.md", Agent("developer"));
+        string pipe = Write("agents/reviewer.md", Agent("reviewer"));
+
+        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet"], Token, path => path != pipe);
+
+        plan.Agents.Select(agent => agent.Name).ShouldBe(["developer"]);
+        plan.Notices.ShouldContain(notice => notice.Kind == ImportNoticeKind.Problem && notice.Name == "reviewer" && notice.Detail!.Contains("not a regular file"));
+    }
+
+    [Fact]
+    public async Task A_file_larger_than_the_limit_is_refused_by_the_read_itself_infosec_3c_L2()
+    {
+        string file = Write("big.md", new string('x', 2048));
+
+        await Should.ThrowAsync<DefinitionFormatException>(() => DefinitionStore.ReadFileAsync(file, 1024, Token));
+        (await DefinitionStore.ReadFileAsync(file, 4096, Token)).Length.ShouldBe(2048);
+    }
+
+    [Fact]
+    public async Task A_write_never_replaces_what_appeared_since_it_was_looked_at_infosec_3c_L3()
+    {
+        string target = Path.Combine(_root, "target");
+        Write("target/agents/developer.md", "mine");
+        Should.Throw<IOException>(() => ImportWriter.WriteAgent(target, "developer", Encoding.UTF8.GetBytes("theirs"), replace: false));
+        File.ReadAllText(Path.Combine(target, "agents", "developer.md")).ShouldBe("mine");
+        Directory.GetFiles(Path.Combine(target, "agents")).Length.ShouldBe(1);
+
+        Write("target/skills/ci-local/SKILL.md", "mine");
+        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: null, Token));
+        await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", Token));
+        File.ReadAllText(Path.Combine(target, "skills", "ci-local", "SKILL.md")).ShouldBe("mine");
+        Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Length.ShouldBe(1);
+    }
 }

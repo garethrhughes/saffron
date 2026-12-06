@@ -1,0 +1,53 @@
+namespace Saffron.Contracts.Threads;
+
+/// <summary>An agent file or a skill folder, as the Agents and skills destination lists them (feature 0010).</summary>
+public enum DefinitionKind
+{
+    Agent,
+    Skill,
+}
+
+/// <summary>One definition: its kind, its name and which root it is in (the project's or the home <c>.saffron/</c>).</summary>
+public sealed record DefinitionRef(DefinitionKind Kind, string Name, AgentOrigin Origin);
+
+/// <summary>
+/// A row of the destination's side panel. <see cref="Model"/> is an agent's own model, null for the default or a skill;
+/// <see cref="Problem"/> is why it cannot be used (a load problem, or hidden by the project's of the same name).
+/// </summary>
+public sealed record DefinitionRow(DefinitionRef Ref, string? Model, string? Problem);
+
+/// <summary>What the destination lists for a place: the project's name (null for the Scratchpad), its agents and skills.</summary>
+public sealed record DefinitionCatalog(string? ProjectName, IReadOnlyList<DefinitionRow> Agents, IReadOnlyList<DefinitionRow> Skills);
+
+/// <summary>
+/// One file opened in the Markdown view. <see cref="ShownPath"/> is relative to the root's parent (<c>.saffron/agents/developer.md</c>,
+/// or <c>~/.saffron/...</c>), never the full path; <see cref="Version"/> is the SHA-256 of the bytes read, which a save
+/// must name. <see cref="Problem"/> is why Saffron's parser refuses the text, with its line; null when it loads.
+/// </summary>
+public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem);
+
+public abstract record DefinitionSaveResult;
+
+/// <summary>Written. <see cref="Ref"/> names the file now (an agent renamed by its <c>name:</c>), <see cref="Version"/> its new hash.</summary>
+public sealed record DefinitionSaved(DefinitionRef Ref, string Version) : DefinitionSaveResult;
+
+public enum DefinitionSaveRefusal
+{
+    /// <summary>Saffron's parser refuses the text; <see cref="DefinitionNotSaved.Detail"/> is the reason with its line.</summary>
+    Problem,
+
+    /// <summary>The file changed on disk since it was opened.</summary>
+    ChangedOnDisk,
+
+    /// <summary>The new name is already a file.</summary>
+    NameTaken,
+
+    /// <summary>The root, its folder or the file is a link, or cannot be written.</summary>
+    Unwritable,
+
+    /// <summary>The file is no longer there.</summary>
+    Gone,
+}
+
+/// <summary>Nothing was written.</summary>
+public sealed record DefinitionNotSaved(DefinitionSaveRefusal Reason, string? Detail = null) : DefinitionSaveResult;

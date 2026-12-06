@@ -1,0 +1,452 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Agents;
+
+/// <summary>A row of the destination's side panel: an agent with its model, or a skill (feature 0010, section 2).</summary>
+public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayCommand<DefinitionRowViewModel> select) : ObservableObject
+{
+    public DefinitionRow Row { get; } = row;
+
+    public DefinitionRef Ref => Row.Ref;
+
+    public string Name => Row.Ref.Name;
+
+    /// <summary>The agent's model in Geist Mono at the right; empty for a skill, the default model, or a file with a problem.</summary>
+    public string Model => Row.Model ?? string.Empty;
+
+    public bool HasModel => Row.Model is not null;
+
+    public IRelayCommand<DefinitionRowViewModel> SelectCommand { get; } = select;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+}
+
+/// <summary>
+/// The Agents and skills destination (feature 0010): the side panel's list for the place the Workspace is on, and one
+/// definition file open in the Markdown view. Save is Saffron's parser first, never over a change made on disk since the
+/// file was opened; leaving a file with changes asks first. The Form view is slice 8 (its button is drawn, not available).
+/// </summary>
+public sealed partial class AgentsViewModel : ObservableObject, IDisposable
+{
+    public const string PanelTitle = "Agents and skills";
+
+    public const string AgentsLabel = "Agents";
+
+    public const string SkillsLabel = "Skills";
+
+    public const string NewItem = "New agent or skill";
+
+    public const string ImportItem = "Import a skill";
+
+    public const string FormButton = "Form";
+
+    public const string MarkdownButton = "Markdown";
+
+    public const string FormTooltip = "The Form view comes in a later version.";
+
+    public const string SaveButton = "Save";
+
+    public const string TryButton = "Try in a thread";
+
+    public const string ReloadButton = "Reload";
+
+    public const string UsedInLabel = "Used in workflows";
+
+    public const string NotInAWorkflow = "Not in a workflow yet.";
+
+    public const string OnDiskLabel = "On disk";
+
+    public const string ImportCopyButton = "Import a copy";
+
+    public const string NothingOpen = "Choose an agent or a skill.";
+
+    public const string DiscardTitle = "Discard changes?";
+
+    public const string DiscardButton = "Discard";
+
+    public const string CancelButton = "Cancel";
+
+    /// <summary>Save: Ctrl+S, or ⌘S on macOS (DQ-88).</summary>
+    public static readonly KeyChord SaveChord = new(KeyModifiers.Primary, "S");
+
+    private readonly ThreadServices _services;
+    private readonly Func<ThreadSource> _place;
+    private readonly Func<ThreadSource, string, Task> _tryInThread;
+    private readonly Func<ThreadSource, Task<bool>> _import;
+    private readonly RelayCommand<DefinitionRowViewModel> _select;
+    private IDisposable? _saveKey;
+    private string _savedText = string.Empty;
+    private string _version = string.Empty;
+    private int _loads;
+
+    /// <param name="place">Where the Workspace is: the project of its open thread or form, or the Scratchpad.</param>
+    /// <param name="tryInThread">Opens the Workspace on a new thread of the place with the agent named chosen.</param>
+    /// <param name="import">3c's import flow into the place; true when something was imported.</param>
+    public AgentsViewModel(ThreadServices services, Func<ThreadSource> place, Func<ThreadSource, string, Task> tryInThread, Func<ThreadSource, Task<bool>> import)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        _services = services;
+        _place = place;
+        _tryInThread = tryInThread;
+        _import = import;
+        _select = new RelayCommand<DefinitionRowViewModel>(row => _ = SelectAsync(row!));
+        SaveKeyCap = services.Keyboard.Describe(SaveChord);
+    }
+
+    public ObservableCollection<DefinitionRowViewModel> Agents { get; } = [];
+
+    public ObservableCollection<DefinitionRowViewModel> Skills { get; } = [];
+
+    /// <summary>The key cap shown in Save's tooltip.</summary>
+    public string SaveKeyCap { get; }
+
+    /// <summary>Where the list was read from; the destination reads again when the Workspace moves.</summary>
+    [ObservableProperty]
+    public partial ThreadSource Place { get; private set; } = new ScratchpadSource();
+
+    /// <summary>The panel's footer: the frame's line for a project; the home folder's for the Scratchpad.</summary>
+    public string Footer => Place is ProjectSource
+        ? $"Saved under {AppIdentity.ProjectFolderName}/ in the project, so they can be checked in."
+        : $"Saved under ~/{AppIdentity.GlobalFolderName}/, offered in every project.";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(IsAgent), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry))]
+    public partial DefinitionDocument? Document { get; private set; }
+
+    public bool HasDocument => Document is not null;
+
+    public bool IsAgent => Document?.Ref.Kind == DefinitionKind.Agent;
+
+    public string Name => Document?.Ref.Name ?? string.Empty;
+
+    public string ShownPath => Document?.ShownPath ?? string.Empty;
+
+    public string EditorLabel => IsAgent ? "Agent file" : "SKILL.md";
+
+    public string OnDiskText => Document?.Ref.Origin == AgentOrigin.EveryProject
+        ? $"A file in your home {AppIdentity.GlobalFolderName} folder, offered in every project."
+        : $"A file in the project's {AppIdentity.ProjectFolderName} folder, so it can be checked in. Saffron's own format: it still doesn't read other tools' agent files.";
+
+    /// <summary>The Markdown view's text: the whole file, front matter and instructions.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDirty), nameof(CanTry))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial string Text { get; set; } = string.Empty;
+
+    public bool IsDirty => HasDocument && Text != _savedText;
+
+    /// <summary>The line under the editor: why the text does not load, or why it was not saved; empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatus), nameof(CanTry))]
+    public partial string Status { get; private set; } = string.Empty;
+
+    public bool HasStatus => Status.Length > 0;
+
+    /// <summary>The file changed on disk since it was opened: the line offers Reload.</summary>
+    [ObservableProperty]
+    public partial bool ShowsReload { get; private set; }
+
+    /// <summary>Try in a thread: an agent, saved, whose file loads.</summary>
+    public bool CanTry => IsAgent && !IsDirty && Status.Length == 0;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool IsSaving { get; private set; }
+
+    /// <summary>The destination is shown: read the place's list again and take Ctrl+S. Call on the UI thread.</summary>
+    public Task ShowAsync()
+    {
+        _saveKey ??= _services.Keyboard.Register(SaveChord, () =>
+        {
+            if (!SaveCommand.CanExecute(null))
+            {
+                return false;
+            }
+
+            SaveCommand.Execute(null);
+            return true;
+        });
+        return RefreshAsync(keep: Document?.Ref);
+    }
+
+    /// <summary>The destination is left. Call on the UI thread.</summary>
+    public void Hide()
+    {
+        _saveKey?.Dispose();
+        _saveKey = null;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="leave"/> now when nothing is unsaved; otherwise asks first and runs it on Discard (AC-5).
+    /// Call on the UI thread.
+    /// </summary>
+    public void LeaveThen(Action leave)
+    {
+        ArgumentNullException.ThrowIfNull(leave);
+        if (!IsDirty)
+        {
+            leave();
+            return;
+        }
+
+        _ = AskThenAsync(leave);
+    }
+
+    public void Dispose() => Hide();
+
+    /// <summary>Reads the place's list again; opens <paramref name="keep"/> when it is still listed, else the first agent.</summary>
+    public async Task RefreshAsync(DefinitionRef? keep = null)
+    {
+        ThreadSource place = _place();
+        DefinitionCatalog catalog = await Task.Run(() => _services.Threads.ListDefinitionsAsync(place, CancellationToken.None)).ConfigureAwait(false);
+        TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() =>
+        {
+            bool moved = !Equals(Place, place);
+            Place = place;
+            OnPropertyChanged(nameof(Footer));
+            Fill(Agents, catalog.Agents);
+            Fill(Skills, catalog.Skills);
+            DefinitionRowViewModel? open = All().FirstOrDefault(row => Equals(row.Ref, keep))
+                ?? (moved || Document is null ? Agents.FirstOrDefault() : null);
+            if (open is not null && (moved || !Equals(open.Ref, Document?.Ref)) && !IsDirty)
+            {
+                _ = OpenAsync(open);
+            }
+            else if (open is null && moved && !IsDirty)
+            {
+                Close();
+            }
+
+            Mark();
+            shown.SetResult();
+        });
+        await shown.Task.ConfigureAwait(false);
+    }
+
+    private IEnumerable<DefinitionRowViewModel> All() => Agents.Concat(Skills);
+
+    private void Fill(ObservableCollection<DefinitionRowViewModel> rows, IReadOnlyList<DefinitionRow> listed)
+    {
+        rows.Clear();
+        foreach (DefinitionRow row in listed)
+        {
+            rows.Add(new DefinitionRowViewModel(row, _select));
+        }
+    }
+
+    private void Mark()
+    {
+        foreach (DefinitionRowViewModel row in All())
+        {
+            row.IsSelected = Equals(row.Ref, Document?.Ref);
+        }
+    }
+
+    private Task SelectAsync(DefinitionRowViewModel row)
+    {
+        if (Equals(row.Ref, Document?.Ref))
+        {
+            return Task.CompletedTask;
+        }
+
+        LeaveThen(() => _ = OpenAsync(row));
+        return Task.CompletedTask;
+    }
+
+    private async Task OpenAsync(DefinitionRowViewModel row)
+    {
+        int load = Interlocked.Increment(ref _loads);
+        ThreadSource place = Place;
+        DefinitionDocument? document = await Task.Run(() => _services.Threads.ReadDefinitionAsync(place, row.Ref, CancellationToken.None)).ConfigureAwait(false);
+        _services.Ui.Post(() =>
+        {
+            if (load != Volatile.Read(ref _loads))
+            {
+                return;
+            }
+
+            if (document is null)
+            {
+                Close();
+                Status = "The file is gone, or cannot be read.";
+                return;
+            }
+
+            Load(document, row.Row.Problem);
+        });
+    }
+
+    private void Load(DefinitionDocument document, string? rowProblem)
+    {
+        _savedText = document.Text;
+        _version = document.Version;
+        Document = document;
+        Text = document.Text;
+        Status = document.Problem ?? rowProblem ?? string.Empty;
+        ShowsReload = false;
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ShownPath));
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(CanTry));
+        SaveCommand.NotifyCanExecuteChanged();
+        Mark();
+    }
+
+    private void Close()
+    {
+        _savedText = string.Empty;
+        _version = string.Empty;
+        Document = null;
+        Text = string.Empty;
+        Status = string.Empty;
+        ShowsReload = false;
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ShownPath));
+        Mark();
+    }
+
+    private bool CanSave() => IsDirty && !IsSaving;
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task SaveAsync()
+    {
+        if (Document is not { } document)
+        {
+            return;
+        }
+
+        IsSaving = true;
+        string text = Text;
+        ThreadSource place = Place;
+        string version = _version;
+        DefinitionSaveResult result = await Task.Run(() => _services.Threads.SaveDefinitionAsync(place, document.Ref, text, version, CancellationToken.None)).ConfigureAwait(false);
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() =>
+        {
+            IsSaving = false;
+            if (result is DefinitionSaved saved)
+            {
+                _savedText = text;
+                _version = saved.Version;
+                Status = string.Empty;
+                ShowsReload = false;
+                if (!Equals(saved.Ref, document.Ref))
+                {
+                    Document = document with { Ref = saved.Ref, ShownPath = ShownPathOf(document.ShownPath, document.Ref.Name, saved.Ref.Name) };
+                    OnPropertyChanged(nameof(Name));
+                    OnPropertyChanged(nameof(ShownPath));
+                    _ = RefreshAsync(keep: saved.Ref);
+                }
+
+                OnPropertyChanged(nameof(IsDirty));
+                OnPropertyChanged(nameof(CanTry));
+                SaveCommand.NotifyCanExecuteChanged();
+            }
+            else if (result is DefinitionNotSaved refused)
+            {
+                Status = Sentence(refused);
+                ShowsReload = refused.Reason == DefinitionSaveRefusal.ChangedOnDisk;
+            }
+
+            done.SetResult();
+        });
+        await done.Task.ConfigureAwait(false);
+    }
+
+    [RelayCommand]
+    private Task ReloadAsync()
+    {
+        if (All().FirstOrDefault(row => Equals(row.Ref, Document?.Ref)) is { } row)
+        {
+            return OpenAsync(row);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private void NewAgent() => LeaveThen(() => _ = NewAgentCoreAsync());
+
+    private async Task NewAgentCoreAsync()
+    {
+        ThreadSource place = Place;
+        DefinitionSaveResult result = await Task.Run(() => _services.Threads.NewAgentAsync(place, CancellationToken.None)).ConfigureAwait(false);
+        if (result is DefinitionSaved saved)
+        {
+            _services.Ui.Post(() => Close());
+            await RefreshAsync(keep: saved.Ref).ConfigureAwait(false);
+            return;
+        }
+
+        _services.Ui.Post(() => Status = Sentence((DefinitionNotSaved)result));
+    }
+
+    [RelayCommand]
+    private async Task ImportAsync()
+    {
+        if (await _import(Place).ConfigureAwait(false))
+        {
+            await RefreshAsync(keep: Document?.Ref).ConfigureAwait(false);
+        }
+    }
+
+    [RelayCommand]
+    private Task TryInThreadAsync()
+    {
+        if (!CanTry || Document is not { } document)
+        {
+            return Task.CompletedTask;
+        }
+
+        OpensWorkspace?.Invoke(this, EventArgs.Empty);
+        return _tryInThread(Place, document.Ref.Name);
+    }
+
+    /// <summary>Raised when Try in a thread sends the user to the Workspace: the shell switches destination.</summary>
+    public event EventHandler? OpensWorkspace;
+
+    private async Task AskThenAsync(Action leave)
+    {
+        DialogRequest dialog = new(
+            DiscardTitle,
+            [new DialogRun(Name, DialogRunStyle.Strong), new DialogRun(" has changes that are not saved.")],
+            [],
+            [new DialogButton(CancelButton, DialogButtonKind.Ghost), new DialogButton(DiscardButton, DialogButtonKind.Danger)],
+            FocusedButton: 0,
+            CancelButton: 0);
+        if (await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false) == 1)
+        {
+            _services.Ui.Post(() =>
+            {
+                Text = _savedText;
+                leave();
+            });
+        }
+    }
+
+    private static string ShownPathOf(string shown, string before, string after) =>
+        shown.EndsWith("/" + before + ".md", StringComparison.Ordinal) ? shown[..^(before.Length + 3)] + after + ".md" : shown;
+
+    /// <summary>Why a save or a new agent wrote nothing, as the line under the editor says it.</summary>
+    public static string Sentence(DefinitionNotSaved refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return refused.Reason switch
+        {
+            DefinitionSaveRefusal.Problem => $"Not saved. {refused.Detail}",
+            DefinitionSaveRefusal.ChangedOnDisk => "Not saved: the file changed on disk since it was opened.",
+            DefinitionSaveRefusal.NameTaken => "Not saved: an agent of that name is already there.",
+            DefinitionSaveRefusal.Gone => "Not saved: the file is no longer there.",
+            _ => "Not saved: the folder, or the file, is a link or cannot be written.",
+        };
+    }
+}

@@ -96,6 +96,9 @@ internal static partial class ClaudeFormat
             """,
     };
 
+    /// <summary>The tools that change nothing: all an agent that only plans keeps.</summary>
+    private static readonly string[] ReadOnlyTools = ["Read", "Grep", "Glob"];
+
     private static readonly JavaScriptEncoder Readable = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
 
     /// <summary>
@@ -141,6 +144,29 @@ internal static partial class ClaudeFormat
         else
         {
             tools = [.. ScratchpadPolicy.Tools];
+        }
+
+        // Keys that narrow what the agent may do are honoured, never widened (infosec 3c, M-1): a tool the source forbids,
+        // and every tool that changes files when it plans only.
+        HashSet<string> forbidden = new(StringComparer.Ordinal);
+        if (front.Value("disallowedTools") is YamlNode disallowed)
+        {
+            foreach (string tool in ToolList(disallowed))
+            {
+                forbidden.Add(ToolNames.TryGetValue(tool, out string? saffron) ? saffron : tool);
+            }
+        }
+
+        if (front.Value("permissionMode") is YamlScalar { Value: { } mode } && mode.Trim() == "plan")
+        {
+            forbidden.UnionWith(tools.Where(tool => !ReadOnlyTools.Contains(tool)));
+        }
+
+        string[] narrowed = [.. tools.Where(forbidden.Contains)];
+        if (narrowed.Length > 0)
+        {
+            tools.RemoveAll(forbidden.Contains);
+            notices.Add(new ImportNotice(ImportNoticeKind.ToolsNarrowed, name, string.Join(", ", narrowed)));
         }
 
         string? model = null;

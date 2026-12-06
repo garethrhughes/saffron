@@ -61,20 +61,36 @@ internal static class ImportWriter
         }
     }
 
-    /// <summary>Writes the agent file; returns its SHA-256.</summary>
-    public static string WriteAgent(string root, string name, byte[] bytes)
+    /// <summary>
+    /// Writes the agent file; returns its SHA-256. Without <paramref name="replace"/> a file that appeared since the target
+    /// was looked at is never overwritten: the move fails (infosec 3c, L-3).
+    /// </summary>
+    public static string WriteAgent(string root, string name, byte[] bytes, bool replace)
     {
         string folder = Path.Combine(root, DefinitionStore.AgentsFolder);
         Directory.CreateDirectory(folder);
         string target = AgentTarget(root, name);
         string temporary = Path.Combine(folder, $"{TemporaryPrefix}{Guid.NewGuid():N}");
         File.WriteAllBytes(temporary, bytes);
-        File.Move(temporary, target, overwrite: true);
+        try
+        {
+            File.Move(temporary, target, overwrite: replace);
+        }
+        catch (IOException)
+        {
+            File.Delete(temporary);
+            throw;
+        }
+
         return DefinitionStore.Hash(bytes);
     }
 
-    /// <summary>Writes the skill folder whole, replacing one there; returns its manifest hash.</summary>
-    public static string WriteSkill(string root, string name, IReadOnlyList<(string Path, byte[] Bytes)> files)
+    /// <summary>
+    /// Writes the skill folder whole; returns its manifest hash. A folder there is replaced only when
+    /// <paramref name="replacing"/> is its manifest hash, checked again after it is moved aside: otherwise it is put back
+    /// and the write fails (infosec 3c, L-3).
+    /// </summary>
+    public static async Task<string> WriteSkillAsync(string root, string name, IReadOnlyList<(string Path, byte[] Bytes)> files, string? replacing, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(root, DefinitionStore.SkillsFolder);
         Directory.CreateDirectory(folder);
@@ -96,10 +112,32 @@ internal static class ImportWriter
 
         string target = SkillTarget(root, name);
         string? old = null;
-        if (Directory.Exists(target))
+        if (Directory.Exists(target) || DefinitionStore.IsLink(target))
         {
+            if (replacing is null || DefinitionStore.IsLink(target))
+            {
+                Directory.Delete(temporary, recursive: true);
+                throw new IOException("The skill folder appeared after it was looked at.");
+            }
+
             old = Path.Combine(folder, $"{TemporaryPrefix}{Guid.NewGuid():N}");
             Directory.Move(target, old);
+            string? found;
+            try
+            {
+                found = DefinitionStore.ManifestHash(await DefinitionStore.ReadSkillFilesAsync(old, cancellationToken).ConfigureAwait(false));
+            }
+            catch (DefinitionFormatException)
+            {
+                found = null;
+            }
+
+            if (found != replacing)
+            {
+                Directory.Move(old, target);
+                Directory.Delete(temporary, recursive: true);
+                throw new IOException("The skill folder changed after it was looked at.");
+            }
         }
 
         Directory.Move(temporary, target);

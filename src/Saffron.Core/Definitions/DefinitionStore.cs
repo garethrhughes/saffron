@@ -186,7 +186,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
     /// The skill's files, walked one folder at a time so that no link is ever entered (infosec review of 3a, L-5): a link
     /// anywhere is refused before anything under it is read.
     /// </summary>
-    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken)
+    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
     {
         List<SkillFile> files = [];
         long total = 0;
@@ -225,7 +225,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         {
             string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
 
-            byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken).ConfigureAwait(false);
+            byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
             total += bytes.Length;
             if (total > MaxSkillBytes)
             {
@@ -238,11 +238,21 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
         return files;
     }
 
-    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken)
+    /// <summary>
+    /// The file's bytes, at most <paramref name="maxBytes"/>: a link is refused, and so is anything
+    /// <paramref name="isRegularFile"/> says is not a regular file (a pipe would block the read for good; infosec 3c, L-2).
+    /// The read stops one byte past the limit, so a file that grows after its size was looked at is still refused.
+    /// </summary>
+    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
     {
         if (IsLink(file))
         {
             throw new DefinitionFormatException(null, "The file is a symlink.");
+        }
+
+        if (isRegularFile is not null && !isRegularFile(file))
+        {
+            throw new DefinitionFormatException(null, "The file is not a regular file.");
         }
 
         FileInfo info = new(file);
@@ -251,7 +261,31 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
             throw new DefinitionFormatException(null, $"The file is larger than {maxBytes / 1024} KiB.");
         }
 
-        return await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
+        await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous);
+        byte[] buffer = new byte[Math.Min(maxBytes, (int)Math.Max(info.Length, 0)) + 1];
+        int read = 0;
+        while (true)
+        {
+            if (read == buffer.Length)
+            {
+                if (buffer.Length > maxBytes)
+                {
+                    throw new DefinitionFormatException(null, $"The file is larger than {maxBytes / 1024} KiB.");
+                }
+
+                Array.Resize(ref buffer, Math.Min(maxBytes + 1, buffer.Length * 2));
+            }
+
+            int count = await stream.ReadAsync(buffer.AsMemory(read), cancellationToken).ConfigureAwait(false);
+            if (count == 0)
+            {
+                break;
+            }
+
+            read += count;
+        }
+
+        return read == buffer.Length ? buffer : buffer[..read];
     }
 
     internal static string Decode(byte[] bytes)

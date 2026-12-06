@@ -53,6 +53,15 @@ internal sealed partial class ThreadEngine
                     }
                 }
 
+                // One held preview per place (infosec 3c, L-4): a new preview drops the one before it.
+                foreach ((string id, HeldImport held) in _imports)
+                {
+                    if (held.Into == into)
+                    {
+                        _imports.TryRemove(id, out _);
+                    }
+                }
+
                 string previewId = Guid.CreateVersion7(now).ToString("N");
                 _imports[previewId] = new HeldImport(into, folder, planned, now);
                 List<string> agents = [.. planned.Writes(skill: false)];
@@ -109,7 +118,17 @@ internal sealed partial class ThreadEngine
         }
 
         IReadOnlyList<string> models = [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)];
-        ImportPlan plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken).ConfigureAwait(false);
+        ImportPlan plan;
+        try
+        {
+            plan = await ClaudeImportPlanner.PlanAsync(yaml, folder, models, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // A folder that cannot be listed (infosec 3c, L-1): the reason, never the exception's message, which holds the path.
+            throw new ImportFolderException(ImportRefusal.FolderUnreadable, null);
+        }
+
         Dictionary<string, string> written = (await store.ReadImportOriginsAsync(root + Path.DirectorySeparatorChar, cancellationToken).ConfigureAwait(false))
             .ToDictionary(origin => origin.Target, origin => origin.WrittenHash, StringComparer.Ordinal);
         List<(string Name, bool Skill, ImportAction Action)> actions = [];
@@ -148,7 +167,9 @@ internal sealed partial class ThreadEngine
         {
             Directory.CreateDirectory(root);
             ImportWriter.SweepLeftovers(root);
-            foreach (ImportOriginRecord origin in await store.ReadImportOriginsAsync(root + Path.DirectorySeparatorChar, cancellationToken).ConfigureAwait(false))
+            IReadOnlyList<ImportOriginRecord> origins = await store.ReadImportOriginsAsync(root + Path.DirectorySeparatorChar, cancellationToken).ConfigureAwait(false);
+            Dictionary<string, string> writtenHashes = origins.ToDictionary(origin => origin.Target, origin => origin.WrittenHash, StringComparer.Ordinal);
+            foreach (ImportOriginRecord origin in origins)
             {
                 if (!File.Exists(origin.Target) && !Directory.Exists(origin.Target))
                 {
@@ -163,7 +184,9 @@ internal sealed partial class ThreadEngine
                     continue;
                 }
 
-                string hash = ImportWriter.WriteSkill(root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))]);
+                string? replacing = planned.IsUpdate(skill.Name, skill: true) ? writtenHashes.GetValueOrDefault(ImportWriter.SkillTarget(root, skill.Name)) : null;
+                string hash = await ImportWriter.WriteSkillAsync(
+                    root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing, cancellationToken).ConfigureAwait(false);
                 ops.Add(new SetImportOrigin(new ImportOriginRecord(ImportWriter.SkillTarget(root, skill.Name), OriginSkill, skill.Source, skill.SourceHash, hash, rewrite, now)));
                 skills.Add(skill.Name);
             }
@@ -175,7 +198,7 @@ internal sealed partial class ThreadEngine
                     continue;
                 }
 
-                string hash = ImportWriter.WriteAgent(root, agent.Name, System.Text.Encoding.UTF8.GetBytes(rewrite ? agent.Rewritten : agent.Plain));
+                string hash = ImportWriter.WriteAgent(root, agent.Name, System.Text.Encoding.UTF8.GetBytes(rewrite ? agent.Rewritten : agent.Plain), replace: planned.IsUpdate(agent.Name, skill: false));
                 ops.Add(new SetImportOrigin(new ImportOriginRecord(ImportWriter.AgentTarget(root, agent.Name), OriginAgent, agent.Source, agent.SourceHash, hash, rewrite, now)));
                 agents.Add(agent.Name);
             }
@@ -225,6 +248,9 @@ internal sealed partial class ThreadEngine
 
         public bool WillWrite(string name, bool skill) =>
             Actions.Any(action => action.Name == name && action.Skill == skill && action.Action is ImportAction.Write or ImportAction.Update);
+
+        public bool IsUpdate(string name, bool skill) =>
+            Actions.Any(action => action.Name == name && action.Skill == skill && action.Action is ImportAction.Update);
     }
 
     private sealed record HeldImport(ThreadSource Into, string Folder, Planned Planned, DateTimeOffset At);

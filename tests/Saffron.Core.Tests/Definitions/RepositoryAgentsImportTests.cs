@@ -52,12 +52,12 @@ public sealed class RepositoryAgentsImportTests : IDisposable
 
         foreach (PlannedSkill skill in plan.Skills)
         {
-            ImportWriter.WriteSkill(_target, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))]);
+            await ImportWriter.WriteSkillAsync(_target, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing: null, Token);
         }
 
         foreach (PlannedAgent agent in plan.Agents)
         {
-            ImportWriter.WriteAgent(_target, agent.Name, Encoding.UTF8.GetBytes(rewrite ? agent.Rewritten : agent.Plain));
+            ImportWriter.WriteAgent(_target, agent.Name, Encoding.UTF8.GetBytes(rewrite ? agent.Rewritten : agent.Plain), replace: false);
         }
 
         DefinitionStore store = new(Yaml);

@@ -59,6 +59,21 @@ public interface IThreadService
     /// <summary>Does the import previewed as <paramref name="previewId"/>, as written or with Saffron's rewrite (section 5).</summary>
     Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken);
 
+    /// <summary>The agents and skills of <paramref name="place"/>: the project's, then the home ones (feature 0010, AC-2).</summary>
+    Task<DefinitionCatalog> ListDefinitionsAsync(ThreadSource place, CancellationToken cancellationToken);
+
+    /// <summary>One definition's file as text, or null when it is gone or cannot be read.</summary>
+    Task<DefinitionDocument?> ReadDefinitionAsync(ThreadSource place, DefinitionRef definition, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes <paramref name="text"/> as the definition's file when Saffron's parser loads it and the file on disk is still
+    /// <paramref name="version"/> (feature 0010, AC-4).
+    /// </summary>
+    Task<DefinitionSaveResult> SaveDefinitionAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken);
+
+    /// <summary>Makes <c>new-agent.md</c> (or the next free name) from a template in the place's root (AC-7).</summary>
+    Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken);
+
     /// <summary>Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working.</summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 

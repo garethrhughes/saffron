@@ -191,11 +191,12 @@ CREATE TABLE definition_import (
     source_hash  TEXT NOT NULL,     -- SHA-256 of the source bytes (a skill: its manifest hash)
     written_hash TEXT NOT NULL,     -- SHA-256 of what was written (a skill: its manifest hash)
     rewritten    INTEGER NOT NULL,  -- 1 when written with the rewrite
-    imported_at  TEXT NOT NULL
+    imported_at  INTEGER NOT NULL  -- Unix milliseconds; the migration adds CHECK constraints on kind and rewritten
 ) STRICT;
 ```
 
-A row whose target no longer exists is removed at the next import into that root.
+A row whose target no longer exists is removed at the next import into that root. Saffron reserves the prefix `.import-`
+in `agents/` and `skills/`: an import sweeps any entry of that name there (never followed), whatever wrote it (infosec I-2).
 
 ## 7. The engine and the UI
 
@@ -247,7 +248,7 @@ After an import the chip's list opens again with the new agents. A failure is a 
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | `saffron.db` keeps each import's source and target paths (which name the user's home folder), hashes and time (class `internal`). Nothing is logged |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The copied agents and rules are files the user chose; they reach the provider only as 3a's agents do |
-| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Origin rows go with their target file (section 6) or the data folder |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | An origin row is kept until the next import into the same root finds its target gone, or until the data folder is removed (section 6; infosec L-5) |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No network |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
 
@@ -289,4 +290,21 @@ data inventory gains the `definition_import` row with the build.
 - The vendor-words rule (`VendorWordsTests`) keeps the CLI's name out of Core, so the planner does not name the hidden
   folder: a folder with no `agents/` is read through its one hidden subfolder that has `agents/`.
 - A target root is writable only when its parent exists (a project folder, or the home folder).
+
+## 11. Infosec review (2026-12-07)
+
+**Verdict: PASS WITH COMMENTS.** No write, move or delete outside the target root, no link followed, nothing logged
+that should not be. Semgrep was not run by the reviewer; the CI Semgrep job covers the files. All findings fixed:
+
+| # | Finding | Fix |
+|---|---|---|
+| M-1 | Saffron's own `.saffron` could be the source, read with the other tool's default (no `tools:` = every tool); `disallowedTools` and `permissionMode` were dropped | The planner passes over `.saffron` and `.saffron-*` as the hidden source and refuses one picked itself (`AlreadySaffron`); `disallowedTools` is subtracted and `permissionMode: plan` keeps only Read, Grep, Glob, each with a `ToolsNarrowed` notice ("reviewer does not get Bash: its file forbids them.") |
+| L-1 | An unreadable file or folder faulted the preview silently | `UnauthorizedAccessException` is a file's problem; a folder that cannot be listed is `FolderUnreadable`; the UI flow ends in a dialog with the reason whatever fails, never an exception's message |
+| L-2 | A pipe hung the preview; the read was not bounded | Every read in the planner asks the statx reader whether the path is a regular file (a problem otherwise, never opened); every read stops one byte past its limit |
+| L-3 | A write could replace a file that appeared, or delete a skill that changed, in the window before it | A new agent's move does not overwrite; a skill folder is replaced only when its manifest hash, checked after it is moved aside, is the one written, and put back otherwise |
+| L-4 | Held previews had no total limit | One held preview per place; at most 32 MiB in one; listing stops at the limit plus one |
+| L-5 | The retention answer was not quite true | Screening answer and inventory row corrected (rows stay until the next import into that root, or the data folder goes) |
+| I-1 | Source strings reached the dialog unchanged | Control and format characters become U+FFFD, each string cut to 64 |
+| I-2 | The sweep deletes any committed `.import-*` entry | Recorded as Saffron's reserved prefix (section 6) |
+| I-3 | The SQL here said `imported_at TEXT` | Corrected to the migration's `INTEGER` |
 

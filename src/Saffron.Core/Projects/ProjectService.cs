@@ -19,6 +19,12 @@ internal sealed partial class ProjectService(
 {
     private readonly List<ProjectRecord> _projects = [];
 
+    /// <summary>
+    /// Whether a path is a regular file, not followed through a link; null where identities cannot be read, so the caller
+    /// falls back to its other checks.
+    /// </summary>
+    internal Func<string, bool>? RegularFileCheck => files.IsSupported ? path => files.Read(path) is { IsRegularFile: true } : null;
+
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectRecord> stored = await store.ReadProjectsAsync(cancellationToken).ConfigureAwait(false);

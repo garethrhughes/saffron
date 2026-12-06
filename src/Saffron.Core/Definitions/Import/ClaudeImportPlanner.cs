@@ -1,4 +1,5 @@
 using System.Text;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 
 namespace Saffron.Core.Definitions.Import;
@@ -33,7 +34,11 @@ internal static class ClaudeImportPlanner
 
     public const int MaxSkills = 100;
 
-    public static async Task<ImportPlan> PlanAsync(IYamlReader yaml, string folder, IReadOnlyCollection<string> models, CancellationToken cancellationToken)
+    /// <summary>The most one held preview may carry, plain and rewritten together.</summary>
+    public const long MaxHeldBytes = 32L * 1024 * 1024;
+
+    /// <param name="isRegularFile">Whether a path is a regular file; a pipe or a device in the folder is then a problem, never opened (infosec 3c, L-2).</param>
+    public static async Task<ImportPlan> PlanAsync(IYamlReader yaml, string folder, IReadOnlyCollection<string> models, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
     {
         ArgumentNullException.ThrowIfNull(yaml);
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -42,13 +47,19 @@ internal static class ClaudeImportPlanner
             throw new ImportFolderException(ImportRefusal.FolderUnreadable, "The folder is gone, or is a link.");
         }
 
+        if (IsSaffronFolder(root))
+        {
+            throw new ImportFolderException(ImportRefusal.AlreadySaffron, null);
+        }
+
         string from = Path.GetFileName(root);
         string source = root;
         if (!Directory.Exists(Path.Combine(root, DefinitionStore.AgentsFolder)))
         {
             // A project folder that holds the tool's own hidden folder: the one hidden folder with agents in it, whatever its name.
+            // Saffron's own folders are never a source: their files are Saffron's format, where no tools: means none (infosec 3c, M-1).
             string[] hidden = [.. Directory.EnumerateDirectories(root, ".*")
-                .Where(entry => !DefinitionStore.IsLink(entry) && Directory.Exists(Path.Combine(entry, DefinitionStore.AgentsFolder)))];
+                .Where(entry => !IsSaffronFolder(entry) && !DefinitionStore.IsLink(entry) && Directory.Exists(Path.Combine(entry, DefinitionStore.AgentsFolder)))];
             if (hidden.Length == 1)
             {
                 source = hidden[0];
@@ -60,14 +71,14 @@ internal static class ClaudeImportPlanner
         int conflicts = 0;
         List<PlannedSkill> skills = [];
 
-        PlannedSkill? shared = await SharedSkillAsync(source, notices, fingerprint, cancellationToken).ConfigureAwait(false);
+        PlannedSkill? shared = await SharedSkillAsync(source, notices, fingerprint, isRegularFile, cancellationToken).ConfigureAwait(false);
         if (shared is not null)
         {
             skills.Add(shared);
             conflicts += SkillConflicts(shared);
         }
 
-        foreach (PlannedSkill skill in await SkillsAsync(yaml, source, shared is not null, notices, fingerprint, cancellationToken).ConfigureAwait(false))
+        foreach (PlannedSkill skill in await SkillsAsync(yaml, source, shared is not null, notices, fingerprint, isRegularFile, cancellationToken).ConfigureAwait(false))
         {
             skills.Add(skill);
             conflicts += SkillConflicts(skill);
@@ -86,7 +97,7 @@ internal static class ClaudeImportPlanner
 
             try
             {
-                byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken).ConfigureAwait(false);
+                byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
                 string hash = DefinitionStore.Hash(bytes);
                 fingerprint.Add($"{shown}:{hash}");
                 ConvertedAgent converted = ClaudeFormat.ConvertAgent(yaml, Path.GetFileName(file), DefinitionStore.Decode(bytes), shared is not null, models);
@@ -98,10 +109,18 @@ internal static class ClaudeImportPlanner
             {
                 notices.Add(new ImportNotice(ImportNoticeKind.Problem, name, new DefinitionProblem(shown, problem.Line, problem.Message).ToString()));
             }
-            catch (IOException)
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             {
                 notices.Add(new ImportNotice(ImportNoticeKind.Problem, name, $"{shown}: The file cannot be read."));
             }
+        }
+
+        // A preview is held for ten minutes; what one may hold is capped (infosec 3c, L-4).
+        long held = agents.Sum(agent => (long)Encoding.UTF8.GetByteCount(agent.Plain) + Encoding.UTF8.GetByteCount(agent.Rewritten))
+            + skills.Sum(skill => skill.Files.Sum(file => (long)file.Plain.Length + file.Rewritten.Length));
+        if (held > MaxHeldBytes)
+        {
+            throw new ImportFolderException(ImportRefusal.FolderUnreadable, $"The agents and skills come to more than {MaxHeldBytes / (1024 * 1024)} MiB.");
         }
 
         fingerprint.Sort(StringComparer.Ordinal);
@@ -109,7 +128,7 @@ internal static class ClaudeImportPlanner
     }
 
     /// <summary>The shared files as the skill <c>engineering-rules</c> (section 3), or null when there are none or they cannot be read.</summary>
-    private static async Task<PlannedSkill?> SharedSkillAsync(string source, List<ImportNotice> notices, List<string> fingerprint, CancellationToken cancellationToken)
+    private static async Task<PlannedSkill?> SharedSkillAsync(string source, List<ImportNotice> notices, List<string> fingerprint, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
         string rules = Path.Combine(source, ClaudeFormat.RulesFile);
         bool any = File.Exists(rules) || ClaudeFormat.SharedFolders.Any(folder => Directory.Exists(Path.Combine(source, folder)));
@@ -123,7 +142,7 @@ internal static class ClaudeImportPlanner
             List<SkillFile> files = [];
             if (File.Exists(rules))
             {
-                byte[] bytes = await DefinitionStore.ReadFileAsync(rules, DefinitionStore.MaxSkillBytes, cancellationToken).ConfigureAwait(false);
+                byte[] bytes = await DefinitionStore.ReadFileAsync(rules, DefinitionStore.MaxSkillBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
                 files.Add(new SkillFile(ClaudeFormat.RulesFile, bytes, DefinitionStore.Hash(bytes)));
             }
 
@@ -140,7 +159,7 @@ internal static class ClaudeImportPlanner
                     throw new DefinitionFormatException(null, $"{folder} is a symlink.");
                 }
 
-                foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken).ConfigureAwait(false))
+                foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken, isRegularFile).ConfigureAwait(false))
                 {
                     files.Add(file with { Path = $"{folder}/{file.Path}" });
                 }
@@ -175,7 +194,7 @@ internal static class ClaudeImportPlanner
 
     /// <summary>The folder's own skills (section 1), each converted to Saffron's <c>SKILL.md</c>; one that cannot be is a notice.</summary>
     private static async Task<List<PlannedSkill>> SkillsAsync(
-        IYamlReader yaml, string source, bool shared, List<ImportNotice> notices, List<string> fingerprint, CancellationToken cancellationToken)
+        IYamlReader yaml, string source, bool shared, List<ImportNotice> notices, List<string> fingerprint, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
         List<PlannedSkill> skills = [];
         foreach (string folder in Listed(Path.Combine(source, DefinitionStore.SkillsFolder), directories: true, MaxSkills, "skills"))
@@ -189,7 +208,7 @@ internal static class ClaudeImportPlanner
                     throw new DefinitionFormatException(null, $"The skill has the name Saffron gives the shared files, {ClaudeFormat.SharedSkill}.");
                 }
 
-                List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken).ConfigureAwait(false);
+                List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, isRegularFile).ConfigureAwait(false);
                 SkillFile skillFile = files.FirstOrDefault(file => file.Path == SkillParser.FileName)
                     ?? throw new DefinitionFormatException(null, "The skill has no SKILL.md.");
                 string text = DefinitionStore.Decode(skillFile.Bytes);
@@ -219,6 +238,11 @@ internal static class ClaudeImportPlanner
         return skills;
     }
 
+    /// <summary>A folder named as any channel's <c>.saffron</c> folder (<c>.saffron</c>, <c>.saffron-dev</c>).</summary>
+    private static bool IsSaffronFolder(string folder) =>
+        Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { } name
+        && (name == AppIdentity.ProjectFolderName || name.StartsWith(AppIdentity.ProjectFolderName + "-", StringComparison.Ordinal));
+
     /// <summary>The <c>.md</c> files or the folders in <paramref name="folder"/>, in order; a link is skipped and never entered.</summary>
     private static List<string> Listed(string folder, bool directories, int max, string what)
     {
@@ -228,8 +252,8 @@ internal static class ClaudeImportPlanner
         }
 
         List<string> entries = directories
-            ? [.. Directory.EnumerateDirectories(folder).Where(entry => !DefinitionStore.IsLink(entry) && File.Exists(Path.Combine(entry, SkillParser.FileName)))]
-            : [.. Directory.EnumerateFiles(folder, "*.md").Where(entry => !DefinitionStore.IsLink(entry))];
+            ? [.. Directory.EnumerateDirectories(folder).Where(entry => !DefinitionStore.IsLink(entry) && File.Exists(Path.Combine(entry, SkillParser.FileName))).Take(max + 1)]
+            : [.. Directory.EnumerateFiles(folder, "*.md").Where(entry => !DefinitionStore.IsLink(entry)).Take(max + 1)];
         if (entries.Count > max)
         {
             throw new ImportFolderException(ImportRefusal.FolderUnreadable, $"{what} has more than {max} entries.");

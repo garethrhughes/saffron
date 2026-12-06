@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Windowing;
+using Saffron.UI.Agents;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Threads;
@@ -50,7 +51,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _windowChrome = windowChrome;
         _clipboard = clipboard;
         CommandBarShortcut = keyboard.Describe(CommandBarChord);
-        RelayCommand<RailItem> select = new(item => SelectedDestination = item!.Destination);
+        RelayCommand<RailItem> select = new(item => Go(item!.Destination));
         Destinations =
         [
             new RailItem(RailDestination.Workspace, "Workspace", IconPaths.Workspace, select),
@@ -119,7 +120,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string FixtureBanner => $"FIXTURE {FixtureName}: not your real data";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsStartupError), nameof(ShowsWorkspace), nameof(ShowsSettings), nameof(ShowsNotBuilt), nameof(ShowsDestinations), nameof(ShowsSidePanel))]
+    [NotifyPropertyChangedFor(nameof(IsStartupError), nameof(ShowsWorkspace), nameof(ShowsSettings), nameof(ShowsAgents), nameof(ShowsNotBuilt), nameof(ShowsDestinations), nameof(ShowsSidePanel))]
     public partial AppStage Stage { get; private set; } = AppStage.Starting;
 
     /// <summary>The window's title: the open thread's or the page's name, then " — Saffron"; "Saffron" alone otherwise (item 7).</summary>
@@ -129,6 +130,10 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>The Workspace destination, once the engine is ready.</summary>
     [ObservableProperty]
     public partial WorkspaceViewModel? Workspace { get; private set; }
+
+    /// <summary>The Agents and skills destination, once the engine is ready (feature 0010).</summary>
+    [ObservableProperty]
+    public partial AgentsViewModel? Agents { get; private set; }
 
     /// <summary>The Settings destination, once the engine is ready.</summary>
     [ObservableProperty]
@@ -159,6 +164,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool ShowsSettings => Stage == AppStage.Ready && SelectedDestination == RailDestination.Settings;
 
+    public bool ShowsAgents => Stage == AppStage.Ready && SelectedDestination == RailDestination.AgentsAndSkills && !IsNotBuilt(SelectedDestination);
+
     /// <summary>A destination that is not built: its rail icon at 40px, its name and "Not in this version yet." (DQ-25, frame Dialogs).</summary>
     public bool ShowsNotBuilt => Stage == AppStage.Ready && IsNotBuilt(SelectedDestination);
 
@@ -175,6 +182,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         Workspace = workspace;
         Settings = settings;
+        Agents = workspace.Agents;
+        workspace.Agents.OpensWorkspace += (_, _) => SelectedDestination = RailDestination.Workspace;
         workspace.PropertyChanged += (_, args) =>
         {
             switch (args.PropertyName)
@@ -225,6 +234,16 @@ public sealed partial class ShellViewModel : ObservableObject
             return Task.CompletedTask;
         }
 
+        if (SelectedDestination == RailDestination.AgentsAndSkills && Agents is { IsDirty: true } agents)
+        {
+            agents.LeaveThen(() =>
+            {
+                SelectedDestination = RailDestination.Workspace;
+                _ = workspace.OpenNextWaitingAsync();
+            });
+            return Task.CompletedTask;
+        }
+
         SelectedDestination = RailDestination.Workspace;
         return workspace.OpenNextWaitingAsync();
     }
@@ -249,7 +268,41 @@ public sealed partial class ShellViewModel : ObservableObject
     public void OpenProviders()
     {
         Settings?.Select(SettingsViewModel.ProvidersSection);
-        SelectedDestination = RailDestination.Settings;
+        Go(RailDestination.Settings);
+    }
+
+    /// <summary>
+    /// Moves to <paramref name="destination"/>, then runs <paramref name="then"/>; leaving Agents and skills with a file
+    /// that has unsaved changes asks first (feature 0010, AC-5). Call on the UI thread.
+    /// </summary>
+    private void Go(RailDestination destination, Action? then = null)
+    {
+        void Move()
+        {
+            SelectedDestination = destination;
+            then?.Invoke();
+        }
+
+        if (SelectedDestination == RailDestination.AgentsAndSkills && destination != RailDestination.AgentsAndSkills && Agents is { } agents)
+        {
+            agents.LeaveThen(Move);
+            return;
+        }
+
+        Move();
+    }
+
+    partial void OnSelectedDestinationChanged(RailDestination oldValue, RailDestination newValue)
+    {
+        if (oldValue == RailDestination.AgentsAndSkills)
+        {
+            Agents?.Hide();
+        }
+
+        if (newValue == RailDestination.AgentsAndSkills && Agents is { } agents)
+        {
+            _ = agents.ShowAsync();
+        }
     }
 
     partial void OnSelectedDestinationChanged(RailDestination value)
@@ -257,6 +310,7 @@ public sealed partial class ShellViewModel : ObservableObject
         MarkSelection();
         OnPropertyChanged(nameof(ShowsWorkspace));
         OnPropertyChanged(nameof(ShowsSettings));
+        OnPropertyChanged(nameof(ShowsAgents));
         OnPropertyChanged(nameof(ShowsNotBuilt));
         OnPropertyChanged(nameof(NotBuiltTitle));
         OnPropertyChanged(nameof(NotBuiltIcon));
@@ -276,8 +330,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
 
-        SelectedDestination = RailDestination.Workspace;
-        workspace.NewScratchpadThreadCommand.Execute(null);
+        Go(RailDestination.Workspace, () => workspace.NewScratchpadThreadCommand.Execute(null));
     }
 
     [RelayCommand]

@@ -252,6 +252,52 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(ImportResult);
     }
 
+    /// <summary>What <see cref="ListDefinitionsAsync"/> returns, for every place.</summary>
+    public DefinitionCatalog Definitions { get; set; } = new(null, [], []);
+
+    /// <summary>The files <see cref="ReadDefinitionAsync"/> serves, by definition; an absent one reads as null.</summary>
+    public Dictionary<DefinitionRef, DefinitionDocument> DefinitionFiles { get; } = [];
+
+    /// <summary>The places listed, in order.</summary>
+    public List<ThreadSource> DefinitionLists { get; } = [];
+
+    /// <summary>Each save asked for: the definition, the text and the version named.</summary>
+    public List<(DefinitionRef Ref, string Text, string Version)> DefinitionSaves { get; } = [];
+
+    /// <summary>When set, what every save returns; otherwise a save is accepted, its version the text's length.</summary>
+    public DefinitionSaveResult? SaveResult { get; set; }
+
+    /// <summary>What <see cref="NewAgentAsync"/> returns.</summary>
+    public DefinitionSaveResult NewAgentResult { get; set; } = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+
+    public Task<DefinitionCatalog> ListDefinitionsAsync(ThreadSource place, CancellationToken cancellationToken)
+    {
+        DefinitionLists.Add(place);
+        return Task.FromResult(Definitions);
+    }
+
+    public Task<DefinitionDocument?> ReadDefinitionAsync(ThreadSource place, DefinitionRef definition, CancellationToken cancellationToken) =>
+        Task.FromResult(DefinitionFiles.GetValueOrDefault(definition));
+
+    public Task<DefinitionSaveResult> SaveDefinitionAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
+    {
+        DefinitionSaves.Add((definition, text, version));
+        if (SaveResult is { } result)
+        {
+            return Task.FromResult(result);
+        }
+
+        string saved = text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (DefinitionFiles.TryGetValue(definition, out DefinitionDocument? document))
+        {
+            DefinitionFiles[definition] = document with { Text = text, Version = saved, Problem = null };
+        }
+
+        return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(definition, saved));
+    }
+
+    public Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken) => Task.FromResult(NewAgentResult);
+
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
     {
         ThreadHeader header;

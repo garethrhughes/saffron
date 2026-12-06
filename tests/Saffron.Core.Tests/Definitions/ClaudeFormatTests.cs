@@ -221,4 +221,22 @@ public sealed class ClaudeFormatTests
         converted.Description.ShouldBe("Run CI locally.");
         converted.Body.ShouldBe("Run it.");
     }
+
+    [Fact]
+    public void Tools_the_source_forbids_are_left_out_and_named_infosec_3c_M1()
+    {
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", "disallowedTools: Bash, MultiEdit", StringComparison.Ordinal));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read", "Grep", "Glob", "Write"]);
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.ToolsNarrowed, "developer", "Edit, Bash"));
+    }
+
+    [Fact]
+    public void An_agent_that_only_plans_keeps_only_the_tools_that_change_nothing_infosec_3c_M1()
+    {
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", "tools: Read, Write, Bash\npermissionMode: plan", StringComparison.Ordinal));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read"]);
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.ToolsNarrowed, "developer", "Write, Bash"));
+    }
 }

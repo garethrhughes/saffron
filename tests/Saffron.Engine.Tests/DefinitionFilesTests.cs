@@ -1,0 +1,162 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0010 (slice 3d): the Agents and skills destination's files against the engine: listed for a place, opened as
+/// text, saved only when Saffron's parser loads them and never over a change made on disk (AC-2 to AC-4, AC-7, AC-9).
+/// </summary>
+public sealed class DefinitionFilesTests : IAsyncDisposable
+{
+    private const string Developer = "---\nname: developer\ndescription: Builds it.\nmodel: sonnet\ntools: [Read, Edit]\n---\n\nBuild it.\n";
+
+    private readonly EngineFixture _fixture = new();
+
+    public DefinitionFilesTests()
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        Directory.CreateDirectory(_fixture.HomeDirectory);
+        Write("agents/developer.md", Developer);
+        Write("agents/broken.md", "no front matter\n");
+        Write("skills/ci-local/SKILL.md", "---\nname: ci-local\ndescription: Run CI.\n---\n\nRun it.\n");
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+
+    private static readonly ThreadSource Place = new ScratchpadSource();
+
+    private static readonly DefinitionRef DeveloperRef = new(DefinitionKind.Agent, "developer", AgentOrigin.EveryProject);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    private void Write(string relative, string text)
+    {
+        string file = Path.Combine(HomeRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
+    private string Read(string relative) => File.ReadAllText(Path.Combine(HomeRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+    [Fact]
+    public async Task The_place_lists_its_agents_with_their_models_and_problems_and_its_skills()
+    {
+        await _fixture.StartAsync();
+
+        DefinitionCatalog catalog = await Threads.ListDefinitionsAsync(Place, Token);
+
+        catalog.ProjectName.ShouldBeNull();
+        catalog.Agents.Select(row => (row.Ref.Name, row.Model, row.Problem is null)).ShouldBe([("broken", null, false), ("developer", "sonnet", true)]);
+        catalog.Skills.ShouldHaveSingleItem().Ref.ShouldBe(new DefinitionRef(DefinitionKind.Skill, "ci-local", AgentOrigin.EveryProject));
+    }
+
+    [Fact]
+    public async Task A_file_opens_as_its_text_with_its_shown_path_and_version()
+    {
+        await _fixture.StartAsync();
+
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, DeveloperRef, Token)).ShouldNotBeNull();
+
+        document.Text.ShouldBe(Developer);
+        document.ShownPath.ShouldBe($"~/{AppIdentity.GlobalFolderName}/agents/developer.md");
+        document.Problem.ShouldBeNull();
+        DefinitionDocument skill = (await Threads.ReadDefinitionAsync(Place, new DefinitionRef(DefinitionKind.Skill, "ci-local", AgentOrigin.EveryProject), Token)).ShouldNotBeNull();
+        skill.ShownPath.ShouldEndWith("/skills/ci-local/SKILL.md");
+        (await Threads.ReadDefinitionAsync(Place, new DefinitionRef(DefinitionKind.Agent, "broken", AgentOrigin.EveryProject), Token))!.Problem!.ShouldContain("line 1");
+        (await Threads.ReadDefinitionAsync(Place, DeveloperRef with { Name = "../escape" }, Token)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Save_writes_only_text_that_loads_and_never_over_a_change_on_disk()
+    {
+        await _fixture.StartAsync();
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, DeveloperRef, Token))!;
+
+        DefinitionNotSaved problem = (await Threads.SaveDefinitionAsync(Place, DeveloperRef, "---\nname: developer\n---\n", document.Version, Token)).ShouldBeOfType<DefinitionNotSaved>();
+        problem.Reason.ShouldBe(DefinitionSaveRefusal.Problem);
+        problem.Detail!.ShouldContain("developer.md");
+        Read("agents/developer.md").ShouldBe(Developer);
+
+        string edited = Developer.Replace("Build it.", "Build it well.", StringComparison.Ordinal);
+        DefinitionSaved saved = (await Threads.SaveDefinitionAsync(Place, DeveloperRef, edited, document.Version, Token)).ShouldBeOfType<DefinitionSaved>();
+        Read("agents/developer.md").ShouldBe(edited);
+        saved.Version.ShouldNotBe(document.Version);
+
+        // The version saved against is now stale: the next save with it is refused, and the file kept.
+        File.WriteAllText(Path.Combine(HomeRoot, "agents", "developer.md"), Developer + "\nChanged elsewhere.\n");
+        (await Threads.SaveDefinitionAsync(Place, DeveloperRef, edited, saved.Version, Token)).ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk));
+        Read("agents/developer.md").ShouldEndWith("Changed elsewhere.\n");
+        Directory.GetFiles(Path.Combine(HomeRoot, "agents")).Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_new_name_moves_the_file_unless_that_name_is_taken()
+    {
+        await _fixture.StartAsync();
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, DeveloperRef, Token))!;
+        Write("agents/builder.md", Developer.Replace("name: developer", "name: builder", StringComparison.Ordinal));
+
+        (await Threads.SaveDefinitionAsync(Place, DeveloperRef, Developer.Replace("name: developer", "name: builder", StringComparison.Ordinal), document.Version, Token))
+            .ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken));
+        File.Delete(Path.Combine(HomeRoot, "agents", "builder.md"));
+
+        DefinitionSaved saved = (await Threads.SaveDefinitionAsync(Place, DeveloperRef, Developer.Replace("name: developer", "name: maker", StringComparison.Ordinal), document.Version, Token))
+            .ShouldBeOfType<DefinitionSaved>();
+        saved.Ref.ShouldBe(DeveloperRef with { Name = "maker" });
+        File.Exists(Path.Combine(HomeRoot, "agents", "developer.md")).ShouldBeFalse();
+        Read("agents/maker.md").ShouldContain("name: maker");
+    }
+
+    [Fact]
+    public async Task A_link_is_never_written_through()
+    {
+        await _fixture.StartAsync();
+        string outside = Path.Combine(_fixture.Root, "outside.md");
+        File.WriteAllText(outside, Developer);
+        File.CreateSymbolicLink(Path.Combine(HomeRoot, "agents", "linked.md"), outside);
+        DefinitionRef linked = DeveloperRef with { Name = "linked" };
+
+        (await Threads.ReadDefinitionAsync(Place, linked, Token)).ShouldBeNull();
+        DefinitionSaveResult result = await Threads.SaveDefinitionAsync(Place, linked, Developer.Replace("name: developer", "name: linked", StringComparison.Ordinal), "any", Token);
+        result.ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable));
+        File.ReadAllText(outside).ShouldBe(Developer);
+    }
+
+    [Fact]
+    public async Task New_agent_makes_the_next_free_name_from_a_template_that_loads()
+    {
+        await _fixture.StartAsync();
+
+        DefinitionSaved first = (await Threads.NewAgentAsync(Place, Token)).ShouldBeOfType<DefinitionSaved>();
+        DefinitionSaved second = (await Threads.NewAgentAsync(Place, Token)).ShouldBeOfType<DefinitionSaved>();
+
+        (first.Ref.Name, second.Ref.Name).ShouldBe(("new-agent", "new-agent-2"));
+        (await Threads.ReadDefinitionAsync(Place, second.Ref, Token))!.Problem.ShouldBeNull();
+        (await Threads.ListAgentsAsync(Place, Token)).ShouldContain(agent => agent.Name == "new-agent-2" && agent.CanChoose);
+    }
+
+    [Fact]
+    public async Task No_content_or_path_reaches_a_log()
+    {
+        await _fixture.StartAsync();
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, DeveloperRef, Token))!;
+        await Threads.SaveDefinitionAsync(Place, DeveloperRef, Developer + "\nSECRET-3d-MARKER\n", document.Version, Token);
+        await Threads.SaveDefinitionAsync(Place, DeveloperRef, "SECRET-3d-MARKER", "stale", Token);
+
+        await _fixture.Engine.StopAsync(Token);
+
+        string log = string.Concat(await Task.WhenAll(Directory.EnumerateFiles(_fixture.LogDirectory).Select(file => File.ReadAllTextAsync(file, Token))));
+        log.ShouldNotContain("SECRET-3d-MARKER");
+        log.ShouldNotContain(HomeRoot);
+        log.ShouldContain("A definition file was saved");
+        log.ShouldContain("A definition file was not saved");
+    }
+}

@@ -125,6 +125,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     {
         _workspace = workspace;
         _services = services;
+        Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync);
         _folders = folders;
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
@@ -137,6 +138,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
 
     /// <summary>The window's one modal dialog, which the window draws over everything (frame Dialogs).</summary>
     public DialogPresenter Dialogs => _services.Dialogs;
+
+    /// <summary>The Agents and skills destination, which lists the place this Workspace is on (feature 0010).</summary>
+    public Agents.AgentsViewModel Agents { get; }
 
     /// <summary>Where a notice's Copy commands puts them (R-056). None: the notice offers OK only.</summary>
     public IClipboardWriter? Clipboard { get; init; }
@@ -280,41 +284,8 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     public async Task ImportAgentsAsync(NewThreadViewModel form, ThreadSource into)
     {
         ArgumentNullException.ThrowIfNull(form);
-        if (Interlocked.Exchange(ref _picking, 1) == 1)
+        if (await ImportFromFolderAsync(into).ConfigureAwait(false))
         {
-            return;
-        }
-
-        try
-        {
-            string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
-            if (folder is null)
-            {
-                return;
-            }
-
-            ImportPreviewResult result = await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false);
-            ImportTarget target = into is ProjectSource ? ImportTarget.Project : ImportTarget.EveryProject;
-            if (result is not ImportPreview preview)
-            {
-                ImportRefused refused = (ImportRefused)result;
-                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(refused.Reason, refused.Detail, target)).ConfigureAwait(false);
-                return;
-            }
-
-            DialogRequest dialog = ImportSentences.PreviewDialog(preview);
-            if (ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false)) is not bool rewrite)
-            {
-                return;
-            }
-
-            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(preview.Id, rewrite, CancellationToken.None)).ConfigureAwait(false);
-            if (done is ImportFailed failed)
-            {
-                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target)).ConfigureAwait(false);
-                return;
-            }
-
             _services.Ui.Post(() =>
             {
                 if (ReferenceEquals(Current, form))
@@ -322,6 +293,59 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
                     form.ShowAgentsAgain();
                 }
             });
+        }
+    }
+
+    /// <summary>
+    /// The import's flow for any caller (the agent list, the Agents and skills destination): true when something was
+    /// imported. Whatever goes wrong is said in a dialog with its reason, never an exception's message (infosec 3c, L-1).
+    /// </summary>
+    public async Task<bool> ImportFromFolderAsync(ThreadSource into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        if (Interlocked.Exchange(ref _picking, 1) == 1)
+        {
+            return false;
+        }
+
+        ImportTarget target = into is ProjectSource ? ImportTarget.Project : ImportTarget.EveryProject;
+        try
+        {
+            string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
+            if (folder is null)
+            {
+                return false;
+            }
+
+            ImportPreviewResult result = await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false);
+            if (result is not ImportPreview preview)
+            {
+                ImportRefused refused = (ImportRefused)result;
+                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(refused.Reason, refused.Detail, target)).ConfigureAwait(false);
+                return false;
+            }
+
+            DialogRequest dialog = ImportSentences.PreviewDialog(preview);
+            if (ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false)) is not bool rewrite)
+            {
+                return false;
+            }
+
+            ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(preview.Id, rewrite, CancellationToken.None)).ConfigureAwait(false);
+            if (done is ImportFailed failed)
+            {
+                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target)).ConfigureAwait(false);
+                return false;
+            }
+
+            return true;
+        }
+#pragma warning disable CA1031 // The last line of the flow: any failure becomes the generic reason in a dialog, its message never shown.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(ImportRefusal.FolderUnreadable, null, target)).ConfigureAwait(false);
+            return false;
         }
         finally
         {
@@ -354,6 +378,38 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     /// <summary>The rail's "New thread": a new Scratchpad thread. A project is never offered in slice 1.</summary>
     [RelayCommand]
     public Task NewScratchpadThreadAsync() => SelectAsync(new NewThreadSelected(new ScratchpadSource()));
+
+    /// <summary>
+    /// Where the Workspace is (feature 0010, AC-2): the new-thread form's place, or the project of the open thread; the
+    /// Scratchpad otherwise.
+    /// </summary>
+    public ThreadSource CurrentPlace => _snapshot.Selection switch
+    {
+        NewThreadSelected fresh => fresh.Source,
+        ThreadSelected open when _snapshot.Projects.FirstOrDefault(project => project.Threads.Any(thread => thread.Id == open.Id)) is { } project
+            => new ProjectSource(project.Id),
+        _ => new ScratchpadSource(),
+    };
+
+    /// <summary>"Try in a thread" (feature 0010, section 4): a new thread of the place, with the agent chosen as the list would.</summary>
+    public async Task NewThreadWithAgentAsync(ThreadSource place, string agent)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        _pendingAgent = (place, agent);
+        await SelectAsync(new NewThreadSelected(place)).ConfigureAwait(false);
+        _services.Ui.Post(ApplyPendingAgent);
+    }
+
+    private (ThreadSource Place, string Agent)? _pendingAgent;
+
+    private void ApplyPendingAgent()
+    {
+        if (_pendingAgent is ({ } place, { } agent) && Current is NewThreadViewModel form && Equals(form.Source, place))
+        {
+            _pendingAgent = null;
+            _ = form.ChooseAgentNamedAsync(agent);
+        }
+    }
 
     public void Dispose()
     {
@@ -484,6 +540,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
                 form.SetProjects(_snapshot.Projects);
                 Current = form;
                 form.Activate();
+                ApplyPendingAgent();
                 break;
             default:
                 Current = null;

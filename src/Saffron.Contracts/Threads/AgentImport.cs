@@ -36,6 +36,9 @@ public enum ImportNoticeKind
 
     /// <summary>Relative links to files the import does not bring; <see cref="ImportNotice.Detail"/> is the count.</summary>
     LinksNotBrought,
+
+    /// <summary>Tools the source forbids (<c>disallowedTools</c>, or it only plans) are left out; <see cref="ImportNotice.Detail"/> lists them.</summary>
+    ToolsNarrowed,
 }
 
 /// <param name="Name">The agent or skill the notice is about.</param>
@@ -71,6 +74,9 @@ public enum ImportRefusal
 
     /// <summary>The preview is no longer held (ten minutes, or a restart).</summary>
     PreviewExpired,
+
+    /// <summary>The folder is Saffron's own <c>.saffron</c> folder: its agents are already Saffron's.</summary>
+    AlreadySaffron,
 }
 
 public sealed record ImportRefused(ImportRefusal Reason, string? Detail = null) : ImportPreviewResult;
