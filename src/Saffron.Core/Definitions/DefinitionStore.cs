@@ -7,7 +7,8 @@ namespace Saffron.Core.Definitions;
 /// Reads agents and skills from a list of roots, project first (feature 0007, section 2). Files are read when needed;
 /// nothing is watched (D-7). A symlink is never followed (section 1.4). Never logs a file's content.
 /// </summary>
-public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
+/// <param name="isRegularFile">Whether a path is a regular file; a pipe or device in a definitions folder is then a problem, never opened (infosec 3d, L-3).</param>
+public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegularFile = null) : IDefinitionStore
 {
     public const string AgentsFolder = "agents";
     public const string SkillsFolder = "skills";
@@ -117,7 +118,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
                 throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
             }
 
-            byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken).ConfigureAwait(false);
+            byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
             AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             description = agent.Description;
 
@@ -166,7 +167,7 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
                     throw new DefinitionFormatException(null, "The skill's folder, or a folder on its way, is a symlink.");
                 }
 
-                List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken).ConfigureAwait(false);
+                List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken, isRegularFile).ConfigureAwait(false);
                 SkillFile skillFile = files.Find(file => file.Path == SkillParser.FileName)
                     ?? throw new DefinitionFormatException(null, "The skill's folder has no SKILL.md.");
                 SkillDefinition skill = SkillParser.Parse(yaml, name, Decode(skillFile.Bytes));

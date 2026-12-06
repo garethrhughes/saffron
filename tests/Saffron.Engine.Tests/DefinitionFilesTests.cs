@@ -176,4 +176,69 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
         (await File.ReadAllTextAsync(_fixture.Provider.Requests[0].InstructionsFile!, Token)).ShouldContain("EDITED-IN-3D: build it in one commit.");
         _fixture.Provider.Requests[0].GrantedTools.ShouldBe(["Read", "Edit"]);
     }
+
+    [Fact]
+    public async Task A_skill_saves_in_place_and_leaves_no_temporary_file_infosec_3d_L1()
+    {
+        await _fixture.StartAsync();
+        DefinitionRef skill = new(DefinitionKind.Skill, "ci-local", AgentOrigin.EveryProject);
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, skill, Token))!;
+        string edited = document.Text + "\nAnd check it.\n";
+
+        (await Threads.SaveDefinitionAsync(Place, skill, edited, document.Version, Token)).ShouldBeOfType<DefinitionSaved>();
+        (await Threads.SaveDefinitionAsync(Place, skill, edited.Replace("name: ci-local", "name: other", StringComparison.Ordinal), "stale", Token))
+            .ShouldBeOfType<DefinitionNotSaved>().Reason.ShouldBe(DefinitionSaveRefusal.Problem);
+
+        Read("skills/ci-local/SKILL.md").ShouldBe(edited);
+        Directory.GetFiles(Path.Combine(HomeRoot, "skills", "ci-local")).Select(Path.GetFileName).ShouldBe(["SKILL.md"]);
+    }
+
+    [Theory]
+    [InlineData("developer\n")]
+    [InlineData("../developer")]
+    [InlineData("agents/developer")]
+    public async Task A_name_Saffron_would_not_write_reaches_no_path_infosec_3d_I2(string name)
+    {
+        await _fixture.StartAsync();
+        DefinitionRef odd = DeveloperRef with { Name = name };
+
+        (await Threads.ReadDefinitionAsync(Place, odd, Token)).ShouldBeNull();
+        (await Threads.SaveDefinitionAsync(Place, odd, Developer, "any", Token)).ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.Gone));
+        Read("agents/developer.md").ShouldBe(Developer);
+    }
+
+    [Fact]
+    public async Task A_rename_keeps_the_old_file_when_it_changed_after_it_was_opened_infosec_3d_L4()
+    {
+        await _fixture.StartAsync();
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, DeveloperRef, Token))!;
+        File.WriteAllText(Path.Combine(HomeRoot, "agents", "developer.md"), Developer + "\nChanged elsewhere.\n");
+
+        // The version check refuses first; the old file is never deleted unread.
+        (await Threads.SaveDefinitionAsync(Place, DeveloperRef, Developer.Replace("name: developer", "name: maker", StringComparison.Ordinal), document.Version, Token))
+            .ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk));
+        Read("agents/developer.md").ShouldEndWith("Changed elsewhere.\n");
+        File.Exists(Path.Combine(HomeRoot, "agents", "maker.md")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_pipe_named_like_an_agent_is_never_opened_infosec_3d_L3()
+    {
+        // A real pipe, which statx calls not regular (StatxFileIdentityReaderTests holds that); the fake is told so here.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "mkfifo is Linux here.");
+        string pipe = Path.Combine(HomeRoot, "agents", "pipe.md");
+        using (System.Diagnostics.Process fifo = System.Diagnostics.Process.Start("mkfifo", pipe))
+        {
+            await fifo.WaitForExitAsync(Token);
+        }
+
+        _fixture.Files.NotRegular(pipe);
+
+        await _fixture.StartAsync();
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+
+        (await Threads.ReadDefinitionAsync(Place, DeveloperRef with { Name = "pipe" }, Token).WaitAsync(limit.Token)).ShouldBeNull();
+        (await Threads.ListDefinitionsAsync(Place, Token).WaitAsync(limit.Token)).Agents.Single(row => row.Ref.Name == "pipe").Problem.ShouldNotBeNull();
+    }
 }

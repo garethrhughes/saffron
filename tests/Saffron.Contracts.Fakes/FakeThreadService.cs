@@ -262,7 +262,7 @@ public sealed class FakeThreadService : IThreadService
     public List<ThreadSource> DefinitionLists { get; } = [];
 
     /// <summary>Each save asked for: the definition, the text and the version named.</summary>
-    public List<(DefinitionRef Ref, string Text, string Version)> DefinitionSaves { get; } = [];
+    public List<(ThreadSource Place, DefinitionRef Ref, string Text, string Version)> DefinitionSaves { get; } = [];
 
     /// <summary>When set, what every save returns; otherwise a save is accepted, its version the text's length.</summary>
     public DefinitionSaveResult? SaveResult { get; set; }
@@ -281,7 +281,7 @@ public sealed class FakeThreadService : IThreadService
 
     public Task<DefinitionSaveResult> SaveDefinitionAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
     {
-        DefinitionSaves.Add((definition, text, version));
+        DefinitionSaves.Add((place, definition, text, version));
         if (SaveResult is { } result)
         {
             return Task.FromResult(result);

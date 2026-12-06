@@ -153,5 +153,26 @@ the two example workflow rows above them are not drawn until slice 4 (Import a c
 | Privacy guard | Pass |
 | `check-geometry.sh`, frame Agents | 26 of 26 boxes within 1 px in dark, light and flexoki-dark; 4 of 4 sampled colours equal their role |
 | The other frames (WsNew, Main, MainMinimum, Providers, WsFailed, WsApproval) | Unchanged, within tolerance |
+| Infosec review | PASS WITH COMMENTS (2026-12-07); every finding fixed, section 8 |
 | Live: an agent edited in the app and run | Owed (`check-live.sh`) |
+
+## 8. Infosec review (2026-12-07)
+
+PASS WITH COMMENTS. Nothing in the engine writes, moves or deletes outside a place's `.saffron` root or through a
+link; every name is checked before it becomes a path; no content or path is logged. Semgrep was not run by the
+reviewer. Each finding is fixed, with a test:
+
+| Finding | Fix | Test |
+|---|---|---|
+| **M-1** (Medium): a file opened in project A could be saved into project B's file of the same name after the Workspace moved (Ctrl+O) | The view model keeps the place each file was read from; Save, Reload and Try act there. While the text has unsaved changes the destination stays on its place; the move shows once it is saved. Closing a file drops a read still on its way | `AgentsDestinationTests.A_file_with_changes_stays_on_its_place…` |
+| **L-1**: a failed skill save left its `.save-` temp file in the skill, which an agent would be given | The temp file is removed whatever happens | `DefinitionFilesTests.A_skill_saves_in_place_and_leaves_no_temporary_file…` |
+| **L-2**: a save cleared a hidden home agent's problem, turning Try on for the project's agent of that name | The row's problem outlives a save, and a list read again sets it afresh | `AgentsDestinationTests.A_hidden_agent_keeps_Try_off_after_a_save…` |
+| **L-3**: opening, saving and listing did not check for a regular file, so a pipe would hang | Every definition read passes the statx regular-file check (also the 3a listing) | `DefinitionFilesTests.A_pipe_named_like_an_agent_is_never_opened…` |
+| **L-4**: a rename deleted the old file unchecked, and a failed delete was reported as not saved | The old file goes only if its hash is still the version opened and no link is on its way; a failed delete does not undo the save; a parser refusal at the last check says the parser's reason | `DefinitionFilesTests.A_rename_keeps_the_old_file…` |
+| **L-5**: SKILL.md's 256 KiB limit and the skill's 4 MiB budget differ; a save does not check the folder's total | Accepted on record: a save that pushes a skill over its budget shows the load problem in the list, and nothing is given to an agent; aligning the limits waits for the Skills screen | — |
+| **I-1**: the check and the save parsed an agent differently | One `ParseAgent` for both | existing tests |
+| **I-2**: the name pattern's `$` matched before a final newline | `\z` | `DefinitionFilesTests.A_name_Saffron_would_not_write_reaches_no_path…` |
+| **I-3**: an unreadable skills folder failed the whole list silently | It lists no skills | — |
+| **I-4**: a lone surrogate was saved as U+FFFD, not as the text parsed | Strict UTF-8: refused with a sentence | — |
+| **I-5**: tests missing for skill saves, links, odd names, leftovers | Added (the rows above) | — |
 

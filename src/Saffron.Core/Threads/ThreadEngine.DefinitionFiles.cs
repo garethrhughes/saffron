@@ -15,6 +15,8 @@ internal sealed partial class ThreadEngine
 {
     private const string NewAgentName = "new-agent";
 
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     private const string NewAgentTemplate = """
         ---
         name: NAME
@@ -49,7 +51,7 @@ internal sealed partial class ThreadEngine
                 HashSet<string> seen = new(StringComparer.Ordinal);
                 foreach (DefinitionRoot root in roots)
                 {
-                    foreach (string name in SkillNames(root.Path))
+                    foreach (string name in SafeSkillNames(root.Path))
                     {
                         skills.Add(new DefinitionRow(
                             new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null,
@@ -78,7 +80,7 @@ internal sealed partial class ThreadEngine
 
                 try
                 {
-                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken).ConfigureAwait(false);
+                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
                     string text = DefinitionStore.Decode(bytes);
                     return new DefinitionDocument(definition, Shown(definition), text, DefinitionStore.Hash(bytes), ProblemOf(definition, text));
                 }
@@ -154,7 +156,17 @@ internal sealed partial class ThreadEngine
             return new DefinitionNotSaved(DefinitionSaveRefusal.Gone);
         }
 
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        byte[] bytes;
+        try
+        {
+            // Strict: a lone surrogate is refused, so the bytes written are exactly the text parsed (infosec 3d, I-4).
+            bytes = StrictUtf8.GetBytes(text);
+        }
+        catch (EncoderFallbackException)
+        {
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "The text has a character that cannot be saved as UTF-8.");
+        }
+
         if (bytes.Length > DefinitionStore.MaxAgentBytes)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"The file is larger than {DefinitionStore.MaxAgentBytes / 1024} KiB.");
@@ -177,7 +189,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken).ConfigureAwait(false);
+            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
             if (DefinitionStore.Hash(current) != version)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
@@ -187,12 +199,24 @@ internal sealed partial class ThreadEngine
             {
                 string folder = Path.GetDirectoryName(file)!;
                 string temporary = Path.Combine(folder, $".save-{Guid.NewGuid():N}");
-                await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
-                File.Move(temporary, file, overwrite: true);
+                try
+                {
+                    await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
+                    File.Move(temporary, file, overwrite: true);
+                }
+                finally
+                {
+                    // A failed save leaves nothing in the skill, which the agent would otherwise be given (infosec 3d, L-1).
+                    if (File.Exists(temporary))
+                    {
+                        File.Delete(temporary);
+                    }
+                }
+
                 return new DefinitionSaved(definition, DefinitionStore.Hash(bytes));
             }
 
-            string name = AgentParser.Parse(yaml, AgentNameIn(text) + ".md", text).Name;
+            string name = ParseAgent(definition, text).Name;
             string target = ImportWriter.AgentTarget(root, name);
             if (name != definition.Name && (File.Exists(target) || DefinitionStore.IsLink(target)))
             {
@@ -202,12 +226,28 @@ internal sealed partial class ThreadEngine
             string saved = ImportWriter.WriteAgent(root, name, bytes, replace: name == definition.Name);
             if (name != definition.Name)
             {
-                File.Delete(file);
+                // The old file goes only if it is still what was opened; a failure to remove it does not undo the save (infosec 3d, L-4).
+                try
+                {
+                    byte[] old = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+                    if (DefinitionStore.Hash(old) == version && !DefinitionStore.HasLinkFrom(root, file))
+                    {
+                        File.Delete(file);
+                    }
+                }
+                catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
+                {
+                }
             }
 
             return new DefinitionSaved(definition with { Name = name }, saved);
         }
-        catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
+        catch (DefinitionFormatException refused)
+        {
+            // The parser's own reason, never "cannot be written" (infosec 3d, L-4).
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, new DefinitionProblem(Path.GetFileName(Shown(definition)), refused.Line, refused.Message).ToString());
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
@@ -224,7 +264,7 @@ internal sealed partial class ThreadEngine
         {
             if (definition.Kind == DefinitionKind.Agent)
             {
-                AgentParser.Parse(yaml, (AgentNameIn(text) ?? definition.Name) + ".md", text);
+                ParseAgent(definition, text);
             }
             else
             {
@@ -238,6 +278,10 @@ internal sealed partial class ThreadEngine
             return new DefinitionProblem(shown, problem.Line, problem.Message).ToString();
         }
     }
+
+    /// <summary>The one parse of an agent's text that both the check and the save use (infosec 3d, I-1).</summary>
+    private AgentDefinition ParseAgent(DefinitionRef definition, string text) =>
+        AgentParser.Parse(yaml, (AgentNameIn(text) ?? definition.Name) + ".md", text);
 
     /// <summary>The <c>name:</c> an agent's text gives, when it is a name Saffron accepts; null otherwise (the parser then says why).</summary>
     private static string? AgentNameIn(string text)
@@ -287,6 +331,19 @@ internal sealed partial class ThreadEngine
     }
 
     private static AgentOrigin OriginOf(DefinitionRootKind root) => root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject;
+
+    /// <summary>A skills folder that cannot be listed lists nothing, rather than failing the whole list (infosec 3d, I-3).</summary>
+    private static IEnumerable<string> SafeSkillNames(string root)
+    {
+        try
+        {
+            return [.. SkillNames(root)];
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>The skill folders of a root that have a <c>SKILL.md</c>, in order; no link is entered.</summary>
     private static IEnumerable<string> SkillNames(string root)

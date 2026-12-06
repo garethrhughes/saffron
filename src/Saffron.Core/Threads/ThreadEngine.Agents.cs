@@ -33,7 +33,7 @@ internal sealed partial class ThreadEngine
 
     private DefinitionStore? _definitions;
 
-    private DefinitionStore Definitions => _definitions ??= new DefinitionStore(yaml);
+    private DefinitionStore Definitions => _definitions ??= new DefinitionStore(yaml, projects.RegularFileCheck);
 
     public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken)
     {

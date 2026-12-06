@@ -163,6 +163,54 @@ public sealed class AgentsDestinationTests : IDisposable
         Threads.DefinitionLists.Count.ShouldBeGreaterThan(lists);
     }
 
+    [Fact]
+    public async Task A_file_with_changes_stays_on_its_place_when_the_Workspace_moves_and_saves_there_infosec_3d_M1()
+    {
+        ThreadSource place = new ProjectSource("a");
+        Threads.Definitions = new DefinitionCatalog("a", [new DefinitionRow(Developer, "sonnet", null)], []);
+        Threads.DefinitionFiles[Developer] = new DefinitionDocument(Developer, ".saffron/agents/developer.md", "---\nname: developer\n---\n", "v1", null);
+        List<ThreadSource> tried = [];
+        AgentsViewModel agents = new(_harness.Services, () => place, (at, _) => { tried.Add(at); return Task.CompletedTask; }, _ => Task.FromResult(false));
+        await agents.ShowAsync();
+        await _harness.Ui.Until(() => agents.Document is not null);
+
+        agents.Text += "Edited in a.\n";
+        place = new ProjectSource("b");
+        await agents.RefreshAsync();
+        agents.Place.ShouldBe(new ProjectSource("a"));
+
+        // The fake serves one file for every place; its path marks the copy read after the move.
+        Threads.DefinitionFiles[Developer] = Threads.DefinitionFiles[Developer] with { ShownPath = "read-in-b" };
+        await agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => !agents.IsDirty);
+        Threads.DefinitionSaves.ShouldHaveSingleItem().Place.ShouldBe(new ProjectSource("a"));
+
+        // Saved, the move held back now shows; Try acts on the place the file it shows was read from.
+        await _harness.Ui.Until(() => Equals(agents.Place, new ProjectSource("b")) && agents.ShownPath == "read-in-b");
+        await agents.TryInThreadCommand.ExecuteAsync(null);
+        tried.ShouldBe([new ProjectSource("b")]);
+    }
+
+    [Fact]
+    public async Task A_hidden_agent_keeps_Try_off_after_a_save_infosec_3d_L2()
+    {
+        ThreadSource place = new ScratchpadSource();
+        const string hidden = "A project agent named developer is used instead.";
+        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, "sonnet", hidden)], []);
+        Threads.DefinitionFiles[Developer] = new DefinitionDocument(Developer, "~/.saffron/agents/developer.md", "---\nname: developer\n---\n", "v1", null);
+        AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, _ => Task.FromResult(false));
+        await agents.ShowAsync();
+        await _harness.Ui.Until(() => agents.Document is not null);
+        agents.CanTry.ShouldBeFalse();
+
+        agents.Text += "More.\n";
+        await agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => !agents.IsDirty);
+
+        agents.CanTry.ShouldBeFalse();
+        agents.Status.ShouldBe(hidden);
+    }
+
     [Theory]
     [InlineData(DefinitionSaveRefusal.NameTaken, "already there")]
     [InlineData(DefinitionSaveRefusal.Gone, "no longer there")]

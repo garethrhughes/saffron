@@ -22,7 +22,8 @@ internal sealed partial class FrontMatter
     public string Body { get; }
 
     /// <summary>A definition's name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 64.</summary>
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}$", RegexOptions.CultureInvariant)]
+    // \z, not $: $ also matches before a final newline (infosec 3d, I-2).
+    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}\\z", RegexOptions.CultureInvariant)]
     public static partial Regex NamePattern();
 
     /// <summary>Splits <paramref name="text"/> into its front matter and body. Throws <see cref="DefinitionFormatException"/>.</summary>

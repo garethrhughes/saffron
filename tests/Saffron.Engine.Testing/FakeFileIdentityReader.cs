@@ -17,6 +17,7 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
     private readonly Lock _gate = new();
     private readonly Dictionary<string, uint> _owners = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _generations = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _notRegular = new(StringComparer.Ordinal);
 
     public bool IsSupported => true;
 
@@ -28,6 +29,15 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         lock (_gate)
         {
             _owners[path] = SomeoneElse;
+        }
+    }
+
+    /// <summary>The file at <paramref name="path"/> is not a regular file (a pipe, say), as statx would say.</summary>
+    public void NotRegular(string path)
+    {
+        lock (_gate)
+        {
+            _notRegular.Add(path);
         }
     }
 
@@ -48,6 +58,12 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         bool link = info.Exists || Directory.Exists(path) ? info.LinkTarget is not null : info.LinkTarget is not null;
         bool folder = !link && Directory.Exists(path);
         bool file = !link && File.Exists(path);
+        bool regular;
+        lock (_gate)
+        {
+            regular = file && !_notRegular.Contains(path);
+        }
+
         if (!link && !folder && !file)
         {
             return new FileLookup(null, IsAbsent: true);
@@ -56,7 +72,7 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         lock (_gate)
         {
             ulong inode = BitConverter.ToUInt64(SHA256.HashData(Encoding.UTF8.GetBytes(path)), 0) + _generations.GetValueOrDefault(path);
-            return new FileLookup(new FileIdentity(link, file, folder, _owners.GetValueOrDefault(path, UserId), UserId, 0x1C0, Device: 7, inode, Size: 0, ModifiedUnixMs: 0), IsAbsent: false);
+            return new FileLookup(new FileIdentity(link, regular, folder, _owners.GetValueOrDefault(path, UserId), UserId, 0x1C0, Device: 7, inode, Size: 0, ModifiedUnixMs: 0), IsAbsent: false);
         }
     }
 

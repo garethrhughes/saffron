@@ -233,10 +233,25 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             }
 
             bool moved = !Equals(Place, place);
+            if (moved && IsDirty)
+            {
+                // A file with unsaved changes keeps the destination on its own place: its list, Save and Try all stay
+                // there; the move is shown once it is saved (infosec 3d, M-1).
+                shown.SetResult();
+                return;
+            }
+
             Place = place;
             OnPropertyChanged(nameof(Footer));
             Fill(Agents, catalog.Agents);
             Fill(Skills, catalog.Skills);
+            if (!moved && !IsDirty && Document is { } shownDocument && All().FirstOrDefault(row => Equals(row.Ref, shownDocument.Ref)) is { } shownRow)
+            {
+                // The row's problem as listed now (a rename onto a name the project has, say), so Try stays off (infosec 3d, L-2).
+                _rowProblem = shownRow.Row.Problem;
+                Status = shownDocument.Problem ?? _rowProblem ?? string.Empty;
+            }
+
             // A wanted definition is kept until a list that has it is shown (a refresh may be dropped for a newer one).
             DefinitionRowViewModel? wanted = _wanted is null ? null : All().FirstOrDefault(row => Equals(row.Ref, _wanted));
             if (wanted is not null)
@@ -291,17 +306,24 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         return Task.CompletedTask;
     }
 
+    private Task OpenAsync(DefinitionRowViewModel row) => OpenAsync(row.Ref, row.Row.Problem, Place);
+
     /// <summary>The definition open, or being opened: what a refresh keeps.</summary>
     public DefinitionRef? Opened => _opening ?? Document?.Ref;
 
     private DefinitionRef? _opening;
 
-    private async Task OpenAsync(DefinitionRowViewModel row)
+    /// <summary>The place the open document was read from: Save, Reload and Try act there, whatever the list shows (infosec 3d, M-1).</summary>
+    private ThreadSource? _documentPlace;
+
+    /// <summary>The open row's own problem (hidden by the project's, say), which a save does not clear (infosec 3d, L-2).</summary>
+    private string? _rowProblem;
+
+    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place)
     {
         int load = Interlocked.Increment(ref _loads);
-        _opening = row.Ref;
-        ThreadSource place = Place;
-        DefinitionDocument? document = await Task.Run(() => _services.Threads.ReadDefinitionAsync(place, row.Ref, CancellationToken.None)).ConfigureAwait(false);
+        _opening = definition;
+        DefinitionDocument? document = await Task.Run(() => _services.Threads.ReadDefinitionAsync(place, definition, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
             if (load != Volatile.Read(ref _loads))
@@ -318,7 +340,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            Load(document, row.Row.Problem);
+            _documentPlace = place;
+            Load(document, rowProblem);
         });
     }
 
@@ -326,6 +349,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         _savedText = document.Text;
         _version = document.Version;
+        _rowProblem = rowProblem;
         Document = document;
         Text = document.Text;
         Status = document.Problem ?? rowProblem ?? string.Empty;
@@ -340,6 +364,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     private void Close()
     {
+        // A read still on its way for the file closed is dropped (infosec 3d, M-1).
+        Interlocked.Increment(ref _loads);
+        _opening = null;
+        _documentPlace = null;
+        _rowProblem = null;
         _savedText = string.Empty;
         _version = string.Empty;
         Document = null;
@@ -356,14 +385,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSave))]
     private async Task SaveAsync()
     {
-        if (Document is not { } document)
+        if (Document is not { } document || _documentPlace is not { } place)
         {
             return;
         }
 
         IsSaving = true;
         string text = Text;
-        ThreadSource place = Place;
         string version = _version;
         DefinitionSaveResult result = await Task.Run(() => _services.Threads.SaveDefinitionAsync(place, document.Ref, text, version, CancellationToken.None)).ConfigureAwait(false);
         TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -374,13 +402,20 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 _savedText = text;
                 _version = saved.Version;
-                Status = string.Empty;
+                Status = _rowProblem ?? string.Empty;
                 ShowsReload = false;
-                if (!Equals(saved.Ref, document.Ref))
+                bool renamed = !Equals(saved.Ref, document.Ref);
+                if (renamed)
                 {
                     Document = document with { Ref = saved.Ref, ShownPath = ShownPathOf(document.ShownPath, document.Ref.Name, saved.Ref.Name) };
                     OnPropertyChanged(nameof(Name));
                     OnPropertyChanged(nameof(ShownPath));
+                }
+
+                if (renamed || !Equals(_place(), Place))
+                {
+                    // A rename lists the new name with its own problem; a move held while the text was unsaved now shows.
+                    _rowProblem = null;
                     _ = RefreshAsync(keep: saved.Ref);
                 }
 
@@ -402,12 +437,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task ReloadAsync()
     {
-        if (All().FirstOrDefault(row => Equals(row.Ref, Document?.Ref)) is { } row)
-        {
-            return OpenAsync(row);
-        }
-
-        return Task.CompletedTask;
+        return Document is { } document && _documentPlace is { } place
+            ? OpenAsync(document.Ref, _rowProblem, place)
+            : Task.CompletedTask;
     }
 
     [RelayCommand]
@@ -439,13 +471,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task TryInThreadAsync()
     {
-        if (!CanTry || Document is not { } document)
+        if (!CanTry || Document is not { } document || _documentPlace is not { } place)
         {
             return Task.CompletedTask;
         }
 
         OpensWorkspace?.Invoke(this, EventArgs.Empty);
-        return _tryInThread(Place, document.Ref.Name);
+        return _tryInThread(place, document.Ref.Name);
     }
 
     /// <summary>Raised when Try in a thread sends the user to the Workspace: the shell switches destination.</summary>
