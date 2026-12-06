@@ -4,8 +4,8 @@
 **Status:** Draft. Brief written before the build, on branch `feature/slice-3a-agent-files`.
 **Source:** Manual: Gareth Hughes, 2026-12-06, "Lets proceed with 3a today and see how far we get, write the brief",
 after the four-part split ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his
-behalf and accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md), except those marked
-**for the owner** (user-visible behaviour).
+behalf and accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md), except D-4 and D-8,
+which the owner answered on 2026-12-06 (Open Questions).
 **Related proposal:** [0001](../proposals/0001-architecture-plan.md), sections 7, 8 and 11
 **Related decisions:** [0005](../decisions/0005-app-data-sqlite-and-saffron-files.md),
 [0006](../decisions/0006-provider-interface-claude-code-cli-first.md), [0010](../decisions/0010-workflow-format-v1.md),
@@ -110,7 +110,7 @@ The instructions, in Markdown.
 - `model` (optional): a model alias the thread's provider lists (`ModelsAsync`). Unknown: a load error. Model names in
   an agent file are user data; no model id appears in Core.
 - `tools` (optional): Saffron's tool names, `Read`, `Grep`, `Glob`, `Edit`, `Write`, `Bash` (as the frame and Core name it; it runs in Saffron's sandbox through the bridge's `run`). **Missing means none**
-  (D-4, **for the owner**). The importer (3c) writes an explicit list.
+  (D-4, the owner's, 2026-12-06). The importer (3c) writes an explicit list.
 - `skills` (optional): skill names, each found in the same root or the other.
 - `returns` (optional): field name (`^[a-z][a-z0-9_]{0,63}$`) to `{ type, shows?, values?, fields? }`. Types: `text`,
   `number`, `boolean`, `one_of` (with `values`), `path`, `paths`, `list` (of `text`), `objects` (a list of objects with
@@ -177,12 +177,13 @@ CREATE TABLE thread_definition (      -- what a thread copied
 - `GrantedTools` is the agent's tools intersected with the folder kind's set (`ScratchpadPolicy.Tools` today), mapped
   to the adapter's names in the adapter. An empty list is a text-only turn, as today.
 - The adapter (`Saffron.Providers.ClaudeCode`), **spawn contract 10**:
-  - passes the instructions file with the CLI's option that adds to its system prompt rather than replacing it
-    (**V3a-1**), written into the run folder, never on the command line;
+  - passes the instructions file with `--append-system-prompt-file`, written into the run folder, never as text on
+    the command line (**V3a-1**);
   - accepts any subset of its granted tools, not only the empty or full set, and checks `init` against that subset
     (**V3a-2**);
-  - lets the file tools read the run folder's `skills/` (as it lets them read the working folder inside the hidden
-    data folder) and nothing else in the data folder; commands still cannot see the data folder (**V3a-3**).
+  - adds the run folder's `skills/` with `--add-dir`; `FolderToolPolicy` allows only reads there and the policy denies
+    `Edit` and `Write` on it; nothing else in the data folder is reachable, and commands still cannot see the data
+    folder (**V3a-3**).
   - Raising the contract means the preflight counts as not run on the next start, as for every contract change.
 - The bridge denies a call to a tool the turn was not granted with the fixed reason `not_granted`, recorded like other
   fixed denials (AC-4).
@@ -245,19 +246,19 @@ content reaches the model, and files are copied from a repository into Saffron's
 ## Risks
 
 - **A project's `.saffron/agents/` comes with the repository.** A cloned repository can carry an agent whose
-  instructions tell the model to do harm. It runs only when the user chooses it, is marked as from this project, and its
-  tools still pass the permission engine and the sandbox. Proposed to the risk register as R-057.
+  instructions tell the model to do harm. It runs only when the user chooses it, is marked as from this project (no trust step: the owner's, D-8), and
+  its tools still pass the permission engine and the sandbox. Proposed to the risk register as R-057.
 - **A skill folder is copied into the database and made readable to the model.** Size limits and the symlink refusal
   (section 1.4) keep it to what the user put in the folder.
 - **Spawn contract 10** changes the CLI's arguments; the preflight re-runs, and V3a-1 to V3a-3 are checked first.
 
 ## Open Questions
 
-**For the owner** (user-visible behaviour, ADR 0042):
-1. **D-4:** an agent file with no `tools:` line gets **no tools**, the safe default (the plan's G9 note read "all
-   tools"). The Claude-format importer will write the full list for an agent that had none. Confirm, or "all tools".
-2. Project agents are offered with no trust step, marked "from this project" (Risks, first item). Confirm, or ask for a
-   one-time "Use agents from this project?" per project.
+**Answered by the owner, 2026-12-06:**
+1. **D-4:** an agent file with no `tools:` line gets no tools. "Yes, default to no tools". The Claude-format importer
+   (3c) writes the full list for an agent that had none.
+2. **D-8:** a project's agents are offered like any other agent, marked "from this project", with no trust step. "Yes,
+   allow them to be used as any other agent".
 
 Accepted on record (ADR 0042): D-1 the file format in section 1.2; D-2 the copy in the database with the run folder as
 a cache; D-3 skills reached through the instructions and a readable folder, not the CLI's own skill loading (it would
@@ -270,7 +271,26 @@ Filled in at the end of the build.
 
 ## 9. Check results
 
-Filled in as V3a-1 to V3a-4 are run.
+Run 2026-12-06 on CLI **2.1.337** (the installed CLI had updated itself past 2.1.335; 2.1.337 is not in `TestedVersions`,
+see R-055), model haiku, the owner's login, in a scratch folder. Cost about US$0.04 in all.
+
+- **V3a-1: passes.** `--append-system-prompt-file <file>` with `--setting-sources ""`: asked for a code word only the
+  file gave, the reply was the code word. On `--resume` with the same file, the same. The CLI records the first
+  request's system prompt and reuses it on resume (`--system-prompt-snapshot`, on by default), which agrees with the
+  thread's copy: the adapter passes the same file on every turn. The instructions file is written to the run folder.
+- **V3a-2: passes.** `--tools "Read,Grep"`: `init` lists exactly `Grep` and `Read` (with `--strict-mcp-config`).
+  The adapter accepts any subset of its set; `IsSupportedToolSet` and `CliToolsFor` change with it.
+- **V3a-3: passes, with a change to section 4.** `--add-dir <run folder>/skills` under
+  `blockReadsOutsideWorkingDirectories`: the model read `skills/ci-local/SKILL.md`. An added folder is a working folder
+  to the CLI, so it could also be written; Saffron's `FolderToolPolicy` (every file tool goes through the bridge's
+  `approve`) allows `Read`, `Grep` and `Glob` inside it and refuses `Edit` and `Write` there, and the policy adds
+  `Edit(<skills>/**)` and `Write(<skills>/**)` deny rules. A `CLAUDE.md` in the added folder or a skill folder was **not**
+  loaded, also with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` (which the adapter's built-from-nothing
+  environment never sets anyway).
+- **V3a-4: passes.** YamlDotNet (High reputation; its static generator is AOT-tested upstream). 3a uses only its
+  representation model (`YamlStream`, no reflection): every node keeps its line for AC-7's reasons, and unknown keys are
+  refused by Saffron's own mapping. The trim and AOT analyzers confirm it when the package is added; the lockfiles
+  change with it.
 
 ## Decisions
 
