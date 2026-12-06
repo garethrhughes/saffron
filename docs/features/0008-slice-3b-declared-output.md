@@ -1,7 +1,7 @@
 # 0008 — Slice 3b: declared output
 
 **Date:** 2026-12-07
-**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86). Owed: an infosec review, and a `check-live.sh` scenario that shows the returned block in the app.
+**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86). Infosec review: PASS WITH COMMENTS (2026-12-07), its Medium and Lows fixed (section 10). Owed: a `check-live.sh` scenario that shows the returned block in the app, and the CI Semgrep job's run.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "continue with next part of the slice", after 3a
 ([feature 0007](0007-slice-3a-agent-and-skill-files.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -223,3 +223,24 @@ Run 2026-12-07 on CLI **2.1.337** (not in `TestedVersions`, R-055), model haiku,
   minutes). Three runs of that project alone and two more of the whole solution passed. Logged for the next run that
   hangs.
 - About US$0.03 in all (three agent turns and the fixture's turn).
+
+## 10. Infosec review
+
+PASS WITH COMMENTS, 2026-12-07, on 4b52b23 and 27484fe. The four questions asked came out safe: a tool named
+`StructuredOutput` is skipped only with a schema, and `init` must list exactly it beside the granted tools (MCP tools carry
+the bridge's prefix, so the bare name is the CLI's own); no returned value reaches a reason, a log or an event log row;
+returned values are plain label text. Semgrep was not run by the reviewer; the CI job runs it.
+
+| Id | Finding | Done |
+|---|---|---|
+| M-1 | A schema past Linux's 128 KiB argument limit failed the spawn as `runtime_missing`, and the Providers card then said the CLI had changed | `returns:` over 64 KiB as a schema is refused when the file is read, with its line; E2BIG at spawn is `RuntimeIncompatible` `arguments_too_long`. The schema is written compact |
+| L-1 | A call id used twice (a `Read` and a `StructuredOutput`) would drop the `Read`'s result unchecked | A repeated id fails the turn, `tool_use_duplicate` |
+| L-2 | The 256 KiB cap was on the reply, not on the escaped form kept | The validator returns the kept form (declaration order, escaped) and caps that |
+| L-3 | A valid reply could hold 32,000 lines to draw | The thread draws 50 items of a list, then "And N more." |
+| L-4 | Format characters (U+202E, U+200B) were allowed in a path | Refused, as control characters are |
+| L-5 | Test gaps | Tests for each of the above, a `StructuredOutput` call without a schema (a breach), and its result with no call (unmatched) |
+| I-1 | The schema is on the command line, readable in `/proc/<pid>/cmdline` by the same user | Accepted on record: the user's own agent definition (internal), as `--settings` already is |
+| I-2 | A stream line has no length cap (before this slice) | Recorded; bounded by the model's output limit |
+| I-3 | Slice 4 must check a returned path against the folder policy, links included, before using it | Carried to slice 4 |
+| I-4 | Privacy screening | Nothing owed |
+

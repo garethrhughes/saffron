@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -57,7 +58,15 @@ public static class ReturnsValidator
                 problems = [.. problems.Take(MaxProblems), $"And {problems.Count - MaxProblems} more."];
             }
 
-            return problems.Count == 0 ? new ReturnsCheck(document.RootElement.Clone(), []) : new ReturnsCheck(null, problems);
+            if (problems.Count > 0)
+            {
+                return new ReturnsCheck(null, problems);
+            }
+
+            // Infosec review of 3b, L-2: the cap holds for the form that is kept, its fields in declaration order and its
+            // text escaped as the event store writes it, which can be larger than the reply.
+            JsonElement kept = ReturnedJson.Ordered(declaration, document.RootElement);
+            return Encoding.UTF8.GetByteCount(kept.GetRawText()) > MaxBytes ? Refused($"The JSON is larger than {MaxBytes / 1024} KiB.") : new ReturnsCheck(kept, []);
         }
     }
 
@@ -197,7 +206,7 @@ public static class ReturnsValidator
         }
     }
 
-    /// <summary>A relative path: a string, not empty, not rooted, no <c>..</c> part, no NUL or control character.</summary>
+    /// <summary>A relative path: a string, not empty, not rooted, no <c>..</c> part, no control or format character.</summary>
     private static bool IsPath(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } path)
@@ -205,7 +214,8 @@ public static class ReturnsValidator
             return false;
         }
 
-        if (path.Any(char.IsControl) || path.StartsWith('/') || path.StartsWith('\\') || path.StartsWith('~') || (path.Length > 1 && path[1] == ':'))
+        // Infosec review of 3b, L-4: no format character either, which can show a path as another (U+202E, U+200B).
+        if (path.Any(character => char.IsControl(character) || char.GetUnicodeCategory(character) == UnicodeCategory.Format) || path.StartsWith('/') || path.StartsWith('\\') || path.StartsWith('~') || (path.Length > 1 && path[1] == ':'))
         {
             return false;
         }

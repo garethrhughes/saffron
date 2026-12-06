@@ -15,6 +15,9 @@ public static class EventProjection
     /// <summary>How much of a snapshot's commit id the event log shows (feature 0005, section 7.2).</summary>
     private const int ShownCommitLength = 12;
 
+    /// <summary>The most items of one returned list the thread draws.</summary>
+    public const int MaxShownLines = 50;
+
     /// <summary>The row the thread view draws for an event, or null for a kind it does not draw.</summary>
     public static ThreadItem? ToItem(StoredEvent stored)
     {
@@ -101,9 +104,19 @@ public static class EventProjection
             "objects" => ReturnedValueKind.Objects,
             _ => ReturnedValueKind.Text,
         };
-        List<string> lines = value.ValueKind == JsonValueKind.Array
-            ? [.. value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Scalar(item))]
-            : [Scalar(value)];
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return new ReturnedField(name, kind, [Scalar(value)]);
+        }
+
+        // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
+        int count = value.GetArrayLength();
+        List<string> lines = [.. value.EnumerateArray().Take(MaxShownLines).Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Scalar(item))];
+        if (count > MaxShownLines)
+        {
+            lines.Add($"And {count - MaxShownLines} more.");
+        }
+
         return new ReturnedField(name, kind, lines);
     }
 

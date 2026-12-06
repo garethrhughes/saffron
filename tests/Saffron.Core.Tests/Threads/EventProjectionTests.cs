@@ -11,6 +11,29 @@ public sealed class EventProjectionTests
     private static readonly DateTimeOffset At = new(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void A_returned_list_is_drawn_up_to_fifty_items_then_counted()
+    {
+        // Feature 0008; infosec review of 3b, L-3.
+        string items = string.Join(',', Enumerable.Range(0, 60).Select(index => $"\"f{index}.cs\""));
+        string payload = $$$"""{"outcome":"completed","output":{"files":[{{{items}}}],"tests":"passed"},"types":{"files":"paths","tests":"one_of"}}""";
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Fields[0].Kind.ShouldBe(ReturnedValueKind.Paths);
+        returned.Fields[0].Lines.Count.ShouldBe(EventProjection.MaxShownLines + 1);
+        returned.Fields[0].Lines[^1].ShouldBe("And 10 more.");
+        returned.Fields[1].ShouldBe(new ReturnedField("tests", ReturnedValueKind.Status, ["passed"]), new ReturnedFieldComparer());
+        EventProjection.ToItem(Event(EventKinds.StepFinished, """{"outcome":"completed"}""")).ShouldBeNull();
+    }
+
+    private sealed class ReturnedFieldComparer : IEqualityComparer<ReturnedField>
+    {
+        public bool Equals(ReturnedField? x, ReturnedField? y) => x is not null && y is not null && x.Name == y.Name && x.Kind == y.Kind && x.Lines.SequenceEqual(y.Lines);
+
+        public int GetHashCode(ReturnedField obj) => obj.Name.GetHashCode(StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_user_message_is_shown_as_typed()
     {
         EventProjection.ToItem(Event(EventKinds.Message, """{"role":"user","text":"**not** parsed"}""")).ShouldBe(new UserMessageItem(7, "**not** parsed"));

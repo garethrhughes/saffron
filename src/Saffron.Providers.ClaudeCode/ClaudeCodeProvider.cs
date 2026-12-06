@@ -50,6 +50,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string BridgeLost = "bridge_lost";
     private const string UnexpectedControl = "stream_unexpected_control";
     private const string ProcessIsolationUnsupported = "process_isolation_unsupported";
+
+    /// <summary>The arguments were too long to start the program (E2BIG): not a missing or changed CLI (infosec review of 3b, M-1).</summary>
+    private const string ArgumentsTooLong = "arguments_too_long";
+
+    /// <summary>A call id seen twice in a turn (infosec review of 3b, L-1): a result could otherwise be matched to the wrong call.</summary>
+    private const string ToolUseDuplicate = "tool_use_duplicate";
+
+    private const int E2Big = 7;
     private const string ProcessUnreadable = "process_unreadable";
     private const string Undecided = "Undecided";
 
@@ -450,6 +458,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         // On the line that carries the whole call: its input is complete, and the tool has not run (V-7).
                         foreach (ToolUseBlock use in assistant.ToolUses)
                         {
+                            if (structuredCalls.Contains(use.Id) || open.Exists(call => call.Id == use.Id))
+                            {
+                                failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, ToolUseDuplicate);
+                                break;
+                            }
+
                             if (request.OutputSchema is not null && use.Name == SpawnContract.StructuredOutputTool)
                             {
                                 // Feature 0008, section 4: the CLI's way of returning the object, which the result line
@@ -786,6 +800,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
         try
         {
             return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."))), run, null);
+        }
+        catch (Win32Exception failure) when (failure.NativeErrorCode == E2Big)
+        {
+            run?.Dispose();
+            return Refuse(RunErrorKind.RuntimeIncompatible, ArgumentsTooLong);
         }
         catch (Win32Exception)
         {

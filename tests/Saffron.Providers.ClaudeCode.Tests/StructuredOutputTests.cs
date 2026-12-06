@@ -114,6 +114,66 @@ public sealed class StructuredOutputTests : IDisposable
         process.WasKilled.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Without_a_schema_a_structured_output_call_that_runs_is_a_breach()
+    {
+        // Infosec review of 3b, L-5: the skip holds only with a schema; otherwise the call is not granted.
+        _fixture.Launcher.Enqueue([Recorded.Init(), .. Recorded.Lines("structured-output")]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.Request());
+
+        events.OfType<ToolCallStarted>().ShouldHaveSingleItem().Verdict.ShouldNotBe(ToolVerdict.Allowed);
+        events.OfType<SessionLost>().ShouldHaveSingleItem();
+        events[^1].ShouldBeOfType<TurnFailed>().Kind.ShouldBe(RunErrorKind.RuntimeIncompatible);
+    }
+
+    [Fact]
+    public async Task A_structured_output_result_with_no_call_is_unmatched()
+    {
+        string[] lines = [.. Recorded.Lines("structured-output").Where(line => !line.StartsWith("""{"type":"assistant""", StringComparison.Ordinal))];
+        _fixture.Launcher.Enqueue([WithTools(Recorded.Init(), [SpawnContract.StructuredOutputTool]), .. lines]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WithSchema(_fixture.Request()));
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "tool_result_unmatched"));
+        events.OfType<OutputReturned>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_call_id_seen_twice_fails_the_turn_before_any_result_is_matched()
+    {
+        // Infosec review of 3b, L-1: a Read and a StructuredOutput sharing an id would let the Read's result be dropped unchecked.
+        string[] lines = [.. Recorded.Lines("structured-output").Select(line => line.StartsWith("""{"type":"assistant""", StringComparison.Ordinal) ? WithReadFirst(line) : line)];
+        _fixture.Launcher.Enqueue([WithTools(Recorded.Init(), [SpawnContract.StructuredOutputTool]), .. lines]);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WithSchema(_fixture.Request()));
+
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "tool_use_duplicate"));
+        events.OfType<OutputReturned>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Arguments_too_long_to_start_are_not_a_missing_cli()
+    {
+        // Infosec review of 3b, M-1: E2BIG is not the CLI gone or changed.
+        _fixture.Launcher.OnStart = _ => throw new System.ComponentModel.Win32Exception(7, "Argument list too long");
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WithSchema(_fixture.Request()));
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "arguments_too_long")]);
+    }
+
+    private static string WithReadFirst(string assistant)
+    {
+        JsonObject line = JsonNode.Parse(assistant)!.AsObject();
+        JsonArray content = line["message"]!["content"]!.AsArray();
+        JsonObject read = content[0]!.DeepClone().AsObject();
+        read["name"] = "Read";
+        read["input"] = new JsonObject { ["file_path"] = "notes.md" };
+        content.Insert(0, read);
+        return line.ToJsonString();
+    }
+
     private static string WithTools(string init, IReadOnlyList<string> tools)
     {
         JsonObject line = JsonNode.Parse(init)!.AsObject();

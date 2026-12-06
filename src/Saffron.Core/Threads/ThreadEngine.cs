@@ -866,7 +866,7 @@ internal sealed partial class ThreadEngine(
                     ReturnsCheck check = ReturnsValidator.Check(declared.Returns, completed.Output);
                     if (check.Output is JsonElement output)
                     {
-                        end = completed with { Returned = ReturnedJson.Ordered(declared.Returns, output) };
+                        end = completed with { Returned = output };
                         break;
                     }
 

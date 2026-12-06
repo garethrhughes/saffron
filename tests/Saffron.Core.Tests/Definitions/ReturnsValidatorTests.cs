@@ -78,6 +78,35 @@ public sealed class ReturnsValidatorTests
         string.Join(' ', check.Problems).ShouldNotContain("SECRET");
     }
 
+    [Theory]
+    [InlineData("src/\u202Efdp.exe")]
+    [InlineData("a\u200Bb.cs")]
+    public void A_path_with_a_format_character_is_refused(string path)
+    {
+        // Infosec review of 3b, L-4: such a path could be shown as another.
+        ReturnsDeclaration declaration = new([new ReturnField("plan", ReturnFieldType.Path, null, [], [])]);
+
+        ReturnsValidator.Check(declaration, JsonSerializer.Serialize(new Dictionary<string, string> { ["plan"] = path })).Problems
+            .ShouldBe(["plan must be a relative path in the working folder."]);
+    }
+
+    [Fact]
+    public void The_cap_holds_for_the_kept_form_whose_escapes_can_be_larger()
+    {
+        // Infosec review of 3b, L-2: 100,000 non-ASCII characters are under 256 KiB as sent and over it escaped.
+        string json = "{\"summary\":\"" + new string('é', 100_000) + "\"}";
+
+        ReturnsValidator.Check(ReturnsDeclaration.Default, json).Problems.ShouldBe(["The JSON is larger than 256 KiB."]);
+    }
+
+    [Fact]
+    public void A_valid_reply_is_kept_in_declaration_order()
+    {
+        ReturnsCheck check = ReturnsValidator.Check(Developer, Valid.Replace("{\"summary\":\"Done\",", "{", StringComparison.Ordinal).Replace("}]}", "}],\"summary\":\"Done\"}", StringComparison.Ordinal));
+
+        check.Output!.Value.EnumerateObject().First().Name.ShouldBe("summary");
+    }
+
     [Fact]
     public void Missing_fields_are_each_named()
     {

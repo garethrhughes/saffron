@@ -26,7 +26,7 @@ and the design answers of 2026-12-01; the owner answered its review on 2026-12-0
 files, is in four parts** ([0048](docs/decisions/0048-slice-3-in-four-parts.md)); 3a, the files, is built (2026-12-06;
 [feature 0007](docs/features/0007-slice-3a-agent-and-skill-files.md), infosec passed with comments; the live chip scenario owed).
 3b, declared output, is built (2026-12-07; [feature 0008](docs/features/0008-slice-3b-declared-output.md), spawn contract 11;
-infosec review and the live scenario owed; the returned block is a placeholder, DQ-86). A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
+infosec passed with comments, fixed; the live scenario owed; the returned block is a placeholder, DQ-86). A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
 -p:CreateDeb=true`) and installs on Ubuntu 24.04; releases are not set up yet. CI is green on Linux; the Windows and Mac Catalyst jobs are off by the
 owner's decision of 2026-12-03 ([docs/ci.md](docs/ci.md)).
 

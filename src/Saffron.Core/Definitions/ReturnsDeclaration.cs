@@ -31,6 +31,9 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
 {
     public const int MaxFields = 32;
 
+    /// <summary>The most the JSON Schema may be, in UTF-8 bytes (it is one command-line argument).</summary>
+    public const int MaxSchemaBytes = 64 * 1024;
+
     private const int MaxValues = 32;
     private const int MaxShowsLength = 200;
 
@@ -44,13 +47,23 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
     private static partial Regex FieldNamePattern();
 
     /// <summary>Reads a <c>returns:</c> mapping. Throws <see cref="DefinitionFormatException"/> with the file's line.</summary>
-    internal static ReturnsDeclaration Parse(YamlMap mapping) => new(ParseFields(mapping, nested: false));
+    internal static ReturnsDeclaration Parse(YamlMap mapping)
+    {
+        ReturnsDeclaration declaration = new(ParseFields(mapping, nested: false));
+        if (Encoding.UTF8.GetByteCount(declaration.ToJsonSchema()) > MaxSchemaBytes)
+        {
+            // Infosec review of 3b, M-1: the schema goes on the CLI's command line, where one argument may be 128 KiB.
+            throw new DefinitionFormatException(FrontMatter.FileLine(mapping), $"returns is larger than {MaxSchemaBytes / 1024} KiB as a JSON Schema.");
+        }
+
+        return declaration;
+    }
 
     /// <summary>The JSON Schema: an object with every field required and no others (section 1.2).</summary>
     public string ToJsonSchema()
     {
         using MemoryStream buffer = new();
-        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
+        using (Utf8JsonWriter writer = new(buffer))
         {
             WriteObject(writer, Fields);
         }

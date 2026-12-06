@@ -56,6 +56,19 @@ public sealed class ReturnsDeclarationTests
     }
 
     [Fact]
+    public void A_declaration_whose_schema_is_over_the_cap_is_refused_with_its_line()
+    {
+        // Infosec review of 3b, M-1: the schema is one command-line argument.
+        string values = "[" + string.Join(", ", Enumerable.Range(0, 32).Select(index => $"value_{index:D2}_{new string('x', 40)}")) + "]";
+        string fields = string.Concat(Enumerable.Range(0, 32).Select(index => $"          f{index}: {{ type: one_of, values: {values} }}\n"));
+        string block = string.Concat(Enumerable.Range(0, 3).Select(index => $"  list{index}:\n    type: objects\n    fields:\n{fields.Replace("          ", "      ", StringComparison.Ordinal)}"));
+
+        DefinitionFormatException refused = Should.Throw<DefinitionFormatException>(() => Returns(block));
+
+        refused.Message.ShouldContain("returns is larger than 64 KiB as a JSON Schema.");
+    }
+
+    [Fact]
     public void The_default_is_a_required_summary()
     {
         using JsonDocument schema = JsonDocument.Parse(ReturnsDeclaration.Default.ToJsonSchema());
