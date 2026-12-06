@@ -26,6 +26,7 @@ public sealed class FakeThreadService : IThreadService
     private readonly List<ThreadId> _pauses = [];
     private readonly List<ThreadId> _deletes = [];
     private readonly List<Placement> _placements = [];
+    private readonly List<string?> _agentStarts = [];
     private readonly List<(ThreadId Thread, WorkspaceRemoval Removal)> _removals = [];
     private readonly Dictionary<ThreadId, DeletionPrompt> _deletionPrompts = [];
     private int _nextId;
@@ -52,6 +53,15 @@ public sealed class FakeThreadService : IThreadService
 
     /// <summary>The placement of every start that named one (feature 0004, section 8.1), in order.</summary>
     public IReadOnlyList<Placement> Placements => Snapshot(_placements);
+
+    /// <summary>The agent named by each start that named one (feature 0007), in order.</summary>
+    public IReadOnlyList<string?> AgentStarts => Snapshot(_agentStarts);
+
+    /// <summary>What <see cref="ListAgentsAsync"/> returns: by default the built-in assistant only.</summary>
+    public IReadOnlyList<AgentChoice> Agents { get; set; } = [new AgentChoice("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null)];
+
+    /// <summary>When set, a start that names an agent is refused with this reason.</summary>
+    public string? RefuseAgentsWith { get; set; }
 
     /// <summary>Every delete that named a removal choice, in order.</summary>
     public IReadOnlyList<(ThreadId Thread, WorkspaceRemoval Removal)> Removals => Snapshot(_removals);
@@ -204,6 +214,20 @@ public sealed class FakeThreadService : IThreadService
 
         return await StartAsync(source, text, cancellationToken).ConfigureAwait(false);
     }
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, string? agent, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _agentStarts.Add(agent);
+        }
+
+        return agent is not null && RefuseAgentsWith is string reason
+            ? Task.FromResult<StartThreadResult>(new AgentRefused(reason))
+            : StartAsync(source, text, placement, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(Agents);
 
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
     {

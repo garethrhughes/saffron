@@ -110,6 +110,7 @@ internal static class EngineCommands
             Processes = processes,
             Notifier = new GioNotifications(loggers.CreateLogger<GioNotifications>(), windowFocused: static () => false),
             HomeDirectory = home,
+            Yaml = new Saffron.Yaml.YamlDotNetReader(),
             Files = files,
             Git = git,
             RuntimeFolders = [SpawnContract.LoginDirectory(home)],

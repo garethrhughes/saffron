@@ -38,4 +38,8 @@ public sealed class TestAppPaths(string dataDirectory) : IAppPaths
     public string SnapshotRoot => Path.Combine(DataDirectory, "snapshots");
 
     public string SnapshotDirectory(string threadId) => Path.Combine(SnapshotRoot, threadId);
+
+    public string RunRoot => Path.Combine(DataDirectory, "runs");
+
+    public string RunDirectory(string threadId) => Path.Combine(RunRoot, threadId);
 }

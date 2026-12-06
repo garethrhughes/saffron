@@ -117,7 +117,11 @@ public sealed record TurnRequest
 
     public required CredentialKind Credential { get; init; }
 
-    /// <summary>The built-in tools the turn may use: empty, or exactly <c>ScratchpadPolicy.Tools</c> in slice 2a. An adapter given any other set throws NotSupportedException before starting anything.</summary>
+    /// <summary>
+    /// The built-in tools the turn may use: a subset of <c>ScratchpadPolicy.Tools</c>, each once (feature 0007, section 4:
+    /// an agent's <c>tools:</c>); empty is a text-only turn. An adapter given any other set throws NotSupportedException
+    /// before starting anything.
+    /// </summary>
     public IReadOnlyList<string> GrantedTools { get; init; } = [];
 
     /// <summary>The pinned program to start (R-020). An adapter that drives a program ends the turn RuntimeNotTrusted (<c>runtime_not_pinned</c>) when it is null.</summary>
@@ -150,8 +154,19 @@ public sealed record TurnRequest
     /// <summary>See <see cref="GitDirectory"/>.</summary>
     public string? GitWorkTree { get; init; }
 
-    // Slice 2 and later, each an optional init property: InstructionsFile, ExtraReadableDirectories,
-    // McpEndpoint, PermissionMode, PermissionRules, OutputSchema, Limits.
+    /// <summary>
+    /// The agent's instructions, a file in the thread's run folder, added to the runtime's own system prompt (feature
+    /// 0007, section 4; V3a-1). Null: the built-in assistant, no instructions of its own.
+    /// </summary>
+    public string? InstructionsFile { get; init; }
+
+    /// <summary>
+    /// The run folder's <c>skills/</c>, absolute: the agent's skills, which its file tools may read and nothing may
+    /// write (V3a-3). Null when the agent carries no skill.
+    /// </summary>
+    public string? SkillsDirectory { get; init; }
+
+    // Later slices, each an optional init property: McpEndpoint, PermissionMode, PermissionRules, OutputSchema, Limits.
 }
 
 /// <summary>

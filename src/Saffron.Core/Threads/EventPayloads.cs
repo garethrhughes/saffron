@@ -132,7 +132,8 @@ public sealed record RequestPayload(string CallId, string Tool, string Reason, s
 /// <param name="Note">The user's deny note, or null: the user's own words (confidential).</param>
 public sealed record DecisionPayload(string CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note);
 
-public sealed record StepStartedPayload(string Agent, string Model, string RunId);
+/// <param name="AgentHash">The SHA-256 of the thread's copy of its agent file (feature 0007, AC-11); null for the built-in assistant.</param>
+public sealed record StepStartedPayload(string Agent, string Model, string RunId, string? AgentHash = null);
 
 public sealed record StepFinishedPayload(string Outcome);
 

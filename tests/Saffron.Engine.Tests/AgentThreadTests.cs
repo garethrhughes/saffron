@@ -1,0 +1,252 @@
+using System.Text.Json;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Permissions;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>Feature 0007 (slice 3a): a thread that runs an agent file, from its copy (AC-1 to AC-4, AC-6, AC-7, AC-9 to AC-11).</summary>
+public sealed class AgentThreadTests : IAsyncDisposable
+{
+    private const string Marker = "AGENT-MARKER-5c1e";
+
+    private readonly EngineFixture _fixture;
+    private readonly string _home;
+
+    public AgentThreadTests()
+    {
+        _fixture = new EngineFixture();
+        _home = Path.Combine(_fixture.Root, "home");
+        _fixture.HomeDirectory = _home;
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static Placement Scratchpad => new(WorkspaceKind.Scratchpad, null);
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_home, AppIdentity.GlobalFolderName);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task The_menu_lists_the_assistant_then_the_projects_agents_then_every_projects()
+    {
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WriteAgent(Path.Combine(project, AppIdentity.ProjectFolderName), "developer", "From the project");
+        WriteAgent(HomeRoot, "developer", "From home");
+        WriteAgent(HomeRoot, "writer", "Writes", tools: "[Fetch]");
+
+        IReadOnlyList<AgentChoice> scratch = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+        IReadOnlyList<AgentChoice> inProject = await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token);
+
+        scratch.Select(choice => (choice.Name, choice.Origin, choice.CanChoose)).ShouldBe(
+            [("assistant", AgentOrigin.BuiltIn, true), ("developer", AgentOrigin.EveryProject, true), ("writer", AgentOrigin.EveryProject, false)]);
+        inProject.Select(choice => (choice.Name, choice.Origin, choice.CanChoose)).ShouldBe(
+            [("assistant", AgentOrigin.BuiltIn, true), ("developer", AgentOrigin.Project, true), ("developer", AgentOrigin.EveryProject, false), ("writer", AgentOrigin.EveryProject, false)]);
+        inProject[2].Unavailable!.ShouldContain("Hidden");
+        inProject[3].Unavailable!.ShouldContain("agents/writer.md, line 4");
+    }
+
+    [Fact]
+    public async Task A_thread_runs_with_the_agents_instructions_model_tools_and_skills()
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read, Grep]", model: "fake-other", skills: "[notes]");
+        WriteSkill(HomeRoot, "notes", "How to keep notes");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+
+        ThreadId thread = await RunAsync("Read the notes", "reader");
+
+        TurnRequest request = _fixture.Provider.Requests.Single();
+        request.ModelAlias.ShouldBe("fake-other");
+        request.GrantedTools.ShouldBe(["Read", "Grep"]);
+        string instructions = await File.ReadAllTextAsync(request.InstructionsFile!, Token);
+        instructions.ShouldStartWith(Marker);
+        instructions.ShouldContain("- notes: How to keep notes (" + Path.Combine(request.SkillsDirectory!, "notes", "SKILL.md") + ")");
+        File.Exists(Path.Combine(request.SkillsDirectory!, "notes", "scripts", "tidy.sh")).ShouldBeTrue();
+        request.InstructionsFile.ShouldStartWith(_fixture.Paths.RunDirectory(thread.Value));
+        StepStarted().ShouldBe(("reader", "fake-other", true));
+    }
+
+    [Fact]
+    public async Task No_agent_runs_as_the_assistant_with_every_tool_and_no_instructions()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+
+        await RunAsync("Hello", agent: null);
+
+        TurnRequest request = _fixture.Provider.Requests.Single();
+        request.InstructionsFile.ShouldBeNull();
+        request.SkillsDirectory.ShouldBeNull();
+        request.GrantedTools.ShouldBe(ScratchpadPolicy.Tools);
+        StepStarted().ShouldBe(("assistant", "fake-default", false));
+    }
+
+    [Fact]
+    public async Task An_agent_with_no_tools_line_gets_no_tools_and_a_call_is_denied_not_asked()
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "talker", "Talks");
+        PermissionDecision? decision = null;
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
+        {
+            decision = await host.RequestPermissionAsync(FakeAsk.Command("call-1", "ls").Request, cancellationToken);
+        }).Emit(new TurnCompleted()));
+
+        await RunAsync("List the files", "talker");
+
+        _fixture.Provider.Requests.Single().GrantedTools.ShouldBeEmpty();
+        decision.ShouldNotBeNull().ShouldNotBeOfType<PermissionAllowed>();
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'decision'").Single().ShouldContain(PermissionRules.NotGranted);
+    }
+
+    [Fact]
+    public async Task Editing_or_deleting_the_files_changes_nothing_for_a_started_thread_across_a_restart()
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]", skills: "[notes]");
+        WriteSkill(HomeRoot, "notes", "How to keep notes");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("One."));
+        ThreadId thread = await RunAsync("First", "reader");
+        string first = await File.ReadAllTextAsync(_fixture.Provider.Requests[0].InstructionsFile!, Token);
+
+        WriteAgent(HomeRoot, "reader", "Changed", tools: "[Read, Edit, Write, Bash]", body: "Something else entirely.");
+        Directory.Delete(Path.Combine(HomeRoot, "skills"), recursive: true);
+        Directory.Delete(_fixture.Paths.RunDirectory(thread.Value), recursive: true);
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Two."));
+        (await _fixture.Engine.Threads.SendAsync(thread, "Second", Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        TurnRequest second = _fixture.Provider.Requests[^1];
+        (await File.ReadAllTextAsync(second.InstructionsFile!, Token)).ShouldBe(first);
+        second.GrantedTools.ShouldBe(["Read"]);
+        File.Exists(Path.Combine(second.SkillsDirectory!, "notes", "SKILL.md")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task An_agent_with_a_problem_is_refused_and_nothing_is_made()
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "broken", "Broken", skills: "[missing]");
+
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), "Hello", Scratchpad, "broken", Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("The skill missing is not");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_project_thread_uses_the_projects_agent_over_the_home_one()
+    {
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WriteAgent(Path.Combine(project, AppIdentity.ProjectFolderName), "developer", "Project's", body: "PROJECT-COPY");
+        WriteAgent(HomeRoot, "developer", "Home's", body: "HOME-COPY");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Ok."));
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), "Go", new Placement(WorkspaceKind.Checkout, null), "developer", Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests.Single().InstructionsFile!, Token)).ShouldStartWith("PROJECT-COPY");
+        _fixture.Column("SELECT root FROM thread_definition WHERE kind = 'agent'").ShouldBe(["project"]);
+    }
+
+    [Fact]
+    public async Task Deleting_the_thread_deletes_its_copy_and_run_folder()
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", skills: "[notes]");
+        WriteSkill(HomeRoot, "notes", "How to keep notes");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Ok."));
+        ThreadId thread = await RunAsync("Hello", "reader");
+        Directory.Exists(_fixture.Paths.RunDirectory(thread.Value)).ShouldBeTrue();
+
+        await Threads.DeleteAsync(thread, Token);
+
+        Directory.Exists(_fixture.Paths.RunDirectory(thread.Value)).ShouldBeFalse();
+        _fixture.Column("SELECT count(*) FROM thread_definition").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM definition_content").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task The_agents_content_is_in_no_log()
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Ok."));
+        await RunAsync("Hello", "reader");
+        await _fixture.Engine.StopAsync(Token);
+
+        foreach (string file in Directory.EnumerateFiles(_fixture.LogDirectory))
+        {
+            (await File.ReadAllTextAsync(file, Token)).ShouldNotContain(Marker);
+        }
+    }
+
+    private string _projectId = string.Empty;
+
+    private async Task<string> AddProjectAsync()
+    {
+        string folder = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(folder);
+        _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
+        return folder;
+    }
+
+    private async Task<ThreadId> RunAsync(string text, string? agent)
+    {
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), text, Scratchpad, agent, Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        return thread;
+    }
+
+    private (string Agent, string Model, bool HasHash) StepStarted()
+    {
+        using JsonDocument payload = JsonDocument.Parse(_fixture.Column("SELECT payload_json FROM event WHERE kind = 'step_started'").Single());
+        JsonElement root = payload.RootElement;
+        return (root.GetProperty("agent").GetString()!, root.GetProperty("model").GetString()!, root.TryGetProperty("agent_hash", out _));
+    }
+
+    private static void WriteAgent(string root, string name, string description, string? tools = null, string? model = null, string? skills = null, string? body = null)
+    {
+        string front = $"---\nname: {name}\ndescription: {description}\n"
+            + (tools is null ? string.Empty : $"tools: {tools}\n")
+            + (model is null ? string.Empty : $"model: {model}\n")
+            + (skills is null ? string.Empty : $"skills: {skills}\n")
+            + "---\n";
+        Write(Path.Combine(root, "agents", name + ".md"), front + (body ?? Marker + " Follow these instructions.") + "\n");
+    }
+
+    private static void WriteSkill(string root, string name, string description)
+    {
+        Write(Path.Combine(root, "skills", name, "SKILL.md"), $"---\nname: {name}\ndescription: {description}\n---\nThe skill.\n");
+        Write(Path.Combine(root, "skills", name, "scripts", "tidy.sh"), "echo tidy\n");
+    }
+
+    private static void Write(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+}

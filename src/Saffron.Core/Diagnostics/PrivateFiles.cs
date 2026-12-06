@@ -38,6 +38,23 @@ public static class PrivateFiles
         Narrow(path);
     }
 
+    /// <summary>Writes <paramref name="bytes"/> to a file only the owner can open, replacing what was there.</summary>
+    public static void WriteAllBytes(string path, ReadOnlySpan<byte> bytes)
+    {
+        FileStreamOptions options = new() { Mode = System.IO.FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = FileMode;
+        }
+
+        using (FileStream stream = new(path, options))
+        {
+            stream.Write(bytes);
+        }
+
+        Narrow(path);
+    }
+
     /// <summary>Narrows an existing file to the owner. A file that is not there is left alone.</summary>
     public static void Narrow(string path)
     {

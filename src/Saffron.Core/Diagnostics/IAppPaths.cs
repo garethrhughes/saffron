@@ -47,4 +47,13 @@ public interface IAppPaths
     /// it holds file contents and the path of every tracked file.
     /// </summary>
     string SnapshotDirectory(string threadId);
+
+    /// <summary>The folder that holds one run folder per thread with an agent (feature 0007, section 3).</summary>
+    string RunRoot { get; }
+
+    /// <summary>
+    /// A thread's instructions file and skill files, written from its copy before a turn: a cache of the database's
+    /// record. Internal (definitions may hold project details). Goes with the thread.
+    /// </summary>
+    string RunDirectory(string threadId);
 }

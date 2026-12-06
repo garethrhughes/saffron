@@ -166,6 +166,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     public string ModelAlias { get; set; } = string.Empty;
 
+    /// <summary>The agent the thread runs, from its copy (feature 0007); null for the built-in assistant.</summary>
+    public ThreadAgent? Agent { get; set; }
+
     /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
     public string ProviderId { get; init; } = string.Empty;
 

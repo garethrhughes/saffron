@@ -1,0 +1,181 @@
+using System.Text;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Definitions;
+using Saffron.Core.Diagnostics;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// A thread's agent as it runs (feature 0007, sections 3 and 4): parsed from the thread's copy, never from the files on
+/// disk, so editing them changes nothing for the thread (AC-6).
+/// </summary>
+internal sealed record ThreadAgent(string Name, string Hash, IReadOnlyList<string> Tools, string Instructions, ThreadCopyRecord Copy, IReadOnlyList<SkillDefinition> Skills);
+
+/// <summary>A YAML reader for an engine given none: every agent file is a problem, and the built-in assistant still runs.</summary>
+internal sealed class NoYamlReader : IYamlReader
+{
+    public YamlNode Read(string yaml) => throw new YamlReadException(1, duplicateKey: false, "This build has no YAML reader.", null);
+}
+
+internal sealed partial class ThreadEngine
+{
+    private const string RootProject = "project";
+    private const string RootHome = "home";
+    private const string InstructionsFileName = "instructions.md";
+    private const string RunSkillsFolder = "skills";
+
+    private DefinitionStore? _definitions;
+
+    private DefinitionStore Definitions => _definitions ??= new DefinitionStore(yaml);
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, string? agent, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(placement);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        if (agent is null)
+        {
+            return StartAsync(source, text, placement, cancellationToken);
+        }
+
+        return Task.Run(
+            async () =>
+            {
+                AgentLoad load = await Definitions.LoadAgentAsync(Roots(source), agent, cancellationToken).ConfigureAwait(false);
+                if (load.Agent is not LoadedAgent loaded)
+                {
+                    AgentRefusedLog(logger);
+                    return new AgentRefused(load.Problem?.ToString() ?? "The agent could not be loaded.");
+                }
+
+                return await StartWithAgentAsync(source, text, placement, loaded, cancellationToken).ConfigureAwait(false);
+            },
+            CancellationToken.None);
+    }
+
+    public async Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        IReadOnlyList<AgentListing> listed = await Definitions.ListAgentsAsync(Roots(source), cancellationToken).ConfigureAwait(false);
+        List<AgentChoice> choices = [new AgentChoice(AgentName, "Saffron's own assistant: no instructions of its own, every tool.", AgentOrigin.BuiltIn, null)];
+        foreach (AgentListing listing in listed)
+        {
+            string? unavailable = listing.State switch
+            {
+                AgentListingState.Hidden => "Hidden by this project's agent of the same name.",
+                AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
+                _ => null,
+            };
+            choices.Add(new AgentChoice(listing.Name, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable));
+        }
+
+        return choices;
+    }
+
+    /// <summary>The roots for a new thread in <paramref name="source"/>: the project's <c>.saffron/</c> first, then the home one (AC-1).</summary>
+    private List<DefinitionRoot> Roots(ThreadSource source)
+    {
+        List<DefinitionRoot> roots = [];
+        if (source is ProjectSource project && projects.Find(project.ProjectId) is ProjectRecord record)
+        {
+            roots.Add(new DefinitionRoot(DefinitionRootKind.Project, Path.Combine(record.Path, AppIdentity.ProjectFolderName)));
+        }
+
+        if (homeDirectory is not null)
+        {
+            roots.Add(new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName)));
+        }
+
+        return roots;
+    }
+
+    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement placement, LoadedAgent agent, CancellationToken cancellationToken) =>
+        (source, placement.Kind) switch
+        {
+            (ScratchpadSource, WorkspaceKind.Scratchpad) => StartCoreAsync(source, text, agent, cancellationToken),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => StartProjectOrCancelAsync(project, text, placement, agent, cancellationToken),
+            _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
+        };
+
+    /// <summary>The copy written with the thread (section 3): the agent file and each skill's files, by hash.</summary>
+    private static ThreadCopyRecord CopyOf(string threadId, LoadedAgent agent) => new(
+        threadId, agent.Agent.Name, RootName(agent.Root), new DefinitionFileCopy(agent.Agent.Name + ".md", agent.Hash, agent.Bytes),
+        [.. agent.Skills.Select(skill => new SkillCopyRecord(
+            skill.Skill.Name, RootName(skill.Root), skill.ManifestHash, [.. skill.Files.Select(file => new DefinitionFileCopy(file.Path, file.Hash, file.Bytes))]))]);
+
+    private static string RootName(DefinitionRootKind root) => root == DefinitionRootKind.Project ? RootProject : RootHome;
+
+    /// <summary>The thread's agent from its copy, or null when the copy can no longer be parsed (a later reader refuses it).</summary>
+    private ThreadAgent? AgentFrom(ThreadCopyRecord copy)
+    {
+        try
+        {
+            AgentDefinition agent = AgentParser.Parse(yaml, copy.AgentFile.Path, Encoding.UTF8.GetString(copy.AgentFile.Bytes));
+            List<SkillDefinition> skills = [];
+            foreach (SkillCopyRecord skill in copy.Skills)
+            {
+                DefinitionFileCopy file = skill.Files.First(candidate => candidate.Path == SkillParser.FileName);
+                skills.Add(SkillParser.Parse(yaml, skill.Name, Encoding.UTF8.GetString(file.Bytes)));
+            }
+
+            return new ThreadAgent(agent.Name, copy.AgentFile.Hash, agent.Tools, agent.Instructions, copy, skills);
+        }
+        catch (Exception failure) when (failure is DefinitionFormatException or InvalidOperationException)
+        {
+            AgentCopyUnreadable(logger, copy.ThreadId);
+            return null;
+        }
+    }
+
+    /// <summary>The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).</summary>
+    private static IReadOnlyList<string> GrantedFor(ThreadEntry entry) =>
+        entry.Agent is ThreadAgent agent ? [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))] : ScratchpadPolicy.Tools;
+
+    /// <summary>
+    /// Writes the thread's run folder from its copy (section 3): the instructions file, with a Skills section naming each
+    /// skill's <c>SKILL.md</c>, and the skill files. Rewritten before every turn; the database is the record.
+    /// </summary>
+    /// <returns>The instructions file, and the skills folder when there is a skill.</returns>
+    private (string InstructionsFile, string? SkillsDirectory) WriteRunFolder(ThreadEntry entry, ThreadAgent agent)
+    {
+        string run = paths.RunDirectory(entry.Id);
+        PrivateFiles.DeleteDirectory(run);
+        PrivateFiles.CreateDirectory(run);
+        string skills = Path.Combine(run, RunSkillsFolder);
+        StringBuilder instructions = new(agent.Instructions);
+        if (agent.Copy.Skills.Count > 0)
+        {
+            instructions.Append("\n\n## Skills\n\nYou carry these skills. Read a skill's SKILL.md when its description fits the task; its other files are beside it.\n\n");
+            for (int index = 0; index < agent.Copy.Skills.Count; index++)
+            {
+                SkillCopyRecord skill = agent.Copy.Skills[index];
+                string folder = Path.Combine(skills, skill.Name);
+                foreach (DefinitionFileCopy file in skill.Files)
+                {
+                    string target = Path.Combine(folder, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                    PrivateFiles.CreateDirectory(Path.GetDirectoryName(target)!);
+                    PrivateFiles.WriteAllBytes(target, file.Bytes);
+                }
+
+                instructions.Append("- ").Append(skill.Name).Append(": ").Append(agent.Skills[index].Description)
+                    .Append(" (").Append(Path.Combine(folder, SkillParser.FileName)).Append(")\n");
+            }
+        }
+
+        string instructionsFile = Path.Combine(run, InstructionsFileName);
+        PrivateFiles.WriteAllBytes(instructionsFile, Encoding.UTF8.GetBytes(instructions.ToString()));
+        return (instructionsFile, agent.Copy.Skills.Count > 0 ? skills : null);
+    }
+
+    [LoggerMessage(EventId = 1094, Level = LogLevel.Information, Message = "A thread was not started: its agent could not be loaded")]
+    private static partial void AgentRefusedLog(ILogger logger);
+
+    [LoggerMessage(EventId = 1095, Level = LogLevel.Warning, Message = "Thread {ThreadId}: its copy of its agent can no longer be read; it runs as the assistant")]
+    private static partial void AgentCopyUnreadable(ILogger logger, string threadId);
+}

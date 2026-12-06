@@ -89,6 +89,15 @@ internal sealed partial class ThreadEngine
             }
         }
 
+        // 4d: run folders of threads that no longer exist (feature 0007, AC-9).
+        foreach (string folder in Folders(paths.RunRoot))
+        {
+            if (!live.Contains(Path.GetFileName(folder)))
+            {
+                Count(TryDelete(folder), ref orphans, ref failures);
+            }
+        }
+
         foreach (string providerFolder in Folders(paths.ProviderRoot))
         {
             string providerId = Path.GetFileName(providerFolder);
@@ -383,8 +392,21 @@ internal sealed partial class ThreadEngine
             snapshotsGone = false;
         }
 
+        // 4d. Its run folder: the instructions and skill files written from its copy (feature 0007, AC-9).
+        bool runGone;
+        try
+        {
+            PrivateFiles.DeleteDirectory(paths.RunDirectory(threadId));
+            runGone = true;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            FilesNotRemoved(logger, threadId, "run folder", failure.GetType().Name);
+            runGone = false;
+        }
+
         return await RemoveProviderFilesAsync(threadId, providerId, session, record.WorkingDirectory, record.WorkingDirectoryShared).ConfigureAwait(false) && scratchGone && blobsGone
-            && snapshotsGone && worktreeSettled;
+            && snapshotsGone && runGone && worktreeSettled;
     }
 
     private async Task<bool> RemoveProviderFilesAsync(string threadId, string providerId, string? session, string? workingDirectory = null, bool shared = false)

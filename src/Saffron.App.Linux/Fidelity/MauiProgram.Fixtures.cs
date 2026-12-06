@@ -119,7 +119,7 @@ public static partial class MauiProgram
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
-            EngineOptions engine = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths));
+            EngineOptions engine = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths)) { Yaml = new Saffron.Yaml.YamlDotNetReader() };
             return new SaffronEngine(engine, store, provider.GetRequiredService<IProvider>(), provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
         services.AddSingleton(provider);

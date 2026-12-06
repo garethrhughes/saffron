@@ -25,8 +25,8 @@ public sealed class ReferenceGraphTests
         ["Saffron.Platform"] = ["Saffron.Core"],
         ["Saffron.Platform.Linux"] = ["Saffron.Core"],
         ["Saffron.UI"] = ["Saffron.Contracts"],
-        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.Sandbox", "Saffron.UI"],
-        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.UI"],
+        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.Sandbox", "Saffron.UI"],
+        ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.UI"],
         ["Saffron.Tokens.Generator"] = [],
         ["Saffron.Fidelity.Compare"] = [],
     };

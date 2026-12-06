@@ -110,6 +110,7 @@ public static class EngineServices
             {
                 // The Providers card shows paths with the home folder as ~ (feature 0002, section 2.6); Core reads no environment.
                 HomeDirectory = home,
+                Yaml = new Saffron.Yaml.YamlDotNetReader(),
                 BridgeHub = hub,
                 Processes = processes,
                 Notifier = provider.GetRequiredService<IUserNotifier>(),

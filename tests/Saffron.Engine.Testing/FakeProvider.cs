@@ -399,10 +399,10 @@ public sealed class FakeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        if (request.GrantedTools.Count > 0 && !request.GrantedTools.ToHashSet(StringComparer.Ordinal).SetEquals(ScratchpadPolicy.Tools))
+        if (!request.GrantedTools.All(tool => ScratchpadPolicy.Tools.Contains(tool, StringComparer.Ordinal)) || request.GrantedTools.Distinct(StringComparer.Ordinal).Count() != request.GrantedTools.Count)
         {
-            // As the adapter does (feature 0002, section 3.2): the empty set or exactly the Scratchpad's five.
-            throw new NotSupportedException("The fake provider accepts no tools or exactly the Scratchpad's.");
+            // As the adapter does from spawn contract 10 (feature 0007, section 4): any subset of Core's tools, each once.
+            throw new NotSupportedException("The fake provider accepts only a subset of Core's tools.");
         }
 
         return StopException is null ? PlayAsync(request, host, cancellationToken) : EndsStoppedWithAsync(PlayAsync(request, host, cancellationToken), StopException, cancellationToken);

@@ -26,7 +26,7 @@ internal sealed partial class ThreadEngine(
     IAppPaths paths, IThreadStore store, BlobStore blobs, IProvider provider, ISecretStore secrets, ProviderSettingsService settings,
     ThreadCatalog catalog, EngineLifecycle lifecycle, TimeProvider time, IBridgeHub hub, IProcessInspector processes, IUserNotifier notifier,
     Projects.ProjectService projects, Git.IGitTool git, Changes.SnapshotRecorder recorder, Changes.ChangesOptions changes, Commands.CommandRunner commands, string? homeDirectory,
-    Hosting.MachineNotices notices, ILogger<ThreadEngine> logger) : IThreadService
+    Hosting.MachineNotices notices, Definitions.IYamlReader yaml, ILogger<ThreadEngine> logger) : IThreadService
 {
     public const string ScratchpadLabel = "Scratchpad";
 
@@ -89,6 +89,11 @@ internal sealed partial class ThreadEngine(
                 NextSeq = last + 1,
                 LastEventSeq = last,
             };
+            if (await store.ReadThreadCopyAsync(record.Id, cancellationToken).ConfigureAwait(false) is ThreadCopyRecord copy)
+            {
+                entry.Agent = AgentFrom(copy);
+            }
+
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             if (cutOff.Count > 0 || record.State is ThreadState.Working or ThreadState.NeedsYou)
             {
@@ -122,8 +127,8 @@ internal sealed partial class ThreadEngine(
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         return source is ProjectSource project
-            ? Task.Run(() => StartProjectOrCancelAsync(project, text, placement: null, cancellationToken), CancellationToken.None)
-            : Task.Run(() => StartCoreAsync(source, text, cancellationToken), cancellationToken);
+            ? Task.Run(() => StartProjectOrCancelAsync(project, text, placement: null, agent: null, cancellationToken), CancellationToken.None)
+            : Task.Run(() => StartCoreAsync(source, text, agent: null, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -139,7 +144,7 @@ internal sealed partial class ThreadEngine(
         return (source, placement.Kind) switch
         {
             (ScratchpadSource, WorkspaceKind.Scratchpad) => StartAsync(source, text, cancellationToken),
-            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => Task.Run(() => StartProjectOrCancelAsync(project, text, placement, cancellationToken), CancellationToken.None),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => Task.Run(() => StartProjectOrCancelAsync(project, text, placement, agent: null, cancellationToken), CancellationToken.None),
             _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
         };
     }
@@ -322,7 +327,7 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    public ComposerState NewThreadComposer() => new(settings.Block, Chips(settings.DefaultModelAlias));
+    public ComposerState NewThreadComposer() => new(settings.Block, Chips(AgentName, settings.DefaultModelAlias, agentMenu: true));
 
     private static string TitleOf(string text)
     {
@@ -330,9 +335,10 @@ internal sealed partial class ThreadEngine(
         return firstLine.Length <= TitleLength ? firstLine : firstLine[..TitleLength];
     }
 
-    private static List<ComposerChip> Chips(string modelAlias) =>
+    /// <param name="agentMenu">A new thread's chip opens the agent menu (feature 0007, section 5); a started thread's does not.</param>
+    private static List<ComposerChip> Chips(string agent, string modelAlias, bool agentMenu) =>
     [
-        new ComposerChip(AgentChipId, AgentName, IsLiteral: false, HasMenu: false),
+        new ComposerChip(AgentChipId, agent, IsLiteral: false, HasMenu: agentMenu),
         new ComposerChip(ModelChipId, modelAlias, IsLiteral: true, HasMenu: false),
 
         // DQ-20: every command asks first (feature 0003); there is no other mode to choose yet.
@@ -350,7 +356,7 @@ internal sealed partial class ThreadEngine(
             ThreadState.Working => SendBlock.ThreadBusy,
             _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
-        Chips(entry.ModelAlias));
+        Chips(entry.Agent?.Name ?? AgentName, entry.ModelAlias, agentMenu: false));
 
     private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished) =>
         new(kind, retryable && !NotRetryable.Contains(kind), retryAfter, finished);
@@ -470,7 +476,7 @@ internal sealed partial class ThreadEngine(
         await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<StartThreadResult> StartCoreAsync(ThreadSource source, string text, CancellationToken cancellationToken)
+    private async Task<StartThreadResult> StartCoreAsync(ThreadSource source, string text, Definitions.LoadedAgent? agent, CancellationToken cancellationToken)
     {
         RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
         if (approval.Block != SendBlock.None)
@@ -481,7 +487,7 @@ internal sealed partial class ThreadEngine(
         DateTimeOffset now = time.GetUtcNow();
         string id = Guid.CreateVersion7(now).ToString("N");
         PrivateFiles.CreateDirectory(paths.ScratchDirectory(id));
-        return await CreateThreadAsync(new NewThread(source, text, approval, id, now, ProjectId: null, Workspace: null, []), () =>
+        return await CreateThreadAsync(new NewThread(source, text, approval, id, now, ProjectId: null, Workspace: null, [], agent), () =>
         {
             // Nothing was created: the folder made for it goes too, and the caller keeps the draft.
             PrivateFiles.DeleteDirectory(paths.ScratchDirectory(id));
@@ -490,8 +496,10 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <summary>What a new thread is made with: its first message, and for a project thread its workspace and the ops that go with it.</summary>
+    /// <param name="Agent">The agent to copy with the thread (feature 0007, section 3), or null for the built-in assistant.</param>
     private sealed record NewThread(
-        ThreadSource Source, string Text, RuntimeApproval Approval, string Id, DateTimeOffset At, string? ProjectId, WorkspaceRecord? Workspace, IReadOnlyList<WriteOp> ExtraOps);
+        ThreadSource Source, string Text, RuntimeApproval Approval, string Id, DateTimeOffset At, string? ProjectId, WorkspaceRecord? Workspace, IReadOnlyList<WriteOp> ExtraOps,
+        Definitions.LoadedAgent? Agent = null);
 
     /// <summary>
     /// One flushed transaction: the thread, its workspace, its first message, the draft cleared and the selection; then
@@ -499,11 +507,11 @@ internal sealed partial class ThreadEngine(
     /// </summary>
     private async Task<StartThreadResult> CreateThreadAsync(NewThread made, Func<Task> undo)
     {
-        (ThreadSource source, string text, RuntimeApproval approval, string id, DateTimeOffset now, string? projectId, WorkspaceRecord? workspace, _) = made;
+        (ThreadSource source, string text, RuntimeApproval approval, string id, DateTimeOffset now, string? projectId, WorkspaceRecord? workspace, _, _) = made;
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             State = ThreadState.Working,
-            ModelAlias = settings.DefaultModelAlias,
+            ModelAlias = made.Agent?.Agent.Model ?? settings.DefaultModelAlias,
             ProviderId = provider.Id.Value,
             ProjectId = projectId,
             Workspace = workspace,
@@ -515,6 +523,14 @@ internal sealed partial class ThreadEngine(
         [
             new InsertThread(new ThreadRecord(id, projectId, entry.Title, ThreadState.Working, ThreadStateReason.None, provider.Id.Value, entry.ModelAlias, ProviderSession: null, now, now)),
         ];
+        if (made.Agent is Definitions.LoadedAgent loaded)
+        {
+            // Feature 0007, section 3: the copy goes in the thread's own transaction, and the thread runs from it.
+            ThreadCopyRecord copy = CopyOf(id, loaded);
+            ops.Add(new InsertThreadCopy(copy));
+            entry.Agent = new ThreadAgent(loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)]);
+        }
+
         if (workspace is not null)
         {
             ops.Add(new InsertWorkspace(workspace));
@@ -754,7 +770,7 @@ internal sealed partial class ThreadEngine(
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
         ops.Add(new AppendEvent(NewEvent(
             entry, EventKinds.StepStarted,
-            JsonSerializer.Serialize(new StepStartedPayload(AgentName, entry.ModelAlias, runId.Value), EventJson.Default.StepStartedPayload), stepExecutionId)));
+            JsonSerializer.Serialize(new StepStartedPayload(entry.Agent?.Name ?? AgentName, entry.ModelAlias, runId.Value, entry.Agent?.Hash), EventJson.Default.StepStartedPayload), stepExecutionId)));
         return (stepExecutionId, runId, sent.At);
     }
 
@@ -781,6 +797,7 @@ internal sealed partial class ThreadEngine(
             }
 
             TurnFolder folder = await TurnFolderAsync(entry, turn.Token).ConfigureAwait(false);
+            (string? instructionsFile, string? skillsDirectory) = entry.Agent is ThreadAgent agent ? WriteRunFolder(entry, agent) : (null, null);
             TurnRequest request = new()
             {
                 RunId = runId,
@@ -794,7 +811,9 @@ internal sealed partial class ThreadEngine(
                 GitWorkTree = folder.GitWorkTree,
                 ProviderStateDirectory = paths.ProviderStateDirectory(entry.ProviderId, entry.Id),
                 Credential = settings.Credential,
-                GrantedTools = ScratchpadPolicy.Tools,
+                GrantedTools = GrantedFor(entry),
+                InstructionsFile = instructionsFile,
+                SkillsDirectory = skillsDirectory,
                 Runtime = turn.Approval?.Pin,
                 RuntimeUntestedAllowed = turn.Approval?.UntestedAllowed ?? false,
             };

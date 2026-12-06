@@ -66,6 +66,9 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>The bounds for snapshots and the diff (feature 0005, sections 6.1 and 8.3). Checked when the engine is made.</summary>
     public Changes.ChangesOptions Changes { get; init; } = new();
+
+    /// <summary>Reads agent and skill files' front matter (feature 0007, section 2). The heads give <c>Saffron.Yaml</c>'s reader.</summary>
+    public Definitions.IYamlReader? Yaml { get; init; }
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -176,7 +179,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
             new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>()), options.HomeDirectory, _notices,
-            loggers.CreateLogger<ThreadEngine>());
+            options.Yaml ?? new NoYamlReader(), loggers.CreateLogger<ThreadEngine>());
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }

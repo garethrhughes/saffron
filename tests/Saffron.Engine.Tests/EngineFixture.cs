@@ -109,6 +109,7 @@ public sealed class EngineFixture : IAsyncDisposable
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
             HomeDirectory = NoHomeDirectory ? null : HomeDirectory,
+            Yaml = new Saffron.Yaml.YamlDotNetReader(),
             Git = RealGit?.Invoke(loggers) ?? Git,
             Files = RealFiles ?? Files,
             RuntimeFolders = [RuntimeFolder],
