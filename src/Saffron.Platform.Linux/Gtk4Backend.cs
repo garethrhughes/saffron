@@ -14,11 +14,13 @@ namespace Saffron.Platform.Linux;
 /// <param name="CssClassProperty">The name of the UI property that carries that class; the class is re-applied when it changes.</param>
 /// <param name="EditorKey">Given an editor and a key pressed in it, before the editor handles it; true swallows the key.</param>
 /// <param name="EditorNaturalHeight">Given an editor and the height all its text needs; applies it and returns true when all the text then fits.</param>
+/// <param name="EditorGutter">The line gutter an editor shows (numbers, changed lines, a refused line), or null for none.</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
     Func<BindableObject, KeyChord, bool> EditorKey,
-    Func<BindableObject, double, bool> EditorNaturalHeight);
+    Func<BindableObject, double, bool> EditorNaturalHeight,
+    Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -54,6 +56,10 @@ public static class Gtk4Backend
         StockControlsHaveNoCssClass.Register(controls.CssClassOf, controls.CssClassProperty); // S6: variants are stylesheet classes
         EditorRaisesNoKeyEvents.Register(controls.EditorKey); // gap 18
         EditorDoesNotGrowWithItsText.Register(controls.EditorNaturalHeight); // gaps 25, 27
+        if (controls.EditorGutter is { } gutter)
+        {
+            EditorHasNoLineGutter.Register(gutter); // DQ-88: MAUI's Editor has no line gutter
+        }
         return builder;
     }
 }

@@ -24,6 +24,7 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | 24. An `Entry`'s empty icon slot adds 6 px of height | `Corrections/EntryIconSlotAddsHeight.cs` (a rule `Gtk4Stylesheet` writes per field class) | a field is its design height without it |
 | 25. Tab types a tab in an `Editor` and traps focus | `Corrections/EditorTrapsTab.cs` | the backend sets `accepts-tab`, or an editor needs tabs |
 | 25, 27. A `ScrollView` does not size to an `Editor`; a paste is measured late; the view stays scrolled after growing | `Corrections/EditorDoesNotGrowWithItsText.cs` (the head applies the height) | a `ScrollView` around an `Editor` grows with it |
+| DQ-88. An `Editor` has no line-number gutter | `Corrections/EditorHasNoLineGutter.cs` (a drawing area in the text view's left gutter draws the visible lines' numbers in the view's own font and the changed lines' bar; a paragraph-background tag tints a refused line; the head turns the UI's `EditorGutter` properties into a `Gtk4EditorGutter`) | MAUI has a gutter, or a text view the head can draw beside |
 | 26. `Entry` and `Editor` have no accessible name | `Corrections/EntryAndEditorHaveNoAccessibleName.cs` | the backend names a control from its description |
 | 28 (found by feature 0002, AC-24). Every layout, content view and border is a widget of the generic role, which GTK 4 (ARIA) will not name | `Corrections/GenericContainersHaveNoAccessibleName.cs` (a content view or border in the accessible tree becomes a `group` when its handler connects, labelled from its description, the label reset when the description is cleared; `IsInAccessibleTree` is read when the handler connects) | the backend gives a container a role that can be named |
 | S6. Stock `Button`, `Entry`, `Editor` have no stylesheet class for their variant | `Corrections/StockControlsHaveNoCssClass.cs`; the looks are in `Corrections/Gtk4Stylesheet.cs` | stays while stock controls are restyled by stylesheet |
@@ -60,6 +61,7 @@ that also takes a `Gtk4ControlAdapters` registers the rest:
 | `CssClassOf`, `CssClassProperty` | `StockControlsHaveNoCssClass` | The variant class of a stock `Button`, `Entry` or `Editor` (null: not restyled), and the name of the UI property that carries it |
 | `EditorKey` | `EditorRaisesNoKeyEvents` | Offered the editor and each chord pressed in it, before the editor sees the key; true swallows it |
 | `EditorNaturalHeight` | `EditorDoesNotGrowWithItsText` | Handed the editor and the height all its text needs; applies it and returns true when everything then fits |
+| `EditorGutter` (optional) | `EditorHasNoLineGutter` | The line gutter an editor shows: the changed lines, the refused line, the colours and the gutter's columns; null for an editor with none. Read again at every draw |
 
 The stylesheet's looks for those classes come in `Gtk4StylesheetSpec`: `TextButtons`, `Fields`, `TextAreas`
 and `EditorScrollBar`. The base classes are `Gtk4Stylesheet.ButtonClass`, `EntryClass` and `TextViewClass`;
