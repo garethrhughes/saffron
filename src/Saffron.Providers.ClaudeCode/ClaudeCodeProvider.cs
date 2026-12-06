@@ -298,6 +298,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         // idle deadline is replaced by the tool ceiling, measured from the oldest. Kept outside the loop so the
         // lines read while the CLI answers an interrupt are checked against them too.
         List<OpenCall> open = [];
+        HashSet<string> structuredCalls = new(StringComparer.Ordinal);
         try
         {
             // The connect time runs from the spawn, not from when the message was written.
@@ -379,7 +380,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 switch (StreamLineParser.Parse(line))
                 {
                     case InitLine init:
-                        string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools));
+                        string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools, request.OutputSchema is not null));
                         LogInit(init, mismatch);
                         if (mismatch is not null)
                         {
@@ -449,6 +450,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         // On the line that carries the whole call: its input is complete, and the tool has not run (V-7).
                         foreach (ToolUseBlock use in assistant.ToolUses)
                         {
+                            if (request.OutputSchema is not null && use.Name == SpawnContract.StructuredOutputTool)
+                            {
+                                // Feature 0008, section 4: the CLI's way of returning the object, which the result line
+                                // carries. Not a tool call, never checked against the folder policy; its result is dropped.
+                                structuredCalls.Add(use.Id);
+                                continue;
+                            }
+
                             // Feature 0006, section 3.6: the bridge's run is Core's command tool; the CLI's own Bash is never granted.
                             string name = SpawnContract.CoreName(use.Name);
                             ToolVerdict verdict = FolderToolPolicy.Verdict(name, use.InputJson, FolderPolicy.For(request), request.GrantedTools);
@@ -463,6 +472,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     case ToolResultLine results:
                         foreach (ToolResultBlock block in results.Results)
                         {
+                            if (structuredCalls.Remove(block.ToolUseId))
+                            {
+                                continue;
+                            }
+
                             int index = open.FindIndex(call => call.Id == block.ToolUseId);
                             if (index < 0)
                             {
@@ -534,6 +548,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         resultSeen = true;
                         yield return new UsageReported(result.Usage);
                         ProviderEvent end = ResultMapping.Map(result, cliError, limitResetsAt);
+                        if (end is TurnCompleted && request.OutputSchema is not null && result.StructuredOutput is string returned)
+                        {
+                            // Core judges it (feature 0008, section 1); the adapter only passes it on.
+                            yield return new OutputReturned(returned);
+                        }
+
                         if (end is TurnCompleted)
                         {
                             // X2b-I4: the turn-end kill (section 7.2) of a completed turn is not a failure's.

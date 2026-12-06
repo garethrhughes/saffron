@@ -46,6 +46,19 @@ public sealed class FakeTurn
             .Emit(new TurnCompleted());
     }
 
+    /// <summary>A whole reply that also returns <paramref name="json"/> as its structured result (feature 0008); null returns none.</summary>
+    public static FakeTurn Returning(string? json, string text = "Done.")
+    {
+        FakeTurn turn = new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta(text)).Emit(new MessageCompleted(text));
+        if (json is not null)
+        {
+            turn.Emit(new OutputReturned(json));
+        }
+
+        return turn.Emit(new UsageReported(new TurnUsage(2, 81, 649, 3029, TimeSpan.FromMilliseconds(1528), TimeSpan.FromMilliseconds(1214))))
+            .Emit(new TurnCompleted());
+    }
+
     public static FakeTurn Fails(RunErrorKind kind, bool retryable = true, DateTimeOffset? retryAfter = null, string code = "fake_failure") =>
         new FakeTurn().Session().Emit(new TurnFailed(kind, retryable, retryAfter, code));
 
@@ -178,7 +191,7 @@ public sealed class FakeProvider : IProvider
 
     public string DisplayName => "Fake Provider";
 
-    public ProviderCapabilities Capabilities { get; } = new(ExecutesTools: false, StructuredOutput: false, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false);
+    public ProviderCapabilities Capabilities { get; } = new(ExecutesTools: false, StructuredOutput: true, Resume: true, StreamsToolOutput: false, ReportsExitCodes: false, StreamsThinkingText: false);
 
     public ICredentialScheme Credentials => _scheme;
 

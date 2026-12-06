@@ -166,7 +166,14 @@ public sealed record TurnRequest
     /// </summary>
     public string? SkillsDirectory { get; init; }
 
-    // Later slices, each an optional init property: McpEndpoint, PermissionMode, PermissionRules, OutputSchema, Limits.
+    /// <summary>
+    /// The JSON Schema the turn's reply must return (feature 0008, section 1), built by Core from the agent's declaration.
+    /// The adapter asks the runtime for it and reports what came back as <see cref="OutputReturned"/>; it never judges
+    /// the reply itself. Null: no schema, a plain turn (the built-in assistant).
+    /// </summary>
+    public string? OutputSchema { get; init; }
+
+    // Later slices, each an optional init property: McpEndpoint, PermissionMode, PermissionRules, Limits.
 }
 
 /// <summary>
@@ -284,7 +291,13 @@ public sealed record ToolCallStarted(string CallId, string Name, ToolEffect Effe
 /// <param name="ExitCode">Always null from an adapter whose ReportsExitCodes is false.</param>
 public sealed record ToolResult(string CallId, ToolOutcome Outcome, string Text, int OmittedBlocks, int? ExitCode = null) : ProviderEvent;
 
-// Later slices add StructuredResult(json) and ThinkingProgress(estimatedTokens). There is deliberately no
+/// <summary>
+/// The structured result a turn asked for with <see cref="TurnRequest.OutputSchema"/>: the runtime's raw JSON, at most
+/// once, before <see cref="TurnCompleted"/> (feature 0008, section 1). Core checks it; a turn without it is a miss.
+/// </summary>
+public sealed record OutputReturned(string Json) : ProviderEvent;
+
+// A later slice adds ThinkingProgress(estimatedTokens). There is deliberately no
 // tool-output-chunk event: S3(g) found none, and StreamsToolOutput says so.
 
 /// <param name="WorkingDirectoryShared">

@@ -38,8 +38,16 @@ public static class SpawnContract
     /// <c>sandbox</c> keys and the three Bash deny rules gone, <c>init</c> no longer checks <c>sandbox_enabled</c>.
     /// 10: slice 3a (feature 0007, section 4): any subset of the tools, those not granted denied by name; the agent's
     /// instructions with <c>--append-system-prompt-file</c>; its skills with <c>--add-dir</c>, every edit in them denied.
+    /// 11: slice 3b (feature 0008, section 4): with a schema, <c>--json-schema</c> on every turn, the CLI's own
+    /// <see cref="StructuredOutputTool"/> allowed by name and expected in <c>init</c>.
     /// </summary>
-    public const int Version = 10;
+    public const int Version = 11;
+
+    /// <summary>
+    /// The tool the CLI adds of its own when given <c>--json-schema</c>, also under <c>--tools ""</c> (V3b-1). The model
+    /// returns the object as its input. Allowed by name, so it never reaches the prompt tool; never a tool call to Core.
+    /// </summary>
+    public const string StructuredOutputTool = "StructuredOutput";
 
     public const string ExecutableName = "claude";
     public const string ConfigDirectoryVariable = "CLAUDE_CONFIG_DIR";
@@ -241,7 +249,10 @@ public static class SpawnContract
     /// section 3.1; departure X2b-B1). No tool is offered, so nothing in it is ever reached; it is kept so that the
     /// text-only contract is 2a's exactly. Written once with Utf8JsonWriter; compared byte for byte by the arguments test.
     /// </summary>
-    public static string PolicySettings { get; } = WriteTextOnlyPolicy();
+    public static string PolicySettings { get; } = WriteTextOnlyPolicy(structuredOutput: false);
+
+    /// <summary>The text-only policy of a turn with a schema: <see cref="PolicySettings"/> with <see cref="StructuredOutputTool"/> allowed by name.</summary>
+    public static string StructuredPolicySettings { get; } = WriteTextOnlyPolicy(structuredOutput: true);
 
     /// <summary>The granted set is any subset of <see cref="GrantedTools"/>, each once, in any order (contract 10: an agent's <c>tools:</c>).</summary>
     public static bool IsSupportedToolSet(IReadOnlyCollection<string> tools)
@@ -262,10 +273,12 @@ public static class SpawnContract
     /// and, when the command tool is granted, the bridge's <see cref="RunTool"/>. A tool the policy denies by name is not
     /// listed (checked on 2.1.337, feature 0007, section 9).
     /// </summary>
-    public static IReadOnlyList<string> CliToolsFor(IReadOnlyCollection<string> granted)
+    /// <param name="structuredOutput">The turn has a schema: the CLI's <see cref="StructuredOutputTool"/> is listed too (V3b-1).</param>
+    public static IReadOnlyList<string> CliToolsFor(IReadOnlyCollection<string> granted, bool structuredOutput = false)
     {
         ArgumentNullException.ThrowIfNull(granted);
-        return granted.Count == 0 ? [] : [.. FileToolsFor(granted), .. granted.Contains(CoreCommandTool) ? (string[])[RunTool] : []];
+        IReadOnlyList<string> tools = granted.Count == 0 ? [] : [.. FileToolsFor(granted), .. granted.Contains(CoreCommandTool) ? (string[])[RunTool] : []];
+        return structuredOutput ? [.. tools, StructuredOutputTool] : tools;
     }
 
     /// <summary>
@@ -276,7 +289,10 @@ public static class SpawnContract
     /// </summary>
     /// <param name="instructionsFile">The agent's instructions, added to the CLI's own system prompt (V3a-1); null for none.</param>
     /// <param name="skillsDirectory">The agent's skills, readable through <c>--add-dir</c> (V3a-3); null for none.</param>
-    public static List<string> Arguments(string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null, string? instructionsFile = null, string? skillsDirectory = null)
+    /// <param name="outputSchema">The JSON Schema the reply returns, with <c>--json-schema</c> on every turn, a resumed one too (V3b-1); null for none.</param>
+    public static List<string> Arguments(
+        string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null, string? instructionsFile = null, string? skillsDirectory = null,
+        string? outputSchema = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tools);
@@ -299,7 +315,7 @@ public static class SpawnContract
         ];
         if (tools.Count == 0)
         {
-            arguments.AddRange(["--disable-slash-commands", "--tools", string.Empty, "--permission-prompts", "none", "--settings", PolicySettings]);
+            arguments.AddRange(["--disable-slash-commands", "--tools", string.Empty, "--permission-prompts", "none", "--settings", outputSchema is null ? PolicySettings : StructuredPolicySettings]);
         }
         else
         {
@@ -309,7 +325,7 @@ public static class SpawnContract
                 "--disable-slash-commands",
                 "--tools", string.Join(',', FileToolsFor(tools)),
                 "--permission-prompt-tool", PromptTool,
-                "--settings", Policy(bridge.Paths, tools),
+                "--settings", Policy(bridge.Paths, tools, structuredOutput: outputSchema is not null),
             ]);
             if (skillsDirectory is not null)
             {
@@ -320,6 +336,11 @@ public static class SpawnContract
         if (instructionsFile is not null)
         {
             arguments.AddRange(["--append-system-prompt-file", instructionsFile]);
+        }
+
+        if (outputSchema is not null)
+        {
+            arguments.AddRange(["--json-schema", outputSchema]);
         }
 
         arguments.AddRange(["--model", modelAlias]);
@@ -359,7 +380,8 @@ public static class SpawnContract
         ArgumentNullException.ThrowIfNull(request);
         bool bridged = request.GrantedTools.Count > 0;
         return new ProcessStart(
-            pin.ResolvedPath, Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null),
+            pin.ResolvedPath,
+            Arguments(request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null, request.OutputSchema),
             Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
                 : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
@@ -419,7 +441,8 @@ public static class SpawnContract
     /// and the read-only git folders hold that lock.
     /// </summary>
     /// <param name="granted">Core's granted tools (default every one): a file tool or the command tool not granted is denied by name, which removes it from the model's context.</param>
-    public static string Policy(PolicyPaths paths, IReadOnlyCollection<string>? granted = null)
+    /// <param name="structuredOutput">The turn has a schema: <see cref="StructuredOutputTool"/> is allowed by name (feature 0008, section 4).</param>
+    public static string Policy(PolicyPaths paths, IReadOnlyCollection<string>? granted = null, bool structuredOutput = false)
     {
         ArgumentNullException.ThrowIfNull(paths);
         granted ??= GrantedTools;
@@ -440,6 +463,11 @@ public static class SpawnContract
             if (commands)
             {
                 writer.WriteStringValue(RunTool);
+            }
+
+            if (structuredOutput)
+            {
+                writer.WriteStringValue(StructuredOutputTool);
             }
 
             writer.WriteEndArray();
@@ -564,7 +592,7 @@ public static class SpawnContract
         }
     }
 
-    private static string WriteTextOnlyPolicy()
+    private static string WriteTextOnlyPolicy(bool structuredOutput)
     {
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
@@ -574,6 +602,11 @@ public static class SpawnContract
             writer.WriteStartArray("allow");
             writer.WriteStringValue("Edit(*)");
             writer.WriteStringValue("Write(*)");
+            if (structuredOutput)
+            {
+                writer.WriteStringValue(StructuredOutputTool);
+            }
+
             writer.WriteEndArray();
             writer.WriteStartArray("deny");
             foreach (string tool in TextOnlyDeniedTools)

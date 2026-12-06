@@ -23,6 +23,26 @@ public sealed record UserMessageItem(long Seq, string Text, bool IsRetry = false
 /// <param name="Model">The model alias on the first message of a reply, for the line above it (DQ-17); null on the reply's later messages.</param>
 public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks, bool IsStreaming, bool WasInterrupted, string? Model = null) : ThreadItem(Seq);
 
+/// <summary>How a returned field's value is drawn (feature 0008, section 6). Core decides it from the declared type.</summary>
+/// <remarks>
+/// Text: wrapped text. Value: a number or true/false. Status: a <c>one_of</c> value, as a status mark. Paths: Geist Mono,
+/// one per line. List: one per line. Objects: one line per object, <c>field: value</c> joined by " · ".
+/// </remarks>
+public enum ReturnedValueKind { Text, Value, Status, Paths, List, Objects }
+
+/// <param name="Name">The declared field's name, the user's own word.</param>
+/// <param name="Lines">The value as lines to draw; one line for a single value, none for an empty list.</param>
+public sealed record ReturnedField(string Name, ReturnedValueKind Kind, IReadOnlyList<string> Lines);
+
+/// <summary>What an agent's step returned (feature 0008, AC-2): each declared field in declaration order, under its message. Keyed by the <c>step_finished</c>'s seq.</summary>
+public sealed record ReturnedItem(long Seq, IReadOnlyList<ReturnedField> Fields) : ThreadItem(Seq);
+
+/// <summary>
+/// Saffron asked the agent again because its reply did not match the declared fields (feature 0008, section 6). Keyed by
+/// the seq of the message it sent, which is not drawn as the user's.
+/// </summary>
+public sealed record AskedAgainItem(long Seq) : ThreadItem(Seq);
+
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
 /// <summary>

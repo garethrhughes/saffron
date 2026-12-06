@@ -36,6 +36,8 @@ public static class EventProjection
                 case EventKinds.ToolCall:
                     ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
                     return new ToolCallItem(stored.Seq, call.Tool, KindOf(call.Effect), call.Target, ToolCallStatus.Running, Tail: null);
+                case EventKinds.StepFinished:
+                    return ReturnedOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!);
                 default:
                     return null;
             }
@@ -50,8 +52,13 @@ public static class EventProjection
     /// A typed message, or a Retry's divider with its time and the user's note alone (DQ-33). A Retry written before the
     /// note was kept on its own sent the fixed text when there was no note.
     /// </summary>
-    private static UserMessageItem UserItem(StoredEvent stored, MessagePayload message)
+    private static ThreadItem UserItem(StoredEvent stored, MessagePayload message)
     {
+        if (message.Origin == MessageOrigins.AskedAgain)
+        {
+            return new AskedAgainItem(stored.Seq);
+        }
+
         if (message.Origin != MessageOrigins.Retry)
         {
             return new UserMessageItem(stored.Seq, message.Text);
@@ -60,6 +67,55 @@ public static class EventProjection
         string note = message.Note ?? (message.Text == ThreadEngine.RetryText ? string.Empty : message.Text);
         return new UserMessageItem(stored.Seq, note, IsRetry: true, stored.At);
     }
+
+    /// <summary>
+    /// The returned block of a completed agent step (feature 0008, section 6), or null for a step that returned nothing:
+    /// the assistant's, a failed or stopped one. Each field in the order the step kept them, drawn as its declared type.
+    /// </summary>
+    public static ReturnedItem? ReturnedOf(long seq, StepFinishedPayload payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        if (payload.Output is not { ValueKind: JsonValueKind.Object } output)
+        {
+            return null;
+        }
+
+        List<ReturnedField> fields = [];
+        foreach (JsonProperty property in output.EnumerateObject())
+        {
+            string? type = payload.Types is { } types && types.TryGetValue(property.Name, out string? named) ? named : null;
+            fields.Add(FieldOf(property.Name, type, property.Value));
+        }
+
+        return new ReturnedItem(seq, fields);
+    }
+
+    private static ReturnedField FieldOf(string name, string? type, JsonElement value)
+    {
+        ReturnedValueKind kind = type switch
+        {
+            "number" or "boolean" => ReturnedValueKind.Value,
+            "one_of" => ReturnedValueKind.Status,
+            "path" or "paths" => ReturnedValueKind.Paths,
+            "list" => ReturnedValueKind.List,
+            "objects" => ReturnedValueKind.Objects,
+            _ => ReturnedValueKind.Text,
+        };
+        List<string> lines = value.ValueKind == JsonValueKind.Array
+            ? [.. value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Scalar(item))]
+            : [Scalar(value)];
+        return new ReturnedField(name, kind, lines);
+    }
+
+    private static string ObjectLine(JsonElement item) =>
+        string.Join(" · ", item.EnumerateObject().Select(property => $"{property.Name}: {Scalar(property.Value)}"));
+
+    private static string Scalar(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString()!,
+        JsonValueKind.Array => string.Join(", ", value.EnumerateArray().Select(Scalar)),
+        _ => value.GetRawText(),
+    };
 
     /// <summary>
     /// The rows for a page of item events, each tool call with the status its result gives it.
@@ -198,9 +254,27 @@ public static class EventProjection
                     fields.Add(new EventLogField("agent", started.Agent));
                     fields.Add(new EventLogField("model", started.Model));
                     fields.Add(new EventLogField("run_id", started.RunId));
+                    if (started.Attempt is int attempt)
+                    {
+                        fields.Add(Number("attempt", attempt));
+                    }
+
                     break;
                 case EventKinds.StepFinished:
-                    fields.Add(new EventLogField("outcome", JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!.Outcome));
+                    // Feature 0008, AC-7: counts and a size, never a returned value or a reason's words.
+                    StepFinishedPayload finished = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!;
+                    fields.Add(new EventLogField("outcome", finished.Outcome));
+                    if (finished.Output is { ValueKind: JsonValueKind.Object } output)
+                    {
+                        fields.Add(Number("fields", output.EnumerateObject().Count()));
+                        fields.Add(Number("output_chars", output.GetRawText().Length));
+                    }
+
+                    if (finished.Problems is { Count: > 0 } problems)
+                    {
+                        fields.Add(Number("problems", problems.Count));
+                    }
+
                     break;
                 case EventKinds.Usage:
                     UsagePayload usage = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.UsagePayload)!;

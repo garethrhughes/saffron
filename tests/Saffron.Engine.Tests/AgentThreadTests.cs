@@ -15,6 +15,9 @@ public sealed class AgentThreadTests : IAsyncDisposable
 {
     private const string Marker = "AGENT-MARKER-5c1e";
 
+    /// <summary>What an agent with no <c>returns:</c> block returns (feature 0008).</summary>
+    private const string Summary = """{"summary":"Done"}""";
+
     private readonly EngineFixture _fixture;
     private readonly string _home;
 
@@ -61,7 +64,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         await _fixture.StartAsync();
         WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read, Grep]", model: "fake-other", skills: "[notes]");
         WriteSkill(HomeRoot, "notes", "How to keep notes");
-        _fixture.Provider.Enqueue(FakeTurn.Reply("Done."));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Done."));
 
         ThreadId thread = await RunAsync("Read the notes", "reader");
 
@@ -100,7 +103,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
         {
             decision = await host.RequestPermissionAsync(FakeAsk.Command("call-1", "ls").Request, cancellationToken);
-        }).Emit(new TurnCompleted()));
+        }).Emit(new OutputReturned(Summary)).Emit(new TurnCompleted()));
 
         await RunAsync("List the files", "talker");
 
@@ -116,7 +119,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         await _fixture.StartAsync();
         WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]", skills: "[notes]");
         WriteSkill(HomeRoot, "notes", "How to keep notes");
-        _fixture.Provider.Enqueue(FakeTurn.Reply("One."));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "One."));
         ThreadId thread = await RunAsync("First", "reader");
         string first = await File.ReadAllTextAsync(_fixture.Provider.Requests[0].InstructionsFile!, Token);
 
@@ -124,7 +127,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         Directory.Delete(Path.Combine(HomeRoot, "skills"), recursive: true);
         Directory.Delete(_fixture.Paths.RunDirectory(thread.Value), recursive: true);
         await _fixture.RestartAsync();
-        _fixture.Provider.Enqueue(FakeTurn.Reply("Two."));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Two."));
         (await _fixture.Engine.Threads.SendAsync(thread, "Second", Token)).ShouldBe(SendBlock.None);
         await using (ThreadView view = _fixture.Observe(thread))
         {
@@ -157,7 +160,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         string project = await AddProjectAsync();
         WriteAgent(Path.Combine(project, AppIdentity.ProjectFolderName), "developer", "Project's", body: "PROJECT-COPY");
         WriteAgent(HomeRoot, "developer", "Home's", body: "HOME-COPY");
-        _fixture.Provider.Enqueue(FakeTurn.Reply("Ok."));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Ok."));
 
         StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), "Go", new Placement(WorkspaceKind.Checkout, null), "developer", Token);
         ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
@@ -176,7 +179,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
         await _fixture.StartAsync();
         WriteAgent(HomeRoot, "reader", "Reads", skills: "[notes]");
         WriteSkill(HomeRoot, "notes", "How to keep notes");
-        _fixture.Provider.Enqueue(FakeTurn.Reply("Ok."));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Ok."));
         ThreadId thread = await RunAsync("Hello", "reader");
         Directory.Exists(_fixture.Paths.RunDirectory(thread.Value)).ShouldBeTrue();
 
@@ -192,7 +195,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
     {
         await _fixture.StartAsync();
         WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]");
-        _fixture.Provider.Enqueue(FakeTurn.Reply("Ok."));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Ok."));
         await RunAsync("Hello", "reader");
         await _fixture.Engine.StopAsync(Token);
 

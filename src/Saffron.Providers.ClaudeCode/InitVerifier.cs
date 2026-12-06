@@ -39,7 +39,8 @@ public static class InitVerifier
         ArgumentNullException.ThrowIfNull(init);
         ArgumentNullException.ThrowIfNull(grantedTools);
         // Feature 0003, section 3.4: with tools, exactly the bridge, connected; with none, no server at all.
-        bool bridged = grantedTools.Count > 0;
+        // The CLI's own StructuredOutput (feature 0008) comes with a schema, not with the bridge.
+        bool bridged = grantedTools.Any(tool => tool != SpawnContract.StructuredOutputTool);
         if (init.McpServers is null || (bridged ? !IsOnlyTheBridge(init.McpServers) : init.McpServers.Count != 0))
         {
             return "mcp_servers";

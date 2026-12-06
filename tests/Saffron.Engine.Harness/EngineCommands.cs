@@ -346,6 +346,14 @@ internal static class EngineCommands
                             Console.WriteLine($"tool row {call.Seq}: {call.Tool} {call.Target} {call.Status}");
                         }
 
+                        // Feature 0008: what an agent returned, and a reply asked for again. A manual check's own output.
+                        foreach (ThreadItem item in appended.Items.Where(item => item is AskedAgainItem or ReturnedItem))
+                        {
+                            Console.WriteLine(item is ReturnedItem returned
+                                ? "returned: " + string.Join("; ", returned.Fields.Select(field => $"{field.Name} ({field.Kind}) = {string.Join(" | ", field.Lines)}"))
+                                : "asked again: the reply did not match the declared fields");
+                        }
+
                         break;
                     case ItemReplaced { Item: ToolCallItem call }:
                         Console.WriteLine($"tool row {call.Seq}: {call.Tool} {call.Status}{(call.Tail is null ? string.Empty : " | " + call.Tail.Replace('\n', ' '))}");

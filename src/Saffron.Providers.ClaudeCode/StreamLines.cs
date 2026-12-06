@@ -65,7 +65,8 @@ public sealed record ToolResultBlock(string ToolUseId, bool IsError, string Text
 public sealed record RateLimitLine(LimitState State, DateTimeOffset? ResetsAt) : StreamLine;
 
 /// <param name="Text">The <c>result</c> text. Read only to recognise "Not logged in"; never shown or logged.</param>
-public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text, TurnUsage Usage) : StreamLine;
+/// <param name="StructuredOutput">The <c>structured_output</c> object's raw JSON, on a turn given <c>--json-schema</c> (V3b-1); never logged.</param>
+public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text, TurnUsage Usage, string? StructuredOutput = null) : StreamLine;
 
 /// <summary>A line the adapter has no use for: an unknown type, a status, a control response.</summary>
 public sealed record OtherLine : StreamLine;
@@ -381,7 +382,8 @@ public static class StreamLineParser
         TurnUsage counts = new(
             input, output, cacheRead, cacheWrite,
             TimeSpan.FromMilliseconds(Number(root, "duration_ms") ?? 0), TimeSpan.FromMilliseconds(Number(root, "duration_api_ms") ?? 0));
-        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts);
+        string? structured = root.TryGetProperty("structured_output", out JsonElement returned) && returned.ValueKind != JsonValueKind.Null ? returned.GetRawText() : null;
+        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured);
     }
 
     private static string? Text(JsonElement element, string name) =>

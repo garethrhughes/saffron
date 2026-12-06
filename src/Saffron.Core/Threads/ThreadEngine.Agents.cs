@@ -14,7 +14,9 @@ namespace Saffron.Core.Threads;
 /// A thread's agent as it runs (feature 0007, sections 3 and 4): parsed from the thread's copy, never from the files on
 /// disk, so editing them changes nothing for the thread (AC-6).
 /// </summary>
-internal sealed record ThreadAgent(string Name, string Hash, IReadOnlyList<string> Tools, string Instructions, ThreadCopyRecord Copy, IReadOnlyList<SkillDefinition> Skills);
+/// <param name="Returns">The JSON every reply of the agent must return (feature 0008).</param>
+internal sealed record ThreadAgent(
+    string Name, string Hash, IReadOnlyList<string> Tools, string Instructions, ThreadCopyRecord Copy, IReadOnlyList<SkillDefinition> Skills, ReturnsDeclaration Returns);
 
 /// <summary>A YAML reader for an engine given none: every agent file is a problem, and the built-in assistant still runs.</summary>
 internal sealed class NoYamlReader : IYamlReader
@@ -124,7 +126,7 @@ internal sealed partial class ThreadEngine
                 skills.Add(SkillParser.Parse(yaml, skill.Name, Encoding.UTF8.GetString(file.Bytes)));
             }
 
-            return new ThreadAgent(agent.Name, copy.AgentFile.Hash, agent.Tools, agent.Instructions, copy, skills);
+            return new ThreadAgent(agent.Name, copy.AgentFile.Hash, agent.Tools, agent.Instructions, copy, skills, agent.Returns);
         }
         catch (Exception failure) when (failure is DefinitionFormatException or InvalidOperationException)
         {

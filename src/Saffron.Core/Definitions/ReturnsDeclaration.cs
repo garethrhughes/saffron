@@ -34,6 +34,9 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
     private const int MaxValues = 32;
     private const int MaxShowsLength = 200;
 
+    private const string PathHint = "A path relative to the working folder, never absolute.";
+    private const string PathsHint = "Paths relative to the working folder, never absolute.";
+
     public static ReturnsDeclaration Default { get; } =
         new([new ReturnField("summary", ReturnFieldType.Text, "The step's one-line summary", [], [])]);
 
@@ -261,11 +264,28 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
         writer.WriteEndObject();
     }
 
+    /// <summary>
+    /// The field's <c>shows</c>; for a path, also that it is relative to the working folder (feature 0008: on CLI 2.1.337
+    /// a model copied a tool's absolute paths into its reply, which the check refuses).
+    /// </summary>
     private static void WriteDescription(Utf8JsonWriter writer, ReturnField field)
     {
-        if (field.Shows is not null)
+        string? relative = field.Type switch
         {
-            writer.WriteString("description", field.Shows);
+            ReturnFieldType.Path => PathHint,
+            ReturnFieldType.Paths => PathsHint,
+            _ => null,
+        };
+        string? description = (field.Shows, relative) switch
+        {
+            (null, null) => null,
+            (string shows, null) => shows,
+            (null, string hint) => hint,
+            (string shows, string hint) => shows.TrimEnd().TrimEnd('.') + ". " + hint,
+        };
+        if (description is not null)
+        {
+            writer.WriteString("description", description);
         }
     }
 }

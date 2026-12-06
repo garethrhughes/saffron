@@ -1,7 +1,7 @@
 # 0008 — Slice 3b: declared output
 
 **Date:** 2026-12-07
-**Status:** Draft. Brief written before the build, on `main`.
+**Status:** Building on `main`: steps 1 (Core and engine) and 2 (adapter, spawn contract 11) built and checked live; step 3 (the thread view) next.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "continue with next part of the slice", after 3a
 ([feature 0007](0007-slice-3a-agent-and-skill-files.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -197,11 +197,29 @@ recorded here under ADR 0042. **DQ-86** (how a single-agent thread shows returne
 ## 9. Check results
 
 Run 2026-12-07 on CLI **2.1.337** (not in `TestedVersions`, R-055), model haiku, the owner's login, in a scratch folder.
-Under US$0.01 in all.
 
 - **V3b-1: passes, with what the adapter must do.** `--json-schema '<schema>'` with `--output-format stream-json`: the
   CLI adds a tool `StructuredOutput` (in `init.tools`, also with `--tools ""`); the model calls it with the object as its
   input; the `result` line carries `structured_output` (the object) and `result` (the same object as text). With
   `--tools Read` the model read a file first, then called `StructuredOutput`. On `--resume` without `--json-schema` the
   reply was plain text and `structured_output` absent; with it, the object again. So the schema is passed on every turn.
-- **V3b-2, V3b-3:** to be run with the adapter (step 2).
+- **Fixture.** One text-only turn with a schema was recorded on 2.1.337 and scrubbed into
+  `Fixtures/structured-output.jsonl`: the model called `StructuredOutput` and wrote no text; `init.tools` was
+  `[StructuredOutput]`; the tool's `tool_result` reads "Structured output provided successfully".
+- **V3b-2: passes.** `saffron-harness turn --agent reporter` (project `.saffron/agents/reporter.md`: `model: haiku`,
+  `tools: [Read, Glob]`, `returns:` summary text, status one_of, files paths), My checkout of a folder that is not a
+  repository, under contract 11: the CLI got `--json-schema` and `allow: ["StructuredOutput"]`; `init` listed
+  `[Glob, Read, StructuredOutput]`. The four `Read`/`Glob` calls went to `approve` (four `decision` rows);
+  `StructuredOutput` did not, raised no breach and no tool row. `step_finished`: completed, 3 fields.
+- **V3b-3: Core's check stands; the CLI passes a schema-valid reply through.** A second thread's first reply returned
+  `files` as absolute paths (copied from `Glob`'s output). The schema says only "string", so the CLI accepted it; Core
+  refused it (`output_invalid`, 4 problems), asked again on the same session (`step_started` attempt 2), and the second
+  reply was valid. Since then the schema's description of a `path` or `paths` field says it is relative to the working
+  folder; the next run returned relative paths at once. A reply the CLI itself refuses against the schema was not seen.
+- **Resume: passes.** A second message on the first thread: `--resume` with `--json-schema`, the same `init`, a valid
+  reply on the first attempt.
+- **Logs: nothing returned.** The run's log holds no returned value and no reason's words.
+- **Seen once, not reproduced:** a full `dotnet test` run of the solution hung in `Saffron.Engine.Tests` (killed after 10
+  minutes). Three runs of that project alone and two more of the whole solution passed. Logged for the next run that
+  hangs.
+- About US$0.03 in all (three agent turns and the fixture's turn).

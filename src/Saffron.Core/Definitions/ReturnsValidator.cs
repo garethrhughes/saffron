@@ -1,0 +1,215 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Saffron.Core.Definitions;
+
+/// <summary>A reply checked against a declaration: the object when it matches, otherwise the reasons (never null both).</summary>
+public sealed record ReturnsCheck(JsonElement? Output, IReadOnlyList<string> Problems)
+{
+    public bool IsValid => Output is not null;
+}
+
+/// <summary>
+/// Checks a reply against an agent's <see cref="ReturnsDeclaration"/> (feature 0008, section 2). Core is the one judge:
+/// a provider's own schema check is not relied on. Reasons are Saffron's fixed sentences naming the field and the type
+/// expected, never a returned value, so they can be sent back to the agent and stored without carrying its output.
+/// </summary>
+public static class ReturnsValidator
+{
+    /// <summary>The most a reply may be, in UTF-8 bytes.</summary>
+    public const int MaxBytes = 256 * 1024;
+
+    /// <summary>The most items an array field may hold.</summary>
+    public const int MaxItems = 1000;
+
+    /// <summary>The most reasons reported; past it, one more says there are more.</summary>
+    public const int MaxProblems = 20;
+
+    public static ReturnsCheck Check(ReturnsDeclaration declaration, string? json)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        if (json is null)
+        {
+            return Refused("No JSON was returned.");
+        }
+
+        if (Encoding.UTF8.GetByteCount(json) > MaxBytes)
+        {
+            return Refused($"The JSON is larger than {MaxBytes / 1024} KiB.");
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 });
+        }
+        catch (JsonException)
+        {
+            return Refused("The reply is not valid JSON.");
+        }
+
+        using (document)
+        {
+            List<string> problems = [];
+            CheckObject(document.RootElement, declaration.Fields, prefix: string.Empty, problems);
+            if (problems.Count > MaxProblems)
+            {
+                problems = [.. problems.Take(MaxProblems), $"And {problems.Count - MaxProblems} more."];
+            }
+
+            return problems.Count == 0 ? new ReturnsCheck(document.RootElement.Clone(), []) : new ReturnsCheck(null, problems);
+        }
+    }
+
+    private static ReturnsCheck Refused(string reason) => new(null, [reason]);
+
+    private static void CheckObject(JsonElement element, IReadOnlyList<ReturnField> fields, string prefix, List<string> problems)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            problems.Add(prefix.Length == 0 ? "The reply is not a JSON object." : $"{prefix.TrimEnd('.')} is not an object.");
+            return;
+        }
+
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            if (!seen.Add(property.Name))
+            {
+                problems.Add($"A field appears twice in {(prefix.Length == 0 ? "the reply" : prefix.TrimEnd('.'))}.");
+                continue;
+            }
+
+            if (!fields.Any(field => field.Name == property.Name))
+            {
+                // The name is the model's, not the user's: it is not repeated.
+                problems.Add($"{(prefix.Length == 0 ? "The reply" : prefix.TrimEnd('.'))} has a field that is not declared.");
+            }
+        }
+
+        foreach (ReturnField field in fields)
+        {
+            string name = prefix + field.Name;
+            if (!element.TryGetProperty(field.Name, out JsonElement value))
+            {
+                problems.Add($"{name} is missing.");
+                continue;
+            }
+
+            CheckField(value, field, name, problems);
+        }
+    }
+
+    private static void CheckField(JsonElement value, ReturnField field, string name, List<string> problems)
+    {
+        switch (field.Type)
+        {
+            case ReturnFieldType.Text:
+                if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+                {
+                    problems.Add($"{name} must be text, not empty.");
+                }
+
+                break;
+            case ReturnFieldType.Number:
+                if (value.ValueKind != JsonValueKind.Number)
+                {
+                    problems.Add($"{name} must be a number.");
+                }
+
+                break;
+            case ReturnFieldType.Boolean:
+                if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    problems.Add($"{name} must be true or false.");
+                }
+
+                break;
+            case ReturnFieldType.OneOf:
+                if (value.ValueKind != JsonValueKind.String || !field.Values.Contains(value.GetString(), StringComparer.Ordinal))
+                {
+                    problems.Add($"{name} must be one of: {string.Join(", ", field.Values)}.");
+                }
+
+                break;
+            case ReturnFieldType.Path:
+                if (!IsPath(value))
+                {
+                    problems.Add($"{name} must be a relative path in the working folder.");
+                }
+
+                break;
+            case ReturnFieldType.Paths:
+                CheckArray(value, name, problems, item => IsPath(item) ? null : "a relative path in the working folder");
+                break;
+            case ReturnFieldType.List:
+                CheckArray(value, name, problems, item => item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? null : "text, not empty");
+                break;
+            case ReturnFieldType.Objects:
+                if (value.ValueKind != JsonValueKind.Array)
+                {
+                    problems.Add($"{name} must be a list of objects.");
+                    break;
+                }
+
+                if (value.GetArrayLength() > MaxItems)
+                {
+                    problems.Add($"{name} has more than {MaxItems} items.");
+                    break;
+                }
+
+                int index = 0;
+                foreach (JsonElement item in value.EnumerateArray())
+                {
+                    CheckObject(item, field.Fields, $"{name}[{index}].", problems);
+                    index++;
+                }
+
+                break;
+            default:
+                throw new InvalidOperationException("Unknown field type.");
+        }
+    }
+
+    private static void CheckArray(JsonElement value, string name, List<string> problems, Func<JsonElement, string?> item)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add($"{name} must be a list.");
+            return;
+        }
+
+        if (value.GetArrayLength() > MaxItems)
+        {
+            problems.Add($"{name} has more than {MaxItems} items.");
+            return;
+        }
+
+        int index = 0;
+        foreach (JsonElement element in value.EnumerateArray())
+        {
+            if (item(element) is string expected)
+            {
+                problems.Add($"{name}[{index}] must be {expected}.");
+            }
+
+            index++;
+        }
+    }
+
+    /// <summary>A relative path: a string, not empty, not rooted, no <c>..</c> part, no NUL or control character.</summary>
+    private static bool IsPath(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } path)
+        {
+            return false;
+        }
+
+        if (path.Any(char.IsControl) || path.StartsWith('/') || path.StartsWith('\\') || path.StartsWith('~') || (path.Length > 1 && path[1] == ':'))
+        {
+            return false;
+        }
+
+        return !path.Split('/', '\\').Any(part => part == "..");
+    }
+}

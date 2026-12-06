@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
+using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
 using Saffron.Core.Notifications;
@@ -59,12 +60,15 @@ internal sealed partial class ThreadEngine(
 
     private abstract record TurnEnd;
 
-    private sealed record Completed : TurnEnd;
+    /// <param name="Output">The provider's structured result, raw, when it sent one (feature 0008).</param>
+    /// <param name="Returned">The result once checked against the agent's declaration, its fields in declaration order.</param>
+    private sealed record Completed(string? Output = null, JsonElement? Returned = null) : TurnEnd;
 
     private sealed record Stopped : TurnEnd;
 
     /// <param name="ForgetSession">The provider's session must not be resumed: its handle is cleared in the same transaction as the failure.</param>
-    private sealed record Failed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code, bool ForgetSession = false) : TurnEnd;
+    /// <param name="Problems">For <see cref="RunErrorKind.OutputInvalid"/>: why the second reply did not match (feature 0008, AC-4).</param>
+    private sealed record Failed(RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter, string Code, bool ForgetSession = false, IReadOnlyList<string>? Problems = null) : TurnEnd;
 
     /// <summary>Loads the threads, and ends as failed and retryable whatever was running when the app last died (section 3.3).</summary>
     public async Task LoadAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
@@ -235,7 +239,7 @@ internal sealed partial class ThreadEngine(
         IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, beforeSeq, count + 1, EventKinds.Items, cancellationToken).ConfigureAwait(false);
         bool hasOlder = stored.Count > count;
         List<StoredEvent> page = [.. stored.Skip(hasOlder ? 1 : 0)];
-        return new ThreadPage(await ItemsAsync(entry.Id, page, page.Count == 0 ? 0 : page[^1].Seq, cancellationToken).ConfigureAwait(false), hasOlder);
+        return new ThreadPage(await ItemsAsync(entry.Id, page, beforeSeq - 1, cancellationToken).ConfigureAwait(false), hasOlder);
     }
 
     public IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken)
@@ -397,12 +401,25 @@ internal sealed partial class ThreadEngine(
     private static void Post(ThreadEntry entry, ThreadDelta delta) => entry.Outbox.Add(delta);
 
     /// <summary>A page of item events as rows, with one more read for the results of its calls, wherever they fall (section 4.5, AC-11).</summary>
+    /// <param name="lastSeq">The highest seq the page stands for: an agent's returned block after its last item is still the page's.</param>
     private async Task<List<ThreadItem>> ItemsAsync(string threadId, List<StoredEvent> page, long lastSeq, CancellationToken cancellationToken)
     {
+        if (page.Count == 0)
+        {
+            return [];
+        }
+
         IReadOnlyList<StoredEvent> results = page.Any(stored => stored.Kind == EventKinds.ToolCall)
             ? await store.ReadByRefAsync(threadId, page[0].Seq, lastSeq, EventKinds.ToolResult, cancellationToken).ConfigureAwait(false)
             : [];
-        return EventProjection.ToItems(page, results);
+        List<ThreadItem> items = EventProjection.ToItems(page, results);
+
+        // Feature 0008: a step's returned block is drawn from its step_finished, which is not a paged kind (a step with
+        // nothing returned would leave a page short). Each step begins with a message, so a page holds at most one more
+        // step end than it has items.
+        IReadOnlyList<StoredEvent> ends = await store.ReadEventsAsync(threadId, lastSeq + 1, page.Count + 1, [EventKinds.StepFinished], cancellationToken).ConfigureAwait(false);
+        List<ThreadItem> returned = [.. ends.Where(end => end.Seq >= page[0].Seq).Select(EventProjection.ToItem).OfType<ReturnedItem>()];
+        return returned.Count == 0 ? items : [.. items.Concat(returned).OrderBy(item => item.Seq)];
     }
 
     private void OnSettingsChanged()
@@ -528,7 +545,8 @@ internal sealed partial class ThreadEngine(
             // Feature 0007, section 3: the copy goes in the thread's own transaction, and the thread runs from it.
             ThreadCopyRecord copy = CopyOf(id, loaded);
             ops.Add(new InsertThreadCopy(copy));
-            entry.Agent = new ThreadAgent(loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)]);
+            entry.Agent = new ThreadAgent(
+                loaded.Agent.Name, loaded.Hash, loaded.Agent.Tools, loaded.Agent.Instructions, copy, [.. loaded.Skills.Select(skill => skill.Skill)], loaded.Agent.Returns);
         }
 
         if (workspace is not null)
@@ -582,6 +600,7 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
     {
         string? typed = entry.Session is null ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
+        IReadOnlyList<string>? problems = entry.Session is null ? null : await LastProblemsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         bool hasNote = !string.IsNullOrWhiteSpace(note);
         return await ContinueAsync(
             entry,
@@ -590,6 +609,13 @@ internal sealed partial class ThreadEngine(
                 if (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true })
                 {
                     return (SendBlock.ThreadBusy, string.Empty);
+                }
+
+                if (current.Session is not null && current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null)
+                {
+                    // Feature 0008, AC-4: the agent is sent the fixed message again, as a new step.
+                    string again = AskAgainText(problems);
+                    return (block, hasNote ? again + "\n\n" + note : again);
                 }
 
                 if (current.Session is not null)
@@ -784,6 +810,9 @@ internal sealed partial class ThreadEngine(
         });
         TurnEnd end;
         int characters = 0;
+
+        // The step that is running: a reply asked for again is a new step of the same turn (feature 0008, section 3).
+        string step = stepExecutionId;
         try
         {
             turn.Token.ThrowIfCancellationRequested();
@@ -814,6 +843,7 @@ internal sealed partial class ThreadEngine(
                 GrantedTools = GrantedFor(entry),
                 InstructionsFile = instructionsFile,
                 SkillsDirectory = skillsDirectory,
+                OutputSchema = entry.Agent?.Returns.ToJsonSchema(),
                 Runtime = turn.Approval?.Pin,
                 RuntimeUntestedAllowed = turn.Approval?.UntestedAllowed ?? false,
             };
@@ -830,6 +860,33 @@ internal sealed partial class ThreadEngine(
                 turn.CommandPolicy = CommandPolicyFor(folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
                 TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                 (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
+                for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
+                {
+                    // Feature 0008, section 3: every reply of an agent is checked; a miss is asked for once more.
+                    ReturnsCheck check = ReturnsValidator.Check(declared.Returns, completed.Output);
+                    if (check.Output is JsonElement output)
+                    {
+                        end = completed with { Returned = ReturnedJson.Ordered(declared.Returns, output) };
+                        break;
+                    }
+
+                    if (attempt == MaxOutputAttempts || entry.Session is not string session)
+                    {
+                        end = new Failed(RunErrorKind.OutputInvalid, Retryable: true, RetryAfter: null, OutputInvalidCode, Problems: check.Problems);
+                        break;
+                    }
+
+                    (step, RunId next) = await AskAgainAsync(entry, step, check.Problems, attempt + 1).ConfigureAwait(false);
+                    request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems) };
+                    using IDisposable? attemptScope = logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal)
+                    {
+                        ["runId"] = next.Value,
+                        ["stepExecutionId"] = step,
+                    });
+                    TurnStarted(logger, resumed: true, request.ModelAlias);
+                    (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, step), step).ConfigureAwait(false);
+                    characters += more;
+                }
             }
         }
         catch (TurnBreachedException breach) when (turn.Token.IsCancellationRequested)
@@ -861,7 +918,7 @@ internal sealed partial class ThreadEngine(
 
         try
         {
-            await FinishAsync(entry, turn, stepExecutionId, end, characters).ConfigureAwait(false);
+            await FinishAsync(entry, turn, step, end, characters).ConfigureAwait(false);
         }
         finally
         {
@@ -876,6 +933,7 @@ internal sealed partial class ThreadEngine(
     private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, ITurnHost host, string stepExecutionId)
     {
         int characters = 0;
+        string? output = null;
         IAsyncEnumerator<ProviderEvent> events = provider.StreamAsync(request, host, turn.Token).GetAsyncEnumerator(turn.Token);
         Task<bool>? next = null;
         try
@@ -946,8 +1004,11 @@ internal sealed partial class ThreadEngine(
                     case UsageReported reported:
                         await AppendUsageAsync(entry, stepExecutionId, reported.Usage).ConfigureAwait(false);
                         break;
+                    case OutputReturned returned:
+                        output ??= returned.Json;
+                        break;
                     case TurnCompleted:
-                        return (new Completed(), characters);
+                        return (new Completed(output), characters);
                     case TurnFailed failed:
                         return (new Failed(failed.Kind, failed.Retryable, failed.RetryAfter, failed.Code), characters);
                     default:
@@ -1356,7 +1417,20 @@ internal sealed partial class ThreadEngine(
                 }
             }
 
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(outcome), stepExecutionId)));
+            StepFinishedPayload finished = end switch
+            {
+                Completed { Returned: JsonElement returned } when entry.Agent is ThreadAgent agent =>
+                    new StepFinishedPayload(outcome, returned, ReturnedJson.TypesOf(agent.Returns)),
+                Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
+                _ => new StepFinishedPayload(outcome),
+            };
+            StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
+            ops.Add(new AppendEvent(stepEnd));
+            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)
+            {
+                Post(entry, new ItemsAppended([shown]));
+            }
+
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
             ops.Add(new UpdateThreadState(entry.Id, to, reason, time.GetUtcNow()));
             entry.State = to;

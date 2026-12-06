@@ -89,6 +89,8 @@ public static class RunSentences
         RunErrorKind.SandboxCheckoutGit => $"{words.Runtime} can't run commands in your own checkout with this version. Start a New worktree thread to run commands.",
         RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",
         RunErrorKind.ClosedWhileWaiting => "Saffron was closed while the agent was waiting for you. Retry asks again.",
+        // PLACEHOLDER (feature 0008, DQ-86): no frame draws it.
+        RunErrorKind.OutputInvalid => "The agent did not return the fields it declares.",
         _ => "The run stopped.",
     };
 

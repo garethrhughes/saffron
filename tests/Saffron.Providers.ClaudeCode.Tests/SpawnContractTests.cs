@@ -76,8 +76,8 @@ public sealed class SpawnContractTests : IDisposable
         start.Environment["SAFFRON_BRIDGE_ENDPOINT"].ShouldBe(Saffron.Engine.Testing.FakeBridgeHub.Endpoint);
         start.Environment["SAFFRON_BRIDGE_CAPABILITY"].Length.ShouldBe(43);
         start.WorkingDirectory.ShouldBe(Recorded.WorkingDirectory);
-        SpawnContract.Version.ShouldBe(10);
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(10);
+        SpawnContract.Version.ShouldBe(11);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(11);
     }
 
     [Fact]

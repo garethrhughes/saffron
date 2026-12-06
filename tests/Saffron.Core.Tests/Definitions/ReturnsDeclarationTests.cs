@@ -47,6 +47,8 @@ public sealed class ReturnsDeclarationTests
         properties.GetProperty("tests").GetProperty("enum").EnumerateArray().Select(value => value.GetString()).ShouldBe(["passed", "failed"]);
         properties.GetProperty("plan").GetProperty("type").GetString().ShouldBe("string");
         properties.GetProperty("files").GetProperty("items").GetProperty("type").GetString().ShouldBe("string");
+        properties.GetProperty("plan").GetProperty("description").GetString().ShouldBe("A path relative to the working folder, never absolute.");
+        properties.GetProperty("files").GetProperty("description").GetString().ShouldBe("Paths relative to the working folder, never absolute.");
         properties.GetProperty("notes").GetProperty("type").GetString().ShouldBe("array");
         JsonElement item = properties.GetProperty("findings").GetProperty("items");
         item.GetProperty("required").GetArrayLength().ShouldBe(2);

@@ -82,6 +82,9 @@ public static class ToolDecisions
 public static class MessageOrigins
 {
     public const string Retry = "retry";
+
+    /// <summary>Saffron's own message asking an agent again for the JSON it declares (feature 0008, section 3). Not drawn as the user's.</summary>
+    public const string AskedAgain = "asked_again";
 }
 
 public static class MessageRoles
@@ -95,6 +98,9 @@ public static class StepOutcomes
     public const string Completed = "completed";
     public const string Failed = "failed";
     public const string Interrupted = "interrupted";
+
+    /// <summary>The reply did not return the declared JSON and the agent is asked again (feature 0008, section 3).</summary>
+    public const string OutputInvalid = "output_invalid";
 }
 
 /// <param name="Interrupted">Only on an agent message that was cut off.</param>
@@ -133,9 +139,14 @@ public sealed record RequestPayload(string CallId, string Tool, string Reason, s
 public sealed record DecisionPayload(string CallId, long? RequestSeq, string Outcome, string By, string? Rule, string? Scope, int NoteChars, string? Note);
 
 /// <param name="AgentHash">The SHA-256 of the thread's copy of its agent file (feature 0007, AC-11); null for the built-in assistant.</param>
-public sealed record StepStartedPayload(string Agent, string Model, string RunId, string? AgentHash = null);
+/// <param name="Attempt">Feature 0008, section 5: 2 for the step that asks an agent again; absent is 1.</param>
+public sealed record StepStartedPayload(string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null);
 
-public sealed record StepFinishedPayload(string Outcome);
+/// <param name="Output">Feature 0008, section 5: on a completed agent step, the JSON it returned, its fields in declaration order. Confidential: never logged.</param>
+/// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>
+/// <param name="Problems">On <c>output_invalid</c>, and on the failure that follows a second miss: Saffron's reasons, naming fields, never a value.</param>
+public sealed record StepFinishedPayload(
+    string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null);
 
 public sealed record UsagePayload(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens, long DurationMs, long ProviderDurationMs);
 
