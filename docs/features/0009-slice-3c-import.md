@@ -267,7 +267,11 @@ data inventory gains the `definition_import` row with the build.
 
 - **DQ-87** (designer) Where "Import agents from a folder" lives before the Agents and skills screen, and how the
   preview (what is imported, kept, left out, the conflicting lines) is drawn. Built as a pinned item in the agent chip's
-  list and one wide dialog with warning rows.
+  list and one wide dialog with warning rows. **Answered 2026-12-07 and built** (design answers, item 9): the panel's
+  "Import from a folder…", one 600 px dialog from both places with a row per finding that opens to its names (the
+  flagged lines last, in warn), the Rewrite line, Cancel / Import as written / Import and rewrite; "Nothing to import
+  here" with Pick another folder…. The nothing sentence says "its own hidden folder" where the frame names the vendor's
+  folder (the vendor-words rule).
 
 ## 10. Check results
 

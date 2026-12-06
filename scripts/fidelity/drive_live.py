@@ -1004,8 +1004,8 @@ def s3c(attempt):
     if not (press("Agents and skills") and wait_for(lambda: find("scribe", BUTTONS) is not None, 15)):
         return record("S3-C", "Agents and skills lists the project's agents", "fail", f"buttons {names(BUTTONS)[:20]}")
     if attempt == 1:
-        if not press("Import a skill"):
-            return record("S3-C", "Import a skill", "fail", "no Import a skill row")
+        if not press("Import from a folder…"):
+            return record("S3-C", "Import from a folder…", "fail", "no Import from a folder… row")
         button = next((b for b in ("Import and rewrite", "Import") if wait_for(lambda b=b: find(b) is not None, 15 if b == "Import and rewrite" else 3)), None)
         if button is None:
             shot("s3c-no-preview")
@@ -1014,7 +1014,7 @@ def s3c(attempt):
         imported = wait_for(lambda: os.path.isfile(os.path.join(project, ".saffron", "agents", "developer.md")), 20)
         listed = wait_for(lambda: find("developer", BUTTONS) is not None, 15)
         skill = os.path.isdir(os.path.join(project, ".saffron", "skills"))
-        ok("S3-C", "Import a skill: the preview, then the Claude-format agents and the shared rules are written under .saffron/ (feature 0009)",
+        ok("S3-C", "Import from a folder…: the preview, then the Claude-format agents and the shared rules are written under .saffron/ (feature 0009)",
            imported and listed and skill, f"pressed {button}; developer.md written {imported}; listed {listed}; skills folder {skill}")
         if not (imported and listed):
             return None

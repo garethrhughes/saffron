@@ -19,6 +19,9 @@ public static partial class Fixtures
     public const string Main = "Main";
     public const string Providers = "Providers";
     public const string Agents = "Agents";
+
+    /// <summary>AgentsMarkdown.dc.html (DQ-88): developer open in the Markdown view with its third line edited and not saved.</summary>
+    public const string AgentsMarkdown = "AgentsMarkdown";
     public const string FirstRun = "first-run";
     public const string KeychainUnavailable = "keychain-unavailable";
     public const string KeychainLocked = "keychain-locked";
@@ -82,7 +85,7 @@ public static partial class Fixtures
 
     public static IReadOnlyList<string> Names { get; } =
     [
-        WsNew, Main, Providers, Agents, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
+        WsNew, Main, Providers, Agents, AgentsMarkdown, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
@@ -100,6 +103,7 @@ public static partial class Fixtures
             Main => ActiveThread(time),
             Providers => Connected(time, FixtureScreen.Providers),
             Agents => AgentsAndSkills(time),
+            AgentsMarkdown => AgentsAndSkills(time, MarkdownDeveloper(SavedDescription)),
             FirstRun => NotConnected(time, ProviderConnection.NotConnected, SecretStoreProblem.None, SendBlock.CredentialMissing, isStored: false),
             KeychainUnavailable => NotConnected(time, ProviderConnection.SecretStoreUnavailable, SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, isStored: false),
             KeychainLocked => Locked(time),
@@ -269,7 +273,36 @@ public static partial class Fixtures
     /// Agents.dc.html's example content (feature 0010, section 6): seven agents with their models, two skills, and
     /// <c>developer</c> open in the Markdown view, the Workspace on a new thread of the project.
     /// </summary>
-    private static FakeWorld AgentsAndSkills(TimeProvider? time)
+    /// <summary>The text the fixture named <paramref name="name"/> types into the file it opens, or null when it types nothing.</summary>
+    public static string? EditedDefinition(string? name) => name == AgentsMarkdown ? MarkdownDeveloper(EditedDescription) : null;
+
+    private const string SavedDescription = "Implements an approved plan in small commits and hands a diff to the reviewer.";
+
+    private const string EditedDescription = "Implements an approved plan in small steps, one commit-sized change at a time and hands a diff to the reviewer.";
+
+    /// <summary>AgentsMarkdown.dc.html's file, nineteen lines, with <paramref name="description"/> on line 3.</summary>
+    private static string MarkdownDeveloper(string description) =>
+        "---\n" +
+        "name: developer\n" +
+        $"description: {description}\n" +
+        "model: sonnet\n" +
+        "tools: [Read, Edit, Write, Grep, Bash]\n" +
+        "skills: [engineering-rules]\n" +
+        "returns:\n" +
+        "  summary: text\n" +
+        "  files_changed: paths\n" +
+        "  tests: one_of [passed, failed, not_run]\n" +
+        "  touches_security: boolean\n" +
+        "---\n" +
+        "\n" +
+        "You implement the plan you are given, one step at a time.\n" +
+        "\n" +
+        "- Read the plan and the files it names before you change anything.\n" +
+        "- Keep each change small. Run the tests after each step.\n" +
+        "- Don't commit or push: Saffron does that after the user approves.\n" +
+        "- When you finish, say what changed and why, and fill in every field you return.\n";
+
+    private static FakeWorld AgentsAndSkills(TimeProvider? time, string? developerText = null)
     {
         FakeWorld world = Connected(time, FixtureScreen.Agents, new NewThreadSelected(new ProjectSource(ProjectSaffron)));
         static DefinitionRow Agent(string name, string model) => new(new DefinitionRef(DefinitionKind.Agent, name, AgentOrigin.Project), model, null);
@@ -303,6 +336,10 @@ public static partial class Fixtures
             """,
             "fixture",
             null);
+        if (developerText is not null)
+        {
+            world.Threads.DefinitionFiles[developer] = world.Threads.DefinitionFiles[developer] with { Text = developerText };
+        }
 
         // A second file, so opening another agent replaces the editor's text (the live check found a hang there).
         DefinitionRef architect = developer with { Name = "architect" };

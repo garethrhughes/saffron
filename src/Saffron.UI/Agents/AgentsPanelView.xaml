@@ -36,15 +36,22 @@
                                 </DataTrigger>
                             </Label.Triggers>
                         </Label>
-                        <Label Grid.Column="1" Text="{Binding Model}" Style="{StaticResource Text.Mono11}"
-                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasModel}"
-                               VerticalOptions="Center">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
-                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
+                        <!-- The accent dot while the row's file has changes (AgentsMarkdown, DQ-88), 8 before the model. -->
+                        <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+SidePanel.RowGap}" VerticalOptions="Center">
+                            <Ellipse d:DesignId.Id="span:Unsaved changes" WidthRequest="{x:Static d:Metrics+Agents.RowDot}"
+                                     HeightRequest="{x:Static d:Metrics+Agents.RowDot}" Fill="{DynamicResource Color.Accent}"
+                                     VerticalOptions="Center" IsVisible="{Binding HasChanges}"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.UnsavedLine}" />
+                            <Label Text="{Binding Model}" Style="{StaticResource Text.Mono11}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasModel}"
+                                   VerticalOptions="Center">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </HorizontalStackLayout>
                     </Grid>
                 </Border>
             </c:ContentButton>
@@ -86,7 +93,7 @@
                         </Grid>
                     </Border>
                 </c:ContentButton>
-                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:Import a skill"
+                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:Import from a folder…"
                                  SemanticProperties.Description="{x:Static a:AgentsViewModel.ImportItem}"
                                  Command="{Binding ImportCommand}">
                     <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">

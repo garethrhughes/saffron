@@ -82,7 +82,7 @@ public sealed partial class Gtk4Shell
             }
             else if (world?.Screen == FixtureScreen.Agents)
             {
-                shell.Agents?.OpenWhenShown(Fixtures.OpenDefinition);
+                shell.Agents?.OpenWhenShown(Fixtures.OpenDefinition, Fixtures.EditedDefinition(options.FidelityFixture));
                 shell.SelectedDestination = RailDestination.AgentsAndSkills;
             }
 

@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Line numbers and clearer saving.** An agent's file shows line numbers and marks changed lines; the line under it says Saved or Unsaved changes, with Discard and Save (Ctrl+S). A refused save names and tints its line. Import from a folder… shows each finding as a row you can open.
 - **Agents and skills in the rail.** See a project's agents and skills, open one as its Markdown file, edit and save it (Saffron checks it first and never overwrites a change made elsewhere), make a new agent, or try one in a new thread.
 - **Import agents from a folder.** At the foot of the agent list, pick a folder of Claude-format agents: Saffron shows what it will copy, then writes them to .saffron/ with tools, declared fields and the shared rules as one skill. Lines telling agents to commit or push can get a note.
 - **Agents return what they declare.** An agent's `returns:` fields are asked for on every reply and shown under its message. A reply that doesn't match is asked for once more; a second miss stops the thread with Retry.
