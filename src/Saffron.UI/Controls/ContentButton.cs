@@ -37,7 +37,7 @@ public enum ButtonVariant
 
     /// <summary>A bordered button on the raised surface whose face is more than text: the approval card's Always allow and Deny.</summary>
     Raised,
-
+    /// <summary>A ghost toggle in the thread header: Changes and ⋯ (frame ThreadHeader; DQ-7).</summary>
     /// <summary>A bordered toggle in the thread header with a key cap: Diff (Main.dc.html line 107).</summary>
     HeaderToggle,
 

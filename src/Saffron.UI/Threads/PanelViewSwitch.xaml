@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- The segmented control at the top of the right-hand panel (DQ-16; docs/design/ThreadSingle.dc.html, aside "Events"):
-     Changes and Events, drawn as the Changes panel's scope group is. It switches the view and never closes the panel. -->
+<!-- The segmented control at the top of the right-hand panel, in place of its title (DQ-16; ThreadSingle and Main,
+     answers of 2026-12-07): Changes and Events, drawn as the Changes panel's scope group is. It switches the view and
+     never closes the panel. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -17,7 +18,7 @@
         </Border.StrokeShape>
         <HorizontalStackLayout Spacing="{x:Static d:Metrics+DiffPanel.ScopeGap}">
             <c:ContentButton Variant="Segment" d:DesignId.Id="button:Changes view"
-                             SemanticProperties.Description="{Binding ChangesViewText}"
+                             SemanticProperties.Description="{Binding ChangesViewName}"
                              Command="{Binding ShowChangesViewCommand}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
                     <Border.StrokeShape>
@@ -39,7 +40,7 @@
                 </Border>
             </c:ContentButton>
             <c:ContentButton Variant="Segment" d:DesignId.Id="button:Events view"
-                             SemanticProperties.Description="{Binding EventsViewText}"
+                             SemanticProperties.Description="{Binding EventsViewName}"
                              Command="{Binding ShowEventsViewCommand}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
                     <Border.StrokeShape>

@@ -13,12 +13,12 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// The Changes panel as a thread carries it (feature 0005, section 10.3): the Diff button, the primary modifier with D,
+/// The Changes panel as a thread carries it (feature 0005, section 10.3): the Changes button, the primary modifier with D,
 /// the window's one open flag (O-12), and what the button says when the last snapshot failed (AC-7).
 /// </summary>
 public sealed class ChangesInThreadTests
 {
-    private static readonly KeyChord DiffChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
+    private static readonly KeyChord ChangesChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "D");
 
     private static ThreadViewModel Shown(Harness harness, ThreadId? id = null, ChangesPanelState? panel = null)
     {
@@ -62,29 +62,19 @@ public sealed class ChangesInThreadTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
-        harness.Keyboard.Listening(DiffChord).ShouldBe(0);
+        harness.Keyboard.Listening(ChangesChord).ShouldBe(0);
 
         thread.Activate();
-        harness.Keyboard.Press(DiffChord).ShouldBeTrue();
+        harness.Keyboard.Press(ChangesChord).ShouldBeTrue();
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
         thread.IsChangesOpen.ShouldBeTrue();
 
-        harness.Keyboard.Press(DiffChord).ShouldBeTrue();
+        harness.Keyboard.Press(ChangesChord).ShouldBeTrue();
         thread.IsChangesOpen.ShouldBeFalse();
 
         thread.Dispose();
-        harness.Keyboard.Listening(DiffChord).ShouldBe(0);
-        harness.Keyboard.Press(DiffChord).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void The_buttons_key_cap_is_written_as_the_platform_writes_the_chord()
-    {
-        using Harness harness = new();
-        using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
-
-        thread.DiffKeyCap.ShouldBe(harness.Keyboard.Describe(DiffChord));
-        thread.DiffKeyCap.ShouldBe("Primary, ShiftWhereCtrl D");
+        harness.Keyboard.Listening(ChangesChord).ShouldBe(0);
+        harness.Keyboard.Press(ChangesChord).ShouldBeFalse();
     }
 
     [Fact]
@@ -108,7 +98,7 @@ public sealed class ChangesInThreadTests
 
         // The thread that was left let go of its panel and of the chord.
         first.Changes.IsLoaded.ShouldBeFalse();
-        harness.Keyboard.Listening(DiffChord).ShouldBe(1);
+        harness.Keyboard.Listening(ChangesChord).ShouldBe(1);
     }
 
     [Fact]
@@ -131,7 +121,7 @@ public sealed class ChangesInThreadTests
     }
 
     [Fact]
-    public async Task A_failed_recording_is_said_in_the_panel_and_on_the_diff_button()
+    public async Task A_failed_recording_is_said_in_the_panel_and_on_the_changes_button()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ChangesNotRecorded)!);
         using ThreadViewModel thread = Shown(harness);
@@ -139,7 +129,7 @@ public sealed class ChangesInThreadTests
 
         // With the panel closed the button's name carries it (O-11).
         thread.IsChangesOpen.ShouldBeFalse();
-        thread.DiffButtonName.ShouldBe("Diff, changes could not be recorded");
+        thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded");
 
         thread.ToggleChangesCommand.Execute(null);
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
@@ -147,20 +137,20 @@ public sealed class ChangesInThreadTests
     }
 
     [Fact]
-    public async Task The_diff_buttons_name_follows_the_recording_as_it_fails_and_recovers()
+    public async Task The_changes_buttons_name_follows_the_recording_as_it_fails_and_recovers()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = Shown(harness);
         await harness.Ui.Until(() => thread.Title.Length > 0);
-        thread.DiffButtonName.ShouldBe("Diff");
+        thread.ChangesButtonName.ShouldBe("Changes");
 
         harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: true));
         await harness.Ui.Until(() => thread.ChangesNotRecorded);
-        thread.DiffButtonName.ShouldBe("Diff, changes could not be recorded");
+        thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded");
 
         harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: false));
         await harness.Ui.Until(() => !thread.ChangesNotRecorded);
-        thread.DiffButtonName.ShouldBe("Diff");
+        thread.ChangesButtonName.ShouldBe("Changes");
     }
 
     [Fact]

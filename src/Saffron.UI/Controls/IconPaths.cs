@@ -42,6 +42,12 @@ public static class IconPaths
     /// <summary>docs/design/ThreadSingle.dc.html: the header's More button (three dots drawn as 1.2 circles at stroke 2.4).</summary>
     public const string More = "M3.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M10.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0|M17.8 12a1.2 1.2 0 1 0 2.4 0 1.2 1.2 0 1 0-2.4 0";
 
+    /// <summary>docs/design/ThreadHeader.dc.html: Changes as the panel icon, once the header has no room for its word (DQ-80).</summary>
+    public const string ChangesPanel = "M3 4h18v16H3z|M15 4v16";
+
+    /// <summary>docs/design/ThreadHeader.dc.html: Events in the ⋯ menu (the Scratchpad thread's page shape).</summary>
+    public const string Events = ScratchpadThread;
+
     /// <summary>docs/design/Dialogs.dc.html: Delete thread… in the menu, and the warn triangle of the delete dialog's warning rows.</summary>
     public const string Trash = "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13";
 

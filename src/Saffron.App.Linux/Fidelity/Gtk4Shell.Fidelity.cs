@@ -65,6 +65,9 @@ public sealed partial class Gtk4Shell
         ("button:Disconnect", "surface-alt", palette => palette.SurfaceAlt, 4, 16),
     ];
 
+    /// <summary>The right panel's two views: in a window under 1180 wide they lie over the thread (DQ-71, DQ-81).</summary>
+    private static readonly string[] Overlays = ["aside:Changes", "aside:Events"];
+
     partial void AfterAttach(Page page, Gtk.Window window)
     {
         if (page.BindingContext is not ShellViewModel shell)
@@ -211,12 +214,20 @@ public sealed partial class Gtk4Shell
             }
 
             bool centre = x == 0 && y == 0;
+            double pointX = Math.Round(centre ? box.Center.X : x < 0 ? box.Right + x : box.Left + x, BoxDecimals);
+            double pointY = Math.Round(centre ? box.Center.Y : y < 0 ? box.Bottom + y : box.Top + Math.Min(y, box.Height / 2), BoxDecimals);
+            if (Overlays.Any(overlay => overlay != id && boxes.TryGetValue(overlay, out Rect over) && over.Contains(pointX, pointY)))
+            {
+                // Under the right panel where it overlays the thread (DQ-81): the capture shows the panel there.
+                continue;
+            }
+
             json.WriteStartObject();
             json.WriteString("id", id);
             json.WriteString("role", role);
             json.WriteString("expected", Hex(colour(palette)));
-            json.WriteNumber("x", Math.Round(centre ? box.Center.X : x < 0 ? box.Right + x : box.Left + x, BoxDecimals));
-            json.WriteNumber("y", Math.Round(centre ? box.Center.Y : y < 0 ? box.Bottom + y : box.Top + Math.Min(y, box.Height / 2), BoxDecimals));
+            json.WriteNumber("x", pointX);
+            json.WriteNumber("y", pointY);
             json.WriteEndObject();
         }
 

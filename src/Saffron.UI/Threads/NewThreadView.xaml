@@ -2,7 +2,7 @@
 <!-- The New thread screen (docs/design/WsNew.dc.html): header, empty state, the composer in its new-thread
      form, the row under it with the project, location and base chips (feature 0004, section 9.2), the line under
      the chips (DQ-53, DQ-54) and the chips' popover (DQ-48, DQ-61; Projects.dc.html). Left out, each a later
-     slice: Diff and Terminal. -->
+     slice: the header's Changes, Terminal and ⋯ (WsNew). -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"

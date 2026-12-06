@@ -529,7 +529,7 @@ public sealed class ThreadPlaceTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        (thread.HeaderPath, thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("~/Documents/saffron", "feat/provider-interface · worktree", true, false));
+        (thread.HeaderPath, thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("~/Documents/saffron", "feat/provider-interface", true, false));
         thread.LocationChipName.ShouldBe("Worktree on branch feat/provider-interface from main");
     }
 

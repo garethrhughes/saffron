@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- An open thread (docs/design/Main.dc.html and ThreadSingle.dc.html, without what later slices add: the workflow
-     strip, step headers, Terminal and the Commit bar). Header, then two columns under it: the transcript on the virtual
+<!-- An open thread (docs/design/Main.dc.html, ThreadSingle.dc.html and ThreadHeader.dc.html, without what later slices
+     add: the workflow strip, step headers, Terminal and the Commit bar). Header, then the transcript on the virtual
      panel and the composer in its reply form; and, when it is open, the right-hand panel (DQ-16) on its Changes view
-     (feature 0005, section 10) or its Events view, which runs to the window's foot as the frame's aside does. The ⋯
-     menu (DQ-23) opens over everything under the header. -->
+     (feature 0005, section 10) or its Events view, which runs to the window's foot as the frame's aside does: beside
+     the thread, or over it in a window under 1180 wide (DQ-71, DQ-81). The ⋯ menu (DQ-23) opens over everything,
+     4 under its button. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -18,137 +19,167 @@
             <ColumnDefinition x:Name="PanelColumn" Width="0" />
         </Grid.ColumnDefinitions>
 
+        <!-- The header (frame ThreadHeader; DQ-80): the title, the location chip, Working, then Pause, Changes and ⋯ at
+             the right. No folder path and no key caps: the path is in the chip's tooltip, the key in Changes'. As it
+             narrows the title is cut to 120, then the chip becomes its icon and Working its dot, then Changes becomes
+             the panel icon; the code-behind measures and the view model says which (ThreadHeaderFit). -->
         <Grid Grid.Row="0" Grid.ColumnSpan="2" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
-            <Grid Grid.Row="0" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
-                  ColumnDefinitions="Auto,Auto,Auto,*,Auto"
+            <Grid Grid.Row="0" x:Name="HeaderRow" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
-                <BoxView Grid.Column="3" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="TitleColumn" Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <BoxView Grid.Column="2" WidthRequest="0" HeightRequest="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}"
                          Opacity="0" InputTransparent="True" HorizontalOptions="End" />
-                <!-- DQ-17 (ThreadSingle): "Thinking", then "Working", with the working dot, while the thread works. -->
-                <HorizontalStackLayout Grid.Column="3" HorizontalOptions="Start" VerticalOptions="Center"
+                <Label Grid.Column="0" x:Name="TitleLabel" d:DesignId.Id="h1:thread-title" Text="{Binding Title}"
+                       Style="{StaticResource Text.ThreadTitle}" LineBreakMode="TailTruncation" MaxLines="1"
+                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+
+                <!-- Where the thread runs (feature 0004, section 9.3; ThreadHeader): the branch cut to 24 and "· worktree"
+                     with the branch icon, "my checkout" with the folder, or the Scratchpad's pill (PLACEHOLDER, DQ-28).
+                     The base and the folder's path are in the tooltip; the base is in the accessible name too (O-12). -->
+                <Grid Grid.Column="1" VerticalOptions="Center" ToolTipProperties.Text="{Binding LocationChipTooltip}">
+                    <Border x:Name="FullChip" VerticalOptions="Center" StrokeThickness="0" IsVisible="{Binding ShowsFullChip}"
+                            Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
+                            BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                            AutomationProperties.IsInAccessibleTree="True"
+                            SemanticProperties.Description="{Binding LocationChipName}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                        </Border.StrokeShape>
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.BranchPillGap}">
+                            <Path c:Icon.Data="{x:Static c:IconPaths.Branch}"
+                                  c:Icon.Size="{x:Static d:Metrics+ThreadHeader.BranchIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.BranchIconStroke}"
+                                  Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                                  IsVisible="{Binding ShowsBranchIcon}" />
+                            <!-- DQ-63 (States.dc.html, header chips): My checkout has the folder icon, 12 px at stroke 2.2. -->
+                            <Path c:Icon.Data="{x:Static c:IconPaths.Project}"
+                                  c:Icon.Size="{x:Static d:Metrics+ThreadHeader.CheckoutIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.CheckoutIconStroke}"
+                                  Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
+                                  IsVisible="{Binding ShowsFolderIcon}" />
+                            <Label x:Name="ChipLabel" Text="{Binding LocationChipText}" Style="{StaticResource Text.Mono11}"
+                                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            <Label x:Name="ChipSuffixLabel" Text="{Binding LocationChipSuffix}" Style="{StaticResource Text.Mono11}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                   IsVisible="{Binding HasLocationChipSuffix}" />
+                        </HorizontalStackLayout>
+                    </Border>
+                    <!-- DQ-80, the second step: the chip as its icon, a 24 by 22 pill. -->
+                    <Border VerticalOptions="Center" StrokeThickness="0" IsVisible="{Binding ShowsCompactChip}"
+                            WidthRequest="{x:Static d:Metrics+ThreadHeader.ChipIconWidth}"
+                            HeightRequest="{x:Static d:Metrics+ThreadHeader.ChipIconHeight}"
+                            BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                            AutomationProperties.IsInAccessibleTree="True"
+                            SemanticProperties.Description="{Binding LocationChipName}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                        </Border.StrokeShape>
+                        <Path c:Icon.Data="{Binding LocationIcon}"
+                              c:Icon.Size="{x:Static d:Metrics+ThreadHeader.ChipIconSize}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.ChipIconStroke}"
+                              Stroke="{DynamicResource Color.TitleInk}"
+                              HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+                </Grid>
+
+                <!-- DQ-17 (ThreadSingle): "Thinking", then "Working", with the working dot, while the thread works; the dot
+                     alone once the header has given way (DQ-80). -->
+                <HorizontalStackLayout Grid.Column="2" HorizontalOptions="Start" VerticalOptions="Center"
                                        Spacing="{x:Static d:Metrics+Streaming.HeaderGap}" IsVisible="{Binding HasActivity}"
                                        d:DesignId.Id="span:thread-activity"
                                        AutomationProperties.IsInAccessibleTree="True"
                                        SemanticProperties.Description="{Binding ActivityText}">
-                    <BoxView WidthRequest="{x:Static d:Metrics+Streaming.HeaderDot}" HeightRequest="{x:Static d:Metrics+Streaming.HeaderDot}"
-                             CornerRadius="{x:Static d:Metrics+Streaming.HeaderDotRadius}" Color="{DynamicResource Color.Warn}"
-                             VerticalOptions="Center" InputTransparent="True" />
-                    <Label Text="{Binding ActivityText}" Style="{StaticResource Text.Caption}"
-                           TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center" />
+                    <Border WidthRequest="{x:Static d:Metrics+Streaming.HeaderDot}" HeightRequest="{x:Static d:Metrics+Streaming.HeaderDot}"
+                            StrokeThickness="0" BackgroundColor="{DynamicResource Color.Warn}"
+                            VerticalOptions="Center" InputTransparent="True">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                        </Border.StrokeShape>
+                    </Border>
+                    <ContentView IsVisible="{Binding ShowsActivityText}" VerticalOptions="Center">
+                        <Label x:Name="ActivityLabel" Text="{Binding ActivityText}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center" />
+                    </ContentView>
                 </HorizontalStackLayout>
-                <Label Grid.Column="0" d:DesignId.Id="h1:thread-title" Text="{Binding Title}"
-                       Style="{StaticResource Text.ThreadTitle}"
-                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                <!-- The project's path, the home folder as ~ (Main.dc.html line 102). The Scratchpad has none. -->
-                <Label Grid.Column="1" Text="{Binding HeaderPath}" Style="{StaticResource Text.Mono12}"
-                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                       IsVisible="{Binding HasHeaderPath}" />
-                <!-- Where the thread runs (Main.dc.html line 103; feature 0004, section 9.3): "<branch> · worktree" with
-                     the branch icon, "my checkout", or the Scratchpad's pill (PLACEHOLDER, DQ-28). The base is in the
-                     accessible name only (O-12, DQ-49). -->
-                <Border Grid.Column="2" VerticalOptions="Center" StrokeThickness="0"
-                        Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
-                        BackgroundColor="{DynamicResource Color.SurfaceRaised}"
-                        AutomationProperties.IsInAccessibleTree="True"
-                        SemanticProperties.Description="{Binding LocationChipName}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
-                    </Border.StrokeShape>
-                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.BranchPillGap}">
-                        <Path c:Icon.Data="{x:Static c:IconPaths.Branch}"
-                              c:Icon.Size="{x:Static d:Metrics+ThreadHeader.BranchIconSize}"
-                              c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.BranchIconStroke}"
-                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
-                              IsVisible="{Binding ShowsBranchIcon}" />
-                        <!-- DQ-63 (States.dc.html, header chips): My checkout has the folder icon, 12 px at stroke 2.2. -->
-                        <Path c:Icon.Data="{x:Static c:IconPaths.Project}"
-                              c:Icon.Size="{x:Static d:Metrics+ThreadHeader.CheckoutIconSize}"
-                              c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.CheckoutIconStroke}"
-                              Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center"
-                              IsVisible="{Binding ShowsFolderIcon}" />
-                        <Label Text="{Binding LocationChipText}" Style="{StaticResource Text.Mono11}"
-                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                    </HorizontalStackLayout>
-                </Border>
 
-                <!-- A stack, not columns: a hidden button must leave no gap. ThreadSingle's order: Pause, Changes (built as
-                     Diff until the designer says which word, build review), Events, Terminal (a later slice), ⋯. -->
-                <HorizontalStackLayout Grid.Column="4" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
-                    <Button d:DesignId.Id="button:Pause" Text="Pause"
+                <!-- A stack, not columns: a hidden button must leave no gap. The order (DQ-72): Pause, Changes, Terminal
+                     (a later slice), ⋯. Events is not a header button: it is a view of the right panel. -->
+                <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
+                    <Button x:Name="PauseButton" d:DesignId.Id="button:Pause" Text="Pause"
                             Style="{StaticResource Control.TextButton}"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                             Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" VerticalOptions="Center" />
-                    <!-- Diff (Main.dc.html line 107; feature 0005, section 10.3): opens the panel on Changes, or closes it.
-                         Its border is the accent while the panel shows Changes. The name says when changes could not be recorded. -->
-                    <c:ContentButton x:Name="DiffButton" Variant="HeaderToggle" d:DesignId.Id="button:Diff"
-                                     SemanticProperties.Description="{Binding DiffButtonName}"
-                                     Command="{Binding ToggleChangesCommand}" VerticalOptions="Center">
-                        <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
-                                Stroke="{DynamicResource Color.BorderColor}"
-                                Padding="{x:Static d:Metrics+ThreadHeader.ToggleButtonPadding}">
-                            <Border.StrokeShape>
-                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.ButtonRadius}" />
-                            </Border.StrokeShape>
-                            <Border.Triggers>
-                                <DataTrigger TargetType="Border" Binding="{Binding IsChangesOpen}" Value="True">
-                                    <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
-                                </DataTrigger>
-                            </Border.Triggers>
-                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.ToggleButtonGap}">
-                                <Label Text="{Binding DiffButtonText}" Style="{StaticResource Text.BodyMedium}"
-                                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                                <Border VerticalOptions="Center"
-                                        StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
-                                        Stroke="{DynamicResource Color.KbdBorder}"
-                                        BackgroundColor="{DynamicResource Color.KbdBg}"
-                                        Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}">
-                                    <Border.StrokeShape>
-                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
-                                    </Border.StrokeShape>
-                                    <Label Text="{Binding DiffKeyCap}" Style="{StaticResource Text.KeyCap}"
-                                           TextColor="{DynamicResource Color.KbdInk}" />
-                                </Border>
-                            </HorizontalStackLayout>
-                        </Border>
-                    </c:ContentButton>
-                    <!-- Events (DQ-16, ThreadSingle): opens the panel on Events, or closes it; the accent while it shows Events. -->
-                    <c:ContentButton x:Name="EventsButton" Variant="HeaderToggle" d:DesignId.Id="button:Events"
-                                     SemanticProperties.Description="{Binding EventsButtonText}"
-                                     Command="{Binding ToggleEventsCommand}" VerticalOptions="Center">
-                        <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
-                                Stroke="{DynamicResource Color.BorderColor}"
-                                Padding="{x:Static d:Metrics+ThreadHeader.ToggleButtonPadding}">
-                            <Border.StrokeShape>
-                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.ButtonRadius}" />
-                            </Border.StrokeShape>
-                            <Border.Triggers>
-                                <DataTrigger TargetType="Border" Binding="{Binding IsEventsOpen}" Value="True">
-                                    <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
-                                </DataTrigger>
-                            </Border.Triggers>
-                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+ThreadHeader.ToggleButtonGap}">
-                                <Label Text="{Binding EventsButtonText}" Style="{StaticResource Text.BodyMedium}"
-                                       TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                                <Border VerticalOptions="Center"
-                                        StrokeThickness="{x:Static d:Metrics+ThreadHeader.KeyCapBorder}"
-                                        Stroke="{DynamicResource Color.KbdBorder}"
-                                        BackgroundColor="{DynamicResource Color.KbdBg}"
-                                        Padding="{x:Static d:Metrics+ThreadHeader.KeyCapPadding}">
-                                    <Border.StrokeShape>
-                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.KeyCapRadius}" />
-                                    </Border.StrokeShape>
-                                    <Label Text="{Binding EventsKeyCap}" Style="{StaticResource Text.KeyCap}"
-                                           TextColor="{DynamicResource Color.KbdInk}" />
-                                </Border>
-                            </HorizontalStackLayout>
-                        </Border>
-                    </c:ContentButton>
-                    <!-- ⋯ (DQ-23, ThreadSingle): 30 square, its menu holds Delete thread…. -->
+                    <!-- Changes (ThreadHeader; feature 0005, section 10.3): opens the panel on Changes, or closes it. The
+                         ghost button's states (DQ-7), its border the accent while the panel shows Changes; the panel icon
+                         at the last step (DQ-80); the warn dot on its corner while some changes weren't recorded (DQ-72). -->
+                    <Grid VerticalOptions="Center">
+                        <c:ContentButton x:Name="ChangesButton" Variant="HeaderToggle" d:DesignId.Id="button:Changes"
+                                         SemanticProperties.Description="{Binding ChangesButtonName}"
+                                         ToolTipProperties.Text="{Binding ChangesButtonTooltip}"
+                                         Command="{Binding ToggleChangesCommand}" VerticalOptions="Center">
+                            <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
+                                    Stroke="{DynamicResource Color.BorderColor}"
+                                    Padding="{x:Static d:Metrics+ThreadHeader.ToggleButtonPadding}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.ButtonRadius}" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsChangesOpen}" Value="True">
+                                        <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Border" Binding="{Binding ShowsChangesIcon}" Value="True">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="WidthRequest" Value="{x:Static d:Metrics+ThreadHeader.ChangesIconButtonWidth}" />
+                                        <Setter Property="HeightRequest" Value="{x:Static d:Metrics+ThreadHeader.ContentMinHeight}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Grid>
+                                    <ContentView IsVisible="{Binding ShowsChangesText}">
+                                        <Label x:Name="ChangesLabel" Text="{Binding ChangesButtonText}" Style="{StaticResource Text.BodyMedium}"
+                                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                    </ContentView>
+                                    <Path c:Icon.Data="{x:Static c:IconPaths.ChangesPanel}"
+                                          c:Icon.Size="{x:Static d:Metrics+ThreadHeader.ChangesIconSize}"
+                                          c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.ChangesIconStroke}"
+                                          Stroke="{DynamicResource Color.TitleInk}" IsVisible="{Binding ShowsChangesIcon}"
+                                          HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Grid>
+                            </Border>
+                        </c:ContentButton>
+                        <Grid HorizontalOptions="End" VerticalOptions="Start" InputTransparent="True"
+                              Margin="{x:Static d:Metrics+ThreadHeader.NotRecordedMargin}"
+                              WidthRequest="{x:Static d:Metrics+ThreadHeader.NotRecordedRingSize}"
+                              HeightRequest="{x:Static d:Metrics+ThreadHeader.NotRecordedRingSize}"
+                              IsVisible="{Binding ChangesNotRecorded}" d:DesignId.Id="span:changes-not-recorded"
+                              AutomationProperties.IsInAccessibleTree="False">
+                            <!-- Round as a Border is: a BoxView's corner radius is not drawn on GTK. -->
+                            <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Surface}">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                                </Border.StrokeShape>
+                            </Border>
+                            <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Warn}"
+                                    WidthRequest="{x:Static d:Metrics+ThreadHeader.NotRecordedDot}"
+                                    HeightRequest="{x:Static d:Metrics+ThreadHeader.NotRecordedDot}"
+                                    HorizontalOptions="Center" VerticalOptions="Center">
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
+                                </Border.StrokeShape>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                    <!-- ⋯ (DQ-23, ThreadHeader): 30 by 31; its menu holds Delete thread…, under Events once the header has
+                         given way. -->
                     <c:ContentButton x:Name="MoreButton" Variant="HeaderToggle" d:DesignId.Id="button:More"
                                      SemanticProperties.Description="More"
                                      Command="{Binding ToggleMoreMenuCommand}" VerticalOptions="Center">
                         <Grid WidthRequest="{x:Static d:Metrics+ThreadHeader.MoreButtonSize}"
-                              HeightRequest="{x:Static d:Metrics+ThreadHeader.MoreButtonSize}">
+                              HeightRequest="{x:Static d:Metrics+ThreadHeader.MoreButtonHeight}">
                             <Path c:Icon.Data="{x:Static c:IconPaths.More}"
                                   c:Icon.Size="{x:Static d:Metrics+ThreadHeader.MoreIconSize}"
                                   c:Icon.StrokeWidth="{x:Static d:Metrics+ThreadHeader.MoreIconStroke}"
@@ -177,14 +208,14 @@
                        BindingContext="{Binding Changes}" IsVisible="False" />
         <t:EventsView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
 
-        <!-- The ⋯ menu, under the header over the transcript and the panel; a click anywhere else closes it. -->
+        <!-- The ⋯ menu, over everything; a click anywhere else closes it. -->
         <Grid Grid.Row="0" Grid.RowSpan="3" Grid.ColumnSpan="2" IsVisible="{Binding IsMoreMenuOpen}">
             <Grid.GestureRecognizers>
                 <TapGestureRecognizer Command="{Binding CloseMoreMenuCommand}" />
             </Grid.GestureRecognizers>
         </Grid>
-        <c:PopupMenuView Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
-                         Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
+        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="3" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
+                         Items="{Binding MoreMenu}" MenuWidth="{Binding MoreMenuWidth}" IsVisible="{Binding IsMoreMenuOpen}"
                          HorizontalOptions="End" VerticalOptions="Start"
                          Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />
     </Grid>

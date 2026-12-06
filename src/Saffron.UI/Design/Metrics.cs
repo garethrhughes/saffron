@@ -2,6 +2,9 @@ using Microsoft.Maui;
 
 namespace Saffron.UI.Design;
 
+/// <summary>The right panel's width, and whether it lies over the thread rather than beside it (DQ-71, DQ-81).</summary>
+public sealed record RightPanelPlacement(double Width, bool Overlays);
+
 /// <summary>
 /// Every dimension the shell uses, copied from the frames' inline styles and never typed into a component
 /// (ADR 0015). Units are CSS pixels, which are MAUI units at 100% scale. Fractional values stay fractional.
@@ -204,10 +207,43 @@ public static class Metrics
         public const double KeyCapRadius = 4;
         public const double KeyCapBorder = 1;
 
-        /// <summary>The ⋯ button (ThreadSingle): 30 square, radius 8, the 16px dots at stroke 2.4.</summary>
+        /// <summary>
+        /// The ⋯ button (ThreadHeader, Main): 30 by 31, radius 8, the 16px dots at stroke 2.4. ThreadSingle draws it 30
+        /// square; the frames answering the header (ThreadHeader, Main, WsNew) draw 31.
+        /// </summary>
         public const double MoreButtonSize = 30;
+        public const double MoreButtonHeight = 31;
         public const double MoreIconSize = 16;
         public const double MoreIconStroke = 2.4;
+
+        /// <summary>DQ-80: the title is cut at its end down to this before anything else gives way.</summary>
+        public const double TitleMinWidth = 120;
+
+        /// <summary>DQ-80: the spacer between the left-hand parts and the buttons is never narrower (flex: 1 0 8px).</summary>
+        public const double SpacerMinWidth = 8;
+
+        /// <summary>DQ-80 (ThreadHeader, 656 px): the location chip as its icon, a 24 by 22 pill with a 12 px icon at stroke 2.2.</summary>
+        public const double ChipIconWidth = 24;
+        public const double ChipIconHeight = 22;
+        public const double ChipIconSize = 12;
+        public const double ChipIconStroke = 2.2;
+
+        /// <summary>DQ-80 (ThreadHeader, 520 px): Changes as the panel icon, 33 by 31 in its 1px border, the icon 15 at stroke 2.</summary>
+        public const double ChangesIconButtonWidth = 33;
+        public const double ChangesIconSize = 15;
+        public const double ChangesIconStroke = 2;
+
+        /// <summary>
+        /// DQ-72 (ThreadHeader): the not-recorded dot, 8 px of warn reaching 3 px past the button's top right corner
+        /// (right -3, top -3), ringed by 2 px of the header's surface.
+        /// </summary>
+        public const double NotRecordedDot = 8;
+        public const double NotRecordedRing = 2;
+        public const double NotRecordedOffset = 3;
+
+        /// <summary>The ring and the dot as one 12 px circle; its box reaches past the button's corner by this.</summary>
+        public const double NotRecordedRingSize = NotRecordedDot + (2 * NotRecordedRing);
+        public const double NotRecordedReach = NotRecordedOffset + NotRecordedRing;
 
         /// <summary>The header's row is as tall as its tallest button even when it holds none (WsNew: 56 with the border).</summary>
         public const double ContentMinHeight = 31;
@@ -217,8 +253,11 @@ public static class Metrics
 
         public static readonly Thickness KeyCapPadding = new(KeyCapPaddingHorizontal, KeyCapPaddingVertical);
 
-        /// <summary>Diff and Terminal (Main.dc.html lines 107 and 108): padding 5 10 inside a 1px border.</summary>
+        /// <summary>Changes and Terminal (ThreadHeader, Main.dc.html): padding 5 10 inside a 1px border.</summary>
         public static readonly Thickness ToggleButtonPadding = new(ToggleButtonPaddingHorizontal, ToggleButtonPaddingVertical);
+
+        /// <summary>The not-recorded dot's box reaches past the button's top right corner: a margin of minus this on those sides.</summary>
+        public static readonly Thickness NotRecordedMargin = new(0, -NotRecordedReach, -NotRecordedReach, 0);
     }
 
     public static class Composer
@@ -584,7 +623,6 @@ public static class Metrics
         /// <summary>The header's status (DQ-17): a 7px dot in warn, 6 before "Working" in 12px warn.</summary>
         public const double HeaderDot = 7;
         public const double HeaderGap = 6;
-        public const double HeaderDotRadius = HeaderDot / 2;
     }
 
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
@@ -631,10 +669,7 @@ public static class Metrics
         public const double RowPaddingHorizontal = 16;
         public const double ColumnGap = 10;
 
-        /// <summary>
-        /// PLACEHOLDER: the frame's seq column is 22, which holds two digits; a thread has hundreds of events, so the
-        /// column holds five (Geist Mono 12 is 7.2 a character). A question for the designer.
-        /// </summary>
+        /// <summary>The seq column, 36 (ThreadSingle, answered 2026-12-07): five digits of Geist Mono 12.</summary>
         public const double SeqColumn = 36;
         public const double TimeColumn = 62;
 
@@ -661,16 +696,16 @@ public static class Metrics
     /// </summary>
     public static class DiffPanel
     {
-        /// <summary>The panel's width, its 1px left border included (line 189: box-sizing border-box).</summary>
+        /// <summary>The panel's width, its 1px left border included (line 189: box-sizing border-box): the default.</summary>
         public const double Width = 420;
         public const double BorderWidth = 1;
 
-        /// <summary>
-        /// PROVISIONAL (DQ-71): the frame draws the panel at 1440 wide only. In a narrower window it gives way before
-        /// the thread does: never narrower than this, and the thread column keeps <see cref="ThreadMinimumWidth"/>.
-        /// </summary>
-        public const double MinimumWidth = 300;
-        public const double ThreadMinimumWidth = 356;
+        /// <summary>DQ-9, DQ-71, DQ-81: the right panel is 360 to 640 wide.</summary>
+        public const double MinimumWidth = 360;
+        public const double MaximumWidth = 640;
+
+        /// <summary>DQ-71, DQ-81: in a window narrower than this the panel overlays the thread instead of squeezing it.</summary>
+        public const double OverlayBelowWindowWidth = 1180;
 
         public const double HeaderPaddingVertical = 12;
         public const double HeaderPaddingHorizontal = 16;
@@ -731,10 +766,12 @@ public static class Metrics
         public static readonly Thickness NotesPadding = new(HeaderPaddingHorizontal, 0, HeaderPaddingHorizontal, FileListPaddingBottom);
 
         /// <summary>
-        /// The panel's width beside a thread column that is <paramref name="mainWidth"/> wide with it (section 10.5):
-        /// the frame's 420 wherever the thread keeps its minimum, narrowing to 300 at the minimum window.
+        /// Where the right panel goes in a window <paramref name="windowWidth"/> wide when <paramref name="asked"/> is the
+        /// width it was given (DQ-71, DQ-81): 360 to 640, beside the thread, or over it under 1180 so the composer keeps
+        /// the thread's width. It never narrows to fit.
         /// </summary>
-        public static double WidthFor(double mainWidth) => Math.Clamp(mainWidth - ThreadMinimumWidth, MinimumWidth, Width);
+        public static RightPanelPlacement Place(double windowWidth, double asked) =>
+            new(Math.Clamp(asked, MinimumWidth, MaximumWidth), windowWidth < OverlayBelowWindowWidth);
 
         /// <summary>The file list's height for <paramref name="rows"/> rows in view.</summary>
         public static double FileListHeight(int rows) => rows * FileRowSlot;
@@ -914,11 +951,18 @@ public static class Metrics
     /// <summary>
     /// A small menu drawn inside the window (docs/design/Dialogs.dc.html, the ⋯ menu): 240 wide, panel-bg, a 1px border,
     /// radius 10, 4 padding, rows 1 apart with radius 7 and padding 7 by 9, a 13 column for a check, a 13 icon, the words
-    /// and a key cap, 8 apart. PLACEHOLDER: where it opens, 4 under the header and right-aligned with its button, is not drawn.
+    /// and a key cap, 8 apart. It opens 4 below its button, right edges aligned (answers of 2026-12-07).
     /// </summary>
     public static class PopupMenu
     {
         public const double Width = 240;
+
+        /// <summary>ThreadHeader: 260 wide when it holds what the header had no room for, with their key caps.</summary>
+        public const double WideWidth = 260;
+
+        /// <summary>ThreadHeader: a 1 px border-color line between groups, 4 above and below.</summary>
+        public const double SeparatorHeight = 1;
+        public const double SeparatorMarginVertical = 4;
         public const double Radius = 10;
         public const double Border = 1;
         public const double PaddingAll = 4;
@@ -935,7 +979,9 @@ public static class Metrics
         public static readonly Thickness Padding = new(PaddingAll);
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
 
-        /// <summary>The ⋯ menu just under the thread header, right-aligned with its ⋯ button.</summary>
-        public static readonly Thickness ThreadMenuMargin = new(0, AnchorGap, ThreadHeader.PaddingHorizontal, 0);
+        /// <summary>The ⋯ menu 4 under its ⋯ button, right edges aligned, measured from the header's top.</summary>
+        public static readonly Thickness ThreadMenuMargin = new(0, ThreadHeader.PaddingVertical + ThreadHeader.ContentMinHeight + AnchorGap, ThreadHeader.PaddingHorizontal, 0);
+
+        public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
     }
 }

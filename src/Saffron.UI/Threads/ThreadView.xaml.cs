@@ -9,7 +9,9 @@ namespace Saffron.UI.Threads;
 public sealed partial class ThreadView : ContentView
 {
     private readonly PanelViewSwitch _changesSwitch = new();
+    private readonly Dictionary<string, double> _lastWidths = [];
     private ThreadViewModel? _thread;
+    private bool _fitQueued;
 
     public ThreadView()
     {
@@ -38,16 +40,19 @@ public sealed partial class ThreadView : ContentView
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
         _changesSwitch.BindingContext = _thread;
         ShowPanel();
+        QueueFit();
     }
 
     protected override void OnSizeAllocated(double width, double height)
     {
         base.OnSizeAllocated(width, height);
         ShowPanel();
+        FitHeader();
     }
 
-    // The panel's column is the frame's 420 wherever the thread column keeps its minimum beside it, and 300 at the
-    // minimum window (feature 0005, section 10.5; DQ-71). XAML cannot say that, nor a column that is 0 while hidden.
+    // The panel is 360 to 640 (the frame's 420 until a splitter can change it) beside the thread, or over the thread's
+    // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81). XAML cannot say that,
+    // nor a column that is 0 while hidden.
     private void ShowPanel()
     {
         bool changes = _thread is { IsChangesOpen: true };
@@ -59,15 +64,133 @@ public sealed partial class ThreadView : ContentView
             Composer.FocusInput();
         }
 
+        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowWidth(), Metrics.DiffPanel.Width);
         bool open = changes || events;
-        double width = open && Width > 0 ? Metrics.DiffPanel.WidthFor(Width) : 0;
-        if (PanelColumn.Width.Value != width)
+        double column = open && !placement.Overlays && Width > 0 ? placement.Width : 0;
+        if (PanelColumn.Width.Value != column)
         {
-            PanelColumn.Width = new GridLength(width);
+            PanelColumn.Width = new GridLength(column);
         }
 
+        Place(ChangesPanel, placement);
+        Place(EventsPanel, placement);
         ChangesPanel.IsVisible = changes;
         EventsPanel.IsVisible = events;
+    }
+
+    private static void Place(View panel, RightPanelPlacement placement)
+    {
+        Grid.SetColumn(panel, placement.Overlays ? 0 : 1);
+        Grid.SetColumnSpan(panel, placement.Overlays ? 2 : 1);
+        panel.HorizontalOptions = placement.Overlays ? LayoutOptions.End : LayoutOptions.Fill;
+        panel.WidthRequest = placement.Overlays ? placement.Width : -1;
+    }
+
+    // The window's width: the page's, the outermost element that has one.
+    private double WindowWidth()
+    {
+        VisualElement outermost = this;
+        while (outermost.Parent is VisualElement parent)
+        {
+            outermost = parent;
+        }
+
+        return outermost.Width > 0 ? outermost.Width : Width;
+    }
+
+    private void QueueFit()
+    {
+        if (_fitQueued)
+        {
+            return;
+        }
+
+        _fitQueued = true;
+        Dispatcher.Dispatch(() =>
+        {
+            _fitQueued = false;
+            FitHeader();
+        });
+    }
+
+    // DQ-80: measures each part of the header as drawn in full and asks ThreadHeaderFit how far it must give way. A part
+    // that has given way is not measured (a view whose parent is hidden does not measure reliably on GTK): the width it
+    // had while it showed stands. One never seen with its text brings everything back for one pass.
+    private void FitHeader()
+    {
+        if (_thread is null || Handler is null || Width <= 0)
+        {
+            return;
+        }
+
+        ThreadViewModel thread = _thread;
+        double? title = Measured("title", TitleLabel, thread.Title, shown: true);
+        double? chip = ChipWidth(thread);
+        double? activity = thread.HasActivity ? Measured("activity", ActivityLabel, thread.ActivityText, thread.ShowsActivityText) : 0;
+        double? changes = Measured("changes", ChangesLabel, thread.ChangesButtonText, thread.ShowsChangesText);
+        double? pause = thread.CanPause ? Measured("pause", PauseButton, PauseButton.Text, shown: true) : 0;
+        if (title is not > 0 || chip is null || activity is null || changes is null || pause is null)
+        {
+            if (title is > 0 && thread.HeaderFit != HeaderFit.Full)
+            {
+                thread.HeaderFit = HeaderFit.Full;
+                QueueFit();
+            }
+
+            return;
+        }
+
+        HeaderWidths widths = new(
+            Title: title.Value,
+            Chip: chip.Value,
+            ChipIcon: Metrics.ThreadHeader.ChipIconWidth,
+            Activity: activity.Value > 0 ? Metrics.Streaming.HeaderDot + Metrics.Streaming.HeaderGap + activity.Value : 0,
+            ActivityDot: thread.HasActivity ? Metrics.Streaming.HeaderDot : 0,
+            Pause: pause.Value,
+            Changes: (2 * Metrics.ThreadHeader.ButtonBorder) + (2 * Metrics.ThreadHeader.ToggleButtonPaddingHorizontal) + changes.Value,
+            ChangesIcon: Metrics.ThreadHeader.ChangesIconButtonWidth,
+            More: Metrics.ThreadHeader.MoreButtonSize);
+        HeaderFitResult fit = ThreadHeaderFit.Choose(widths, Width - HeaderRow.Padding.HorizontalThickness);
+        thread.HeaderFit = fit.Fit;
+        GridLength column = fit.Fit == HeaderFit.Full ? GridLength.Auto : new GridLength(fit.TitleWidth);
+        if (!TitleColumn.Width.Equals(column))
+        {
+            TitleColumn.Width = column;
+        }
+    }
+
+    // The chip in full: its padding, its icon and the gap after it, the branch, and "· worktree" after another gap.
+    private double? ChipWidth(ThreadViewModel thread)
+    {
+        double icon = thread.ShowsBranchIcon ? Metrics.ThreadHeader.BranchIconSize + Metrics.ThreadHeader.BranchPillGap
+            : thread.ShowsFolderIcon ? Metrics.ThreadHeader.CheckoutIconSize + Metrics.ThreadHeader.BranchPillGap
+            : 0;
+        double? text = Measured("chip", ChipLabel, thread.LocationChipText, thread.ShowsFullChip);
+        double? suffix = thread.HasLocationChipSuffix ? Measured("suffix", ChipSuffixLabel, thread.LocationChipSuffix, thread.ShowsFullChip) : 0;
+        if (text is null || suffix is null)
+        {
+            return null;
+        }
+
+        double suffixGap = suffix.Value > 0 ? Metrics.ThreadHeader.BranchPillGap : 0;
+        return (2 * Metrics.ThreadHeader.BranchPillPaddingHorizontal) + icon + text.Value + suffixGap + suffix.Value;
+    }
+
+    // A part's natural width with this text: measured while it shows, else the width it had then; null if never seen.
+    private double? Measured(string part, View view, string text, bool shown)
+    {
+        string key = $"{part}\n{text}";
+        if (shown)
+        {
+            double width = ((IView)view).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
+            if (width > 0)
+            {
+                _lastWidths[key] = width;
+                return width;
+            }
+        }
+
+        return _lastWidths.TryGetValue(key, out double last) ? last : null;
     }
 
     // "The agent is waiting for you", once when the approval card appears. The card itself never takes focus (D-19).
@@ -78,6 +201,12 @@ public sealed partial class ThreadView : ContentView
         if (args.PropertyName is nameof(ThreadViewModel.IsChangesOpen) or nameof(ThreadViewModel.IsEventsOpen))
         {
             ShowPanel();
+        }
+        else if (args.PropertyName is nameof(ThreadViewModel.Title) or nameof(ThreadViewModel.LocationChipText)
+                 or nameof(ThreadViewModel.LocationChipSuffix) or nameof(ThreadViewModel.HasActivity)
+                 or nameof(ThreadViewModel.ActivityText) or nameof(ThreadViewModel.CanPause))
+        {
+            QueueFit();
         }
         else if (args.PropertyName == nameof(ThreadViewModel.IsMoreMenuOpen) && _thread is not null)
         {

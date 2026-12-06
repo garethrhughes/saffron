@@ -103,18 +103,6 @@ public sealed class TextStylesTests
         Metrics.DiffPanel.FileRowHeight.ShouldBe(27.4, Tolerance);
     }
 
-    [Theory]
-    [InlineData(1136, 420)]
-    [InlineData(776, 420)]
-    [InlineData(700, 344)]
-    [InlineData(656, 300)]
-    [InlineData(500, 300)]
-    public void The_changes_panel_is_the_frames_width_until_the_thread_would_lose_its_minimum(double mainWidth, double panel)
-    {
-        // Section 10.5: 1136 is the frame; 656 is the minimum window with the side panel shown.
-        Metrics.DiffPanel.WidthFor(mainWidth).ShouldBe(panel);
-    }
-
     [Fact]
     public void A_tool_row_line_is_twenty_pixels_on_gtk_so_its_rows_can_be_fixed_height()
     {

@@ -10,8 +10,8 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>
-/// DQ-16: the right-hand panel has two views, Changes and Events, switched at its top; the header's Diff and Events
-/// buttons each open it on their view; the event log has a filter field and a count.
+/// DQ-16: the right-hand panel has two views, Changes and Events, switched at its top; the header's Changes button, the
+/// Events chord and the ⋯ menu's Events each open it on their view; the event log has a filter field and a count.
 /// </summary>
 public sealed class ThreadPanelTests
 {
@@ -106,15 +106,6 @@ public sealed class ThreadPanelTests
 
         thread.Dispose();
         harness.Keyboard.Listening(EventsChord).ShouldBe(0);
-    }
-
-    [Fact]
-    public void The_events_buttons_key_cap_is_written_as_the_platform_writes_the_chord()
-    {
-        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
-        using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
-
-        (thread.EventsButtonText, thread.EventsKeyCap).ShouldBe(("Events", harness.Keyboard.Describe(EventsChord)));
     }
 
     [Fact]
