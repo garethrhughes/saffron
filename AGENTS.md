@@ -22,8 +22,9 @@ The architecture plan is approved
 are built and merged ([feature 0001](docs/features/0001-slice-1-shell-and-streaming-thread.md)).
 **Slice 2 is complete (2026-12-03)** ([0019](docs/decisions/0019-slice-2-in-four-parts.md)): 2a tools,
 2b permissions, 2c projects, 2d snapshots and the diff, 2e Saffron's own command sandbox (features 0002 to 0006),
-and the design answers of 2026-12-01; the owner answered its review on 2026-12-03. Next is slice 3, agents and
-skills as files. A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
+and the design answers of 2026-12-01; the owner answered its review on 2026-12-03. **Slice 3, agents and skills as
+files, is in four parts** ([0048](docs/decisions/0048-slice-3-in-four-parts.md)); 3a, the files, is in progress
+([feature 0007](docs/features/0007-slice-3a-agent-and-skill-files.md)). A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
 -p:CreateDeb=true`) and installs on Ubuntu 24.04; releases are not set up yet. CI is green on Linux; the Windows and Mac Catalyst jobs are off by the
 owner's decision of 2026-12-03 ([docs/ci.md](docs/ci.md)).
 
