@@ -108,4 +108,11 @@
   <Target Name="SaffronCopyBridge" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(SaffronBridgeSha256)' != ''">
     <Copy SourceFiles="$(SaffronBridgeImage)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
+
+  <!-- Publish (and so the .deb) carries the bridge beside the app too: the copy above reaches only the build folder. -->
+  <Target Name="SaffronPublishBridgeImage" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SaffronBridgeSha256)' != ''">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(SaffronBridgeImage)" RelativePath="saffron-bridge" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>
