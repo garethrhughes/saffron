@@ -1,0 +1,483 @@
+{
+ "frame": "AgentsSheet.dc.html",
+ "title": "Agents: import, saving and returned fields",
+ "viewport": {
+  "w": 1440,
+  "h": 2060
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Agents: import, saving and returned fieldsAnswer",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Agents: import, saving and returned fields",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-87Where import livesTwo ways in, one dialog. ",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 429
+  },
+  {
+   "tag": "h2",
+   "label": "Where import lives",
+   "x": 91,
+   "y": 129,
+   "w": 125.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "AgentsSingle agentNo agent file: Claude as it co",
+   "x": 69,
+   "y": 219,
+   "w": 280,
+   "h": 229.5
+  },
+  {
+   "tag": "div",
+   "label": "Single agentNo agent file: Claude as it comes",
+   "x": 74,
+   "y": 247.5,
+   "w": 270,
+   "h": 50.5
+  },
+  {
+   "tag": "div",
+   "label": "architectopus",
+   "x": 74,
+   "y": 299.5,
+   "w": 270,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "developersonnet",
+   "x": 74,
+   "y": 333,
+   "w": 270,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "reviewersonnet",
+   "x": 74,
+   "y": 367,
+   "w": 270,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Import agents from a folder…",
+   "x": 74,
+   "y": 411,
+   "w": 270,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Single agent",
+   "x": 84,
+   "y": 499.5,
+   "w": 106.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 196.5,
+   "y": 499.5,
+   "w": 79,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Start thread",
+   "x": 304,
+   "y": 498,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "New agent or skill",
+   "x": 382,
+   "y": 466.5,
+   "w": 230,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "Import from a folder…",
+   "x": 382,
+   "y": 499,
+   "w": 230,
+   "h": 31
+  },
+  {
+   "tag": "section",
+   "label": "DQ-87The previewOne row per kind of finding, wit",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 618
+  },
+  {
+   "tag": "h2",
+   "label": "The preview",
+   "x": 779,
+   "y": 129,
+   "w": 80.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Import agentsFrom .claude into .saffron/ in this",
+   "x": 757,
+   "y": 219,
+   "w": 600,
+   "h": 509
+  },
+  {
+   "tag": "h3",
+   "label": "Import agents",
+   "x": 778,
+   "y": 238,
+   "w": 558,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 985,
+   "y": 676.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Import as written",
+   "x": 1061,
+   "y": 676.5,
+   "w": 129,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Import and rewrite",
+   "x": 1198.5,
+   "y": 676.5,
+   "w": 137.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-87Nothing flagged, and nothing to importWith ",
+   "x": 48,
+   "y": 771,
+   "w": 656,
+   "h": 462.5
+  },
+  {
+   "tag": "h2",
+   "label": "Nothing flagged, and nothing to import",
+   "x": 91,
+   "y": 771,
+   "w": 259.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Import agentsFrom agents into ~/.saffron/ in you",
+   "x": 69,
+   "y": 844,
+   "w": 600,
+   "h": 200.5
+  },
+  {
+   "tag": "h3",
+   "label": "Import agents",
+   "x": 90,
+   "y": 863,
+   "w": 558,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 505.5,
+   "y": 992.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Import",
+   "x": 582,
+   "y": 992.5,
+   "w": 66,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Nothing to import herenotes-site has no agents/ ",
+   "x": 69,
+   "y": 1058.5,
+   "w": 600,
+   "h": 156.5
+  },
+  {
+   "tag": "h3",
+   "label": "Nothing to import here",
+   "x": 90,
+   "y": 1077.5,
+   "w": 558,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Pick another folder…",
+   "x": 430,
+   "y": 1163,
+   "w": 149.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 587.5,
+   "y": 1163,
+   "w": 60.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-88Saving in the Markdown viewSave stays where",
+   "x": 736,
+   "y": 771,
+   "w": 656,
+   "h": 501
+  },
+  {
+   "tag": "h2",
+   "label": "Saving in the Markdown view",
+   "x": 779,
+   "y": 771,
+   "w": 195.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Discard",
+   "x": 1234.5,
+   "y": 1067.5,
+   "w": 72.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Save",
+   "x": 1315,
+   "y": 1067.5,
+   "w": 56,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Reload",
+   "x": 1302.5,
+   "y": 1118.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Discard",
+   "x": 1234.5,
+   "y": 1169.5,
+   "w": 72.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Save",
+   "x": 1315,
+   "y": 1169.5,
+   "w": 56,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Save",
+   "x": 1315,
+   "y": 1220.5,
+   "w": 56,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-88Leaving with unsaved changesAs built. Try i",
+   "x": 48,
+   "y": 1296,
+   "w": 656,
+   "h": 246.5
+  },
+  {
+   "tag": "h2",
+   "label": "Leaving with unsaved changes",
+   "x": 91,
+   "y": 1296,
+   "w": 205,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Discard changes?developer has changes that aren'",
+   "x": 69,
+   "y": 1386.5,
+   "w": 400,
+   "h": 137.5
+  },
+  {
+   "tag": "h3",
+   "label": "Discard changes?",
+   "x": 90,
+   "y": 1405.5,
+   "w": 358,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 299,
+   "y": 1472,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Discard",
+   "x": 375.5,
+   "y": 1472,
+   "w": 72.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-86Returned fields, every kindThe block sits u",
+   "x": 736,
+   "y": 1296,
+   "w": 656,
+   "h": 450.5
+  },
+  {
+   "tag": "h2",
+   "label": "Returned fields, every kind",
+   "x": 779,
+   "y": 1296,
+   "w": 179,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "Returned",
+   "x": 757,
+   "y": 1386.5,
+   "w": 614,
+   "h": 341.5
+  },
+  {
+   "tag": "button",
+   "label": "{ } JSON",
+   "x": 1298,
+   "y": 1395.5,
+   "w": 62,
+   "h": 22
+  },
+  {
+   "tag": "svg",
+   "label": "Done",
+   "x": 934,
+   "y": 1475.5,
+   "w": 11,
+   "h": 11
+  },
+  {
+   "tag": "svg",
+   "label": "Failed",
+   "x": 1022,
+   "y": 1475.5,
+   "w": 11,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "Needs you",
+   "x": 1176.5,
+   "y": 1478,
+   "w": 10,
+   "h": 10
+  },
+  {
+   "tag": "section",
+   "label": "DQ-86When the second reply doesn't matchThe fail",
+   "x": 48,
+   "y": 1770.5,
+   "w": 656,
+   "h": 217
+  },
+  {
+   "tag": "h2",
+   "label": "When the second reply doesn't match",
+   "x": 91,
+   "y": 1770.5,
+   "w": 251.5,
+   "h": 20.5
+  },
+  {
+   "tag": "svg",
+   "label": "Failed",
+   "x": 84,
+   "y": 1862.5,
+   "w": 12,
+   "h": 12
+  },
+  {
+   "tag": "button",
+   "label": "Retry",
+   "x": 84,
+   "y": 1921,
+   "w": 59,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open the agent",
+   "x": 151,
+   "y": 1921,
+   "w": 120,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Stop the thread",
+   "x": 279,
+   "y": 1921,
+   "w": 121,
+   "h": 33
+  }
+ ]
+}

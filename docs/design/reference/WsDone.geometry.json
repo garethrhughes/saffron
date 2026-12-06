@@ -177,18 +177,26 @@
   },
   {
    "tag": "button",
-   "label": "Commit⌘DCtrl Shift D",
-   "x": 1066.5,
+   "label": "Commit",
+   "x": 1223,
    "y": 56,
-   "w": 169,
+   "w": 69.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Terminal⌘TCtrl Shift T",
-   "x": 1247,
+   "label": "Terminal",
+   "x": 1304.5,
    "y": 56,
-   "w": 173,
+   "w": 73.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1390,
+   "y": 56,
+   "w": 30,
    "h": 31
   },
   {

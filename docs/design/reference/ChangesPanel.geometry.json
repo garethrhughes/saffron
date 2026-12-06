@@ -1,0 +1,363 @@
+{
+ "frame": "ChangesPanel.dc.html",
+ "title": "The Changes panel",
+ "viewport": {
+  "w": 1440,
+  "h": 2200
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "The Changes panelEvery state of the right panel'",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "The Changes panel",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-65 · DQ-66 · DQ-69 · DQ-70 · DQ-73 · DQ-78 · ",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 784
+  },
+  {
+   "tag": "h2",
+   "label": "The panel, with everything at once",
+   "x": 460.5,
+   "y": 129,
+   "w": 229,
+   "h": 20.5
+  },
+  {
+   "tag": "aside",
+   "label": "ChangesEventsThis roundWhole threadMsrc/core/ses",
+   "x": 69,
+   "y": 254,
+   "w": 420,
+   "h": 640
+  },
+  {
+   "tag": "div",
+   "label": "ChangesEvents",
+   "x": 86,
+   "y": 267,
+   "w": 128.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 88,
+   "y": 269,
+   "w": 67.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Events",
+   "x": 157.5,
+   "y": 269,
+   "w": 55,
+   "h": 23.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 298.5,
+   "y": 267,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 300.5,
+   "y": 269,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 378.5,
+   "y": 269,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-74Tabs and hidden charactersTabs are 4 column",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 259
+  },
+  {
+   "tag": "h2",
+   "label": "Tabs and hidden characters",
+   "x": 779,
+   "y": 129,
+   "w": 184,
+   "h": 20.5
+  },
+  {
+   "tag": "aside",
+   "label": "ChangesEventsThis roundWhole thread@@ src/auth/c",
+   "x": 757,
+   "y": 219,
+   "w": 420,
+   "h": 150
+  },
+  {
+   "tag": "section",
+   "label": "DQ-68Files that aren't drawnOne sentence under t",
+   "x": 736,
+   "y": 412,
+   "w": 656,
+   "h": 471.5
+  },
+  {
+   "tag": "h2",
+   "label": "Files that aren't drawn",
+   "x": 779,
+   "y": 412,
+   "w": 149,
+   "h": 20.5
+  },
+  {
+   "tag": "aside",
+   "label": "ChangesEventsThis roundWhole thread@@ assets/log",
+   "x": 757,
+   "y": 485,
+   "w": 420,
+   "h": 380
+  },
+  {
+   "tag": "section",
+   "label": "DQ-67 · DQ-77 · DQ-82 · DQ-85With nothing to lis",
+   "x": 48,
+   "y": 937,
+   "w": 1344,
+   "h": 507
+  },
+  {
+   "tag": "h2",
+   "label": "With nothing to list",
+   "x": 249.5,
+   "y": 937,
+   "w": 127.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Open Providers",
+   "x": 962,
+   "y": 1070.5,
+   "w": 106,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-75 · DQ-72When a turn's changes couldn't be r",
+   "x": 48,
+   "y": 1468,
+   "w": 656,
+   "h": 126.5
+  },
+  {
+   "tag": "h2",
+   "label": "When a turn's changes couldn't be recorded",
+   "x": 144,
+   "y": 1468,
+   "w": 293,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Why",
+   "x": 341.5,
+   "y": 1558,
+   "w": 24,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-77Recording the starting pointThe first turn'",
+   "x": 736,
+   "y": 1468,
+   "w": 656,
+   "h": 211.5
+  },
+  {
+   "tag": "h2",
+   "label": "Recording the starting point",
+   "x": 779,
+   "y": 1468,
+   "w": 188,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "saffron",
+   "x": 772,
+   "y": 1585.5,
+   "w": 93.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "New worktree",
+   "x": 871.5,
+   "y": 1585.5,
+   "w": 115,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "main",
+   "x": 992.5,
+   "y": 1585.5,
+   "w": 83,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "",
+   "x": 1326,
+   "y": 1584,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1308,
+   "y": 1633,
+   "w": 59,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-7 · DQ-79 · DQ-83Scope group, file rows and f",
+   "x": 48,
+   "y": 1703.5,
+   "w": 1344,
+   "h": 359
+  },
+  {
+   "tag": "h2",
+   "label": "Scope group, file rows and focus",
+   "x": 190,
+   "y": 1703.5,
+   "w": 218,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 69,
+   "y": 1776,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 71,
+   "y": 1778,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 149.5,
+   "y": 1778,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 258.5,
+   "y": 1776,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 260.5,
+   "y": 1778,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 339,
+   "y": 1778,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 448.5,
+   "y": 1776,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 450.5,
+   "y": 1778,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 528.5,
+   "y": 1778,
+   "w": 91.5,
+   "h": 23.5
+  },
+  {
+   "tag": "div",
+   "label": "Diff scope",
+   "x": 638,
+   "y": 1776,
+   "w": 173.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "This round",
+   "x": 640,
+   "y": 1778,
+   "w": 76.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Whole thread",
+   "x": 718.5,
+   "y": 1778,
+   "w": 91.5,
+   "h": 23.5
+  }
+ ]
+}

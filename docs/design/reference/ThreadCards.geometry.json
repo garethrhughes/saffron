@@ -29,7 +29,7 @@
    "x": 48,
    "y": 129,
    "w": 656,
-   "h": 304
+   "h": 306
   },
   {
    "tag": "h2",
@@ -53,7 +53,7 @@
    "x": 84,
    "y": 368.5,
    "w": 92.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
@@ -61,7 +61,7 @@
    "x": 184.5,
    "y": 368.5,
    "w": 231,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
@@ -69,7 +69,7 @@
    "x": 423.5,
    "y": 368.5,
    "w": 57,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
@@ -77,7 +77,7 @@
    "x": 736,
    "y": 129,
    "w": 656,
-   "h": 287
+   "h": 288.5
   },
   {
    "tag": "h2",
@@ -101,7 +101,7 @@
    "x": 772,
    "y": 351,
    "w": 92.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
@@ -109,7 +109,7 @@
    "x": 872.5,
    "y": 351,
    "w": 231,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
@@ -117,21 +117,21 @@
    "x": 1111.5,
    "y": 351,
    "w": 57,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
    "label": "DQ-37When Always allow isn't offeredTwo buttons,",
    "x": 48,
-   "y": 457.5,
+   "y": 459,
    "w": 656,
-   "h": 287
+   "h": 306
   },
   {
    "tag": "h2",
    "label": "When Always allow isn't offered",
    "x": 91,
-   "y": 457.5,
+   "y": 459,
    "w": 211.5,
    "h": 20.5
   },
@@ -139,7 +139,7 @@
    "tag": "span",
    "label": "Needs you",
    "x": 82.5,
-   "y": 550,
+   "y": 569.5,
    "w": 10,
    "h": 10
   },
@@ -147,31 +147,31 @@
    "tag": "button",
    "label": "Allow once",
    "x": 84,
-   "y": 679,
+   "y": 698.5,
    "w": 92.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Deny",
    "x": 184.5,
-   "y": 679,
+   "y": 698.5,
    "w": 57,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
    "label": "DQ-45 · DQ-46Narrow, and between an answer and i",
    "x": 736,
-   "y": 457.5,
+   "y": 459,
    "w": 656,
-   "h": 430.5
+   "h": 436.5
   },
   {
    "tag": "h2",
    "label": "Narrow, and between an answer and its going",
    "x": 832,
-   "y": 457.5,
+   "y": 459,
    "w": 302.5,
    "h": 20.5
   },
@@ -179,7 +179,7 @@
    "tag": "span",
    "label": "Needs you",
    "x": 770.5,
-   "y": 567.5,
+   "y": 569.5,
    "w": 10,
    "h": 10
   },
@@ -187,31 +187,31 @@
    "tag": "button",
    "label": "Allow once",
    "x": 772,
-   "y": 637,
+   "y": 638.5,
    "w": 92.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Always allow this exact command",
    "x": 872.5,
-   "y": 637,
+   "y": 638.5,
    "w": 231,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Deny",
    "x": 772,
-   "y": 675.5,
+   "y": 679.5,
    "w": 57,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "span",
    "label": "Needs you",
    "x": 770.5,
-   "y": 753.5,
+   "y": 759.5,
    "w": 10,
    "h": 10
   },
@@ -219,31 +219,31 @@
    "tag": "button",
    "label": "Allow once",
    "x": 772,
-   "y": 823,
+   "y": 829,
    "w": 110.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Always allow this exact command",
    "x": 890.5,
-   "y": 823,
+   "y": 829,
    "w": 231,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Deny",
    "x": 1129.5,
-   "y": 823,
+   "y": 829,
    "w": 57,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
    "label": "DQ-41 · DQ-39 · DQ-43Once answeredThe card goes.",
    "x": 48,
-   "y": 912,
+   "y": 919.5,
    "w": 656,
    "h": 232.5
   },
@@ -251,7 +251,7 @@
    "tag": "h2",
    "label": "Once answered",
    "x": 196.5,
-   "y": 912,
+   "y": 919.5,
    "w": 103.5,
    "h": 20.5
   },
@@ -259,7 +259,7 @@
    "tag": "section",
    "label": "DQ-40The notificationOnly when Saffron's window ",
    "x": 736,
-   "y": 912,
+   "y": 919.5,
    "w": 656,
    "h": 173
   },
@@ -267,7 +267,7 @@
    "tag": "h2",
    "label": "The notification",
    "x": 779,
-   "y": 912,
+   "y": 919.5,
    "w": 104,
    "h": 20.5
   },
@@ -275,15 +275,15 @@
    "tag": "section",
    "label": "DQ-32 · DQ-18Failure card: retryable, and the us",
    "x": 48,
-   "y": 1168,
+   "y": 1176,
    "w": 656,
-   "h": 351
+   "h": 355
   },
   {
    "tag": "h2",
    "label": "Failure card: retryable, and the usage limit",
    "x": 144,
-   "y": 1168,
+   "y": 1176,
    "w": 281.5,
    "h": 20.5
   },
@@ -291,7 +291,7 @@
    "tag": "svg",
    "label": "Failed",
    "x": 84,
-   "y": 1260,
+   "y": 1268,
    "w": 12,
    "h": 12
   },
@@ -299,23 +299,23 @@
    "tag": "button",
    "label": "Retry",
    "x": 84,
-   "y": 1318.5,
+   "y": 1326.5,
    "w": 59,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Stop the thread",
    "x": 151,
-   "y": 1318.5,
+   "y": 1326.5,
    "w": 121,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "svg",
    "label": "Failed",
    "x": 84,
-   "y": 1395.5,
+   "y": 1405.5,
    "w": 12,
    "h": 12
   },
@@ -323,31 +323,31 @@
    "tag": "button",
    "label": "Retry",
    "x": 84,
-   "y": 1454,
+   "y": 1464,
    "w": 59,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Stop the thread",
    "x": 151,
-   "y": 1454,
+   "y": 1464,
    "w": 121,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
    "label": "DQ-32 · DQ-42Failure card: not retryable, and cl",
    "x": 736,
-   "y": 1168,
+   "y": 1176,
    "w": 656,
-   "h": 509
+   "h": 514.5
   },
   {
    "tag": "h2",
    "label": "Failure card: not retryable, and closed while wa",
    "x": 832,
-   "y": 1168,
+   "y": 1176,
    "w": 344.5,
    "h": 20.5
   },
@@ -355,7 +355,7 @@
    "tag": "svg",
    "label": "Failed",
    "x": 772,
-   "y": 1260,
+   "y": 1268,
    "w": 12,
    "h": 12
   },
@@ -363,23 +363,23 @@
    "tag": "button",
    "label": "Open Providers",
    "x": 772,
-   "y": 1318.5,
+   "y": 1326.5,
    "w": 119,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Stop the thread",
    "x": 899,
-   "y": 1318.5,
+   "y": 1326.5,
    "w": 121,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "svg",
    "label": "Failed",
    "x": 772,
-   "y": 1395.5,
+   "y": 1405.5,
    "w": 12,
    "h": 12
   },
@@ -387,23 +387,23 @@
    "tag": "button",
    "label": "Retry",
    "x": 772,
-   "y": 1454,
+   "y": 1464,
    "w": 59,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Stop the thread",
    "x": 839,
-   "y": 1454,
+   "y": 1464,
    "w": 121,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "svg",
    "label": "Failed",
    "x": 772,
-   "y": 1531,
+   "y": 1543,
    "w": 12,
    "h": 12
   },
@@ -411,23 +411,23 @@
    "tag": "button",
    "label": "Stop the thread",
    "x": 772,
-   "y": 1612,
+   "y": 1624,
    "w": 121,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
    "label": "DQ-10The gate card in a threadA human sign-off, ",
    "x": 48,
-   "y": 1701,
+   "y": 1714.5,
    "w": 656,
-   "h": 331.5
+   "h": 333
   },
   {
    "tag": "h2",
    "label": "The gate card in a thread",
    "x": 91,
-   "y": 1701,
+   "y": 1714.5,
    "w": 165.5,
    "h": 20.5
   },
@@ -435,7 +435,7 @@
    "tag": "span",
    "label": "Needs you",
    "x": 82.5,
-   "y": 1811,
+   "y": 1825,
    "w": 10,
    "h": 10
   },
@@ -443,7 +443,7 @@
    "tag": "button",
    "label": "Plan in four stepsdocs/plans/provider-interface.",
    "x": 84,
-   "y": 1891,
+   "y": 1905,
    "w": 584,
    "h": 39
   },
@@ -451,31 +451,31 @@
    "tag": "button",
    "label": "Approve",
    "x": 84,
-   "y": 1967.5,
+   "y": 1981,
    "w": 76.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Request changes",
    "x": 168.5,
-   "y": 1967.5,
+   "y": 1981,
    "w": 131.5,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "button",
    "label": "Stop",
    "x": 308,
-   "y": 1967.5,
+   "y": 1981,
    "w": 55,
-   "h": 31
+   "h": 33
   },
   {
    "tag": "section",
    "label": "DQ-10Gate and publish in the workflow diagramAge",
    "x": 736,
-   "y": 1701,
+   "y": 1714.5,
    "w": 656,
    "h": 422
   },
@@ -483,7 +483,7 @@
    "tag": "h2",
    "label": "Gate and publish in the workflow diagram",
    "x": 779,
-   "y": 1701,
+   "y": 1714.5,
    "w": 277.5,
    "h": 20.5
   }

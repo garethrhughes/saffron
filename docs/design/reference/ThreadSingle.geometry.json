@@ -205,13 +205,13 @@
    "x": 304,
    "y": 44,
    "w": 1136,
-   "h": 56
+   "h": 58
   },
   {
    "tag": "h1",
    "label": "Compare embedding models",
    "x": 324,
-   "y": 60.5,
+   "y": 61.5,
    "w": 232.5,
    "h": 22
   },
@@ -219,7 +219,7 @@
    "tag": "button",
    "label": "Scratchpad",
    "x": 568.5,
-   "y": 59.5,
+   "y": 60.5,
    "w": 97.5,
    "h": 24
   },
@@ -227,47 +227,39 @@
    "tag": "span",
    "label": "Working",
    "x": 678,
-   "y": 68,
+   "y": 69,
    "w": 7,
    "h": 7
   },
   {
    "tag": "button",
    "label": "Pause",
-   "x": 768.5,
+   "x": 1141.5,
    "y": 56,
    "w": 63.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1216.5,
+   "y": 57,
+   "w": 75.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Changes⌘DCtrl Shift D",
-   "x": 844,
-   "y": 56,
-   "w": 175,
-   "h": 31
-  },
-  {
-   "tag": "button",
-   "label": "Events⌘ECtrl Shift E",
-   "x": 1031,
-   "y": 56,
-   "w": 162.5,
-   "h": 31
-  },
-  {
-   "tag": "button",
-   "label": "Terminal⌘TCtrl Shift T",
-   "x": 1205,
-   "y": 56,
-   "w": 173,
+   "label": "Terminal",
+   "x": 1304.5,
+   "y": 57,
+   "w": 73.5,
    "h": 31
   },
   {
    "tag": "button",
    "label": "More",
    "x": 1390,
-   "y": 56.5,
+   "y": 57.5,
    "w": 30,
    "h": 30
   },
@@ -275,9 +267,9 @@
    "tag": "section",
    "label": "Thread",
    "x": 304,
-   "y": 100,
+   "y": 102,
    "w": 716,
-   "h": 800
+   "h": 798
   },
   {
    "tag": "h3",
@@ -339,15 +331,15 @@
    "tag": "aside",
    "label": "Events",
    "x": 1020,
-   "y": 100,
+   "y": 102,
    "w": 420,
-   "h": 800
+   "h": 798
   },
   {
    "tag": "div",
    "label": "ChangesEvents",
    "x": 1037,
-   "y": 112,
+   "y": 114,
    "w": 128.5,
    "h": 27.5
   },
@@ -355,7 +347,7 @@
    "tag": "button",
    "label": "Changes",
    "x": 1039,
-   "y": 114,
+   "y": 116,
    "w": 66.5,
    "h": 23.5
   },
@@ -363,7 +355,7 @@
    "tag": "button",
    "label": "Events",
    "x": 1107.5,
-   "y": 114,
+   "y": 116,
    "w": 56,
    "h": 23.5
   }

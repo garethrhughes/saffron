@@ -177,18 +177,26 @@
   },
   {
    "tag": "button",
-   "label": "Diff⌘DCtrl Shift D",
-   "x": 1092.5,
+   "label": "Changes",
+   "x": 1216.5,
    "y": 56,
-   "w": 142.5,
+   "w": 75.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Terminal⌘TCtrl Shift T",
-   "x": 1247,
+   "label": "Terminal",
+   "x": 1304.5,
    "y": 56,
-   "w": 173,
+   "w": 73.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1390,
+   "y": 56,
+   "w": 30,
    "h": 31
   },
   {
@@ -368,12 +376,36 @@
    "h": 753.5
   },
   {
-   "tag": "h2",
-   "label": "Changes",
+   "tag": "div",
+   "label": "Panel view",
    "x": 1037,
-   "y": 162.5,
+   "y": 158.5,
    "w": 203.5,
-   "h": 19
+   "h": 27.5
+  },
+  {
+   "tag": "div",
+   "label": "ChangesEvents",
+   "x": 1037,
+   "y": 158.5,
+   "w": 128.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1039,
+   "y": 160.5,
+   "w": 67.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Events",
+   "x": 1108.5,
+   "y": 160.5,
+   "w": 55,
+   "h": 23.5
   },
   {
    "tag": "div",

@@ -185,7 +185,7 @@
   },
   {
    "tag": "main",
-   "label": "Model calls behind a Provider ~/Documents/saffro",
+   "label": "Model calls behind a Provider feat/provider-inte",
    "x": 304,
    "y": 44,
    "w": 1136,
@@ -193,7 +193,7 @@
   },
   {
    "tag": "header",
-   "label": "Model calls behind a Provider ~/Documents/saffro",
+   "label": "Model calls behind a Provider feat/provider-inte",
    "x": 304,
    "y": 44,
    "w": 1136,
@@ -210,25 +210,33 @@
   {
    "tag": "button",
    "label": "Pause",
-   "x": 1017.5,
+   "x": 1141.5,
    "y": 56,
    "w": 63.5,
    "h": 33
   },
   {
    "tag": "button",
-   "label": "Diff⌘DCtrl Shift D",
-   "x": 1092.5,
+   "label": "Changes",
+   "x": 1216.5,
    "y": 57,
-   "w": 142.5,
+   "w": 75.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Terminal⌘TCtrl Shift T",
-   "x": 1247,
+   "label": "Terminal",
+   "x": 1304.5,
    "y": 57,
-   "w": 173,
+   "w": 73.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1390,
+   "y": 57,
+   "w": 30,
    "h": 31
   },
   {

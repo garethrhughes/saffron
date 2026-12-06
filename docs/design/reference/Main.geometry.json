@@ -185,7 +185,7 @@
   },
   {
    "tag": "main",
-   "label": "Model calls behind a Provider ~/Documents/saffro",
+   "label": "Model calls behind a Provider feat/provider-inte",
    "x": 304,
    "y": 44,
    "w": 1136,
@@ -193,7 +193,7 @@
   },
   {
    "tag": "header",
-   "label": "Model calls behind a Provider ~/Documents/saffro",
+   "label": "Model calls behind a Provider feat/provider-inte",
    "x": 304,
    "y": 44,
    "w": 1136,
@@ -210,25 +210,33 @@
   {
    "tag": "button",
    "label": "Pause",
-   "x": 1017.5,
+   "x": 1141.5,
    "y": 56,
    "w": 63.5,
    "h": 33
   },
   {
    "tag": "button",
-   "label": "Diff⌘DCtrl Shift D",
-   "x": 1092.5,
+   "label": "Changes",
+   "x": 1216.5,
    "y": 57,
-   "w": 142.5,
+   "w": 75.5,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Terminal⌘TCtrl Shift T",
-   "x": 1247,
+   "label": "Terminal",
+   "x": 1304.5,
    "y": 57,
-   "w": 173,
+   "w": 73.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1390,
+   "y": 57,
+   "w": 30,
    "h": 31
   },
   {
@@ -296,12 +304,36 @@
    "h": 752
   },
   {
-   "tag": "h2",
-   "label": "Changes",
+   "tag": "div",
+   "label": "Panel view",
    "x": 1037,
-   "y": 164.5,
+   "y": 160,
    "w": 203.5,
-   "h": 19
+   "h": 27.5
+  },
+  {
+   "tag": "div",
+   "label": "ChangesEvents",
+   "x": 1037,
+   "y": 160,
+   "w": 128.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1039,
+   "y": 162,
+   "w": 67.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Events",
+   "x": 1108.5,
+   "y": 162,
+   "w": 55,
+   "h": 23.5
   },
   {
    "tag": "div",
