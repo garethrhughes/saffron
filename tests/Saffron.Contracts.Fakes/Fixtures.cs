@@ -303,6 +303,11 @@ public static partial class Fixtures
             """,
             "fixture",
             null);
+
+        // A second file, so opening another agent replaces the editor's text (the live check found a hang there).
+        DefinitionRef architect = developer with { Name = "architect" };
+        world.Threads.DefinitionFiles[architect] = new DefinitionDocument(
+            architect, ".saffron/agents/architect.md", "---\nname: architect\ndescription: Plans.\nmodel: opus\n---\n\nPlan it.\n", "fixture", null);
         return world;
     }
 

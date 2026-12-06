@@ -31,6 +31,7 @@ public sealed class SaffronApp : Application
 
         Themes.Apply(Resources, Palette);
         TextStyles.AddTo(Resources, TextRendering.Gtk4Pango);
+        Saffron.UI.Controls.EditorTextReplacement.GoesThroughEmpty = true; // an editor's text replaced in place loops (Platform.Linux README)
 
         _version = typeof(SaffronApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         AppLog.Started(_logger, _version, PlatformName, Palette.Name);

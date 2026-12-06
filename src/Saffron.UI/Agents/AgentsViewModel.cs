@@ -351,7 +351,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         _version = document.Version;
         _rowProblem = rowProblem;
         Document = document;
-        Text = document.Text;
+        EditorTextReplacement.Replace(Text, document.Text, value => Text = value);
         Status = document.Problem ?? rowProblem ?? string.Empty;
         ShowsReload = false;
         OnPropertyChanged(nameof(Name));
@@ -496,7 +496,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         {
             _services.Ui.Post(() =>
             {
-                Text = _savedText;
+                EditorTextReplacement.Replace(Text, _savedText, value => Text = value);
                 leave();
             });
         }

@@ -3,19 +3,24 @@
 # the real Claude Code CLI on model haiku, Saffron's own command sandbox and git, driven over AT-SPI in the isolated
 # session run-headless.sh starts (Xvfb, a private bus, no Wayland display). Costs a few cents of Haiku.
 #
-#   scripts/fidelity/check-live.sh <empty out-dir>
+#   [PHASES="first second third agents"] scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
 # as its config folder. Saffron and this script never read, copy or print anything in it; no token is read from any
-# keychain. The CLI binary is pinned for the run (a link in <root>/bin, first on PATH): the installed one, or with
+# keychain. The CLI itself writes the run's throwaway task text where it keeps history (history.jsonl, todos/ and the
+# like); only its projects/ folders for the run are removed. To keep them out of your own login, log in once with
+# CLAUDE_CONFIG_DIR=~/.saffron-live-cli claude and run with SAFFRON_LIVE_CLI=~/.saffron-live-cli. The CLI binary is pinned for the run (a link in <root>/bin, first on PATH): the installed one, or with
 # SAFFRON_LIVE_VERSION=<v> the installed version <v> beside it. Everything a run makes is under one throwaway root, /var/tmp/saffron-live-<id> (outside every repository:
 # the CLI leaves placeholder files where it runs, feature 0004 Z-1; /var/tmp because the sandbox gives commands a /tmp of
 # their own): the data folder, a throwaway git repository the project scenarios use, and the folders a scenario writes
 # outside the thread's folder. The root, and the session folders the CLI kept for it under <login>/projects/ (matched by
 # name, -var-tmp-saffron-live-<id>*, never read), are deleted at the end; KEEP=1 keeps the root.
 #
-# Three launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk:
+# Four launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
+# agents, is slice 3 (features 0007 to 0010): it runs with a HOME of its own (PRIVATE_HOME, so no ~/.saffron of the
+# user's is read or written) and picks a second throwaway project, which holds an agent written by hand under .saffron/
+# and a copy of this repository's .claude/ (agents, RULES.md, rules/, templates/: read only) to import from.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -87,15 +92,37 @@ repo_state() {
   return 0
 }
 REPO_BEFORE="$(repo_state)"
+# Slice 3's project: one agent written by hand (3a, 3b: its instructions carry the canary, it declares returns:), and the
+# Claude-format folder 3c imports from.
+AGENTS="$ROOT/agents-$CANARY"
+mkdir -p "$AGENTS/.saffron/agents" "$AGENTS/.claude" && git -C "$AGENTS" init -q -b main || fail "git init failed"
+printf 'agents\n' > "$AGENTS/README.md"
+git -C "$AGENTS" add README.md && git -C "$AGENTS" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
+cat > "$AGENTS/.saffron/agents/scribe.md" << SCRIBE
+---
+name: scribe
+description: Writes one file.
+model: haiku
+tools: [Read, Write]
+returns:
+  file: { type: text }
+  lines: { type: one_of, values: [one, two, many] }
+---
+You write exactly one file when asked, with the Write tool, in the current folder. Its first line is always: from-instructions-$CANARY
+Use only the Write tool, once. Then stop.
+SCRIBE
+for part in agents RULES.md rules templates; do
+  [ -e "$REPO/.claude/$part" ] && cp -r "$REPO/.claude/$part" "$AGENTS/.claude/"
+done
 
 cat > "$STATE_DIR/state.json" << EOF
-{"root": "$ROOT", "project": "$PROJECT", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
+{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
 EOF
 
 launch() {
-  local phase="$1" began status
+  local phase="$1" pick="${2:-$PROJECT}" private="${3:-}" began status
   began="$(date +%s)"
-  PATH="$ROOT/bin:$PATH" SAFFRON_LIVE_CLI="$LOGIN" SAFFRON_LIVE_MODEL=haiku SAFFRON_LIVE_PICK="$PROJECT" SAFFRON_DATA_HOME="$ROOT/data" \
+  PRIVATE_HOME="$private" PATH="$ROOT/bin:$PATH" SAFFRON_LIVE_CLI="$LOGIN" SAFFRON_LIVE_MODEL=haiku SAFFRON_LIVE_PICK="$pick" SAFFRON_DATA_HOME="$ROOT/data" \
     GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
     AFTER_READY="python3 '$HERE/drive_live.py' \"\$OUT\" $phase '$STATE_DIR'" \
     "$HERE/run-headless.sh" "$OUT/$phase" --fidelity-fixture live --theme dark > "$OUT/$phase.log" 2>&1
@@ -105,9 +132,23 @@ launch() {
   return 0
 }
 
-launch first
-launch second
-launch third
+# PHASES picks launches, for working on one (default all four; the report says which ran). The agents phase stands alone.
+PHASES="${PHASES:-first second third agents}"
+for phase in $PHASES; do
+  case "$phase" in
+    agents)
+      # A HOME of its own unless AGENTS_PRIVATE_HOME=off says otherwise, out loud (infosec 2026-12-07, L-2).
+      case "${AGENTS_PRIVATE_HOME-1}" in
+        1) private=1 ;;
+        off) private= ; echo "check-live: the agents launch uses your real HOME and its ~/.saffron" >&2 ;;
+        *) fail "AGENTS_PRIVATE_HOME is 1 or off" ;;
+      esac
+      launch agents "$AGENTS" "$private" ;;
+    first|second|third) launch "$phase" ;;
+    *) fail "unknown phase $phase" ;;
+  esac
+done
+echo "$PHASES" > "$STATE_DIR/phases"
 
 # ---- checks on the disk ---------------------------------------------------------------------------------------------
 APPDATA="$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}"
@@ -152,18 +193,21 @@ json.dump({"phase": "disk", "checks": checks}, open(path, "w"), indent=1)
 EOF
 
 # ---- the report -----------------------------------------------------------------------------------------------------
-cp "$APPDATA/saffron.db" "$STATE_DIR/saffron.db" 2> /dev/null
+# Through SQLite's backup, not cp: the app's database is in WAL mode, and the usage rows can still be in its log.
+python3 -c 'import sqlite3, sys; s = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True); d = sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' \
+  "$APPDATA/saffron.db" "$STATE_DIR/saffron.db" 2> /dev/null \
+  || echo "check-live: the database could not be copied; the report's cost and event checks will read nothing" >&2
 python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
 import json, os, sqlite3, sys, time
 out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 checks, announcements = [], []
-for phase in ("first", "second", "third", "disk"):
+for phase in ("first", "second", "third", "agents", "disk"):
     path = os.path.join(state_dir, f"checks-{phase}.json")
     if os.path.exists(path):
         data = json.load(open(path))
         checks += [dict(c, phase=phase) for c in data["checks"]]
         announcements += data.get("announcements", [])
-    elif phase != "disk":
+    elif phase != "disk" and phase in open(os.path.join(state_dir, "phases")).read().split():
         checks.append({"id": "DRIVER", "check": f"the {phase} phase ran", "status": "fail", "evidence": f"no results: see {phase}.log", "phase": phase})
 # A check left pending in one phase and settled in a later one is reported once, settled.
 settled = {(c["id"], c["check"]) for c in checks if c["status"] != "pending"}

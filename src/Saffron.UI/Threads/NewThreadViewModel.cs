@@ -288,7 +288,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     {
         _menuEscape?.Dispose();
         _slowTimer?.Dispose();
-        _startCancel?.Cancel();
+        CancelStarting();
         Composer.PropertyChanged -= OnComposerChanged;
         _subscription?.Dispose();
         FlushDraft();
@@ -424,7 +424,19 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Cancels a start that is making its worktree (DQ-54). The service makes nothing; the text and chips come back.</summary>
     [RelayCommand(CanExecute = nameof(IsMakingWorktree))]
-    private void CancelStart() => _startCancel?.Cancel();
+    private void CancelStart() => CancelStarting();
+
+    /// <summary>Cancels a start still making its worktree; one that has just ended (its source disposed) has nothing to cancel.</summary>
+    private void CancelStarting()
+    {
+        try
+        {
+            Volatile.Read(ref _startCancel)?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 
     /// <summary>Another project, or the Scratchpad: the engine selects its new-thread form, which replaces this one.</summary>
     /// <summary>The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5).</summary>
@@ -670,7 +682,10 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            _services.Ui.Post(EndMakingWorktree);
+            // The source is disposed when this method returns, and the engine may select the new thread (disposing
+            // this form) before the posted end runs: the field lets go of it first (found by the slice 3 live check).
+            Interlocked.CompareExchange(ref _startCancel, null, cancel);
+            _services.Ui.Post(() => EndMakingWorktree(cancel));
         }
 
         if (result is ThreadStarted)
@@ -714,8 +729,14 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             _ => _services.Ui.Post(() => IsSlow = IsMakingWorktree), null, Metrics.NewThreadStates.SlowWorktreeAfter, Timeout.InfiniteTimeSpan);
     }
 
-    private void EndMakingWorktree()
+    private void EndMakingWorktree(CancellationTokenSource ended)
     {
+        if (_startCancel is { } current && !ReferenceEquals(current, ended))
+        {
+            // A later start owns the progress and its Cancel now: this end is not its.
+            return;
+        }
+
         _slowTimer?.Dispose();
         _slowTimer = null;
         _startCancel = null;

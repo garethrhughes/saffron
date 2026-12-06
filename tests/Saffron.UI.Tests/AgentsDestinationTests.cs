@@ -13,6 +13,8 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>Feature 0010 (slice 3d): the Agents and skills destination, against the Agents fixture (AC-1 to AC-8).</summary>
+// Shares EditorTextReplacementTests' collection: those tests set the static switch the Agents view model reads.
+[Collection(nameof(EditorTextReplacementTests))]
 public sealed class AgentsDestinationTests : IDisposable
 {
     private readonly Harness _harness = new(Fixtures.Create(Fixtures.Agents)!);

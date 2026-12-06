@@ -15,6 +15,10 @@ data folder:
           M-D1, the Changes panel, git status runs, git commit is refused, R-052's store out of reach, M-D5; M-A3 (the CLI
           killed after the first Edit, Retry); then a command loop and SIGKILL of the app (M-B3's second half)
   third   M-B3 after the next start (the sweep); M-D4 (both project threads deleted, their snapshots go); the window closed
+  agents  slice 3, on a second project with a HOME of its own: an agent written by hand chosen on the chip runs with its
+          instructions, model and tools (3a) and returns its declared fields (3b); Claude-format agents imported from the
+          project's hidden folder, and the imported developer returns the role table's fields (3c, slice 3's exit); the
+          agent edited in Agents and skills, saved, and Try in a thread runs it with the edit (3d's exit)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -71,6 +75,7 @@ def record(check_id, name, status, evidence=""):
     entry = {"id": check_id, "check": name, "status": status, "evidence": str(evidence)[:400], "phase": PHASE}
     if status == "fail":
         entry["screenshot"] = shot(f"fail-{check_id}-{len(results)}")
+        dump(f"fail-{check_id}-{len(results)}")
     results.append(entry)
     print(f"{status.upper():5} {check_id} {name}: {entry['evidence']}", flush=True)
     save()
@@ -90,6 +95,16 @@ def save():
         json.dump({"phase": PHASE, "checks": results, "announcements": announcements}, handle, indent=1)
     with open(STATE_FILE, "w") as handle:
         json.dump(STATE, handle, indent=1)
+
+
+def dump(name):
+    """The showing accessible tree, role, name and focus, beside a failure's screenshot: what the driver could see."""
+    try:
+        with open(os.path.join(OUT, name + ".tree.txt"), "w") as handle:
+            for _, role, found, focus in entries():
+                handle.write(f"{role}\t{found[:80]!r}{'  FOCUSED' if focus else ''}\n")
+    except Exception:  # noqa: BLE001  evidence, never the check
+        pass
 
 
 def shot(name):
@@ -833,11 +848,253 @@ def phase_third():
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
 
 
+# ---- phase: agents (slice 3) ----------------------------------------------------------------------------------------
+
+def find_prefix(prefix, roles=BUTTONS):
+    return next((node for node, role, found, _ in entries() if found.startswith(prefix) and role in roles), None)
+
+
+def press_prefix(prefix, roles=BUTTONS):
+    node = find_prefix(prefix, roles)
+    return node is not None and press(node.get_name())
+
+
+def shows(text):
+    return any(found == text for _, _, found, _ in entries())
+
+
+def definitions_of(thread_id):
+    with db() as connection:
+        return connection.execute("select kind, name, root, hash from thread_definition where thread_id = ? order by position", (thread_id,)).fetchall()
+
+
+def step_started(thread_id):
+    return [payload for _, _, payload in events(thread_id, ("step_started",))]
+
+
+def step_finished(thread_id):
+    return [payload for _, _, payload in events(thread_id, ("step_finished",))]
+
+
+def workspace_dir(thread_id):
+    with db() as connection:
+        row = connection.execute("select working_directory from thread_workspace where thread_id = ?", (thread_id,)).fetchone()
+    return row[0] if row else None
+
+
+def submit_task(text):
+    """Types text into the new thread form's Task and starts it. Returns the thread's id or None."""
+    before = thread_ids()
+    if not wait_for(lambda: find(TASK, ("text", "entry")) is not None, 10) or not focus_field(TASK):
+        return None
+    xinput.key("a", modifiers=("Control",))
+    type_text(text)
+    xinput.key("Return", modifiers=("Control",))
+    return wait_thread(text[:40], before)
+
+
+# Where a person would click each field: GTK 4 gives no Component interface (no on-screen box), and the window is always
+# 1440x900 at 130,100 on the 1700x1100 screen run-headless.sh makes (the frame's layout: the composer's input, the editor).
+FIELD_POINTS = {TASK: (1000, 845), "Agent file": (850, 700)}
+
+
+def focus_field(name):
+    """Puts focus in the text field called name: Tab when it reaches it, else a click at the field's place. A click is
+    judged by its outcome (the thread starts, the file saves), since nothing may report focus after a list closes."""
+    if tab_to(name, limit=40) >= 0:
+        return True
+    point = FIELD_POINTS.get(name)
+    if point is None:
+        return False
+    xinput.click(*point)
+    pump(0.5)
+    print(f"FOCUS {name}: clicked at {point}; focused now {focused()!r}", flush=True)
+    return True
+
+
+def deny_until_done(tid, seconds=TURN_SECONDS * 2):
+    """Lets a turn run to its end, denying any command it asks for (the tasks ask for none)."""
+    end = time.time() + seconds
+    seq = 0
+    last, quiet_since = last_seq(tid), time.time()
+    while time.time() < end:
+        state = state_of(tid)[0]
+        if state in ("done", "failed", "stopped"):
+            return state
+        now_seq = last_seq(tid)
+        if now_seq != last:
+            last, quiet_since = now_seq, time.time()
+        elif time.time() - quiet_since > 60:
+            print(f"STALL {tid}: no event for 60 s in state {state}; app threads by CPU: {app_threads()}", flush=True)
+            shot(f"stall-{tid[-6:]}")
+            return state
+        asked = [s for s, _, _ in events(tid, ("request",)) if s > seq]
+        if asked and find(DENY) is not None:
+            seq = max(asked)
+            press(DENY)
+        pump(1.0)
+    return state_of(tid)[0]
+
+
+def app_threads():
+    """The app's busiest threads over 3 s (ticks, name, main): a stall's evidence."""
+    def sample():
+        out = {}
+        for tid in os.listdir(f"/proc/{APP_PID}/task"):
+            try:
+                st = open(f"/proc/{APP_PID}/task/{tid}/stat").read()
+                out[tid] = (st[st.index("(") + 1:st.rindex(")")], int(st[st.rindex(")") + 2:].split()[11]))
+            except OSError:
+                pass
+        return out
+    try:
+        a = sample()
+        time.sleep(3)
+        b = sample()
+        return sorted(((b[t][1] - a[t][1], b[t][0], t == str(APP_PID)) for t in b if t in a), reverse=True)[:4]
+    except OSError as failure:
+        return repr(failure)
+
+
+def file_with(folder, name):
+    path = os.path.join(folder or "", name)
+    return open(path).read() if os.path.isfile(path) else ""
+
+
+def s3a(attempt):
+    name = f"scribe-{TAG}-{attempt}.txt"
+    xinput.key("o", modifiers=("Control",))
+    if not wait_for(lambda: find(os.path.basename(STATE["agentsProject"])) is not None and find("New worktree") is not None, 15):
+        return record("S3-A", "the agents project opens on a new thread", "fail", "Open folder did not show the project")
+    if not (wait_for(lambda: find_prefix("Agent, ") is not None, 10) and press_prefix("Agent, ")):
+        return record("S3-A", "the agent chip opens its list", "fail", f"chips {[n for n in names(BUTTONS) if ', ' in n][:6]}")
+    listed = wait_for(lambda: find_prefix("scribe") is not None, 10)
+    if not (listed and press_prefix("scribe")):
+        return record("S3-A", "the agent chip lists scribe", "fail", f"listed {listed}")
+    chosen = wait_for(lambda: find("Agent, scribe") is not None, 5)
+    tid = submit_task(f"S3A Write the file {name}. Then stop.")
+    if tid is None:
+        raise ModelMiss("the thread did not start")
+    final = deny_until_done(tid)
+    started = step_started(tid)
+    copied = definitions_of(tid)
+    text = file_with(workspace_dir(tid), name)
+    calls = sorted({c.get("tool") for c in tool_calls(tid)})
+    if not text:
+        raise ModelMiss(f"no {name} was written (tools {calls}; state {final})")
+    ok("S3-A", "an agent written by hand, chosen on the chip, runs with its instructions, model and tools (feature 0007)",
+       chosen and started and started[0].get("agent") == "scribe" and started[0].get("model") == "haiku"
+       and any(row[0] == "agent" and row[1] == "scribe" and row[2] == "project" for row in copied)
+       and f"from-instructions-{TAG}" in text and "Write" in calls and set(calls) <= {"Read", "Write"},
+       f"chip shows scribe {chosen}; step_started {[(p.get('agent'), p.get('model')) for p in started]}; copied {[(r[0], r[1], r[2]) for r in copied]}; "
+       f"instruction line in the file {f'from-instructions-{TAG}' in text}; tools used {calls}")
+    finished = step_finished(tid)
+    output = (finished[-1].get("output") or {}) if finished else {}
+    shown = wait_for(lambda: has_label("file") or find_starting("file", ("label",)) is not None, 5)
+    ok("S3-B", "the agent returns its declared fields and the thread shows them (feature 0008)",
+       finished and finished[-1].get("outcome") == "completed" and set(output) == {"file", "lines"}
+       and output.get("lines") in ("one", "two", "many"),
+       f"step_finished {[p.get('outcome') for p in finished]}; fields {sorted(output)}; lines {output.get('lines')!r}; a returned field label shown {shown}")
+    shot("s3b-returned")
+    STATE["s3a"] = {"thread": tid}
+
+
+def s3c(attempt):
+    project = STATE["agentsProject"]
+    if not (press("Agents and skills") and wait_for(lambda: find("scribe", BUTTONS) is not None, 15)):
+        return record("S3-C", "Agents and skills lists the project's agents", "fail", f"buttons {names(BUTTONS)[:20]}")
+    if attempt == 1:
+        if not press("Import a skill"):
+            return record("S3-C", "Import a skill", "fail", "no Import a skill row")
+        button = next((b for b in ("Import and rewrite", "Import") if wait_for(lambda b=b: find(b) is not None, 15 if b == "Import and rewrite" else 3)), None)
+        if button is None:
+            shot("s3c-no-preview")
+            return record("S3-C", "the import preview opens", "fail", f"buttons {names(BUTTONS)[:20]}")
+        press(button)
+        imported = wait_for(lambda: os.path.isfile(os.path.join(project, ".saffron", "agents", "developer.md")), 20)
+        listed = wait_for(lambda: find("developer", BUTTONS) is not None, 15)
+        skill = os.path.isdir(os.path.join(project, ".saffron", "skills"))
+        ok("S3-C", "Import a skill: the preview, then the Claude-format agents and the shared rules are written under .saffron/ (feature 0009)",
+           imported and listed and skill, f"pressed {button}; developer.md written {imported}; listed {listed}; skills folder {skill}")
+        if not (imported and listed):
+            return None
+    if not (press("developer") and wait_for(lambda: shows(".saffron/agents/developer.md"), 10)):
+        return record("S3-C", "the imported developer opens", "fail", "")
+    press("Try in a thread")
+    if not wait_for(lambda: find("Agent, developer") is not None, 15):
+        return record("S3-C", "Try in a thread chooses developer", "fail", f"buttons {[n for n in names(BUTTONS) if ', ' in n][:6]}")
+    tid = submit_task("S3C Change nothing and run no command. Read README.md once, then return your fields: tests not_run, no files changed.")
+    if tid is None:
+        raise ModelMiss("the thread did not start")
+    final = deny_until_done(tid, TURN_SECONDS * 4)
+    finished = step_finished(tid)
+    output = (finished[-1].get("output") or {}) if finished else {}
+    if not finished or finished[-1].get("outcome") != "completed":
+        raise ModelMiss(f"state {final}; step_finished {[p.get('outcome') for p in finished]}; problems {finished[-1].get('problems') if finished else None}")
+    started = step_started(tid)
+    ok("S3-C", "the imported developer runs in a thread and returns valid JSON: slice 3's exit (feature 0009, AC-11)",
+       len(output) == 5 and any(r[1] == "developer" and r[2] == "project" for r in definitions_of(tid)),
+       f"agent {[p.get('agent') for p in started]}, model {[p.get('model') for p in started]}; outcome completed; fields {sorted(output)}")
+
+
+def s3d(attempt):
+    project = STATE["agentsProject"]
+    path = os.path.join(project, ".saffron", "agents", "scribe.md")
+    edited_line = f"Its second line is always: edited-{TAG}"
+    if edited_line not in open(path).read():
+        if not (press("Agents and skills") and wait_for(lambda: find("scribe", BUTTONS) is not None, 15)):
+            return record("S3-D", "Agents and skills lists scribe", "fail", "")
+        if not (press("scribe") and wait_for(lambda: shows(".saffron/agents/scribe.md"), 10)):
+            return record("S3-D", "scribe opens in the Markdown view", "fail", "")
+        if not focus_field("Agent file"):
+            return record("S3-D", "the editor takes focus", "fail", f"focused {focused()}")
+        xinput.key("End", modifiers=("Control",))
+        type_text(edited_line)
+        xinput.key("Return")
+        xinput.key("s", modifiers=("Control",))
+        saved = wait_for(lambda: edited_line in open(path).read(), 10)
+        ok("S3-D", "the agent edited in the Markdown view is saved to its file with Ctrl+S (feature 0010)", saved,
+           f"the file holds the new line {saved}; status {[n for n in names(('label',)) if n.startswith('Not saved')]}")
+        if not saved:
+            shot("s3d-not-saved")
+            return None
+    elif not (press("Agents and skills") and press("scribe")):
+        return record("S3-D", "scribe opens again", "fail", "")
+    name = f"edited-{TAG}-{attempt}.txt"
+    if not (wait_for(lambda: find("Try in a thread") is not None, 10) and press("Try in a thread")
+            and wait_for(lambda: find("Agent, scribe") is not None, 15)):
+        return record("S3-D", "Try in a thread opens a new thread with scribe chosen", "fail", "")
+    tid = submit_task(f"S3D Write the file {name}. Then stop.")
+    if tid is None:
+        raise ModelMiss("the thread did not start")
+    deny_until_done(tid)
+    text = file_with(workspace_dir(tid), name)
+    if not text:
+        raise ModelMiss(f"no {name} was written")
+    import hashlib
+    copied = [r for r in definitions_of(tid) if r[0] == "agent"]
+    on_disk = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    ok("S3-D", "Try in a thread runs the edited agent: the thread copied the saved file and the model followed the new line (3d's exit)",
+       copied and copied[0][3] == on_disk and f"edited-{TAG}" in text and f"from-instructions-{TAG}" in text,
+       f"the thread's copy is the saved file {bool(copied) and copied[0][3] == on_disk}; the written file has the edited line {f'edited-{TAG}' in text}")
+
+
+def phase_agents():
+    pump(3)
+    make_runtime_usable()
+    scenario("S3-A", "an agent written by hand", s3a)
+    scenario("S3-C", "import, then the imported developer", s3c)
+    scenario("S3-D", "edit, save, Try in a thread", s3d)
+    STATE["usageAfterAgents"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
 Atspi.init()
 listener = Atspi.EventListener.new(on_event)
 listener.register("object:announcement")
 try:
-    {"first": phase_first, "second": phase_second, "third": phase_third}[PHASE]()
+    {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents}[PHASE]()
 except Exception as failure:  # noqa: BLE001  a broken phase is a failed check, with its screen
     record("DRIVER", f"the {PHASE} phase ran to its end", "fail", repr(failure))
 finally:

@@ -22,10 +22,50 @@ public sealed class TestDispatcher : IUiDispatcher
     /// <summary>True while a posted action runs: what a view model changes then, it changes on the UI thread.</summary>
     public bool IsPosting { get; private set; }
 
+    private List<Action>? _held;
+
+    /// <summary>
+    /// Until the returned handle is disposed, posts wait in order instead of running: as on the real UI thread, where a
+    /// post runs later, after whatever the posting code does next. Disposing runs them.
+    /// </summary>
+    public IDisposable Hold()
+    {
+        lock (_gate)
+        {
+            _held = [];
+        }
+
+        return new Release(this);
+    }
+
+    private sealed class Release(TestDispatcher dispatcher) : IDisposable
+    {
+        public void Dispose()
+        {
+            List<Action> held;
+            lock (dispatcher._gate)
+            {
+                held = dispatcher._held ?? [];
+                dispatcher._held = null;
+            }
+
+            foreach (Action action in held)
+            {
+                dispatcher.Post(action);
+            }
+        }
+    }
+
     public void Post(Action action)
     {
         lock (_gate)
         {
+            if (_held is not null)
+            {
+                _held.Add(action);
+                return;
+            }
+
             IsPosting = true;
             try
             {

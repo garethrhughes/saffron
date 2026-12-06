@@ -277,6 +277,23 @@ public sealed class PlacementChipTests : IDisposable
     }
 
     [Fact]
+    public async Task A_form_closed_after_its_worktree_start_returned_but_before_its_end_ran_does_not_throw()
+    {
+        // Found by the slice 3 live check: the engine selected the new thread, the Workspace disposed this form, and the
+        // form cancelled the start's source, which the start had already disposed: the app ended.
+        using NewThreadViewModel form = Form(Saffron);
+        form.Composer.Text = "Add a line to README.md";
+
+        using (_harness.Ui.Hold())
+        {
+            await form.Composer.SubmitAsync();
+            form.IsMakingWorktree.ShouldBeTrue();
+
+            Should.NotThrow(form.Dispose);
+        }
+    }
+
+    [Fact]
     public async Task Cancel_stops_the_start_and_gives_back_the_text_and_the_chips()
     {
         // DQ-54: the start's token is cancelled; the service makes nothing and the form is as before.

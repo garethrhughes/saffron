@@ -34,12 +34,13 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | MAUI has no folder picker, and the backend's Essentials package (not referenced) has none either (feature 0004, section 2.2) | `Files/Gtk4FolderPicker.cs` (`Gtk.FileDialog.SelectFolderAsync` with the main window as parent; GirCore 0.8.1 has no cancellable overload, Z-6; the head calls `Attach(window, dispatcher)`) | MAUI or the backend has a folder picker the head can use |
 | MAUI's `SemanticScreenReader` is not wired on this head (its Linux implementation is in a package the head does not reference), so `Announce` would throw (found by feature 0003, section 6.3) | `Corrections/ScreenReaderAnnouncementsAreNotWired.cs` (`gtk_accessible_announce` on the window; the head sets `Saffron.UI.Infrastructure.ScreenReader.Announce`) | the backend wires it without another package |
 
-Three corrections live in `Saffron.UI` because XAML uses them, each behind a switch the head sets:
+Four corrections live in `Saffron.UI` because XAML or a view model uses them, each behind a switch the head sets:
 
 | Gap | Where |
 |---|---|
 | 5. `LineHeight` multiplies the font's own line height; 3. whole-pixel label heights; 8. the 700 alias resolves to Regular | `Design/TextStyles.cs`, `TextRendering.Gtk4Pango` |
 | 9. `Path` is not scaled and arcs are drawn as chords | `Controls/SvgPathData.cs`, `Controls/Icon.cs` |
+| An `Editor` whose text is replaced by other non-empty text loops on the UI thread and never draws again (found by the slice 3 live check, 2026-12-07) | `Controls/EditorTextReplacement.cs` (the text goes through empty; the head sets `GoesThroughEmpty`) |
 
 Not corrected: 3 (arranged sizes truncated to whole pixels, and text runs rounded up to them: both inside the 1 px tolerance,
 ADR 0015), 6 (a tracked wrapping label wraps at its own width: single-line styles are `NoWrap`),

@@ -58,11 +58,11 @@
     },
     {
       "id": "main",
-      "reference": "main:New thread saffron Diff⌘DCtrl Shift D Terminal⌘T"
+      "reference": "main:New thread saffron Changes Terminal Send a messa"
     },
     {
       "id": "header:thread",
-      "reference": "header:New thread saffron Diff⌘DCtrl Shift D Terminal⌘T"
+      "reference": "header:New thread saffron Changes Terminal"
     },
     {
       "id": "h1:thread-title",

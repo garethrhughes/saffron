@@ -1,7 +1,7 @@
 # 0010 — Slice 3d: the Agents and skills screen
 
 **Date:** 2026-12-07
-**Status:** Built (2026-12-07). The live scenario (an agent edited in the app and run) is owed in `check-live.sh`.
+**Status:** Built (2026-12-07); infosec passed with comments, fixed; the live scenario passes (section 9).
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Do 3d now", after 3c ([feature 0009](0009-slice-3c-import.md)) and the
 four-part split ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md): "The Agents and skills destination with the
 Markdown view of the editor (`Agents.dc.html`), save, 'Try in a thread'; checked against the reference renders").
@@ -154,7 +154,7 @@ the two example workflow rows above them are not drawn until slice 4 (Import a c
 | `check-geometry.sh`, frame Agents | 26 of 26 boxes within 1 px in dark, light and flexoki-dark; 4 of 4 sampled colours equal their role |
 | The other frames (WsNew, Main, MainMinimum, Providers, WsFailed, WsApproval) | Unchanged, within tolerance |
 | Infosec review | PASS WITH COMMENTS (2026-12-07); every finding fixed, section 8 |
-| Live: an agent edited in the app and run | Owed (`check-live.sh`) |
+| Live: an agent edited in the app and run | Pass: `check-live.sh`, the agents launch (section 9) |
 
 ## 8. Infosec review (2026-12-07)
 
@@ -176,3 +176,50 @@ reviewer. Each finding is fixed, with a test:
 | **I-4**: a lone surrogate was saved as U+FFFD, not as the text parsed | Strict UTF-8: refused with a sentence | — |
 | **I-5**: tests missing for skill saves, links, odd names, leftovers | Added (the rows above) | — |
 
+## 9. The live check (2026-12-07)
+
+`scripts/fidelity/check-live.sh` has a fourth launch, `agents`, for slice 3 (features 0007 to 0010): the real app, the
+real CLI on Haiku, a second throwaway project with an agent written by hand and a copy of this repository's `.claude/`,
+and a HOME of its own (no `~/.saffron` of the user's is read or written). `PHASES=agents` runs it alone.
+
+| Check | What it shows |
+|---|---|
+| S3-A | An agent chosen on the chip runs with its instructions (its line is in the file it wrote), model (haiku) and tools; the thread copied it |
+| S3-B | It returns its declared fields, and the thread shows them |
+| S3-C | Import from the side panel writes the Claude-format agents and the shared rules; the imported developer returns the role table's five fields (slice 3's exit, in the app) |
+| S3-D | The agent edited in the Markdown view is saved with Ctrl+S; Try in a thread runs it, the thread's copy is the saved file, and the model followed the new line (3d's exit) |
+
+All passed (CLI 2.1.337). Building the check found three defects, each fixed with a test:
+
+- **Opening a second file froze the app.** The GTK4 backend's `Editor` loops on the UI thread when its non-empty text
+  is replaced by other non-empty text; through empty it does not. `Saffron.UI/Controls/EditorTextReplacement.cs`, set by
+  the Linux head (src/Saffron.Platform.Linux/README.md). Discard, which puts the saved text back, had the same freeze.
+  After the replacement the old text's marks can stay drawn until the next redraw (cosmetic; any input clears them).
+- **Starting a thread in a new worktree could end the app** (slice 2's code): the start disposed its cancellation
+  source, and when the engine selected the new thread before the form's posted end ran, the form cancelled the disposed
+  source. `NewThreadViewModel` lets go of the source first, and a cancel that loses the race is ignored.
+- **The live report's cost read $0**: the database was copied without its write-ahead log. It is copied through
+  SQLite's backup now.
+
+Found, not changed (a decision for the owner, item 1 of the report): an agent with `tools: [Write]` and no `Read`
+cannot write anything on CLI 2.1.337, which takes the `Read` deny that narrows its tools as covering the file to be
+written. The check's agent lists `[Read, Write]`.
+
+
+The full run (all four launches, CLI 2.1.337, Haiku, 2026-12-07): 43 of 46 checks passed, 2 skipped as not needed,
+estimated cost $0.087 over 15 turns. The one failure, "nothing is left in this repository", was these fixes being
+written while it ran; the agents launch alone was clean.
+
+**Infosec review of these fixes (2026-12-07): PASS WITH COMMENTS**, no Critical, High or Medium.
+
+| Finding | What was done |
+|---|---|
+| L-1 The CLI writes the run's throwaway task text into its own login folder (history and the like) | Said in the script's header, with how to use a separate login folder |
+| L-2 `AGENTS_PRIVATE_HOME=` silently used the real HOME | Only `1` or `off` is accepted; `off` says so |
+| L-3 Paths spliced into `bash -c` and into `state.json` (only the developer's own paths reach them; predates this) | Accepted on record |
+| L-4 A posted end cleared whichever start was current | The end applies only to its own start |
+| L-5 The editor's brief empty text goes through a two-way binding | Accepted on record: S3-D shows the reopened text is the file |
+| I-1 A refresh can overwrite keystrokes typed during its read (predates this) | Accepted on record |
+| I-2 The throwaway root takes the default umask | Accepted on record (single-user machine, unguessable name) |
+| I-3 A failed database copy was silent | It prints a line |
+| I-4 The editor switch is global to the UI tests | The Agents tests share its test collection |
