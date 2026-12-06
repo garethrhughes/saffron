@@ -134,7 +134,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(OffersProviders))]
     [NotifyPropertyChangedFor(nameof(IsAwaitingApproval))]
     [NotifyPropertyChangedFor(nameof(Placeholder))]
-    [NotifyPropertyChangedFor(nameof(IsProjectMissing), nameof(ShowsInput))]
+    [NotifyPropertyChangedFor(nameof(IsProjectMissing), nameof(ShowsInput), nameof(OffersDeleteThread))]
     [NotifyPropertyChangedFor(nameof(ShowsFirstRunCard), nameof(IsComposerEnabled))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial SendBlock Block { get; set; }
@@ -147,10 +147,15 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>Where the project's folder was, with the home folder as <c>~</c>; set by the form or the thread.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ProjectMissingSentence))]
+    [NotifyPropertyChangedFor(nameof(ProjectMissingLead), nameof(ProjectMissingPath), nameof(ProjectMissingTail))]
     public partial string ProjectPath { get; set; } = string.Empty;
 
-    public string ProjectMissingSentence => PlaceSentences.ProjectMissing(ProjectPath);
+    /// <summary>The missing project's sentence, in three runs so the path is drawn in Geist Mono (Projects, DQ-51).</summary>
+    public string ProjectMissingLead => PlaceSentences.ProjectMissingRuns(ProjectPath, inThread: !IsNewThreadForm).Lead;
+
+    public string ProjectMissingPath => PlaceSentences.ProjectMissingRuns(ProjectPath, inThread: !IsNewThreadForm).Path;
+
+    public string ProjectMissingTail => PlaceSentences.ProjectMissingRuns(ProjectPath, inThread: !IsNewThreadForm).Tail;
 
     /// <summary>Remove project, where the project can be removed (it has no threads, O-8); null where it never can.</summary>
     public IRelayCommand? RemoveProjectCommand { get; set; }
@@ -159,6 +164,16 @@ public sealed partial class ComposerViewModel : ObservableObject
     public partial bool OffersRemoveProject { get; set; }
 
     public string RemoveProjectText { get; } = PlaceSentences.RemoveProject;
+
+    /// <summary>
+    /// A thread's Delete this thread…, in place of the composer when its project's folder is missing (delta 2026-12-07,
+    /// Projects): a project can't be removed while it has threads. Null in the new-thread form.
+    /// </summary>
+    public IRelayCommand? DeleteThreadCommand { get; init; }
+
+    public bool OffersDeleteThread => IsProjectMissing && !IsNewThreadForm && DeleteThreadCommand is not null;
+
+    public string DeleteThreadText { get; } = PlaceSentences.DeleteThisThread;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]

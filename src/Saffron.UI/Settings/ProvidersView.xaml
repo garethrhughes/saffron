@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Settings: providers (docs/design/Providers.dc.html, and every state of a card in
      docs/design/ProvidersCard.dc.html). The page header and one card per provider the engine sends: header,
-     credential, Models, the program's row, the Git row and the data line. DQ-27: only real providers. -->
+     credential, Models, the program's row and the data line; then Git in its own card under them (delta 2026-12-07,
+     item 8). DQ-27: only real providers. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -204,69 +205,14 @@
                                TextColor="{DynamicResource Color.TextSecondary}"
                                IsVisible="{Binding ShowsRuntimeProblem}" />
                         <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
-                                               IsVisible="{Binding ShowsRuntimeProblem}">
-                            <Button Text="Check again" Style="{StaticResource Control.TextButton}"
+                                               IsVisible="{Binding ShowsRuntimeCheck}">
+                            <Button Text="{Binding RuntimeCheckText}" Style="{StaticResource Control.TextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
                                     Command="{Binding CheckRuntimeAgainCommand}" VerticalOptions="Center" />
                             <Button Text="Use this version anyway" Style="{StaticResource Control.TextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
                                     Command="{Binding AllowUntestedRuntimeCommand}" VerticalOptions="Center"
                                     IsVisible="{Binding ShowsAllowUntested}" />
-                        </HorizontalStackLayout>
-                    </VerticalStackLayout>
-
-                    <!-- The Git row (feature 0004, section 9.6; DQ-53): in the program row's form. A git that was not
-                         found is a neutral ring; one Saffron refuses is a cross. Drawn only when the head has a source
-                         for it (X2c-C1). An older or unreadable git (R-051) is the program row's untested version again,
-                         with Use this git anyway, and once chosen the note beside Ready (no frame of its own: ADR 0045). -->
-                    <BoxView Style="{StaticResource RowRule}" IsVisible="{Binding HasGit}" />
-                    <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
-                                         Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
-                                         IsVisible="{Binding HasGit}">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
-                            <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}">
-                                <HorizontalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeVersionGap}">
-                                    <Label Text="{Binding Git.Name}" Style="{StaticResource Text.BodyMedium}"
-                                           TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
-                                    <Label Text="{Binding Git.VersionText}" Style="{StaticResource Text.Mono12}"
-                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                                           IsVisible="{Binding Git.HasVersion}" />
-                                </HorizontalStackLayout>
-                                <Label Text="{Binding Git.PathText}" Style="{StaticResource Text.Mono12}"
-                                       TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="HeadTruncation"
-                                       IsVisible="{Binding Git.HasPath}" />
-                            </VerticalStackLayout>
-                            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
-                                                   VerticalOptions="Center">
-                                <Label Text="{Binding Git.Note}" Style="{StaticResource Text.Caption}"
-                                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                                       IsVisible="{Binding Git.HasNote}" />
-                                <c:StatusMark Kind="{Binding Git.Mark}" VerticalOptions="Center"
-                                              GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
-                                <Label Text="{Binding Git.StatusText}" Style="{StaticResource Text.Caption}"
-                                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
-                                    <Label.Triggers>
-                                        <DataTrigger TargetType="Label" Binding="{Binding Git.IsReady}" Value="True">
-                                            <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
-                                        </DataTrigger>
-                                        <DataTrigger TargetType="Label" Binding="{Binding Git.IsDanger}" Value="True">
-                                            <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
-                                        </DataTrigger>
-                                    </Label.Triggers>
-                                </Label>
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Label Text="{Binding Git.Sentence}" Style="{StaticResource Text.CaptionLoose}"
-                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding Git.ShowsCheckAgain}" />
-                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
-                                               IsVisible="{Binding Git.ShowsCheckAgain}">
-                            <Button Text="Check again" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                                    Command="{Binding Git.CheckAgainCommand}" VerticalOptions="Center" />
-                            <Button Text="Use this git anyway" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
-                                    Command="{Binding Git.UseAnywayCommand}" VerticalOptions="Center"
-                                    IsVisible="{Binding Git.ShowsUseAnyway}" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
 
@@ -306,9 +252,82 @@
             <VerticalStackLayout HorizontalOptions="Start">
                 <VerticalStackLayout x:Name="Cards" Padding="{x:Static d:Metrics+Providers.ContentPadding}"
                                      Spacing="{x:Static d:Metrics+Providers.ContentGap}"
-                                     HorizontalOptions="Start"
-                                     BindableLayout.ItemsSource="{Binding Cards}"
-                                     BindableLayout.ItemTemplate="{StaticResource Card}" />
+                                     HorizontalOptions="Start">
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.ContentGap}"
+                                         BindableLayout.ItemsSource="{Binding Cards}"
+                                         BindableLayout.ItemTemplate="{StaticResource Card}" />
+
+                    <!-- Tools Saffron runs (delta 2026-12-07, item 8; ProvidersCard): Git is Saffron's, not a provider's,
+                         so it is one card under the providers, however many there are. Drawn only when the head has a
+                         source for it (X2c-C1). In the program row's form: a git that was not found is a neutral ring,
+                         one Saffron refuses a cross, an older or unreadable one (ADR 0045) the warn triangle with Use
+                         this git anyway, and once chosen the note beside Ready. -->
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.ToolsGap}" IsVisible="{Binding HasGit}">
+                        <Label d:DesignId.Id="h2:Tools Saffron runs" Text="{Binding ToolsTitle}"
+                               Style="{StaticResource Text.GroupLabel}" TextColor="{DynamicResource Color.TextSecondary}"
+                               Margin="{x:Static d:Metrics+Providers.ToolsLabelMargin}" HorizontalOptions="Start" />
+                        <Border StrokeThickness="{x:Static d:Metrics+Providers.CardBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                BindingContext="{Binding Git}" x:DataType="s:SettingsViewModel"
+                                SemanticProperties.Description="Git">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Providers.CardRadius}" />
+                            </Border.StrokeShape>
+                        <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                                             Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
+                                             x:DataType="s:GitLineViewModel">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                                <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}">
+                                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeVersionGap}">
+                                        <Label Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
+                                               TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                        <Label Text="{Binding VersionText}" Style="{StaticResource Text.Mono12}"
+                                               TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                               IsVisible="{Binding HasVersion}" />
+                                    </HorizontalStackLayout>
+                                    <Label Text="{Binding PathText}" Style="{StaticResource Text.Mono12}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="HeadTruncation"
+                                           IsVisible="{Binding HasPath}" />
+                                </VerticalStackLayout>
+                                <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
+                                                       VerticalOptions="Center">
+                                    <Label Text="{Binding Note}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                           IsVisible="{Binding HasNote}" />
+                                    <c:StatusMark Kind="{Binding Mark}" VerticalOptions="Center"
+                                                  GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
+                                    <Label Text="{Binding StatusText}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsReady}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource Color.Ok}" />
+                                            </DataTrigger>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsDanger}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                                            </DataTrigger>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsWarn}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource Color.Warn}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                </HorizontalStackLayout>
+                            </Grid>
+                            <Label Text="{Binding Sentence}" Style="{StaticResource Text.CaptionLoose}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsCheckAgain}" />
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
+                                                   IsVisible="{Binding ShowsCheckAgain}">
+                                <Button Text="Check again" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                        Command="{Binding CheckAgainCommand}" VerticalOptions="Center" />
+                                <Button Text="Use this git anyway" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
+                                        Command="{Binding UseAnywayCommand}" VerticalOptions="Center"
+                                        IsVisible="{Binding ShowsUseAnyway}" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>
     </Grid>

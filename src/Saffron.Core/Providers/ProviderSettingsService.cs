@@ -443,6 +443,8 @@ internal sealed partial class ProviderSettingsService(
         found.Status switch
         {
             GitStatus.Found => GitState.Ready,
+            GitStatus.Refused when found.Code == GitRefusalCodes.Script => GitState.Script,
+            GitStatus.Refused when found.Code == GitRefusalCodes.NoVersion => GitState.NoVersion,
             GitStatus.Refused => GitState.NotSafe,
             GitStatus.Changed => GitState.Changed,
             GitStatus.Unconfirmed => GitState.Unconfirmed,

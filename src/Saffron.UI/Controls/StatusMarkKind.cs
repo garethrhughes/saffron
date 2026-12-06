@@ -31,4 +31,7 @@ public enum StatusMarkKind
 
     /// <summary>A solid danger dot: the provider cannot run (the footer, token rejected or the runtime missing).</summary>
     Broken,
+
+    /// <summary>A 12 px warn triangle at stroke 2.2: runs only if the user says so (ProvidersCard, "Git older than 2.35.2").</summary>
+    Caution,
 }

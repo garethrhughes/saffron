@@ -238,15 +238,29 @@ public static class RunSentences
         { State: RuntimeState.Missing } => $"{runtime.Name} isn't installed, or isn't on your PATH. Install it, then Check again.",
         { Trust: RuntimeTrust.Trusted } => string.Empty,
         { Trust: RuntimeTrust.Changed } => $"The {runtime.Name} file changed after Saffron checked it. Check again to look at it afresh.",
-        { Trust: RuntimeTrust.Unsafe } => $"Saffron won't run this copy of {runtime.Name}: it, or a folder it is in, can be changed by someone other than you, or it isn't a program Saffron can check.",
+        { Trust: RuntimeTrust.Unsafe } => "Another account can change this file, so Saffron won't run it. Fix its permissions, then Check again.",
         { Trust: RuntimeTrust.Untested } => UntestedSentence(runtime),
-        { Trust: RuntimeTrust.PreflightFailed } => $"{runtime.Name} didn't pass Saffron's check, so Saffron won't run it.",
-        { Trust: RuntimeTrust.UnsupportedPlatform } => $"Saffron can't check {runtime.Name} on this operating system yet, so it won't run it.",
+        { Trust: RuntimeTrust.PreflightFailed } => "Saffron couldn't finish checking this version. Check again.",
+        { Trust: RuntimeTrust.UnsupportedPlatform } => $"{runtime.Name} can't be used on this operating system yet.",
         { Trust: RuntimeTrust.Blocked } =>
             $"This version would load a project's {runtime.ProjectFiles ?? "own files"}, so Saffron won't run it. Install a different version, then Check again.",
         { State: RuntimeState.Unusable } => $"{runtime.Name} was found, but it won't run.",
-        _ => $"Saffron hasn't checked {runtime.Name} yet. Check again to find it and test it.",
+        _ => "Saffron hasn't checked this version yet.",
     };
+
+    /// <summary>
+    /// The button under a program row that is not ready (delta 2026-12-07, Providers): Check now for a version not yet
+    /// checked, none where nothing can help (Not supported here), otherwise Check again. Empty when there is none.
+    /// </summary>
+    public static string RuntimeCheck(RuntimeCard runtime) => runtime switch
+    {
+        { State: RuntimeState.Missing } => CheckAgain,
+        { Trust: RuntimeTrust.Trusted or RuntimeTrust.UnsupportedPlatform } => string.Empty,
+        { Trust: RuntimeTrust.NotChecked, State: not RuntimeState.Unusable } => "Check now",
+        _ => CheckAgain,
+    };
+
+    private const string CheckAgain = "Check again";
 
     /// <summary>DQ-29: names the version Saffron was tested with, and whether the one found is newer or older.</summary>
     private static string UntestedSentence(RuntimeCard runtime)

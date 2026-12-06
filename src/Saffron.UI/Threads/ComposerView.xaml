@@ -117,17 +117,47 @@
                     VerticalOptions="Center" />
         </Grid>
 
-        <!-- DQ-51: in place of a missing project's composer, where its folder was, and a ghost Remove project. -->
-        <VerticalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
-                             Padding="{x:Static d:Metrics+Composer.UnderRowPadding}"
-                             IsVisible="{Binding IsProjectMissing}">
-            <Label Text="{Binding ProjectMissingSentence}" Style="{StaticResource Text.BodyWrap}"
-                   TextColor="{DynamicResource Color.TitleInk}" />
-            <Button Text="{Binding RemoveProjectText}" Style="{StaticResource Control.TextButton}"
-                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
-                    Command="{Binding RemoveProjectCommand}" IsVisible="{Binding OffersRemoveProject}"
-                    HorizontalOptions="Start" />
-        </VerticalStackLayout>
+        <!-- DQ-51, in place of a missing project's composer (frame Projects, "A thread in a missing project"): a card with
+             the warn triangle, where its folder was in Geist Mono, and in a thread a danger Delete this thread… (a
+             project can't be removed while it has threads); in the new-thread form, a ghost Remove project. -->
+        <Border IsVisible="{Binding IsProjectMissing}" d:DesignId.Id="div:project-missing"
+                StrokeThickness="{x:Static d:Metrics+MissingProject.Border}"
+                Stroke="{DynamicResource Color.BorderColor}"
+                BackgroundColor="{DynamicResource Color.Surface}"
+                Padding="{x:Static d:Metrics+MissingProject.Padding}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+MissingProject.Radius}" />
+            </Border.StrokeShape>
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+MissingProject.Gap}">
+                <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.Warn}"
+                      c:Icon.Size="{x:Static d:Metrics+MissingProject.IconSize}"
+                      c:Icon.StrokeWidth="{x:Static d:Metrics+MissingProject.IconStroke}"
+                      Stroke="{DynamicResource Color.Warn}" VerticalOptions="Center"
+                      AutomationProperties.IsInAccessibleTree="False" />
+                <Label Grid.Column="1" Style="{StaticResource Text.BodyWrap}" VerticalOptions="Center"
+                       TextColor="{DynamicResource Color.TextPrimary}">
+                    <Label.FormattedText>
+                        <FormattedString>
+                            <Span Text="{Binding ProjectMissingLead}" />
+                            <Span Text="{Binding ProjectMissingPath}" FontFamily="{x:Static d:Fonts.GeistMono400}"
+                                  FontSize="{x:Static d:Metrics+MissingProject.PathFontSize}" />
+                            <Span Text="{Binding ProjectMissingTail}" />
+                        </FormattedString>
+                    </Label.FormattedText>
+                </Label>
+                <HorizontalStackLayout Grid.Column="2" VerticalOptions="Center">
+                    <Button d:DesignId.Id="button:Delete this thread…" Text="{Binding DeleteThreadText}"
+                            Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextDanger}"
+                            Command="{Binding DeleteThreadCommand}" IsVisible="{Binding OffersDeleteThread}"
+                            VerticalOptions="Center" />
+                    <Button Text="{Binding RemoveProjectText}" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                            Command="{Binding RemoveProjectCommand}" IsVisible="{Binding OffersRemoveProject}"
+                            VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </Grid>
+        </Border>
 
         <Border x:Name="Box" IsVisible="{Binding ShowsInput}" IsEnabled="{Binding IsComposerEnabled}"
                 StrokeThickness="{x:Static d:Metrics+Composer.Border}"

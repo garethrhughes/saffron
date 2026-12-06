@@ -23,7 +23,8 @@ public sealed class MissingProjectComposerTests
 
         form.Composer.ShowsInput.ShouldBeFalse();
         form.Composer.HasBlockSentence.ShouldBeFalse();
-        form.Composer.ProjectMissingSentence.ShouldBe("This project's folder isn't at ~/Documents/fragile any more. Put it back, or remove the project.");
+        (form.Composer.ProjectMissingLead, form.Composer.ProjectMissingPath, form.Composer.ProjectMissingTail)
+            .ShouldBe(("This project's folder isn't at ", "~/Documents/fragile", " any more. Put it back, or remove the project."));
         form.Composer.OffersRemoveProject.ShouldBeTrue();
 
         form.Composer.RemoveProjectCommand.ShouldNotBeNull().Execute(null);
@@ -34,6 +35,60 @@ public sealed class MissingProjectComposerTests
         }
 
         harness.World.Workspace.RemovedProjects.ShouldBe(["fragile"]);
+    }
+
+    /// <summary>DQ-53's reason for a missing project is DQ-51's sentence, which the composer's place already says: once only.</summary>
+    [Fact]
+    public async Task A_new_thread_in_a_missing_project_says_its_sentence_once()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
+        form.SetProjects(harness.World.Workspace.Snapshot.Projects);
+
+        form.Activate();
+        await harness.Ui.Until(() => form.Composer.IsProjectMissing);
+
+        form.HasStatusLine.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_thread_in_a_missing_project_says_where_its_folder_was_and_to_put_it_back_or_delete_the_thread()
+    {
+        using Harness harness = new();
+        ComposerViewModel composer = new(ComposerForm.Reply, harness.Providers, _ => Task.CompletedTask, () => { });
+
+        composer.ProjectPath = "~/code/old-site";
+        composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
+
+        (composer.ProjectMissingLead, composer.ProjectMissingPath, composer.ProjectMissingTail)
+            .ShouldBe(("This project's folder isn't at ", "~/code/old-site", " any more. Put it back to carry on, or delete this thread."));
+    }
+
+    [Fact]
+    public void A_thread_in_a_missing_project_offers_delete_this_thread_and_not_remove_project()
+    {
+        using Harness harness = new();
+        int deletes = 0;
+        ComposerViewModel composer = new(ComposerForm.Reply, harness.Providers, _ => Task.CompletedTask, () => { })
+        {
+            DeleteThreadCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(() => deletes++),
+        };
+
+        composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
+        composer.DeleteThreadCommand.Execute(null);
+
+        (composer.OffersDeleteThread, composer.OffersRemoveProject, composer.DeleteThreadText, deletes).ShouldBe((true, false, "Delete this thread…", 1));
+    }
+
+    [Fact]
+    public void A_new_thread_in_a_missing_project_offers_no_delete_this_thread()
+    {
+        using Harness harness = new();
+        ComposerViewModel composer = new(ComposerForm.NewThread, harness.Providers, _ => Task.CompletedTask, () => { });
+
+        composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
+
+        composer.OffersDeleteThread.ShouldBeFalse();
     }
 
     [Fact]

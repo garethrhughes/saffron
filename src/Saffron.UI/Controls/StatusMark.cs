@@ -45,6 +45,7 @@ public sealed class StatusMark : ContentView
         StatusMarkKind.Queued => new Size(Metrics.Marks.BarWidth, Metrics.Marks.BarHeight),
         StatusMarkKind.NeedsYou => new Size(Metrics.SidePanel.DiamondBox, Metrics.SidePanel.DiamondBox),
         StatusMarkKind.Done or StatusMarkKind.Stopped => new Size(glyphSize, glyphSize),
+        StatusMarkKind.Caution => new Size(Metrics.Marks.Caution, Metrics.Marks.Caution),
         _ => new Size(Metrics.Marks.Dot, Metrics.Marks.Dot),
     };
 
@@ -63,6 +64,7 @@ public sealed class StatusMark : ContentView
             StatusMarkKind.NeedsYou => Filled(Diamond, Metrics.SidePanel.DiamondBox, "Color.Warn"),
             StatusMarkKind.Done => Stroked(Tick, "Color.Ok"),
             StatusMarkKind.Stopped => Stroked(Cross, "Color.Danger"),
+            StatusMarkKind.Caution => Caution(),
             _ => null,
         };
     }
@@ -108,6 +110,16 @@ public sealed class StatusMark : ContentView
         Icon.SetStrokeWidth(path, Metrics.Marks.GlyphStroke);
         Icon.SetData(path, data);
         path.SetDynamicResource(Shape.StrokeProperty, role);
+        return path;
+    }
+
+    private static Path Caution()
+    {
+        Path path = new();
+        Icon.SetSize(path, Metrics.Marks.Caution);
+        Icon.SetStrokeWidth(path, Metrics.Marks.CautionStroke);
+        Icon.SetData(path, IconPaths.Warn);
+        path.SetDynamicResource(Shape.StrokeProperty, "Color.Warn");
         return path;
     }
 

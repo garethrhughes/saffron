@@ -21,21 +21,16 @@ public enum CredentialRowMode
 }
 
 /// <summary>
-/// One provider card (docs/design/ProvidersCard.dc.html): header, credential, Models, the program's row, the Git row
-/// and the data line. Every name on it comes from the card the engine sent.
+/// One provider card (docs/design/ProvidersCard.dc.html): header, credential, Models, the program's row and the data
+/// line. Every name on it comes from the card the engine sent. Git is Saffron's, not a provider's: it has a card of its
+/// own under the providers (delta 2026-12-07, item 8).
 /// </summary>
-/// <param name="git">The Git row (DQ-53); null draws none.</param>
-public sealed partial class ProviderCardViewModel(IProviderSettings settings, ProviderCard card, GitLineViewModel? git = null) : ObservableObject
+public sealed partial class ProviderCardViewModel(IProviderSettings settings, ProviderCard card) : ObservableObject
 {
     private const string KeptInKeychain = "Kept in your system keychain. Saffron never writes it to a file or a log.";
     private const string GoesToKeychain = "It goes to your system keychain.";
 
     public ProviderId Id { get; } = card.Id;
-
-    /// <summary>The Git row inside the card, between the program's row and the data line (DQ-53).</summary>
-    public GitLineViewModel? Git { get; } = git;
-
-    public bool HasGit => Git is not null;
 
     [ObservableProperty]
     public partial ProviderCard Card { get; private set; } = card;
@@ -187,6 +182,11 @@ public sealed partial class ProviderCardViewModel(IProviderSettings settings, Pr
 
     /// <summary>Line 3 (the sentence and Check again) is drawn only when the program is not ready.</summary>
     public bool ShowsRuntimeProblem => HasRuntime && !IsRuntimeReady;
+
+    /// <summary>Check again, or Check now for a version not yet checked; none for Not supported here (delta 2026-12-07).</summary>
+    public string RuntimeCheckText => Card.Runtime is { } runtime && !IsRuntimeReady ? RunSentences.RuntimeCheck(runtime) : string.Empty;
+
+    public bool ShowsRuntimeCheck => RuntimeCheckText.Length > 0;
 
     /// <summary>"Use this version anyway" (O-2 b): only for an untested version the engine says may be allowed.</summary>
     public bool ShowsAllowUntested => Card.Runtime is { Trust: RuntimeTrust.Untested, CanAllowUntested: true };

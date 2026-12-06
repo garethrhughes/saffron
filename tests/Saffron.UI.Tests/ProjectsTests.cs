@@ -210,7 +210,8 @@ public sealed class PlacementChipTests : IDisposable
     [InlineData(WorktreeUnavailable.NotARepository, "Not a git repository, so the agent works in this folder directly.")]
     [InlineData(WorktreeUnavailable.GitMissing, "Git wasn't found, so the agent works in this folder directly. Install git 2.35.2 or later.")]
     [InlineData(WorktreeUnavailable.GitRefused, "Saffron won't run the git it found. See Providers.")]
-    [InlineData(WorktreeUnavailable.NoCommits, "This repository has no commits to start a worktree from, so it runs in My checkout.")]
+    [InlineData(WorktreeUnavailable.NoCommits, "This repository has no commits yet, so there's nothing to make a worktree from. Make a first commit, or work in this folder.")]
+    [InlineData(WorktreeUnavailable.RepositoryUnsupported, "Saffron can't make worktrees in this kind of repository, so the agent works in this folder directly.")]
     public void With_one_place_the_location_chip_is_static_and_one_line_under_the_chips_says_why(WorktreeUnavailable reason, string sentence)
     {
         // DQ-53: "In this folder", no chevron, not a button, and no "in a" before it.
@@ -221,6 +222,14 @@ public sealed class PlacementChipTests : IDisposable
         (form.LocationIsStatic, form.LocationChipLabel, form.ShowsInA).ShouldBe((true, "In this folder", false));
         (form.StatusLine, form.StatusIsDanger, form.ShowsCancel).ShouldBe((sentence, false, false));
         form.UnderRowText.ShouldBe("Runs now.");
+    }
+
+    /// <summary>DQ-53's third reason (delta 2026-12-07): a missing project says DQ-51's sentence, with where its folder was.</summary>
+    [Fact]
+    public void A_missing_project_gives_dq_51s_sentence_as_its_reason()
+    {
+        PlaceSentences.ForUnavailable(WorktreeUnavailable.ProjectMissing, "~/code/old-site")
+            .ShouldBe("This project's folder isn't at ~/code/old-site any more. Put it back, or remove the project.");
     }
 
     [Fact]

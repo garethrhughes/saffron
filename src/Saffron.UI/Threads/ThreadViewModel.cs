@@ -61,7 +61,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         DiffKeyCap = services.Keyboard.Describe(DiffChord);
         EventsKeyCap = services.Keyboard.Describe(EventsChord);
         MoreMenu = [new PopupMenuItem(PlaceSentences.DeleteThreadItem, new RelayCommand(DeleteFromMenu), IconPaths.Trash, services.Keyboard.Describe(DeleteChord), IsDanger: true)];
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders);
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand };
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
         services.Providers.Changed += OnProvidersChanged;

@@ -7,10 +7,11 @@ using Saffron.UI.Infrastructure;
 namespace Saffron.UI.Settings;
 
 /// <summary>
-/// The Git row inside the provider card (feature 0004, section 9.6, D-34; DQ-53, docs/design/ProvidersCard.dc.html):
-/// "Git" and its version in Geist Mono, where it was found, Ready or why not, and, when it is not ready, the
-/// sentence and Check again. An older or unreadable git (R-051) is drawn as the program row's untested version is:
-/// a cross, the sentence, Check again and "Use this git anyway"; once chosen, Ready with a note beside it (ADR 0045).
+/// The Git row, in the Tools Saffron runs card under the providers (feature 0004, section 9.6, D-34; DQ-53; delta
+/// 2026-12-07, item 8; docs/design/ProvidersCard.dc.html): "Git" and its version in Geist Mono, where it was found,
+/// Ready or why not, and, when it is not ready, the sentence and Check again. An older or unreadable git (R-051, ADR
+/// 0045) is the frame's "Git older than 2.35.2": the warn triangle and the status in warn, the sentence, Check again
+/// and "Use this git anyway"; once chosen, Ready with a note beside it.
 /// </summary>
 public sealed partial class GitLineViewModel(IProviderSettings settings, IUiDispatcher ui) : ObservableObject
 {
@@ -22,8 +23,9 @@ public sealed partial class GitLineViewModel(IProviderSettings settings, IUiDisp
 
     private const string LookedInPath = "Looked in your PATH";
 
-    /// <summary>The owner's example (R-051): a distribution can carry the fix in an older version.</summary>
-    private const string Backported = "Some systems add the fix to an older git (Ubuntu 22.04's 2.34.1 has it), so Saffron won't run this git until you say so.";
+    /// <summary>ProvidersCard, "Git older than 2.35.2": one sentence for an older git and one whose version can't be read.</summary>
+    private const string OlderGit =
+        "Older git can be made to run another account's commands from a repository it owns. Some systems patch this (Ubuntu 22.04's 2.34.1 is patched). Use it only if yours is.";
 
     public string Name { get; } = "Git";
 
@@ -53,23 +55,30 @@ public sealed partial class GitLineViewModel(IProviderSettings settings, IUiDisp
     {
         GitState.Ready => "Ready",
         GitState.NotFound => "Not found",
-        GitState.NotSafe => "Not safe to run",
+        GitState.NotSafe or GitState.Script or GitState.NoVersion => "Not safe to run",
         GitState.Changed => "Changed",
         GitState.Unconfirmed => Status.Version is null ? "Version not known" : $"Older than {MinimumVersion}",
         _ => "Not checked",
     };
 
-    /// <summary>A tick when ready; a cross when Saffron refuses the git it found; a neutral ring when there is none to run (the frame's Git not found).</summary>
+    /// <summary>
+    /// A tick when ready; a cross when Saffron refuses the git it found; the warn triangle for one that runs only if the
+    /// user says so; a neutral ring when there is none to run (the frame's Git not found).
+    /// </summary>
     public StatusMarkKind Mark => Status?.State switch
     {
         GitState.Ready => StatusMarkKind.Done,
-        GitState.NotSafe or GitState.Changed or GitState.Unconfirmed => StatusMarkKind.Stopped,
+        GitState.Unconfirmed => StatusMarkKind.Caution,
+        GitState.NotSafe or GitState.Changed or GitState.Script or GitState.NoVersion => StatusMarkKind.Stopped,
         _ => StatusMarkKind.Waiting,
     };
 
     public bool IsDanger => Mark == StatusMarkKind.Stopped;
 
-    public bool IsNeutral => !IsReady && !IsDanger;
+    /// <summary>The status is drawn in warn (ProvidersCard, "Git older than 2.35.2").</summary>
+    public bool IsWarn => Mark == StatusMarkKind.Caution;
+
+    public bool IsNeutral => !IsReady && !IsDanger && !IsWarn;
 
     /// <summary>The frame's sentence under a row that is not ready (DQ-53).</summary>
     public string Sentence => Status?.State switch
@@ -78,10 +87,9 @@ public sealed partial class GitLineViewModel(IProviderSettings settings, IUiDisp
         GitState.NotFound => $"Scratchpad threads don't need git. For worktrees in a project, install git {MinimumVersion} or later, then Check again.",
         GitState.NotSafe => "Another account can change this git, so Saffron won't run it. Projects work in the folder directly until it's fixed.",
         GitState.Changed => "The git file changed after Saffron checked it. Check again to look at it afresh.",
-        GitState.Unconfirmed when Status.Version is null =>
-            $"Saffron can't tell whether this git has the fix git {MinimumVersion} made for repositories owned by someone else. {Backported}",
-        GitState.Unconfirmed =>
-            $"Git {MinimumVersion} fixed a flaw that let a repository owned by someone else run commands as you. {Backported}",
+        GitState.Script => "This git is a script, not a program, so Saffron won't run it.",
+        GitState.NoVersion => "This git didn't answer with its version, so Saffron won't run it.",
+        GitState.Unconfirmed => OlderGit,
         _ => "Saffron hasn't checked git yet.",
     };
 

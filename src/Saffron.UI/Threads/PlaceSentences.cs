@@ -82,18 +82,24 @@ public static class PlaceSentences
         $"Edits your files directly, with nothing kept to undo them. Commands don't run here with this {words.Runtime} version.";
 
     /// <summary>
-    /// Why New worktree is not offered: one line under the chips (DQ-53). The designer's words for the first three; the
-    /// built sentences for the rest, which the answer does not word.
+    /// Why New worktree is not offered: one line under the chips (DQ-53, and its three further reasons in the delta of
+    /// 2026-12-07). A missing project says DQ-51's sentence, with where its folder was when known.
     /// </summary>
-    public static string ForUnavailable(WorktreeUnavailable reason) => reason switch
+    public static string ForUnavailable(WorktreeUnavailable reason, string projectPath = "") => reason switch
     {
         WorktreeUnavailable.NotARepository => "Not a git repository, so the agent works in this folder directly.",
         WorktreeUnavailable.GitMissing => $"Git wasn't found, so the agent works in this folder directly. Install git {GitRequirements.Floor} or later.",
         WorktreeUnavailable.GitRefused => "Saffron won't run the git it found. See Providers.",
-        WorktreeUnavailable.RepositoryUnsupported => "Saffron can't make worktrees of this repository, so it runs in My checkout.",
-        WorktreeUnavailable.NoCommits => "This repository has no commits to start a worktree from, so it runs in My checkout.",
-        _ => "New worktree needs the project's folder.",
+        WorktreeUnavailable.RepositoryUnsupported => "Saffron can't make worktrees in this kind of repository, so the agent works in this folder directly.",
+        WorktreeUnavailable.NoCommits => "This repository has no commits yet, so there's nothing to make a worktree from. Make a first commit, or work in this folder.",
+        _ => ProjectMissingSentence(projectPath),
     };
+
+    private static string ProjectMissingSentence(string projectPath)
+    {
+        (string lead, string path, string tail) = ProjectMissingRuns(projectPath, inThread: false);
+        return lead + path + tail;
+    }
 
     /// <summary>Why a folder was not opened as a project, under Open folder (DQ-55, DQ-60).</summary>
     /// <param name="openAs">For a folder already open: its project's name.</param>
@@ -107,16 +113,28 @@ public static class PlaceSentences
         _ => "That folder is already open.",
     };
 
-    /// <summary>In place of the composer when a project's folder is missing (DQ-51).</summary>
-    public static string ProjectMissing(string displayPath) => displayPath.Length > 0
-        ? $"This project's folder isn't at {displayPath} any more. Put it back, or remove the project."
-        : "This project's folder isn't where it was any more. Put it back, or remove the project.";
+    /// <summary>The danger button in place of the composer in a thread whose project's folder is missing (delta 2026-12-07, Projects).</summary>
+    public const string DeleteThisThread = "Delete this thread…";
 
     /// <summary>
-    /// A base branch's age in the base list (DQ-48; Projects.dc.html writes "2 h", "3 d", "5 w"): minutes under an hour,
-    /// then hours, days, weeks and years. Empty when unknown.
+    /// In place of the composer when a project's folder is missing (DQ-51), in three runs: the path is drawn in Geist
+    /// Mono. In a thread it ends "Put it back to carry on, or delete this thread." (delta 2026-12-07, Projects); in the
+    /// new-thread form, where the project can be removed, "Put it back, or remove the project.".
     /// </summary>
-    public static string Age(DateTimeOffset? committed, DateTimeOffset now)
+    public static (string Lead, string Path, string Tail) ProjectMissingRuns(string displayPath, bool inThread)
+    {
+        string end = inThread ? "Put it back to carry on, or delete this thread." : "Put it back, or remove the project.";
+        return displayPath.Length > 0
+            ? ("This project's folder isn't at ", displayPath, $" any more. {end}")
+            : ($"This project's folder isn't where it was any more. {end}", string.Empty, string.Empty);
+    }
+
+    /// <summary>
+    /// A base branch's age in the base list (DQ-48; delta 2026-12-07, popover and menus): "now" under a minute, then
+    /// "12 min", "3 h", "2 d", "5 w", and from eight weeks the date in <paramref name="zone"/> ("12 Oct"), with the year
+    /// when it is another year's ("12 Oct 2025", as DQ-84 writes a date). Empty when unknown.
+    /// </summary>
+    public static string Age(DateTimeOffset? committed, DateTimeOffset now, TimeZoneInfo zone)
     {
         if (committed is not { } at)
         {
@@ -130,13 +148,18 @@ public static class PlaceSentences
             { TotalHours: < 1 } => Unit((int)age.TotalMinutes, "min"),
             { TotalDays: < 1 } => Unit((int)age.TotalHours, "h"),
             { TotalDays: < DaysPerWeek } => Unit((int)age.TotalDays, "d"),
-            { TotalDays: < DaysPerYear } => Unit((int)(age.TotalDays / DaysPerWeek), "w"),
-            _ => Unit((int)(age.TotalDays / DaysPerYear), "y"),
+            { TotalDays: < WeeksShown * DaysPerWeek } => Unit((int)(age.TotalDays / DaysPerWeek), "w"),
+            _ => Date(TimeZoneInfo.ConvertTime(at, zone), TimeZoneInfo.ConvertTime(now, zone)),
         };
     }
 
     private const int DaysPerWeek = 7;
-    private const int DaysPerYear = 365;
+
+    /// <summary>Weeks are counted below eight; the answer's last count is "5 w". PLACEHOLDER: the answer names no limit.</summary>
+    private const int WeeksShown = 8;
+
+    private static string Date(DateTimeOffset at, DateTimeOffset now) => at.ToString(
+        at.Year == now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture);
 
     private static string Unit(int count, string unit) => string.Create(CultureInfo.InvariantCulture, $"{count} {unit}");
 

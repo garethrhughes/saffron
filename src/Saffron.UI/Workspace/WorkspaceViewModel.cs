@@ -578,10 +578,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
             ProviderConnection.CredentialRejected => (StatusMarkKind.Broken, NotConnectedText, "Token rejected"),
             ProviderConnection.RuntimeMissing => (StatusMarkKind.Broken, NotConnectedText, $"{words.Runtime} not found"),
 
-            // PLACEHOLDER (no frame): the three reasons the answer does not word.
-            ProviderConnection.RuntimeNotTrusted => (StatusMarkKind.Broken, NotConnectedText, $"{words.Runtime} not checked"),
-            ProviderConnection.SecretStoreUnavailable => (StatusMarkKind.Waiting, NotConnectedText, "Keychain unavailable"),
-            ProviderConnection.SecretStoreLocked => (StatusMarkKind.Waiting, NotConnectedText, "Keychain locked"),
+            // Delta 2026-12-07, side panel and footer: a keychain that can't be used is the danger dot; a runtime not
+            // yet checked is the ring.
+            ProviderConnection.RuntimeNotTrusted => (StatusMarkKind.Waiting, NotConnectedText, $"{words.Runtime} not checked"),
+            ProviderConnection.SecretStoreUnavailable => (StatusMarkKind.Broken, NotConnectedText, "Keychain unavailable"),
+            ProviderConnection.SecretStoreLocked => (StatusMarkKind.Broken, NotConnectedText, "Keychain locked"),
             _ => (StatusMarkKind.Waiting, NotConnectedText, "Add a token"),
         };
     }

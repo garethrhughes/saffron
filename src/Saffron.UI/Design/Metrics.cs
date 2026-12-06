@@ -278,15 +278,32 @@ public static class Metrics
     }
 
     /// <summary>
+    /// In place of the composer when a project's folder is missing (Projects.dc.html, "A thread in a missing project"):
+    /// a card with a 1 px border, radius 12, <c>surface</c>, padding 14, gap 12; a 16 px warn triangle at stroke 2; the
+    /// path in Geist Mono 12.
+    /// </summary>
+    public static class MissingProject
+    {
+        public const double Border = 1;
+        public const double Radius = 12;
+        public const double PaddingAll = 14;
+        public const double Gap = 12;
+        public const double IconSize = 16;
+        public const double IconStroke = 2;
+        public const double PathFontSize = 12;
+
+        public static readonly Thickness Padding = new(PaddingAll);
+    }
+
+    /// <summary>
     /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
-    /// <c>pop-shadow</c> at 0 12 32, 4 px padding, at least 240 wide and at most 360 tall; rows 32 px, radius 7,
-    /// padding 7 9, a 13 px check column. <see cref="MaxWidth"/> is the frame's widest list (Where it runs, 340), so a
-    /// second line wraps where the frame wraps it; the answer gives no maximum.
+    /// <c>pop-shadow</c> at 0 12 32, 4 px padding, 240 to 360 wide (delta 2026-12-07: past that, second lines wrap) and
+    /// at most 360 tall; rows 32 px, radius 7, padding 7 9, a 13 px check column.
     /// </summary>
     public static class Popover
     {
         public const double MinWidth = 240;
-        public const double MaxWidth = 340;
+        public const double MaxWidth = 360;
         public const double MaxHeight = 360;
         public const double Radius = 10;
         public const double Border = 1;
@@ -834,6 +851,15 @@ public static class Metrics
         public const double InfoIconStroke = 2;
         public const double InfoIconNudge = 1;
 
+        /// <summary>
+        /// ProvidersCard, "Tools Saffron runs" (delta 2026-12-07, item 8): the group's label 10 px further down than the
+        /// cards' gap, then 8 to its card.
+        /// </summary>
+        public const double ToolsLabelTop = 10;
+        public const double ToolsGap = 8;
+
+        public static readonly Thickness ToolsLabelMargin = new(0, ToolsLabelTop, 0, 0);
+
         public static readonly Thickness DataLinePadding = new(RowPaddingHorizontal, DataLinePaddingVertical);
         public static readonly Thickness InfoIconMargin = new(0, InfoIconNudge, 0, 0);
 
@@ -873,6 +899,10 @@ public static class Metrics
         public const double DiamondRadius = 1;
         public const double Glyph = 12;
         public const double GlyphStroke = 3;
+
+        /// <summary>ProvidersCard, "Git older than 2.35.2": the warn triangle beside the status, 12 px at stroke 2.2.</summary>
+        public const double Caution = 12;
+        public const double CautionStroke = 2.2;
     }
 
     /// <summary>
