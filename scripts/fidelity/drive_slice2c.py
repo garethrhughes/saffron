@@ -244,19 +244,23 @@ def scenario_delete():
     check("the thread is deleted", wait_for(lambda: button(TITLE) is None))
 
 
+MISSING_SENTENCE = "This project's folder isn't at ~/Documents/fragile any more. Put it back, or remove the project."
+
+
 def scenario_missing():
     time.sleep(1.0)
     check("the row is named as missing", button("fragile, folder missing") is not None, starting("fragile"))
     # DQ-51: the row's Missing label; the sentence and a Remove project button in the composer's place.
     check("the row says Missing", "Missing" in labels())
     check("the composer says the folder isn't there any more",
-          "This project's folder isn't at ~/Documents/fragile any more. Put it back, or remove the project." in labels(), labels())
+          MISSING_SENTENCE in labels(), labels())
     check("Remove project is offered", button("Remove project") is not None)
     check("Remove from list is offered", button("Remove from list") is not None)
     # DQ-53: one place only, so the location chip is static text, not a button, and has no list.
     check("the location chip reads In this folder", "In this folder" in labels(), labels())
     check("it is not a button", button("In this folder") is None and button("My checkout") is None)
-    check("the reason is the line under the chips", "New worktree needs the project's folder." in labels())
+    # Delta 2026-12-07, DQ-53: the reason is DQ-51's sentence, which the composer's place already says, so it is said once.
+    check("the reason is said once, in the composer's place", labels().count(MISSING_SENTENCE) == 1, labels())
 
 
 def scenario_not_a_repo():

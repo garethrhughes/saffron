@@ -114,10 +114,13 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     public string StatusLine => AgentProblem is { } problem ? problem
         : Failure is { } failure ? RunSentences.ForBlock(failure, _services.Providers.Words) ?? string.Empty
         : IsMakingWorktree ? (IsSlow ? $"{PlaceSentences.MakingWorktree} {PlaceSentences.LargeCheckouts}" : PlaceSentences.MakingWorktree)
-        : _options?.Unavailable is { } reason ? PlaceSentences.ForUnavailable(reason)
+        : _options?.Unavailable is { } reason && !SaidInComposersPlace(reason) ? PlaceSentences.ForUnavailable(reason, Composer.ProjectPath)
         : string.Empty;
 
     public bool HasStatusLine => StatusLine.Length > 0;
+
+    /// <summary>A missing project's reason is DQ-51's sentence, which the composer's place already says (delta 2026-12-07, DQ-53).</summary>
+    private bool SaidInComposersPlace(WorktreeUnavailable reason) => reason == WorktreeUnavailable.ProjectMissing && Composer.IsProjectMissing;
 
     public bool StatusIsDanger => Failure is not null || AgentProblem is not null;
 
@@ -233,6 +236,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         RunsLine = RunSentences.RunsLine(state.OtherWorkingThreads);
         ApplyOptions(state.Workspace);
         Composer.Apply(state.Composer);
+        OnPropertyChanged(nameof(StatusLine));
+        OnPropertyChanged(nameof(HasStatusLine));
         if (!_draftLoaded)
         {
             // The stored draft fills the form once; after that the form is what the user is typing.
@@ -408,7 +413,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             {
                 yield return PopoverItem.Option(
                     branch.Name, new RelayCommand(() => ChooseBase(branch)), isCurrent: branch.Name == BaseBranch && branch.IsRemote == _baseIsRemote,
-                    isLiteral: true, trailing: PlaceSentences.Age(branch.CommittedAt, now));
+                    isLiteral: true, trailing: PlaceSentences.Age(branch.CommittedAt, now, _services.Time.LocalTimeZone));
             }
         }
     }
