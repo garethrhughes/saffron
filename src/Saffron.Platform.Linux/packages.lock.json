@@ -240,7 +240,8 @@
         "type": "Project",
         "dependencies": {
           "Saffron.Bridge.Protocol": "[0.0.0, )",
-          "Saffron.Contracts": "[0.0.0, )"
+          "Saffron.Contracts": "[0.0.0, )",
+          "YamlDotNet": "[18.1.1, )"
         }
       },
       "Microsoft.Extensions.Logging": {
@@ -263,6 +264,12 @@
           "Microsoft.Maui.Controls.Xaml": "11.0.10",
           "Microsoft.Maui.Resizetizer": "11.0.10"
         }
+      },
+      "YamlDotNet": {
+        "type": "CentralTransitive",
+        "requested": "[18.1.1, )",
+        "resolved": "18.1.1",
+        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       }
     }
   }

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Core's IYamlReader over YamlDotNet's representation model, which uses no reflection (feature 0007, V3a-4).
+       May reference Saffron.Core only. The one project that uses YamlDotNet. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Yaml</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+</Project>

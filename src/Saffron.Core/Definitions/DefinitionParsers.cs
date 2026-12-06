@@ -1,0 +1,71 @@
+using Saffron.Core.Providers;
+
+namespace Saffron.Core.Definitions;
+
+/// <summary>Reads an agent file (feature 0007, section 1.2). Pure: the store reads the bytes.</summary>
+public static class AgentParser
+{
+    public const int MaxDescriptionLength = 500;
+
+    /// <summary>Keys a later slice uses (section 1.2): a file that has one loads, and the key is not used yet.</summary>
+    public static IReadOnlyList<string> ReservedKeys { get; } = ["allow", "connections", "provider"];
+
+    /// <summary>Saffron's tool names an agent may list: Core's full set (<see cref="ScratchpadPolicy.Tools"/>).</summary>
+    public static IReadOnlyList<string> KnownTools => ScratchpadPolicy.Tools;
+
+    /// <summary>Parses <paramref name="text"/>, the file <c>&lt;name&gt;.md</c>. Throws <see cref="DefinitionFormatException"/>.</summary>
+    public static AgentDefinition Parse(IYamlReader reader, string fileName, string text)
+    {
+        ArgumentNullException.ThrowIfNull(fileName);
+        FrontMatter front = FrontMatter.Parse(reader, text);
+        string name = front.RequiredText("name", 64);
+        CheckName(name, Path.GetFileNameWithoutExtension(fileName), "file");
+        string description = front.RequiredText("description", MaxDescriptionLength);
+        string? model = front.OptionalText("model", 64);
+        IReadOnlyList<string> tools = front.OptionalNames("tools", KnownTools.Count, tool =>
+            KnownTools.Contains(tool, StringComparer.Ordinal) ? null : $"tools names {tool}, which is not one of {string.Join(", ", KnownTools)}.");
+        IReadOnlyList<string> skills = front.OptionalNames("skills", 32, skill =>
+            FrontMatter.NamePattern().IsMatch(skill) ? null : $"skills names {skill}, which is not a skill name.");
+
+        YamlMap? returns = front.OptionalMapping("returns");
+        ReturnsDeclaration declaration = returns is null ? ReturnsDeclaration.Default : ReturnsDeclaration.Parse(returns);
+        List<string> reserved = [.. ReservedKeys.Where(front.Reserve)];
+        front.RefuseUnknownKeys();
+        if (string.IsNullOrWhiteSpace(front.Body))
+        {
+            throw new DefinitionFormatException(null, "The file has no instructions after the front matter.");
+        }
+
+        return new AgentDefinition(name, description, model, tools, skills, declaration, front.Body, reserved);
+    }
+
+    internal static void CheckName(string name, string expected, string what)
+    {
+        if (!FrontMatter.NamePattern().IsMatch(name))
+        {
+            throw new DefinitionFormatException(2, $"The name {name} is not lower-case letters, digits and hyphens.");
+        }
+
+        if (!string.Equals(name, expected, StringComparison.Ordinal))
+        {
+            throw new DefinitionFormatException(2, $"The name {name} is not the {what}'s name, {expected}.");
+        }
+    }
+}
+
+/// <summary>Reads a skill's <c>SKILL.md</c> (feature 0007, section 1.3).</summary>
+public static class SkillParser
+{
+    public const string FileName = "SKILL.md";
+
+    /// <summary>Parses the <c>SKILL.md</c> of the folder <paramref name="folderName"/>. Throws <see cref="DefinitionFormatException"/>.</summary>
+    public static SkillDefinition Parse(IYamlReader reader, string folderName, string text)
+    {
+        FrontMatter front = FrontMatter.Parse(reader, text);
+        string name = front.RequiredText("name", 64);
+        AgentParser.CheckName(name, folderName, "folder");
+        string description = front.RequiredText("description", AgentParser.MaxDescriptionLength);
+        front.RefuseUnknownKeys();
+        return new SkillDefinition(name, description, front.Body);
+    }
+}

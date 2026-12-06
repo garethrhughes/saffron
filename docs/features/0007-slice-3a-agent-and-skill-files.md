@@ -139,9 +139,11 @@ read in one pass so the hash matches what was parsed.
 
 - **D-7: no watcher.** The roots are read when the chip's menu opens and again when a thread starts. 100 agent files
   list in under 50 ms on the reference machine; a test holds the count, the live check the time.
-- The YAML front matter is parsed with a YAML library that is AOT-clean (**V3a-4**). The same library will read slice 4's
-  workflows. If none is AOT-clean, the front matter is restricted to the subset above and parsed by Saffron's own reader.
-- The filesystem is reached only from Core through the existing file abstraction; `Saffron.UI` sees an
+- The YAML front matter is read through Core's `IYamlReader`, which returns Core's own small tree (`YamlMap`,
+  `YamlList`, `YamlScalar`, each with its line). `src/Saffron.Yaml` (references Core only) implements it with YamlDotNet
+  (**V3a-4**): Core keeps no package, as `Saffron.Storage.Sqlite` holds the database package, and the architecture tests
+  hold both. Slice 4's workflows will use the same reader.
+- Core reads the files with `System.IO`, as `BlobStore` does; tests use temp folders. `Saffron.UI` sees an
   `AgentChoice` list from Contracts.
 
 ## 3. The thread's copy (ADR 0011, G17)

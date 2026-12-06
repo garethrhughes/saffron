@@ -28,6 +28,12 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Definitions">
+    <!-- Saffron.Yaml only: the front matter of agent and skill files, through the representation model, no reflection
+         (feature 0007, V3a-4). MIT. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
+  </ItemGroup>
+
   <ItemGroup Label="Analyzers">
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
