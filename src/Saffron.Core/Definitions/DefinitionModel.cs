@@ -55,7 +55,8 @@ public enum AgentListingState
 }
 
 /// <summary>An agent as the chip's menu lists it. <see cref="Description"/> is null when the file could not be read that far.</summary>
-public sealed record AgentListing(string Name, DefinitionRootKind Root, string? Description, AgentListingState State, DefinitionProblem? Problem);
+/// <param name="Model">The agent's <c>model:</c>, when it is ready and has one.</param>
+public sealed record AgentListing(string Name, DefinitionRootKind Root, string? Description, AgentListingState State, DefinitionProblem? Problem, string? Model = null);
 
 /// <summary>Thrown by the parsers for a file Saffron cannot use. <see cref="Line"/> is the file's line, 1-based, when known.</summary>
 public sealed class DefinitionFormatException : Exception

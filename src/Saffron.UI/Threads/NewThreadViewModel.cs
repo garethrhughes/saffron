@@ -13,7 +13,7 @@ using Saffron.UI.Workspace;
 namespace Saffron.UI.Threads;
 
 /// <summary>Which of the row's chips has its list open (feature 0004, section 9.2).</summary>
-public enum ChipMenu { None, Project, Location, Base }
+public enum ChipMenu { None, Project, Location, Base, Agent }
 
 /// <summary>
 /// The New thread screen (docs/design/WsNew.dc.html). No thread exists while it is open: the record is
@@ -44,6 +44,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private bool _applyingDraft;
     private CancellationTokenSource? _startCancel;
     private ITimer? _slowTimer;
+    private IReadOnlyList<AgentChoice> _agents = [];
 
     public NewThreadViewModel(ThreadServices services, IWorkspaceService workspace, ThreadSource source)
     {
@@ -54,6 +55,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
         Composer.RemoveProjectCommand = RemoveProjectCommand;
+        ToggleAgentMenuCommand = new AsyncRelayCommand(ToggleAgentMenuAsync, () => CanChangePlacement);
+        Composer.ChipShaper = ShapeChip;
         OpenFolderKeyCap = services.Keyboard.Describe(WorkspaceViewModel.OpenFolderChord);
     }
 
@@ -105,14 +108,30 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     /// The one line under the chips (DQ-53, DQ-54): why a worktree could not be made, "Making a worktree…" while one is
     /// made, or why the agent works in the project folder. Empty when there is nothing to say.
     /// </summary>
-    public string StatusLine => Failure is { } failure ? RunSentences.ForBlock(failure, _services.Providers.Words) ?? string.Empty
+    public string StatusLine => AgentProblem is { } problem ? problem
+        : Failure is { } failure ? RunSentences.ForBlock(failure, _services.Providers.Words) ?? string.Empty
         : IsMakingWorktree ? (IsSlow ? $"{PlaceSentences.MakingWorktree} {PlaceSentences.LargeCheckouts}" : PlaceSentences.MakingWorktree)
         : _options?.Unavailable is { } reason ? PlaceSentences.ForUnavailable(reason)
         : string.Empty;
 
     public bool HasStatusLine => StatusLine.Length > 0;
 
-    public bool StatusIsDanger => Failure is not null;
+    public bool StatusIsDanger => Failure is not null || AgentProblem is not null;
+
+    /// <summary>
+    /// The agent chosen on the agent chip (feature 0007, section 5); null is the built-in assistant. Kept only for the
+    /// source it was chosen in: another project has other agents.
+    /// </summary>
+    [ObservableProperty]
+    public partial AgentChoice? ChosenAgent { get; private set; }
+
+    /// <summary>Why the chosen agent could not be loaded when the thread was to start, in <c>danger</c> under the chips (AC-7).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(StatusIsDanger))]
+    public partial string? AgentProblem { get; private set; }
+
+    /// <summary>Opens or closes the agent chip's list, read afresh from the files each time it opens.</summary>
+    public IAsyncRelayCommand ToggleAgentMenuCommand { get; }
 
     /// <summary>The ghost Cancel at the line's end while a worktree is made (DQ-54).</summary>
     public bool ShowsCancel => IsMakingWorktree;
@@ -328,6 +347,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     private static string TitleOf(ChipMenu menu) => menu switch
     {
+        ChipMenu.Agent => AgentSentences.List,
         ChipMenu.Project => PlaceSentences.ProjectsList,
         ChipMenu.Location => PlaceSentences.LocationList,
         _ => PlaceSentences.BaseList,
@@ -338,6 +358,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         ChipMenu.Project => ProjectItems(),
         ChipMenu.Location => LocationItems(),
         ChipMenu.Base => BaseItems(),
+        ChipMenu.Agent => AgentItems(),
         _ => [],
     };
 
@@ -403,6 +424,66 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private void CancelStart() => _startCancel?.Cancel();
 
     /// <summary>Another project, or the Scratchpad: the engine selects its new-thread form, which replaces this one.</summary>
+    /// <summary>The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5).</summary>
+    private IEnumerable<PopoverItem> AgentItems()
+    {
+        AgentOrigin? section = null;
+        foreach (AgentChoice agent in _agents)
+        {
+            if (agent.Origin != AgentOrigin.BuiltIn && agent.Origin != section)
+            {
+                section = agent.Origin;
+                yield return PopoverItem.Section(agent.Origin == AgentOrigin.Project ? AgentSentences.ThisProject : AgentSentences.EveryProject);
+            }
+
+            bool current = ChosenAgent is { } chosen ? chosen == agent : agent.Origin == AgentOrigin.BuiltIn;
+            yield return PopoverItem.Option(
+                agent.Name, new RelayCommand(() => ChooseAgent(agent)), isCurrent: current,
+                detail: agent.Unavailable ?? agent.Description ?? string.Empty, detailIsWarning: !agent.CanChoose, isEnabled: agent.CanChoose);
+        }
+    }
+
+    private async Task ToggleAgentMenuAsync()
+    {
+        if (OpenMenu == ChipMenu.Agent)
+        {
+            Close(byKeyboard: false);
+            return;
+        }
+
+        ThreadSource source = Source;
+        IReadOnlyList<AgentChoice> agents = await Task.Run(() => _services.Threads.ListAgentsAsync(source, CancellationToken.None)).ConfigureAwait(false);
+        _services.Ui.Post(() =>
+        {
+            if (Equals(source, Source) && OpenMenu != ChipMenu.Agent)
+            {
+                _agents = agents;
+                Toggle(ChipMenu.Agent);
+            }
+        });
+    }
+
+    /// <summary>Only an agent the list offers and can run is chosen, and only before the thread starts. The built-in is no choice.</summary>
+    public void ChooseAgent(AgentChoice agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        Close(byKeyboard: false);
+        if (CanChangePlacement && agent.CanChoose)
+        {
+            ChosenAgent = agent.Origin == AgentOrigin.BuiltIn ? null : agent;
+            AgentProblem = null;
+            Composer.RefreshChips();
+        }
+    }
+
+    /// <summary>The agent chip names the chosen agent and opens its list; the model chip shows the agent's model when it has one.</summary>
+    private ComposerChipView ShapeChip(ComposerChipView chip) => chip.Id switch
+    {
+        ComposerChipIds.Agent when chip.HasMenu => chip with { Label = ChosenAgent?.Name ?? chip.Label, Command = ToggleAgentMenuCommand },
+        ComposerChipIds.Model when ChosenAgent?.Model is string model => chip with { Label = model },
+        _ => chip,
+    };
+
     private void ChooseSource(ThreadSource source)
     {
         Close(byKeyboard: false);
@@ -528,7 +609,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             BeginMakingWorktree(cancel);
         }
 
-        Task<StartThreadResult> call = Task.Run(() => placement is null
+        string? agent = ChosenAgent?.Name;
+        AgentProblem = null;
+        Task<StartThreadResult> call = Task.Run(() => agent is not null
+            ? _services.Threads.StartAsync(Source, text, placement, agent, placement is null ? CancellationToken.None : cancel.Token)
+            : placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)
             : _services.Threads.StartAsync(Source, text, placement, cancel.Token));
         StartThreadResult result;
@@ -563,6 +648,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             // DQ-54: the text comes back editable, with the reason in danger under the chips; it can be sent again.
             _services.Ui.Post(() => Failure = placeRefused.Reason);
+        }
+        else if (result is AgentRefused agentRefused)
+        {
+            // AC-7: nothing was created; the draft is kept and the line under the chips says what is wrong with the file.
+            _services.Ui.Post(() => AgentProblem = AgentSentences.Refused(agentRefused.Reason));
         }
         else if (result is ThreadRefused refused)
         {

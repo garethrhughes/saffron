@@ -52,6 +52,7 @@ public sealed partial class NewThreadView : ContentView
         ChipMenu.Project => ProjectChip,
         ChipMenu.Location => LocationChip,
         ChipMenu.Base => BaseChip,
+        ChipMenu.Agent => ComposerPart.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Agent),
         _ => null,
     };
 }

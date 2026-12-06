@@ -55,6 +55,10 @@ public sealed partial class ComposerView : ContentView
         return natural <= Metrics.Composer.InputMaxHeight;
     }
 
+    /// <summary>The drawn button of the chip <paramref name="id"/>, when it has a choice: where its list is anchored.</summary>
+    public Controls.ContentButton? ChipButton(string id) =>
+        ChipRow.Children.OfType<Controls.ContentButton>().FirstOrDefault(button => button.BindingContext is ComposerChipView chip && chip.Id == id);
+
     /// <summary>Puts keyboard focus in the input: where Escape in the Changes panel sends it (feature 0005, section 10.4).</summary>
     public bool FocusInput() => Input.Focus();
 

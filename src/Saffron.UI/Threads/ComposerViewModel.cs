@@ -176,11 +176,22 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool OffersProviders => RunSentences.BlockLeadsToProviders(Block);
 
+    private IReadOnlyList<ComposerChip> _chips = [];
+
+    /// <summary>The form's own say over a chip as drawn: the new thread's chosen agent, its model and its menu (feature 0007, section 5).</summary>
+    public Func<ComposerChipView, ComposerChipView>? ChipShaper { get; set; }
+
     public void Apply(ComposerState state)
     {
+        ArgumentNullException.ThrowIfNull(state);
         Block = state.Block;
-        Chips = [.. state.Chips.Select(ComposerChipView.Of)];
+        _chips = state.Chips;
+        RefreshChips();
     }
+
+    /// <summary>Draws the chips again from the engine's last state, through <see cref="ChipShaper"/>.</summary>
+    public void RefreshChips() =>
+        Chips = [.. _chips.Select(ComposerChipView.Of).Select(chip => ChipShaper?.Invoke(chip) ?? chip)];
 
     /// <summary>
     /// A key pressed in the input. Returns true when the composer used it, so the input must not also type it.

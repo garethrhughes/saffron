@@ -14,8 +14,8 @@
         <!-- A chip with a choice: a bordered button with a chevron (its list is a later slice, DQ-20). A literal thing is in Geist Mono. -->
         <DataTemplate x:Key="ChipTemplate" x:DataType="t:ComposerChipView">
             <c:ContentButton Variant="Chip" VerticalOptions="Center"
-                             d:DesignId.Id="{Binding DesignId}"
-                             SemanticProperties.Description="{Binding Label}">
+                             d:DesignId.Id="{Binding DesignId}" Command="{Binding Command}"
+                             SemanticProperties.Description="{Binding AccessibleName}">
                 <Border StrokeThickness="{x:Static d:Metrics+Composer.ChipBorder}"
                         Stroke="{DynamicResource Color.BorderColor}"
                         Padding="{x:Static d:Metrics+Composer.ChipPadding}">
@@ -165,7 +165,7 @@
 
                 <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto"
                       ColumnSpacing="{x:Static d:Metrics+Composer.ChipGap}">
-                    <HorizontalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Composer.ChipGap}"
+                    <HorizontalStackLayout x:Name="ChipRow" Grid.Column="0" Spacing="{x:Static d:Metrics+Composer.ChipGap}"
                                            VerticalOptions="Center"
                                            BindableLayout.ItemsSource="{Binding Chips}"
                                            BindableLayout.ItemTemplateSelector="{StaticResource Chips}" />

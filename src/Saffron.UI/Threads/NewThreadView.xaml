@@ -90,7 +90,7 @@
         <Grid Grid.Row="2" Padding="{x:Static d:Metrics+Composer.OuterPadding}">
             <VerticalStackLayout Spacing="{x:Static d:Metrics+Composer.NewThreadOuterGap}"
                                  MaximumWidthRequest="{x:Static d:Metrics+Composer.NewThreadMaxWidth}">
-                <t:ComposerView BindingContext="{Binding Composer}" />
+                <t:ComposerView x:Name="ComposerPart" BindingContext="{Binding Composer}" />
 
                 <Grid x:Name="UnderRow" Padding="{x:Static d:Metrics+Composer.UnderRowPadding}" ColumnDefinitions="Auto,*,Auto"
                       ColumnSpacing="{x:Static d:Metrics+Composer.ChipGap}">

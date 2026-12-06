@@ -215,7 +215,7 @@ public sealed class FakeThreadService : IThreadService
         return await StartAsync(source, text, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, string? agent, CancellationToken cancellationToken)
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -224,7 +224,7 @@ public sealed class FakeThreadService : IThreadService
 
         return agent is not null && RefuseAgentsWith is string reason
             ? Task.FromResult<StartThreadResult>(new AgentRefused(reason))
-            : StartAsync(source, text, placement, cancellationToken);
+            : placement is null ? StartAsync(source, text, cancellationToken) : StartAsync(source, text, placement, cancellationToken);
     }
 
     public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(Agents);

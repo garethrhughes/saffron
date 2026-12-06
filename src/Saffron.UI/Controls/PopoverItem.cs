@@ -53,6 +53,9 @@ public sealed class PopoverItem
     /// <summary>A key cap at the row's end ("Ctrl O"); empty for none.</summary>
     public string KeyCap { get; private init; } = string.Empty;
 
+    /// <summary>False for a row that is shown but cannot be chosen: an agent with a problem (feature 0007, section 5).</summary>
+    public bool IsEnabled { get; private init; } = true;
+
     /// <summary>Kept while the list is filtered: an action such as "Open folder…", not a thing to find.</summary>
     public bool IsPinned { get; private init; }
 
@@ -77,12 +80,13 @@ public sealed class PopoverItem
 
     /// <summary>The row's accessible name: its words, the current one marked, and the second line when it has one.</summary>
     public string AccessibleName => (IsCurrent ? $"{Label}, current" : Label)
+        + (IsEnabled ? string.Empty : ", unavailable")
         + (HasTrailing ? $", {Trailing}" : string.Empty)
         + (HasDetail ? $". {Detail}" : string.Empty);
 
     public static PopoverItem Option(
         string label, ICommand command, bool isCurrent = false, bool isLiteral = false, string detail = "", bool detailIsWarning = false,
-        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false)
+        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false, bool isEnabled = true)
     {
         ArgumentNullException.ThrowIfNull(command);
         return new(PopoverItemKind.Option, label, command)
@@ -95,6 +99,7 @@ public sealed class PopoverItem
             Trailing = trailing,
             KeyCap = keyCap,
             IsPinned = isPinned,
+            IsEnabled = isEnabled,
         };
     }
 

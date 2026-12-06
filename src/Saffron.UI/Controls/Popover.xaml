@@ -13,7 +13,7 @@
     <ContentView.Resources>
         <DataTemplate x:Key="Option" x:DataType="c:PopoverItem">
             <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding AccessibleName}"
-                             Command="{Binding Command}">
+                             Command="{Binding Command}" IsEnabled="{Binding IsEnabled}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Popover.RowPadding}"
                         MinimumHeightRequest="{x:Static d:Metrics+Popover.RowMinHeight}">
                     <Border.StrokeShape>

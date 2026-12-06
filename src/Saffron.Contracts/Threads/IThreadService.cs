@@ -45,7 +45,7 @@ public interface IThreadService
     /// <paramref name="agent"/> (feature 0007): null is the built-in assistant. The agent and its skills are copied with
     /// the thread; an agent that cannot be loaded returns <see cref="AgentRefused"/> and nothing is created.
     /// </summary>
-    Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, string? agent, CancellationToken cancellationToken);
+    Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken);
 
     /// <summary>The agent chip's menu for a new thread in <paramref name="source"/>: the built-in first, then the project's, then every project's (AC-1, AC-8).</summary>
     Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken);

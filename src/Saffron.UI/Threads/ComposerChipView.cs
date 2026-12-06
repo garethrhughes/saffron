@@ -10,6 +10,17 @@ public sealed record ComposerChipView(string Id, string Label, bool IsLiteral, b
 {
     public bool IsStatic => !HasMenu;
 
+    /// <summary>What pressing the chip does: opens its list. Null for a chip whose list is not built yet.</summary>
+    public System.Windows.Input.ICommand? Command { get; init; }
+
+    /// <summary>The chip's accessible name: what it chooses, then the choice ("Agent, reviewer").</summary>
+    public string AccessibleName => Id switch
+    {
+        ComposerChipIds.Agent => $"Agent, {Label}",
+        ComposerChipIds.Model => $"Model, {Label}",
+        _ => Label,
+    };
+
     /// <summary>The frames' element id for a chip that is a button; a static chip is a span and has none.</summary>
     public string DesignId => HasMenu ? $"button:{Label}" : $"span:{Label}";
 
@@ -43,7 +54,7 @@ public static class ChipWords
         ArgumentNullException.ThrowIfNull(chip);
         return chip switch
         {
-            { Id: ComposerChipIds.Agent, HasMenu: false } => SingleAgent,
+            { Id: ComposerChipIds.Agent, HasMenu: false, Label: BuiltInAgent.Name } => SingleAgent,
             { Id: ComposerChipIds.Permissions, Label: PermissionModes.AskBeforeCommands } => AskBeforeCommands,
             _ => chip.Label,
         };

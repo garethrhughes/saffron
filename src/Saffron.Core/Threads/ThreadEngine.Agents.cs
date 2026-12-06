@@ -33,15 +33,14 @@ internal sealed partial class ThreadEngine
 
     private DefinitionStore Definitions => _definitions ??= new DefinitionStore(yaml);
 
-    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement placement, string? agent, CancellationToken cancellationToken)
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(placement);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         if (agent is null)
         {
-            return StartAsync(source, text, placement, cancellationToken);
+            return placement is null ? StartAsync(source, text, cancellationToken) : StartAsync(source, text, placement, cancellationToken);
         }
 
         return Task.Run(
@@ -72,7 +71,7 @@ internal sealed partial class ThreadEngine
                 AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                 _ => null,
             };
-            choices.Add(new AgentChoice(listing.Name, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable));
+            choices.Add(new AgentChoice(listing.Name, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable, listing.Model));
         }
 
         return choices;
@@ -95,11 +94,12 @@ internal sealed partial class ThreadEngine
         return roots;
     }
 
-    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement placement, LoadedAgent agent, CancellationToken cancellationToken) =>
-        (source, placement.Kind) switch
+    /// <summary>As the start without an agent: no placement is the source's default (the Scratchpad, or the project's own).</summary>
+    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, LoadedAgent agent, CancellationToken cancellationToken) =>
+        (source, placement?.Kind) switch
         {
-            (ScratchpadSource, WorkspaceKind.Scratchpad) => StartCoreAsync(source, text, agent, cancellationToken),
-            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout) => StartProjectOrCancelAsync(project, text, placement, agent, cancellationToken),
+            (ScratchpadSource, WorkspaceKind.Scratchpad or null) => StartCoreAsync(source, text, agent, cancellationToken),
+            (ProjectSource project, WorkspaceKind.Worktree or WorkspaceKind.Checkout or null) => StartProjectOrCancelAsync(project, text, placement, agent, cancellationToken),
             _ => throw new ArgumentException("A Scratchpad thread runs in the Scratchpad, and a project thread in a worktree or the project folder.", nameof(placement)),
         };
 
