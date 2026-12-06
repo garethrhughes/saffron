@@ -1,7 +1,7 @@
 # 0007 — Slice 3a: agent and skill files
 
 **Date:** 2026-12-06
-**Status:** Built on `main`, 2026-12-06 (steps 1 to 5; section 8 lists what is owed). Infosec review not yet run.
+**Status:** Built on `main`, 2026-12-06 (steps 1 to 5; section 8 lists what is owed). Infosec: PASS WITH COMMENTS.
 **Source:** Manual: Gareth Hughes, 2026-12-06, "Lets proceed with 3a today and see how far we get, write the brief",
 after the four-part split ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his
 behalf and accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md), except D-4 and D-8,
@@ -294,7 +294,8 @@ D-6 the limits; D-7 no watcher.
   placeholders following the project list (DQ-8); the composer chips are not in the fidelity suite's boxes.
 - **CLI 2.1.337** is not in `TestedVersions` (R-055); every check here ran on it.
 - **The Windows and Mac Catalyst lockfiles** of `src/Saffron.App` gain YamlDotNet and are not regenerated on Linux.
-- **Infosec review, 2026-12-06: BLOCK, three Medium findings fixed** (M-1 links on the way, M-2 home agents' skills,
+- **Infosec review, 2026-12-06: BLOCK, then PASS WITH COMMENTS on the re-check** (commit 4e0a5e3; N-1 from the
+  re-check, a linked project `.saffron` stopping home agents, fixed after it). **Three Medium findings fixed** (M-1 links on the way, M-2 home agents' skills,
   M-3 YAML aliases; with L-2 the run folder's paths and the agent name). Still open, Low:
   - L-1: an agent's `model:` is not checked against the provider's models (section 1.2 says it is); control
     characters are refused.

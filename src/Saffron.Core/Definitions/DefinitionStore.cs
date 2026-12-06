@@ -60,8 +60,15 @@ public sealed class DefinitionStore(IYamlReader yaml) : IDefinitionStore
 
         foreach (DefinitionRoot root in roots)
         {
+            // A root whose own folders are linked offers nothing, as in the list (infosec re-check, N-1): the next root is
+            // tried, so a repository's linked .saffron cannot stop the user's own agents. A linked file is its problem.
             string file = Path.Combine(root.Path, AgentsFolder, name + ".md");
-            if (File.Exists(file) || IsLink(file) || HasLinkFrom(root.Path, file))
+            if (HasLinkFrom(root.Path, Path.Combine(root.Path, AgentsFolder)))
+            {
+                continue;
+            }
+
+            if (File.Exists(file) || IsLink(file))
             {
                 return await LoadFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
             }

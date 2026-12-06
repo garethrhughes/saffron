@@ -165,9 +165,20 @@ public sealed class DefinitionStoreTests : IDisposable
         File.CreateSymbolicLink(Path.Combine(_home.Path, "agents"), Path.Combine(outside, "agents"));
 
         (await _store.ListAgentsAsync(Both, TestContext.Current.CancellationToken)).ShouldBeEmpty();
-        AgentLoad load = await _store.LoadAgentAsync(Both, "spy", TestContext.Current.CancellationToken);
-        load.Agent.ShouldBeNull();
-        load.Problem!.Reason.ShouldContain("symlink");
+        (await _store.LoadAgentAsync(Both, "spy", TestContext.Current.CancellationToken)).Problem!.Reason.ShouldBe("No agent of this name.");
+    }
+
+    /// <summary>Infosec re-check, N-1: a project's linked .saffron does not stop the user's own agents there.</summary>
+    [Fact]
+    public async Task A_linked_project_folder_still_lets_a_home_agent_start()
+    {
+        string outside = Path.Combine(_folder, "elsewhere");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(Path.GetDirectoryName(_project.Path)!);
+        File.CreateSymbolicLink(_project.Path, outside);
+        WriteAgent(_home, "writer", "Writes");
+
+        (await _store.LoadAgentAsync(Both, "writer", TestContext.Current.CancellationToken)).Agent.ShouldNotBeNull();
     }
 
     [Fact]
