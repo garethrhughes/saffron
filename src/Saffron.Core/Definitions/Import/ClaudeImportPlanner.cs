@@ -75,13 +75,13 @@ internal static class ClaudeImportPlanner
         if (shared is not null)
         {
             skills.Add(shared);
-            conflicts += SkillConflicts(shared);
+            conflicts += Flagged(shared.Name, SkillConflicts(shared), notices);
         }
 
         foreach (PlannedSkill skill in await SkillsAsync(yaml, source, shared is not null, notices, fingerprint, isRegularFile, cancellationToken).ConfigureAwait(false))
         {
             skills.Add(skill);
-            conflicts += SkillConflicts(skill);
+            conflicts += Flagged(skill.Name, SkillConflicts(skill), notices);
         }
 
         List<PlannedAgent> agents = [];
@@ -103,7 +103,7 @@ internal static class ClaudeImportPlanner
                 ConvertedAgent converted = ClaudeFormat.ConvertAgent(yaml, Path.GetFileName(file), DefinitionStore.Decode(bytes), shared is not null, models);
                 agents.Add(new PlannedAgent(converted.Name, file, hash, converted.Plain, converted.Rewritten));
                 notices.AddRange(converted.Notices);
-                conflicts += converted.ConflictLines;
+                conflicts += Flagged(converted.Name, converted.ConflictLines, notices);
             }
             catch (DefinitionFormatException problem)
             {
@@ -261,6 +261,17 @@ internal static class ClaudeImportPlanner
 
         entries.Sort(StringComparer.Ordinal);
         return entries;
+    }
+
+    /// <summary>Names an agent or skill with conflicting lines, so the preview can list them (DQ-87); returns the count.</summary>
+    private static int Flagged(string name, int lines, List<ImportNotice> notices)
+    {
+        if (lines > 0)
+        {
+            notices.Add(new ImportNotice(ImportNoticeKind.ConflictingLines, name, lines.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        return lines;
     }
 
     private static int SkillConflicts(PlannedSkill skill) => skill.Files.Sum(file => Conflicts(file.Plain));

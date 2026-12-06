@@ -70,6 +70,9 @@ public static class TextStyles
     public const string ComposerInput = "Text.ComposerInput";
     public const string Mono11 = "Text.Mono11";
     public const string Mono12 = "Text.Mono12";
+
+    /// <summary>AgentsSheet: the names a finding opens to, Geist Mono 12 that wraps (DQ-87).</summary>
+    public const string Mono12Wrap = "Text.Mono12Wrap";
     public const string MonoChip = "Text.MonoChip";
     public const string KeyCap = "Text.KeyCap";
     public const string TopBarName = "Text.TopBarName";
@@ -161,6 +164,7 @@ public static class TextStyles
         new(ComposerInput, Fonts.Geist400, 14, InheritedLineHeight),
         new(Mono11, Fonts.GeistMono400, 11, InheritedLineHeight),
         new(Mono12, Fonts.GeistMono400, 12, InheritedLineHeight),
+        new(Mono12Wrap, Fonts.GeistMono400, 12, InheritedLineHeight, SingleLine: false),
         new(MonoChip, Fonts.GeistMono400, 12, InheritedLineHeight),
         new(KeyCap, Fonts.GeistMono400, 11, KeyCapLineHeight),
         new(TopBarName, Fonts.Geist600, 13, InheritedLineHeight, TrackingEm: -0.005),

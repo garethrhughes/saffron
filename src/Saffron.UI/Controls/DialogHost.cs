@@ -23,6 +23,7 @@ public sealed class DialogHost : ContentView
     private readonly Border _box;
     private readonly VerticalStackLayout _parts;
     private readonly List<Button> _buttons = [];
+    private readonly List<FindingRow> _findings = [];
     private Action? _restoreFocus;
 
     public DialogHost()
@@ -88,9 +89,13 @@ public sealed class DialogHost : ContentView
         {
             Show(Presenter?.Current);
         }
-        else if (args.PropertyName == nameof(DialogPresenter.FocusIndex))
+        else if (args.PropertyName is nameof(DialogPresenter.FocusIndex) or nameof(DialogPresenter.FocusedFinding))
         {
             FocusButton();
+        }
+        else if (args.PropertyName == nameof(DialogPresenter.OpenFindings))
+        {
+            ShowOpenFindings();
         }
     }
 
@@ -103,6 +108,7 @@ public sealed class DialogHost : ContentView
                 IsVisible = false;
                 _parts.Clear();
                 _buttons.Clear();
+                _findings.Clear();
                 Action? restore = _restoreFocus;
                 _restoreFocus = null;
                 restore?.Invoke();
@@ -125,7 +131,13 @@ public sealed class DialogHost : ContentView
     {
         _parts.Clear();
         _buttons.Clear();
-        _box.WidthRequest = request.Width == DialogWidth.Wide ? Metrics.Dialog.WideWidth : Metrics.Dialog.Width;
+        _findings.Clear();
+        _box.WidthRequest = request.Width switch
+        {
+            DialogWidth.Wide => Metrics.Dialog.WideWidth,
+            DialogWidth.Import => Metrics.ImportDialog.Width,
+            _ => Metrics.Dialog.Width,
+        };
 
         Label title = new() { Text = request.Title };
         title.SetDynamicResource(StyleProperty, TextStyles.DialogTitle);
@@ -136,6 +148,29 @@ public sealed class DialogHost : ContentView
         foreach (IReadOnlyList<DialogRun> warning in request.Warnings)
         {
             _parts.Add(WarningRow(warning));
+        }
+
+        if (request.FindingRows.Count > 0)
+        {
+            VerticalStackLayout list = new() { Spacing = 0, Margin = request.Note is null ? default : Metrics.ImportDialog.ListMargin };
+            for (int index = 0; index < request.FindingRows.Count; index++)
+            {
+                FindingRow finding = FindingFor(request.FindingRows[index], index);
+                _findings.Add(finding);
+                list.Add(finding.Button);
+            }
+
+            _parts.Add(list);
+            ShowOpenFindings();
+        }
+
+        if (request.Note is { } note)
+        {
+            Label line = Paragraph(note);
+            line.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
+            line.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            line.Margin = Metrics.ImportDialog.NoteMargin;
+            _parts.Add(line);
         }
 
         HorizontalStackLayout row = new()
@@ -162,6 +197,7 @@ public sealed class DialogHost : ContentView
         {
             DialogButtonKind.Raised => TextButtonKind.Raised,
             DialogButtonKind.Danger => TextButtonKind.Danger,
+            DialogButtonKind.Filled => TextButtonKind.Filled,
             _ => TextButtonKind.Plain,
         }));
         button.Clicked += (_, _) => Presenter?.Choose(index);
@@ -171,10 +207,113 @@ public sealed class DialogHost : ContentView
 
     private void FocusButton()
     {
-        if (Presenter is { Current: not null } presenter && presenter.FocusIndex >= 0 && presenter.FocusIndex < _buttons.Count)
+        if (Presenter is not { Current: not null } presenter)
+        {
+            return;
+        }
+
+        if (presenter.FocusedFinding >= 0 && presenter.FocusedFinding < _findings.Count)
+        {
+            _findings[presenter.FocusedFinding].Button.Focus();
+        }
+        else if (presenter.FocusIndex >= 0 && presenter.FocusIndex < _buttons.Count)
         {
             _buttons[presenter.FocusIndex].Focus();
         }
+    }
+
+    /// <summary>A finding's row as drawn: the button, its chevron and its names.</summary>
+    private sealed record FindingRow(ContentButton Button, Microsoft.Maui.Controls.Shapes.Path Chevron, Label Names);
+
+    private void ShowOpenFindings()
+    {
+        for (int index = 0; index < _findings.Count; index++)
+        {
+            bool open = Presenter?.IsOpen(index) == true;
+            _findings[index].Names.IsVisible = open;
+            Icon.SetData(_findings[index].Chevron, open ? IconPaths.Chevron : IconPaths.ChevronRight);
+        }
+    }
+
+    /// <summary>
+    /// A row of the import dialog (AgentsSheet, DQ-87): a 1px border-light rule above, 7 above and below; the 14px mark in a
+    /// 16 column, the count in Geist Mono 12 right-aligned in at least 22, the words at 13, the 12px chevron; 10 apart.
+    /// Open, the names in Geist Mono 12, secondary, 2 under it and 52 in.
+    /// </summary>
+    private FindingRow FindingFor(DialogFinding finding, int index)
+    {
+        (string Data, string Colour) mark = finding.Mark switch
+        {
+            DialogFindingMark.Ok => (IconPaths.Check, "Color.Ok"),
+            DialogFindingMark.Left => (IconPaths.Cross, "Color.TextSecondary"),
+            DialogFindingMark.Warn => (IconPaths.Warn, "Color.Warn"),
+            _ => (IconPaths.Info, "Color.TextSecondary"),
+        };
+        Microsoft.Maui.Controls.Shapes.Path icon = new() { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        Icon.SetData(icon, mark.Data);
+        Icon.SetSize(icon, Metrics.ImportDialog.MarkSize);
+        Icon.SetStrokeWidth(icon, Metrics.ImportDialog.MarkStroke);
+        icon.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, mark.Colour);
+        AutomationProperties.SetIsInAccessibleTree(icon, false);
+
+        Label count = new()
+        {
+            Text = finding.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            HorizontalTextAlignment = TextAlignment.End,
+            VerticalOptions = LayoutOptions.Center,
+            MinimumWidthRequest = Metrics.ImportDialog.CountWidth,
+        };
+        count.SetDynamicResource(StyleProperty, TextStyles.Mono12);
+        count.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+
+        Label words = new() { Text = finding.Text, VerticalOptions = LayoutOptions.Center };
+        words.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
+        words.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+
+        Microsoft.Maui.Controls.Shapes.Path chevron = new() { VerticalOptions = LayoutOptions.Center };
+        Icon.SetSize(chevron, Metrics.ImportDialog.ChevronSize);
+        Icon.SetStrokeWidth(chevron, Metrics.ImportDialog.ChevronStroke);
+        chevron.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, "Color.TextSecondary");
+        AutomationProperties.SetIsInAccessibleTree(chevron, false);
+
+        Grid line = new()
+        {
+            ColumnSpacing = Metrics.ImportDialog.RowGap,
+            ColumnDefinitions =
+            [
+                new ColumnDefinition(Metrics.ImportDialog.MarkColumn),
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto),
+            ],
+        };
+        line.Add(icon, 0, 0);
+        line.Add(count, 1, 0);
+        line.Add(words, 2, 0);
+        line.Add(chevron, 3, 0);
+
+        Label names = new() { Text = string.Join(", ", finding.Names), Margin = Metrics.ImportDialog.NamesMargin, IsVisible = false };
+        names.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
+        names.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+
+        BoxView rule = new() { HeightRequest = Metrics.ImportDialog.RuleWidth, VerticalOptions = LayoutOptions.Start };
+        rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderLight");
+        VerticalStackLayout face = new() { Padding = Metrics.ImportDialog.RowPadding, Spacing = 0 };
+        face.Add(line);
+        face.Add(names);
+        Grid body = [];
+        body.Add(face);
+        body.Add(rule);
+
+        ContentButton button = new() { Variant = ButtonVariant.FileRow, Content = body };
+        SemanticProperties.SetDescription(button, $"{finding.Count} {finding.Text}");
+        button.Clicked += (_, _) =>
+        {
+            Presenter?.FindingFocusMoved(index);
+            Presenter?.ToggleFinding(index);
+        };
+        button.Focused += (_, _) => Presenter?.FindingFocusMoved(index);
+        return new FindingRow(button, chevron, names);
     }
 
     private static Grid WarningRow(IReadOnlyList<DialogRun> runs)
@@ -213,6 +352,11 @@ public sealed class DialogHost : ContentView
                 case DialogRunStyle.Mono:
                     span.FontFamily = Fonts.GeistMono400;
                     span.FontSize = Metrics.Dialog.MonoSize;
+                    break;
+                case DialogRunStyle.Literal:
+                    span.FontFamily = Fonts.GeistMono400;
+                    span.FontSize = Metrics.ImportDialog.LiteralSize;
+                    span.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
                     break;
                 default:
                     break;

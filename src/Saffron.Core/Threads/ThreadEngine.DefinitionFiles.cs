@@ -172,9 +172,9 @@ internal sealed partial class ThreadEngine
             return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"The file is larger than {DefinitionStore.MaxAgentBytes / 1024} KiB.");
         }
 
-        if (ProblemOf(definition, text) is string problem)
+        if (RefusalOf(definition, text) is DefinitionFormatException problem)
         {
-            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, problem);
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, problem.Message, problem.Line);
         }
 
         if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, file))
@@ -245,7 +245,7 @@ internal sealed partial class ThreadEngine
         catch (DefinitionFormatException refused)
         {
             // The parser's own reason, never "cannot be written" (infosec 3d, L-4).
-            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, new DefinitionProblem(Path.GetFileName(Shown(definition)), refused.Line, refused.Message).ToString());
+            return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, refused.Message, refused.Line);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -257,9 +257,12 @@ internal sealed partial class ThreadEngine
     /// Why Saffron's own parser refuses <paramref name="text"/>, with its line; null when it loads. An agent may be renamed
     /// by its <c>name:</c> (the file follows), so its name is checked against itself; a skill's must stay its folder's.
     /// </summary>
-    private string? ProblemOf(DefinitionRef definition, string text)
+    private string? ProblemOf(DefinitionRef definition, string text) =>
+        RefusalOf(definition, text) is { } problem ? new DefinitionProblem(Path.GetFileName(Shown(definition)), problem.Line, problem.Message).ToString() : null;
+
+    /// <summary>The parser's refusal of <paramref name="text"/>, with its line; null when it loads.</summary>
+    private DefinitionFormatException? RefusalOf(DefinitionRef definition, string text)
     {
-        string shown = Path.GetFileName(Shown(definition));
         try
         {
             if (definition.Kind == DefinitionKind.Agent)
@@ -275,7 +278,7 @@ internal sealed partial class ThreadEngine
         }
         catch (DefinitionFormatException problem)
         {
-            return new DefinitionProblem(shown, problem.Line, problem.Message).ToString();
+            return problem;
         }
     }
 

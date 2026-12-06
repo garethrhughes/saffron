@@ -88,7 +88,7 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.Mono12, TextStyles.Mono12Wrap, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark]);
     }
 
     [Fact]

@@ -41,7 +41,7 @@ internal sealed partial class ThreadEngine
 
                 if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
                 {
-                    return new ImportRefused(ImportRefusal.NothingToImport);
+                    return new ImportRefused(ImportRefusal.NothingToImport, planned.Plan.From);
                 }
 
                 DateTimeOffset now = time.GetUtcNow();
@@ -68,7 +68,8 @@ internal sealed partial class ThreadEngine
                 List<string> skills = [.. planned.Writes(skill: true)];
                 ImportPreviewed(logger, agents.Count, skills.Count, planned.Notices.Count, planned.Plan.ConflictLines);
                 return (ImportPreviewResult)new ImportPreview(
-                    previewId, planned.Plan.From, planned.Target, planned.ProjectName, agents, skills, planned.Notices, planned.Plan.ConflictLines);
+                    previewId, planned.Plan.From, planned.Target, planned.ProjectName, agents, skills, planned.Notices, planned.Plan.ConflictLines,
+                    skills.Contains(ClaudeFormat.SharedSkill, StringComparer.Ordinal) ? ClaudeFormat.SharedSkill : null);
             },
             CancellationToken.None);
     }
