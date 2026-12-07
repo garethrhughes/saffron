@@ -131,7 +131,7 @@ public sealed class ParserTests
         string patch = "diff --git a/f b/f\ndeleted file mode 100644\nindex aaaa..0000\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-a file\n"
             + "diff --git a/f b/f\nnew file mode 120000\nindex 0000..bbbb\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+target\n\\ No newline at end of file\n";
 
-        ParsedPatch parsed = PatchParser.Parse(Bytes(patch), 100, cut: false);
+        ParsedPatch parsed = PatchParser.Parse(Bytes(patch), 100, cut: false, mostSections: 2);
 
         parsed.Lines.ShouldBe(
         [
@@ -139,6 +139,17 @@ public sealed class ParserTests
             new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1 @@", 0, 1), new PatchLine(PatchMarkers.Added, "target", null, 1),
             new PatchLine(PatchMarkers.Note, "No newline at end of file", null, null),
         ]);
+    }
+
+    [Fact]
+    public void A_patch_with_more_sections_than_its_file_has_is_refused()
+    {
+        // Infosec L-1: the file "docs" deleted and "docs/run.sh" added, both matched by the path "docs".
+        string patch = "diff --git a/docs b/docs\ndeleted file mode 100644\n--- a/docs\n+++ /dev/null\n@@ -1 +0,0 @@\n-a file\n"
+            + "diff --git a/docs/run.sh b/docs/run.sh\nnew file mode 100755\n--- /dev/null\n+++ b/docs/run.sh\n@@ -0,0 +1 @@\n+#!/bin/sh\n";
+
+        Should.Throw<FormatException>(() => PatchParser.Parse(Bytes(patch), 100, cut: false));
+        Should.Throw<FormatException>(() => PatchParser.Parse(Bytes(patch + patch), 100, cut: false, mostSections: 2));
     }
 
     [Fact]

@@ -185,8 +185,12 @@ public static class GitCommands
     public static IReadOnlyList<string> DeleteRefs(string store) => [NoPager, GitDir + store, "update-ref", "--stdin", "-z"];
 
     /// <summary>Command 14: the files that differ between two snapshot commits.</summary>
-    public static IReadOnlyList<string> ChangedFiles(string store, string fromCommit, string toCommit, string scope) => Scoped(
-        [NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", FindRenames, RenameLimit, "--no-ext-diff", "--no-textconv", fromCommit, toCommit], scope);
+    /// <param name="findRenames">False when looking for renames ran past the budget (infosec M-1): a rename is then a D and an A.</param>
+    public static IReadOnlyList<string> ChangedFiles(string store, string fromCommit, string toCommit, string scope, bool findRenames = true) => Scoped(
+    [
+        NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", .. findRenames ? (string[])[FindRenames, RenameLimit] : [NoRenames],
+        "--no-ext-diff", "--no-textconv", fromCommit, toCommit,
+    ], scope);
 
     /// <summary>Command 15.</summary>
     public static IReadOnlyList<string> BlobSize(string store, string objectId) => [NoPager, GitDir + store, "cat-file", "-s", objectId];
@@ -198,19 +202,24 @@ public static class GitCommands
         "--diff-algorithm=myers", fromCommit, toCommit, PathsFollow, path,
     ];
 
-    /// <summary>Command 16 for a rename (DQ-65): both paths, literal, after <c>--</c>, so git pairs them as the list did.</summary>
-    public static IReadOnlyList<string> RenamePatch(string store, string fromCommit, string toCommit, string oldPath, string path) =>
+    /// <summary>
+    /// Command 16 for a rename (DQ-65): the two blobs, by id, and no path at all (infosec L-1). A literal path also matches
+    /// a folder of that name, so naming the two paths could bring another file's lines into the rename's patch.
+    /// </summary>
+    public static IReadOnlyList<string> RenamePatch(string store, string oldBlob, string newBlob) =>
     [
-        NoPager, LiteralPathspecs, GitDir + store, "diff-tree", "-r", "-p", "-U3", FindRenames, RenameLimit, "--no-ext-diff", "--no-textconv", "--no-color", "--full-index",
-        "--diff-algorithm=myers", fromCommit, toCommit, PathsFollow, oldPath, path,
+        NoPager, GitDir + store, "diff", "-U3", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", "--diff-algorithm=myers", oldBlob, newBlob,
     ];
 
     /// <summary>
-    /// Rename detection (DQ-65, replacing O-10's <c>--no-renames</c>), bounded here and not by a config: past this many
-    /// files on either side git pairs only exact renames, so the cost that grows with the square of the files stays small.
+    /// Rename detection (DQ-65, replacing O-10's <c>--no-renames</c>), bounded here and not by a config. Git compares every
+    /// deleted file with every added one while there are at most the limit's square of such pairs (and one side is within
+    /// the limit); past that it pairs only exact renames. At 100 that is 10,000 pairs, where 1,000 let a million through
+    /// and ran past the diff's budget (infosec M-1); a search that still runs out of time is listed again without it.
     /// </summary>
     private const string FindRenames = "-M";
-    private const string RenameLimit = "-l1000";
+    private const string RenameLimit = "-l100";
+    private const string NoRenames = "--no-renames";
 
     private static IReadOnlyList<string> Scoped(IReadOnlyList<string> arguments, string scope) =>
         scope.Length == 0 ? arguments : [.. arguments, PathsFollow, scope];

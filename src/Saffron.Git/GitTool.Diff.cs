@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using Saffron.Core.Git;
@@ -14,6 +15,9 @@ public sealed partial class GitTool
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    /// <summary>The pairs of snapshots (store, scope and the two commits) whose rename search ran out of time: listed without one.</summary>
+    private readonly ConcurrentDictionary<string, bool> _listedWithoutRenames = new(StringComparer.Ordinal);
+
     public async Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
@@ -22,9 +26,17 @@ public sealed partial class GitTool
         ArgumentOutOfRangeException.ThrowIfNegative(mostFiles);
         string git = SnapshotGit();
         StoreSession store = await DiffStoreAsync(git, place, "diff_list", fromCommit, toCommit, cancellationToken).ConfigureAwait(false);
-        GitRun listed = await _runner.RunAsync(
-            git, "diff_list", GitCommands.ChangedFiles(place.StoreDirectory, fromCommit, toCommit, place.Scope), readOnly: true, store.Drivers, _options.DiffTimeout, cancellationToken,
-            new GitCall(new StoreCall(Diff: true), MostOutputBytes: _options.MostListOutputBytes)).ConfigureAwait(false);
+        string pair = string.Join('\0', place.StoreDirectory, place.Scope, fromCommit, toCommit);
+        bool findRenames = !_listedWithoutRenames.ContainsKey(pair);
+        GitRun listed = await ListAsync(git, store, fromCommit, toCommit, findRenames, cancellationToken).ConfigureAwait(false);
+        if (findRenames && listed.TimedOut)
+        {
+            // Infosec M-1: looking for renames ran past the budget. The pair is listed without it, now and from now on, so
+            // the entries keep their places (a file's id is its place in the list).
+            _listedWithoutRenames.TryAdd(pair, true);
+            listed = await ListAsync(git, store, fromCommit, toCommit, findRenames: false, cancellationToken).ConfigureAwait(false);
+        }
+
         if (listed is { OutputTooLarge: true, TimedOut: false })
         {
             return new ChangeList([], 0, TooLargeToList: true);
@@ -38,6 +50,11 @@ public sealed partial class GitTool
         return new ChangeList(entries.Count <= mostFiles ? entries : [.. entries.Take(mostFiles)], entries.Count, TooLargeToList: false);
     }
 
+    private Task<GitRun> ListAsync(string git, StoreSession store, string fromCommit, string toCommit, bool findRenames, CancellationToken cancellationToken) =>
+        _runner.RunAsync(
+            git, "diff_list", GitCommands.ChangedFiles(store.Place.StoreDirectory, fromCommit, toCommit, store.Place.Scope, findRenames), readOnly: true, store.Drivers,
+            _options.DiffTimeout, cancellationToken, new GitCall(new StoreCall(Diff: true), MostOutputBytes: _options.MostListOutputBytes));
+
     public async Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
@@ -47,8 +64,7 @@ public sealed partial class GitTool
         ArgumentNullException.ThrowIfNull(limits);
         string git = SnapshotGit();
         StoreSession store = await DiffStoreAsync(git, place, "diff_patch", fromCommit, toCommit, cancellationToken).ConfigureAwait(false);
-        string? oldPath = entry.Change == RawChange.Renamed ? PathText(entry.OldPath.Span) : null;
-        if (!IsObjectId(entry.OldId) || !IsObjectId(entry.NewId) || PathText(entry.Path.Span) is not string path || (entry.Change == RawChange.Renamed && oldPath is null))
+        if (!IsObjectId(entry.OldId) || !IsObjectId(entry.NewId) || PathText(entry.Path.Span) is not string path)
         {
             // A name that is not UTF-8 cannot be handed back to git through .NET (R-047).
             throw Fail("diff_patch", SnapshotCodes.GitFailed);
@@ -68,8 +84,9 @@ public sealed partial class GitTool
             return new FilePatch(Binary: false, oldBytes, newBytes, TooLarge: false, [], TotalLines: 0, TotalIsAtLeast: false);
         }
 
+        bool renamed = entry.Change == RawChange.Renamed;
         GitRun patch = await _runner.RunAsync(
-            git, "diff_patch", oldPath is null ? GitCommands.Patch(place.StoreDirectory, fromCommit, toCommit, path) : GitCommands.RenamePatch(place.StoreDirectory, fromCommit, toCommit, oldPath, path),
+            git, "diff_patch", renamed ? GitCommands.RenamePatch(place.StoreDirectory, entry.OldId, entry.NewId) : GitCommands.Patch(place.StoreDirectory, fromCommit, toCommit, path),
             readOnly: true, store.Drivers, _options.DiffTimeout, cancellationToken,
             new GitCall(new StoreCall(Diff: true), MostOutputBytes: limits.MostOutputBytes)).ConfigureAwait(false);
         bool cut = patch is { OutputTooLarge: true, TimedOut: false, ExitCode: 0 };
@@ -80,7 +97,10 @@ public sealed partial class GitTool
 
         try
         {
-            ParsedPatch parsed = PatchParser.Parse(patch.Output, limits.MostLines, cut);
+            // Infosec L-1: a literal path also matches a folder of that name. A patch with more sections than its own file has
+            // (two for a change of type, Z2d-7) holds another file's lines, and is not shown as this file's.
+            int mostSections = entry.Change == RawChange.TypeChanged ? 2 : 1;
+            ParsedPatch parsed = PatchParser.Parse(patch.Output, limits.MostLines, cut, mostSections);
             return new FilePatch(parsed.Binary, oldBytes, newBytes, TooLarge: false, parsed.Binary ? [] : parsed.Lines, parsed.Binary ? 0 : parsed.TotalLines, TotalIsAtLeast: cut);
         }
         catch (FormatException)

@@ -20,11 +20,14 @@ internal static class PatchParser
 {
     private static readonly byte[] HunkStart = "@@ -"u8.ToArray();
     private static readonly byte[] BinaryStart = "Binary files "u8.ToArray();
+    private static readonly byte[] SectionStart = "diff --git "u8.ToArray();
 
     /// <param name="cut">The output reached its bound: a last line with no newline is half a line, and is dropped.</param>
-    /// <exception cref="FormatException">A hunk header that is not <c>@@ -a[,b] +c[,d] @@</c>.</exception>
-    public static ParsedPatch Parse(ReadOnlySpan<byte> output, int mostLines, bool cut)
+    /// <param name="mostSections">How many files' sections the patch may hold (infosec L-1): one, or two for a change of type.</param>
+    /// <exception cref="FormatException">A hunk header that is not <c>@@ -a[,b] +c[,d] @@</c>, or more sections than <paramref name="mostSections"/>.</exception>
+    public static ParsedPatch Parse(ReadOnlySpan<byte> output, int mostLines, bool cut, int mostSections = 1)
     {
+        int sections = 0;
         List<PatchLine> lines = [];
         int total = 0;
         bool binary = false;
@@ -91,6 +94,10 @@ internal static class PatchParser
             {
                 inHeader = true;
                 binary |= line.StartsWith(BinaryStart);
+                if (line.StartsWith(SectionStart) && ++sections > mostSections)
+                {
+                    throw new FormatException();
+                }
             }
         }
 
