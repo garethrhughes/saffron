@@ -1,7 +1,9 @@
 # 0003 — Changes pass a named reviewer before Saffron commits them
 
 **Date:** 2026-12-07
-**Status:** Proposed. Asked for by Gareth Hughes, 2026-12-07: "is it possible to say changes have to be checked by X
+**Status:** Accepted (Gareth Hughes, 2026-12-07): P-1 "Yes"; P-2 "Own settings is fine for now"; P-3 "Lets ship a
+default basic code reviewer and developer agents for defaults and with a default workflow". Recorded as
+[ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md). Asked for by Gareth Hughes, 2026-12-07: "is it possible to say changes have to be checked by X
 agent before being committed? So a reviewer has to check to pass it?"
 **Author:** Claude (Opus 5.5), from [review 0001](../reviews/0001-slice-3-code-review.md)
 **Related ADRs:** [0010](../decisions/0010-workflow-format-v1.md) (workflow blocks),
@@ -73,6 +75,21 @@ The Commit panel and the `publish` block show, before anything is committed, the
 changes and their outcomes. For example: developer ✓, checks ✓, reviewer — (not run), infosec ✓. A rule's missing
 reviewer is the first line. The data is already in the event log; this is a summary of it.
 
+### D. Shipped defaults (P-3)
+
+Saffron ships a basic `developer` agent, a basic code `reviewer` agent, and a default workflow, "Build with review"
+(section B; it is the plan's "Feature cycle" template in its first form). They are a third, read-only root,
+**Saffron's own**, below the project's and the home folder's: a project or home agent of the same name wins, as
+today. To change one, the user duplicates it into their own folder. A shipped agent is listed with its root, like any
+other.
+
+A new project's review rule names the shipped `reviewer` (section A). With P-1, "Commit without review" is always
+there, so the default never locks a project. The user can turn the rule off or point it at another agent in the
+project's settings.
+
+The shipped files are versioned with the app. A thread copies them when it starts, as it copies any agent, so an
+update never changes a running thread.
+
 ### When each part is built
 
 | Part | Needs | Slice |
@@ -80,6 +97,7 @@ reviewer is the first line. The data is already in the event log; this is a summ
 | C, the steps summary | step events (4a) | 4b, with `gate` |
 | B, the example workflow | `loop`, `if` (4b), `run` (4b) | 4b |
 | A, the review rule | the Commit panel and `publish` | 5 |
+| D, shipped agents and workflow | a read-only root (agents now; the workflow with 4b) | 4b |
 
 ## Alternatives Considered
 
@@ -114,14 +132,14 @@ outcome.
 
 ## Open Questions
 
-For the owner (user-visible behaviour, ADR 0042):
+Answered by the owner, 2026-12-07:
 
-- **P-1. May the user commit anyway?** Recommended: yes, behind "Commit without review", which asks, and records in
-  the thread that the rule was overridden. Without it, a broken reviewer blocks every commit.
-- **P-2. Where the binding rule lives.** Recommended: the user's settings for the project. The repository's
-  `.saffron/` only suggests one, and a suggestion can only add a reviewer.
-- **P-3. The default for a new project.** Recommended: no rule. Saffron offers "Require a review before commit" when
-  a project has a `reviewer` agent.
+- **P-1. May the user commit anyway?** "Yes": behind "Commit without review", which asks and records the override
+  in the thread.
+- **P-2. Where the binding rule lives.** "Own settings is fine for now": the user's settings for the project. A
+  repository's `.saffron/` may only suggest a rule, and only add a reviewer.
+- **P-3. The default for a new project.** Ship a basic `developer` and `reviewer` and a default workflow (section D).
+  Read as: a new project's rule names the shipped `reviewer`, which the user can turn off.
 
 Accepted on record unless the owner says otherwise:
 
@@ -144,3 +162,6 @@ steps summary (C).
 7. The example workflow "Build with review" checks the developer's named tests with a `run` step before the reviewer
    runs.
 8. Without a rule, committing works as before.
+9. Saffron lists its shipped `developer`, `reviewer` and "Build with review" under Saffron's own root, read-only; a
+   project or home file of the same name wins, and Duplicate copies one into the user's folder.
+10. A new project's review rule names the shipped `reviewer`, and can be turned off in its settings.
