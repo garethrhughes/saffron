@@ -6,7 +6,6 @@ built" that the build does not match is built as a change, and listed in its str
 checks its frames. Where an answer's text and a frame disagree, the frame wins (the delta says so). The sentences are
 used as the delta writes them, contractions included; vendor words stay in the adapter (AGENTS.md).
 
-Status and what is left are recorded at the end when the streams are merged.
 
 ## Streams
 
@@ -77,3 +76,21 @@ Frames `AgentsMarkdown`, `AgentsSheet`, `Agents`.
 
 - DQ-23's extras (for later, the delta says).
 - The side-panel row's context menu stays GTK's native menu (accepted until the popover can be a context menu).
+
+## Status (2026-12-07)
+
+All five streams are built and merged on `main`; ADR [0049](../decisions/0049-applying-the-2026-12-07-design-answers.md)
+records what changed outside the UI. Build, 4,248 tests, format, the privacy guard, the geometry check (WsNew, Main,
+MainMinimum, Providers, WsFailed, WsApproval, Agents, and the new AgentsMarkdown and ThreadReturned, in three themes)
+and the drive scripts for slices 1 to 2d pass. The WsFailed known design defect is gone (raised buttons are 33 px). The
+infosec review passed with comments (one Medium, five Lows), all fixed.
+
+Left:
+
+- DQ-77's composer line, and the count in "Too many files changed to list" (asked again: DQ-95, DQ-97).
+- The splitter and a remembered panel width (DQ-9); Terminal in the header (a later slice), so the last narrowing step
+  is checked by unit tests only.
+- No geometry expectations for the Tools Saffron runs card, the ⋯ menu or the popovers.
+- AgentsMarkdown compares y, w and h only for View, Form and Discard (GTK draws text widths in whole pixels; two frames
+  draw the group 0.5 px apart, DQ-93).
+- New design questions DQ-89 to DQ-107 are in the designer note.

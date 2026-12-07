@@ -28,8 +28,8 @@ files, is in four parts** ([0048](docs/decisions/0048-slice-3-in-four-parts.md))
 3b, declared output, is built (2026-12-07; [feature 0008](docs/features/0008-slice-3b-declared-output.md), spawn contract 11;
 infosec passed with comments, fixed; the returned block is a placeholder, DQ-86).
 3c, import, is built (2026-12-07; [feature 0009](docs/features/0009-slice-3c-import.md)): **slice 3's exit is met** (the imported
-`developer` returned valid JSON live); infosec passed with comments, fixed; the import dialog is a placeholder, DQ-87. 3d, the Agents and skills destination, is built (2026-12-07; [feature 0010](docs/features/0010-slice-3d-agents-screen.md): the
-Markdown view, save, Try in a thread; geometry within 1 px; infosec passed with comments, fixed; Save's place is a placeholder, DQ-88). Slice 3's live scenarios pass in `check-live.sh` (the agents launch, 2026-12-07; brief 0010, section 9). A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
+`developer` returned valid JSON live); infosec passed with comments, fixed; 3d, the Agents and skills destination, is built (2026-12-07; [feature 0010](docs/features/0010-slice-3d-agents-screen.md): the
+Markdown view, save, Try in a thread; geometry within 1 px; infosec passed with comments, fixed). Slice 3's live scenarios pass in `check-live.sh` (the agents launch, 2026-12-07; brief 0010, section 9). **The designer's 2026-12-07 answers are built** (DQ-65 to DQ-88, which replaces the placeholders DQ-86 to DQ-88; [build plan](docs/design/DELTA-2026-12-07-build-plan.md), [0049](docs/decisions/0049-applying-the-2026-12-07-design-answers.md); infosec passed with comments, fixed); DQ-89 to DQ-107 are open with the designer. A `.deb` builds (`dotnet publish src/Saffron.App.Linux -c Release -r linux-x64 --self-contained
 -p:CreateDeb=true`) and installs on Ubuntu 24.04; releases are not set up yet. CI is green on Linux; the Windows and Mac Catalyst jobs are off by the
 owner's decision of 2026-12-03 ([docs/ci.md](docs/ci.md)).
 
