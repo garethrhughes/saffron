@@ -8,6 +8,7 @@ public sealed class ManualTimeProvider : TimeProvider
 {
     private readonly Lock _gate = new();
     private readonly List<ManualTimer> _timers = [];
+    private readonly List<(long DueTicks, TaskCompletionSource Armed)> _armedWaiters = [];
     private DateTimeOffset _now;
     private long _elapsedTicks;
 
@@ -45,6 +46,25 @@ public sealed class ManualTimeProvider : TimeProvider
         return timer;
     }
 
+    /// <summary>
+    /// Completes once a timer is armed to fire at <paramref name="timestamp"/> (on <see cref="GetTimestamp"/>'s clock), or at
+    /// once if one is: a definite signal that code under test is waiting for that moment, in place of a delay.
+    /// </summary>
+    public Task ArmedAtAsync(long timestamp, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (_timers.Any(timer => timer.DueTicks == timestamp))
+            {
+                return Task.CompletedTask;
+            }
+
+            TaskCompletionSource armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _armedWaiters.Add((timestamp, armed));
+            return armed.Task.WaitAsync(cancellationToken);
+        }
+    }
+
     /// <summary>Moves the clock forward, firing every timer that falls due on the way, each at its own moment.</summary>
     public void Advance(TimeSpan by)
     {
@@ -75,6 +95,16 @@ public sealed class ManualTimeProvider : TimeProvider
         }
     }
 
+    /// <summary>Called under the lock when a timer is armed.</summary>
+    private void SignalArmed(long dueTicks)
+    {
+        foreach ((long waitedFor, TaskCompletionSource armed) in _armedWaiters.Where(waiter => waiter.DueTicks == dueTicks).ToList())
+        {
+            _armedWaiters.Remove((waitedFor, armed));
+            armed.TrySetResult();
+        }
+    }
+
     private void MoveTo(long elapsedTicks)
     {
         _now += TimeSpan.FromTicks(elapsedTicks - _elapsedTicks);
@@ -97,6 +127,7 @@ public sealed class ManualTimeProvider : TimeProvider
                 {
                     DueTicks = owner._elapsedTicks + dueTime.Ticks;
                     owner._timers.Add(this);
+                    owner.SignalArmed(DueTicks);
                 }
             }
 
@@ -113,6 +144,7 @@ public sealed class ManualTimeProvider : TimeProvider
             else
             {
                 DueTicks += _period.Ticks;
+                owner.SignalArmed(DueTicks);
             }
         }
 

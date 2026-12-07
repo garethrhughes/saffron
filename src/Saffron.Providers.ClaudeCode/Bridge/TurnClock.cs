@@ -101,6 +101,19 @@ public sealed class TurnClock(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// <see cref="Deadline"/> and <see cref="Changed"/> read together, under one lock: any change after the deadline was
+    /// computed completes the returned task, and it is complete by the time the change returns (only its continuations run
+    /// later). A waiter whose timer fires checks it to tell a deadline that has passed from one that went stale first.
+    /// </summary>
+    public (long Deadline, Task Changed) Read(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling)
+    {
+        lock (_gate)
+        {
+            return (Deadline(open, idleDeadline, ceiling), _changed.Task);
+        }
+    }
+
     /// <summary>Called under the lock.</summary>
     private void Signal()
     {

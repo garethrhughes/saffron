@@ -413,33 +413,62 @@ public sealed class BridgedTurnTests : IDisposable
         _fixture.Log.Lines.ShouldContain(line => line.Contains("Unexpected control request from the CLI: can_use_tool", StringComparison.Ordinal));
     }
 
-    /// <summary>AC-5: while a request waits there is no idle or tool timer at all, for a day; the ceiling then runs from the allow.</summary>
+    /// <summary>
+    /// AC-5: while a request waits there is no idle or tool timer at all, for a day; the ceiling then runs from the allow.
+    /// Every step waits on a definite signal: the test reads the stream itself and makes the CLI's call itself, so the
+    /// order is fixed (CI runs 47789864042 and 47792803214 failed on a timer armed before the request, fired after it).
+    /// </summary>
     [Fact]
     public async Task A_pending_request_suspends_idle_and_the_tool_ceiling_and_the_ceiling_runs_from_the_allow()
     {
-        FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall("bash-ask-every-call"));
+        string[] script = UpToTheFirstCall("bash-ask-every-call");
+        FakeChildProcess process = _fixture.EnqueueBridged(script, ask: false);
         process.ExitsWhenInputCloses = false;
         TaskCompletionSource<PermissionDecision> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.Host.Decide = (_, _) => answer.Task;
-        Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
-        await WaitForAsync(() => _fixture.Host.Requests.Count == 1);
-
-        for (int hour = 0; hour < 24; hour++)
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Host.Decide = (_, _) =>
         {
-            _fixture.Time.Advance(TimeSpan.FromHours(1));
-            await Task.Delay(5, Token);
+            asked.TrySetResult();
+            return answer.Task;
+        };
+        TimeSpan ceiling = TurnTimeouts.Default.ToolCeiling;
+        long openedAt = _fixture.Time.GetTimestamp();
+        await using IAsyncEnumerator<ProviderEvent> stream = _fixture.Provider.StreamAsync(_fixture.ToolRequest(), _fixture.Host, Token).GetAsyncEnumerator(Token);
+        List<ProviderEvent> events = [];
+        while (events.LastOrDefault() is not ToolCallStarted && await stream.MoveNextAsync())
+        {
+            events.Add(stream.Current);
         }
 
-        turn.IsCompleted.ShouldBeFalse();
-        answer.SetResult(new PermissionAllowed());
-        await WaitForAsync(() => _fixture.Replies.Count == 1);
-        _fixture.Time.Advance(TurnTimeouts.Default.ToolCeiling - TimeSpan.FromMilliseconds(1));
-        await Task.Delay(100, Token);
-        turn.IsCompleted.ShouldBeFalse();
-        _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+        // The call is open and the CLI has not asked yet: the loop waits for the ceiling counted from the open.
+        Task<List<ProviderEvent>> turn = RestAsync(stream, events);
+        await _fixture.Time.ArmedAtAsync(openedAt + Core.Timing.Deadline.Ticks(_fixture.Time, ceiling), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        (string tool, string arguments, string? meta) = AdapterFixture.BridgeCalls(script[^1]).ShouldHaveSingleItem();
+        Task<BridgeReply> reply = _fixture.Hub.Runs[^1].CallAsync(tool, arguments, meta, CancellationToken.None);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
 
-        List<ProviderEvent> events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        // At once: that timer fires now, as the loop may still be on its way to see the request.
+        _fixture.Time.Advance(TimeSpan.FromHours(24));
+        long allowedAt = _fixture.Time.GetTimestamp();
+        answer.SetResult(new PermissionAllowed());
+
+        (await reply.WaitAsync(TimeSpan.FromSeconds(20), Token)).Text.ShouldBe("{\"behavior\":\"allow\"}");
+        await _fixture.Time.ArmedAtAsync(allowedAt + Core.Timing.Deadline.Ticks(_fixture.Time, ceiling), Token).WaitAsync(TimeSpan.FromSeconds(20), Token);
+        turn.IsCompleted.ShouldBeFalse();
+        _fixture.Time.Advance(ceiling);
+
+        events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
         events[^1].ShouldBe(new TurnFailed(RunErrorKind.TimedOut, Retryable: true, RetryAfter: null, "tool_timeout"));
+    }
+
+    private static async Task<List<ProviderEvent>> RestAsync(IAsyncEnumerator<ProviderEvent> stream, List<ProviderEvent> events)
+    {
+        while (await stream.MoveNextAsync())
+        {
+            events.Add(stream.Current);
+        }
+
+        return events;
     }
 
     [Fact]
@@ -470,6 +499,23 @@ public sealed class BridgedTurnTests : IDisposable
         clock.Deadline([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30))
             .ShouldBe(_fixture.Time.GetTimestamp() + Core.Timing.Deadline.Ticks(_fixture.Time, TimeSpan.FromMinutes(30)));
         clock.Deadline([], idleDeadline: 5, TimeSpan.FromMinutes(30)).ShouldBe(5);
+    }
+
+    /// <summary>
+    /// CI runs 47789864042 and 47792803214: a deadline read before a request started must be known stale the moment it
+    /// starts, so a timer that fires after the start is never taken for the turn's deadline.
+    /// </summary>
+    [Fact]
+    public void A_deadline_read_before_a_request_started_is_stale_as_soon_as_it_starts()
+    {
+        TurnClock clock = new(_fixture.Time);
+        long openedAt = _fixture.Time.GetTimestamp();
+        (long due, Task changed) = clock.Read([("c1", openedAt)], idleDeadline: 5, TimeSpan.FromMinutes(30));
+
+        clock.RequestStarted();
+
+        changed.IsCompleted.ShouldBeTrue();
+        due.ShouldBe(openedAt + Core.Timing.Deadline.Ticks(_fixture.Time, TimeSpan.FromMinutes(30)));
     }
 
     private static async Task WaitForAsync(Func<bool> condition)
