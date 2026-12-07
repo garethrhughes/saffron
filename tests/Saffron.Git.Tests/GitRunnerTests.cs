@@ -18,8 +18,15 @@ public sealed class GitRunnerTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static GitRunner Runner(Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? starting = null, int mostOutputBytes = 1 << 20, Action? observingStreams = null) => new(
-        new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, Starting = starting, MostOutputBytes = mostOutputBytes, ObservingStreams = observingStreams },
+    private static GitRunner Runner(Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? starting = null, int mostOutputBytes = 1 << 20, Action? observingStreams = null, Action? streamsObserved = null) => new(
+        new GitOptions
+        {
+            PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" },
+            Starting = starting,
+            MostOutputBytes = mostOutputBytes,
+            ObservingStreams = observingStreams,
+            StreamsObserved = streamsObserved,
+        },
         NullLogger.Instance);
 
     [Fact]
@@ -56,8 +63,9 @@ public sealed class GitRunnerTests
         // a process the kill does not reach (its parent has gone, so it is no longer in the tree) keeps the pipes open
         // and leaves a file just before it lets go of them.
         // Issue #19: every step waits on a signal. The shell names itself through a FIFO once that stray is forked, and the
-        // run is cancelled then. The runner says when, the shell killed and gone, it starts waiting for the streams: the run
-        // must not have returned at that point, and the stray is let go (through a second FIFO) only after it.
+        // run is cancelled then. The runner says when, the shell killed and gone, it starts waiting for the streams, and the
+        // stray is let go (through a second FIFO) only after that. The runner says again when the wait is over; whether the
+        // stray had let go by then is taken at that moment. A wait that does not wait is over before the stray is let go.
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
         string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
         try
@@ -69,19 +77,18 @@ public sealed class GitRunnerTests
             MakeFifo(hold);
             using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
             TaskCompletionSource observing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<bool> letGoWhenObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            Task<GitRun> run = Runner(observingStreams: () => observing.TrySetResult()).RunAsync(
+            Task<GitRun> run = Runner(observingStreams: () => observing.TrySetResult(), streamsObserved: () => letGoWhenObserved.TrySetResult(File.Exists(left))).RunAsync(
                 Shell, "test", ["-c", "( ( read -r _ < \"$3\"; : > \"$1\" ) & ); echo $$ > \"$2\"; exec sleep infinity", "sh", left, started, hold], readOnly: true, [], Patience, cancel.Token);
             await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience, Token);
             await cancel.CancelAsync();
 
-            // A runner that does not wait for the streams never gets here; one that does is held here by the stray.
             await observing.Task.WaitAsync(Patience, Token);
-            run.IsCompleted.ShouldBeFalse("the run returned while a stray still held its streams");
             await Task.Run(() => File.WriteAllText(hold, "go\n"), Token).WaitAsync(Patience, Token);
 
             await Should.ThrowAsync<OperationCanceledException>(() => run);
-            File.Exists(left).ShouldBeTrue();
+            (await letGoWhenObserved.Task.WaitAsync(Patience, Token)).ShouldBeTrue("the wait for the streams was over while a stray still held them");
         }
         finally
         {

@@ -155,6 +155,7 @@ public sealed class BridgeHostTests
 
         exitCode.ShouldBe(0);
         watchdog.HasFired.ShouldBeFalse();
+        bridge.Error.ToString().ShouldNotContain("hub_lost");
         await bridge.DisposeAsync();
     }
 

@@ -103,6 +103,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             {
                 // Review R17: the three stream tasks are seen to their end before the process is disposed under them.
                 await ObserveAsync(options.ObservingStreams, input, output, error).ConfigureAwait(false);
+                options.StreamsObserved?.Invoke();
                 cancellationToken.ThrowIfCancellationRequested();
             }
 

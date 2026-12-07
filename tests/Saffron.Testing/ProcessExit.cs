@@ -6,13 +6,16 @@ namespace Saffron.Testing;
 /// <summary>
 /// Issue #19: a test waits for a real process to end on the kernel's own signal, a pidfd that becomes readable when the
 /// process exits, in place of looking at <c>/proc</c> again and again. The pidfd is opened while the process is known to
-/// run, so a pid reused afterwards is never mistaken for it.
+/// run, so a pid reused afterwards is never mistaken for it. <c>pidfd_open</c> needs glibc 2.36 or later (Ubuntu 24.04 has
+/// 2.39) and Linux 5.3.
 /// </summary>
 [SupportedOSPlatform("linux")]
 public static partial class ProcessExit
 {
     private const string LibC = "libc";
     private const short PollIn = 0x001;
+    private const short PollError = 0x008;
+    private const short PollInvalid = 0x020;
     private const int NoSuchProcess = 3;
     private const int Interrupted = 4;
 
@@ -33,16 +36,27 @@ public static partial class ProcessExit
     public static Task WhenAllEndedAsync(IEnumerable<ProcessExitHandle> handles, TimeSpan hangGuard) =>
         Task.WhenAll(handles.Select(handle => handle.EndedAsync(hangGuard)));
 
-    /// <summary>Blocks until the pidfd is readable (the process has exited) or <paramref name="milliseconds"/> pass; true when it exited.</summary>
+    /// <summary>
+    /// Blocks until the pidfd is readable (the process has exited) or <paramref name="milliseconds"/> pass; true when it
+    /// exited. A poll cut short by a signal resumes with the time left. An invalid or failed descriptor throws.
+    /// </summary>
     internal static bool PollEnded(int descriptor, int milliseconds)
     {
+        long until = Environment.TickCount64 + milliseconds;
         PollDescriptor entry = new() { Descriptor = descriptor, Events = PollIn };
         while (true)
         {
-            int ready = poll(ref entry, 1, milliseconds);
+            int left = (int)Math.Max(0, until - Environment.TickCount64);
+            entry.ReturnedEvents = 0;
+            int ready = poll(ref entry, 1, left);
             if (ready > 0)
             {
-                return true;
+                if ((entry.ReturnedEvents & (PollError | PollInvalid)) != 0)
+                {
+                    throw new InvalidOperationException($"poll reported events 0x{entry.ReturnedEvents:x} on the pidfd.");
+                }
+
+                return (entry.ReturnedEvents & PollIn) != 0;
             }
 
             if (ready == 0)
@@ -91,17 +105,21 @@ public sealed class ProcessExitHandle : IDisposable
     /// Completes when the process has exited (a zombie not yet reaped counts as ended). <paramref name="hangGuard"/> only
     /// turns a hang into a failure: nothing waits it out to let something catch up.
     /// </summary>
-    public Task EndedAsync(TimeSpan hangGuard) => Task.Factory.StartNew(
-        () =>
-        {
-            if (!ProcessExit.PollEnded(_descriptor, (int)hangGuard.TotalMilliseconds))
+    public Task EndedAsync(TimeSpan hangGuard)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        return Task.Factory.StartNew(
+            () =>
             {
-                throw new TimeoutException("The process did not end.");
-            }
-        },
-        CancellationToken.None,
-        TaskCreationOptions.LongRunning,
-        TaskScheduler.Default);
+                if (!ProcessExit.PollEnded(_descriptor, (int)hangGuard.TotalMilliseconds))
+                {
+                    throw new TimeoutException("The process did not end.");
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+    }
 
     public void Dispose()
     {

@@ -162,7 +162,8 @@ public sealed class StatxFileIdentityReaderTests : IDisposable
         bool returned;
         try
         {
-            // A hang guard only: a read that does not block returns at once; one that blocks never would.
+            // A bound on a call that must not block: a read that does not block returns at once, and one that blocks never
+            // would. The 5 s result decides the outcome (returned or not), so it is not a wait for anything to catch up.
             await fromFifo.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             returned = true;
         }

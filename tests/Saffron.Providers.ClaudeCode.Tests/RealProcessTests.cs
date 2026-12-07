@@ -27,6 +27,7 @@ public sealed class RealProcessTests : IDisposable
     private readonly FakeFileIdentityReader _files = new();
     private readonly RuntimePin? _pin;
 
+    // Linux only, where Unix was before: macOS has no pidfd, and its CI job is off (owner, 2026-12-03).
     private const string LinuxOnly = "The stand-in CLI is a shell script, and the test reads /proc and pidfds: Linux only.";
 
     /// <summary>Only turns a process that never ends into a failure; nothing waits it out.</summary>

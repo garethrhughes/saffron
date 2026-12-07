@@ -77,4 +77,7 @@ public sealed record GitOptions
     /// only (issue #19: the point a test waits on instead of a pause). Carries nothing. The heads never set it.
     /// </summary>
     internal Action? ObservingStreams { get; init; }
+
+    /// <summary>Called once that wait is over, before the cancelled run returns, for tests only. Carries nothing. The heads never set it.</summary>
+    internal Action? StreamsObserved { get; init; }
 }

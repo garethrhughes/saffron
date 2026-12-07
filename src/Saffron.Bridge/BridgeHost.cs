@@ -55,7 +55,12 @@ public static class BridgeHost
                 watching = connected.Gone.ContinueWith(
                     async _ =>
                     {
-                        await ReportAsync(error, BridgeCodes.HubLost).ConfigureAwait(false);
+                        // A connection we closed ourselves, the runtime having closed our input first, is not a lost hub.
+                        if (server.InputOpen)
+                        {
+                            await ReportAsync(error, BridgeCodes.HubLost).ConfigureAwait(false);
+                        }
+
                         Watch(server, watchdog);
                     },
                     CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();

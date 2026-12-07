@@ -22,7 +22,8 @@ done
 IFS= read -r first_line
 env | cut -d= -f1 | sort > "$here/environment-names"
 # The children are started and their pid files written before the init line: the init (the turn's SessionStarted) is the
-# test's signal that they exist (issue #19), so the test never looks for the files again and again.
+# test's signal that they exist (issue #19), so the test never looks for the files again and again. The trap comes
+# first on purpose: the children inherit the ignored TERM, so only the tree kill's SIGKILL ends them.
 case "$mode" in
   deaf)
     trap '' TERM HUP INT

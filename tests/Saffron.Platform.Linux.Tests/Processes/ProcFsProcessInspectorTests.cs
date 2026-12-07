@@ -229,7 +229,7 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
         await ReadyAsync(recorded, "up");
         await ReadyAsync(other, "up");
         ProcessFacts leader = _inspector.Read(recorded.Id).ShouldNotBeNull();
-        List<ProcessExitHandle> members = [.. _inspector.InSession(recorded.Id, User).Select(ProcessExit.Watch).OfType<ProcessExitHandle>()];
+        List<ProcessExitHandle> members = WatchSession(recorded.Id);
 
         ProcessSweepResult result = ProcessSweep.Run(
             [new ProcessMark(new RunId("run-1"), leader.Pid, leader.SessionId, leader.StartTicks, _inspector.BootId!)], _inspector, User);
@@ -267,6 +267,33 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
 
     /// <summary>The path the kernel names the process's executable by: what its maps say.</summary>
     private static string ExecutableOf(int pid) => File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: false)!.FullName;
+
+    /// <summary>
+    /// A watch on each process in <paramref name="session"/>, each opened while it is still that session's: a pid that
+    /// ended and was reused between the listing and the open is never watched.
+    /// </summary>
+    private List<ProcessExitHandle> WatchSession(int session)
+    {
+        List<ProcessExitHandle> watched = [];
+        foreach (int pid in _inspector.InSession(session, User))
+        {
+            if (ProcessExit.Watch(pid) is not ProcessExitHandle handle)
+            {
+                continue;
+            }
+
+            if (_inspector.Read(pid)?.SessionId == session)
+            {
+                watched.Add(handle);
+            }
+            else
+            {
+                handle.Dispose();
+            }
+        }
+
+        return watched;
+    }
 
     /// <summary>The next line <paramref name="process"/> writes; the patience only turns one never written into a failure.</summary>
     private static async Task<string?> ReadLineAsync(Process process) =>

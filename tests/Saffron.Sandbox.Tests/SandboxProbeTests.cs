@@ -480,20 +480,22 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task P4_output_arrives_line_by_line_while_the_command_runs()
     {
-        // Issue #19: after each of its first two lines the command waits on a FIFO that the test opens only once that line
-        // has reached it. Output held back until the end would never let the command go on (it times out instead).
-        string gate = Path.Combine(_rig.Work, "gate");
+        // Issue #19: after each of its first two lines the command waits on its own FIFO (one per line, so one hand-off
+        // can never meet the other's writer), which the test opens only once that line has reached it. Output held back
+        // until the end would never let the command go on (it times out instead).
+        string[] gates = [Path.Combine(_rig.Work, "gate1"), Path.Combine(_rig.Work, "gate2")];
         StringBuilder seen = new();
         List<Task> released = [];
         CommandResult result = await _rig.Runner.RunAsync(
-            _rig.Policy, "mkfifo gate; echo 1; read -r _ < gate; echo 2; read -r _ < gate; echo 3", _rig.Work, Wait,
+            _rig.Policy, "mkfifo gate1 gate2; echo 1; read -r _ < gate1; echo 2; read -r _ < gate2; echo 3", _rig.Work, Wait,
             chunk =>
             {
                 int before = seen.ToString().Count(character => character == '\n');
                 seen.Append(chunk);
-                int after = Math.Min(seen.ToString().Count(character => character == '\n'), 2);
+                int after = Math.Min(seen.ToString().Count(character => character == '\n'), gates.Length);
                 for (int line = before; line < after; line++)
                 {
+                    string gate = gates[line];
                     released.Add(Task.Run(() => Release(gate), TestContext.Current.CancellationToken));
                 }
             },
@@ -502,7 +504,7 @@ public sealed class SandboxProbeTests : IDisposable
         result.TimedOut.ShouldBeFalse();
         result.ExitCode.ShouldBe(0);
         seen.ToString().ShouldBe("1\n2\n3\n");
-        await Task.WhenAll(released);
+        await Task.WhenAll(released).WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken);
     }
 
     [Fact]
