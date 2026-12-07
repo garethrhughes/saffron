@@ -579,6 +579,33 @@ public sealed class AgentsDestinationTests : IDisposable
         canDiscard.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// Review 0001 fixes, minor 2: Ctrl+S while the Discard dialog is open starts a save; choosing Discard then must neither
+    /// put the old text back nor open the other file, so the save lands on its own file with the text it wrote.
+    /// </summary>
+    [Fact]
+    public async Task Choosing_Discard_after_a_save_started_under_the_dialog_does_nothing()
+    {
+        Threads.DefinitionFiles[Architect] = new DefinitionDocument(Architect, ".saffron/agents/architect.md", ArchitectText, "architect-v1", null);
+        await ShowAsync();
+        Agents.Text += "\nMore.\n";
+        string edited = Agents.Text;
+        DefinitionRowViewModel architect = Agents.Agents.Single(row => row.Ref == Architect);
+        architect.SelectCommand.Execute(architect);
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        Threads.SaveHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task save = Agents.SaveCommand.ExecuteAsync(null);
+
+        int posts = _harness.Ui.Posts;
+        _harness.Dialogs.Choose(1);
+        await _harness.Ui.Until(() => _harness.Ui.Posts > posts);
+        string textAfterDiscard = Agents.Text;
+        Threads.SaveHold.SetResult();
+        await save;
+
+        (textAfterDiscard, Agents.Name, Agents.Text, Agents.Line, architect.IsSelected).ShouldBe((edited, "developer", edited, SaveLine.Saved, false));
+    }
+
     /// <summary>Review 0001, 3d M3: leaving the destination while a save waits does not ask; the save lands on its file.</summary>
     [Fact]
     public async Task Leaving_the_destination_while_a_save_waits_goes_without_asking_and_the_save_still_lands()

@@ -1044,6 +1044,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         {
             _services.Ui.Post(() =>
             {
+                if (IsSaving)
+                {
+                    // Review 0001 fixes, minor 2: Ctrl+S started a save while the dialog was open. Discard then does
+                    // nothing, as it does while a save waits (3d M3): the save lands on its own file.
+                    return;
+                }
+
                 EditorTextReplacement.Replace(Text, _savedText, value => Text = value);
                 leave();
             });
