@@ -424,10 +424,22 @@ public sealed class FakeThreadService : IThreadService
 
     public DefinitionSaveResult DuplicateResult { get; set; } = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
 
-    public Task<DefinitionSaveResult> DuplicateSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)
+    /// <summary>When set, each duplicate waits for it before it returns.</summary>
+    public Task? DuplicateGate { get; set; }
+
+    public async Task<DefinitionSaveResult> DuplicateSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)
     {
-        Duplicates.Add(skill);
-        return Task.FromResult(DuplicateResult);
+        lock (Duplicates)
+        {
+            Duplicates.Add(skill);
+        }
+
+        if (DuplicateGate is { } gate)
+        {
+            await gate.ConfigureAwait(false);
+        }
+
+        return DuplicateResult;
     }
 
     /// <summary>Each agent a skill was added to; the skill's page then lists it as carrying it, unless <see cref="CarryResult"/> is set.</summary>

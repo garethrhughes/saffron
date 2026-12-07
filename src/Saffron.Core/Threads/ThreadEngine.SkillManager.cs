@@ -28,9 +28,10 @@ internal sealed partial class ThreadEngine
         ImportOriginRecord? origin = await OriginOfAsync(place, page.Ref, cancellationToken).ConfigureAwait(false);
         bool asks = true;
         List<string>? scripts = null;
+        List<SkillFile>? files = null;
         try
         {
-            List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
             scripts = [.. files.Where(file => SkillScripts.IsCode(file.Path, file.Bytes)).Select(file => Shown(file.Path))];
             if (files.Find(file => file.Path == SkillParser.FileName) is SkillFile main)
             {
@@ -39,8 +40,8 @@ internal sealed partial class ThreadEngine
         }
         catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
         {
-            // A skill Saffron cannot load asks, and its code is not listed: the page says what its files are, a subfolder that
-            // cannot be read among them (review 0001, 3e m2).
+            // A skill Saffron cannot load asks. When its files could not all be read, whether it has code is not known, and
+            // Safety says so rather than "none" (review 0001, 3e step 2 m-3); the page says what its files are.
         }
 
         return page with
@@ -48,6 +49,7 @@ internal sealed partial class ThreadEngine
             Origin = origin is null ? null : OriginShown(origin),
             AsksBeforeScripts = asks,
             Scripts = scripts is { Count: > 0 } ? scripts : null,
+            ScriptsUnknown = files is null,
             CanCarry = CanCarry(page.Ref, agents, ProjectHasSkill(place, page.Ref.Name)) is { Count: > 0 } offered ? offered : null,
         };
     }

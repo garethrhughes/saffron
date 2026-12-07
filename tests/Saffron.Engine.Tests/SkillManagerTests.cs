@@ -309,6 +309,28 @@ public sealed class SkillManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task A_skill_whose_files_cannot_all_be_read_says_its_code_is_unknown_and_asks_review_0001_3e_step_2_m3()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are Unix only.");
+        Write("skills/caveman/scripts/count.py", "print(1)\n");
+        string locked = Path.Combine(HomeRoot, "skills", "caveman", "scripts");
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            await _fixture.StartAsync();
+
+            SkillFolder page = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+            (page.ScriptsUnknown, page.Scripts, page.AsksBeforeScripts).ShouldBe((true, (IReadOnlyList<string>?)null, true));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public async Task A_command_that_names_a_carried_skill_that_asks_raises_the_card_with_no_always_allow()
     {
         Write("agents/runner.md", "---\nname: runner\ndescription: Runs it.\ntools: [Bash]\nskills: [caveman]\n---\n\nRun it.\n");

@@ -78,6 +78,39 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     public void Safetys_sentence_names_the_skills_code(string[] scripts, string sentence) =>
         AgentsViewModel.SentenceForScripts(scripts).ShouldBe(sentence);
 
+    /// <summary>Review 0001, 3e step 2 m-3: a skill whose files could not all be read never says it has no code.</summary>
+    [Fact]
+    public async Task A_skill_whose_files_could_not_be_read_does_not_say_it_has_no_code()
+    {
+        Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { Scripts = null, ScriptsUnknown = true };
+        await ShowAsync();
+
+        Agents.ScriptsSentence.ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether this one has any.");
+    }
+
+    /// <summary>Review 0001, 3e step 2 m-4: a second click while Duplicate is on its way does not make a second copy.</summary>
+    [Fact]
+    public async Task Duplicate_clicked_twice_makes_one_copy()
+    {
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Threads.DuplicateGate = gate.Task;
+        await ShowAsync();
+
+        // As ContentButton clicks: only while the command can run.
+        for (int click = 0; click < 2; click++)
+        {
+            if (Agents.DuplicateCommand.CanExecute(null))
+            {
+                Agents.DuplicateCommand.Execute(null);
+            }
+        }
+
+        gate.SetResult();
+
+        await _harness.Ui.Until(() => Agents.Status.Length > 0);
+        Threads.Duplicates.ShouldBe([Caveman]);
+    }
+
     [Fact]
     public async Task The_switch_writes_the_skills_setting_and_shows_it()
     {

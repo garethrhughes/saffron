@@ -35,6 +35,9 @@ public sealed class GitAddressTests
     [InlineData("https://github.com/owner/re\npo")]
     [InlineData("-uhttps://github.com/owner/repo")]
     [InlineData("https://github.com/owner/%2e%2e/x")]
+    [InlineData("https://github.com/owner/../repo")]
+    [InlineData("https://github.com/owner/./repo")]
+    [InlineData("https://github.com/owner/repo/..")]
     [InlineData("")]
     public void Anything_else_is_refused(string typed)
     {

@@ -29,8 +29,8 @@ internal static class SkillPackage
     private const string MacLeftovers = "__MACOSX";
 
     private const int TypeMask = 0xF000;
-    private const int RegularFile = 0x8000;
-    private const int Directory = 0x4000;
+    private const int RegularFileType = 0x8000;
+    private const int FolderType = 0x4000;
 
     /// <summary>A name is checked as a path inside this stand-in folder; nothing is made there.</summary>
     private static readonly string CheckFolder = Path.Combine(Path.GetTempPath(), "saffron-package-check");
@@ -54,7 +54,7 @@ internal static class SkillPackage
             throw Refused("The package isn't a plain file.");
         }
 
-        if (System.IO.Directory.Exists(destination) || File.Exists(destination))
+        if (Directory.Exists(destination) || File.Exists(destination))
         {
             throw new InvalidOperationException("The extraction folder is already there.");
         }
@@ -70,12 +70,12 @@ internal static class SkillPackage
 
             using ZipArchive zip = new(stream, ZipArchiveMode.Read);
             Plan plan = PlanOf(zip);
-            System.IO.Directory.CreateDirectory(destination);
+            Directory.CreateDirectory(destination);
             made = true;
             foreach ((string path, ZipArchiveEntry entry) in plan.Files)
             {
                 string target = Path.Combine(destination, path.Replace('/', Path.DirectorySeparatorChar));
-                System.IO.Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 byte[] bytes = await ReadAsync(entry, cancellationToken).ConfigureAwait(false);
                 await using FileStream written = new(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
                 await written.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
@@ -87,7 +87,7 @@ internal static class SkillPackage
         {
             if (made)
             {
-                System.IO.Directory.Delete(destination, recursive: true);
+                Directory.Delete(destination, recursive: true);
             }
 
             if (failure is ImportFolderException)
@@ -117,9 +117,9 @@ internal static class SkillPackage
             string name = entry.FullName;
             string shown = HiddenCharacters.Replace(name);
             int type = (entry.ExternalAttributes >> 16) & TypeMask;
-            bool folder = name.EndsWith('/') || type == Directory;
+            bool folder = name.EndsWith('/') || type == FolderType;
             string path = name.EndsWith('/') ? name[..^1] : name;
-            if (type != 0 && type != RegularFile && type != Directory)
+            if (type != 0 && type != RegularFileType && type != FolderType)
             {
                 throw Refused($"The package has a link, a device or a pipe: {shown}.");
             }

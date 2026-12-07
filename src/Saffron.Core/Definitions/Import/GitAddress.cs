@@ -28,12 +28,22 @@ public static class GitAddress
         if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(uri.Host)
             || uri.UserInfo.Length > 0 || address.IndexOf('@', Https.Length) >= 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0
             || address.Contains('?', StringComparison.Ordinal) || address.Contains('#', StringComparison.Ordinal)
-            || uri.AbsolutePath.Length <= 1 || uri.AbsolutePath.Split('/').Any(part => part is "." or ".."))
+            || uri.AbsolutePath.Length <= 1 || RawPath(address).Split('/').Any(part => part is "." or ".."))
         {
             return null;
         }
 
         return address;
+    }
+
+    /// <summary>
+    /// The path as typed, from the first <c>/</c> after the host: <see cref="Uri.AbsolutePath"/> has already collapsed
+    /// <c>.</c> and <c>..</c>, so a dot segment is looked for here (review 0001, 3e step 2 n-1).
+    /// </summary>
+    private static string RawPath(string address)
+    {
+        int slash = address.IndexOf('/', Https.Length);
+        return slash < 0 ? string.Empty : address[slash..];
     }
 
     /// <summary>The address as the page shows it: without <c>https://</c>.</summary>

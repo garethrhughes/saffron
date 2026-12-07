@@ -61,9 +61,10 @@ public sealed record SkillFileRow(string Path, SkillFileKind Kind);
 /// <param name="AsksBeforeScripts">Safety's "Ask before running its scripts": its <c>SKILL.md</c>'s <c>scripts:</c> line, ask when absent (section 8).</param>
 /// <param name="Scripts">Its files of code, by path, for Safety's sentence; null is none.</param>
 /// <param name="CanCarry">The place's agents that load, could carry it and do not: what the Add chip offers (section 7); null is none.</param>
+/// <param name="ScriptsUnknown">Its files could not all be read, so whether it has code is not known (review 0001, 3e step 2 m-3); <paramref name="Scripts"/> is then null.</param>
 public sealed record SkillFolder(
     DefinitionRef Ref, string ShownPath, IReadOnlyList<SkillFileRow> Files, IReadOnlyList<string> CarriedBy, SkillOrigin? Origin = null,
-    bool AsksBeforeScripts = true, IReadOnlyList<string>? Scripts = null, IReadOnlyList<string>? CanCarry = null);
+    bool AsksBeforeScripts = true, IReadOnlyList<string>? Scripts = null, IReadOnlyList<string>? CanCarry = null, bool ScriptsUnknown = false);
 
 /// <summary>What a skill was imported from (feature 0012, section 4).</summary>
 public enum SkillSourceKind

@@ -149,6 +149,27 @@ public sealed class SkillSourceImportTests : IAsyncDisposable
         NoScratchLeft.ShouldBeTrue();
     }
 
+    /// <summary>Review 0001, 3e step 2 m-5: a clone cancelled while it fetches leaves no folder behind.</summary>
+    [Fact]
+    public async Task A_clone_cancelled_while_it_fetches_leaves_nothing()
+    {
+        Repository();
+        _fixture.Git.CloneHold = new TaskCompletionSource().Task;
+        await _fixture.StartAsync();
+        using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        Task<ImportPreviewResult> preview = Threads.PreviewSkillGitImportAsync(Place, Address, null, cancel.Token);
+        while (!Directory.Exists(Imports) || !Directory.EnumerateFileSystemEntries(Imports, "*", SearchOption.AllDirectories).Any(entry => entry.EndsWith("SKILL.md", StringComparison.Ordinal)))
+        {
+            await Task.Delay(10, Token);
+        }
+
+        await cancel.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => preview);
+        NoScratchLeft.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData("git@github.com:someone/skills.git")]
     [InlineData("file:///tmp/skills")]

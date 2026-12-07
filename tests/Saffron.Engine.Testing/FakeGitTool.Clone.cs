@@ -51,7 +51,16 @@ public sealed partial class FakeGitTool
         }
 
         Copy(remote.Folder, folder);
-        return Task.FromResult(remote.Commit);
+        return CloneHold is { } hold ? HeldAsync(hold, remote.Commit, cancellationToken) : Task.FromResult(remote.Commit);
+    }
+
+    /// <summary>When set, a clone writes its folder, then waits for this or for its cancellation, as a long fetch would.</summary>
+    public Task? CloneHold { get; set; }
+
+    private static async Task<string> HeldAsync(Task hold, string commit, CancellationToken cancellationToken)
+    {
+        await hold.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return commit;
     }
 
     private static void Copy(string from, string to)

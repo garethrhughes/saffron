@@ -233,6 +233,48 @@ public sealed class SkillPackageTests : IDisposable
         (await RefusedAsync()).ShouldBe("The package is gone, is a link, or is larger than 16 MiB.");
     }
 
+    /// <summary>Review 0001, 3e step 2 m-5: an encrypted entry refuses the whole package before a byte is written.</summary>
+    [Fact]
+    public async Task An_encrypted_entry_refuses_the_package()
+    {
+        Zip(Skill(), Entry("secret.md"));
+        MarkEncrypted("secret.md");
+
+        (await RefusedAsync()).ShouldBe("The package has an encrypted file: secret.md.");
+    }
+
+    /// <summary>Review 0001, 3e step 2 m-5: one entry over 4 MiB alone refuses the package.</summary>
+    [Fact]
+    public async Task One_entry_over_4_MiB_refuses_the_package()
+    {
+        byte[] noise = new byte[(4 * 1024 * 1024) + 1];
+        new Random(11).NextBytes(noise);
+        ZipBytes(("SKILL.md", Encoding.UTF8.GetBytes("---\nname: caveman\ndescription: d\n---\nB\n"), UnixFile), ("big.bin", noise, UnixFile));
+
+        (await RefusedAsync()).ShouldBe("The package is larger than 4 MiB when unpacked.");
+    }
+
+    /// <summary>Sets the encrypted bit of <paramref name="name"/>'s flags in its local header and its central record.</summary>
+    private void MarkEncrypted(string name)
+    {
+        byte[] bytes = File.ReadAllBytes(Archive);
+        byte[] encoded = Encoding.UTF8.GetBytes(name);
+        for (int index = 0; index + 46 < bytes.Length; index++)
+        {
+            uint signature = BitConverter.ToUInt32(bytes, index);
+            if (signature == 0x04034b50 && Matches(bytes, index + 30, encoded, BitConverter.ToUInt16(bytes, index + 26)))
+            {
+                bytes[index + 6] |= 1;
+            }
+            else if (signature == 0x02014b50 && Matches(bytes, index + 46, encoded, BitConverter.ToUInt16(bytes, index + 28)))
+            {
+                bytes[index + 8] |= 1;
+            }
+        }
+
+        File.WriteAllBytes(Archive, bytes);
+    }
+
     /// <summary>Writes a smaller uncompressed size for <paramref name="name"/> into its local header and its central record.</summary>
     private void LieAboutSize(string name, uint size)
     {

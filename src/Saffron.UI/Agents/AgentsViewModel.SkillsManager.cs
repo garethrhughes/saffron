@@ -114,9 +114,14 @@ public sealed partial class AgentsViewModel
     /// <summary>The page's actions are there: the file chooser and the import flows were given.</summary>
     public bool HasSources => _sources is not null;
 
-    /// <summary>Safety's sentence for a skill's files of code: none, one by its path, or the first and how many more.</summary>
-    public static string SentenceForScripts(IReadOnlyList<string>? scripts) => scripts switch
+    /// <summary>
+    /// Safety's sentence for a skill's files of code: none, one by its path, or the first and how many more; or, when its
+    /// files could not all be read (<paramref name="unknown"/>), that it cannot say (review 0001, 3e step 2 m-3).
+    /// </summary>
+    public static string SentenceForScripts(IReadOnlyList<string>? scripts, bool unknown = false) => scripts switch
     {
+        // DQ-D2: placeholder wording, for the designer.
+        _ when unknown => CodeSentence + " Saffron couldn't read all of this one's files, so it can't say whether this one has any.",
         null or { Count: 0 } => CodeSentence + " This one has none.",
         { Count: 1 } => $"{CodeSentence} This one has one: {scripts[0]}.",
         _ => string.Create(CultureInfo.InvariantCulture, $"{CodeSentence} This one has {scripts.Count}: {scripts[0]} and {scripts.Count - 1} more."),
@@ -158,7 +163,7 @@ public sealed partial class AgentsViewModel
         OriginText = folder?.Origin is { } origin ? ImportSentences.Clean(ShownOrigin(origin), MaxOriginShown) : NotImported;
         CanImportAgain = folder?.Origin?.CanImportAgain == true && HasSources;
         AsksBeforeScripts = folder?.AsksBeforeScripts ?? true;
-        ScriptsSentence = SentenceForScripts(folder?.Scripts?.Select(path => ImportSentences.Clean(path)).ToList());
+        ScriptsSentence = SentenceForScripts(folder?.Scripts?.Select(path => ImportSentences.Clean(path)).ToList(), folder?.ScriptsUnknown == true);
     }
 
     /// <summary>The longest origin the page shows, in code points; the line ends in an ellipsis past its width anyway.</summary>
@@ -201,8 +206,26 @@ public sealed partial class AgentsViewModel
         await AfterSkillChangeAsync(result, place, document.Ref).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Duplicate, as an async command: a second click while one is on its way does nothing (review 0001, 3e step 2 m-4).
+    /// With changes in the open file it asks first, and runs the command again once they are discarded.
+    /// </summary>
     [RelayCommand]
-    private void Duplicate() => SwitchThen(() => _ = DuplicateCoreAsync());
+    private Task DuplicateAsync()
+    {
+        if (IsSaving)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (IsDirty)
+        {
+            LeaveThen(() => DuplicateCommand.Execute(null));
+            return Task.CompletedTask;
+        }
+
+        return DuplicateCoreAsync();
+    }
 
     private async Task DuplicateCoreAsync()
     {
