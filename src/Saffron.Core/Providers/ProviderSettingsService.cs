@@ -27,6 +27,7 @@ namespace Saffron.Core.Providers;
 /// current contract version; one at a time, a second caller awaiting the first's result. Only Trusted lets a
 /// turn start.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "_gitGate is a SemaphoreSlim whose wait handle is never asked for, so it holds nothing to free; disposing it under a press still waiting would throw.")]
 internal sealed partial class ProviderSettingsService(
     IProvider provider, ISecretStore secrets, IThreadStore store, EngineLifecycle lifecycle, TimeProvider time, string? homeDirectory, IGitTool git,
     ILogger<ProviderSettingsService> logger) : IProviderSettings
@@ -43,6 +44,13 @@ internal sealed partial class ProviderSettingsService(
     private const string ChangedDuringCheckCode = "refused_changed_during_check";
 
     private readonly Lock _gate = new();
+
+    // L-1 (infosec review of the third round): Check again, Use this git anyway and Stop using it, from the setting's
+    // read or write to git's answer, one at a time, so a stale resolve or a second press cannot undo a later one.
+    private readonly SemaphoreSlim _gitGate = new(1, 1);
+
+    // Resolves finished under _gitGate: a press made before the last of them was made on an answer that is gone.
+    private long _gitResolves;
     private readonly Broadcaster<IReadOnlyList<ProviderCard>> _cards = new();
     private readonly CredentialKind _credential = provider.Credentials.Kinds[0];
     private IReadOnlyList<ModelInfo> _models = [];
@@ -395,6 +403,28 @@ internal sealed partial class ProviderSettingsService(
             cancellationToken);
     }
 
+    // Runs one git step under _gitGate.
+    private async Task<T> InGitGateAsync<T>(Func<Task<T>> step, CancellationToken cancellationToken)
+    {
+        await _gitGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await step().ConfigureAwait(false);
+        }
+        finally
+        {
+            _gitGate.Release();
+        }
+    }
+
+    // Asks git again under _gitGate and counts it.
+    private async Task<GitAvailability> ResolveCountedAsync(GitConsent? consent, CancellationToken cancellationToken)
+    {
+        GitAvailability found = await git.ResolveAsync(consent, cancellationToken).ConfigureAwait(false);
+        Interlocked.Increment(ref _gitResolves);
+        return found;
+    }
+
     /// <summary>
     /// "Use this git anyway" (R-051, the owner's answer of 2026-12-03): the say-so is for the git the last check found, by its
     /// path, version and content, kept as the <c>git.consent</c> setting, and git is checked again with it. A git that is
@@ -403,20 +433,29 @@ internal sealed partial class ProviderSettingsService(
     public Task<GitCard> AllowGitAsync(CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
-        return Task.Run(
-            async () =>
-            {
-                if (git.Availability is not { Status: GitStatus.Unconfirmed, FoundPath: { } found, Sha256: { } digest } waiting)
-                {
-                    return GitCardFrom(git.Availability);
-                }
 
-                GitConsent consent = new(found, waiting.Version, digest);
-                string value = JsonSerializer.Serialize(consent, EventJson.Default.GitConsent);
-                await store.WriteAsync(new WriteCommand([new SetSetting(GitConsentKey, value, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
-                GitConsentGiven(logger, waiting.Code ?? string.Empty, waiting.Version ?? string.Empty);
-                return GitCardFrom(await git.ResolveAsync(consent, cancellationToken).ConfigureAwait(false));
-            },
+        // What the press was made on: the git waiting then, and how many answers had come by then (L-1).
+        GitAvailability pressedOn = git.Availability;
+        long resolvesBefore = Interlocked.Read(ref _gitResolves);
+        return Task.Run(
+            () => InGitGateAsync(
+                async () =>
+                {
+                    // Still the very git the press was made on, with no answer since: otherwise this press is stale (a second
+                    // click, or one that waited behind Stop using it) and is answered with what git is now.
+                    if (git.Availability is not { Status: GitStatus.Unconfirmed, FoundPath: { } found, Sha256: { } digest } waiting
+                        || waiting != pressedOn || Interlocked.Read(ref _gitResolves) != resolvesBefore)
+                    {
+                        return GitCardFrom(git.Availability);
+                    }
+
+                    GitConsent consent = new(found, waiting.Version, digest);
+                    string value = JsonSerializer.Serialize(consent, EventJson.Default.GitConsent);
+                    await store.WriteAsync(new WriteCommand([new SetSetting(GitConsentKey, value, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+                    GitConsentGiven(logger, waiting.Code ?? string.Empty, waiting.Version ?? string.Empty);
+                    return GitCardFrom(await ResolveCountedAsync(consent, cancellationToken).ConfigureAwait(false));
+                },
+                cancellationToken),
             cancellationToken);
     }
 
@@ -428,22 +467,29 @@ internal sealed partial class ProviderSettingsService(
     {
         lifecycle.EnsureReady();
         return Task.Run(
-            async () =>
-            {
-                if (git.Availability is not { ChosenAnyway: true })
+            () => InGitGateAsync(
+                async () =>
                 {
-                    return GitCardFrom(git.Availability);
-                }
+                    // Read inside the gate: a Check again or a press before this one has finished (L-1).
+                    if (git.Availability is not { ChosenAnyway: true })
+                    {
+                        return GitCardFrom(git.Availability);
+                    }
 
-                await store.WriteAsync(new WriteCommand([new SetSetting(GitConsentKey, ValueJson: null, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
-                GitConsentWithdrawn(logger);
-                return GitCardFrom(await git.ResolveAsync(consent: null, cancellationToken).ConfigureAwait(false));
-            },
+                    await store.WriteAsync(new WriteCommand([new SetSetting(GitConsentKey, ValueJson: null, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+                    GitConsentWithdrawn(logger);
+                    return GitCardFrom(await ResolveCountedAsync(consent: null, cancellationToken).ConfigureAwait(false));
+                },
+                cancellationToken),
             cancellationToken);
     }
 
     /// <summary>Finds and pins git with the user's say-so, if one is kept (at every start, and on Check again).</summary>
-    public async Task<GitAvailability> ResolveGitAsync(CancellationToken cancellationToken)
+    public Task<GitAvailability> ResolveGitAsync(CancellationToken cancellationToken) =>
+        InGitGateAsync(() => ResolveWithKeptConsentAsync(cancellationToken), cancellationToken);
+
+    // The setting is read under the gate, so a say-so withdrawn meanwhile is not used (L-1).
+    private async Task<GitAvailability> ResolveWithKeptConsentAsync(CancellationToken cancellationToken)
     {
         GitConsent? consent = null;
         if (await store.ReadSettingAsync(GitConsentKey, cancellationToken).ConfigureAwait(false) is { } json)
@@ -458,7 +504,7 @@ internal sealed partial class ProviderSettingsService(
             }
         }
 
-        return await git.ResolveAsync(consent, cancellationToken).ConfigureAwait(false);
+        return await ResolveCountedAsync(consent, cancellationToken).ConfigureAwait(false);
     }
 
     private GitCard GitCardFrom(GitAvailability found) => new(

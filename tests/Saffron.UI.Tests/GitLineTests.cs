@@ -133,6 +133,43 @@ public sealed class GitLineTests
         (line.IsReady, line.ShowsUseAnyway, line.Sentence).ShouldBe((true, false, "Older than 2.35.2, chosen by you."));
     }
 
+    /// <summary>Infosec review of the third round, L-1: a double click on Use this git anyway asks the engine once.</summary>
+    [Fact]
+    public async Task A_second_press_while_use_this_git_anyway_runs_is_ignored()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, "2.34.1", "/usr/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+        await line.CheckAgainAsync();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Providers.GitAllowHeld = release.Task;
+
+        Task first = line.UseAnywayAsync();
+        Task second = line.UseAnywayAsync();
+        release.SetResult();
+        await Task.WhenAll(first, second);
+
+        harness.World.Providers.GitAllowances.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Stop_using_it_pressed_while_use_this_git_anyway_runs_is_ignored()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, "2.34.1", "/usr/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+        await line.CheckAgainAsync();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Providers.GitAllowHeld = release.Task;
+
+        Task allow = line.UseAnywayAsync();
+        Task stop = line.StopUsingAsync();
+        release.SetResult();
+        await Task.WhenAll(allow, stop);
+
+        harness.World.Providers.GitWithdrawals.ShouldBe(0);
+    }
+
     /// <summary>DQ-105 (frame Details): an older git chosen by you is Ready with its version, its sentence and Stop using it.</summary>
     [Fact]
     public async Task An_older_git_chosen_by_you_is_ready_says_so_and_offers_stop_using_it()
