@@ -85,12 +85,22 @@ MainMinimum, Providers, WsFailed, WsApproval, Agents, and the new AgentsMarkdown
 and the drive scripts for slices 1 to 2d pass. The WsFailed known design defect is gone (raised buttons are 33 px). The
 infosec review passed with comments (one Medium, five Lows), all fixed.
 
+The third round ([DELTA-2026-12-07-design-answers-3.md](DELTA-2026-12-07-design-answers-3.md)) is built apart from the
+import dialog (DQ-106, DQ-107) and the Agents View segment weight (DQ-93), which other streams own: Events always in ⋯
+(DQ-89), drawn tooltips with their keys (DQ-92), the overlaid panel's shadow and close button (DQ-91), the engine's
+bound in "More than 20,000 files changed" (DQ-95), the JSON view and links (DQ-100, DQ-101) and every git state as a
+row with Stop using it (DQ-105). ADR 0049's third-round lines record the engine changes.
+
 Left:
 
-- DQ-77's composer line, and the count in "Too many files changed to list" (asked again: DQ-95, DQ-97).
-- The splitter and a remembered panel width (DQ-9); Terminal in the header (a later slice), so the last narrowing step
-  is checked by unit tests only.
-- No geometry expectations for the Tools Saffron runs card, the ⋯ menu or the popovers.
+- The splitter and a remembered panel width (DQ-9); Terminal in the header (a later slice), so the last narrowing step,
+  and Terminal going first in ⋯ when it leaves the row (DQ-89), are checked by unit tests only or not at all.
+- Drawn tooltips cover the thread header (Changes and the location chip); the Agents screen's Form, Try and Save, the
+  top bar's needs-you pill and a tool row's target still use the platform's tooltip.
+- No geometry expectations for the Tools Saffron runs card, the ⋯ menu, the popovers or a tooltip; Details draws its
+  states as illustrations, not app screens, so it has no geometry file the app can be compared with.
 - AgentsMarkdown compares y, w and h only for View, Form and Discard (GTK draws text widths in whole pixels; two frames
-  draw the group 0.5 px apart, DQ-93).
-- New design questions DQ-89 to DQ-107 are in the designer note.
+  draw the group 0.5 px apart, DQ-93; the weight is another stream's).
+- New design questions from the third round go to the designer note: the ⋯ menu's width (Details and Dialogs draw 240,
+  ThreadHeader 260; built 240), the overlaid panel's background (Details draws panel-bg, the docked frames surface;
+  built surface), and short JSON arrays (Details keeps them on one line; built one value per line).
