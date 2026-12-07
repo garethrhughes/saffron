@@ -60,6 +60,33 @@ public sealed class DefinitionsMigrationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_copy_whose_skill_file_content_is_gone_keeps_the_file_and_reads_as_missing_infosec_L2()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new InsertThreadCopy(Copy("t1", "agent", Skill("rules", File("SKILL.md", "skill"), File("notes/a.md", "a"))))], Flush: true), Token);
+        _fixture.Execute($"DELETE FROM definition_content WHERE hash = '{Hash("a")}'");
+
+        ThreadCopyRecord read = (await store.ReadThreadCopyAsync("t1", Token))!;
+
+        (read.SkillFileMissing, read.Skills.Single().Files.Count).ShouldBe((true, 2));
+    }
+
+    [Fact]
+    public async Task A_workflow_copy_whose_skill_file_content_is_gone_reads_as_missing_infosec_L2()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        WorkflowCopyRecord copy = new(
+            "t1", "cycle", "project", File("cycle.yml", "w"), [new AgentCopyRecord("developer", "project", File("developer.md", "d"))],
+            [Skill("rules", File("SKILL.md", "skill"), File("notes/a.md", "a"))], "{}");
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1")), new InsertWorkflowCopy(copy)], Flush: true), Token);
+        _fixture.Execute($"DELETE FROM definition_content WHERE hash = '{Hash("a")}'");
+
+        WorkflowThreadRecord read = (await store.ReadWorkflowThreadAsync("t1", Token))!;
+
+        read.Copy.FileMissing.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Deleting_a_thread_deletes_its_copy_and_only_content_no_other_thread_uses()
     {
         SqliteThreadStore store = await _fixture.OpenAsync();

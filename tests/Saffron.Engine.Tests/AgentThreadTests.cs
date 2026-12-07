@@ -170,6 +170,25 @@ public sealed class AgentThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_whose_copy_has_lost_a_skill_file_fails_its_next_turn_infosec_L2()
+    {
+        // Infosec, review 0001 fixes, L-2: a skill file other than SKILL.md whose content row is gone was dropped silently.
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]", skills: "[notes]");
+        WriteSkill(HomeRoot, "notes", "How to keep notes");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "One."));
+        ThreadId thread = await RunAsync("First", "reader");
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute("DELETE FROM definition_content WHERE hash = (SELECT hash FROM thread_definition_file WHERE path = 'scripts/tidy.sh')");
+        await _fixture.StartAsync();
+
+        await SendAndWaitForFailedAsync(thread);
+
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["agent_copy_unreadable"]);
+    }
+
+    [Fact]
     public async Task A_thread_with_a_workflow_copy_is_never_loaded_as_the_assistant_infosec_M1()
     {
         // Infosec, review 0001 fixes, M-1: a thread_workflow row makes the thread a workflow thread, whatever else it has.

@@ -115,8 +115,13 @@ public sealed record DefinitionFileCopy(string Path, string Hash, byte[] Bytes);
 /// The content the agent file's hash names is not in the database: <c>AgentFile.Bytes</c> is empty and the copy cannot
 /// be read (review 0001, 3a nit).
 /// </param>
+/// <param name="SkillFileMissing">
+/// The content a skill file's hash names is not in the database: that file's bytes are empty and the copy cannot be read
+/// (infosec, review 0001 fixes, L-2).
+/// </param>
 public sealed record ThreadCopyRecord(
-    string ThreadId, string AgentName, string AgentRoot, DefinitionFileCopy AgentFile, IReadOnlyList<SkillCopyRecord> Skills, bool AgentFileMissing = false);
+    string ThreadId, string AgentName, string AgentRoot, DefinitionFileCopy AgentFile, IReadOnlyList<SkillCopyRecord> Skills, bool AgentFileMissing = false,
+    bool SkillFileMissing = false);
 
 /// <param name="Root">"project" or "home".</param>
 /// <param name="ManifestHash">Over every file's path and hash (<c>DefinitionStore.ManifestHash</c>).</param>
@@ -135,8 +140,8 @@ public sealed record AgentCopyRecord(string Name, string Root, DefinitionFileCop
 /// <param name="Name">The workflow's file name, without <c>.yml</c>.</param>
 /// <param name="CursorJson">Where the run is (section 4.1), as written with the copy.</param>
 /// <param name="FileMissing">
-/// The content the workflow file's or an agent file's hash names is not in the database: that file's bytes are empty
-/// and the copy cannot be read (infosec, review 0001 fixes, M-1).
+/// The content the workflow file's, an agent file's or a skill file's hash names is not in the database: that file's
+/// bytes are empty and the copy cannot be read (infosec, review 0001 fixes, M-1 and L-2).
 /// </param>
 public sealed record WorkflowCopyRecord(
     string ThreadId, string Name, string Root, DefinitionFileCopy File, IReadOnlyList<AgentCopyRecord> Agents, IReadOnlyList<SkillCopyRecord> Skills, string CursorJson,

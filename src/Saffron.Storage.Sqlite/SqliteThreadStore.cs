@@ -343,10 +343,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 return null;
             }
 
-            Dictionary<string, List<DefinitionFileCopy>> bySkill = ReadSkillFiles(connection, threadId);
+            (Dictionary<string, List<DefinitionFileCopy>> bySkill, bool skillFileMissing) = ReadSkillFiles(connection, threadId);
             return (ThreadCopyRecord?)new ThreadCopyRecord(
                 threadId, found.Name, found.Root, found.File,
-                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], found.Missing);
+                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], found.Missing, skillFileMissing);
         },
         cancellationToken);
 
@@ -394,7 +394,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
             }
 
-            Dictionary<string, List<DefinitionFileCopy>> bySkill = ReadSkillFiles(connection, threadId);
+            (Dictionary<string, List<DefinitionFileCopy>> bySkill, bool skillFileMissing) = ReadSkillFiles(connection, threadId);
+            missing |= skillFileMissing;
             using SqliteCommand sessions = connection.CreateCommand();
             sessions.CommandText = "SELECT step_id, handle FROM thread_step_session WHERE thread_id = $thread";
             sessions.Parameters.AddWithValue("$thread", threadId);
@@ -422,12 +423,17 @@ public sealed partial class SqliteThreadStore : IThreadStore
         return command.ExecuteScalar() is not null;
     }
 
-    private static Dictionary<string, List<DefinitionFileCopy>> ReadSkillFiles(SqliteConnection connection, string threadId)
+    /// <summary>
+    /// Each copied skill's files, and whether any file's content row is gone. Such a file is kept with empty bytes, never
+    /// dropped (infosec, review 0001 fixes, L-2), so the copy reads as one that cannot be read.
+    /// </summary>
+    private static (Dictionary<string, List<DefinitionFileCopy>> BySkill, bool Missing) ReadSkillFiles(SqliteConnection connection, string threadId)
     {
         using SqliteCommand files = connection.CreateCommand();
-        files.CommandText = "SELECT f.skill, f.path, f.hash, c.bytes FROM thread_definition_file f JOIN definition_content c ON c.hash = f.hash WHERE f.thread_id = $thread ORDER BY f.skill, f.path";
+        files.CommandText = "SELECT f.skill, f.path, f.hash, c.bytes FROM thread_definition_file f LEFT JOIN definition_content c ON c.hash = f.hash WHERE f.thread_id = $thread ORDER BY f.skill, f.path";
         files.Parameters.AddWithValue("$thread", threadId);
         Dictionary<string, List<DefinitionFileCopy>> bySkill = new(StringComparer.Ordinal);
+        bool missing = false;
         using SqliteDataReader reader = files.ExecuteReader();
         while (reader.Read())
         {
@@ -437,10 +443,12 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 bySkill[skill] = list = [];
             }
 
-            list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3)));
+            bool fileMissing = reader.IsDBNull(3);
+            missing |= fileMissing;
+            list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), fileMissing ? [] : (byte[])reader.GetValue(3)));
         }
 
-        return bySkill;
+        return (bySkill, missing);
     }
 
     public async ValueTask DisposeAsync()

@@ -142,7 +142,7 @@ internal sealed partial class ThreadEngine
     /// <summary>The thread's agent from its copy, or null when the copy can no longer be parsed (a later reader refuses it) or is incomplete.</summary>
     private ThreadAgent? AgentFrom(ThreadCopyRecord copy)
     {
-        if (copy.AgentFileMissing)
+        if (copy.AgentFileMissing || copy.SkillFileMissing)
         {
             AgentCopyUnreadable(logger, copy.ThreadId);
             return null;
