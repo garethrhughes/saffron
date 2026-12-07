@@ -48,6 +48,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A rejected token stays rejected after a quit.** Quitting just as a token was rejected could lose that, so the next start said Connected. The rejection is now stored before the card or a composer shows it.
 - **Discard no longer undoes a save in progress.** Pressing Ctrl+S while the unsaved-changes dialog is open, then choosing Discard, now leaves the file open and lets the save finish, instead of putting the old text back and opening the other file.
 - **An unreadable agent copy stops its thread.** A thread whose stored copy of its agent no longer reads, after an update or a missing piece, now stops with a message and no tools instead of running as the assistant with every tool. Start a new thread to run the agent.
 - **Imported agents keep their tool limits.** A Claude agent whose tools or forbidden tools are a "- Bash" list now keeps that list when its front matter is not strict YAML. A forbidden entry Saffron can't read stops that agent's import; Bash(git push:*) forbids all of Bash.

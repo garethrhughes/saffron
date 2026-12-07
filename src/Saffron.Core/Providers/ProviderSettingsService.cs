@@ -51,6 +51,8 @@ internal sealed partial class ProviderSettingsService(
 
     // Resolves finished under _gitGate: a press made before the last of them was made on an answer that is gone.
     private long _gitResolves;
+    // SetRejectedAsync, one change at a time: the store is told before anything shows it.
+    private readonly SemaphoreSlim _authGate = new(1, 1);
     private readonly Broadcaster<IReadOnlyList<ProviderCard>> _cards = new();
     private readonly CredentialKind _credential = provider.Credentials.Kinds[0];
     private IReadOnlyList<ModelInfo> _models = [];
@@ -762,20 +764,36 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    /// <summary>
+    /// The change is handed to the store before the card, the footer or a composer can show it (CI run 47769003849): a
+    /// quit does not wait for a turn's tail, so a rejection shown first and queued after could be lost to the quit's
+    /// flush, and the next start said Connected. One change at a time, so the store's order is the order shown.
+    /// </summary>
     private async ValueTask SetRejectedAsync(bool rejected, CancellationToken cancellationToken)
     {
-        lock (_gate)
+        await _authGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (_rejected == rejected)
+            lock (_gate)
             {
-                return;
+                if (_rejected == rejected)
+                {
+                    return;
+                }
             }
 
-            _rejected = rejected;
+            string value = JsonSerializer.Serialize(new AuthSetting(rejected ? AuthRejected : AuthOk, time.GetUtcNow().ToUnixTimeMilliseconds()), EventJson.Default.AuthSetting);
+            await store.WriteAsync(new WriteCommand([new SetSetting(AuthKey, value, time.GetUtcNow())], Flush: false), cancellationToken).ConfigureAwait(false);
+            lock (_gate)
+            {
+                _rejected = rejected;
+            }
+        }
+        finally
+        {
+            _authGate.Release();
         }
 
-        string value = JsonSerializer.Serialize(new AuthSetting(rejected ? AuthRejected : AuthOk, time.GetUtcNow().ToUnixTimeMilliseconds()), EventJson.Default.AuthSetting);
-        await store.WriteAsync(new WriteCommand([new SetSetting(AuthKey, value, time.GetUtcNow())], Flush: false), cancellationToken).ConfigureAwait(false);
         Publish();
     }
 

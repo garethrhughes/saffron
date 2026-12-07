@@ -4,6 +4,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
+using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -102,6 +103,41 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         saved.ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.Saved));
         (await CardAsync()).Connection.ShouldBe(ProviderConnection.Connected);
         (await _fixture.Engine.Threads.SendAsync(thread, "Again", TestContext.Current.CancellationToken)).ShouldBe(SendBlock.None);
+    }
+
+    /// <summary>
+    /// CI run 47769003849: the card and composers said Rejected before the rejection was handed to the store, so a quit
+    /// in that gap (the turn's tail is not waited for at quit) lost it, and the next start said Connected. What is shown
+    /// must be what the next start shows: here the store write is held, the app quits, and then it is let go.
+    /// </summary>
+    [Fact]
+    public async Task A_rejection_is_shown_only_once_it_is_on_its_way_to_the_store_so_a_quit_cannot_lose_a_shown_rejection()
+    {
+        InterceptingStore? intercepting = null;
+        await using EngineFixture fixture = new() { WrapStore = inner => intercepting = new InterceptingStore(inner) };
+        await fixture.StartAsync();
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        intercepting!.HoldWrite = command =>
+        {
+            if (!command.Ops.Any(op => op is SetSetting { Key: "provider.fake.auth" }))
+            {
+                return null;
+            }
+
+            reached.TrySetResult();
+            return release.Task;
+        };
+        fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.CredentialRejected, retryable: false, code: "api_status_401"));
+        await fixture.StartThreadAsync();
+        await reached.Task.WaitAsync(TestContext.Current.CancellationToken);
+        ProviderConnection shown = (await CardAsync(fixture)).Connection;
+
+        await fixture.Engine.StopAsync(TestContext.Current.CancellationToken);
+        release.SetResult();
+        await fixture.StartAsync();
+
+        (await CardAsync(fixture)).Connection.ShouldBe(shown);
     }
 
     [Theory]
@@ -234,8 +270,10 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         workspace.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ProviderFooterChanged>().Footer!.Connection.ShouldBe(ProviderConnection.NotConnected);
     }
 
-    private async Task<ProviderCard> CardAsync() =>
-        (await TurnTests.FirstAsync(_fixture.Engine.Providers.ObserveAsync(CancellationToken.None))).ShouldHaveSingleItem();
+    private Task<ProviderCard> CardAsync() => CardAsync(_fixture);
+
+    private static async Task<ProviderCard> CardAsync(EngineFixture fixture) =>
+        (await TurnTests.FirstAsync(fixture.Engine.Providers.ObserveAsync(CancellationToken.None))).ShouldHaveSingleItem();
 
     private async Task NothingWasCreatedAsync()
     {

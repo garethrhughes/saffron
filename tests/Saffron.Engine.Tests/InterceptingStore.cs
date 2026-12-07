@@ -19,6 +19,13 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// <summary>When set, the next flushed command waits for it before it reaches the store; then it is cleared.</summary>
     public Task? BeforeFlushBlocking { get; set; }
 
+    /// <summary>
+    /// When set, a command for which it returns a task waits for that task before it reaches the store; a null task lets
+    /// the command through at once. The engine's await of the write waits with it, so a test can act while a write is
+    /// on its way and not yet queued.
+    /// </summary>
+    public Func<WriteCommand, Task?>? HoldWrite { get; set; }
+
     /// <summary>When set, a command it picks fails as a write the database refused would; then it is cleared.</summary>
     public Func<WriteCommand, bool>? FailWrite { get; set; }
 
@@ -29,6 +36,11 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
         {
             FailWrite = null;
             return ValueTask.FromException(new StoreWriteException("The test refused this write."));
+        }
+
+        if (HoldWrite?.Invoke(command) is Task held)
+        {
+            return HeldAsync(held, command, cancellationToken);
         }
 
         if (command.Flush && BeforeFlushBlocking is Task blocking)
