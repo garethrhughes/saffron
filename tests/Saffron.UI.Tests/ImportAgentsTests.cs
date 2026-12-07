@@ -52,8 +52,9 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
-    public void Each_kind_of_finding_is_a_row_with_its_count_the_agents_first_and_open_and_the_flagged_lines_last_in_warn()
+    public void Each_kind_of_finding_is_a_row_with_its_count_in_the_order_of_DQ_107_and_the_flagged_lines_last_in_warn()
     {
+        // DQ-107: what is imported; what changes on the way in; what is left alone; the flagged lines last, the only warn row.
         DialogRequest dialog = ImportSentences.PreviewDialog(Preview);
 
         dialog.Warnings.ShouldBeEmpty();
@@ -61,15 +62,29 @@ public sealed class ImportAgentsTests
         [
             (DialogFindingMark.Ok, 2, "agents to import"),
             (DialogFindingMark.Ok, 1, "skill made from the shared files (RULES.md, rules/, templates/)"),
-            (DialogFindingMark.Left, 2, "not imported: they drive other agents, which workflows do here"),
-            (DialogFindingMark.Left, 1, "not imported: Saffron can't read it"),
-            (DialogFindingMark.Info, 1, "agent returns only a summary: its role isn't one Saffron knows"),
             (DialogFindingMark.Info, 1, "tool or model left out (not on Saffron's list, or not offered by the provider)"),
             (DialogFindingMark.Info, 3, "links to files outside the folder not brought in"),
+            (DialogFindingMark.Info, 1, "agent returns only a summary: its role isn't one Saffron knows"),
             (DialogFindingMark.Info, 1, "file kept as it is: changed since an earlier import"),
+            (DialogFindingMark.Left, 2, "not imported: they drive other agents, which workflows do here"),
+            (DialogFindingMark.Left, 1, "file Saffron can't read: not text, or not UTF-8"),
             (DialogFindingMark.Warn, 11, "lines tell agents to branch, commit, push or open pull requests"),
         ]);
         dialog.FindingRows.Select(row => row.IsOpen).ShouldBe([true, false, false, false, false, false, false, false, false]);
+    }
+
+    [Fact]
+    public void Cut_descriptions_are_an_info_row_naming_the_limit_the_engine_cut_to_before_the_tools_left_out()
+    {
+        // The number is the engine's limit, carried on the notice, never a literal here (the limit can change).
+        DialogRequest dialog = ImportSentences.PreviewDialog(Preview with
+        {
+            Notices = [.. Preview.Notices, new ImportNotice(ImportNoticeKind.DescriptionShortened, "architect", "1024"), new ImportNotice(ImportNoticeKind.DescriptionShortened, "infosec", "1024")],
+        });
+
+        DialogFinding row = dialog.FindingRows[2];
+        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Info, 2, "descriptions cut to 1024 characters"));
+        row.Names.ShouldBe(["architect", "infosec"]);
     }
 
     [Fact]
@@ -81,14 +96,24 @@ public sealed class ImportAgentsTests
         [
             "developer, reviewer",
             "engineering-rules",
-            "create-feature, jira-feature",
-            "broken (agents/broken.md, line 1: The file does not start with front matter (a line of ---).)",
-            "release",
             "WebFetch (reviewer, infosec)",
             "architect, design",
+            "release",
             "design",
+            "create-feature, jira-feature",
+            "broken (agents/broken.md, line 1: The file does not start with front matter (a line of ---).)",
             "engineering-rules (4), developer (7)",
         ]);
+    }
+
+    [Fact]
+    public void A_skill_folder_previews_as_Import_a_skill_naming_the_skill()
+    {
+        DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview("p2", "caveman-main", ImportTarget.Project, "app", [], ["caveman"], [], 0));
+
+        dialog.Title.ShouldBe("Import a skill");
+        Text(dialog.Body).ShouldBe($"From caveman-main into {AppIdentity.ProjectFolderName}/ in this project: the skill caveman.");
+        dialog.FindingRows.Select(row => (row.Count, row.Text)).ShouldBe([(1, "skill to import")]);
     }
 
     [Fact]
@@ -118,11 +143,12 @@ public sealed class ImportAgentsTests
     [Fact]
     public void A_folder_with_nothing_in_it_says_what_was_looked_for_and_offers_another_folder()
     {
-        DialogRequest dialog = ImportSentences.NothingDialog("notes-site");
+        DialogRequest dialog = ImportSentences.NothingDialog("~/code/billing");
 
+        // DQ-106: the folder the person picked, and what Saffron looks for by its shape (an agent file or a SKILL.md alike).
         dialog.Title.ShouldBe("Nothing to import here");
-        Text(dialog.Body).ShouldStartWith("notes-site has no agents/ folder of agents, and no skills. Pick the folder that holds them");
-        dialog.Body.Where(run => run.Style == DialogRunStyle.Literal).Select(run => run.Text).ShouldBe(["notes-site", "agents/"]);
+        Text(dialog.Body).ShouldBe("Saffron looked in ~/code/billing for agent and skill files: Markdown files that start with a name and a description. It found none.");
+        dialog.Body.Where(run => run.Style == DialogRunStyle.Literal).Select(run => run.Text).ShouldBe(["~/code/billing"]);
         dialog.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe([("Pick another folder…", DialogButtonKind.Raised), ("Close", DialogButtonKind.Filled)]);
         (dialog.FocusedButton, dialog.CancelButton).ShouldBe((1, 1));
         ImportSentences.Answer(dialog, 0).ShouldBe(ImportChoice.PickAnother);

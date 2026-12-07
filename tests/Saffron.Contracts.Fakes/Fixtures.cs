@@ -22,6 +22,9 @@ public static partial class Fixtures
 
     /// <summary>AgentsMarkdown.dc.html (DQ-88): developer open in the Markdown view with its third line edited and not saved.</summary>
     public const string AgentsMarkdown = "AgentsMarkdown";
+
+    /// <summary>Skills.dc.html (feature 0011): the skill caveman open, its files SKILL.md and SOURCE.md, carried by developer and reviewer.</summary>
+    public const string Skills = "Skills";
     public const string FirstRun = "first-run";
     public const string KeychainUnavailable = "keychain-unavailable";
     public const string KeychainLocked = "keychain-locked";
@@ -80,12 +83,18 @@ public static partial class Fixtures
     /// <summary>The definition the Agents fixture opens, as the frame does.</summary>
     public static readonly DefinitionRef OpenDefinition = new(DefinitionKind.Agent, "developer", AgentOrigin.Project);
 
+    /// <summary>The skill the Skills fixture opens, as the frame does.</summary>
+    public static readonly DefinitionRef OpenSkill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
+
+    /// <summary>The definition the fixture called <paramref name="name"/> opens on the Agents and skills screen.</summary>
+    public static DefinitionRef OpenedDefinition(string? name) => name == Skills ? OpenSkill : OpenDefinition;
+
     /// <summary>12:30 on the day the frames were exported: the usage-limit fixture's reset time.</summary>
     public static readonly DateTimeOffset UsageLimitResetsAt = new(2026, 11, 30, 12, 30, 0, TimeSpan.Zero);
 
     public static IReadOnlyList<string> Names { get; } =
     [
-        WsNew, Main, Providers, Agents, AgentsMarkdown, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
+        WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
@@ -106,6 +115,7 @@ public static partial class Fixtures
             Providers => Connected(time, FixtureScreen.Providers),
             Agents => AgentsAndSkills(time),
             AgentsMarkdown => AgentsAndSkills(time, MarkdownDeveloper(SavedDescription)),
+            Skills => SkillPage(time),
             FirstRun => NotConnected(time, ProviderConnection.NotConnected, SecretStoreProblem.None, SendBlock.CredentialMissing, isStored: false),
             KeychainUnavailable => NotConnected(time, ProviderConnection.SecretStoreUnavailable, SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, isStored: false),
             KeychainLocked => Locked(time),
@@ -307,6 +317,24 @@ public static partial class Fixtures
         "- Keep each change small. Run the tests after each step.\n" +
         "- Don't commit or push: Saffron does that after the user approves.\n" +
         "- When you finish, say what changed and why, and fill in every field you return.\n";
+
+    /// <summary>Skills.dc.html's example content: the Agents fixture with the skill caveman's page (feature 0011).</summary>
+    private static FakeWorld SkillPage(TimeProvider? time)
+    {
+        FakeWorld world = AgentsAndSkills(time);
+        DefinitionRef caveman = OpenSkill;
+        world.Threads.DefinitionFiles[caveman] = new DefinitionDocument(
+            caveman, ".saffron/skills/caveman/SKILL.md",
+            "---\nname: caveman\ndescription: Ultra-compressed replies that keep technical accuracy.\n---\n\n[YOUR SKILL'S INSTRUCTIONS]\n\nEach file in the skill opens here as text and saves into that folder.\n",
+            "fixture", null, "SKILL.md");
+        world.Threads.SkillFolders[caveman] = new SkillFolder(
+            caveman, ".saffron/skills/caveman/",
+            [new SkillFileRow("SKILL.md", SkillFileKind.Text), new SkillFileRow("SOURCE.md", SkillFileKind.Text)],
+            ["developer", "reviewer"]);
+        world.Threads.SkillFiles[(caveman, "SOURCE.md")] = new DefinitionDocument(
+            caveman, ".saffron/skills/caveman/SOURCE.md", "Imported from a folder.\n", "fixture", null, "SOURCE.md");
+        return world;
+    }
 
     private static FakeWorld AgentsAndSkills(TimeProvider? time, string? developerText = null)
     {

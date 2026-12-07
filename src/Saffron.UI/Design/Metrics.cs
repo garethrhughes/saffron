@@ -948,6 +948,53 @@ public static class Metrics
         public static readonly Thickness AsideSectionPadding = new(0, AsideSectionPaddingTop, 0, 0);
     }
 
+    /// <summary>A skill's page on the Agents and skills destination (Skills.dc.html; feature 0011).</summary>
+    public static class Skills
+    {
+        /// <summary>The header keeps the agent header's height with no button in it: 18 + a 33 px button + 14.</summary>
+        public const double HeaderMinHeight = Agents.HeaderPaddingTop + 33 + Agents.HeaderPaddingBottom;
+
+        /// <summary>The body's blocks are 20 apart; the label row's own 6 is under it already.</summary>
+        public const double SectionGap = 20;
+        public const double CarriedGap = 8;
+        public const double ChipGap = 6;
+        public const double ChipPaddingVertical = 3;
+        public const double ChipPaddingHorizontal = 10;
+        public const double ChipRadius = 999;
+        public const double ChipBorder = 1;
+
+        /// <summary>The files column: 180 wide with its 1 px right border inside, 8 padding, rows 2 apart.</summary>
+        public const double FilesWidth = 180;
+        public const double FilesPadding = 8;
+        public const double FilesGap = 2;
+        public const double FilesLabelMarginTop = 2;
+        public const double FilesLabelMarginBottom = 4;
+        public const double FileRowPaddingVertical = 5;
+        public const double FileRowPaddingHorizontal = 8;
+        public const double FileRowRadius = 7;
+        public const double AddFileMarginTop = 4;
+
+        public const double AsideWidth = 320;
+        public const double ImportGap = 8;
+        public const double OptionPaddingVertical = 10;
+        public const double OptionPaddingHorizontal = 12;
+        public const double OptionRadius = 10;
+        public const double OptionGap = 10;
+        public const double OptionTextGap = 1;
+        public const double ChevronSize = 12;
+        public const double ChevronStroke = 2.5;
+
+        /// <summary>A chip keeps 6 to its right and under it, so wrapped rows are 6 apart; the block's own margin takes the last 6 back.</summary>
+        public static readonly Thickness ChipMargin = new(0, 0, ChipGap, ChipGap);
+        public static readonly Thickness CarriedMargin = new(0, 0, 0, SectionGap - Agents.FieldGap - ChipGap);
+        public static readonly Thickness ChipPadding = new(ChipPaddingHorizontal, ChipPaddingVertical);
+        public static readonly Thickness FilesColumnPadding = new(FilesPadding, FilesPadding, FilesPadding + 1, FilesPadding);
+        public static readonly Thickness FilesLabelMargin = new(FileRowPaddingHorizontal, FilesLabelMarginTop, FileRowPaddingHorizontal, FilesLabelMarginBottom);
+        public static readonly Thickness FileRowPadding = new(FileRowPaddingHorizontal, FileRowPaddingVertical);
+        public static readonly Thickness AddFileMargin = new(0, AddFileMarginTop, 0, 0);
+        public static readonly Thickness OptionPadding = new(OptionPaddingHorizontal, OptionPaddingVertical);
+    }
+
     public static class Providers
     {
         public const double HeaderPaddingTop = 18;

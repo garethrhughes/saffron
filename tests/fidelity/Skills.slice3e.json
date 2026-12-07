@@ -1,0 +1,96 @@
+{
+  "frame": "Skills.dc.html",
+  "elements": [
+    {
+      "id": "header:top-bar",
+      "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+    },
+    {
+      "id": "button:Toggle side panel"
+    },
+    {
+      "id": "button:Search threads, agents and commands"
+    },
+    {
+      "id": "div:Window controls"
+    },
+    {
+      "id": "button:Minimise"
+    },
+    {
+      "id": "button:Maximise"
+    },
+    {
+      "id": "button:Close"
+    },
+    {
+      "id": "nav:Destinations"
+    },
+    {
+      "id": "button:New thread"
+    },
+    {
+      "id": "button:Workspace"
+    },
+    {
+      "id": "button:Workflows"
+    },
+    {
+      "id": "button:Agents and skills"
+    },
+    {
+      "id": "button:Run history"
+    },
+    {
+      "id": "button:Settings"
+    },
+    {
+      "id": "aside:Agents and skills"
+    },
+    {
+      "id": "button:New agent or skill"
+    },
+    {
+      "id": "button:Import from a folder…",
+      "reference": "button:Import a skill"
+    },
+    {
+      "id": "main",
+      "reference": "main:caveman .saffron/skills/caveman/ Duplicate Expor"
+    },
+    {
+      "id": "header:definition",
+      "reference": "header:caveman .saffron/skills/caveman/ Duplicate Expor"
+    },
+    {
+      "id": "h1:definition-name",
+      "reference": "h1:caveman"
+    },
+    {
+      "id": "textarea:file",
+      "reference": "textarea:#sk-body",
+      "compare": [
+        "x",
+        "w"
+      ]
+    },
+    {
+      "id": "button:Add a file",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "aside:Import and origin"
+    },
+    {
+      "id": "h2:Import a skill"
+    },
+    {
+      "id": "button:From a folder",
+      "reference": "button:From a folderAny folder with a SKILL.md in it"
+    }
+  ]
+}
