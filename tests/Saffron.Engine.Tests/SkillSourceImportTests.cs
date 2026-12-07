@@ -125,6 +125,32 @@ public sealed class SkillSourceImportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_package_preview_let_go_without_importing_takes_its_folder_with_it()
+    {
+        // Review 0001, 3e step 2 m-1 (and 3c m-1): Cancel, Close or Pick another lets the preview go at once.
+        string file = Package("caveman.zip", ("SKILL.md", SkillText));
+        await _fixture.StartAsync();
+        ImportPreview preview = (await Threads.PreviewSkillPackageImportAsync(Place, file, Token)).ShouldBeOfType<ImportPreview>();
+
+        await Threads.DiscardImportAsync(preview.Id, Token);
+
+        NoScratchLeft.ShouldBeTrue();
+        (await Threads.ImportAsync(preview.Id, rewrite: false, Token)).ShouldBe(new ImportFailed(ImportRefusal.PreviewExpired));
+    }
+
+    [Fact]
+    public async Task A_clone_preview_let_go_without_importing_takes_its_folder_with_it()
+    {
+        Repository();
+        await _fixture.StartAsync();
+        ImportPreview preview = (await Threads.PreviewSkillGitImportAsync(Place, Address, null, Token)).ShouldBeOfType<ImportPreview>();
+
+        await Threads.DiscardImportAsync(preview.Id, Token);
+
+        NoScratchLeft.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_folder_left_by_a_stopped_app_is_removed_at_start()
     {
         Directory.CreateDirectory(Path.Combine(Imports, "left", "skill"));
