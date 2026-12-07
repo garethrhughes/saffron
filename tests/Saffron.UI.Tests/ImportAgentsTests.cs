@@ -107,6 +107,17 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
+    public void A_skills_git_folder_left_out_is_a_left_row_naming_the_skill_infosec_3e_M2()
+    {
+        DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview(
+            "p2", "caveman-main", ImportTarget.Project, "app", [], ["caveman"], [new ImportNotice(ImportNoticeKind.GitFolderLeftOut, "caveman")], 0));
+
+        DialogFinding row = dialog.FindingRows[^1];
+        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Left, 1, "left out: its git folder"));
+        row.Names.ShouldBe(["caveman"]);
+    }
+
+    [Fact]
     public void A_skill_folder_previews_as_Import_a_skill_naming_the_skill()
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview("p2", "caveman-main", ImportTarget.Project, "app", [], ["caveman"], [], 0));

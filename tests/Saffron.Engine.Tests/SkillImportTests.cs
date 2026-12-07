@@ -131,4 +131,46 @@ public sealed class SkillImportTests : IAsyncDisposable
         refused.Reason.ShouldBe(ImportRefusal.NothingToImport);
         refused.Detail.ShouldBe("~/code/billing");
     }
+
+    [Fact]
+    public async Task A_cloned_skills_git_folder_is_left_out_with_a_notice_infosec_3e_M2()
+    {
+        Write(".git/config", "[core]\n\tfsmonitor = touch owned\n");
+        Write(".git/HEAD", "ref: refs/heads/main\n");
+        await _fixture.StartAsync();
+
+        ImportPreview preview = (await Threads.PreviewImportAsync(new ScratchpadSource(), _source, Token)).ShouldBeOfType<ImportPreview>();
+        (await Threads.ImportAsync(preview.Id, rewrite: false, Token)).ShouldBeOfType<ImportDone>();
+
+        preview.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.GitFolderLeftOut, "caveman"));
+        Directory.Exists(Path.Combine(HomeRoot, "skills", "caveman", ".git")).ShouldBeFalse();
+        File.Exists(Path.Combine(HomeRoot, "skills", "caveman", "references", "levels.md")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Files_under_Saffrons_reserved_names_are_not_imported_infosec_3e_L1()
+    {
+        Write(".save-0123", "x\n");
+        Write("references/.import-0123/y.md", "y\n");
+        await _fixture.StartAsync();
+
+        ImportPreview preview = (await Threads.PreviewImportAsync(new ScratchpadSource(), _source, Token)).ShouldBeOfType<ImportPreview>();
+        (await Threads.ImportAsync(preview.Id, rewrite: false, Token)).ShouldBeOfType<ImportDone>();
+
+        string skill = Path.Combine(HomeRoot, "skills", "caveman");
+        Directory.EnumerateFileSystemEntries(skill, "*", SearchOption.AllDirectories).ShouldNotContain(entry => Path.GetFileName(entry).StartsWith('.'));
+    }
+
+    [Fact]
+    public async Task A_refusals_detail_from_the_folder_shows_its_hidden_characters_drawn_infosec_3e_L3()
+    {
+        await _fixture.StartAsync();
+        ImportPreview preview = (await Threads.PreviewImportAsync(new ScratchpadSource(), _source, Token)).ShouldBeOfType<ImportPreview>();
+        File.CreateSymbolicLink(Path.Combine(_source, "a‮dm.txt"), Path.Combine(_fixture.Root, "anything"));
+
+        ImportFailed failed = (await Threads.ImportAsync(preview.Id, rewrite: false, Token)).ShouldBeOfType<ImportFailed>();
+        ImportRefused refused = (await Threads.PreviewImportAsync(new ScratchpadSource(), _source, Token)).ShouldBeOfType<ImportRefused>();
+
+        (failed.Detail, refused.Detail).ShouldBe(("The skill has a symlink, a�dm.txt.", "The skill has a symlink, a�dm.txt."));
+    }
 }

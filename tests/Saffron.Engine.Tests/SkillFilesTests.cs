@@ -110,6 +110,10 @@ public sealed class SkillFilesTests : IAsyncDisposable
     [InlineData("SOURCE‮.md")]
     [InlineData(".save-1234")]
     [InlineData("")]
+    [InlineData("SKILL.md.")]
+    [InlineData("SKILL.md ")]
+    [InlineData("SKILL.md:x")]
+    [InlineData("references/.git/config")]
     public async Task A_path_that_could_leave_the_skill_or_hides_a_character_is_never_read_or_written(string path)
     {
         await _fixture.StartAsync();
@@ -238,5 +242,101 @@ public sealed class SkillFilesTests : IAsyncDisposable
         await _fixture.StartAsync();
 
         (await Threads.NewAgentAsync(Place, Token)).ShouldBeOfType<DefinitionSaved>().Ref.Kind.ShouldBe(DefinitionKind.Agent);
+    }
+
+    [Fact]
+    public async Task A_folder_swapped_for_a_link_between_the_check_and_the_write_is_never_written_through_infosec_3e_M1()
+    {
+        Write("skills/caveman/d/f.md", "In the skill.\n");
+        string outside = Path.Combine(_fixture.Root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "f.md"), "Mine.\n");
+        await _fixture.StartAsync();
+        DefinitionDocument document = (await Threads.ReadSkillFileAsync(Place, Caveman, "d/f.md", Token))!;
+        string target = Path.Combine(SkillFolder, "d", "f.md");
+        int looks = 0;
+        bool swapped = false;
+        _fixture.Files.Looking = path =>
+        {
+            // The last look before the write: a command renames the folder and puts a link to the user's files in its place.
+            if (path == target && ++looks == 2)
+            {
+                Directory.Move(Path.Combine(SkillFolder, "d"), Path.Combine(SkillFolder, "d-old"));
+                Directory.CreateSymbolicLink(Path.Combine(SkillFolder, "d"), outside);
+                swapped = true;
+            }
+        };
+
+        DefinitionSaveResult result = await Threads.SaveSkillFileAsync(Place, Caveman, "d/f.md", "Overwritten.\n", document.Version, Token);
+
+        swapped.ShouldBeTrue();
+        result.ShouldBeOfType<DefinitionNotSaved>().Reason.ShouldBe(DefinitionSaveRefusal.Unwritable);
+        File.ReadAllText(Path.Combine(outside, "f.md")).ShouldBe("Mine.\n");
+        Directory.EnumerateFileSystemEntries(outside).Select(Path.GetFileName).ShouldBe(["f.md"]);
+    }
+
+    [Fact]
+    public async Task A_folder_swapped_for_a_link_while_a_file_is_opened_never_shows_the_file_outside_infosec_3e_M1()
+    {
+        Write("skills/caveman/d/f.md", "In the skill.\n");
+        string outside = Path.Combine(_fixture.Root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "f.md"), "Mine.\n");
+        await _fixture.StartAsync();
+        string target = Path.Combine(SkillFolder, "d", "f.md");
+        _fixture.Files.Looking = path =>
+        {
+            if (path == target && !Directory.Exists(Path.Combine(SkillFolder, "d-old")))
+            {
+                Directory.Move(Path.Combine(SkillFolder, "d"), Path.Combine(SkillFolder, "d-old"));
+                Directory.CreateSymbolicLink(Path.Combine(SkillFolder, "d"), outside);
+            }
+        };
+
+        DefinitionDocument? document = await Threads.ReadSkillFileAsync(Place, Caveman, "d/f.md", Token);
+
+        Directory.Exists(Path.Combine(SkillFolder, "d-old")).ShouldBeTrue();
+        document.ShouldBeNull();
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task A_save_keeps_the_files_mode_infosec_3e_L2()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are Unix only.");
+        const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        const UnixFileMode Script = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        string secret = Path.Combine(SkillFolder, "SOURCE.md");
+        string script = Path.Combine(SkillFolder, "references", "levels.md");
+        File.SetUnixFileMode(secret, Private);
+        File.SetUnixFileMode(script, Script);
+        await _fixture.StartAsync();
+        DefinitionDocument first = (await Threads.ReadSkillFileAsync(Place, Caveman, "SOURCE.md", Token))!;
+        DefinitionDocument second = (await Threads.ReadSkillFileAsync(Place, Caveman, "references/levels.md", Token))!;
+
+        (await Threads.SaveSkillFileAsync(Place, Caveman, "SOURCE.md", "Changed.\n", first.Version, Token)).ShouldBeOfType<DefinitionSaved>();
+        (await Threads.SaveSkillFileAsync(Place, Caveman, "references/levels.md", "Changed.\n", second.Version, Token)).ShouldBeOfType<DefinitionSaved>();
+
+        (File.GetUnixFileMode(secret), File.GetUnixFileMode(script)).ShouldBe((Private, Script));
+    }
+
+    [Fact]
+    public async Task Saffrons_reserved_names_and_a_git_folder_are_not_copied_with_the_skill_an_agent_is_given_infosec_3e_L1_M2()
+    {
+        Write("skills/caveman/references/.save-0123", "A save that stopped part way.\n");
+        Write("skills/caveman/.import-0123/x.md", "An import that stopped part way.\n");
+        Write("skills/caveman/.git/config", "[core]\n\tfsmonitor = touch owned\n");
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Done"}"""));
+        await _fixture.StartAsync();
+
+        StartThreadResult started = await Threads.StartAsync(Place, "Go", new Placement(WorkspaceKind.Scratchpad, null), "developer", Token);
+        await using (ThreadView view = _fixture.Observe(started.ShouldBeOfType<ThreadStarted>().Id))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        string copied = Path.Combine(_fixture.Provider.Requests[0].SkillsDirectory!, "caveman");
+        Directory.EnumerateFiles(copied, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(copied, file).Replace(Path.DirectorySeparatorChar, '/')).Order(StringComparer.Ordinal)
+            .ShouldBe(["SKILL.md", "SOURCE.md", "references/levels.md"]);
     }
 }

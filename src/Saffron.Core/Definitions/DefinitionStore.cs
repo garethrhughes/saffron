@@ -186,9 +186,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>
     /// The skill's files, walked one folder at a time so that no link is ever entered (infosec review of 3a, L-5): a link
-    /// anywhere is refused before anything under it is read.
+    /// anywhere is refused before anything under it is read. What is never part of a skill (Saffron's temporary files and
+    /// a git folder, <see cref="SkillFolderFiles.IsLeftOut"/>; infosec 3e, L-1 and M-2) is skipped, never entered, and its
+    /// path added to <paramref name="leftOut"/>, so whatever loads, copies or imports a skill leaves it behind alike.
     /// </summary>
-    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
+    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, List<string>? leftOut = null)
     {
         List<SkillFile> files = [];
         long total = 0;
@@ -199,6 +201,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly))
             {
                 string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
+                if (SkillFolderFiles.IsLeftOut(Path.GetFileName(entry)))
+                {
+                    leftOut?.Add(relative);
+                    continue;
+                }
+
                 if (IsLink(entry))
                 {
                     throw new DefinitionFormatException(null, $"The skill has a symlink, {relative}.");
@@ -243,9 +251,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     /// <summary>
     /// The file's bytes, at most <paramref name="maxBytes"/>: a link is refused, and so is anything
     /// <paramref name="isRegularFile"/> says is not a regular file (a pipe would block the read for good; infosec 3c, L-2).
-    /// The read stops one byte past the limit, so a file that grows after its size was looked at is still refused.
+    /// The read stops one byte past the limit, so a file that grows after its size was looked at is still refused. With
+    /// <paramref name="inside"/>, the file as opened must be inside that folder, both really (infosec 3e, M-1).
     /// </summary>
-    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
+    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, string? inside = null)
     {
         if (IsLink(file))
         {
@@ -264,6 +273,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
 
         await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous);
+        if (inside is not null && !SkillFileWriter.OpenedInside(stream.SafeFileHandle, file, inside))
+        {
+            // A folder on the way was swapped for a link after it was checked (infosec 3e, M-1): the file opened is elsewhere.
+            throw new DefinitionFormatException(null, "The file is not inside its folder.");
+        }
+
         byte[] buffer = new byte[Math.Min(maxBytes, (int)Math.Max(info.Length, 0)) + 1];
         int read = 0;
         while (true)

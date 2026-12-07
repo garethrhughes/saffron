@@ -1,7 +1,7 @@
 # 0011 — Slice 3e: a skill's files
 
 **Date:** 2026-12-07
-**Status:** Built (2026-12-07); infosec review not yet run.
+**Status:** Built (2026-12-07); infosec passed with comments, fixed (2026-12-07).
 **Source:** Manual: Gareth Hughes, 2026-12-07, three problems found using 3d ([feature 0010](0010-slice-3d-agents-screen.md)):
 a skill shows only its SKILL.md and none of its subfolders; "New agent or skill" only makes an agent; Import from a
 folder… cannot take a skill folder (a folder with a SKILL.md in it). Also the import dialog's DQ-106 and DQ-107 answers
@@ -74,17 +74,37 @@ takes a folder with a SKILL.md in it and imports that one skill, with its subfol
 `DefinitionDocument` gains `File`; `AgentListing` in Core gains the skills an agent carries (`SkillUse`).
 
 **Security.** Every path passes `SkillFolderFiles.Resolve`: relative, `/` only, no empty, `.` or `..` part, no NUL, at
-most 8 folders deep (the 3a depth), each part at most 255 bytes, no hidden character (`HiddenCharacters`), not the
-reserved `.save-` or `.import-` prefixes, and the full path inside the skill's folder. No link is followed: the listing
-does not enter one, a save refuses a file or folder on the way that is a link, and Add a file makes folders one at a time
-refusing links. A save is a temp file in the same folder then a move; the temp file is removed whatever happens. A file
-changed on disk since it was opened is not overwritten. Limits are 3a's: a file at most 256 KiB, a skill at most 200
-files and 4 MiB (a save that would pass 4 MiB is refused, closing 3d's L-5). Text is strict UTF-8 with no NUL. Logs
-name the kind and the reason, never a path or text.
+most 8 folders deep (the 3a depth), each part at most 255 UTF-8 bytes, no hidden character (`HiddenCharacters`), not the
+reserved `.save-` or `.import-` prefixes, not `.git` in any case, no part ending in a dot or a space or holding a colon
+(Windows reads `SKILL.md.` and `SKILL.md:x` as `SKILL.md`), and the full path inside the skill's folder. Whether a file
+is the skill's `SKILL.md` (and so goes through the parser) is decided by full path, as the file system compares names.
+No link is followed: the listing does not enter one, a save refuses a file or folder on the way that is a link, and Add
+a file makes folders one at a time refusing links, and takes away the folders it made if it is refused. A save is a temp
+file in the same folder, given the old file's mode (a 0600 file stays 0600, an executable stays executable), then a
+move; a temp file that cannot be removed is logged by its error code only. A file changed on disk since it was opened is
+not overwritten. Limits are 3a's: a file at most 256 KiB, a skill at most 200 files and 4 MiB (a save that would pass
+4 MiB is refused, closing 3d's L-5). Text is strict UTF-8 with no NUL. Logs name the kind and the reason, never a path
+or text.
+
+A project's `.saffron/` is inside a My-checkout thread's working folder, which its commands can write, while Saffron
+writes outside the sandbox (infosec 3e, M-1). So: (a) saving or adding a project skill's file, saving a project agent
+(3d's save shared the race), New agent or skill in a project, and an import into a project hold the project folder as a
+running command does (`CommandRunner.HoldFolderAsync`), from the link check to the move: they wait for a command
+running there to end, and no command starts meanwhile. (b) The file is written where the skill's folder (or the agents
+folder) really was when its links were checked: the temp file is made new and checked on the open file (on Linux its
+`/proc/self/fd` path) to be inside that folder, and the file is checked again after the move and removed if it is
+outside. A file opened for the page is checked the same way. What is left is R-058.
+
+Saffron's own temporary names (`.save-`, `.import-`) and a `.git` folder (or file) are never part of a skill (infosec
+3e, L-1 and M-2): the page does not list them, `ReadSkillFilesAsync` skips them, so no agent is given them, a thread
+does not copy them, and no import brings them. A `.git/config` can set `core.fsmonitor` to a program that any git run
+in the folder then starts, outside the sandbox, and git would take the skill for an embedded repository.
 
 **Import.** `ClaudeImportPlanner` takes a picked folder with a SKILL.md as one skill, named by its `name:` line, read by
 `ReadSkillFilesAsync` (the 3a limits, no link). Its files are converted as a 3c skill's are; it lands in the place's
-`skills/<name>/` through the same preview, conflicts and import record.
+`skills/<name>/` through the same preview, conflicts and import record. A cloned skill's `.git` is left out, with the
+preview row "left out: its git folder" naming the skill (infosec 3e, M-2). A refusal's detail can carry a file's name or
+a `name:` value from the folder, so it is drawn by the shared hidden-character rule, as 3c's notices are (infosec 3e, L-3).
 
 ## 2. The skill's page
 
