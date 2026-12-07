@@ -328,7 +328,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     {
                         // Review 0001, 3a nit: a content row that is gone is a copy that cannot be read, not a cast that throws.
                         bool missing = reader.IsDBNull(4);
-                        byte[] bytes = missing ? [] : (byte[])reader.GetValue(4);
+                        byte[] bytes = missing ? Array.Empty<byte>() : (byte[])reader.GetValue(4);
                         agent = (reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), bytes), missing);
                     }
                     else
@@ -369,7 +369,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
 
                 missing = reader.IsDBNull(3);
-                (name, root, hash, bytes, cursor) = (reader.GetString(0), reader.GetString(1), reader.GetString(2), missing ? [] : (byte[])reader.GetValue(3), reader.GetString(4));
+                (name, root, hash, bytes, cursor) = (reader.GetString(0), reader.GetString(1), reader.GetString(2), missing ? Array.Empty<byte>() : (byte[])reader.GetValue(3), reader.GetString(4));
             }
 
             using SqliteCommand definitions = connection.CreateCommand();
@@ -385,7 +385,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     {
                         bool agentMissing = reader.IsDBNull(4);
                         missing |= agentMissing;
-                        agents.Add(new AgentCopyRecord(reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), agentMissing ? [] : (byte[])reader.GetValue(4))));
+                        agents.Add(new AgentCopyRecord(reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), agentMissing ? Array.Empty<byte>() : (byte[])reader.GetValue(4))));
                     }
                     else
                     {
@@ -445,7 +445,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
             bool fileMissing = reader.IsDBNull(3);
             missing |= fileMissing;
-            list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), fileMissing ? [] : (byte[])reader.GetValue(3)));
+            list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), fileMissing ? Array.Empty<byte>() : (byte[])reader.GetValue(3)));
         }
 
         return (bySkill, missing);
