@@ -145,17 +145,43 @@ public sealed class EventProjectionTests
     }
 
     /// <summary>
-    /// Infosec review of the third round, I-2: the { } JSON view never draws a character that turns text around or draws
-    /// as nothing; Utf8JsonWriter's default encoder writes them as escapes. Pinned, so a change of encoder is seen.
+    /// Infosec review of the third round, I-2, and slice 3's code review (2026-12-07 design answers, M-1): the { } JSON
+    /// view never draws a character that turns text around or draws as nothing. Each is drawn as U+FFFD, as the rows draw
+    /// it (infosec L-4); the line breaks the indenting writes are kept.
     /// </summary>
     [Fact]
-    public void The_json_view_writes_hidden_characters_as_escapes()
+    public void The_json_view_draws_hidden_characters_as_replacement_characters()
     {
-        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"a\\u202Eb\\u200Bc\"},\"types\":{\"summary\":\"text\"}}";
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"a\\u202Eb\\u200Bc\\u3164d\"},\"types\":{\"summary\":\"text\"}}";
 
         string json = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json;
 
-        json.ShouldBe("{\n  \"summary\": \"a\\u202Eb\\u200Bc\"\n}");
+        json.ShouldBe("{\n  \"summary\": \"a�b�c�d\"\n}");
+    }
+
+    /// <summary>
+    /// Slice 3's code review (2026-12-07 design answers, M-1): an apostrophe, a less-than sign, an ampersand and an accented
+    /// letter are drawn as themselves in the { } JSON view, not as <c>'</c>, <c><</c>, <c>&</c>, <c>é</c>.
+    /// </summary>
+    [Fact]
+    public void The_json_view_draws_quotes_signs_and_accents_as_themselves()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"it's <b> & caf\\u00E9\"},\"types\":{\"summary\":\"text\"}}";
+
+        string json = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json;
+
+        json.ShouldBe("{\n  \"summary\": \"it's <b> & café\"\n}");
+    }
+
+    /// <summary>M-1: a line break or tab inside a returned string stays the escape the JSON spells it with.</summary>
+    [Fact]
+    public void The_json_view_keeps_a_strings_line_breaks_and_tabs_as_escapes()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"a\\nb\\tc\"},\"types\":{\"summary\":\"text\"}}";
+
+        string json = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json;
+
+        json.ShouldBe("{\n  \"summary\": \"a\\nb\\tc\"\n}");
     }
 
     /// <summary>I-2: a reply of few lines but many characters is cut too, and says how many characters are left.</summary>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Git;
@@ -32,7 +33,13 @@ public static class EventProjection
     /// <summary>A nested field's type is kept under <c>parent.child</c>; a field name never holds a dot.</summary>
     public const char NestedSeparator = '.';
 
-    private static readonly JsonWriterOptions IndentedJson = new() { Indented = true };
+    /// <summary>
+    /// The { } JSON view's writer. Its text is only ever drawn in a native label, never put in HTML or a script, so an
+    /// apostrophe, <c>&lt;</c>, <c>&amp;</c> and an accented letter are written as themselves rather than as escapes (slice 3's
+    /// code review, 2026-12-07 design answers, M-1). This encoder leaves some characters that hide or turn text around
+    /// unescaped (U+202E, a zero-width space), so <see cref="IndentedOf"/> draws each as U+FFFD, as the rows do (infosec L-4).
+    /// </summary>
+    private static readonly JsonWriterOptions IndentedJson = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>The <c>one_of</c> values Saffron knows the meaning of (DQ-86). Any other is plain.</summary>
     private static readonly Dictionary<string, ReturnedMeaning> KnownMeanings = new(StringComparer.Ordinal)
@@ -198,7 +205,8 @@ public static class EventProjection
             output.WriteTo(writer);
         }
 
-        string full = Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n");
+        // Inside a string a line break or tab is an escape; the raw ones left are the indenting writer's own.
+        string full = HiddenCharacters.Replace(Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n"), keepLineBreaksAndTabs: true);
         string[] lines = full.Split('\n');
         string shown = lines.Length <= MaxJsonLines ? full : string.Join('\n', lines.Take(MaxJsonLines));
         if (shown.Length > MaxJsonCharacters)
