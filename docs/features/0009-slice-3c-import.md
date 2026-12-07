@@ -217,7 +217,7 @@ the one before. The dialog lets go of it at once when it does not import (Cancel
 `DiscardImportAsync`, review 0001, 3c m-1). Import reads the source again and compares each file's hash, and the
 provider's models, with the preview's; a change is "The folder changed since the preview" and nothing is written. An
 import that stops part way (a file cannot be written) keeps what it wrote, with its origin, and returns `ImportPartial`
-naming it; the dialog says so (DQ-B1, a placeholder) and the list is refreshed (review 0001, 3c m-2).
+naming it; the dialog says so (DQ-133, a placeholder) and the list is refreshed (review 0001, 3c m-2).
 
 **UI (placeholder, DQ-87).** The agent chip's list ends with a pinned "Import agents from a folder…". It closes the
 list, opens the folder picker, asks for the preview, and shows one dialog (wide):
@@ -338,7 +338,7 @@ The Major (M-1, the loose reader's block lists) is fixed in 1cbff10 and its foll
 | # | Finding | Fix |
 |---|---|---|
 | m-1 | A cancelled preview was held for its ten minutes | `DiscardImportAsync`; the dialog calls it on Cancel, Close and Pick another folder…. The held previews are one store for every source, so a package's or a clone's folder goes with its preview too |
-| m-2 | An import that stopped part way was said as the target refusing, and the list was not refreshed | `ImportPartial` names what was written; the dialog says so (DQ-B1) and the list is refreshed |
+| m-2 | An import that stopped part way was said as the target refusing, and the list was not refreshed | `ImportPartial` names what was written; the dialog says so (DQ-133) and the list is refreshed |
 | m-3 | Gaps: the forgotten origin, the ten minutes, one per place, a part-way write and its leftovers, AC-8's columns, the source never written | The tests in section 9 |
 | m-4 | This brief was stale | This section, the status line, sections 4, 5, 7 and 9 |
 | n-1 | `NothingToImport`'s comment said the folder's own name | It says where Saffron looked |

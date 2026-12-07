@@ -61,7 +61,7 @@ public static class AgentParser
         ArgumentNullException.ThrowIfNull(agent);
         if (agent.Skills.Count > 0 && !CanReadSkills(agent.Tools))
         {
-            // Placeholder, designer question DQ-A1.
+            // Placeholder, designer question DQ-129.
             throw new DefinitionFormatException(agent.SkillsLine, "skills needs Read in tools: the agent reads a skill with it.");
         }
     }

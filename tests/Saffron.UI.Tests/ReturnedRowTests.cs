@@ -219,7 +219,7 @@ public sealed class ReturnedRowTests : IDisposable
     [Fact]
     public void A_first_miss_with_no_session_does_not_say_it_was_asked_twice()
     {
-        // Review 0001, 3b n6 (DQ-A4).
+        // Review 0001, 3b n6 (DQ-132).
         FailureCard card = new(RunErrorKind.OutputInvalid, CanRetry: true, null, ToolCallsFinished: 0, AskedAgain: false);
 
         RunSentences.ForFailureCard(card, _harness.Services.Providers.Words, TimeZoneInfo.Utc).ShouldBe("The agent didn't return the fields it declares.");

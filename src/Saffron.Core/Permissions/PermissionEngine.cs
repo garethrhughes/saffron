@@ -83,7 +83,7 @@ public static class PermissionRules
 
     /// <summary>
     /// The git guard's tail on a row it refused because it could not tell what the command does with git (review 0001,
-    /// design answers m-3). DQ-B2 (placeholder for the designer).
+    /// design answers m-3). DQ-134 (placeholder for the designer).
     /// </summary>
     public const string GitUnsureTail = "Saffron couldn't tell what this command does with git, so it didn't run it.";
 }

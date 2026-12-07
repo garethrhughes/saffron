@@ -343,10 +343,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             }
 
             return _unreadable
-                ? $"Saffron couldn't get this provider's models, so it can't check {model}." // Placeholder, designer question DQ-E2.
+                ? $"Saffron couldn't get this provider's models, so it can't check {model}." // Placeholder, designer question DQ-142.
                 : _aliases!.Contains(model, StringComparer.Ordinal)
                     ? null
-                    : $"The model {model} is not one this provider offers."; // Placeholder, designer question DQ-A2.
+                    : $"The model {model} is not one this provider offers."; // Placeholder, designer question DQ-130.
         }
     }
 

@@ -223,7 +223,7 @@ public static class ImportSentences
         string[] leftOut = [.. LeftOut(preview)];
         Line(leftOut.Length, "tool or model left out, not on Saffron's list or not offered by the provider", "tools and models left out, not on Saffron's list or not offered by the provider", leftOut);
 
-        // DQ-E1 (placeholder for the designer): an agent with no Read imported without the shared skill.
+        // DQ-141 (placeholder for the designer): an agent with no Read imported without the shared skill.
         ImportNotice[] noRules = Of(ImportNoticeKind.SharedSkillLeftOut);
         Line(noRules.Length, "agent left without the shared rules, as it has no Read to read them with", "agents left without the shared rules, as they have no Read to read them with", Names(noRules));
 
@@ -281,7 +281,7 @@ public static class ImportSentences
             ? string.Join(", ", written)
             : string.Join(", ", written.Take(MaxPartialNames)) + string.Create(CultureInfo.InvariantCulture, $" and {written.Length - MaxPartialNames} more");
 
-        // DQ-B1 (placeholder for the designer): the import stopped part way, and what it wrote.
+        // DQ-133 (placeholder for the designer): the import stopped part way, and what it wrote.
         string sentence = $"A file couldn't be written to {Folder(into)}, so the import stopped part way. Imported: {names}.";
         return new(fromFolder ? Title : SkillTitle, [new DialogRun(sentence)], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
     }

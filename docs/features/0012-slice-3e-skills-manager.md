@@ -236,7 +236,7 @@ agent path: the parser, the version read, the project's lease. Nothing listed re
 **The sentence** under it: "An imported skill can carry code. This one has none." / "…This one has one: `scripts/count.py`." /
 "…This one has 3: `scripts/a.sh` and 2 more." (DQ-120). When the skill's files could not all be read, whether it has
 code is not known, and the sentence says so: "…Saffron couldn't read all of this one's files, so it can't say whether
-this one has any." (placeholder DQ-D2, review 0001, 3e step 2 m-3; `SkillFolder.ScriptsUnknown`). A file is code when it starts with `#!`, is an ELF, Mach-O or PE
+this one has any." (placeholder DQ-139, review 0001, 3e step 2 m-3; `SkillFolder.ScriptsUnknown`). A file is code when it starts with `#!`, is an ELF, Mach-O or PE
 binary, or its extension is one of `sh bash zsh fish py js mjs cjs ts rb pl php lua ps1 bat cmd exe dll so dylib jar`.
 
 **Honoured** in the permission engine: for a thread whose agent carries a skill that asks, a command whose text holds the

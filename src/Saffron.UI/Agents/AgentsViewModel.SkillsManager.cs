@@ -120,7 +120,7 @@ public sealed partial class AgentsViewModel
     /// </summary>
     public static string SentenceForScripts(IReadOnlyList<string>? scripts, bool unknown = false) => scripts switch
     {
-        // DQ-D2: placeholder wording, for the designer.
+        // DQ-139: placeholder wording, for the designer.
         _ when unknown => CodeSentence + " Saffron couldn't read all of this one's files, so it can't say whether this one has any.",
         null or { Count: 0 } => CodeSentence + " This one has none.",
         { Count: 1 } => $"{CodeSentence} This one has one: {scripts[0]}.",

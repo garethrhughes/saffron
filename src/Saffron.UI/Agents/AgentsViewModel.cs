@@ -27,7 +27,7 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
 
     /// <summary>
     /// The row as a screen reader says it: its name, ", selected" when it is the one open, then "Unsaved changes" while it
-    /// has them, which the fill and the dot show only by sight (review 0001, 3d m6). Placeholder wording: DQ-C3.
+    /// has them, which the fill and the dot show only by sight (review 0001, 3d m6). Placeholder wording: DQ-137.
     /// </summary>
     public string Description => HasChanges
         ? $"{Changes.ChangesSentences.ScopeName(Name, IsSelected)}. {AgentsViewModel.UnsavedLine}"
@@ -72,7 +72,7 @@ public sealed partial class SkillFileRowViewModel(SkillFileRow row, IRelayComman
     {
         SkillFileKind.Binary => "Not text: Saffron opens text files only.",
         SkillFileKind.TooLarge => "Larger than 256 KiB: too large to open here.",
-        // DQ-D1: placeholder wording for the designer; names Saffron never opens and unreadable folders are listed too (review 0001, 3e m1 and m2).
+        // DQ-138: placeholder wording for the designer; names Saffron never opens and unreadable folders are listed too (review 0001, 3e m1 and m2).
         SkillFileKind.Unreadable => "Saffron can't open this file: it's a link, a folder it can't read, not a regular file, or its name has a hidden character or a colon, or ends in a dot or a space.",
         _ => string.Empty,
     };
@@ -139,13 +139,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>The View switch's Form button as a screen reader says it: not pressed (slice 8).</summary>
     public static string FormViewName => Changes.ChangesSentences.ScopeName(FormButton, selected: false);
 
-    /// <summary>The dialog's title when New agent made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-C1.</summary>
+    /// <summary>The dialog's title when New agent made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-135.</summary>
     public const string NewAgentNotMadeTitle = "The agent wasn't made";
 
-    /// <summary>The dialog's title when New skill made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-C2.</summary>
+    /// <summary>The dialog's title when New skill made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-136.</summary>
     public const string NewSkillNotMadeTitle = "The skill wasn't made";
 
-    /// <summary>The dialog's title when Duplicate made no copy; its body says why (review of the 0001 fixes, item 4). Placeholder wording: DQ-E3.</summary>
+    /// <summary>The dialog's title when Duplicate made no copy; its body says why (review of the 0001 fixes, item 4). Placeholder wording: DQ-143.</summary>
     public const string DuplicateNotMadeTitle = "The skill wasn't copied";
 
     public const string SaveButton = "Save";
@@ -1176,7 +1176,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason == DefinitionSaveRefusal.NameTaken
-            ? "Not saved: a skill of that name is already there." // Placeholder, designer question DQ-E4.
+            ? "Not saved: a skill of that name is already there." // Placeholder, designer question DQ-144.
             : Sentence(refused);
     }
 
