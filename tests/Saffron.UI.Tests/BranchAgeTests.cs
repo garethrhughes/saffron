@@ -29,6 +29,10 @@ public sealed class BranchAgeTests
     [Fact]
     public void Weeks_are_counted_up_to_eight() => Age(TimeSpan.FromDays(5 * 7)).ShouldBe("5 w");
 
+    /// <summary>DQ-103: the last count is "7 w".</summary>
+    [Fact]
+    public void The_last_week_counted_is_the_seventh() => Age(TimeSpan.FromDays((8 * 7) - 1)).ShouldBe("7 w");
+
     [Fact]
     public void Older_than_eight_weeks_is_the_date() => Age(TimeSpan.FromDays(56)).ShouldBe("12 Oct");
 

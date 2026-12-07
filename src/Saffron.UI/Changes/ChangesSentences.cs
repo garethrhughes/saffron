@@ -37,8 +37,8 @@ public static class ChangesSentences
     public const string OpenProviders = "Open Providers";
 
     /// <summary>
-    /// PLACEHOLDER (no frame; design question): a rename whose content and mode are as they were. The answers give no
-    /// sentence for it.
+    /// A rename whose content and mode are as they were (DQ-94, as built). A rename that also changed its content shows
+    /// its diff; one that also changed its mode takes DQ-68's mode sentence.
     /// </summary>
     public const string RenamedOnly = "Only its name changed.";
 

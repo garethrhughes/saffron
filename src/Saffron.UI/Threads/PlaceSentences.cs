@@ -155,7 +155,7 @@ public static class PlaceSentences
 
     private const int DaysPerWeek = 7;
 
-    /// <summary>Weeks are counted below eight; the answer's last count is "5 w". PLACEHOLDER: the answer names no limit.</summary>
+    /// <summary>Weeks are counted below eight, up to "7 w"; from eight weeks, the date (DQ-103).</summary>
     private const int WeeksShown = 8;
 
     private static string Date(DateTimeOffset at, DateTimeOffset now) => at.ToString(
