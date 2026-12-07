@@ -1,7 +1,7 @@
 # 0008 — Slice 3b: declared output
 
 **Date:** 2026-12-07
-**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86). Infosec review: PASS WITH COMMENTS (2026-12-07), its Medium and Lows fixed (section 10). Owed: a `check-live.sh` scenario that shows the returned block in the app, and the CI Semgrep job's run.
+**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86). Infosec review: PASS WITH COMMENTS (2026-12-07), its Medium and Lows fixed (section 10). The returned block in the app is checked live by `check-live.sh` scenario S3-B (passed 2026-12-07, [feature 0010](0010-slice-3d-agents-screen.md), section 9). Owed: the CI Semgrep job's run.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "continue with next part of the slice", after 3a
 ([feature 0007](0007-slice-3a-agent-and-skill-files.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -59,7 +59,8 @@ how well the CLI holds to a schema decides whether slice 4 can rely on it.
   the thread shows each declared field and its value under the agent's message.
 - **AC-3** A reply that does not match (no JSON, not an object, a missing or extra field, a wrong type, a value not in a
   `one_of`, more than 256 KiB) is asked for once more in the same session, with Saffron's fixed message naming each
-  problem by field. The first attempt's `step_finished` says `output_invalid` with the reasons; a second `step_started`
+  problem by field, except a field that is not declared: its name is the model's, so the reason names where it is ("The
+  reply has a field that is not declared.") and not the field. The first attempt's `step_finished` says `output_invalid` with the reasons; a second `step_started`
   has `attempt: 2`.
 - **AC-4** A second reply that does not match fails the step and the thread: `Failed`, code `output_invalid`, with
   Retry. Retry sends the agent the same fixed message again, as a new step.
