@@ -107,8 +107,9 @@ public sealed partial class GitTool
         {
             // Infosec L-1: a literal path also matches a folder of that name. Sections past the file's own (two for a change
             // of type, Z2d-7) hold another file's lines, and are not read as this file's (review 0001, design answers m-2).
+            // The first section must be the entry's own (review of the 0001 fixes, item 7); a rename's patch names no path.
             int mostSections = entry.Change == RawChange.TypeChanged ? 2 : 1;
-            ParsedPatch parsed = PatchParser.Parse(patch.Output, limits.MostLines, cut, mostSections);
+            ParsedPatch parsed = PatchParser.Parse(patch.Output, limits.MostLines, cut, mostSections, renamed ? null : entry.Path.ToArray());
             return new FilePatch(parsed.Binary, oldBytes, newBytes, TooLarge: false, parsed.Binary ? [] : parsed.Lines, parsed.Binary ? 0 : parsed.TotalLines, TotalIsAtLeast: cut);
         }
         catch (FormatException)

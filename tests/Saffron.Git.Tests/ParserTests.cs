@@ -156,6 +156,29 @@ public sealed class ParserTests
     }
 
     [Fact]
+    public void A_patch_whose_first_section_is_another_paths_is_refused()
+    {
+        // Review of the 0001 fixes, item 7 (infosec L-3): git's file-before-folder order is checked, not trusted.
+        string patch = "diff --git a/docs/run.sh b/docs/run.sh\nnew file mode 100755\n--- /dev/null\n+++ b/docs/run.sh\n@@ -0,0 +1 @@\n+#!/bin/sh\n";
+
+        Should.Throw<FormatException>(() => PatchParser.Parse(Bytes(patch), 100, cut: false, path: Bytes("docs")));
+    }
+
+    [Theory]
+    [InlineData("docs", "diff --git a/docs b/docs")]
+    [InlineData("two words", "diff --git a/two words b/two words")]
+    [InlineData("tab\there", "diff --git \"a/tab\\there\" \"b/tab\\there\"")]
+    [InlineData("quote\"d", "diff --git \"a/quote\\\"d\" \"b/quote\\\"d\"")]
+    [InlineData("caf\u00C3\u00A9", "diff --git \"a/caf\\303\\251\" \"b/caf\\303\\251\"")]
+    [InlineData("caf\u00C3\u00A9", "diff --git a/caf\u00C3\u00A9 b/caf\u00C3\u00A9")]
+    public void A_first_section_for_the_entrys_own_path_is_read_in_git_quoted_form_or_plain(string path, string header)
+    {
+        string patch = header + "\ndeleted file mode 100644\n@@ -1 +0,0 @@\n-x\n";
+
+        PatchParser.Parse(Bytes(patch), 100, cut: false, path: Bytes(path)).TotalLines.ShouldBe(2);
+    }
+
+    [Fact]
     public void A_note_follows_the_line_it_is_about_inside_a_hunk_too()
     {
         string patch = "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n first\n-last\n\\ No newline at end of file\n+last\n";

@@ -11,12 +11,12 @@ internal sealed record ParsedPatch(bool Binary, IReadOnlyList<PatchLine> Lines, 
 
 /// <summary>
 /// Reads one file's unified diff as <c>diff-tree -p</c> prints it (feature 0005, section 8.2), on bytes. A header (the
-/// lines before a hunk) is never parsed: it holds the path, quoted by git's own rules, and what it says is known from
+/// lines before a hunk) is not otherwise parsed: it holds the path, quoted by git's own rules, and what it says is known from
 /// the raw entry. A hunk's header gives the number of lines on each side, and exactly that many are read as content,
 /// so nothing a file contains can be taken for a header: a removed line reading <c>-- a/x</c> is a removed line. A type
 /// change is two sections for one path (Z2d-7): the second section's header is skipped like the first. A literal path
 /// also matches a folder of that name (a file turned into a folder, or back): git writes the file's own sections first,
-/// and the parse stops at the next.
+/// and the parse stops at the next. The first section's <c>diff --git</c> line is checked to name the entry's path.
 /// </summary>
 internal static class PatchParser
 {
@@ -27,7 +27,8 @@ internal static class PatchParser
     /// <param name="cut">The output reached its bound: a last line with no newline is half a line, and is dropped.</param>
     /// <param name="mostSections">How many sections are the file's own (infosec L-1): one, or two for a change of type. Any after them are another file's and are not read.</param>
     /// <exception cref="FormatException">A hunk header that is not <c>@@ -a[,b] +c[,d] @@</c>.</exception>
-    public static ParsedPatch Parse(ReadOnlySpan<byte> output, int mostLines, bool cut, int mostSections = 1)
+    /// <param name="path">The entry's path, which the first section's header must name; null for a patch between two blobs, which names none.</param>
+    public static ParsedPatch Parse(ReadOnlySpan<byte> output, int mostLines, bool cut, int mostSections = 1, byte[]? path = null)
     {
         int sections = 0;
         List<PatchLine> lines = [];
@@ -101,6 +102,12 @@ internal static class PatchParser
                     break;
                 }
 
+                if (sections == 1 && path is not null && line.StartsWith(SectionStart) && !NamesPath(line, path))
+                {
+                    // That order is checked, not trusted (review of the 0001 fixes, item 7; infosec L-3).
+                    throw new FormatException();
+                }
+
                 inHeader = true;
                 binary |= line.StartsWith(BinaryStart);
             }
@@ -117,6 +124,74 @@ internal static class PatchParser
             }
         }
     }
+
+    /// <summary>
+    /// Whether a section's first line is <c>diff --git a/&lt;path&gt; b/&lt;path&gt;</c> for <paramref name="path"/>, each side as
+    /// git writes a name: in C-style quotes when it has a control character, a quote or a backslash, and also a byte past
+    /// ASCII unless <c>core.quotePath</c> is off.
+    /// </summary>
+    private static bool NamesPath(ReadOnlySpan<byte> line, byte[] path) =>
+        line.SequenceEqual(SectionHeader(path, quoteHighBytes: true)) || line.SequenceEqual(SectionHeader(path, quoteHighBytes: false));
+
+    private static byte[] SectionHeader(byte[] path, bool quoteHighBytes)
+    {
+        List<byte> header = [.. SectionStart];
+        Quoted(header, "a/"u8, path, quoteHighBytes);
+        header.Add((byte)' ');
+        Quoted(header, "b/"u8, path, quoteHighBytes);
+        return [.. header];
+    }
+
+    /// <summary>Git's <c>quote_c_style</c> of <paramref name="prefix"/> and <paramref name="path"/> as one name.</summary>
+    private static void Quoted(List<byte> into, ReadOnlySpan<byte> prefix, byte[] path, bool quoteHighBytes)
+    {
+        bool quote = path.Any(value => NeedsQuote(value, quoteHighBytes));
+        if (!quote)
+        {
+            into.AddRange(prefix);
+            into.AddRange(path);
+            return;
+        }
+
+        into.Add((byte)'"');
+        into.AddRange(prefix);
+        foreach (byte value in path)
+        {
+            if (!NeedsQuote(value, quoteHighBytes))
+            {
+                into.Add(value);
+                continue;
+            }
+
+            into.Add((byte)'\\');
+            char named = value switch
+            {
+                0x07 => 'a',
+                0x08 => 'b',
+                0x09 => 't',
+                0x0A => 'n',
+                0x0B => 'v',
+                0x0C => 'f',
+                0x0D => 'r',
+                (byte)'"' => '"',
+                (byte)'\\' => '\\',
+                _ => '\0',
+            };
+            if (named != '\0')
+            {
+                into.Add((byte)named);
+            }
+            else
+            {
+                into.AddRange(Encoding.ASCII.GetBytes(Convert.ToString(value, 8).PadLeft(3, '0')));
+            }
+        }
+
+        into.Add((byte)'"');
+    }
+
+    private static bool NeedsQuote(byte value, bool quoteHighBytes) =>
+        value < 0x20 || value == (byte)'"' || value == (byte)'\\' || value == 0x7F || (quoteHighBytes && value >= 0x80);
 
     /// <summary>Git's words without the backslash and the space after it.</summary>
     private static PatchLine Note(ReadOnlySpan<byte> line) =>
