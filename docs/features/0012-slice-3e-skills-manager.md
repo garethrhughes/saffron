@@ -113,8 +113,8 @@ it. Safety's "Ask before running its scripts" is stored in the skill's own `SKIL
 
 `ImportAsync` is unchanged: every preview, whatever its source, imports through it. `SkillFolder` gains `Origin`
 (`SkillOrigin`: kind, what is shown, the commit, whether Import again is offered), `AsksBeforeScripts`, `Scripts` (the paths
-of its files of code) and `CanCarry` (the agents the Add chip offers). `ImportPreview.From` is the file's name or the address
-for those sources. `SkillDefinition` gains `AsksBeforeScripts`. `IGitTool` gains `CloneAsync`.
+of its files of code) and `CanCarry` (the agents the Add chip offers). `ImportPreview.From` is the file's full path, with the home
+folder as `~`, or the address without `https://` and its folder inside (review 0001, 3e step 2 n-2). `SkillDefinition` gains `AsksBeforeScripts`. `IGitTool` gains `CloneAsync`.
 
 A preview of a file or Git import holds its temporary folder (`<data>/imports/<id>/`); the held preview names the source to
 record. The engine removes that folder when the preview is imported, dropped (a new preview for the place, an expired one) or
@@ -160,7 +160,7 @@ The optional folder inside the repository passes `SkillFolderFiles.Resolve`.
 ```
 git -c protocol.allow=never -c protocol.https.allow=always -c core.symlinks=false -c http.followRedirects=false
     -c transfer.fsckObjects=true -c core.hooksPath=/dev/null -c core.fsmonitor=false -c credential.helper=
-    clone --depth 1 --single-branch --no-tags --no-recurse-submodules --template= --quiet -- <address> <folder>
+    -c submodule.recurse=false clone --depth 1 --single-branch --no-tags --no-recurse-submodules --template= --quiet -- <address> <folder>
 ```
 
 with the environment built from nothing (`GitEnvironment`) plus `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`,
@@ -211,7 +211,8 @@ same check now covers the agent file and the skills read when a thread starts). 
 `<name>-copy`, then `<name>-copy-2`… (the first free name in the place's `skills/`), refused when the name would pass 64
 characters. Every file is copied as read (as export), `SKILL.md`'s `name:` line is rewritten to the new name and the copy is
 parsed before it is written; it is written as an import writes a skill (a temporary folder moved in whole), under the
-project's lease. No import record: the copy was made here. The copy opens.
+project's lease. No import record: the copy was made here. The copy opens. Duplicate is an async command: while one is on
+its way the button is off, so a double click makes one copy (review 0001, 3e step 2 m-4).
 
 ## 7. Agents that carry it
 
@@ -230,7 +231,9 @@ agent path: the parser, the version read, the project's lease. Nothing listed re
 (`FrontMatterLines.Set`: replaced in place, or added before the closing fence) and reads the page again.
 
 **The sentence** under it: "An imported skill can carry code. This one has none." / "…This one has one: `scripts/count.py`." /
-"…This one has 3: `scripts/a.sh` and 2 more." (DQ-120). A file is code when it starts with `#!`, is an ELF, Mach-O or PE
+"…This one has 3: `scripts/a.sh` and 2 more." (DQ-120). When the skill's files could not all be read, whether it has
+code is not known, and the sentence says so: "…Saffron couldn't read all of this one's files, so it can't say whether
+this one has any." (placeholder DQ-D2, review 0001, 3e step 2 m-3; `SkillFolder.ScriptsUnknown`). A file is code when it starts with `#!`, is an ELF, Mach-O or PE
 binary, or its extension is one of `sh bash zsh fish py js mjs cjs ts rb pl php lua ps1 bat cmd exe dll so dylib jar`.
 
 **Honoured** in the permission engine: for a thread whose agent carries a skill that asks, a command whose text holds the
