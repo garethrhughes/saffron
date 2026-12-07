@@ -67,6 +67,9 @@ public static class BridgeCodes
     public const string HubUnreachable = "hub_unreachable";
     public const string HubRefused = "hub_refused";
     public const string HubLost = "hub_lost";
+
+    /// <summary>The watch after a lost hub could not kill the session's group; said on standard error, never the cause.</summary>
+    public const string WatchdogFailed = "watchdog_failed";
     public const string FrameTooLarge = "frame_too_large";
     public const string Usage = "usage";
 }

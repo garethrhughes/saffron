@@ -588,18 +588,31 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task A_timeout_kills_the_command_and_keeps_what_it_wrote()
     {
-        // The command never ends by itself (a sleep with no end, not a delay): the one-second timeout is what is under test.
-        // The sleep is tagged, so the rig kills it when the test ends should the timeout not. The hang guard only turns a
-        // command that is never killed into a failure, inside the test, so the rig's Dispose still runs (it does not after
-        // a test timeout).
+        // The command never ends by itself (it blocks on a FIFO no one writes, not a delay): the one-second timeout is what
+        // is under test. "before" is written by the tagged process itself, so once it has arrived that process runs and is
+        // watched; the timeout must end it. The rig kills the tag when the test ends should the timeout not. The hang guard
+        // only turns a command that is never killed into a failure, inside the test, so the rig's Dispose still runs (it
+        // does not after a test timeout).
         string tag = _rig.NewTag("saffrontimeout");
+        List<ProcessExitHandle> watched = [];
         CommandResult result = await _rig.Runner.RunAsync(
-            _rig.Policy, $"echo before; bash -c 'exec -a {tag} sleep infinity'; echo after", _rig.Work, TimeSpan.FromSeconds(1), null, TestContext.Current.CancellationToken)
+            _rig.Policy, $$"""mkfifo /tmp/hold; bash -c 'exec -a {{tag}} bash -c "echo before; read -r _ < /tmp/hold"'; echo after""", _rig.Work,
+            TimeSpan.FromSeconds(1),
+            chunk =>
+            {
+                if (watched.Count == 0)
+                {
+                    watched.AddRange(SandboxRig.Watch(tag));
+                }
+            },
+            TestContext.Current.CancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         result.TimedOut.ShouldBeTrue();
         result.ExitCode.ShouldBeNull();
         result.ForModel.ShouldBe("before\nCommand timed out after 1000 ms");
+        await SandboxRig.EndedAsync(watched);
+        SandboxRig.Running(tag).ShouldBeEmpty();
     }
 
     [Fact]

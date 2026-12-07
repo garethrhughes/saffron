@@ -134,6 +134,9 @@ public sealed class BridgeHostTests
         await watchdog.Fired.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
 
         (await bridge.CloseInputAsync()).ShouldBe(0);
+        // Said on standard error as a code, never the exception's message.
+        string[] said = bridge.Error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        said.ShouldBe(["hub_lost", "watchdog_failed"]);
         await bridge.DisposeAsync();
     }
 
