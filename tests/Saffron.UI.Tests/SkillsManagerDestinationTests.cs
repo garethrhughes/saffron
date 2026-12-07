@@ -107,7 +107,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
 
         gate.SetResult();
 
-        await _harness.Ui.Until(() => Agents.Status.Length > 0);
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         Threads.Duplicates.ShouldBe([Caveman]);
     }
 
@@ -189,6 +189,22 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         await Agents.ExportCommand.ExecuteAsync(null);
 
         Threads.Exports.ShouldBeEmpty();
+    }
+
+    /// <summary>Review of the 0001 fixes, item 4: as New skill (3d m2), a copy not made says why in a dialog, not on the open skill's line.</summary>
+    [Fact]
+    public async Task A_duplicate_not_made_says_why_in_a_dialog_and_leaves_the_open_skills_line_alone()
+    {
+        Threads.DuplicateResult = new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
+        await ShowAsync();
+
+        Agents.DuplicateCommand.Execute(null);
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
+
+        Agents.Status.ShouldBeEmpty();
+        DialogRequest dialog = _harness.Dialogs.Current.ShouldNotBeNull();
+        dialog.Title.ShouldBe(AgentsViewModel.DuplicateNotMadeTitle);
+        dialog.Body.ShouldBe([new DialogRun("Not saved: a skill of that name is already there.")]);
     }
 
     [Fact]

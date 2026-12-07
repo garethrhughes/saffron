@@ -242,7 +242,8 @@ public sealed partial class AgentsViewModel
             return;
         }
 
-        _services.Ui.Post(() => Status = Sentence((DefinitionNotSaved)result));
+        // Said in a dialog, not on the open skill's line, which is about that file (as New, review 0001, 3d m2).
+        await ShowNotMadeAsync(DuplicateNotMadeTitle, (DefinitionNotSaved)result, skill: true).ConfigureAwait(false);
     }
 
     /// <summary>Export: the save chooser starting from <c>&lt;name&gt;.zip</c>, then what was written, in a dialog (DQ-117).</summary>
@@ -358,7 +359,8 @@ public sealed partial class AgentsViewModel
             return;
         }
 
-        _services.Ui.Post(() => Status = Sentence((DefinitionNotSaved)result));
+        // Said in a dialog, not on the open skill's line, which is about that file (as New, review 0001, 3d m2).
+        await ShowNotMadeAsync(DuplicateNotMadeTitle, (DefinitionNotSaved)result, skill: true).ConfigureAwait(false);
     }
 
     /// <summary>After an action that changed the skill's page: read it again, or say why nothing was written.</summary>

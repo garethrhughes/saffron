@@ -98,6 +98,19 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         _harness.Dialogs.Current.ShouldNotBeNull().Title.ShouldBe(AgentsViewModel.NewSkillNotMadeTitle);
     }
 
+    /// <summary>Review of the 0001 fixes, item 4: a skill's name taken says "a skill", not "an agent".</summary>
+    [Fact]
+    public async Task A_new_skill_whose_name_is_taken_says_a_skill_of_that_name()
+    {
+        await ShowAsync();
+        Threads.NewSkillResult = new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
+
+        Agents.NewSkillCommand.Execute(null);
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+
+        _harness.Dialogs.Current!.Body.ShouldBe([new DialogRun("Not saved: a skill of that name is already there.")]);
+    }
+
     /// <summary>m3: a list read again kept showing the open file as first read, though it had changed on disk and had no changes here.</summary>
     [Fact]
     public async Task A_list_read_again_reads_the_open_file_again_when_it_has_no_changes()

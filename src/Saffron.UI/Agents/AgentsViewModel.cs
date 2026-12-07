@@ -145,6 +145,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>The dialog's title when New skill made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-C2.</summary>
     public const string NewSkillNotMadeTitle = "The skill wasn't made";
 
+    /// <summary>The dialog's title when Duplicate made no copy; its body says why (review of the 0001 fixes, item 4). Placeholder wording: DQ-E3.</summary>
+    public const string DuplicateNotMadeTitle = "The skill wasn't copied";
+
     public const string SaveButton = "Save";
 
     public const string TryButton = "Try in a thread";
@@ -1090,9 +1093,15 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         }
 
         // Said in a dialog, not on the open file's line, which is about that file (review 0001, 3d m2).
+        await ShowNotMadeAsync(skill ? NewSkillNotMadeTitle : NewAgentNotMadeTitle, (DefinitionNotSaved)result, skill).ConfigureAwait(false);
+    }
+
+    /// <summary>Why a new agent or skill, or a skill's copy, was not made: a dialog with Close.</summary>
+    private async Task ShowNotMadeAsync(string title, DefinitionNotSaved refused, bool skill)
+    {
         DialogRequest dialog = new(
-            skill ? NewSkillNotMadeTitle : NewAgentNotMadeTitle,
-            [new DialogRun(Sentence((DefinitionNotSaved)result))],
+            title,
+            [new DialogRun(skill ? SkillSentence(refused) : Sentence(refused))],
             [],
             [new DialogButton(ImportSentences.Close, DialogButtonKind.Ghost)],
             FocusedButton: 0,
@@ -1152,6 +1161,15 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     private static string ShownPathOf(string shown, string before, string after) =>
         shown.EndsWith("/" + before + ".md", StringComparison.Ordinal) ? shown[..^(before.Length + 3)] + after + ".md" : shown;
+
+    /// <summary>Why a new skill or a skill's copy wrote nothing: as <see cref="Sentence"/>, a name taken by a skill (review of the 0001 fixes, item 4).</summary>
+    public static string SkillSentence(DefinitionNotSaved refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return refused.Reason == DefinitionSaveRefusal.NameTaken
+            ? "Not saved: a skill of that name is already there." // Placeholder, designer question DQ-E4.
+            : Sentence(refused);
+    }
 
     /// <summary>Why a save or a new agent wrote nothing, as the line under the editor says it.</summary>
     public static string Sentence(DefinitionNotSaved refused)
