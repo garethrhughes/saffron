@@ -64,7 +64,14 @@ public sealed class RunSentencesTests
         { RunErrorKind.RuntimeManaged, "Claude Code has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.", true },
         { RunErrorKind.WorkspaceMissing, "This thread's folder was moved or deleted.", false },
         { RunErrorKind.SandboxCheckoutGit, "Claude Code can't run commands in your own checkout with this version. Start a New worktree thread to run commands.", false },
+        { RunErrorKind.AgentCopyUnreadable, "Saffron can't read this thread's copy of its agent. Start a new thread to run the agent.", false },
     };
+
+    [Fact]
+    public void A_card_for_a_copy_that_cannot_be_read_does_not_lead_to_providers()
+    {
+        RunSentences.CardLeadsToProviders(RunErrorKind.AgentCopyUnreadable).ShouldBeFalse();
+    }
 
     [Theory]
     [MemberData(nameof(Errors))]

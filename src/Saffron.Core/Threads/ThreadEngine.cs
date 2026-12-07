@@ -51,7 +51,10 @@ internal sealed partial class ThreadEngine(
     /// <summary>Kinds the failure card never offers Retry for (section 5.2): it offers Open Providers.</summary>
     private static readonly HashSet<RunErrorKind> NotRetryable =
         [RunErrorKind.CredentialRejected, RunErrorKind.RuntimeIncompatible, RunErrorKind.RuntimeNotTrusted, RunErrorKind.ModelUnavailable, RunErrorKind.FolderUnsafe, RunErrorKind.RuntimeManaged,
-         RunErrorKind.SandboxUnavailable, RunErrorKind.WorkspaceMissing, RunErrorKind.SandboxCheckoutGit];
+         RunErrorKind.SandboxUnavailable, RunErrorKind.WorkspaceMissing, RunErrorKind.SandboxCheckoutGit, RunErrorKind.AgentCopyUnreadable];
+
+    /// <summary>The error event's code when a thread's copy of its agent cannot be read (review 0001, 3a M-1).</summary>
+    private const string AgentCopyUnreadableCode = "agent_copy_unreadable";
 
     private static readonly DeletionPrompt NoWorktree = new(HasWorktree: false, Branch: null, UncommittedChanges: 0, CommitsAhead: 0, RepositoryReachable: true, BaseBranch: null);
 
@@ -97,7 +100,7 @@ internal sealed partial class ThreadEngine(
             };
             if (await store.ReadThreadCopyAsync(record.Id, cancellationToken).ConfigureAwait(false) is ThreadCopyRecord copy)
             {
-                entry.Agent = AgentFrom(copy);
+                ApplyCopy(entry, copy);
             }
 
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
@@ -362,7 +365,7 @@ internal sealed partial class ThreadEngine(
             ThreadState.Working => SendBlock.ThreadBusy,
             _ => settings.Block != SendBlock.None ? settings.Block : WorkspaceBlock(entry),
         },
-        Chips(entry.Agent?.Name ?? AgentName, entry.ModelAlias, agentMenu: false));
+        Chips(AgentNameOf(entry), entry.ModelAlias, agentMenu: false));
 
     /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>
     private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished, ThreadAgent? agent) =>
@@ -804,7 +807,9 @@ internal sealed partial class ThreadEngine(
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, ThreadState.Working), stepExecutionId: null)));
         ops.Add(new AppendEvent(NewEvent(
             entry, EventKinds.StepStarted,
-            JsonSerializer.Serialize(new StepStartedPayload(entry.Agent?.Name ?? AgentName, entry.ModelAlias, runId.Value, entry.Agent?.Hash), EventJson.Default.StepStartedPayload), stepExecutionId)));
+            JsonSerializer.Serialize(
+                new StepStartedPayload(AgentNameOf(entry), entry.ModelAlias, runId.Value, entry.Agent?.Hash ?? entry.UnreadableCopy?.AgentFile.Hash), EventJson.Default.StepStartedPayload),
+            stepExecutionId)));
         return (stepExecutionId, runId, sent.At);
     }
 
@@ -855,7 +860,12 @@ internal sealed partial class ThreadEngine(
                 Runtime = turn.Approval?.Pin,
                 RuntimeUntestedAllowed = turn.Approval?.UntestedAllowed ?? false,
             };
-            if (folder.Problem is string problem)
+            if (entry.UnreadableCopy is not null)
+            {
+                // Review 0001, 3a M-1: the thread's agent cannot be read, so nothing is started; it never runs as the assistant.
+                end = new Failed(RunErrorKind.AgentCopyUnreadable, Retryable: false, RetryAfter: null, AgentCopyUnreadableCode);
+            }
+            else if (folder.Problem is string problem)
             {
                 // Feature 0004, section 2.5: the project folder (My checkout) or the worktree folder is gone. Nothing is started.
                 end = new Failed(RunErrorKind.WorkspaceMissing, Retryable: false, RetryAfter: null, problem);

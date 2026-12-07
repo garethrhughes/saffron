@@ -90,6 +90,9 @@ public static class RunSentences
         RunErrorKind.RuntimeManaged => $"{words.Runtime} has settings on this computer that Saffron can't check, such as ones an administrator put there, so Saffron won't run it. See Providers in Settings.",
         RunErrorKind.ClosedWhileWaiting => "Saffron was closed while the agent was waiting for you. Retry asks again.",
         RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
+
+        // PLACEHOLDER (DQ-127, feature 0007): no frame; review 0001, 3a M-1.
+        RunErrorKind.AgentCopyUnreadable => "Saffron can't read this thread's copy of its agent. Start a new thread to run the agent.",
         _ => "The run stopped.",
     };
 
@@ -101,10 +104,12 @@ public static class RunSentences
     /// <summary>
     /// True when a failure card that cannot be retried offers Open Providers. A thread whose folder is unsafe, and a
     /// sandbox that cannot run commands (X2b-I6), a missing folder and commands that cannot run in a checkout (feature
-    /// 0004, Z-3) cannot be fixed there: the card offers Stop the thread only (pending the owner's review).
+    /// 0004, Z-3) cannot be fixed there, nor a copy of an agent that cannot be read (DQ-127): the card offers Stop the
+    /// thread only (pending the owner's review).
     /// </summary>
     public static bool CardLeadsToProviders(RunErrorKind kind) =>
-        kind is not (RunErrorKind.FolderUnsafe or RunErrorKind.SandboxUnavailable or RunErrorKind.WorkspaceMissing or RunErrorKind.SandboxCheckoutGit);
+        kind is not (RunErrorKind.FolderUnsafe or RunErrorKind.SandboxUnavailable or RunErrorKind.WorkspaceMissing or RunErrorKind.SandboxCheckoutGit
+            or RunErrorKind.AgentCopyUnreadable);
 
     /// <summary>The failure card's title in a single-agent thread (ThreadCards, DQ-32). A workflow step's card is WsFailed's.</summary>
     public const string FailureTitle = "The run stopped";

@@ -111,7 +111,12 @@ public sealed record DefinitionFileCopy(string Path, string Hash, byte[] Bytes);
 /// changed. Internal data (definitions may name project details): never logged. Goes with its thread.
 /// </summary>
 /// <param name="AgentFile">The agent file; its <c>Path</c> is the file name.</param>
-public sealed record ThreadCopyRecord(string ThreadId, string AgentName, string AgentRoot, DefinitionFileCopy AgentFile, IReadOnlyList<SkillCopyRecord> Skills);
+/// <param name="AgentFileMissing">
+/// The content the agent file's hash names is not in the database: <c>AgentFile.Bytes</c> is empty and the copy cannot
+/// be read (review 0001, 3a nit).
+/// </param>
+public sealed record ThreadCopyRecord(
+    string ThreadId, string AgentName, string AgentRoot, DefinitionFileCopy AgentFile, IReadOnlyList<SkillCopyRecord> Skills, bool AgentFileMissing = false);
 
 /// <param name="Root">"project" or "home".</param>
 /// <param name="ManifestHash">Over every file's path and hash (<c>DefinitionStore.ManifestHash</c>).</param>

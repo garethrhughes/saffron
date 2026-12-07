@@ -2,6 +2,7 @@ using System.Text.Json;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Definitions;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
@@ -141,6 +142,56 @@ public sealed class AgentThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_whose_copy_no_longer_parses_fails_its_next_turn_and_never_runs_as_the_assistant()
+    {
+        // Review 0001, 3a M-1: a copy an earlier build accepted and this build's reader refuses (more returns fields than allowed).
+        string fields = string.Concat(Enumerable.Range(0, ReturnsDeclaration.MaxFields + 1).Select(index => $"  f{index}:\n    type: text\n"));
+        byte[] refused = System.Text.Encoding.UTF8.GetBytes($"---\nname: reader\ndescription: Reads\ntools: [Read]\nreturns:\n{fields}---\n{Marker}\n");
+        ThreadId thread = await RunReaderThenChangeItsCopyAsync(
+            $"UPDATE definition_content SET bytes = X'{Convert.ToHexString(refused)}' WHERE hash = (SELECT hash FROM thread_definition WHERE kind = 'agent')");
+
+        await SendAndWaitForFailedAsync(thread);
+
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["agent_copy_unreadable"]);
+    }
+
+    [Fact]
+    public async Task A_thread_whose_copy_has_lost_its_agent_file_fails_its_next_turn_and_never_runs_as_the_assistant()
+    {
+        // Review 0001, 3a nit: the content row the copy names is gone; reading the copy must not throw.
+        ThreadId thread = await RunReaderThenChangeItsCopyAsync(
+            "DELETE FROM definition_content WHERE hash = (SELECT hash FROM thread_definition WHERE kind = 'agent')");
+
+        await SendAndWaitForFailedAsync(thread);
+
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["agent_copy_unreadable"]);
+    }
+
+    [Fact]
+    public async Task A_thread_whose_copy_cannot_be_read_offers_no_retry()
+    {
+        ThreadId thread = await RunReaderThenChangeItsCopyAsync(
+            "DELETE FROM definition_content WHERE hash = (SELECT hash FROM thread_definition WHERE kind = 'agent')");
+        await SendAndWaitForFailedAsync(thread);
+
+        SendBlock retried = await Threads.RetryAsync(thread, note: null, Token);
+
+        retried.ShouldBe(SendBlock.ThreadBusy);
+    }
+
+    [Fact]
+    public async Task A_thread_whose_copy_cannot_be_read_still_names_its_agent_not_the_assistant()
+    {
+        ThreadId thread = await RunReaderThenChangeItsCopyAsync(
+            "DELETE FROM definition_content WHERE hash = (SELECT hash FROM thread_definition WHERE kind = 'agent')");
+        await SendAndWaitForFailedAsync(thread);
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.agent') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["reader", "reader"]);
+    }
+
+    [Fact]
     public async Task An_agent_with_a_problem_is_refused_and_nothing_is_made()
     {
         await _fixture.StartAsync();
@@ -222,6 +273,28 @@ public sealed class AgentThreadTests : IAsyncDisposable
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForStateAsync(ThreadState.Done);
         return thread;
+    }
+
+    /// <summary>A reader thread that ran once; then, with the engine stopped, <paramref name="change"/> made to its stored copy, and a new launch.</summary>
+    private async Task<ThreadId> RunReaderThenChangeItsCopyAsync(string change)
+    {
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "One."));
+        ThreadId thread = await RunAsync("First", "reader");
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute(change);
+        await _fixture.StartAsync();
+        return thread;
+    }
+
+    /// <summary>Sends a second message. A provider turn is queued, so a turn that wrongly runs ends Done rather than hanging.</summary>
+    private async Task SendAndWaitForFailedAsync(ThreadId thread)
+    {
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Two."));
+        await using ThreadView view = _fixture.Observe(thread);
+        (await Threads.SendAsync(thread, "Second", Token)).ShouldBe(SendBlock.None);
+        await view.WaitForTurnAsync(userMessages: 2, ThreadState.Failed);
     }
 
     private (string Agent, string Model, bool HasHash) StepStarted()

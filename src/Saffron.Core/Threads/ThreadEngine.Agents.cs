@@ -118,9 +118,25 @@ internal sealed partial class ThreadEngine
 
     private static string RootName(DefinitionRootKind root) => root == DefinitionRootKind.Project ? RootProject : RootHome;
 
-    /// <summary>The thread's agent from its copy, or null when the copy can no longer be parsed (a later reader refuses it).</summary>
+    /// <summary>
+    /// Gives a loaded thread its agent from its copy. A copy that can no longer be read leaves the thread with no agent
+    /// and marks it, so its turns fail closed and it never runs as the assistant (review 0001, 3a M-1).
+    /// </summary>
+    private void ApplyCopy(ThreadEntry entry, ThreadCopyRecord copy)
+    {
+        entry.Agent = AgentFrom(copy);
+        entry.UnreadableCopy = entry.Agent is null ? copy : null;
+    }
+
+    /// <summary>The thread's agent from its copy, or null when the copy can no longer be parsed (a later reader refuses it) or is incomplete.</summary>
     private ThreadAgent? AgentFrom(ThreadCopyRecord copy)
     {
+        if (copy.AgentFileMissing)
+        {
+            AgentCopyUnreadable(logger, copy.ThreadId);
+            return null;
+        }
+
         try
         {
             AgentDefinition agent = AgentParser.Parse(yaml, copy.AgentFile.Path, Encoding.UTF8.GetString(copy.AgentFile.Bytes));
@@ -140,9 +156,19 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    /// <summary>The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).</summary>
-    private static IReadOnlyList<string> GrantedFor(ThreadEntry entry) =>
-        entry.Agent is ThreadAgent agent ? [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))] : ScratchpadPolicy.Tools;
+    /// <summary>
+    /// The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).
+    /// A thread whose copy cannot be read is not the assistant: none (review 0001, 3a M-1).
+    /// </summary>
+    private static IReadOnlyList<string> GrantedFor(ThreadEntry entry) => entry switch
+    {
+        { Agent: ThreadAgent agent } => [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))],
+        { UnreadableCopy: not null } => [],
+        _ => ScratchpadPolicy.Tools,
+    };
+
+    /// <summary>The name the thread's header and step events show: its agent's, even when its copy cannot be read.</summary>
+    private static string AgentNameOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? AgentName;
 
     /// <summary>
     /// Writes the thread's run folder from its copy (section 3): the instructions file, with a Skills section naming each
@@ -191,6 +217,6 @@ internal sealed partial class ThreadEngine
     [LoggerMessage(EventId = 1094, Level = LogLevel.Information, Message = "A thread was not started: its agent could not be loaded")]
     private static partial void AgentRefusedLog(ILogger logger);
 
-    [LoggerMessage(EventId = 1095, Level = LogLevel.Warning, Message = "Thread {ThreadId}: its copy of its agent can no longer be read; it runs as the assistant")]
+    [LoggerMessage(EventId = 1095, Level = LogLevel.Warning, Message = "Thread {ThreadId}: its copy of its agent can no longer be read; its turns fail and it is given no tools")]
     private static partial void AgentCopyUnreadable(ILogger logger, string threadId);
 }

@@ -186,6 +186,10 @@ As built: a skill's files are rows of `thread_definition_file`, not a `manifest_
 - Deleting a thread deletes its `thread_definition` rows (cascade), its run folder, and any `definition_content` row no
   thread refers to any more, in the same deletion path as its snapshots (AC-9).
 - The `step_started` event's agent name is the agent's; its payload gains the agent file's hash.
+- A copy that can no longer be read (a later build's parser refuses it, or a content row it names is missing) fails
+  closed (review 0001, 3a M-1): the thread keeps its agent's name, and every turn ends Failed with
+  `agent_copy_unreadable` before the provider is started, given no tools and not retryable. It never runs as the
+  assistant.
 
 ## 4. A turn with an agent
 
@@ -239,7 +243,8 @@ Each is run against the real CLI and written into section 9 of this document bef
 | AC-7 | `AgentParserTests`, `SkillParserTests`: one test per problem, each asserting the reason and line; a bad file does not stop the others; a symlink anywhere is refused |
 | `returns:` | `ReturnsDeclarationTests`: each type to JSON Schema, golden files; unknown type and bad names refused |
 | AC-2, AC-3, AC-4 | Engine against a real SQLite file and the fake provider: the request's instructions, model and tools; a `not_granted` denial |
-| AC-6 | Engine: start, edit and delete the files, restart the engine on the same database, send again: same instructions and skills, run folder rebuilt |
+| AC-6 | Engine: start, edit and delete the files, restart the engine on the same database, send again: same instructions and skills, run folder rebuilt. Unreadable copy (`AgentThreadTests`): a copy this build's parser refuses, and one whose agent content row is gone, each fail the next turn with `agent_copy_unreadable` and no provider request, cannot be retried, and still name the agent |
+| UI | `RunSentencesTests`: the unreadable copy's sentence (DQ-127); its card does not lead to Providers |
 | AC-9 | Engine: delete one of two threads that share a skill; the shared content stays, the other's goes; run folder gone |
 | AC-10 | Existing engine tests run unchanged |
 | AC-11 | Log canary: an agent body with a marker string; the marker is in no log file |
@@ -280,6 +285,11 @@ content reaches the model, and files are copied from a repository into Saffron's
    (3c) writes the full list for an agent that had none.
 2. **D-8:** a project's agents are offered like any other agent, marked "from this project", with no trust step. "Yes,
    allow them to be used as any other agent".
+
+**Open:**
+- **DQ-127** (designer) A thread whose copy of its agent can no longer be read has no frame: built as a failure card,
+  not retryable, with Stop the thread only, "Saffron can't read this thread's copy of its agent. Start a new thread to
+  run the agent." (review 0001, 3a M-1).
 
 Accepted on record (ADR 0042): D-1 the file format in section 1.2; D-2 the copy in the database with the run folder as
 a cache; D-3 skills reached through the instructions and a readable folder, not the CLI's own skill loading (it would

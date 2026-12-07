@@ -44,6 +44,12 @@ public enum RunErrorKind
 
     /// <summary>An agent's reply did not return the JSON its file declares, twice in a step (feature 0008, AC-4). Retry asks again.</summary>
     OutputInvalid,
+
+    /// <summary>
+    /// The thread's stored copy of its agent can no longer be read: it does not parse, or part of it is missing (review
+    /// 0001, 3a M-1). Nothing is started; Retry cannot fix it.
+    /// </summary>
+    AgentCopyUnreadable,
 }
 
 /// <summary>

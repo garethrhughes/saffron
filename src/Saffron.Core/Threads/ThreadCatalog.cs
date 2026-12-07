@@ -169,6 +169,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The agent the thread runs, from its copy (feature 0007); null for the built-in assistant.</summary>
     public ThreadAgent? Agent { get; set; }
 
+    /// <summary>
+    /// The thread's copy of its agent when that copy can no longer be read (review 0001, 3a M-1): <see cref="Agent"/> is
+    /// null, but the thread is not the assistant. Every turn fails before the provider is started, with no tools.
+    /// </summary>
+    public ThreadCopyRecord? UnreadableCopy { get; set; }
+
     /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
     public string ProviderId { get; init; } = string.Empty;
 

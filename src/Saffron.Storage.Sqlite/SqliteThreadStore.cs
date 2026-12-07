@@ -318,7 +318,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             using SqliteCommand definitions = connection.CreateCommand();
             definitions.CommandText = "SELECT d.kind, d.name, d.root, d.hash, c.bytes FROM thread_definition d LEFT JOIN definition_content c ON c.hash = d.hash WHERE d.thread_id = $thread ORDER BY d.kind, d.position";
             definitions.Parameters.AddWithValue("$thread", threadId);
-            (string Name, string Root, DefinitionFileCopy File)? agent = null;
+            (string Name, string Root, DefinitionFileCopy File, bool Missing)? agent = null;
             List<(string Name, string Root, string Hash)> skills = [];
             using (SqliteDataReader reader = definitions.ExecuteReader())
             {
@@ -326,7 +326,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 {
                     if (reader.GetString(0) == "agent")
                     {
-                        agent = (reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), (byte[])reader.GetValue(4)));
+                        // Review 0001, 3a nit: a content row that is gone is a copy that cannot be read, not a cast that throws.
+                        bool missing = reader.IsDBNull(4);
+                        byte[] bytes = missing ? [] : (byte[])reader.GetValue(4);
+                        agent = (reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), bytes), missing);
                     }
                     else
                     {
@@ -343,7 +346,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             Dictionary<string, List<DefinitionFileCopy>> bySkill = ReadSkillFiles(connection, threadId);
             return (ThreadCopyRecord?)new ThreadCopyRecord(
                 threadId, found.Name, found.Root, found.File,
-                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))]);
+                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], found.Missing);
         },
         cancellationToken);
 
