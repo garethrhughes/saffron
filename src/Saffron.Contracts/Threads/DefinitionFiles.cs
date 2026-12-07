@@ -23,10 +23,11 @@ public sealed record DefinitionCatalog(string? ProjectName, IReadOnlyList<Defini
 /// One file opened in the Markdown view. <see cref="ShownPath"/> is relative to the root's parent (<c>.saffron/agents/developer.md</c>,
 /// or <c>~/.saffron/...</c>), never the full path; <see cref="Version"/> is the SHA-256 of the bytes read, which a save
 /// must name. <see cref="Problem"/> is why Saffron's parser refuses the text, with its line; null when it loads.
+/// <see cref="ProblemLine"/> is that line (1-based), which the editor marks; null when the problem names none.
 /// </summary>
 /// <param name="File">For a skill, the file's path inside the skill's folder, <c>/</c>-separated (<c>SKILL.md</c>,
 /// <c>references/api.md</c>; feature 0011); null for an agent, and read as <c>SKILL.md</c> for a skill.</param>
-public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem, string? File = null);
+public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem, string? File = null, int? ProblemLine = null);
 
 /// <summary>Whether a file of a skill opens in the editor (feature 0011): text does; anything else says why it doesn't.</summary>
 public enum SkillFileKind

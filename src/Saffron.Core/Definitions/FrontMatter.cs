@@ -184,7 +184,7 @@ internal sealed partial class FrontMatter
 
         if (value.Length > maxLength)
         {
-            throw new DefinitionFormatException(FileLine(node), $"{what} is longer than {maxLength} characters.");
+            throw new DefinitionFormatException(FileLine(node), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{what} is longer than {maxLength:N0} characters."));
         }
 
         return value;

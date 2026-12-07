@@ -25,6 +25,12 @@ public static partial class Fixtures
 
     /// <summary>Skills.dc.html (feature 0011): the skill caveman open, its files SKILL.md and SOURCE.md, carried by developer and reviewer.</summary>
     public const string Skills = "Skills";
+    /// <summary>
+    /// No frame: developer open on a file longer than the editor, whose third line (a description over the limit) wraps
+    /// over several rows and is the line its load problem names, as the owner's long SKILL.md was (2026-12-07). The live
+    /// check of the editor's selection, scrolling and colouring runs on it.
+    /// </summary>
+    public const string AgentsLongFile = "agents-long-file";
     public const string FirstRun = "first-run";
     public const string KeychainUnavailable = "keychain-unavailable";
     public const string KeychainLocked = "keychain-locked";
@@ -94,7 +100,7 @@ public static partial class Fixtures
 
     public static IReadOnlyList<string> Names { get; } =
     [
-        WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
+        WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
@@ -116,6 +122,7 @@ public static partial class Fixtures
             Agents => AgentsAndSkills(time),
             AgentsMarkdown => AgentsAndSkills(time, MarkdownDeveloper(SavedDescription)),
             Skills => SkillPage(time),
+            AgentsLongFile => LongFile(time),
             FirstRun => NotConnected(time, ProviderConnection.NotConnected, SecretStoreProblem.None, SendBlock.CredentialMissing, isStored: false),
             KeychainUnavailable => NotConnected(time, ProviderConnection.SecretStoreUnavailable, SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, isStored: false),
             KeychainLocked => Locked(time),
@@ -333,6 +340,31 @@ public static partial class Fixtures
             ["developer", "reviewer"]);
         world.Threads.SkillFiles[(caveman, "SOURCE.md")] = new DefinitionDocument(
             caveman, ".saffron/skills/caveman/SOURCE.md", "Imported from a folder.\n", "fixture", null, "SOURCE.md");
+        return world;
+    }
+
+    /// <summary>The owner's long SKILL.md (2026-12-07), as developer: the live check of the editor runs on it.</summary>
+    private static FakeWorld LongFile(TimeProvider? time)
+    {
+        FakeWorld world = AgentsAndSkills(time);
+        const string sentence = "Use it whenever the notes are named, searched, written or tidied into collections and tags. ";
+        System.Text.StringBuilder text = new();
+        text.Append("---\nname: developer\ndescription: ");
+        text.Append(string.Concat(Enumerable.Repeat(sentence, 13)).TrimEnd());
+        text.Append("\nmodel: sonnet\nreturns:\n  summary: text\n  tests: one_of [passed, failed, not_run]\n---\n\n# Notes\n");
+        for (int section = 1; section <= 12; section++)
+        {
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n## Part {section}\n\n");
+            text.Append(string.Concat(Enumerable.Repeat(sentence, section % 3 + 1)).TrimEnd()).Append('\n');
+            text.Append("\n- A short point.\n- Another short point, a little longer than the first one.\n");
+        }
+
+        world.Threads.DefinitionFiles[OpenDefinition] = world.Threads.DefinitionFiles[OpenDefinition] with
+        {
+            Text = text.ToString(),
+            Problem = "developer.md, line 3: description is longer than 1,024 characters.",
+            ProblemLine = 3,
+        };
         return world;
     }
 

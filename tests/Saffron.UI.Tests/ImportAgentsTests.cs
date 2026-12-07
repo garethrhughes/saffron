@@ -83,7 +83,7 @@ public sealed class ImportAgentsTests
         });
 
         DialogFinding row = dialog.FindingRows[2];
-        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Info, 2, "descriptions cut to 1024 characters"));
+        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Info, 2, "descriptions cut to 1,024 characters"));
         row.Names.ShouldBe(["architect", "infosec"]);
     }
 

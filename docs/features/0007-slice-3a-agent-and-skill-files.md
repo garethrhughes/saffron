@@ -110,7 +110,9 @@ The instructions, in Markdown.
 ```
 
 - `name` (required): `^[a-z0-9][a-z0-9-]{0,63}$`, equal to the file name without `.md`.
-- `description` (required): one line, at most 500 characters; "When to use it" in the frame.
+- `description` (required): one line, at most 1,024 characters; "When to use it" in the frame. The limit was 500
+  until 2026-12-07, when it changed to 1,024 to match the Agent Skills standard (ADR 0049); a skill's `description`
+  has the same limit.
 - `model` (optional): a model alias the thread's provider lists (`ModelsAsync`). Unknown: a load error. Model names in
   an agent file are user data; no model id appears in Core.
 - `tools` (optional): Saffron's tool names, `Read`, `Grep`, `Glob`, `Edit`, `Write`, `Bash` (as the frame and Core name it; it runs in Saffron's sandbox through the bridge's `run`). **Missing means none**

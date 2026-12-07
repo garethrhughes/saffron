@@ -113,8 +113,8 @@ internal sealed partial class ThreadEngine
                         return null;
                     }
 
-                    string? problem = file == SkillParser.FileName ? ProblemOf(skill, text) : null;
-                    return new DefinitionDocument(skill, ShownFolder(skill) + file, text, DefinitionStore.Hash(bytes), problem, file);
+                    DefinitionFormatException? refused = file == SkillParser.FileName ? RefusalOf(skill, text) : null;
+                    return new DefinitionDocument(skill, ShownFolder(skill) + file, text, DefinitionStore.Hash(bytes), ProblemOf(skill, refused), file, refused?.Line);
                 }
                 catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
                 {

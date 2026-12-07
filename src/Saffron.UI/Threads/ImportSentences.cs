@@ -173,7 +173,7 @@ public static class ImportSentences
         // DQ-107: then what changes on the way in (cut descriptions, tools and models left out, links not brought in, and the
         // summary-only agents), what is left alone (kept, not imported, can't read), and the flagged lines last.
         ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
-        string limit = shortened.Select(notice => Number(notice.Detail)).DefaultIfEmpty(0).Max().ToString(CultureInfo.InvariantCulture);
+        string limit = shortened.Select(notice => Number(notice.Detail)).DefaultIfEmpty(0).Max().ToString("N0", CultureInfo.InvariantCulture);
         Row(DialogFindingMark.Info, shortened.Length, $"description cut to {limit} characters", $"descriptions cut to {limit} characters", Names(shortened));
 
         string[] leftOut = [.. LeftOut(preview)];

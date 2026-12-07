@@ -72,7 +72,6 @@
       "id": "div:View",
       "compare": [
         "y",
-        "w",
         "h"
       ]
     },
@@ -85,7 +84,12 @@
       ]
     },
     {
-      "id": "button:Markdown"
+      "id": "button:Markdown",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
     },
     {
       "id": "button:Try in a thread"

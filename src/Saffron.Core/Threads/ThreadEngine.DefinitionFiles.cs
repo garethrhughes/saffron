@@ -82,9 +82,10 @@ internal sealed partial class ThreadEngine
                 {
                     byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
                     string text = DefinitionStore.Decode(bytes);
+                    DefinitionFormatException? refused = RefusalOf(definition, text);
                     return new DefinitionDocument(
-                        definition, Shown(definition), text, DefinitionStore.Hash(bytes), ProblemOf(definition, text),
-                        definition.Kind == DefinitionKind.Skill ? SkillParser.FileName : null);
+                        definition, Shown(definition), text, DefinitionStore.Hash(bytes), ProblemOf(definition, refused),
+                        definition.Kind == DefinitionKind.Skill ? SkillParser.FileName : null, refused?.Line);
                 }
                 catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
                 {
@@ -244,8 +245,8 @@ internal sealed partial class ThreadEngine
     /// Why Saffron's own parser refuses <paramref name="text"/>, with its line; null when it loads. An agent may be renamed
     /// by its <c>name:</c> (the file follows), so its name is checked against itself; a skill's must stay its folder's.
     /// </summary>
-    private string? ProblemOf(DefinitionRef definition, string text) =>
-        RefusalOf(definition, text) is { } problem ? new DefinitionProblem(Path.GetFileName(Shown(definition)), problem.Line, problem.Message).ToString() : null;
+    private static string? ProblemOf(DefinitionRef definition, DefinitionFormatException? refused) =>
+        refused is { } problem ? new DefinitionProblem(Path.GetFileName(Shown(definition)), problem.Line, problem.Message).ToString() : null;
 
     /// <summary>The parser's refusal of <paramref name="text"/>, with its line; null when it loads.</summary>
     private DefinitionFormatException? RefusalOf(DefinitionRef definition, string text)

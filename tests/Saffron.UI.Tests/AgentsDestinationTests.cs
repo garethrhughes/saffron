@@ -218,6 +218,48 @@ public sealed class AgentsDestinationTests : IDisposable
         (Agents.Status, Agents.RefusedLine, Agents.ShowsDiscard).ShouldBe(("Not saved. Line 7: tests lists a choice twice.", 7, true));
     }
 
+    /// <summary>The owner's test of 2026-12-07: a file that does not load said its line under the editor and left it untinted.</summary>
+    [Fact]
+    public async Task A_file_that_does_not_load_marks_the_line_its_problem_names()
+    {
+        Threads.DefinitionFiles[Developer] = Threads.DefinitionFiles[Developer] with
+        {
+            Problem = "developer.md, line 3: description is longer than 1,024 characters.",
+            ProblemLine = 3,
+        };
+
+        await ShowAsync();
+
+        (Agents.Status, Agents.RefusedLine).ShouldBe(("developer.md, line 3: description is longer than 1,024 characters.", 3));
+    }
+
+    /// <summary>The live check of the editor (2026-12-07): a long file whose third line wraps and does not load, as the owner's did.</summary>
+    [Fact]
+    public void The_long_file_fixture_opens_a_file_longer_than_the_box_with_its_wrapped_third_line_marked()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.AgentsLongFile)!;
+
+        DefinitionDocument document = world.Threads.DefinitionFiles[Developer];
+
+        Fixtures.Names.ShouldContain(Fixtures.AgentsLongFile);
+        (document.Text.Split('\n').Length > 80, document.Text.Split('\n')[2].Length > 1024, document.ProblemLine).ShouldBe((true, true, 3));
+    }
+
+    [Fact]
+    public async Task Discard_marks_the_line_of_the_problem_the_file_was_opened_with_again()
+    {
+        Threads.DefinitionFiles[Developer] = Threads.DefinitionFiles[Developer] with { Problem = "developer.md, line 3: too long.", ProblemLine = 3 };
+        await ShowAsync();
+        Agents.Text += "\nMore.\n";
+        Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "tests lists a choice twice.", 7);
+        await Agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => Agents.RefusedLine == 7);
+
+        Agents.DiscardCommand.Execute(null);
+
+        Agents.RefusedLine.ShouldBe(3);
+    }
+
     [Fact]
     public async Task A_file_changed_on_disk_offers_only_Reload()
     {

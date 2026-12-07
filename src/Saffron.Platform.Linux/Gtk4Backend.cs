@@ -15,12 +15,14 @@ namespace Saffron.Platform.Linux;
 /// <param name="EditorKey">Given an editor and a key pressed in it, before the editor handles it; true swallows the key.</param>
 /// <param name="EditorNaturalHeight">Given an editor and the height all its text needs; applies it and returns true when all the text then fits.</param>
 /// <param name="EditorGutter">The line gutter an editor shows (numbers, changed lines, a refused line), or null for none.</param>
+/// <param name="EditorFrontMatter">The colours of an editor's front matter (fences and keys), or null for an editor not coloured.</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
     Func<BindableObject, KeyChord, bool> EditorKey,
     Func<BindableObject, double, bool> EditorNaturalHeight,
-    Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null);
+    Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null,
+    Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -44,6 +46,7 @@ public static class Gtk4Backend
         AccessibleTextResetCrashes.Register(); // live drive, 2026-12-03: a reset text crashes GTK 4.22's AT-SPI bridge
         EditorTrapsTab.Register(); // gap 25
         EditorIgnoresArrangedHeight.Register(); // gap 18
+        EditorWithoutScrollerIgnoresTheWheel.Register(); // 2026-12-07: a text view with no scrolled window ignores the wheel
 
         // Gap 24's icon slot (EntryIconSlotAddsHeight) is a stylesheet rule: Gtk4Stylesheet writes it.
         return builder;
@@ -59,6 +62,11 @@ public static class Gtk4Backend
         if (controls.EditorGutter is { } gutter)
         {
             EditorHasNoLineGutter.Register(gutter); // DQ-88: MAUI's Editor has no line gutter
+        }
+
+        if (controls.EditorFrontMatter is { } frontMatter)
+        {
+            EditorHasNoSyntaxColour.Register(frontMatter); // AgentsMarkdown: the front matter's fences and keys are coloured
         }
         return builder;
     }

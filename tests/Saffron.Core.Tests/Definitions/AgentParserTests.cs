@@ -102,6 +102,32 @@ public sealed class AgentParserTests
         agent.Instructions.ShouldBe("Body");
     }
 
+    /// <summary>The Agent Skills standard's limit (changed from 500 on 2026-12-07): a description of 1,024 characters loads.</summary>
+    [Fact]
+    public void A_description_of_1024_characters_loads()
+    {
+        AgentDefinition agent = AgentParser.Parse(Yaml, "a.md", "---\nname: a\ndescription: " + new string('d', 1024) + "\n---\nBody");
+
+        agent.Description.Length.ShouldBe(1024);
+    }
+
+    [Fact]
+    public void A_description_over_1024_characters_is_a_problem_on_its_line()
+    {
+        DefinitionFormatException problem = Should.Throw<DefinitionFormatException>(
+            () => AgentParser.Parse(Yaml, "a.md", "---\nname: a\ndescription: " + new string('d', 1025) + "\n---\nBody"));
+
+        (problem.Line, problem.Message).ShouldBe((3, "description is longer than 1,024 characters."));
+    }
+
+    [Fact]
+    public void A_skill_description_of_1024_characters_loads_and_one_over_is_a_problem()
+    {
+        SkillParser.Parse(Yaml, "s", "---\nname: s\ndescription: " + new string('d', 1024) + "\n---\nBody").Description.Length.ShouldBe(1024);
+        Should.Throw<DefinitionFormatException>(() => SkillParser.Parse(Yaml, "s", "---\nname: s\ndescription: " + new string('d', 1025) + "\n---\nBody"))
+            .Line.ShouldBe(3);
+    }
+
     [Theory]
     [InlineData("name: a\ndescription: d\n", 1, "does not start with front matter")]
     [InlineData("---\nname: a\ndescription: d\nBody", 1, "no closing line")]

@@ -164,12 +164,24 @@ public sealed class ClaudeFormatTests
     [Fact]
     public void A_long_description_is_cut_at_a_sentence_end_and_named()
     {
-        string description = "First sentence is here. " + new string('x', 600);
+        string description = "First sentence is here. " + new string('x', 1100);
 
         ConvertedAgent converted = Convert(Developer.Replace("Use when implementing features\n  or bug fixes.", description, StringComparison.Ordinal));
 
         Parsed(converted.Plain).Description.ShouldBe("First sentence is here.");
         converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.DescriptionShortened, "developer", AgentParser.MaxDescriptionLength.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>The cut is at the Agent Skills standard's 1,024 characters (500 until 2026-12-07).</summary>
+    [Fact]
+    public void A_description_of_1024_characters_is_kept_whole()
+    {
+        string description = "First sentence is here. " + new string('x', 1000);
+
+        ConvertedAgent converted = Convert(Developer.Replace("Use when implementing features\n  or bug fixes.", description, StringComparison.Ordinal));
+
+        Parsed(converted.Plain).Description.ShouldBe(description);
+        converted.Notices.ShouldNotContain(new ImportNotice(ImportNoticeKind.DescriptionShortened, "developer"));
     }
 
     [Theory]
