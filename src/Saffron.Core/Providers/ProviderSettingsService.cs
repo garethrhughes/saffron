@@ -27,7 +27,7 @@ namespace Saffron.Core.Providers;
 /// current contract version; one at a time, a second caller awaiting the first's result. Only Trusted lets a
 /// turn start.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "_gitGate is a SemaphoreSlim whose wait handle is never asked for, so it holds nothing to free; disposing it under a press still waiting would throw.")]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "_gitGate and _authGate are SemaphoreSlims whose wait handles are never asked for, so they hold nothing to free; disposing one under a caller still waiting would throw.")]
 internal sealed partial class ProviderSettingsService(
     IProvider provider, ISecretStore secrets, IThreadStore store, EngineLifecycle lifecycle, TimeProvider time, string? homeDirectory, IGitTool git,
     ILogger<ProviderSettingsService> logger) : IProviderSettings
@@ -51,7 +51,8 @@ internal sealed partial class ProviderSettingsService(
 
     // Resolves finished under _gitGate: a press made before the last of them was made on an answer that is gone.
     private long _gitResolves;
-    // SetRejectedAsync, one change at a time: the store is told before anything shows it.
+    // SetRejectedAsync, one change at a time: the store is told before anything shows it, and a change made while
+    // another is on its way to the store waits for it, so it decides against what the first left (review of 6265a92).
     private readonly SemaphoreSlim _authGate = new(1, 1);
     private readonly Broadcaster<IReadOnlyList<ProviderCard>> _cards = new();
     private readonly CredentialKind _credential = provider.Credentials.Kinds[0];
@@ -59,6 +60,9 @@ internal sealed partial class ProviderSettingsService(
     private bool _stored;
     private SecretStoreProblem _storeProblem;
     private bool _rejected;
+
+    // Which credential is stored: one more each time one is saved or removed. A turn records it when it is approved.
+    private long _credentialGeneration;
 
     private RuntimeSetting? _runtime;
 
@@ -137,12 +141,12 @@ internal sealed partial class ProviderSettingsService(
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<ModelInfo> models = await provider.ModelsAsync(cancellationToken).ConfigureAwait(false);
-        string? auth = await store.ReadSettingAsync(AuthKey, cancellationToken).ConfigureAwait(false);
+        AuthSetting? auth = ReadAuth(await store.ReadSettingAsync(AuthKey, cancellationToken).ConfigureAwait(false));
         RuntimeSetting? runtime = ReadRuntime(await store.ReadSettingAsync(RuntimeKey, cancellationToken).ConfigureAwait(false));
         lock (_gate)
         {
             _models = models;
-            _rejected = auth is not null && JsonSerializer.Deserialize(auth, EventJson.Default.AuthSetting)?.Status == AuthRejected;
+            _rejected = auth?.Status == AuthRejected;
         }
 
         if (runtime is null)
@@ -196,7 +200,7 @@ internal sealed partial class ProviderSettingsService(
                 block = SendBlock.RuntimeNotTrusted;
             }
 
-            return new RuntimeApproval(block, pin, pin is not null && !provider.IsTestedVersion(pin.Version) && _runtime!.UntestedAllowed);
+            return new RuntimeApproval(block, pin, pin is not null && !provider.IsTestedVersion(pin.Version) && _runtime!.UntestedAllowed, _credentialGeneration);
         }
     }
 
@@ -309,10 +313,12 @@ internal sealed partial class ProviderSettingsService(
     }
 
     /// <summary>The provider refused the stored credential: the card says so until another is saved.</summary>
-    public ValueTask MarkRejectedAsync(CancellationToken cancellationToken) => SetRejectedAsync(true, cancellationToken);
+    /// <param name="credential">The turn's <see cref="RuntimeApproval.Credential"/>: a result about a credential since replaced changes nothing.</param>
+    public ValueTask MarkRejectedAsync(long credential, CancellationToken cancellationToken) => SetRejectedAsync(true, credential, cancellationToken);
 
-    /// <summary>A turn completed, so the stored credential works.</summary>
-    public ValueTask MarkAcceptedAsync(CancellationToken cancellationToken) => SetRejectedAsync(false, cancellationToken);
+    /// <summary>A turn completed, so the credential it was approved with works.</summary>
+    /// <param name="credential">The turn's <see cref="RuntimeApproval.Credential"/>: a result about a credential since replaced changes nothing.</param>
+    public ValueTask MarkAcceptedAsync(long credential, CancellationToken cancellationToken) => SetRejectedAsync(false, credential, cancellationToken);
 
     public IAsyncEnumerable<IReadOnlyList<ProviderCard>> ObserveAsync(CancellationToken cancellationToken)
     {
@@ -343,8 +349,8 @@ internal sealed partial class ProviderSettingsService(
                 SecretStoreProblem problem = await secrets.DeleteAsync(_credential.Key, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
                 if (problem == SecretStoreProblem.None)
                 {
-                    // A rejection was about the credential that has just gone.
-                    await SetRejectedAsync(false, cancellationToken).ConfigureAwait(false);
+                    // A rejection was about the credential that has just gone; so is any result a running turn still brings.
+                    await SetRejectedAsync(false, NextCredential(), CancellationToken.None).ConfigureAwait(false);
                 }
 
                 await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
@@ -525,6 +531,25 @@ internal sealed partial class ProviderSettingsService(
         found.ChosenAnyway);
 
     public void Complete() => _cards.CompleteAll();
+
+    private static AuthSetting? ReadAuth(string? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(json, EventJson.Default.AuthSetting);
+        }
+        catch (JsonException)
+        {
+            // A setting this build cannot read is treated as none, as ReadRuntime and the git say-so are: start-up goes
+            // on, and the next turn says again whether the credential works.
+            return null;
+        }
+    }
 
     private static RuntimeSetting? ReadRuntime(string? json)
     {
@@ -736,7 +761,9 @@ internal sealed partial class ProviderSettingsService(
         SecretStoreProblem problem = await secrets.SetAsync(_credential.Key, trimmed, provider.DisplayName + ": " + _credential.Label, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
         if (problem == SecretStoreProblem.None)
         {
-            await SetRejectedAsync(false, cancellationToken).ConfigureAwait(false);
+            // The keychain has the new credential, so a turn approved before this is about the old one. The "ok" is not
+            // cancellable from here on: a cancel now would leave the card saying the old credential was rejected.
+            await SetRejectedAsync(false, NextCredential(), CancellationToken.None).ConfigureAwait(false);
         }
 
         await RefreshCoreAsync(SecretPrompt.Never, cancellationToken).ConfigureAwait(false);
@@ -764,19 +791,33 @@ internal sealed partial class ProviderSettingsService(
         }
     }
 
+    /// <summary>A credential was saved or removed: the generation a result must name from now on.</summary>
+    private long NextCredential()
+    {
+        lock (_gate)
+        {
+            return ++_credentialGeneration;
+        }
+    }
+
     /// <summary>
     /// The change is handed to the store before the card, the footer or a composer can show it (CI run 47769003849): a
     /// quit does not wait for a turn's tail, so a rejection shown first and queued after could be lost to the quit's
     /// flush, and the next start said Connected. One change at a time, so the store's order is the order shown.
+    /// Accepted as is (review of 6265a92): the write is not flushed, so a crash before the writer commits can still lose a
+    /// rejection that was shown. The next send with that credential is rejected again and marks it again, so nothing is
+    /// lost for good, and a flush per result is not worth the wait.
     /// </summary>
-    private async ValueTask SetRejectedAsync(bool rejected, CancellationToken cancellationToken)
+    private async ValueTask SetRejectedAsync(bool rejected, long credential, CancellationToken cancellationToken)
     {
         await _authGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             lock (_gate)
             {
-                if (_rejected == rejected)
+                // A result from a turn approved with a credential that has since been replaced or removed is about that
+                // one, not the one stored now (review of 6265a92): it changes nothing.
+                if (credential != _credentialGeneration || _rejected == rejected)
                 {
                     return;
                 }

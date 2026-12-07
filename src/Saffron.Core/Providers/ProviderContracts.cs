@@ -190,14 +190,18 @@ public sealed record TurnRequest
     // Later slices, each an optional init property: McpEndpoint, PermissionMode, PermissionRules, Limits.
 }
 
+/// <summary>The kind of folder a turn runs in (feature 0004, section 5.1).</summary>
+public enum FolderKind { Scratchpad, Worktree, Checkout }
+
 /// <summary>
 /// What the send check approved (infosec F9): the block, and when nothing blocks, the pin the turn must run (null
 /// when it is not Trusted) and whether that pin is an untested version the user allowed (O-2 b).
 /// </summary>
-/// <summary>The kind of folder a turn runs in (feature 0004, section 5.1).</summary>
-public enum FolderKind { Scratchpad, Worktree, Checkout }
-
-public sealed record RuntimeApproval(SendBlock Block, RuntimePin? Pin, bool UntestedAllowed);
+/// <param name="Credential">
+/// The stored credential's generation when the turn was approved. A turn's accepted or rejected result is about that
+/// credential only, so it changes nothing once another has been saved or the credential removed.
+/// </param>
+public sealed record RuntimeApproval(SendBlock Block, RuntimePin? Pin, bool UntestedAllowed, long Credential);
 
 /// <summary>What Core does for a running turn. A later slice adds ExecuteToolAsync.</summary>
 public interface ITurnHost

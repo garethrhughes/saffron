@@ -48,6 +48,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A token's state follows the right token.** A turn that ends after you saved another token no longer marks the new one accepted or rejected. A save cancelled once the keychain has the token still clears the old rejection, and a damaged stored state no longer stops start-up.
 - **A rejected token stays rejected after a quit.** Quitting just as a token was rejected could lose that, so the next start said Connected. The rejection is now stored before the card or a composer shows it.
 - **Discard no longer undoes a save in progress.** Pressing Ctrl+S while the unsaved-changes dialog is open, then choosing Discard, now leaves the file open and lets the save finish, instead of putting the old text back and opening the other file.
 - **An unreadable agent copy stops its thread.** A thread whose stored copy of its agent no longer reads, after an update or a missing piece, now stops with a message and no tools instead of running as the assistant with every tool. Start a new thread to run the agent.

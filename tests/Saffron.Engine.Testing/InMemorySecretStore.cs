@@ -42,6 +42,9 @@ public sealed class InMemorySecretStore : ISecretStore
         }
     }
 
+    /// <summary>Called once a value is stored, before the call returns: a test can act at the moment the keychain has taken it.</summary>
+    public Action? AfterSet { get; set; }
+
     public void Put(SecretKey key, string value)
     {
         lock (_gate)
@@ -99,6 +102,7 @@ public sealed class InMemorySecretStore : ISecretStore
             }
 
             _items[key] = value.Reveal();
+            AfterSet?.Invoke();
             return Task.FromResult(SecretStoreProblem.None);
         }
     }

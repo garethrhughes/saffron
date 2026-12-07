@@ -1484,11 +1484,12 @@ internal sealed partial class ThreadEngine(
             turn.EndCommitted = true;
             switch (end)
             {
-                case Completed:
-                    await settings.MarkAcceptedAsync(CancellationToken.None).ConfigureAwait(false);
+                case Completed when turn.Approval is RuntimeApproval approved:
+                    // The result is about the credential the turn was approved with: a later save makes it out of date.
+                    await settings.MarkAcceptedAsync(approved.Credential, CancellationToken.None).ConfigureAwait(false);
                     break;
-                case Failed { Kind: RunErrorKind.CredentialRejected }:
-                    await settings.MarkRejectedAsync(CancellationToken.None).ConfigureAwait(false);
+                case Failed { Kind: RunErrorKind.CredentialRejected } when turn.Approval is RuntimeApproval approved:
+                    await settings.MarkRejectedAsync(approved.Credential, CancellationToken.None).ConfigureAwait(false);
                     break;
                 case Failed { Kind: RunErrorKind.RuntimeMissing or RunErrorKind.RuntimeNotTrusted } refused:
                     // The adapter found the pinned file changed or gone at spawn: the card says so. An init
