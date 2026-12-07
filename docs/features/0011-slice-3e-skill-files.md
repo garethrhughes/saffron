@@ -18,7 +18,7 @@ A skill is a folder: its SKILL.md and the files beside it, in subfolders too. Op
 (`Skills.dc.html`): the folder in the header, the agents that carry it, and its files in a column beside the editor.
 Each text file opens in the same editor as an agent and saves into its own file, inside the skill's folder only. A
 file that is not text, or is too large, says so and does not open. Add a file makes a new empty file in the skill.
-"New agent or skill" asks which, and a new skill is `skills/new-skill/SKILL.md` from a template. Import from a folder
+New skill, at the end of the Skills section, makes `skills/new-skill/SKILL.md` from a template without asking (DQ-108). Import from a folder
 takes a folder with a SKILL.md in it and imports that one skill, with its subfolders, through the same preview dialog.
 
 ## Scope
@@ -27,7 +27,7 @@ takes a folder with a SKILL.md in it and imports that one skill, with its subfol
 - The engine: list a skill's files, read one, save one, add one, make a new skill; import a single skill folder.
 - The skill's page: header (name, folder), Agents that carry it, the files column with Add a file, the editor and the
   line under it (3d's), and the right column's Import a skill with From a folder.
-- New agent or skill's choice (Agent or Skill).
+- New skill at the end of the Skills section, as New agent ends the Agents section (DQ-108's answer).
 - The import dialog: DQ-106's nothing-found sentence, DQ-107's row order, "Import a skill" as the title for one skill.
 - Checked against `Skills.geometry.json` for what is drawn (section 5).
 
@@ -43,14 +43,21 @@ takes a folder with a SKILL.md in it and imports that one skill, with its subfol
    — `SkillFilesTests.A_skill_lists_its_files_with_their_subfolders…`, `SkillsDestinationTests.A_skill_shows_its_folder…`
 2. A text file in a subfolder opens in the same editor and saves into its own file, never outside the skill's folder.
    — `SkillFilesTests` (saves, `..`, rooted, backslash, reserved names, links on the way), `SkillsDestinationTests.A_file_in_a_subfolder_opens…`
-3. A binary, oversized (over 256 KiB) or unreadable file says why and does not open.
-   — `SkillFilesTests` (kinds), `SkillsDestinationTests.A_file_that_is_not_text_says_so…`
+3. A binary, oversized (over 256 KiB) or unreadable file says why and does not open. A name Saffron never opens (a part
+   ending in a dot or a space, or holding a colon) and a subfolder that cannot be read are listed as unreadable; the rest
+   of the skill still shows (review 0001, 3e m1 and m2).
+   — `SkillFilesTests` (kinds, `A_file_whose_name_Saffron_never_opens…`, `A_subfolder_that_cannot_be_read…`),
+   `SkillsDestinationTests.A_file_that_is_not_text_says_so…`
 4. SKILL.md saves as the skill's definition, through Saffron's parser.
    — `SkillsDestinationTests.SKILL_md_saves_as_the_skills_definition`, `DefinitionFilesTests` (3d)
-5. Add a file makes an empty file at a path inside the skill and opens it; a taken name says so.
-   — `SkillFilesTests.A_file_is_added_empty…`, `SkillsDestinationTests.Add_a_file…`, `…cannot_be_added_says_why…`
-6. New agent or skill offers Agent and Skill; Skill makes `skills/new-skill/SKILL.md` (then `new-skill-2`…) and opens it.
-   — `SkillFilesTests.A_new_skill_is_made_from_a_template…`, `SkillsDestinationTests.New_agent_or_skill…`
+5. Add a file makes an empty file at a path inside the skill and opens it; a taken name says so, and a file on the way
+   says it is a file, not a folder (review 0001, 3e n7). It and New skill write a project's skill only while no command
+   runs in the project.
+   — `SkillFilesTests.A_file_is_added_empty…`, `…A_file_added_under_a_file_says…`, `SkillsDestinationTests.Add_a_file…`,
+   `…cannot_be_added_says_why…`, `DefinitionSaveLeaseTests.A_file_is_added_to_a_project_skill_only_after…`
+6. New skill makes `skills/new-skill/SKILL.md` (then `new-skill-2`…) and opens it, without asking (DQ-108's answer).
+   — `SkillFilesTests.A_new_skill_is_made_from_a_template…`, `SkillsDestinationTests.New_skill_makes_a_skill_and_opens_it_without_asking`,
+   `DefinitionSaveLeaseTests.A_new_project_skill_is_made_only_after…`
 7. Import from a folder with a SKILL.md imports that one skill, with its subfolders, into the place's `.saffron/skills/`,
    through the same preview and import record, within the 3a limits.
    — `SkillImportTests`
@@ -114,10 +121,11 @@ column (FILES, each path in Geist Mono 12, the open one on surface-active) and t
 unsaved-changes handling are 3d's; moving to another file with changes asks first, naming the file. The right column is
 Import a skill: From a folder (the import) and the frame's sentence on copying.
 
-## 3. New agent or skill (placeholder, DQ-108)
+## 3. New skill (DQ-108, answered)
 
-A dialog: "New agent or skill", "An agent is one file. A skill is a folder: its SKILL.md and any files beside it.",
-Cancel, Skill, Agent (filled). The frame draws only the side-panel item.
+Built first as a dialog (Agent or Skill); DQ-108's answer (design answers 3) replaced it: New agent ends the Agents
+section and New skill ends the Skills section, and neither asks anything. New skill writes from the template under the
+project's lease.
 
 ## 4. Add a file (placeholder, DQ-109)
 
@@ -144,8 +152,9 @@ description field and buttons are not built, so the editor's y and h are not com
 
 ## Risks
 
-- A skill folder's `.git` or other hidden files count toward the 200-file and 4 MiB limits and are listed; a cloned
-  skill with its history may not load. Accepted on record; excluding them is a later choice.
+- A skill folder's `.git` and Saffron's reserved names are left out: not listed, not counted, not given to an agent, not
+  imported (infosec 3e, L-1 and M-2). Other hidden files (`.env`, say) still count toward the 200-file and 4 MiB limits
+  and are listed.
 - A binary file in a skill is still given to an agent that carries it, as in 3a; Saffron only declines to edit it.
 
 ## Open Questions
