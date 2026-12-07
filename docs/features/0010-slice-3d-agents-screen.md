@@ -58,7 +58,8 @@ agent chosen. The Form view (the frame's main column) is slice 8; its button is 
 - **AC-8** "Import a skill" and "Import a copy" run 3c's import into the place; the list is read again after it.
 - **AC-9** No file's content or path is logged; the log counts saves and refusals.
 - **AC-10** The destination's drawn elements are within 1 px of `Agents.geometry.json` at 1440x900 in each theme, and
-  it works at the minimum window size.
+  it works at the minimum window size. **Partly unverified** (review 0001, 3d M4): the 1440x900 part passes; the
+  minimum window has no geometry expectation to check against (section 10, M4).
 
 ## 1. The engine
 
@@ -239,3 +240,21 @@ problems here. Each is fixed test first:
 | **M1** Fixing a broken agent and saving still showed its problem, and Try in a thread stayed off | A save that loads clears the open file's problem and its row's load problem; only a hiding (the list's row says `Hidden`) outlives it. Every save reads the list again, so a problem that remains (a skill the agent names still missing) comes back from the list | `AgentsDestinationTests.Saving_a_broken_agent_that_now_loads_clears_its_problem_and_Try_comes_back`, `…A_broken_agent_saved_so_it_loads_keeps_no_problem_when_the_list_is_read_again`, `DefinitionFilesTests.A_row_hidden_by_the_projects_of_the_same_name_says_so_and_a_broken_row_does_not` |
 | **M2** A listed agent that cannot be read (over 256 KiB, not UTF-8, a link, gone) opened to nothing: the reason was set on the line under the editor, which is drawn only with a document | The row stays selected and, where "Choose an agent or a skill." would be, says why: its row's own problem, else "The file is gone, or cannot be read." (the existing sentence; a hiding, or a skill's other file, says that sentence too). No new wording | `AgentsDestinationTests.A_listed_agent_that_cannot_be_read_stays_chosen_and_says_why_without_a_file`, `…A_listed_agent_gone_since_the_list_was_read_says_so`, `…A_hidden_agent_whose_file_cannot_be_read_says_the_file_cannot_be_read` |
 | **M3** A save waiting on the command lease (a command running in the project) was applied to whatever file was open when it landed: Discard did not discard, the saved text and version went wrong, and a rename could put one file's name on another's text | The save notes the file it is for and applies its result to that file only. While it waits, nothing opens another file (a row, a skill's file, Add a file, New agent, New skill, Duplicate, Import again and Reload do nothing) and Discard is not available; leaving the destination goes without asking, the file stays open, and the save lands on it. No new wording: there is no "Saving…" state | `AgentsDestinationTests.A_save_that_lands_after_another_file_opened_leaves_that_file_alone`, `…Choosing_another_file_while_a_save_waits_does_nothing_and_the_save_lands_on_its_own_file`, `…Discard_is_not_available_while_a_save_waits`, `…Leaving_the_destination_while_a_save_waits_goes_without_asking_and_the_save_still_lands` |
+| **M4** AC-10's minimum window size had no evidence | Run, recorded below; AC-10 is marked partly unverified | — |
+
+**AC-10 at the minimum window (2026-12-07, M4).** `scripts/fidelity/check-geometry.sh` (default frames, three themes,
+1 px tolerance) passes at 1440x900: Agents 29 of 29 boxes and AgentsMarkdown 32 of 32 within 1 px in dark, light and
+flexoki-dark, every sampled colour equal to its role. The script has no run of the Agents destination at the minimum
+window, and there is no expectation for one: no designer frame draws Agents at 960 by 640, and there is no
+`tests/fidelity/AgentsMinimum*.json` (the one minimum-window expectation, `MainMinimum.reference.json`, is the
+Workspace's). So it was run by hand: `SCREEN_W=960 SCREEN_H=640 scripts/fidelity/run-headless.sh <dir>
+--fidelity-fixture Agents|AgentsMarkdown --theme dark|light|flexoki-dark` (Debug build, Xvfb, 1x), six runs. Every run
+drew the window; every element box dumped (39 for Agents, 41 for AgentsMarkdown) lies inside 960 by 640; and the
+captures, looked at by eye, show the rail, the side panel (all seven agents, both skills, New agent, New skill, Import
+from a folder…, the footer), the header (name, path, Form and Markdown, Try in a thread), the editor with its wrapped
+lines and the line under it (Saved; Unsaved changes with Discard and Save), and the right column, with nothing cut or
+overlapping in the destination. One overlap is in the top bar, not the destination: the fixture's own "FIXTURE … not
+your real data" marker, drawn only on a fixture, lies over the right end of the search box (its "Ctrl K") at 960 wide;
+at 1440 it does not. What is missing: an expectation of the boxes at the minimum window (a designer frame, or a regression guard
+written from the design's rules as `MainMinimum.reference.json` is) and its run in `check-geometry.sh`; without it this
+is an observation, not a comparison.
