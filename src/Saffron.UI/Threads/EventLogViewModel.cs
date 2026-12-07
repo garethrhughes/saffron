@@ -22,8 +22,15 @@ public sealed class EventLogRowViewModel(EventLogRow row)
 
     public string Kind { get; } = row.Kind;
 
-    /// <summary>The fields as "name value" pairs.</summary>
-    public string FieldsText { get; } = string.Join(FieldSeparator, row.Fields.Select(field => $"{field.Name} {field.Value}"));
+    /// <summary>The fields as "name value" pairs; a handoff as its two step ids, "plan → build" (feature 0013, section 6, AC-11).</summary>
+    public string FieldsText { get; } = FieldsOf(row);
+
+    private static string FieldsOf(EventLogRow row) => row is { Kind: HandoffKind, Fields: [{ Name: "from" } from, { Name: "to" } to] }
+        ? from.Value + WorkflowSentences.HandoffArrow + to.Value
+        : string.Join(FieldSeparator, row.Fields.Select(field => $"{field.Name} {field.Value}"));
+
+    /// <summary>The engine's kind of a handoff between two workflow steps.</summary>
+    private const string HandoffKind = "handoff";
 }
 
 /// <summary>

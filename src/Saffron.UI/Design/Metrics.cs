@@ -672,6 +672,23 @@ public static class Metrics
         public const double HeaderGap = 6;
     }
 
+    /// <summary>
+    /// A workflow step's header row (Main.dc.html lines 133 to 139 and 146 to 151; feature 0013, section 6): its parts 10 apart,
+    /// a 1px rule filling the space before the outcome. Handed off and Done: an 11px check at stroke 3, 5 before the word.
+    /// Failed: a 12px cross at stroke 3, 6 before the word, as the frame's danger outcome.
+    /// </summary>
+    public static class StepHeader
+    {
+        public const double Gap = 10;
+        public const double Rule = 1;
+        public const double CheckSize = 11;
+        public const double CheckStroke = 3;
+        public const double CheckGap = 5;
+        public const double CrossSize = 12;
+        public const double CrossStroke = 3;
+        public const double CrossGap = 6;
+    }
+
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>
     public static class RetriedRow
     {

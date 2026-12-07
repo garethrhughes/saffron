@@ -444,11 +444,14 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Another project, or the Scratchpad: the engine selects its new-thread form, which replaces this one.</summary>
-    /// <summary>The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5).</summary>
+    /// <summary>
+    /// The agent chip's list: the built-in first, then this project's, then every project's (feature 0007, section 5); then the
+    /// workflows under their own heading, project before home, in rows of the same shape (feature 0013, section 5; DQ-124).
+    /// </summary>
     private IEnumerable<PopoverItem> AgentItems()
     {
         AgentOrigin? section = null;
-        foreach (AgentChoice agent in _agents)
+        foreach (AgentChoice agent in _agents.Where(choice => choice.Kind == AgentChoiceKind.Agent))
         {
             if (agent.Origin != AgentOrigin.BuiltIn && agent.Origin != section)
             {
@@ -456,10 +459,17 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
                 yield return PopoverItem.Section(agent.Origin == AgentOrigin.Project ? AgentSentences.ThisProject : AgentSentences.EveryProject);
             }
 
-            bool current = ChosenAgent is { } chosen ? chosen == agent : agent.Origin == AgentOrigin.BuiltIn;
-            yield return PopoverItem.Option(
-                agent.Name, new RelayCommand(() => ChooseAgent(agent)), isCurrent: current,
-                detail: agent.Unavailable ?? agent.Description ?? string.Empty, detailIsWarning: !agent.CanChoose, isEnabled: agent.CanChoose);
+            yield return AgentItem(agent);
+        }
+
+        AgentChoice[] workflows = [.. _agents.Where(choice => choice.Kind == AgentChoiceKind.Workflow)];
+        if (workflows.Length > 0)
+        {
+            yield return PopoverItem.Section(WorkflowSentences.Workflows);
+            foreach (AgentChoice workflow in workflows)
+            {
+                yield return AgentItem(workflow);
+            }
         }
 
         if (ImportAgents is not null)
@@ -467,6 +477,15 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             yield return PopoverItem.Separator();
             yield return PopoverItem.Option(ImportSentences.Choice, new RelayCommand(ImportFromList), icon: IconPaths.OpenFolder, isPinned: true);
         }
+    }
+
+    /// <summary>One row: its title, and its description or, when it cannot be chosen, the one line saying why.</summary>
+    private PopoverItem AgentItem(AgentChoice agent)
+    {
+        bool current = ChosenAgent is { } chosen ? chosen == agent : agent.Origin == AgentOrigin.BuiltIn;
+        return PopoverItem.Option(
+            agent.Title, new RelayCommand(() => ChooseAgent(agent)), isCurrent: current,
+            detail: agent.Unavailable ?? agent.Description ?? string.Empty, detailIsWarning: !agent.CanChoose, isEnabled: agent.CanChoose);
     }
 
     private void ImportFromList()
@@ -538,10 +557,15 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The agent chip names the chosen agent and opens its list; the model chip shows the agent's model when it has one.</summary>
+    /// <summary>
+    /// The agent chip names the chosen agent or workflow and opens its list; the model chip shows the agent's model when it
+    /// has one, and "per step" with no choice for a workflow, whose steps each run their own agent's model (feature 0013, section 5).
+    /// </summary>
     private ComposerChipView ShapeChip(ComposerChipView chip) => chip.Id switch
     {
-        ComposerChipIds.Agent when chip.HasMenu => chip with { Label = ChosenAgent?.Name ?? chip.Label, Command = ToggleAgentMenuCommand },
+        ComposerChipIds.Agent when chip.HasMenu => chip with { Label = ChosenAgent?.Title ?? chip.Label, Command = ToggleAgentMenuCommand },
+        ComposerChipIds.Model when ChosenAgent?.Kind == AgentChoiceKind.Workflow =>
+            chip with { Label = WorkflowSentences.PerStep, IsLiteral = false, HasMenu = false, Command = null },
         ComposerChipIds.Model when ChosenAgent?.Model is string model => chip with { Label = model },
         _ => chip,
     };

@@ -1,0 +1,161 @@
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.UI.Controls;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0013, section 5 (AC-1 to AC-3): the agent chip's Workflows section and choosing a workflow.</summary>
+public sealed class WorkflowChoiceTests : IDisposable
+{
+    private static readonly ScratchpadSource Source = new();
+
+    private static readonly AgentChoice Assistant = new("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null);
+    private static readonly AgentChoice Reviewer = new("reviewer", "Reviews a change", AgentOrigin.EveryProject, null, "opus");
+
+    private static readonly AgentChoice Feature = new("feature", "Plan, build, review", AgentOrigin.Project, null)
+    {
+        Kind = AgentChoiceKind.Workflow,
+        Key = "workflow:feature",
+        Title = "Feature cycle",
+    };
+
+    private static readonly AgentChoice NotYet = new("loop", null, AgentOrigin.Project, "loop.yml, line 4: Uses loop, which Saffron runs from slice 4b.")
+    {
+        Kind = AgentChoiceKind.Workflow,
+        Key = "workflow:loop",
+        Title = "Review loop",
+    };
+
+    private static readonly AgentChoice Release = new("release", "Cut a release", AgentOrigin.EveryProject, null)
+    {
+        Kind = AgentChoiceKind.Workflow,
+        Key = "workflow:release",
+        Title = "Release",
+    };
+
+    private readonly Harness _harness = new();
+
+    public WorkflowChoiceTests()
+    {
+        _harness.World.Threads.Agents = [Assistant, Reviewer, Feature, NotYet, Release];
+    }
+
+    public void Dispose() => _harness.Dispose();
+
+    private NewThreadViewModel Create()
+    {
+        NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, Source);
+        form.Apply(new NewThreadState(
+            Source, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), string.Empty,
+            new ComposerState(SendBlock.None, [new ComposerChip("agent", "assistant", IsLiteral: false, HasMenu: true), new ComposerChip("model", "sonnet", IsLiteral: true, HasMenu: true)]), 0));
+        return form;
+    }
+
+    private async Task OpenAsync(NewThreadViewModel form)
+    {
+        await form.Composer.Chips[0].Command.ShouldNotBeNull().ShouldBeAssignableTo<CommunityToolkit.Mvvm.Input.IAsyncRelayCommand>()!.ExecuteAsync(null);
+        await _harness.Ui.Until(() => form.OpenMenu == ChipMenu.Agent);
+    }
+
+    private static PopoverItem Row(NewThreadViewModel form, string label) => form.Menu.Shown.Single(item => item.IsOption && item.Label == label);
+
+    [Fact]
+    public async Task Workflows_follow_the_agents_under_their_own_heading_by_their_name_project_first()
+    {
+        using NewThreadViewModel form = Create();
+
+        await OpenAsync(form);
+
+        form.Menu.Shown.Select(item => (item.Kind, item.Label)).ShouldBe(
+        [
+            (PopoverItemKind.Option, "assistant"),
+            (PopoverItemKind.Section, "Every project"),
+            (PopoverItemKind.Option, "reviewer"),
+            (PopoverItemKind.Section, "Workflows"),
+            (PopoverItemKind.Option, "Feature cycle"),
+            (PopoverItemKind.Option, "Review loop"),
+            (PopoverItemKind.Option, "Release"),
+        ]);
+        Row(form, "Feature cycle").Detail.ShouldBe("Plan, build, review");
+        Row(form, "Feature cycle").AccessibleName.ShouldBe("Feature cycle. Plan, build, review");
+    }
+
+    [Fact]
+    public async Task A_workflow_that_cannot_run_is_shown_disabled_with_its_one_line_reason()
+    {
+        using NewThreadViewModel form = Create();
+        await OpenAsync(form);
+
+        PopoverItem row = Row(form, "Review loop");
+
+        (row.IsEnabled, row.DetailIsWarning).ShouldBe((false, true));
+        row.AccessibleName.ShouldBe("Review loop, unavailable. loop.yml, line 4: Uses loop, which Saffron runs from slice 4b.");
+    }
+
+    [Fact]
+    public void A_workflow_that_cannot_run_cannot_be_chosen()
+    {
+        using NewThreadViewModel form = Create();
+
+        form.ChooseAgent(NotYet);
+
+        form.ChosenAgent.ShouldBeNull();
+        form.Composer.Chips.Select(chip => chip.Label).ShouldBe(["assistant", "sonnet"]);
+    }
+
+    [Fact]
+    public async Task Choosing_a_workflow_names_it_on_the_chip_and_the_model_chip_reads_per_step_with_no_choice()
+    {
+        using NewThreadViewModel form = Create();
+        await OpenAsync(form);
+
+        Row(form, "Feature cycle").Command!.Execute(null);
+
+        form.IsMenuOpen.ShouldBeFalse();
+        form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu, chip.IsLiteral)).ShouldBe([("Feature cycle", true, false), ("per step", false, false)]);
+        form.Composer.Chips.Select(chip => chip.AccessibleName).ShouldBe(["Agent, Feature cycle", "Model, per step"]);
+    }
+
+    [Fact]
+    public async Task A_chosen_workflow_starts_with_its_key_from_the_folder_it_was_chosen_in()
+    {
+        using NewThreadViewModel form = Create();
+        await OpenAsync(form);
+        Row(form, "Feature cycle").Command!.Execute(null);
+        form.Composer.Text = "Add a provider";
+
+        await form.Composer.SubmitAsync();
+        await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
+
+        _harness.World.Threads.AgentStarts.Zip(_harness.World.Threads.AgentOrigins).ShouldBe([("workflow:feature", AgentOrigin.Project)]);
+    }
+
+    [Fact]
+    public async Task The_chosen_workflow_is_the_current_row_when_the_list_opens_again()
+    {
+        using NewThreadViewModel form = Create();
+        await OpenAsync(form);
+        Row(form, "Release").Command!.Execute(null);
+
+        await OpenAsync(form);
+
+        form.Menu.Shown.Where(item => item.IsCurrent).Select(item => item.Label).ShouldBe(["Release"]);
+    }
+
+    [Fact]
+    public async Task Choosing_an_agent_after_a_workflow_gives_the_model_chip_back()
+    {
+        using NewThreadViewModel form = Create();
+        await OpenAsync(form);
+        Row(form, "Feature cycle").Command!.Execute(null);
+        await OpenAsync(form);
+
+        Row(form, "assistant").Command!.Execute(null);
+
+        form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu)).ShouldBe([("assistant", true), ("sonnet", true)]);
+    }
+}

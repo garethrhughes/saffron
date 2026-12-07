@@ -731,6 +731,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             case AskedAgainItem asked:
                 yield return new AskedAgainRow(asked.Seq, RunSentences.ClockTime(asked.At, _services.Time.LocalTimeZone));
                 break;
+            case StepHeaderItem step:
+                yield return new StepHeaderRow(step);
+                break;
             case ChangesNotRecordedItem notRecorded:
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
                 break;
@@ -791,6 +794,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 Rows.Invalidate(last);
             }
 
+            return;
+        }
+
+        // A step's outcome changes its header in place (feature 0013, section 6); the row's height does not change.
+        if (item is StepHeaderItem step && Rows[last] is StepHeaderRow header)
+        {
+            header.Update(step);
             return;
         }
 

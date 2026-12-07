@@ -1,7 +1,7 @@
 # 0013 — Slice 4a: workflow files and agent steps
 
 **Date:** 2026-12-07
-**Status:** Part-built. Parser, listing, storage and payloads first; paused on 2026-12-07 for slice 3's code review, resumed the same day through `create-feature`. The engine (listing and choosing, the start and its copy, the runner, failing closed, the header projection) is built (2026-12-07); the UI (the menu's Workflows section and the step header row) follows.
+**Status:** Part-built. Parser, listing, storage and payloads first; paused on 2026-12-07 for slice 3's code review, resumed the same day through `create-feature`. The engine (listing and choosing, the start and its copy, the runner, failing closed, the header projection) is built (2026-12-07); the UI (the menu's Workflows section, the step header row and the handoff log row) is built (2026-12-07).
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Next slice", after slice 3e. The split is
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md). The decisions below are taken on his behalf and accepted on record under
 [ADR 0042](../decisions/0042-what-comes-to-the-owner.md). Each one follows the approved format
@@ -341,7 +341,20 @@ context's forgetting, Retry's composed message, the composed message kept out of
 the last step's cursor, the outputs rebuilt at load, the last step as the owner after the end, the chosen folder, and the
 skill clash each turn a test red.
 
-UI: the menu's Workflows section and the step header row, from deltas (the second part of 4a).
+UI (`tests/Saffron.UI.Tests/`), from deltas and the views bound as the list binds them: `WorkflowChoiceTests` (the menu and the
+chips) and `StepHeaderRowTests` (the header row and the event log's handoff row).
+
+| AC | UI tests |
+|---|---|
+| AC-1 | `WorkflowChoiceTests.Workflows_follow_the_agents_under_their_own_heading_by_their_name_project_first`, `A_chosen_workflow_starts_with_its_key_from_the_folder_it_was_chosen_in`, `Choosing_a_workflow_names_it_on_the_chip_and_the_model_chip_reads_per_step_with_no_choice`, `The_chosen_workflow_is_the_current_row_when_the_list_opens_again`, `Choosing_an_agent_after_a_workflow_gives_the_model_chip_back` |
+| AC-2, AC-3 | `WorkflowChoiceTests.A_workflow_that_cannot_run_is_shown_disabled_with_its_one_line_reason`, `A_workflow_that_cannot_run_cannot_be_chosen` (the second guards the existing `CanChoose` check for a workflow row; it passed before the UI part) |
+| AC-8 | `StepHeaderRowTests.A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model`, `A_header_appended_live_changes_its_outcome_in_place`, `Headers_paged_in_from_older_items_are_drawn`, `The_row_draws_step_n_in_capitals_the_agent_the_model_and_a_rule`, `Step_n_is_10px_bold_tracked_secondary_the_agent_semibold_title_ink_the_model_mono_11_secondary`, `A_finished_step_says_so_in_ok_after_the_check` (Handed off, Done), `A_failed_step_says_failed_in_danger_after_the_cross`, `A_running_step_shows_no_outcome`, `The_drawn_row_follows_its_outcome_and_says_it_to_a_screen_reader` |
+| AC-11 | `StepHeaderRowTests.The_event_log_shows_a_handoff_as_its_two_step_ids`, `Another_kinds_from_and_to_fields_keep_their_names` |
+
+No frame draws the menu's Workflows section or a header row with its own fixture, so the geometry check does not cover them.
+The fixtures `workflow-steps` (a two-step thread) and `workflow-menu` (the new thread's agent list with three workflows, one
+not run yet) render them under `scripts/fidelity/run-headless.sh`; the header row was compared by eye with Main.dc.html's
+reference render.
 
 ## Privacy screening
 
@@ -375,3 +388,7 @@ UI: the menu's Workflows section and the step header row, from deltas (the secon
   agents carry different skills of the same name." (`ThreadEngine.Workflows.cs`, `CopyProblem`).
 - DQ-149 (to the designer): a start refused for no reason the store gave: "The workflow could not be loaded."
   (`ThreadEngine.Workflows.cs`, `StartWorkflowAsync` and `CopyProblem`).
+- DQ-150 (to the designer): the step header's Done and Failed. Main.dc.html draws only Handed off (the check, `ok`) and a
+  danger outcome ("Changes requested", the cross, `danger`). Until answered, Done is drawn as Handed off (11 px check at
+  stroke 3, 5 before the word, `ok`) and Failed as the frame's danger outcome (12 px cross at stroke 3, 6 before the word,
+  `danger`) (`TranscriptRowTemplate.Steps.cs`).
