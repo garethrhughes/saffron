@@ -493,23 +493,27 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _ => new ScratchpadSource(),
     };
 
-    /// <summary>"Try in a thread" (feature 0010, section 4): a new thread of the place, with the agent chosen as the list would.</summary>
-    public async Task NewThreadWithAgentAsync(ThreadSource place, string agent)
+    /// <summary>
+    /// "Try in a thread" (feature 0010, section 4): a new thread of the place, with the agent chosen as the list would, from
+    /// the root its file is in (review of the 0001 fixes, item 9).
+    /// </summary>
+    public async Task NewThreadWithAgentAsync(ThreadSource place, DefinitionRef agent)
     {
         ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(agent);
         _pendingAgent = (place, agent);
         await SelectAsync(new NewThreadSelected(place)).ConfigureAwait(false);
         _services.Ui.Post(ApplyPendingAgent);
     }
 
-    private (ThreadSource Place, string Agent)? _pendingAgent;
+    private (ThreadSource Place, DefinitionRef Agent)? _pendingAgent;
 
     private void ApplyPendingAgent()
     {
         if (_pendingAgent is ({ } place, { } agent) && Current is NewThreadViewModel form && Equals(form.Source, place))
         {
             _pendingAgent = null;
-            _ = form.ChooseAgentNamedAsync(agent);
+            _ = form.ChooseAgentNamedAsync(agent.Name, agent.Origin);
         }
     }
 

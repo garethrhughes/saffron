@@ -216,7 +216,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     private readonly ThreadServices _services;
     private readonly Func<ThreadSource> _place;
-    private readonly Func<ThreadSource, string, Task> _tryInThread;
+    private readonly Func<ThreadSource, DefinitionRef, Task> _tryInThread;
     private readonly Func<ThreadSource, Task<bool>> _import;
     private readonly RelayCommand<DefinitionRowViewModel> _select;
     private IDisposable? _saveKey;
@@ -231,7 +231,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <param name="import">3c's import flow into the place; true when something was imported.</param>
     /// <param name="sources">The skills manager's flows: From a file, From a Git address, Import again and Export's chooser (feature 0012).</param>
     public AgentsViewModel(
-        ThreadServices services, Func<ThreadSource> place, Func<ThreadSource, string, Task> tryInThread, Func<ThreadSource, Task<bool>> import, ISkillSources? sources = null)
+        ThreadServices services, Func<ThreadSource> place, Func<ThreadSource, DefinitionRef, Task> tryInThread, Func<ThreadSource, Task<bool>> import, ISkillSources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
@@ -1128,7 +1128,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         }
 
         OpensWorkspace?.Invoke(this, EventArgs.Empty);
-        return _tryInThread(place, document.Ref.Name);
+        return _tryInThread(place, document.Ref);
     }
 
     /// <summary>Raised when Try in a thread sends the user to the Workspace: the shell switches destination.</summary>

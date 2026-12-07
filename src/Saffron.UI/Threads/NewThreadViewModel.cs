@@ -507,14 +507,17 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         });
     }
 
-    /// <summary>Chooses the agent of that name from the place's list, as choosing it there would (feature 0010, AC-6).</summary>
-    public async Task ChooseAgentNamedAsync(string name)
+    /// <summary>
+    /// Chooses the agent of that name and root from the place's list, as choosing it there would (feature 0010, AC-6): an
+    /// agent of the same name from the other root is not taken (review of the 0001 fixes, item 9; as 3a m-2).
+    /// </summary>
+    public async Task ChooseAgentNamedAsync(string name, AgentOrigin origin)
     {
         ThreadSource source = Source;
         IReadOnlyList<AgentChoice> agents = await Task.Run(() => _services.Threads.ListAgentsAsync(source, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
-            if (Equals(source, Source) && agents.FirstOrDefault(agent => agent.Name == name && agent.Origin != AgentOrigin.BuiltIn) is { } chosen)
+            if (Equals(source, Source) && agents.FirstOrDefault(agent => agent.Name == name && agent.Origin == origin && origin != AgentOrigin.BuiltIn) is { } chosen)
             {
                 _agents = agents;
                 ChooseAgent(chosen);

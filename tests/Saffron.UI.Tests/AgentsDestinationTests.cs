@@ -340,6 +340,23 @@ public sealed class AgentsDestinationTests : IDisposable
     }
 
     [Fact]
+    public async Task Try_in_a_thread_chooses_the_agent_from_the_root_its_file_is_in()
+    {
+        // Review of the 0001 fixes, item 9 (the twin of 3a m-2): an agent of the same name elsewhere in the list is not taken.
+        Threads.Agents =
+        [
+            new AgentChoice("developer", "From home.", AgentOrigin.EveryProject, null, "sonnet"),
+            new AgentChoice("developer", "From the project.", AgentOrigin.Project, null, "sonnet"),
+        ];
+        await ShowAsync();
+
+        await Agents.TryInThreadCommand.ExecuteAsync(null);
+
+        await _harness.Ui.Until(() => _shell.Workspace!.Current is NewThreadViewModel { ChosenAgent: not null });
+        ((NewThreadViewModel)_shell.Workspace!.Current!).ChosenAgent!.Origin.ShouldBe(AgentOrigin.Project);
+    }
+
+    [Fact]
     public async Task New_agent_opens_the_file_made_and_a_failure_is_said()
     {
         await ShowAsync();
