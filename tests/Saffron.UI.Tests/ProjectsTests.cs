@@ -64,10 +64,10 @@ public sealed class SidePanelProjectTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
 
-        harness.Keyboard.Press(WorkspaceViewModel.OpenFolderChord).ShouldBeTrue();
+        harness.Ui.Run(() => harness.Keyboard.Press(WorkspaceViewModel.OpenFolderChord)).ShouldBeTrue();
 
         harness.Folders.Opened.ShouldBe(1);
         workspace.OpenFolderKeyCap.ShouldBe("Primary O");
@@ -80,7 +80,7 @@ public sealed class SidePanelProjectTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
         harness.Folders.Answer = PickedFolder;
 
@@ -96,7 +96,7 @@ public sealed class SidePanelProjectTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
 
         SidePanelEntry row = workspace.Entries.Single(entry => entry.Text == "squirrel-notes");
@@ -172,9 +172,9 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
         form.ChooseBase(new BaseBranch("origin/main", IsRemote: true));
-        form.Composer.Text = "Add a line to README.md";
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
         // Review C: whether the base is the remote-tracking branch goes with its name.
         _harness.World.Threads.Placements.ShouldBe([new Placement(WorkspaceKind.Worktree, "origin/main", BaseIsRemote: true)]);
@@ -186,8 +186,8 @@ public sealed class PlacementChipTests : IDisposable
         using NewThreadViewModel form = Form(Saffron);
 
         form.ChooseLocation(WorkspaceKind.Checkout);
-        form.Composer.Text = "Add a line to README.md";
-        await form.Composer.SubmitAsync();
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
         (form.LocationChipLabel, form.ShowsBase).ShouldBe(("My checkout", false));
         _harness.World.Threads.Placements.ShouldBe([new Placement(WorkspaceKind.Checkout, null)]);
@@ -238,9 +238,9 @@ public sealed class PlacementChipTests : IDisposable
         ScratchpadSource scratchpad = new();
         using NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, scratchpad);
         form.Apply(new NewThreadState(scratchpad, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), string.Empty, new ComposerState(SendBlock.None, []), 0));
-        form.Composer.Text = "Outline for the agents talk";
+        _harness.Ui.Post(() => form.Composer.Text = "Outline for the agents talk");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
         (form.ShowsLocation, form.ShowsBase).ShouldBe((false, false));
         _harness.World.Threads.Starts.ShouldBe([new StartCall(scratchpad, "Outline for the agents talk")]);
@@ -253,9 +253,9 @@ public sealed class PlacementChipTests : IDisposable
         TaskCompletionSource made = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _harness.World.Threads.PlacedStartsWaitFor = made.Task;
         using NewThreadViewModel form = Form(Saffron);
-        form.Composer.Text = "Add a line to README.md";
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
 
-        Task starting = form.Composer.SubmitAsync();
+        Task starting = _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
         (form.StatusLine, form.ShowsCancel, form.Composer.IsInputLocked, form.Composer.ShowsSpinner).ShouldBe(("Making a worktree…", true, true, true));
         form.CanChangePlacement.ShouldBeFalse();
@@ -272,8 +272,8 @@ public sealed class PlacementChipTests : IDisposable
         TaskCompletionSource made = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _harness.World.Threads.PlacedStartsWaitFor = made.Task;
         using NewThreadViewModel form = Form(Saffron);
-        form.Composer.Text = "Add a line to README.md";
-        Task starting = form.Composer.SubmitAsync();
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
+        Task starting = _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
         _harness.Time.Advance(TimeSpan.FromSeconds(4));
         form.StatusLine.ShouldBe("Making a worktree…");
@@ -291,7 +291,7 @@ public sealed class PlacementChipTests : IDisposable
         // Found by the slice 3 live check: the engine selected the new thread, the Workspace disposed this form, and the
         // form cancelled the start's source, which the start had already disposed: the app ended.
         using NewThreadViewModel form = Form(Saffron);
-        form.Composer.Text = "Add a line to README.md";
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
 
         using (_harness.Ui.Hold())
         {
@@ -309,10 +309,10 @@ public sealed class PlacementChipTests : IDisposable
         TaskCompletionSource made = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _harness.World.Threads.PlacedStartsWaitFor = made.Task;
         using NewThreadViewModel form = Form(Saffron);
-        form.Composer.Text = "Add a line to README.md";
-        Task starting = form.Composer.SubmitAsync();
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
+        Task starting = _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
-        form.CancelStartCommand.Execute(null);
+        _harness.Ui.Post(() => form.CancelStartCommand.Execute(null));
         await starting;
 
         (form.Composer.Text, form.Composer.IsInputLocked, form.Composer.ShowsSpinner, form.Composer.CanSubmit).ShouldBe(("Add a line to README.md", false, false, true));
@@ -327,9 +327,9 @@ public sealed class PlacementChipTests : IDisposable
     {
         _harness.World.Threads.StartBlock = reason;
         using NewThreadViewModel form = Form(Saffron);
-        form.Composer.Text = "Add a line to README.md";
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.StatusIsDanger);
 
         (form.StatusLine, form.Composer.IsInputLocked, form.Composer.CanSubmit, form.Composer.HasBlockSentence).ShouldBe((sentence, false, true, false));
@@ -341,9 +341,9 @@ public sealed class PlacementChipTests : IDisposable
     public async Task Once_the_thread_has_started_the_chips_cannot_change()
     {
         using NewThreadViewModel form = Form(Saffron);
-        form.Composer.Text = "Add a line to README.md";
+        _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
         form.ChooseLocation(WorkspaceKind.Checkout);
         form.ChooseBase("origin/main");
@@ -358,7 +358,7 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
 
-        form.ToggleLocationMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleLocationMenuCommand.Execute(null));
 
         form.OpenMenu.ShouldBe(ChipMenu.Location);
         form.Menu.Title.ShouldBe("Where it runs");
@@ -371,7 +371,7 @@ public sealed class PlacementChipTests : IDisposable
     public void Choosing_from_a_list_closes_it_and_shows_the_choice()
     {
         using NewThreadViewModel form = Form(Saffron);
-        form.ToggleBaseMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleBaseMenuCommand.Execute(null));
         form.Menu.Shown.Select(item => (item.Label, item.IsLiteral)).ShouldBe([("Local", false), ("main", true), ("feat/provider-interface", true), ("Remote", false), ("origin/main", true)]);
 
         form.Menu.Shown[2].Command!.Execute(null);
@@ -391,7 +391,7 @@ public sealed class PlacementChipTests : IDisposable
             Workspace = state.Workspace! with { Bases = [new BaseBranch("main", false, now.AddHours(-2)), new BaseBranch("origin/spike", true, now.AddDays(-35))] },
         });
 
-        form.ToggleBaseMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleBaseMenuCommand.Execute(null));
 
         form.Menu.ShowsFilter.ShouldBeTrue();
         form.Menu.Shown.Where(item => item.IsOption).Select(item => (item.Label, item.Trailing, item.IsCurrent)).ShouldBe([("main", "2 h", true), ("origin/spike", "5 w", false)]);
@@ -402,9 +402,9 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
         form.SetProjects([.. Enumerable.Range(1, 9).Select(index => new ProjectRow($"p{index}", $"project-{index}", []))]);
-        form.ToggleProjectMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleProjectMenuCommand.Execute(null));
 
-        form.Menu.FilterText = "project-7";
+        _harness.Ui.Post(() => form.Menu.FilterText = "project-7");
 
         form.Menu.ShowsFilter.ShouldBeTrue();
         form.Menu.Shown.Where(item => item.IsOption).Select(item => item.Label).ShouldBe(["project-7", "Open folder…"]);
@@ -416,7 +416,7 @@ public sealed class PlacementChipTests : IDisposable
         using NewThreadViewModel form = Form(Saffron);
         int opened = 0;
         form.OpenFolder = new CommunityToolkit.Mvvm.Input.RelayCommand(() => opened++);
-        form.ToggleProjectMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleProjectMenuCommand.Execute(null));
 
         PopoverItem open = form.Menu.Shown[^1];
         // The test keyboard writes a chord's modifiers by name; the platform writes "Ctrl O" or "⌘O".
@@ -432,9 +432,9 @@ public sealed class PlacementChipTests : IDisposable
         using NewThreadViewModel form = Form(Saffron);
         List<(ChipMenu, bool)> closed = [];
         form.MenuClosed += (menu, byKeyboard) => closed.Add((menu, byKeyboard));
-        form.ToggleLocationMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleLocationMenuCommand.Execute(null));
 
-        _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape)).ShouldBeTrue();
+        _harness.Ui.Run(() => _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape))).ShouldBeTrue();
 
         form.IsMenuOpen.ShouldBeFalse();
         closed.ShouldBe([(ChipMenu.Location, true)]);
@@ -445,10 +445,10 @@ public sealed class PlacementChipTests : IDisposable
     public async Task The_project_list_offers_the_scratchpad_then_each_project_and_choosing_one_selects_its_form()
     {
         using WorkspaceViewModel workspace = new(_harness.World.Workspace, _harness.Services, _harness.Folders);
-        workspace.Activate();
+        _harness.Ui.Post(() => workspace.Activate());
         await _harness.Ui.Until(() => workspace.NewThread?.Source == Saffron);
         NewThreadViewModel form = workspace.NewThread!;
-        form.ToggleProjectMenuCommand.Execute(null);
+        _harness.Ui.Post(() => form.ToggleProjectMenuCommand.Execute(null));
 
         // Projects.dc.html: the projects under their label, a rule, the Scratchpad with its second line, a rule, Open folder….
         form.Menu.Shown.Select(item => (item.Kind, item.Label, item.IsCurrent)).ShouldBe([
@@ -485,7 +485,7 @@ public sealed class PlacementChipTests : IDisposable
         form.SetProjects(harness.World.Workspace.Snapshot.Projects);
 
         form.CanRemoveProject.ShouldBeTrue();
-        await form.RemoveProjectCommand.ExecuteAsync(null);
+        await harness.Ui.RunAsync(() => form.RemoveProjectCommand.ExecuteAsync(null));
 
         harness.World.Workspace.RemovedProjects.ShouldBe(["fragile"]);
         harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);
@@ -527,7 +527,7 @@ public sealed class ThreadPlaceTests
     private static async Task<ThreadViewModel> OpenAsync(Harness harness)
     {
         ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
-        thread.Activate();
+        harness.Ui.Post(() => thread.Activate());
         await harness.Ui.Until(() => thread.Title.Length > 0);
         return thread;
     }
@@ -599,7 +599,7 @@ public sealed class ThreadPlaceTests
         Task asked = thread.RequestDeleteAsync();
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        harness.Dialogs.Choose(1);
+        harness.Ui.Post(() => harness.Dialogs.Choose(1));
         await asked;
 
         harness.World.Threads.Removals.ShouldBe([(Fixtures.MainThread, WorkspaceRemoval.Keep)]);
@@ -613,7 +613,7 @@ public sealed class ThreadPlaceTests
         Task asked = thread.RequestDeleteAsync();
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        harness.Dialogs.Choose(2);
+        harness.Ui.Post(() => harness.Dialogs.Choose(2));
         await asked;
 
         harness.World.Threads.Removals.ShouldBe([(Fixtures.MainThread, WorkspaceRemoval.Remove)]);
@@ -627,7 +627,7 @@ public sealed class ThreadPlaceTests
         Task asked = thread.RequestDeleteAsync();
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        harness.Keyboard.Press(Escape).ShouldBeTrue();
+        harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
         await asked;
 
         harness.Dialogs.Current.ShouldBeNull();
@@ -648,7 +648,7 @@ public sealed class ThreadPlaceTests
         dialog.Warnings.ShouldBeEmpty();
         dialog.Buttons.ShouldBe([new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Delete", DialogButtonKind.Danger)]);
         (dialog.FocusedButton, dialog.CancelButton, dialog.Width).ShouldBe((0, 0, DialogWidth.Standard));
-        harness.Dialogs.Choose(1);
+        harness.Ui.Post(() => harness.Dialogs.Choose(1));
         await asked;
 
         harness.World.Threads.Removals.ShouldBe([(Fixtures.MainThread, WorkspaceRemoval.Keep)]);

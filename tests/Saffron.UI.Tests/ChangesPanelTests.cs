@@ -192,7 +192,7 @@ public sealed class ChangesPanelTests : IDisposable
         panel.SelectScope(ChangesScope.WholeThread);
         await harness.Ui.Until(() => panel.Files.Count == 4 && !panel.IsFileLoading);
         ChangedFileRow deleted = panel.Files[3];
-        panel.Select(deleted);
+        harness.Ui.Post(() => panel.Select(deleted));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 3);
 
         (deleted.Mark, deleted.Kind, deleted.AccessibleName).ShouldBe(("D", ChangeKind.Deleted, "Deleted, src/core/anthropic-models.ts"));
@@ -254,7 +254,7 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        panel.Files[2].SelectCommand.Execute(null);
+        harness.Ui.Post(() => panel.Files[2].SelectCommand.Execute(null));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 4);
 
         panel.Files.Rows.Select(file => file.IsSelected).ShouldBe([false, false, true]);
@@ -296,7 +296,7 @@ public sealed class ChangesPanelTests : IDisposable
         // fake records it off the dispatcher, where no post can be waited on: it says so itself.
         await firstOpened.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         harness.World.Changes.Opened.Count.ShouldBe(1);
-        panel.Select(panel.Files[1]);
+        harness.Ui.Post(() => panel.Select(panel.Files[1]));
         await harness.Ui.Until(() => !panel.IsFileLoading);
         hold.SetResult();
 
@@ -463,7 +463,7 @@ public sealed class ChangesPanelTests : IDisposable
         Texts(panel).ShouldBe(["@@ assets/logo.png", "Binary file. 48 KB, was 44 KB."]);
         panel.Lines[1].Kind.ShouldBe(DiffRowKind.Note);
 
-        panel.Select(panel.Files[1]);
+        harness.Ui.Post(() => panel.Select(panel.Files[1]));
         await harness.Ui.Until(() => !panel.IsFileLoading);
         Texts(panel).ShouldBe(["@@ data/embeddings.json", "Too large to show: 3.2 MB."]);
 
@@ -481,7 +481,7 @@ public sealed class ChangesPanelTests : IDisposable
 
         async Task<string[]> ShownAsync(int index)
         {
-            panel.Select(panel.Files[index]);
+            harness.Ui.Post(() => panel.Select(panel.Files[index]));
             await harness.Ui.Until(() => !panel.IsFileLoading && panel.Selected == panel.Files[index]);
             return Texts(panel);
         }
@@ -556,8 +556,8 @@ public sealed class ChangesPanelTests : IDisposable
         List<int> moved = [];
         panel.SelectionMoved += moved.Add;
 
-        panel.MoveSelection(FileMove.Down).ShouldBeTrue();
-        panel.MoveSelection(FileMove.Down).ShouldBeTrue();
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.Down)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.Down)).ShouldBeTrue();
 
         // Holding the key selects row after row and asks for none of them.
         panel.Files.Rows.Select(file => file.IsSelected).ShouldBe([false, false, true]);
@@ -616,8 +616,8 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        panel.MoveSelection(FileMove.Down);
-        panel.MoveSelection(FileMove.Up);
+        harness.Ui.Post(() => panel.MoveSelection(FileMove.Down));
+        harness.Ui.Post(() => panel.MoveSelection(FileMove.Up));
         harness.Time.Advance(TimeSpan.FromMilliseconds(ChangesViewModel.FileRestMilliseconds));
 
         harness.World.Changes.Opened.Count.ShouldBe(1);
@@ -628,7 +628,7 @@ public sealed class ChangesPanelTests : IDisposable
     public async Task A_new_list_keeps_the_open_file_by_its_path_and_reads_it_again_only_when_its_id_changed()
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
-        panel.Select(panel.Files[1]);
+        harness.Ui.Post(() => panel.Select(panel.Files[1]));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 5);
         ChangedFile provider = new("fixture-from:fixture-to:1", ChangeKind.Modified, "src/providers/provider.ts");
 

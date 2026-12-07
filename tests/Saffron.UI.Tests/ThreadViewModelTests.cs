@@ -235,7 +235,7 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         _harness.World.Threads.AddThread(Header(), [new UserMessageItem(1, "hello")], Free);
         using ThreadViewModel thread = Create();
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == 1);
         int posts = _harness.Ui.Posts;
 
@@ -250,11 +250,11 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         _harness.World.Threads.AddThread(Header(ThreadState.Done, canPause: false), [new UserMessageItem(1, "hello")], Free);
         using ThreadViewModel thread = Create();
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == 1);
-        thread.Composer.Text = "continue";
+        _harness.Ui.Post(() => thread.Composer.Text = "continue");
 
-        await thread.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
         await _harness.Ui.Until(() => thread.Composer.Text.Length == 0 && thread.Rows.Count == 2);
 
         _harness.World.Threads.Sends.ShouldBe([new SendCall(Id, "continue")]);
@@ -268,9 +268,9 @@ public sealed class ThreadViewModelTests : IDisposable
         using ThreadViewModel thread = Create();
         thread.Apply(Reset());
         _harness.World.Threads.Publish(Id, new ComposerChanged(new ComposerState(SendBlock.ThreadBusy, [])));
-        thread.Composer.Text = "too soon";
+        _harness.Ui.Post(() => thread.Composer.Text = "too soon");
 
-        await thread.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
         await _harness.Ui.Until(() => thread.Composer.Block == SendBlock.ThreadBusy);
 
         thread.Composer.Text.ShouldBe("too soon");
@@ -282,7 +282,7 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         _harness.World.Threads.AddThread(Header(), [new UserMessageItem(1, "hello"), new AgentMessageItem(2, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("par")], IsClosed: false)], true, false)], new ComposerState(SendBlock.ThreadBusy, []));
         using ThreadViewModel thread = Create();
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.CanPause);
 
         await thread.PauseAsync();
@@ -300,13 +300,13 @@ public sealed class ThreadViewModelTests : IDisposable
         using ThreadViewModel thread = Create();
         bool removed = false;
         thread.Removed += () => removed = true;
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Title.Length > 0);
 
         Task asked = thread.RequestDeleteAsync();
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.World.Threads.Deletes.ShouldBeEmpty();
-        _harness.Dialogs.Choose(1);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await asked;
         await _harness.Ui.Until(() => removed);
 
@@ -319,7 +319,7 @@ public sealed class ThreadViewModelTests : IDisposable
         ThreadItem[] items = [.. Enumerable.Range(1, 450).Select(seq => (ThreadItem)new UserMessageItem(seq, $"m{seq}"))];
         _harness.World.Threads.AddThread(Header(ThreadState.Done, false), items, Free);
         using ThreadViewModel thread = Create();
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
         thread.HasOlder.ShouldBeTrue();
         thread.Rows[0].Seq.ShouldBe(251);

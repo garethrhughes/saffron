@@ -18,7 +18,7 @@ public sealed class MissingProjectComposerTests
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
         form.SetProjects(harness.World.Workspace.Snapshot.Projects);
 
-        form.Activate();
+        harness.Ui.Post(() => form.Activate());
         await harness.Ui.Until(() => form.Composer.IsProjectMissing);
 
         form.Composer.ShowsInput.ShouldBeFalse();
@@ -45,7 +45,7 @@ public sealed class MissingProjectComposerTests
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
         form.SetProjects(harness.World.Workspace.Snapshot.Projects);
 
-        form.Activate();
+        harness.Ui.Post(() => form.Activate());
         await harness.Ui.Until(() => form.Composer.IsProjectMissing);
 
         form.HasStatusLine.ShouldBeFalse();
@@ -57,7 +57,7 @@ public sealed class MissingProjectComposerTests
         using Harness harness = new();
         ComposerViewModel composer = new(ComposerForm.Reply, harness.Providers, _ => Task.CompletedTask, () => { });
 
-        composer.ProjectPath = "~/code/old-site";
+        harness.Ui.Post(() => composer.ProjectPath = "~/code/old-site");
         composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
 
         (composer.ProjectMissingLead, composer.ProjectMissingPath, composer.ProjectMissingTail)
@@ -75,7 +75,7 @@ public sealed class MissingProjectComposerTests
         };
 
         composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
-        composer.DeleteThreadCommand.Execute(null);
+        harness.Ui.Post(() => composer.DeleteThreadCommand.Execute(null));
 
         (composer.OffersDeleteThread, composer.OffersRemoveProject, composer.DeleteThreadText, deletes).ShouldBe((true, false, "Delete this thread…", 1));
     }

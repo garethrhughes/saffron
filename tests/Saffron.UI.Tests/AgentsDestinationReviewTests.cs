@@ -36,7 +36,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     private void Rail(RailDestination destination)
     {
         RailItem item = _shell.Destinations.Single(entry => entry.Destination == destination);
-        item.SelectCommand.Execute(item);
+        _harness.Ui.Post(() => item.SelectCommand.Execute(item));
     }
 
     private async Task ShowAsync()
@@ -55,14 +55,14 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     public async Task Discard_in_the_leave_dialog_clears_the_refusal_with_the_changes()
     {
         await ShowAsync();
-        Agents.Text += "\nMore.\n";
+        _harness.Ui.Post(() => Agents.Text += "\nMore.\n");
         Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "tests lists a choice twice.", 7);
-        await Agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => Agents.RefusedLine == 7);
 
         Rail(RailDestination.Workspace);
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        _harness.Dialogs.Choose(1);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await _harness.Ui.Until(() => _shell.SelectedDestination == RailDestination.Workspace);
 
         (Agents.IsDirty, Agents.Status, Agents.RefusedLine, Agents.Line).ShouldBe((false, string.Empty, (int?)null, SaveLine.Saved));
@@ -75,7 +75,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         await ShowAsync();
         Threads.NewAgentResult = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
 
-        Agents.NewAgentCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.NewAgentCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
 
         (Agents.Status, Agents.CanTry).ShouldBe((string.Empty, true));
@@ -91,7 +91,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         await ShowAsync();
         Threads.NewSkillResult = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
 
-        Agents.NewSkillCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.NewSkillCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
 
         Agents.Status.ShouldBeEmpty();
@@ -105,7 +105,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         await ShowAsync();
         Threads.NewSkillResult = new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
 
-        Agents.NewSkillCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.NewSkillCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         _harness.Dialogs.Current!.Body.ShouldBe([new DialogRun("Not saved: a skill of that name is already there.")]);
@@ -122,8 +122,8 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         await _harness.Ui.Until(() => Agents.Text.Contains("Changed on disk.", StringComparison.Ordinal));
 
         (Agents.IsDirty, Agents.Line).ShouldBe((false, SaveLine.Saved));
-        Agents.Text += "Typed.\n";
-        await Agents.SaveCommand.ExecuteAsync(null);
+        _harness.Ui.Post(() => Agents.Text += "Typed.\n");
+        await _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
         Threads.DefinitionSaves.ShouldHaveSingleItem().Version.ShouldBe("v2");
     }
 
@@ -132,7 +132,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     public async Task A_list_read_again_leaves_a_file_with_changes_as_typed()
     {
         await ShowAsync();
-        Agents.Text += "Typed.\n";
+        _harness.Ui.Post(() => Agents.Text += "Typed.\n");
         string typed = Agents.Text;
         Threads.DefinitionFiles[Developer] = Threads.DefinitionFiles[Developer] with { Text = "---\nname: developer\n---\nChanged on disk.\n", Version = "v2" };
 
@@ -147,7 +147,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     {
         (AgentsViewModel agents, Func<ThreadSource, Task<bool>> _, List<ThreadSource> _) = await HeldMoveAsync();
 
-        agents.DiscardCommand.Execute(null);
+        _harness.Ui.Post(() => agents.DiscardCommand.Execute(null));
 
         await _harness.Ui.Until(() => Equals(agents.Place, new ProjectSource("b")));
     }
@@ -159,9 +159,9 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         (AgentsViewModel agents, Func<ThreadSource, Task<bool>> _, List<ThreadSource> _) = await HeldMoveAsync();
         Threads.NewAgentResult = new DefinitionSaved(new DefinitionRef(DefinitionKind.Agent, "new-agent", AgentOrigin.Project), "v1");
 
-        agents.NewAgentCommand.Execute(null);
+        _harness.Ui.Post(() => agents.NewAgentCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        _harness.Dialogs.Choose(1);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await _harness.Ui.Until(() => Threads.NewDefinitionPlaces.Count > 0);
 
         Threads.NewDefinitionPlaces.ShouldBe([new ProjectSource("b")]);
@@ -172,9 +172,9 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     public async Task Import_after_Discard_lets_a_held_move_go_imports_into_the_Workspaces_place()
     {
         (AgentsViewModel agents, _, List<ThreadSource> imported) = await HeldMoveAsync();
-        agents.DiscardCommand.Execute(null);
+        _harness.Ui.Post(() => agents.DiscardCommand.Execute(null));
 
-        await agents.ImportCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => agents.ImportCommand.ExecuteAsync(null));
 
         imported.ShouldBe([new ProjectSource("b")]);
     }
@@ -191,12 +191,12 @@ public sealed class AgentsDestinationReviewTests : IDisposable
 
         agents.LeaveThen(() => { });
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        _harness.Dialogs.Choose(1);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await _harness.Ui.Until(() => !agents.IsDirty);
-        await agents.ImportFromFileCommand.ExecuteAsync(null);
-        agents.ShowGitAddressCommand.Execute(null);
-        agents.GitAddress = "https://example.com/skills.git";
-        await agents.ConfirmGitImportCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => agents.ImportFromFileCommand.ExecuteAsync(null));
+        _harness.Ui.Post(() => agents.ShowGitAddressCommand.Execute(null));
+        _harness.Ui.Post(() => agents.GitAddress = "https://example.com/skills.git");
+        await _harness.Ui.RunAsync(() => agents.ConfirmGitImportCommand.ExecuteAsync(null));
 
         sources.Places.ShouldBe([new ProjectSource("b"), new ProjectSource("b")]);
         await _harness.Ui.Until(() => Equals(agents.Place, new ProjectSource("b")));
@@ -239,7 +239,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, import, sources);
         await agents.ShowAsync();
         await _harness.Ui.Until(() => agents.Document is not null);
-        agents.Text += "Edited in a.\n";
+        _harness.Ui.Post(() => agents.Text += "Edited in a.\n");
         place = new ProjectSource("b");
         await agents.RefreshAsync();
         agents.Place.ShouldBe(new ProjectSource("a"));
@@ -255,7 +255,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         DefinitionRowViewModel architect = Agents.Agents.Single(row => row.Ref == Architect);
 
         (developer.Description, architect.Description).ShouldBe(("developer, selected", "architect"));
-        Agents.Text += "\nMore.\n";
+        _harness.Ui.Post(() => Agents.Text += "\nMore.\n");
         developer.Description.ShouldBe("developer, selected. Unsaved changes");
     }
 

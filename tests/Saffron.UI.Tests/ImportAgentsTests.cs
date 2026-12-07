@@ -224,7 +224,7 @@ public sealed class ImportAgentsTests
         await harness.Ui.Until(() => workspace.Current is NewThreadViewModel);
         NewThreadViewModel form = (NewThreadViewModel)workspace.Current!;
 
-        await form.ToggleAgentMenuCommand.ExecuteAsync(null);
+        await harness.Ui.RunAsync(() => form.ToggleAgentMenuCommand.ExecuteAsync(null));
         await harness.Ui.Until(() => form.OpenMenu == ChipMenu.Agent);
         PopoverItem last = form.Menu.Shown[^1];
         last.Label.ShouldBe(ImportSentences.Choice);
@@ -238,7 +238,7 @@ public sealed class ImportAgentsTests
         harness.World.Threads.ImportPreviews.ShouldBe([(new ScratchpadSource(), "/home/someone/code/saffron")]);
 
         harness.Dialogs.IsChecked.ShouldBeTrue();
-        harness.Dialogs.Choose(1);
+        harness.Ui.Post(() => harness.Dialogs.Choose(1));
         await harness.Ui.Until(() => harness.World.Threads.Imports.Count == 1 && form.OpenMenu == ChipMenu.Agent);
         harness.World.Threads.Imports.ShouldBe([("p1", true)]);
     }
@@ -255,7 +255,7 @@ public sealed class ImportAgentsTests
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
         harness.Dialogs.ToggleCheck();
         harness.Dialogs.IsChecked.ShouldBeFalse();
-        harness.Dialogs.Choose(1);
+        harness.Ui.Post(() => harness.Dialogs.Choose(1));
 
         (await flow).ShouldBeTrue();
         harness.World.Threads.Imports.ShouldBe([("p1", false)]);
@@ -275,17 +275,17 @@ public sealed class ImportAgentsTests
 
         Task cancelled = workspace.ImportAgentsAsync(form, new ScratchpadSource());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
         await cancelled;
         harness.World.Threads.Imports.ShouldBeEmpty();
 
         harness.World.Threads.ImportResult = new ImportFailed(ImportRefusal.SourceChanged);
         Task failed = workspace.ImportAgentsAsync(form, new ScratchpadSource());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
-        harness.Dialogs.Choose(1);
+        harness.Ui.Post(() => harness.Dialogs.Choose(1));
         await harness.Ui.Until(() => harness.Dialogs.Current?.Buttons.Count == 1);
         Text(harness.Dialogs.Current!.Body).ShouldContain("changed after the preview");
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
         await failed;
     }
 
@@ -301,9 +301,9 @@ public sealed class ImportAgentsTests
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
         harness.Dialogs.Current!.Title.ShouldBe("Nothing to import here");
         harness.World.Threads.ImportPreview = Preview;
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
         await harness.Ui.Until(() => harness.Dialogs.Current?.Title == "Import agents");
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
 
         (await flow).ShouldBeFalse();
         harness.Folders.Opened.ShouldBe(2);
@@ -321,7 +321,7 @@ public sealed class ImportAgentsTests
 
         Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
 
         (await flow).ShouldBeFalse();
         harness.World.Threads.DiscardedImports.ShouldBe(["p1"]);
@@ -338,10 +338,10 @@ public sealed class ImportAgentsTests
         Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
         harness.World.Threads.ImportPreview = Preview with { Id = "p2" };
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
         await harness.Ui.Until(() => harness.Dialogs.Current?.Title == "Import agents");
         harness.World.Threads.DiscardedImports.ShouldBe(["p1"]);
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
 
         (await flow).ShouldBeFalse();
         harness.World.Threads.DiscardedImports.ShouldBe(["p1", "p2"]);
@@ -359,10 +359,10 @@ public sealed class ImportAgentsTests
 
         Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
-        harness.Dialogs.Choose(1);
+        harness.Ui.Post(() => harness.Dialogs.Choose(1));
         await harness.Ui.Until(() => harness.Dialogs.Current?.Buttons.Count == 1);
         Text(harness.Dialogs.Current!.Body).ShouldBe("A file couldn't be written to ~/" + AppIdentity.GlobalFolderName + "/, so the import stopped part way. Imported: developer, engineering-rules.");
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
 
         (await flow).ShouldBeTrue();
         harness.World.Threads.DiscardedImports.ShouldBeEmpty();

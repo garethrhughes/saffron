@@ -37,7 +37,7 @@ public sealed class ComposerViewModelTests : IDisposable
     public void A_blocked_composer_cannot_send_and_says_why(SendBlock block, string sentence, bool offersProviders)
     {
         ComposerViewModel composer = Create(ComposerForm.Reply);
-        composer.Text = "hello";
+        _harness.Ui.Post(() => composer.Text = "hello");
 
         composer.Apply(new ComposerState(block, []));
 
@@ -51,10 +51,10 @@ public sealed class ComposerViewModelTests : IDisposable
     public async Task A_blocked_composer_submits_nothing()
     {
         ComposerViewModel composer = Create(ComposerForm.Reply);
-        composer.Text = "hello";
+        _harness.Ui.Post(() => composer.Text = "hello");
         composer.Apply(new ComposerState(SendBlock.CredentialMissing, []));
 
-        await composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => composer.SubmitAsync());
         composer.HandleKey(ComposerViewModel.Enter);
 
         _submitted.ShouldBeEmpty();
@@ -66,9 +66,9 @@ public sealed class ComposerViewModelTests : IDisposable
         ComposerViewModel composer = Create(ComposerForm.Reply);
 
         composer.CanSubmit.ShouldBeFalse();
-        composer.Text = "  \n ";
+        _harness.Ui.Post(() => composer.Text = "  \n ");
         composer.CanSubmit.ShouldBeFalse();
-        composer.Text = "x";
+        _harness.Ui.Post(() => composer.Text = "x");
         composer.CanSubmit.ShouldBeTrue();
     }
 
@@ -76,7 +76,7 @@ public sealed class ComposerViewModelTests : IDisposable
     public void In_a_reply_enter_sends_and_shift_enter_is_left_to_insert_a_line()
     {
         ComposerViewModel composer = Create(ComposerForm.Reply);
-        composer.Text = "hello";
+        _harness.Ui.Post(() => composer.Text = "hello");
 
         composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter)).ShouldBeFalse();
         _submitted.ShouldBeEmpty();
@@ -89,7 +89,7 @@ public sealed class ComposerViewModelTests : IDisposable
     public void In_a_new_thread_enter_starts_and_shift_enter_is_left_to_insert_a_line()
     {
         ComposerViewModel composer = Create(ComposerForm.NewThread);
-        composer.Text = "hello";
+        _harness.Ui.Post(() => composer.Text = "hello");
 
         composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter)).ShouldBeFalse();
         _submitted.ShouldBeEmpty();
@@ -104,7 +104,7 @@ public sealed class ComposerViewModelTests : IDisposable
     public void The_primary_modifier_with_enter_also_sends_in_both_forms(ComposerForm form)
     {
         ComposerViewModel composer = Create(form);
-        composer.Text = "hello";
+        _harness.Ui.Post(() => composer.Text = "hello");
 
         composer.HandleKey(ComposerViewModel.PrimaryEnter).ShouldBeTrue();
 
@@ -187,7 +187,7 @@ public sealed class ComposerViewModelTests : IDisposable
     {
         // DQ-54: while a worktree is made the text stays, read-only, and Start thread spins.
         ComposerViewModel composer = Create(ComposerForm.NewThread);
-        composer.Text = "hello";
+        _harness.Ui.Post(() => composer.Text = "hello");
 
         composer.ShowProgress(PlaceSentences.MakingWorktreeName);
 
@@ -216,7 +216,7 @@ public sealed class NewThreadViewModelTests : IDisposable
         using NewThreadViewModel form = Create();
 
         form.Apply(State(draft: "half written"));
-        form.Composer.Text = "half written, then more";
+        _harness.Ui.Post(() => form.Composer.Text = "half written, then more");
         form.Apply(State(draft: "half written", others: 1));
 
         form.Composer.Text.ShouldBe("half written, then more");
@@ -242,11 +242,11 @@ public sealed class NewThreadViewModelTests : IDisposable
         using NewThreadViewModel form = Create();
         form.Apply(State());
 
-        form.Composer.Text = "a";
+        _harness.Ui.Post(() => form.Composer.Text = "a");
         _harness.Time.Advance(TimeSpan.FromMilliseconds(100));
-        form.Composer.Text = "ab";
+        _harness.Ui.Post(() => form.Composer.Text = "ab");
         _harness.Time.Advance(TimeSpan.FromMilliseconds(100));
-        form.Composer.Text = "abc";
+        _harness.Ui.Post(() => form.Composer.Text = "abc");
         _harness.World.Workspace.Drafts.ShouldBeEmpty();
         _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
         await form.DraftSave;
@@ -259,7 +259,7 @@ public sealed class NewThreadViewModelTests : IDisposable
     {
         NewThreadViewModel form = Create();
         form.Apply(State());
-        form.Composer.Text = "do not lose me";
+        _harness.Ui.Post(() => form.Composer.Text = "do not lose me");
 
         form.Dispose();
         await form.DraftSave;
@@ -272,9 +272,9 @@ public sealed class NewThreadViewModelTests : IDisposable
     {
         using NewThreadViewModel form = Create();
         form.Apply(State());
-        form.Composer.Text = "Compare embedding models";
+        _harness.Ui.Post(() => form.Composer.Text = "Compare embedding models");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
 
         _harness.World.Threads.Starts.ShouldBe([new StartCall(Source, "Compare embedding models")]);
@@ -297,9 +297,9 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.World.Threads.StartBlock = reason;
         using NewThreadViewModel form = Create();
         form.Apply(State());
-        form.Composer.Text = "keep me";
+        _harness.Ui.Post(() => form.Composer.Text = "keep me");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Block == reason);
 
         form.Composer.Text.ShouldBe("keep me");
@@ -311,7 +311,7 @@ public sealed class NewThreadViewModelTests : IDisposable
     public async Task The_form_follows_the_service_while_it_is_open()
     {
         using NewThreadViewModel form = Create();
-        form.Activate();
+        _harness.Ui.Post(() => form.Activate());
         await _harness.Ui.Until(() => form.LocationLabel == "Scratchpad");
 
         _harness.World.Workspace.SetNewThread(State(block: SendBlock.CredentialMissing));

@@ -176,7 +176,7 @@ public sealed class SidePanelAnswersTests
         using Harness harness = new();
         using WorkspaceViewModel workspace = Create(harness);
 
-        workspace.OpenProvidersCommand.Execute(null);
+        harness.Ui.Post(() => workspace.OpenProvidersCommand.Execute(null));
 
         harness.ProvidersOpened.ShouldBe(1);
     }

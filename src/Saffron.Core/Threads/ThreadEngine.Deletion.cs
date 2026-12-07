@@ -219,7 +219,7 @@ internal sealed partial class ThreadEngine
         if (turn is not null)
         {
             turn.Stop(StopReason.Delete);
-            await turn.Completion.ConfigureAwait(false);
+            await new Hosting.SignalledAwait(turn.Completion, Signals.TurnEndAwaited);
         }
 
         // 1b (feature 0005, section 11.1). A snapshot or a diff of the thread that is running is cancelled, and the gate

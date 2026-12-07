@@ -42,7 +42,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         await _harness.Ui.Until(() => _shell.Workspace?.CurrentPlace is ProjectSource);
         Agents.OpenWhenShown(Caveman);
         RailItem item = _shell.Destinations.Single(entry => entry.Destination == RailDestination.AgentsAndSkills);
-        item.SelectCommand.Execute(item);
+        _harness.Ui.Post(() => item.SelectCommand.Execute(item));
         await _harness.Ui.Until(() => Agents.Document is not null && Agents.SkillFiles.Count > 0);
     }
 
@@ -101,7 +101,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         {
             if (Agents.DuplicateCommand.CanExecute(null))
             {
-                Agents.DuplicateCommand.Execute(null);
+                _harness.Ui.Post(() => Agents.DuplicateCommand.Execute(null));
             }
         }
 
@@ -116,7 +116,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        await Agents.ToggleScriptsCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => Agents.ToggleScriptsCommand.ExecuteAsync(null));
 
         Threads.ScriptsSettings.ShouldBe([(Caveman, false)]);
         await _harness.Ui.Until(() => !Agents.AsksBeforeScripts);
@@ -127,9 +127,9 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     public async Task The_switch_waits_while_the_file_has_unsaved_changes()
     {
         await ShowAsync();
-        Agents.Text += "More.\n";
+        _harness.Ui.Post(() => Agents.Text += "More.\n");
 
-        await Agents.ToggleScriptsCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => Agents.ToggleScriptsCommand.ExecuteAsync(null));
 
         Threads.ScriptsSettings.ShouldBeEmpty();
         Agents.Status.ShouldBe(AgentsViewModel.TryWhileUnsaved);
@@ -170,14 +170,14 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         _harness.Folders.SaveAnswer = "/home/someone/caveman.zip";
         await ShowAsync();
 
-        Task exporting = Agents.ExportCommand.ExecuteAsync(null);
+        Task exporting = _harness.Ui.RunAsync(() => Agents.ExportCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         _harness.Folders.Suggested.ShouldBe(["caveman.zip"]);
         Threads.Exports.ShouldBe([(Place, Caveman, "/home/someone/caveman.zip")]);
         _harness.Dialogs.Current!.Title.ShouldBe(AgentsViewModel.ExportedTitle);
         _harness.Dialogs.Current.Body.ShouldBe([new DialogRun("Saffron wrote "), new DialogRun("~/caveman.zip", DialogRunStyle.Literal), new DialogRun(".")]);
-        _harness.Dialogs.Choose(0);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await exporting;
     }
 
@@ -186,7 +186,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        await Agents.ExportCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => Agents.ExportCommand.ExecuteAsync(null));
 
         Threads.Exports.ShouldBeEmpty();
     }
@@ -198,7 +198,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.DuplicateResult = new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
         await ShowAsync();
 
-        Agents.DuplicateCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.DuplicateCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
 
         Agents.Status.ShouldBeEmpty();
@@ -217,7 +217,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[copy] = Threads.SkillFolders[Caveman] with { Ref = copy, Origin = null };
         await ShowAsync();
 
-        Agents.DuplicateCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.DuplicateCommand.Execute(null));
 
         await _harness.Ui.Until(() => Agents.Document?.Ref == copy);
         Threads.Duplicates.ShouldBe([Caveman]);
@@ -229,11 +229,11 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         _harness.Folders.FileAnswer = "/home/someone/caveman.skill";
         await ShowAsync();
 
-        Task importing = Agents.ImportFromFileCommand.ExecuteAsync(null);
+        Task importing = _harness.Ui.RunAsync(() => Agents.ImportFromFileCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         Threads.PackagePreviews.ShouldBe([(Place, "/home/someone/caveman.skill")]);
-        _harness.Dialogs.Choose(0);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await importing;
     }
 
@@ -244,12 +244,12 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.ImportPreview = new ImportRefused(ImportRefusal.FolderUnreadable, "The package has a link, a device or a pipe: x.");
         await ShowAsync();
 
-        Task importing = Agents.ImportFromFileCommand.ExecuteAsync(null);
+        Task importing = _harness.Ui.RunAsync(() => Agents.ImportFromFileCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         _harness.Dialogs.Current!.Title.ShouldBe("Import a skill");
         _harness.Dialogs.Current.Body.ShouldBe([new DialogRun("The package has a link, a device or a pipe: x.")]);
-        _harness.Dialogs.Choose(0);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await importing;
     }
 
@@ -258,17 +258,17 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        Agents.ShowGitAddressCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.ShowGitAddressCommand.Execute(null));
         Agents.IsEnteringGitAddress.ShouldBeTrue();
         Agents.ConfirmGitImportCommand.CanExecute(null).ShouldBeFalse();
-        Agents.GitAddress = " https://github.com/someone/skills ";
-        Agents.GitFolder = "skills/caveman";
-        Task importing = Agents.ConfirmGitImportCommand.ExecuteAsync(null);
+        _harness.Ui.Post(() => Agents.GitAddress = " https://github.com/someone/skills ");
+        _harness.Ui.Post(() => Agents.GitFolder = "skills/caveman");
+        Task importing = _harness.Ui.RunAsync(() => Agents.ConfirmGitImportCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         Threads.GitPreviews.ShouldBe([(Place, "https://github.com/someone/skills", "skills/caveman")]);
         Agents.IsEnteringGitAddress.ShouldBeFalse();
-        _harness.Dialogs.Choose(0);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await importing;
     }
 
@@ -277,11 +277,11 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        Agents.ImportAgainCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.ImportAgainCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         Threads.ImportAgainPreviews.ShouldBe([(Place, Caveman)]);
-        _harness.Dialogs.Choose(0);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
     }
 
     private sealed class Chrome : Saffron.Contracts.Windowing.IWindowChrome

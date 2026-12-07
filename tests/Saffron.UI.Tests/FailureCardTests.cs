@@ -56,7 +56,7 @@ public sealed class FailureCardTests : IDisposable
         FailureCardRow row = CardRow(thread);
 
         row.ButtonLabels.ShouldBe(["Retry", "Open the agent", "Stop the thread"]);
-        row.OpenAgentCommand.Execute(null);
+        _harness.Ui.Post(() => row.OpenAgentCommand.Execute(null));
 
         opened.ShouldBe([developer]);
     }
@@ -175,7 +175,7 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = CardRow(Shown(Card(RunErrorKind.CredentialRejected, canRetry: false)));
 
-        card.OpenProvidersCommand.Execute(null);
+        _harness.Ui.Post(() => card.OpenProvidersCommand.Execute(null));
 
         _harness.ProvidersOpened.ShouldBe(1);
     }
@@ -191,7 +191,7 @@ public sealed class FailureCardTests : IDisposable
         card.OffersRetry.ShouldBeTrue();
         card.IsRetryEnabled.ShouldBeTrue();
         card.RetryCommand.CanExecute(null).ShouldBeTrue();
-        thread.Composer.Text = "Go on";
+        _harness.Ui.Post(() => thread.Composer.Text = "Go on");
         thread.Composer.CanSubmit.ShouldBeTrue();
         string at = TimeZoneInfo.ConvertTime(resets, _harness.Time.LocalTimeZone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         card.Body.ShouldBe($"You've reached your plan's usage limit. It resets at {at}.");
@@ -210,7 +210,7 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = CardRow(Shown(Card()));
 
-        await card.RetryCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => card.RetryCommand.ExecuteAsync(null));
 
         _harness.World.Threads.Retries.ShouldBe([(Id, (string?)null)]);
         _harness.World.Threads.Sends.ShouldBeEmpty();
@@ -221,7 +221,7 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = CardRow(Shown(Card()));
 
-        await card.StopCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => card.StopCommand.ExecuteAsync(null));
 
         _harness.World.Threads.Stops.ShouldBe([Id]);
         _harness.World.Threads.Retries.ShouldBeEmpty();
@@ -233,8 +233,8 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = Shown(Card());
 
         thread.Composer.Placeholder.ShouldBe("Add a note for when it resumes");
-        thread.Composer.Text = "Skip the archive folder";
-        await thread.Composer.SubmitAsync();
+        _harness.Ui.Post(() => thread.Composer.Text = "Skip the archive folder");
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         _harness.World.Threads.Retries.ShouldBe([(Id, (string?)"Skip the archive folder")]);
         _harness.World.Threads.Sends.ShouldBeEmpty();
@@ -247,8 +247,8 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = Shown(Card(RunErrorKind.ModelUnavailable, canRetry: false));
 
         thread.Composer.Placeholder.ShouldBe("Reply to the agent");
-        thread.Composer.Text = "Use another model";
-        await thread.Composer.SubmitAsync();
+        _harness.Ui.Post(() => thread.Composer.Text = "Use another model");
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         _harness.World.Threads.Sends.Select(send => send.Text).ShouldBe(["Use another model"]);
         _harness.World.Threads.Retries.ShouldBeEmpty();
@@ -260,7 +260,7 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = Shown(Card());
         _harness.World.Threads.RetryResult = SendBlock.RuntimeNotTrusted;
 
-        await CardRow(thread).RetryCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => CardRow(thread).RetryCommand.ExecuteAsync(null));
 
         thread.Composer.Block.ShouldBe(SendBlock.RuntimeNotTrusted);
         thread.Composer.OffersProviders.ShouldBeTrue();
@@ -309,11 +309,11 @@ public sealed class FailureCardTests : IDisposable
     {
         _harness.World.Threads.AddThread(Failed, [new UserMessageItem(1, "Tidy my notes"), new RunErrorItem(2, RunErrorKind.TimedOut, true, null)], Free, failure: Card(RunErrorKind.TimedOut));
         ThreadViewModel thread = new(_harness.Services, Id);
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count > 0);
         CardRow(thread).ShouldNotBeNull();
 
-        await CardRow(thread).StopCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => CardRow(thread).StopCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => thread.State == ThreadState.Stopped);
 
         thread.Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty();

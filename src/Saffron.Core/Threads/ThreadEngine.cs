@@ -194,7 +194,7 @@ internal sealed partial class ThreadEngine(
         if (turn is not null)
         {
             turn.Stop(StopReason.Pause);
-            await turn.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await new Hosting.SignalledAwait(turn.Completion.WaitAsync(cancellationToken), Signals.TurnEndAwaited);
         }
     }
 
@@ -317,7 +317,7 @@ internal sealed partial class ThreadEngine(
                 return;
             }
 
-            await Task.WhenAll(stopping).ConfigureAwait(false);
+            await new Hosting.SignalledAwait(Task.WhenAll(stopping), Signals.TurnEndAwaited);
         }
     }
 

@@ -28,7 +28,7 @@ public sealed class MachineNoticeTests
     {
         using Harness harness = new();
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
 
         harness.World.Workspace.Publish(new MachineNoticeChanged(Notice));
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
@@ -51,11 +51,11 @@ public sealed class MachineNoticeTests
     {
         using Harness harness = new();
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         harness.World.Workspace.Publish(new MachineNoticeChanged(Notice));
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
-        harness.Dialogs.Choose(harness.Dialogs.Current!.CancelButton);
+        harness.Ui.Post(() => harness.Dialogs.Choose(harness.Dialogs.Current!.CancelButton));
         await harness.Ui.Until(() => harness.World.Workspace.DismissedNotices.Count > 0);
 
         harness.World.Workspace.DismissedNotices.ShouldBe([MachineNoticeKind.UserNamespacesRestricted]);
@@ -67,13 +67,13 @@ public sealed class MachineNoticeTests
         using Harness harness = new();
         RecordingClipboard clipboard = new();
         using WorkspaceViewModel workspace = Create(harness, clipboard);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         harness.World.Workspace.Publish(new MachineNoticeChanged(Notice));
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         DialogRequest dialog = harness.Dialogs.Current!;
         dialog.Buttons.Select(button => button.Text).ShouldBe(["Copy commands", "OK"]);
-        harness.Dialogs.Choose(0);
+        harness.Ui.Post(() => harness.Dialogs.Choose(0));
         await harness.Ui.Until(() => harness.World.Workspace.DismissedNotices.Count > 0);
 
         clipboard.Text.ShouldBe("sudo install -m 644 '/opt/Saffron/apparmor/saffron-bwrap' /etc/apparmor.d/saffron-bwrap\nsudo apparmor_parser -r /etc/apparmor.d/saffron-bwrap");
@@ -91,7 +91,7 @@ public sealed class MachineNoticeTests
     {
         using Harness harness = new();
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
 
         harness.World.Workspace.Publish(new MachineNoticeChanged(Notice with { ProfileFile = null }));
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
@@ -109,7 +109,7 @@ public sealed class MachineNoticeTests
         harness.World.Workspace.Publish(new WorkspaceReset(harness.World.Workspace.Snapshot with { Notice = Notice }));
         using WorkspaceViewModel workspace = Create(harness);
 
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         harness.Dialogs.Current!.Title.ShouldBe("Agents can't run commands on this computer");

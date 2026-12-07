@@ -41,7 +41,7 @@ public sealed class SkillsDestinationTests : IDisposable
         await _harness.Ui.Until(() => _shell.Workspace?.CurrentPlace is ProjectSource);
         Agents.OpenWhenShown(open ?? Caveman);
         RailItem item = _shell.Destinations.Single(entry => entry.Destination == RailDestination.AgentsAndSkills);
-        item.SelectCommand.Execute(item);
+        _harness.Ui.Post(() => item.SelectCommand.Execute(item));
         await _harness.Ui.Until(() => Agents.Document is not null && (!Agents.IsSkill || Agents.SkillFiles.Count > 0));
     }
 
@@ -75,12 +75,12 @@ public sealed class SkillsDestinationTests : IDisposable
         await ShowAsync();
         SkillFileRowViewModel levels = Agents.SkillFiles.Single(row => row.Path == "references/levels.md");
 
-        levels.SelectCommand.Execute(levels);
+        _harness.Ui.Post(() => levels.SelectCommand.Execute(levels));
         await _harness.Ui.Until(() => Agents.Text == "Lite, full, ultra.\n");
         (Agents.EditorLabel, levels.IsSelected, Agents.Name, Agents.ShownPath).ShouldBe(("references/levels.md", true, "caveman", ".saffron/skills/caveman/"));
 
-        Agents.Text = "Lite and full.\n";
-        await Agents.SaveCommand.ExecuteAsync(null);
+        _harness.Ui.Post(() => Agents.Text = "Lite and full.\n");
+        await _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
 
         Threads.SkillFileSaves.ShouldBe([(new ProjectSource("saffron"), Caveman, "references/levels.md", "Lite and full.\n", "v-references/levels.md")]);
         Threads.DefinitionSaves.ShouldBeEmpty();
@@ -92,8 +92,8 @@ public sealed class SkillsDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        Agents.Text += "More.\n";
-        await Agents.SaveCommand.ExecuteAsync(null);
+        _harness.Ui.Post(() => Agents.Text += "More.\n");
+        await _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
 
         Threads.DefinitionSaves.ShouldHaveSingleItem().Ref.ShouldBe(Caveman);
         Threads.SkillFileSaves.ShouldBeEmpty();
@@ -111,7 +111,7 @@ public sealed class SkillsDestinationTests : IDisposable
 
         (logo.CanOpen, logo.Why).ShouldBe((false, sentence));
         logo.Note.ShouldNotBeEmpty();
-        logo.SelectCommand.Execute(logo);
+        _harness.Ui.Post(() => logo.SelectCommand.Execute(logo));
 
         Agents.SkillFiles.Single(row => row.IsSelected).Path.ShouldBe("SKILL.md");
         Agents.EditorLabel.ShouldBe("SKILL.md");
@@ -121,13 +121,13 @@ public sealed class SkillsDestinationTests : IDisposable
     public async Task Moving_to_another_file_with_changes_asks_first()
     {
         await ShowAsync();
-        Agents.Text += "Unsaved.\n";
+        _harness.Ui.Post(() => Agents.Text += "Unsaved.\n");
         SkillFileRowViewModel source = Agents.SkillFiles.Single(row => row.Path == "SOURCE.md");
 
-        source.SelectCommand.Execute(source);
+        _harness.Ui.Post(() => source.SelectCommand.Execute(source));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.Dialogs.Current!.Body[0].ShouldBe(new DialogRun("SKILL.md", DialogRunStyle.Strong));
-        _harness.Dialogs.Choose(1);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
 
         await _harness.Ui.Until(() => Agents.EditorLabel == "SOURCE.md");
         Agents.Text.ShouldBe("Imported from a folder.\n");
@@ -138,10 +138,10 @@ public sealed class SkillsDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        Agents.AddFileCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
         Agents.IsAddingFile.ShouldBeTrue();
-        Agents.NewFilePath = "references/notes.md";
-        await Agents.ConfirmAddFileCommand.ExecuteAsync(null);
+        _harness.Ui.Post(() => Agents.NewFilePath = "references/notes.md");
+        await _harness.Ui.RunAsync(() => Agents.ConfirmAddFileCommand.ExecuteAsync(null));
 
         Threads.SkillFileAdds.ShouldBe([(new ProjectSource("saffron"), Caveman, "references/notes.md")]);
         await _harness.Ui.Until(() => Agents.EditorLabel == "references/notes.md");
@@ -155,12 +155,12 @@ public sealed class SkillsDestinationTests : IDisposable
         await ShowAsync();
         Threads.AddSkillFileResult = new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
 
-        Agents.AddFileCommand.Execute(null);
-        Agents.NewFilePath = "SOURCE.md";
-        await Agents.ConfirmAddFileCommand.ExecuteAsync(null);
+        _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
+        _harness.Ui.Post(() => Agents.NewFilePath = "SOURCE.md");
+        await _harness.Ui.RunAsync(() => Agents.ConfirmAddFileCommand.ExecuteAsync(null));
 
         (Agents.IsAddingFile, Agents.AddFileStatus).ShouldBe((true, "A file of that name is already there."));
-        Agents.CancelAddFileCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.CancelAddFileCommand.Execute(null));
         (Agents.IsAddingFile, Agents.AddFileStatus).ShouldBe((false, string.Empty));
     }
 
@@ -175,7 +175,7 @@ public sealed class SkillsDestinationTests : IDisposable
         Threads.SkillFolders[made] = new SkillFolder(made, ".saffron/skills/new-skill/", [new SkillFileRow("SKILL.md", SkillFileKind.Text)], []);
 
         // Each section owns its New button (delta 2026-12-07, added after review): New skill ends the Skills list.
-        Agents.NewSkillCommand.Execute(null);
+        _harness.Ui.Post(() => Agents.NewSkillCommand.Execute(null));
 
         await _harness.Ui.Until(() => Agents.Name == "new-skill");
         _harness.Dialogs.Current.ShouldBeNull();
@@ -201,10 +201,10 @@ public sealed class SkillsDestinationTests : IDisposable
         _harness.Folders.Answer = "/home/someone/downloads/caveman-main";
         Threads.ImportPreview = new ImportPreview("p1", "caveman-main", ImportTarget.Project, "saffron", [], ["caveman"], [], 0);
 
-        Task import = Agents.ImportCommand.ExecuteAsync(null);
+        Task import = _harness.Ui.RunAsync(() => Agents.ImportCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.Dialogs.Current!.Title.ShouldBe("Import a skill");
-        _harness.Dialogs.Choose(1);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await import;
 
         Threads.Imports.ShouldBe([("p1", false)]);

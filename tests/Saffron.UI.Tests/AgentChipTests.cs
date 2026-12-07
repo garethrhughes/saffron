@@ -73,8 +73,8 @@ public sealed class AgentChipTests : IDisposable
 
         form.IsMenuOpen.ShouldBeFalse();
         form.Composer.Chips.Select(chip => chip.Label).ShouldBe(["reviewer", "opus"]);
-        form.Composer.Text = "Review the change";
-        await form.Composer.SubmitAsync();
+        _harness.Ui.Post(() => form.Composer.Text = "Review the change");
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
         _harness.World.Threads.AgentStarts.ShouldBe(["reviewer"]);
     }
@@ -86,9 +86,9 @@ public sealed class AgentChipTests : IDisposable
         using NewThreadViewModel form = Create();
         await OpenAsync(form);
         form.Menu.Shown[2].Command!.Execute(null);
-        form.Composer.Text = "Review the change";
+        _harness.Ui.Post(() => form.Composer.Text = "Review the change");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
 
         _harness.World.Threads.AgentOrigins.ShouldBe([AgentOrigin.EveryProject]);
@@ -109,9 +109,9 @@ public sealed class AgentChipTests : IDisposable
     public async Task With_no_agent_chosen_the_thread_starts_as_before()
     {
         using NewThreadViewModel form = Create();
-        form.Composer.Text = "Hello";
+        _harness.Ui.Post(() => form.Composer.Text = "Hello");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
 
         _harness.World.Threads.AgentStarts.ShouldBeEmpty();
@@ -124,9 +124,9 @@ public sealed class AgentChipTests : IDisposable
         _harness.World.Threads.RefuseAgentsWith = "agents/reviewer.md: The skill notes is not in either .saffron/skills/";
         using NewThreadViewModel form = Create();
         form.ChooseAgent(Reviewer);
-        form.Composer.Text = "keep me";
+        _harness.Ui.Post(() => form.Composer.Text = "keep me");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.AgentProblem is not null);
 
         form.Composer.Text.ShouldBe("keep me");

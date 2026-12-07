@@ -27,7 +27,7 @@ public sealed class ThreadHeaderTests
     private static async Task<ThreadViewModel> OpenAsync(Harness harness)
     {
         ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
-        thread.Activate();
+        harness.Ui.Post(() => thread.Activate());
         await harness.Ui.Until(() => thread.Title.Length > 0);
         return thread;
     }
@@ -141,7 +141,7 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        thread.HeaderFit = fit;
+        harness.Ui.Post(() => thread.HeaderFit = fit);
 
         thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.StartsGroup)).ShouldBe(
         [
@@ -164,10 +164,10 @@ public sealed class ThreadHeaderTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        thread.HeaderFit = HeaderFit.ChangesIcon;
-        thread.ToggleMoreMenuCommand.Execute(null);
+        harness.Ui.Post(() => thread.HeaderFit = HeaderFit.ChangesIcon);
+        harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
 
-        thread.MoreMenu[0].Command.Execute(null);
+        harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
 
         (thread.IsMoreMenuOpen, thread.IsEventsOpen).ShouldBe((false, true));
     }
@@ -177,10 +177,10 @@ public sealed class ThreadHeaderTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        thread.ToggleEventsCommand.Execute(null);
-        thread.ToggleMoreMenuCommand.Execute(null);
+        harness.Ui.Post(() => thread.ToggleEventsCommand.Execute(null));
+        harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
 
-        thread.MoreMenu[0].Command.Execute(null);
+        harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
 
         thread.IsEventsOpen.ShouldBeTrue();
     }
@@ -190,10 +190,10 @@ public sealed class ThreadHeaderTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        thread.ToggleChangesCommand.Execute(null);
-        thread.ToggleMoreMenuCommand.Execute(null);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
 
-        thread.MoreMenu[0].Command.Execute(null);
+        harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
 
         (thread.IsChangesOpen, thread.IsEventsOpen).ShouldBe((false, true));
     }
@@ -204,11 +204,11 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        thread.HeaderFit = HeaderFit.TitleCut;
+        harness.Ui.Post(() => thread.HeaderFit = HeaderFit.TitleCut);
         (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((true, true, true));
-        thread.HeaderFit = HeaderFit.Compact;
+        harness.Ui.Post(() => thread.HeaderFit = HeaderFit.Compact);
         (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((false, false, true));
-        thread.HeaderFit = HeaderFit.ChangesIcon;
+        harness.Ui.Post(() => thread.HeaderFit = HeaderFit.ChangesIcon);
         (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((false, false, false));
     }
 
@@ -219,7 +219,7 @@ public sealed class ThreadHeaderTests
         using ThreadViewModel thread = await OpenAsync(harness);
 
         (thread.ChangesViewName, thread.EventsViewName).ShouldBe(("Changes view, selected", "Events view"));
-        thread.ShowEventsViewCommand.Execute(null);
+        harness.Ui.Post(() => thread.ShowEventsViewCommand.Execute(null));
         (thread.ChangesViewName, thread.EventsViewName).ShouldBe(("Changes view", "Events view, selected"));
     }
 

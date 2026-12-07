@@ -146,9 +146,9 @@ public sealed class ApprovalCardTests : IDisposable
     public async Task Send_while_waiting_shows_the_spinner_on_deny()
     {
         ThreadViewModel thread = Shown(Card());
-        thread.Composer.Text = "Write the fake by hand";
+        _harness.Ui.Post(() => thread.Composer.Text = "Write the fake by hand");
 
-        await thread.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         CardRow(thread).Pressed.ShouldBe(ApprovalAnswer.Deny);
     }
@@ -159,7 +159,7 @@ public sealed class ApprovalCardTests : IDisposable
     public async Task Allow_once_and_always_allow_answer_the_shown_request_and_leave_the_composer_as_it_is(ApprovalAnswer answer)
     {
         ThreadViewModel thread = Shown(Card());
-        thread.Composer.Text = "half a thought";
+        _harness.Ui.Post(() => thread.Composer.Text = "half a thought");
         ApprovalCardRow card = CardRow(thread);
 
         await (answer == ApprovalAnswer.AllowOnce ? card.AllowOnceCommand : card.AlwaysAllowCommand).ExecuteAsync(null);
@@ -173,7 +173,7 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ApprovalCardRow card = CardRow(Shown(Card()));
 
-        await card.DenyCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => card.DenyCommand.ExecuteAsync(null));
 
         Answers.ShouldBe([new AnswerCall(Id, 5, ApprovalAnswer.Deny, null)]);
     }
@@ -182,9 +182,9 @@ public sealed class ApprovalCardTests : IDisposable
     public async Task Deny_carries_the_composers_text_as_the_note_and_clears_it()
     {
         ThreadViewModel thread = Shown(Card());
-        thread.Composer.Text = "Use a fake timer instead";
+        _harness.Ui.Post(() => thread.Composer.Text = "Use a fake timer instead");
 
-        await CardRow(thread).DenyCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => CardRow(thread).DenyCommand.ExecuteAsync(null));
 
         Answers.ShouldBe([new AnswerCall(Id, 5, ApprovalAnswer.Deny, "Use a fake timer instead")]);
         thread.Composer.Text.ShouldBe(string.Empty);
@@ -194,10 +194,10 @@ public sealed class ApprovalCardTests : IDisposable
     public async Task Send_while_waiting_denies_with_the_text()
     {
         ThreadViewModel thread = Shown(Card());
-        thread.Composer.Text = "Write the fake by hand";
+        _harness.Ui.Post(() => thread.Composer.Text = "Write the fake by hand");
 
         thread.Composer.CanSubmit.ShouldBeTrue();
-        await thread.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         Answers.ShouldBe([new AnswerCall(Id, 5, ApprovalAnswer.Deny, "Write the fake by hand")]);
         _harness.World.Threads.Sends.ShouldBeEmpty();
@@ -228,7 +228,7 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ApprovalCardRow card = CardRow(Shown(Card()));
 
-        await card.AllowOnceCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => card.AllowOnceCommand.ExecuteAsync(null));
 
         card.IsPending.ShouldBeFalse();
         card.AllowOnceCommand.CanExecute(null).ShouldBeFalse();
@@ -241,13 +241,13 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ThreadViewModel thread = Shown(Card());
         ApprovalCardRow card = CardRow(thread);
-        thread.Composer.Text = "no";
+        _harness.Ui.Post(() => thread.Composer.Text = "no");
 
-        await card.AllowOnceCommand.ExecuteAsync(null);
-        await card.DenyCommand.ExecuteAsync(null);
-        await card.AlwaysAllowCommand.ExecuteAsync(null);
-        thread.Composer.Text = "no";
-        await thread.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => card.AllowOnceCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => card.DenyCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => card.AlwaysAllowCommand.ExecuteAsync(null));
+        _harness.Ui.Post(() => thread.Composer.Text = "no");
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         Answers.Count.ShouldBe(1);
         Answers[0].Answer.ShouldBe(ApprovalAnswer.AllowOnce);
@@ -268,7 +268,7 @@ public sealed class ApprovalCardTests : IDisposable
     public async Task The_next_waiting_request_replaces_the_card_and_can_be_answered()
     {
         ThreadViewModel thread = Shown(Card(more: 1));
-        await CardRow(thread).AllowOnceCommand.ExecuteAsync(null);
+        await _harness.Ui.RunAsync(() => CardRow(thread).AllowOnceCommand.ExecuteAsync(null));
 
         thread.Apply(Batch(new ApprovalChanged(Card(requestSeq: 7))));
 
@@ -312,13 +312,13 @@ public sealed class ApprovalCardTests : IDisposable
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WaitingApproval));
         ThreadViewModel thread = new(harness.Services, Fixtures.ScriptedThread);
-        thread.Activate();
+        harness.Ui.Post(() => thread.Activate());
         await harness.Ui.Until(() => thread.Rows.Rows.OfType<ApprovalCardRow>().Any());
         ApprovalCardRow card = thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
         ToolCallRow waiting = thread.Rows.Rows.OfType<ToolCallRow>().Single(row => row.Seq == card.Card.CallSeq);
         waiting.StatusText.ShouldBe("waiting for you");
 
-        await card.AllowOnceCommand.ExecuteAsync(null);
+        await harness.Ui.RunAsync(() => card.AllowOnceCommand.ExecuteAsync(null));
         await harness.Ui.Until(() => !thread.Rows.Rows.OfType<ApprovalCardRow>().Any());
 
         waiting.Status.ShouldBe(ToolCallStatus.Running);

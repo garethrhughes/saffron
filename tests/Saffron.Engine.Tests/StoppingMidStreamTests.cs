@@ -17,6 +17,9 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     private readonly EngineFixture _fixture = new();
     private readonly TurnGate _afterText = new();
     private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _turnEndAwaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public StoppingMidStreamTests() => _fixture.Signals.TurnEndAwaited = () => _turnEndAwaited.TrySetResult();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -63,7 +66,9 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     {
         await StreamingThreadAsync();
 
-        await WhileTheProviderStopsAsync(_fixture.Engine.StopAsync(Token));
+        // Started off the test's thread: an engine that went on to close its store under a running turn could block in the
+        // call itself, before it hands back a task, where no bound of the test's could end the wait.
+        await WhileTheProviderStopsAsync(Task.Run(() => _fixture.Engine.StopAsync(Token), Token));
 
         _fixture.Provider.RunningTurns.ShouldBe(0);
         _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["stopped/paused"]);
@@ -136,8 +141,11 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     {
         try
         {
+            // The engine either waits for the turn's end, which the stop holds, or goes ahead without it: both are definite.
             await _fixture.Provider.StopReached.Task.WaitAsync(Patience.Limit, Token);
+            await Task.WhenAny(_turnEndAwaited.Task, ending).WaitAsync(Patience.Limit, Token);
             ending.IsCompleted.ShouldBeFalse("the call returned while the provider was still stopping");
+            _turnEndAwaited.Task.IsCompleted.ShouldBeTrue();
         }
         finally
         {

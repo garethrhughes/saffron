@@ -27,6 +27,12 @@ public sealed class EngineSignals
     /// </summary>
     public Action? BeforeTurnSnapshotAwaited { get; set; }
 
+    /// <summary>
+    /// Pause, delete or quit has stopped a running turn and awaits its end, which is the provider's own (AC-12). Called only
+    /// when the await really suspends.
+    /// </summary>
+    public Action? TurnEndAwaited { get; set; }
+
     /// <summary>A deletion found a snapshot or a diff of the thread still holding its gate and waits for it, up to its bound (feature 0005, section 11.1).</summary>
     public Action? DeletionGateAwaited { get; set; }
 

@@ -88,6 +88,28 @@ public sealed class TestDispatcher : IUiDispatcher
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="act"/> as the UI thread would, through the dispatcher, and gives back what it returned (feature
+    /// 0014). A test that acts on a view model from its own thread could do so at the same time as a post from a
+    /// background read; on the real UI thread the two never overlap, and here they do not either. Not inside
+    /// <see cref="Hold"/>, where a post waits: the act could not return its value then.
+    /// </summary>
+    public T Run<T>(Func<T> act)
+    {
+        ArgumentNullException.ThrowIfNull(act);
+        T result = default!;
+        bool ran = false;
+        Post(() =>
+        {
+            result = act();
+            ran = true;
+        });
+        return ran ? result : throw new InvalidOperationException("The dispatcher is held: act through Post inside Hold.");
+    }
+
+    /// <summary>Starts <paramref name="act"/> as the UI thread would (see <see cref="Run{T}"/>); the task is what it started.</summary>
+    public Task RunAsync(Func<Task> act) => Run(act);
+
     /// <summary>Completes when <paramref name="condition"/> holds after a post, or fails after ten seconds.</summary>
     public Task Until(Func<bool> condition)
     {

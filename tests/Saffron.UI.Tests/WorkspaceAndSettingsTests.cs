@@ -111,7 +111,7 @@ public sealed class WorkspaceViewModelTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Activate();
+        harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
 
         SidePanelEntry row = workspace.Entries.Single(entry => entry.Text == "Compare embedding models");
@@ -376,7 +376,7 @@ public sealed class SettingsAndSessionTests
         settings.Sections.Single(section => section.IsSelected).Name.ShouldBe("Providers");
         settings.Cards.ShouldHaveSingleItem().Name.ShouldBe("Anthropic");
 
-        settings.Sections[0].SelectCommand.Execute(settings.Sections[0]);
+        harness.Ui.Post(() => settings.Sections[0].SelectCommand.Execute(settings.Sections[0]));
         settings.IsProviders.ShouldBeFalse();
     }
 
@@ -386,7 +386,7 @@ public sealed class SettingsAndSessionTests
         using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
         SettingsViewModel settings = new(harness.Providers);
         ProviderCardViewModel card = settings.Cards[0];
-        card.TokenText = "half pasted";
+        harness.Ui.Post(() => card.TokenText = "half pasted");
 
         harness.Providers.Apply([harness.World.Providers.Cards[0] with { Runtime = null }]);
 
@@ -443,7 +443,7 @@ public sealed class SettingsAndSessionTests
         (AppSession session, ShellViewModel shell, Func<int> created) = Create(harness);
 
         await session.StartAsync(TestContext.Current.CancellationToken);
-        shell.NewThreadCommand.Execute(null);
+        harness.Ui.Post(() => shell.NewThreadCommand.Execute(null));
 
         shell.IsStartupError.ShouldBeTrue();
         shell.StartupErrorText.ShouldBe(sentence);
@@ -475,7 +475,7 @@ public sealed class SettingsAndSessionTests
         (AppSession session, ShellViewModel shell, _) = Create(harness);
         await session.StartAsync(TestContext.Current.CancellationToken);
 
-        shell.SelectedDestination = destination;
+        harness.Ui.Post(() => shell.SelectedDestination = destination);
 
         shell.ShowsNotBuilt.ShouldBeTrue();
         shell.NotBuiltTitle.ShouldBe(title);
@@ -504,7 +504,7 @@ public sealed class SettingsAndSessionTests
         (AppSession session, ShellViewModel shell, _) = Create(harness);
         await session.StartAsync(TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
-        shell.SelectedDestination = RailDestination.Settings;
+        harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
 
         shell.NeedsYouTooltip.ShouldBe("Document the workflow file");
         await shell.OpenNextWaitingAsync();
@@ -522,7 +522,7 @@ public sealed class EventLogViewModelTests
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
         using EventLogViewModel log = new(harness.World.Threads, harness.Ui, Fixtures.MainThread);
 
-        log.Activate();
+        harness.Ui.Post(() => log.Activate());
         await harness.Ui.Until(() => log.Rows.Count == 7);
 
         log.Rows.Rows.Select(row => row.Kind).ShouldBe(["message", "state_changed", "step_started", "message", "usage", "step_finished", "state_changed"]);

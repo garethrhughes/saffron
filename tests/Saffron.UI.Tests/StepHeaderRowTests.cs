@@ -102,7 +102,7 @@ public sealed class StepHeaderRowTests : IDisposable
         ];
         _harness.World.Threads.AddThread(Working, items, Free);
         using ThreadViewModel thread = new(_harness.Services, Id);
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
 
         await thread.LoadOlderAsync();
@@ -231,7 +231,7 @@ public sealed class StepHeaderRowTests : IDisposable
         ];
         _harness.World.Threads.AddThread(Working, items, Free);
         using ThreadViewModel thread = new(_harness.Services, Id);
-        thread.Activate();
+        _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
 
         await thread.LoadOlderAsync();
@@ -295,7 +295,7 @@ public sealed class StepHeaderRowTests : IDisposable
         ((IView)view).Arrange(new Rect(0, 0, RowWidth, measured.Height));
 
         row.Update(Plan with { Outcome = outcome });
-        row.IsRunning = running;
+        _harness.Ui.Post(() => row.IsRunning = running);
         ((IView)view).Arrange(new Rect(0, 0, RowWidth, measured.Height));
 
         double column = RowWidth - Metrics.Transcript.PaddingHorizontal;

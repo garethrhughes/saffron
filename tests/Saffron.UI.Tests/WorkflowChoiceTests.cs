@@ -126,9 +126,9 @@ public sealed class WorkflowChoiceTests : IDisposable
         using NewThreadViewModel form = Create();
         await OpenAsync(form);
         Row(form, "Feature cycle").Command!.Execute(null);
-        form.Composer.Text = "Add a provider";
+        _harness.Ui.Post(() => form.Composer.Text = "Add a provider");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
 
         _harness.World.Threads.AgentStarts.Zip(_harness.World.Threads.AgentOrigins).ShouldBe([("workflow:feature", AgentOrigin.Project)]);
@@ -247,9 +247,9 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
     {
         _harness.World.Threads.RefuseAgentsWith = "The workflow could not be loaded.";
         using NewThreadViewModel form = Create();
-        form.Composer.Text = "keep me";
+        _harness.Ui.Post(() => form.Composer.Text = "keep me");
 
-        await form.Composer.SubmitAsync();
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.AgentProblem is not null);
 
         (form.Composer.Text, form.StatusLine).ShouldBe(("keep me", "The workflow could not be started: The workflow could not be loaded."));
