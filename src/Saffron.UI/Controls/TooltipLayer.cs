@@ -39,6 +39,10 @@ public sealed class TooltipLayer : Grid
             Shadow = shadow,
             Content = new HorizontalStackLayout { Spacing = Metrics.Tooltip.KeysGap, Children = { _name, _keys } },
         };
+        // A screen reader has the name and the keys from the control itself (its name and its key shortcuts), so the
+        // drawn copy is kept out of the accessible tree.
+        AutomationProperties.SetIsInAccessibleTree(Surface, false);
+        AutomationProperties.SetExcludedWithChildren(Surface, true);
         Surface.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
         Surface.SetDynamicResource(BackgroundColorProperty, "Color.PanelBg");
         Surface.SizeChanged += (_, _) => Place();
