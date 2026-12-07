@@ -397,6 +397,29 @@ The fixtures `workflow-steps` (a two-step thread) and `workflow-menu` (the new t
 not run yet) render them under `scripts/fidelity/run-headless.sh`; the header row was compared by eye with Main.dc.html's
 reference render.
 
+## 8. The live check (2026-12-07)
+
+`scripts/fidelity/check-live.sh` has a fifth launch, `workflows`, for slice 4a: the real app, the real CLI on Haiku, the
+agents launch's throwaway project and a HOME of its own. `PHASES=workflows` runs it alone. The project holds two agents
+written by hand, `sower` (returns `word`) and `reaper` (returns `echo`), and `.saffron/workflows/relay.yml`, "Relay pair",
+whose second step has `with: { seed: sower.word }`. The word (`relay-<canary>`) is only in sower's instructions, never in
+the task, so reaper can have it only through `with:`; it carries the canary, so the logs check covers it (AC-11).
+
+| Check | What it shows |
+|---|---|
+| S4-A | "Relay pair" is listed under the chip's Workflows heading and chosen; both steps run in order as their own agents on haiku (`step_started` sower, reaper); one `handoff` sower → reaper; the header rows read "Step 1, sower, haiku, Handed off" and "Step 2, reaper, haiku, Done"; the thread is Done (AC-1, AC-5, AC-8) |
+| S4-B | sower returned the word, reaper's `echo` is the same word, and reaper's `step_started` records only the size it was given (217 characters) (AC-6) |
+
+`PHASES=workflows`, CLI 2.1.337, Haiku, 2026-12-07: 7 of 8 checks passed, none failed, 1 skipped (M-A5, waiting for a CLI
+update); SETUP, S4-A, S4-B, QUIT, the logs (M-B5: the canary in none of the app's log files), the throwaway repository
+(M-D3) and this repository (HERE) all passed, at the first attempt. Estimated cost $0.010 over 2 turns; 36 s.
+
+Found, not changed (a defect for the developer): **the step header row is wider than the transcript column.** In the
+run's screenshot (1440x900 window), Step 1's "Handed off" ends about 8 px past the right edge of the returned blocks
+beneath it, and Step 2's rule runs further still, so its "Done" is cut off by the window's edge (only "Do" shows). The
+accessible names are right, so S4-A passes; the geometry check does not cover the row (no frame has a fixture for it).
+Where: the header's grid in `src/Saffron.UI/Threads/TranscriptRowTemplate.Steps.cs`.
+
 ## Privacy screening
 
 | # | Question | Answer | Why |

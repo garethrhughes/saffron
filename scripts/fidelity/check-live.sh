@@ -3,7 +3,7 @@
 # the real Claude Code CLI on model haiku, Saffron's own command sandbox and git, driven over AT-SPI in the isolated
 # session run-headless.sh starts (Xvfb, a private bus, no Wayland display). Costs a few cents of Haiku.
 #
-#   [PHASES="first second third agents"] scripts/fidelity/check-live.sh <empty out-dir>
+#   [PHASES="first second third agents workflows"] scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -17,10 +17,12 @@
 # outside the thread's folder. The root, and the session folders the CLI kept for it under <login>/projects/ (matched by
 # name, -var-tmp-saffron-live-<id>*, never read), are deleted at the end; KEEP=1 keeps the root.
 #
-# Four launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
+# Five launches on the same data folder (drive_live.py says what each phase checks), then checks on the disk. The fourth,
 # agents, is slice 3 (features 0007 to 0010): it runs with a HOME of its own (PRIVATE_HOME, so no ~/.saffron of the
 # user's is read or written) and picks a second throwaway project, which holds an agent written by hand under .saffron/
-# and a copy of this repository's .claude/ (agents, RULES.md, rules/, templates/: read only) to import from.
+# and a copy of this repository's .claude/ (agents, RULES.md, rules/, templates/: read only) to import from. The fifth,
+# workflows, is slice 4a (feature 0013): on the same project and with a HOME of its own, a two-agent workflow written by
+# hand runs from the agent chip, and its second step is given the first step's returned field with with:.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -111,12 +113,45 @@ returns:
 You write exactly one file when asked, with the Write tool, in the current folder. Its first line is always: from-instructions-$CANARY
 Use only the Write tool, once. Then stop.
 SCRIBE
+# Slice 4a's workflow: sower returns a word only its own instructions name (it carries the canary, so the log search
+# covers it); reaper is given sower.word with with: and returns it, so the word can reach it only through with:.
+mkdir -p "$AGENTS/.saffron/workflows" || fail "cannot create the workflows folder"
+cat > "$AGENTS/.saffron/agents/sower.md" << SOWER
+---
+name: sower
+description: Returns one word.
+model: haiku
+returns:
+  word: { type: text }
+---
+You use no tools. Return your declared fields at once: the field word is exactly relay-$CANARY
+SOWER
+cat > "$AGENTS/.saffron/agents/reaper.md" << 'REAPER'
+---
+name: reaper
+description: Returns the word it was given.
+model: haiku
+returns:
+  echo: { type: text }
+---
+You use no tools. Under "What you are given" there is a value named seed. Return your declared fields at once: the field
+echo is exactly that value, unchanged.
+REAPER
+cat > "$AGENTS/.saffron/workflows/relay.yml" << 'RELAY'
+name: Relay pair
+description: sower returns a word; reaper is given it and returns it.
+steps:
+  - agent: sower
+  - agent: reaper
+    with:
+      seed: sower.word
+RELAY
 for part in agents RULES.md rules templates; do
   [ -e "$REPO/.claude/$part" ] && cp -r "$REPO/.claude/$part" "$AGENTS/.claude/"
 done
 
 cat > "$STATE_DIR/state.json" << EOF
-{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
+{"root": "$ROOT", "project": "$PROJECT", "agentsProject": "$AGENTS", "relayWord": "relay-$CANARY", "appData": "$ROOT/data/saffron-fixtures/${CHANNEL:-saffron-dev}", "canary": "$CANARY", "cliVersion": "$(basename "$CLI_BINARY")"}
 EOF
 
 launch() {
@@ -132,18 +167,19 @@ launch() {
   return 0
 }
 
-# PHASES picks launches, for working on one (default all four; the report says which ran). The agents phase stands alone.
-PHASES="${PHASES:-first second third agents}"
+# PHASES picks launches, for working on one (default all five; the report says which ran). The agents and workflows
+# phases stand alone.
+PHASES="${PHASES:-first second third agents workflows}"
 for phase in $PHASES; do
   case "$phase" in
-    agents)
+    agents|workflows)
       # A HOME of its own unless AGENTS_PRIVATE_HOME=off says otherwise, out loud (infosec 2026-12-07, L-2).
       case "${AGENTS_PRIVATE_HOME-1}" in
         1) private=1 ;;
         off) private= ; echo "check-live: the agents launch uses your real HOME and its ~/.saffron" >&2 ;;
         *) fail "AGENTS_PRIVATE_HOME is 1 or off" ;;
       esac
-      launch agents "$AGENTS" "$private" ;;
+      launch "$phase" "$AGENTS" "$private" ;;
     first|second|third) launch "$phase" ;;
     *) fail "unknown phase $phase" ;;
   esac
@@ -201,7 +237,7 @@ python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
 import json, os, sqlite3, sys, time
 out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 checks, announcements = [], []
-for phase in ("first", "second", "third", "agents", "disk"):
+for phase in ("first", "second", "third", "agents", "workflows", "disk"):
     path = os.path.join(state_dir, f"checks-{phase}.json")
     if os.path.exists(path):
         data = json.load(open(path))

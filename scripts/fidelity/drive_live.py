@@ -19,6 +19,9 @@ data folder:
           instructions, model and tools (3a) and returns its declared fields (3b); Claude-format agents imported from the
           project's hidden folder, and the imported developer returns the role table's fields (3c, slice 3's exit); the
           agent edited in Agents and skills, saved, and Try in a thread runs it with the edit (3d's exit)
+  workflows slice 4a, on the same project and HOME: the hand-written workflow "Relay pair" chosen in the chip's Workflows
+          section runs sower then reaper; both step header rows show their outcome, and reaper returns the word sower
+          returned, which it was given only through with: (feature 0013, AC-1, AC-5, AC-6, AC-8)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -1090,11 +1093,68 @@ def phase_agents():
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
 
 
+# ---- phase: workflows (slice 4a) ------------------------------------------------------------------------------------
+
+def handoffs(thread_id):
+    return [payload for _, _, payload in events(thread_id, ("handoff",))]
+
+
+def s4a(attempt):
+    word = STATE["relayWord"]
+    xinput.key("o", modifiers=("Control",))
+    if not wait_for(lambda: find(os.path.basename(STATE["agentsProject"])) is not None and find("New worktree") is not None, 15):
+        return record("S4-A", "the agents project opens on a new thread", "fail", "Open folder did not show the project")
+    if not (wait_for(lambda: find_prefix("Agent, ") is not None, 10) and press_prefix("Agent, ")):
+        return record("S4-A", "the agent chip opens its list", "fail", f"chips {[n for n in names(BUTTONS) if ', ' in n][:6]}")
+    section = wait_for(lambda: shows("Workflows"), 10)
+    listed = wait_for(lambda: find_prefix("Relay pair") is not None, 10)
+    if not (listed and press_prefix("Relay pair")):
+        return record("S4-A", "the agent chip lists the workflow Relay pair under Workflows", "fail",
+                      f"Workflows heading {section}; listed {listed}; buttons {names(BUTTONS)[:20]}")
+    chosen = wait_for(lambda: find("Agent, Relay pair") is not None, 5)
+    tid = submit_task(f"S4A Run your step for {TAG}. Then stop.")
+    if tid is None:
+        raise ModelMiss("the thread did not start")
+    final = deny_until_done(tid, TURN_SECONDS * 3)
+    started = [p for p in step_started(tid) if p.get("begins")]
+    finished = step_finished(tid)
+    by_step = {p.get("step"): p for p in finished if p.get("outcome") == "completed"}
+    if final != "done" or set(by_step) != {"sower", "reaper"}:
+        raise ModelMiss(f"state {final}; step_finished {[(p.get('step'), p.get('outcome'), p.get('problems')) for p in finished]}")
+    headers = ["Step 1, sower, haiku, Handed off", "Step 2, reaper, haiku, Done"]
+    shown = wait_for(lambda: all(shows(h) for h in headers), 10)
+    shot("s4a-steps")
+    steps = [(p.get("step"), p.get("agent"), p.get("model")) for p in started]
+    handed = [(h.get("from"), h.get("to")) for h in handoffs(tid)]
+    ok("S4-A", "a hand-written two-agent workflow chosen in the chip's Workflows section runs both steps in order; "
+       "the step header rows read Handed off and Done (feature 0013, AC-1, AC-5, AC-8)",
+       chosen and shown and steps == [("sower", "sower", "haiku"), ("reaper", "reaper", "haiku")] and handed == [("sower", "reaper")],
+       f"Workflows heading {section}; chip shows Relay pair {chosen}; step_started {steps}; handoff {handed}; "
+       f"header rows shown {[h for h in headers if shows(h)]}; thread {final}")
+    sown = (by_step["sower"].get("output") or {}).get("word")
+    echoed = (by_step["reaper"].get("output") or {}).get("echo")
+    given = next((p.get("given") for p in started if p.get("step") == "reaper"), None)
+    ok("S4-B", "step 2 is given step 1's returned field through with: and returns it (feature 0013, AC-6)",
+       sown == word and echoed == word and isinstance(given, int) and given > len(word),
+       f"sower.word is the word {sown == word}; reaper's echo is the word {echoed == word}; reaper's step_started given {given} characters; "
+       "the word is in sower's instructions only, not in the task")
+    STATE["s4a"] = {"thread": tid}
+
+
+def phase_workflows():
+    pump(3)
+    make_runtime_usable()
+    scenario("S4-A", "a two-agent workflow", s4a)
+    STATE["usageAfterWorkflows"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
 Atspi.init()
 listener = Atspi.EventListener.new(on_event)
 listener.register("object:announcement")
 try:
-    {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents}[PHASE]()
+    {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents, "workflows": phase_workflows}[PHASE]()
 except Exception as failure:  # noqa: BLE001  a broken phase is a failed check, with its screen
     record("DRIVER", f"the {PHASE} phase ran to its end", "fail", repr(failure))
 finally:
