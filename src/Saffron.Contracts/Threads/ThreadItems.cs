@@ -65,7 +65,10 @@ public sealed record AskedAgainItem(long Seq, DateTimeOffset? At = null) : Threa
 /// </summary>
 public sealed record ChangesNotRecordedItem(long Seq, DateTimeOffset At) : ThreadItem(Seq);
 
-/// <summary>What a workflow step's header row shows at its end (feature 0013, section 6): nothing while it runs or is paused.</summary>
+/// <summary>
+/// How a workflow step ended, for its header row (feature 0013, section 6). <see cref="None"/> while it has not ended: the
+/// row then shows "Working" if it is the thread's running step (<c>StepHeaderRow.ShowsWorking</c>), and nothing otherwise.
+/// </summary>
 public enum StepOutcome
 {
     None,
