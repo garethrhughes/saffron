@@ -1,7 +1,7 @@
 # 0014 — Tests wait on definite signals, not delays
 
 **Date:** 2026-12-07
-**Status:** In Progress
+**Status:** Built (2026-12-08). Decisions: [ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md).
 **Source:** GitHub:[#19](https://github.com/garethrhughes/saffron/issues/19). Approved by Gareth Hughes, 2026-12-07 ("Yes"), to be done after slice 4a.
 **Related proposal:** None. A test-only change with at most small production hooks; no architecture, schema, module boundary or security posture changes, so no proposal (create-feature, "Skip this step").
 
@@ -69,7 +69,26 @@ None.
 ## Decisions
 
 - No proposal: a test-only change (accepted on record, ADR 0042).
-- A shared wait helper, if one is adopted, gets an ADR in Step 5.
+- A shared wait helper, if one is adopted, gets an ADR in Step 5: the helpers, the hooks and the rules are
+  [ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md).
+
+## Acceptance criteria and their tests
+
+Names checked against the test files at 134ce17.
+
+| AC | Covered by |
+|---|---|
+| AC-1 no wait on time | A search, not a test: the `Task.Delay(` and `Thread.Sleep(` left under `tests/` are the kept ones in ADR 0056, point 1, each with its comment (`UserConfigurationTests`, `RuntimePinningOnRealFilesTests`, `LiveCommandTests`, `ScriptedProvider`, `EngineCommands`, and waits on cancellation only in `DeclaredOutputTests` and `ChangesPanelTests`) |
+| AC-2 a removed guard fails its own test | Each engine signal has a test that waits on it: `GitStepQueued`, `GitCardTests.A_slow_check_again_does_not_bring_the_say_so_back_after_stop_using_it` and its two neighbours; `FolderQueued`, the five `DefinitionSaveLeaseTests` "only after the command running in the project ends" tests and the two "swapped for a link" tests; `OwedSnapshotAwaited`, `SnapshotWriteFailureTests.A_send_before_the_turns_end_is_committed_still_waits_for_its_snapshot`; `BeforeTurnSnapshotAwaited`, `SnapshotMomentTests.A_baseline_is_written_before_the_first_turn`; `TurnEndAwaited`, the `StoppingMidStreamTests` (`Pause_just_after_text_arrived_waits_for_the_provider_to_stop_and_records_a_pause` and others); `DeletionGateAwaited`, `SnapshotDeletionTests.Deleting_waits_for_a_git_that_is_slow_to_die_before_anything_is_removed`; `PreflightShared`, `RuntimePinTests.Two_turns_that_find_the_preflight_due_share_one_run`; `ObservingStreams` and `StreamsObserved`, `GitRunnerTests.A_cancelled_run_returns_only_when_its_three_streams_have_ended`. Mutation runs are recorded in the review rounds |
+| AC-3 20 runs, none fails | Run evidence from the review rounds, not a test |
+| AC-4 a real race, red without its fix | `BridgeHostTests.The_watchdog_stays_still_when_the_runtime_closed_the_bridges_input_first` (`hub_lost` only while input is open) and `BridgeHostTests.A_watchdog_that_throws_when_it_fires_does_not_fault_the_bridges_exit` (`watchdog_failed`). The test-side UI race: `AgentsDestinationTests.Typing_while_a_list_read_is_posted_runs_after_the_post_and_never_during_it` |
+| AC-5 hooks carry no data and stay in Core | `EngineSignalsPlacementTests`: `No_project_but_Saffron_Core_names_the_engine_signals`, `No_built_assembly_but_Saffron_Core_references_the_engine_signals`, and the guards on the guard `The_search_finds_them_in_Saffron_Core_itself` and `Every_built_assembly_is_read_and_the_reading_finds_the_references_in_the_engine_tests`. Infosec APPROVED; L-1 (reflection by a string) accepted on record |
+| AC-6 the full gate | The commands in `AGENTS.md`, run before each commit. CI green on the pushed commit is still owed: 134ce17 is not pushed yet |
+
+## Follow-up
+
+- The GUI drivers under `scripts/fidelity/` still use sleeps and poll loops. They are outside 0014's scope (it covers
+  `tests/` and the test-support projects): issue #20.
 
 ## Notes
 
