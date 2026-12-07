@@ -1,7 +1,7 @@
 # 0013 — Slice 4a: workflow files and agent steps
 
 **Date:** 2026-12-07
-**Status:** Planned.
+**Status:** Part-built (parser, listing, storage, payloads); paused by the owner on 2026-12-07 until slice 3 is code-reviewed.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Next slice", after slice 3e. The split is
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md). The decisions below are taken on his behalf and accepted on record under
 [ADR 0042](../decisions/0042-what-comes-to-the-owner.md). Each one follows the approved format
@@ -177,9 +177,12 @@ per id wins. They are kept in memory as `Dictionary<string, JsonElement>`.
 Running a step means a turn as today, with:
 - `entry.Agent` set to the step's agent, from the copy;
 - the session for the step id when `context: continue` and one exists, otherwise a new one;
-- the user message as composed in §4.3. It is **not** written as a user `message` event. The step's `step_started`
-  records it as a blob reference, so that the Stages view (4c) can show what the step was given;
-- `step_started` gains `Step` (the id), `Path` (`[i]`) and `Round` (null in 4a).
+- the user message as composed in §4.3. It is **not** written as a user `message` event, and it is not stored: the
+  step's `step_started` records only its size in characters (`Given`). The Stages view (4c) rebuilds what the step was
+  given from the copy and the earlier steps' outputs (accepted on record, ADR 0042, 2026-12-07: no second copy of
+  confidential text in the log);
+- `step_started` gains `Step` (the id), `Path` (`[i]`), `Begins` (true on a step's first `step_started`, absent on a
+  retry's second attempt) and `Given`. `Round` is 4b's.
 
 When the step's turn completes with valid output, the turn's end writes, in one command:
 - `step_finished` (with `Step`);
