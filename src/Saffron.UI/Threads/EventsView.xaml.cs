@@ -15,7 +15,10 @@ public sealed partial class EventsView : ContentView
         KeyboardStop.SetKeys(ListStop, chord => Leaves(chord) || (ChangesKeys.ForDiff(chord) is { } move && List.HandleKey(move)));
     }
 
-    /// <summary>Raised when Escape was pressed in the list: focus belongs in the composer, and the panel stays open.</summary>
+    /// <summary>
+    /// Raised when Escape was pressed in the list: focus belongs in the composer; the docked panel stays open, the one
+    /// over the thread closes (DQ-91).
+    /// </summary>
     public event Action? LeaveRequested;
 
     /// <summary>True while keyboard focus is in the list.</summary>

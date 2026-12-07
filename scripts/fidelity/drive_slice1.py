@@ -358,11 +358,13 @@ def scenario_main():
     shot("thread-events")
     check("the Events view lists the thread's events", has_label("state_changed") and has_label("step_started"))
 
-    # Delete, by keyboard (DQ-23): the ⋯ menu's Delete thread…, the dialog, then confirm.
+    # Delete, by keyboard (DQ-23): the ⋯ menu's Delete thread…, the dialog, then confirm. The menu opens on Events,
+    # Delete thread… is the next row (DQ-89).
     check("Tab reaches More", tab_to("More") >= 0)
     xinput.key(" ")
     time.sleep(0.5)
-    check("the menu's Delete thread… has focus", tab_to("Delete thread\u2026", limit=1) >= 0)
+    check("the menu opens on Events", tab_to("Events", limit=1) >= 0)
+    check("the menu's Delete thread… is the next row", tab_to("Delete thread\u2026", limit=2) >= 0)
     xinput.key(" ")
     check("delete asks first", wait_for(lambda: has_label("Delete this thread?"), 4) and find("write a haiku") is not None)
     shot("thread-delete-asked")

@@ -35,6 +35,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly ContentButton _toggle;
         private readonly VerticalStackLayout _fields = new() { Spacing = 0 };
         private readonly SelectableLabel _json = Text(TextStyles.Code, "Color.TextPrimary");
+        private readonly Label _toggleLabel = new() { Text = ReturnedSentences.JsonToggle, VerticalOptions = LayoutOptions.Center };
+        private readonly Border _toggleFace;
         private readonly ContentView _jsonBox;
         private ReturnedRow? _row;
 
@@ -45,18 +47,15 @@ public sealed partial class TranscriptRowTemplate
             _count.SetDynamicResource(StyleProperty, TextStyles.Caption);
             _count.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
 
-            Label toggleLabel = new() { Text = ReturnedSentences.JsonToggle, VerticalOptions = LayoutOptions.Center };
-            toggleLabel.SetDynamicResource(StyleProperty, TextStyles.ReturnedToggle);
-            toggleLabel.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            Border toggleFace = new()
+            _toggleLabel.SetDynamicResource(StyleProperty, TextStyles.ReturnedToggle);
+            _toggleFace = new()
             {
                 StrokeThickness = Metrics.ReturnedBlock.ToggleBorder,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ReturnedBlock.ToggleRadius },
                 Padding = Metrics.ReturnedBlock.TogglePadding,
-                Content = toggleLabel,
+                Content = _toggleLabel,
             };
-            toggleFace.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
-            _toggle = new ContentButton { Variant = ButtonVariant.Chip, VerticalOptions = LayoutOptions.Center, Content = toggleFace };
+            _toggle = new ContentButton { Variant = ButtonVariant.SmallToggle, VerticalOptions = LayoutOptions.Center, Content = _toggleFace };
             DesignId.SetId(_toggle, JsonToggleId);
 
             Grid header = new()
@@ -69,7 +68,10 @@ public sealed partial class TranscriptRowTemplate
             header.Add(_count, 1, 0);
             header.Add(_toggle, 3, 0);
 
-            _jsonBox = new ContentView { Padding = Metrics.ReturnedBlock.FieldPadding, Content = _json, IsVisible = false };
+            // DQ-100: one colour, Saffron's own 2-space pretty-printing; a long string breaks anywhere it must, so the block
+            // never scrolls or cuts.
+            _json.LineBreakMode = LineBreakMode.CharacterWrap;
+            _jsonBox = new ContentView { Padding = Metrics.ReturnedBlock.JsonPadding, Content = _json, IsVisible = false };
             Border box = new()
             {
                 StrokeThickness = Metrics.ReturnedBlock.Border,
@@ -132,7 +134,11 @@ public sealed partial class TranscriptRowTemplate
             _fields.IsVisible = !json;
             _jsonBox.IsVisible = json;
             _json.IsVisible = json;
-            SemanticProperties.SetDescription(_toggle, _row?.ToggleName ?? ReturnedSentences.ShowJson);
+
+            // On, the Changes button's open look (DQ-100): an accent border and title-ink words.
+            _toggleFace.SetDynamicResource(Border.StrokeProperty, json ? "Color.Accent" : "Color.BorderColor");
+            _toggleLabel.SetDynamicResource(Label.TextColorProperty, json ? "Color.TitleInk" : "Color.TextSecondary");
+            SemanticProperties.SetDescription(_toggle, _row?.ToggleName ?? ReturnedSentences.JsonName);
         }
 
         private static BoxView Rule(string role)
@@ -326,20 +332,19 @@ public sealed partial class TranscriptRowTemplate
     }
 
     /// <summary>
-    /// A turn whose changes weren't recorded (ChangesPanel, DQ-75): the warn triangle and the sentence in warn, Why in the
-    /// link colour, underlined, which opens the Changes panel; the rule; the time.
+    /// A turn whose changes weren't recorded (ChangesPanel, DQ-75): the warn triangle and the sentence in warn, Why drawn as
+    /// a link (DQ-101), which opens the Changes panel; the rule; the time.
     /// </summary>
     private sealed class ChangesNotRecordedRowView : ContentView
     {
         private readonly Label _text = DividerWords("Color.Warn");
-        private readonly Label _why = DividerWords("Color.Link");
+        private readonly LinkFace _why = new() { VerticalOptions = LayoutOptions.Center };
         private readonly ContentButton _whyButton;
         private readonly Label _time = new();
 
         public ChangesNotRecordedRowView()
         {
-            _why.TextDecorations = TextDecorations.Underline;
-            _whyButton = new ContentButton { Variant = ButtonVariant.Chip, VerticalOptions = LayoutOptions.Center, Content = _why };
+            _whyButton = new ContentButton { Variant = ButtonVariant.Link, VerticalOptions = LayoutOptions.Center, Content = _why };
             Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Warn, Metrics.NotRecordedRow.IconSize, Metrics.NotRecordedRow.IconStroke, "Color.Warn");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;

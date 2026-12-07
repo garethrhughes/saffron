@@ -20,9 +20,13 @@
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
                   ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
                 <t:PanelViewSwitch Grid.Column="0" />
-                <Label Grid.Column="2" d:DesignId.Id="span:event count" Text="{Binding EventLog.CountText}"
-                       Style="{StaticResource Text.Caption}"
-                       TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                <HorizontalStackLayout Grid.Column="2" Spacing="{x:Static d:Metrics+DiffPanel.HeaderGap}" VerticalOptions="Center">
+                    <Label d:DesignId.Id="span:event count" Text="{Binding EventLog.CountText}"
+                           Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                    <!-- DQ-91: over the thread, the panel's close button. -->
+                    <t:PanelCloseButton />
+                </HorizontalStackLayout>
             </Grid>
 
             <!-- The filter field: the service has no filter, so the rows read so far are filtered here (EventLogViewModel). -->

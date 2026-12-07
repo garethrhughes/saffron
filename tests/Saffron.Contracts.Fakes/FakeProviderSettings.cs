@@ -172,14 +172,22 @@ public sealed class FakeProviderSettings : IProviderSettings
         }
     }
 
-    public Task<GitCard> CheckGitAsync(bool findAgain, CancellationToken cancellationToken)
+    /// <summary>When set, every Git line check waits for it before answering: a slow check (DQ-105, Checking).</summary>
+    public Task? GitCheckHeld { get; set; }
+
+    public async Task<GitCard> CheckGitAsync(bool findAgain, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             _gitChecks.Add(findAgain);
         }
 
-        return Task.FromResult(Git);
+        if (GitCheckHeld is { } held)
+        {
+            await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return Git;
     }
 
     /// <summary>How many times "Use this git anyway" was asked for.</summary>
@@ -194,6 +202,24 @@ public sealed class FakeProviderSettings : IProviderSettings
             if (Git.State == GitState.Unconfirmed)
             {
                 Git = Git with { State = GitState.Ready, ChosenAnyway = true };
+            }
+
+            return Task.FromResult(Git);
+        }
+    }
+
+    /// <summary>How many times "Stop using it" was asked for.</summary>
+    public int GitWithdrawals { get; private set; }
+
+    /// <summary>"Stop using it": a git chosen anyway waits for the say-so again, as the engine answers it.</summary>
+    public Task<GitCard> WithdrawGitAsync(CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            GitWithdrawals++;
+            if (Git.ChosenAnyway)
+            {
+                Git = Git with { State = GitState.Unconfirmed, ChosenAnyway = false };
             }
 
             return Task.FromResult(Git);

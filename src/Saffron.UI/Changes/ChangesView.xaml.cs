@@ -38,7 +38,31 @@ public sealed partial class ChangesView : ContentView
         set => ViewSwitchSlot.Content = value;
     }
 
-    /// <summary>Raised when Escape was pressed in the panel: focus belongs in the composer, and the panel stays open.</summary>
+    /// <summary>
+    /// The close button of the panel over the thread (DQ-91), after the scope group. Its binding context is its owner's;
+    /// it hides itself while the panel is docked.
+    /// </summary>
+    public View? CloseButton
+    {
+        get => HeaderEnd.Count > 1 ? (View)HeaderEnd[1] : null;
+        set
+        {
+            while (HeaderEnd.Count > 1)
+            {
+                HeaderEnd.RemoveAt(1);
+            }
+
+            if (value is not null)
+            {
+                HeaderEnd.Add(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Raised when Escape was pressed in the panel: focus belongs in the composer; the docked panel stays open, the one
+    /// over the thread closes (DQ-91).
+    /// </summary>
     public event Action? LeaveRequested;
 
     /// <summary>True while keyboard focus is in one of the panel's stops.</summary>

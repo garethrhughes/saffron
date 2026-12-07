@@ -34,4 +34,10 @@ public interface IProviderSettings
     /// binary (its path, version and content) and checks git again with it. Any other git is answered as it is.
     /// </summary>
     Task<GitCard> AllowGitAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// "Stop using it" (DQ-105): for a git that runs because the user chose it, forgets that say-so and checks git again
+    /// without it, so an older git waits for one again. Any other git is answered as it is.
+    /// </summary>
+    Task<GitCard> WithdrawGitAsync(CancellationToken cancellationToken);
 }

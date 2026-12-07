@@ -10,7 +10,7 @@ namespace Saffron.UI.Changes;
 /// </summary>
 public static class ChangesKeys
 {
-    /// <summary>Escape, in any stop: focus goes back to the composer and the panel stays open.</summary>
+    /// <summary>Escape, in any stop: focus goes back to the composer; the panel stays open unless it lies over the thread (DQ-91).</summary>
     public static bool IsLeave(KeyChord chord)
     {
         ArgumentNullException.ThrowIfNull(chord);

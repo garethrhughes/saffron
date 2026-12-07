@@ -128,6 +128,46 @@ public sealed class GitCardTests : IAsyncDisposable
         _fixture.Git.LastConsent.ShouldBeNull();
     }
 
+    /// <summary>DQ-105: "Stop using it" withdraws the say-so, and the older git waits for one again.</summary>
+    [Fact]
+    public async Task Stop_using_it_withdraws_the_say_so_and_the_older_git_asks_again()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowGitAsync(Token);
+
+        GitCard card = await _fixture.Engine.Providers.WithdrawGitAsync(Token);
+
+        _fixture.Git.LastConsent.ShouldBeNull();
+        card.ShouldBe(new GitCard(GitState.Unconfirmed, "2.34.1", OldGit));
+    }
+
+    [Fact]
+    public async Task A_withdrawn_say_so_is_not_used_at_the_next_start()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowGitAsync(Token);
+        await _fixture.Engine.Providers.WithdrawGitAsync(Token);
+        _fixture.Git.Found = Older;
+
+        await _fixture.RestartAsync();
+
+        _fixture.Git.LastConsent.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Stop_using_it_does_nothing_for_a_git_nobody_chose()
+    {
+        await _fixture.StartAsync();
+        int resolves = _fixture.Git.Calls.Count(call => call == "resolve");
+
+        GitCard card = await _fixture.Engine.Providers.WithdrawGitAsync(Token);
+
+        card.State.ShouldBe(GitState.Ready);
+        _fixture.Git.Calls.Count(call => call == "resolve").ShouldBe(resolves);
+    }
+
     [Fact]
     public async Task Use_this_git_anyway_does_nothing_for_a_git_that_does_not_need_it()
     {

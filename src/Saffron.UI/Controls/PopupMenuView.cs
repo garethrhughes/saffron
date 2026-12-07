@@ -17,7 +17,7 @@ public sealed class PopupMenuView : ContentView
         nameof(Items), typeof(IReadOnlyList<PopupMenuItem>), typeof(PopupMenuView),
         propertyChanged: (menu, _, _) => ((PopupMenuView)menu).Build());
 
-    /// <summary>240 (frame Dialogs), or 260 when the menu holds what the thread header had no room for (ThreadHeader).</summary>
+    /// <summary>240 (frames Dialogs and Details).</summary>
     public static readonly BindableProperty MenuWidthProperty = BindableProperty.Create(
         nameof(MenuWidth), typeof(double), typeof(PopupMenuView), Metrics.PopupMenu.Width,
         propertyChanged: (menu, _, width) => ((PopupMenuView)menu)._box.WidthRequest = (double)width);

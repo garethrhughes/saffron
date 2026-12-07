@@ -358,6 +358,18 @@ public sealed class ChangesPanelTests : IDisposable
     }
 
     [Fact]
+    public async Task Too_many_files_to_list_names_the_bound_the_engine_sent()
+    {
+        (Harness harness, ChangesViewModel panel) = CreateEmpty();
+        harness.World.Changes.Set(Thread, FakeChangesService.Empty(ChangesScope.ThisRound, ChangesEmpty.TooLargeToList, RecordingState.Idle) with { MostListed = 20_000 });
+
+        panel.Open();
+        await harness.Ui.Until(() => panel.IsLoaded);
+
+        panel.EmptyText.ShouldBe("More than 20,000 files changed, too many to list.");
+    }
+
+    [Fact]
     public async Task The_scratchpad_fixture_says_why_it_is_empty()
     {
         (_, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesScratchpad, Fixtures.OutlineThread);

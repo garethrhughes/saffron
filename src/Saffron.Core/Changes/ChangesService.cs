@@ -182,7 +182,10 @@ internal sealed partial class ChangesService(
         (ChangesEmpty empty, IReadOnlyList<ChangedFile> files, int more, ChangesNotes notes) = await ReadListAsync(entry, scope, look, cancellationToken).ConfigureAwait(false);
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         ChangesListed(logger, scope, files.Count, more, empty, milliseconds);
-        return new ChangesSnapshot(scope, empty, files, more, notes, look.Recording, look.Working, SharedFolder: workspace is { Kind: WorkspaceKind.Checkout }, RoundOf(scope, look.Rows));
+        bool tooMany = empty == ChangesEmpty.TooLargeToList;
+        return new ChangesSnapshot(
+            scope, empty, files, tooMany ? 0 : more, notes, look.Recording, look.Working, SharedFolder: workspace is { Kind: WorkspaceKind.Checkout },
+            RoundOf(scope, look.Rows), MostListed: tooMany ? more : 0);
     }
 
     /// <summary>DQ-82: the round a scope's list ends at, as the turns that have ended up to its newer snapshot.</summary>
@@ -196,6 +199,7 @@ internal sealed partial class ChangesService(
         return rows.Count(row => row.Kind == SnapshotKinds.AfterTurn && row.N <= pair.To.N);
     }
 
+    // More: files beyond those listed; for too many to list, the bound passed (DQ-95), 0 when the listing passed its size bound.
     private async Task<(ChangesEmpty Empty, IReadOnlyList<ChangedFile> Files, int More, ChangesNotes Notes)> ReadListAsync(
         ThreadEntry entry, ChangesScope scope, ThreadLook look, CancellationToken cancellationToken)
     {
@@ -252,6 +256,11 @@ internal sealed partial class ChangesService(
         if (list.TooLargeToList)
         {
             return (ChangesEmpty.TooLargeToList, [], 0, notes);
+        }
+
+        if (list.Total > options.MostListedFiles)
+        {
+            return (ChangesEmpty.TooLargeToList, [], options.MostListedFiles, notes);
         }
 
         if (list.Entries.Count == 0)

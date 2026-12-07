@@ -7,6 +7,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **Skills are folders.** A skill lists its files, subfolders too; each text file opens and saves in place, and Add a file makes one. New agent or skill asks which. Import from a folder takes a folder with a SKILL.md as one skill. An import that finds nothing names the folder.
+- **Tooltips show their keys; git says more.** Tooltips show the name, then the keys. Events is always in the ⋯ menu. The panel over a narrow thread has a close button. Git says Checking, Not found and why it won't run one, and an older git you chose has Stop using it.
 - **Git has its own card on Providers.** Git sits under the providers in Tools Saffron runs, and an older git warns with Use this git anyway. A thread whose project folder went offers Delete this thread…, and the footer marks a keychain problem red. Branch ages read 12 min, 3 h, 5 w, then the date.
 - **Returned fields read better.** The block gets a header with a field count and a { } JSON view, values coloured by meaning, and None or Not returned. A second miss offers Open the agent. A turn whose changes weren't recorded ends with a line and Why.
 - **Clearer Changes panel.** Renames show as R with both paths, later hunks as a "Line N" divider, hidden characters as their code point. Long lines scroll sideways instead of being cut. Tabs are 4 wide, and every state and note has plain wording.

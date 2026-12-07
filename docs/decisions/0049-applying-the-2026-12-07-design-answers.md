@@ -55,3 +55,11 @@ something new for, so the earlier records they amend stay true.
   `HiddenCharacters.Replace`, and `one_of` still matches the raw value (L-4); the import preview's folder, names and
   details are cleaned the same way before they enter the contract, and the dialog cuts by code point (L-5); the editor's
   changed lines are compared as line ids, worked out once typing pauses, off the UI thread (L-2).
+
+## Third round (DELTA-2026-12-07-design-answers-3.md)
+
+- DQ-95: a list of more than `ChangesOptions.MostListedFiles` (20,000, a capture's most paths) is too many to list, and
+  `ChangesSnapshot.MostListed` carries that bound for the sentence; a listing past its 32 MiB output first carries 0
+  and keeps "Too many files changed to list."
+- DQ-105: `IProviderSettings.WithdrawGitAsync` ("Stop using it") clears the `git.consent` setting and resolves git with
+  no say-so, so an older git chosen by you asks again (ADR 0045); a git nobody chose is answered as it is.

@@ -51,8 +51,8 @@ public static class IconPaths
     /// <summary>docs/design/ThreadHeader.dc.html: Changes as the panel icon, once the header has no room for its word (DQ-80).</summary>
     public const string ChangesPanel = "M3 4h18v16H3z|M15 4v16";
 
-    /// <summary>docs/design/ThreadHeader.dc.html: Events in the ⋯ menu (the Scratchpad thread's page shape).</summary>
-    public const string Events = ScratchpadThread;
+    /// <summary>docs/design/Details.dc.html: Events in the ⋯ menu, a list, so the header never draws the page icon twice (DQ-89, DQ-90).</summary>
+    public const string List = "M9 6h11|M9 12h11|M9 18h11|M4 6h.01|M4 12h.01|M4 18h.01";
 
     /// <summary>docs/design/Dialogs.dc.html: Delete thread… in the menu, and the warn triangle of the delete dialog's warning rows.</summary>
     public const string Trash = "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13";
@@ -65,6 +65,9 @@ public static class IconPaths
 
     /// <summary>Three quarters of a ring in a 14-unit box, stroke 2: the spinner in Start thread (DQ-54).</summary>
     public const string Spinner = "M7 1a6 6 0 1 0 6 6";
+
+    /// <summary>Three quarters of a ring in a 24-unit box: the Git row's Checking spinner (frame Details, DQ-105).</summary>
+    public const string CheckingSpinner = "M12 3a9 9 0 1 0 9 9";
 
     /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
     public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";

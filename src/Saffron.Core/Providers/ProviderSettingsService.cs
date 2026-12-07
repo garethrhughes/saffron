@@ -420,6 +420,28 @@ internal sealed partial class ProviderSettingsService(
             cancellationToken);
     }
 
+    /// <summary>
+    /// "Stop using it" (DQ-105): the kept say-so is removed and git is checked again without one, so the older git it named
+    /// asks again. A git that is not running on a say-so is answered as it is.
+    /// </summary>
+    public Task<GitCard> WithdrawGitAsync(CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        return Task.Run(
+            async () =>
+            {
+                if (git.Availability is not { ChosenAnyway: true })
+                {
+                    return GitCardFrom(git.Availability);
+                }
+
+                await store.WriteAsync(new WriteCommand([new SetSetting(GitConsentKey, ValueJson: null, time.GetUtcNow())], Flush: true), cancellationToken).ConfigureAwait(false);
+                GitConsentWithdrawn(logger);
+                return GitCardFrom(await git.ResolveAsync(consent: null, cancellationToken).ConfigureAwait(false));
+            },
+            cancellationToken);
+    }
+
     /// <summary>Finds and pins git with the user's say-so, if one is kept (at every start, and on Check again).</summary>
     public async Task<GitAvailability> ResolveGitAsync(CancellationToken cancellationToken)
     {
@@ -892,6 +914,9 @@ internal sealed partial class ProviderSettingsService(
 
     [LoggerMessage(EventId = 1022, Level = LogLevel.Information, Message = "Git chosen anyway by the user: {Code}, version {GitVersion}")]
     private static partial void GitConsentGiven(ILogger logger, string code, string gitVersion);
+
+    [LoggerMessage(EventId = 1023, Level = LogLevel.Information, Message = "Git chosen anyway: the user withdrew the say-so")]
+    private static partial void GitConsentWithdrawn(ILogger logger);
 
     [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "Runtime preflight: passed {Passed}, code {Code}, {Milliseconds} ms")]
     private static partial void PreflightRan(ILogger logger, bool passed, string code, long milliseconds);

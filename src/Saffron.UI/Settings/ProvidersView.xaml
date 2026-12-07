@@ -259,9 +259,10 @@
 
                     <!-- Tools Saffron runs (delta 2026-12-07, item 8; ProvidersCard): Git is Saffron's, not a provider's,
                          so it is one card under the providers, however many there are. Drawn only when the head has a
-                         source for it (X2c-C1). In the program row's form: a git that was not found is a neutral ring,
-                         one Saffron refuses a cross, an older or unreadable one (ADR 0045) the warn triangle with Use
-                         this git anyway, and once chosen the note beside Ready. -->
+                         source for it (X2c-C1). Every state is one row laid out as Ready (DQ-105, frame Details): a slow
+                         check is a spinner and Checking with nothing to press; a git that was not found or one Saffron
+                         refuses a cross; an older or unreadable one (ADR 0045) the warn triangle with Use this git
+                         anyway; once chosen, Ready with its sentence and a ghost Stop using it. -->
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.ToolsGap}" IsVisible="{Binding HasGit}">
                         <Label d:DesignId.Id="h2:Tools Saffron runs" Text="{Binding ToolsTitle}"
                                Style="{StaticResource Text.GroupLabel}" TextColor="{DynamicResource Color.TextSecondary}"
@@ -291,10 +292,13 @@
                                 </VerticalStackLayout>
                                 <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Providers.StatusGap}"
                                                        VerticalOptions="Center">
-                                    <Label Text="{Binding Note}" Style="{StaticResource Text.Caption}"
-                                           TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
-                                           IsVisible="{Binding HasNote}" />
-                                    <c:StatusMark Kind="{Binding Mark}" VerticalOptions="Center"
+                                    <Path c:Icon.Data="{x:Static c:IconPaths.CheckingSpinner}"
+                                          c:Icon.ViewBox="{x:Static d:Metrics+Providers.CheckingSpinnerViewBox}"
+                                          c:Icon.Size="{x:Static d:Metrics+Providers.CheckingSpinnerSize}"
+                                          c:Icon.StrokeWidth="{x:Static d:Metrics+Providers.CheckingSpinnerStroke}"
+                                          Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center"
+                                          IsVisible="{Binding IsChecking}" c:Spinning.IsOn="{Binding IsChecking}" />
+                                    <c:StatusMark Kind="{Binding Mark}" VerticalOptions="Center" IsVisible="{Binding HasMark}"
                                                   GlyphSize="{x:Static d:Metrics+Providers.StatusTickSize}" />
                                     <Label Text="{Binding StatusText}" Style="{StaticResource Text.Caption}"
                                            TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center">
@@ -313,16 +317,21 @@
                                 </HorizontalStackLayout>
                             </Grid>
                             <Label Text="{Binding Sentence}" Style="{StaticResource Text.CaptionLoose}"
-                                   TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsCheckAgain}" />
+                                   TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasSentence}" />
                             <HorizontalStackLayout Spacing="{x:Static d:Metrics+TextButton.Gap}"
-                                                   IsVisible="{Binding ShowsCheckAgain}">
+                                                   IsVisible="{Binding HasButtons}">
                                 <Button Text="Check again" Style="{StaticResource Control.TextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
-                                        Command="{Binding CheckAgainCommand}" VerticalOptions="Center" />
+                                        Command="{Binding CheckAgainCommand}" VerticalOptions="Center"
+                                        IsVisible="{Binding ShowsCheckAgain}" />
                                 <Button Text="Use this git anyway" Style="{StaticResource Control.TextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhostWarn}"
                                         Command="{Binding UseAnywayCommand}" VerticalOptions="Center"
                                         IsVisible="{Binding ShowsUseAnyway}" />
+                                <Button Text="Stop using it" Style="{StaticResource Control.TextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                                        Command="{Binding StopUsingCommand}" VerticalOptions="Center"
+                                        IsVisible="{Binding ShowsStopUsing}" />
                             </HorizontalStackLayout>
                         </VerticalStackLayout>
                         </Border>

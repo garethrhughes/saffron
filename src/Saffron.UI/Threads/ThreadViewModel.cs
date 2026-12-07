@@ -65,7 +65,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        ChangesButtonTooltip = $"{ChangesSentences.ChangesButton} ({services.Keyboard.Describe(ChangesChord)})";
+        ChangesKeys = services.Keyboard.Describe(ChangesChord);
         _eventsKeyCap = services.Keyboard.Describe(EventsChord);
         _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
@@ -130,21 +130,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public string EventsViewName => ChangesSentences.ScopeName($"{EventsViewText} view", IsEventsView);
 
     /// <summary>
-    /// The ⋯ button's menu (DQ-23; ThreadHeader): Delete thread…, under Events once the header has no room for Terminal
-    /// (Terminal is a later slice's). DQ-23's extras are for later.
+    /// The ⋯ button's menu (DQ-23, DQ-89; Details, Dialogs): Events at every width, then a line and Delete thread…. Terminal
+    /// goes first in it once it leaves the row (a later slice's). DQ-23's extras are for later.
     /// </summary>
     [ObservableProperty]
     public partial IReadOnlyList<PopupMenuItem> MoreMenu { get; private set; }
 
-    /// <summary>The menu's width: the frame's 240, or 260 while it holds Events with its key cap (ThreadHeader).</summary>
-    public double MoreMenuWidth => HoldsEvents ? Metrics.PopupMenu.WideWidth : Metrics.PopupMenu.Width;
-
-    // Events goes into the ⋯ menu with Terminal, at the step where Terminal no longer fits (DQ-80).
-    private bool HoldsEvents => HeaderFit >= HeaderFit.Compact;
-
     /// <summary>How far the header has given way (DQ-80). The view sets it from the widths it measures.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsFullChip), nameof(ShowsCompactChip), nameof(ShowsActivityText), nameof(ShowsChangesText), nameof(ShowsChangesIcon), nameof(MoreMenuWidth))]
+    [NotifyPropertyChangedFor(nameof(ShowsFullChip), nameof(ShowsCompactChip), nameof(ShowsActivityText), nameof(ShowsChangesText), nameof(ShowsChangesIcon))]
     public partial HeaderFit HeaderFit { get; set; }
 
     /// <summary>The location chip in full, or as its icon once the title is cut to 120 (DQ-80).</summary>
@@ -166,8 +160,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public string ChangesButtonText { get; } = ChangesSentences.ChangesButton;
 
-    /// <summary>The key is in the tooltip, not on the button (DQ-80): "Changes (Ctrl Shift D)", or "⌘D" on macOS.</summary>
-    public string ChangesButtonTooltip { get; }
+    /// <summary>
+    /// The key is in the tooltip, not on the button (DQ-80), as its second part (DQ-92): "Ctrl Shift D", or "⌘D" on
+    /// macOS. The tooltip's name is <see cref="ChangesButtonName"/>, so the warn form says "Changes. Some weren't recorded.".
+    /// </summary>
+    public string ChangesKeys { get; }
 
     /// <summary>
     /// Some changes weren't recorded: the Changes button carries the warn dot, open or closed, and its name says so, until
@@ -392,9 +389,32 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleChanges() => Toggle(ThreadPanelView.Changes);
 
-    /// <summary>The Events chord and Events in the ⋯ menu: the same for the Events view (DQ-16, DQ-80).</summary>
+    /// <summary>The Events chord: the same for the Events view (DQ-16, DQ-80).</summary>
     [RelayCommand]
     private void ToggleEvents() => Toggle(ThreadPanelView.Events);
+
+    /// <summary>
+    /// The right-hand panel lies over the thread, in a window under 1180 wide (DQ-71, DQ-91): it has a close button, and
+    /// Escape inside it closes it. The view sets it from the window's width.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool PanelOverlays { get; set; }
+
+    /// <summary>The close button of the panel over the thread (DQ-91; Details).</summary>
+    [RelayCommand]
+    private void ClosePanel() => ChangesPanel.IsOpen = false;
+
+    /// <summary>
+    /// Escape with focus in the panel: focus goes back to the composer (feature 0005, section 10.4), and the panel over
+    /// the thread closes with it (DQ-91). The docked panel stays open.
+    /// </summary>
+    public void LeavePanel()
+    {
+        if (PanelOverlays)
+        {
+            ChangesPanel.IsOpen = false;
+        }
+    }
 
     /// <summary>The segmented control at the panel's top: switches the view, never closes the panel.</summary>
     [RelayCommand]
@@ -473,24 +493,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         });
     }
 
-    partial void OnHeaderFitChanged(HeaderFit value)
-    {
-        MoreMenu = BuildMoreMenu();
-    }
+    // Events with the list icon, so the header never draws the page icon twice (DQ-90), a line, then Delete thread…
+    // (DQ-89). The same at every width until Terminal, a later slice's, can leave the row.
+    private IReadOnlyList<PopupMenuItem> BuildMoreMenu() =>
+    [
+        new PopupMenuItem(EventsViewText, _eventsFromMenu, IconPaths.List, _eventsKeyCap),
+        new PopupMenuItem(PlaceSentences.DeleteThreadItem, _deleteFromMenu, IconPaths.Trash, _deleteKeyCap, IsDanger: true, StartsGroup: true),
+    ];
 
-    // Delete thread… always; Events above it, and a line between, once the header has given way (ThreadHeader).
-    private IReadOnlyList<PopupMenuItem> BuildMoreMenu()
-    {
-        PopupMenuItem delete = new(PlaceSentences.DeleteThreadItem, _deleteFromMenu, IconPaths.Trash, _deleteKeyCap, IsDanger: true);
-        return HoldsEvents
-            ? [new PopupMenuItem(EventsViewText, _eventsFromMenu, IconPaths.Events, _eventsKeyCap), delete with { StartsGroup = true }]
-            : [delete];
-    }
-
+    // Opens the panel on Events, or switches it there; never closes it (DQ-89).
     private void EventsFromMenu()
     {
         SetMoreMenu(false);
-        ToggleEvents();
+        ChangesPanel.View = ThreadPanelView.Events;
+        ChangesPanel.IsOpen = true;
     }
 
     private void DeleteFromMenu()

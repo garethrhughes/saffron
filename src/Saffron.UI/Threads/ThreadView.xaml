@@ -41,7 +41,7 @@
                 <!-- Where the thread runs (feature 0004, section 9.3; ThreadHeader): the branch cut to 24 and "· worktree"
                      with the branch icon, "my checkout" with the folder, or the Scratchpad's pill (PLACEHOLDER, DQ-28).
                      The base and the folder's path are in the tooltip; the base is in the accessible name too (O-12). -->
-                <Grid Grid.Column="1" VerticalOptions="Center" ToolTipProperties.Text="{Binding LocationChipTooltip}">
+                <Grid Grid.Column="1" VerticalOptions="Center" c:Tooltip.Text="{Binding LocationChipTooltip}">
                     <Border x:Name="FullChip" VerticalOptions="Center" StrokeThickness="0" IsVisible="{Binding ShowsFullChip}"
                             Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
                             BackgroundColor="{DynamicResource Color.SurfaceRaised}"
@@ -120,7 +120,8 @@
                     <Grid VerticalOptions="Center">
                         <c:ContentButton x:Name="ChangesButton" Variant="HeaderToggle" d:DesignId.Id="button:Changes"
                                          SemanticProperties.Description="{Binding ChangesButtonName}"
-                                         ToolTipProperties.Text="{Binding ChangesButtonTooltip}"
+                                         c:Tooltip.Text="{Binding ChangesButtonName}"
+                                         c:Tooltip.KeyShortcuts="{Binding ChangesKeys}"
                                          Command="{Binding ToggleChangesCommand}" VerticalOptions="Center">
                             <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
                                     Stroke="{DynamicResource Color.BorderColor}"
@@ -173,8 +174,7 @@
                             </Border>
                         </Grid>
                     </Grid>
-                    <!-- ⋯ (DQ-23, ThreadHeader): 30 by 31; its menu holds Delete thread…, under Events once the header has
-                         given way. -->
+                    <!-- ⋯ (DQ-23, DQ-93): 30 by 31; its menu holds Events, a line and Delete thread… at every width (DQ-89). -->
                     <c:ContentButton x:Name="MoreButton" Variant="HeaderToggle" d:DesignId.Id="button:More"
                                      SemanticProperties.Description="More"
                                      Command="{Binding ToggleMoreMenuCommand}" VerticalOptions="Center">
@@ -204,6 +204,14 @@
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
         </Grid>
 
+        <!-- DQ-91 (Details): the panel over the thread casts a shadow on its left edge only. It is drawn by a box under
+             the panel, in a layer clipped to the rows under the header (the frame's container clips it there too) that
+             takes no input, so the thread stays live under and beside it. -->
+        <Grid Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="OverlayShadowLayer" IsClippedToBounds="True"
+              InputTransparent="True" IsVisible="False" AutomationProperties.IsInAccessibleTree="False">
+            <Border x:Name="OverlayShadowBox" StrokeThickness="0" HorizontalOptions="End"
+                    BackgroundColor="{DynamicResource Color.Surface}" />
+        </Grid>
         <g:ChangesView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="ChangesPanel"
                        BindingContext="{Binding Changes}" IsVisible="False" />
         <t:EventsView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
@@ -215,7 +223,7 @@
             </Grid.GestureRecognizers>
         </Grid>
         <c:PopupMenuView Grid.Row="0" Grid.RowSpan="3" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
-                         Items="{Binding MoreMenu}" MenuWidth="{Binding MoreMenuWidth}" IsVisible="{Binding IsMoreMenuOpen}"
+                         Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
                          HorizontalOptions="End" VerticalOptions="Start"
                          Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />
     </Grid>

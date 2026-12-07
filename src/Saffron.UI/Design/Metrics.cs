@@ -335,6 +335,24 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A tooltip (DQ-92, frame Details): 12 px title-ink on panel-bg, 1 px border, radius 6, padding 4 by 8, the keys 10 px
+    /// after the name; 6 px under its control; the popover's shadow at a third of its size, pop-shadow at 0 6 18.
+    /// </summary>
+    public static class Tooltip
+    {
+        public const double Gap = 6;
+        public const double KeysGap = 10;
+        public const double Border = 1;
+        public const double Radius = 6;
+        public const double PaddingVertical = 4;
+        public const double PaddingHorizontal = 8;
+        public const double ShadowOffsetY = 6;
+        public const double ShadowBlur = 18;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+    }
+
+    /// <summary>
     /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
     /// <c>pop-shadow</c> at 0 12 32, 4 px padding, 240 to 360 wide (delta 2026-12-07: past that, second lines wrap) and
     /// at most 360 tall; rows 32 px, radius 7, padding 7 9, a 13 px check column.
@@ -690,6 +708,21 @@ public static class Metrics
         public static readonly Thickness HeaderPadding = new(14, 8, 10, 8);
         public static readonly Thickness TogglePadding = new(8, 2);
         public static readonly Thickness FieldPadding = new(FieldPaddingHorizontal, FieldPaddingVertical);
+
+        /// <summary>DQ-100 (Details): the JSON view's padding, 10 by 14 and 12 at the foot, so its first character sits where the names did.</summary>
+        public static readonly Thickness JsonPadding = new(FieldPaddingHorizontal, 10, FieldPaddingHorizontal, 12);
+    }
+
+    /// <summary>
+    /// DQ-101 (Details): every link. Underlined at rest; hovered or pressed, a 2 px underline; the focus ring 2 px out at
+    /// radius 3. The underline is drawn under the words, <see cref="UnderlineLift"/> above the foot of their line box.
+    /// </summary>
+    public static class Link
+    {
+        public const double FocusRadius = 3;
+        public const double UnderlineRest = 1;
+        public const double UnderlineHover = 2;
+        public const double UnderlineLift = 2;
     }
 
     /// <summary>
@@ -750,6 +783,15 @@ public static class Metrics
 
         /// <summary>DQ-71, DQ-81: in a window narrower than this the panel overlays the thread instead of squeezing it.</summary>
         public const double OverlayBelowWindowWidth = 1180;
+
+        /// <summary>DQ-91 (Details): over the thread, a shadow on the left edge only, -12 0 32 pop-shadow, beside its border.</summary>
+        public const double OverlayShadowOffsetX = -12;
+        public const double OverlayShadowBlur = 32;
+
+        /// <summary>DQ-91 (Details): over the thread, a close button at the header's right, 26 by 26, radius 6, a 13 cross at 2.2 in text-secondary.</summary>
+        public const double CloseButtonSize = 26;
+        public const double CloseIconSize = 13;
+        public const double CloseIconStroke = 2.2;
 
         public const double HeaderPaddingVertical = 12;
         public const double HeaderPaddingHorizontal = 16;
@@ -1025,6 +1067,11 @@ public static class Metrics
         public const double BadgePaddingHorizontal = 7;
         public const double StatusGap = 6;
         public const double StatusTickSize = 11;
+
+        /// <summary>The Git row's Checking spinner (frame Details, DQ-105): 12 px, a 24-unit box at stroke 2.4.</summary>
+        public const double CheckingSpinnerSize = 12;
+        public const double CheckingSpinnerViewBox = 24;
+        public const double CheckingSpinnerStroke = 2.4;
         public const double ModelChipGap = 6;
         public const double ModelChipPaddingVertical = 3;
         public const double ModelChipPaddingHorizontal = 10;
@@ -1184,10 +1231,8 @@ public static class Metrics
     /// </summary>
     public static class PopupMenu
     {
+        /// <summary>240 at every width, Events and its key cap included (Details, Dialogs; DQ-89).</summary>
         public const double Width = 240;
-
-        /// <summary>ThreadHeader: 260 wide when it holds what the header had no room for, with their key caps.</summary>
-        public const double WideWidth = 260;
 
         /// <summary>ThreadHeader: a 1 px border-color line between groups, 4 above and below.</summary>
         public const double SeparatorHeight = 1;

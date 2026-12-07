@@ -422,5 +422,8 @@
 
         <!-- The window's dialog (frame Dialogs; DQ-23, DQ-50), over the whole window on its scrim. Last, so it is on top. -->
         <c:DialogHost Grid.Row="0" Grid.RowSpan="2" d:DesignId.Id="dialog" Presenter="{Binding Workspace.Dialogs}" />
+
+        <!-- The window's tooltip (DQ-92, frame Details), drawn over everything, dialogs included; it takes no input. -->
+        <c:TooltipLayer Grid.Row="0" Grid.RowSpan="2" />
     </Grid>
 </ContentPage>

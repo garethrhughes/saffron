@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The close button of the right-hand panel while it lies over the thread (DQ-91; docs/design/Details.dc.html, "Close the
+     panel"): 26 by 26, radius 6, a 13 px cross at stroke 2.2 in text-secondary, at the right of the panel's header. The
+     docked panel has none: Changes in the header and the chord close it. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
+             x:Class="Saffron.UI.Threads.PanelCloseButton"
+             x:DataType="t:ThreadViewModel"
+             IsVisible="{Binding PanelOverlays}" VerticalOptions="Center" HorizontalOptions="End">
+    <c:ContentButton Variant="Segment" d:DesignId.Id="button:Close the panel"
+                     SemanticProperties.Description="Close the panel"
+                     Command="{Binding ClosePanelCommand}">
+        <Grid WidthRequest="{x:Static d:Metrics+DiffPanel.CloseButtonSize}"
+              HeightRequest="{x:Static d:Metrics+DiffPanel.CloseButtonSize}">
+            <Path c:Icon.Data="{x:Static c:IconPaths.Cross}"
+                  c:Icon.Size="{x:Static d:Metrics+DiffPanel.CloseIconSize}"
+                  c:Icon.StrokeWidth="{x:Static d:Metrics+DiffPanel.CloseIconStroke}"
+                  Stroke="{DynamicResource Color.TextSecondary}"
+                  HorizontalOptions="Center" VerticalOptions="Center" />
+        </Grid>
+    </c:ContentButton>
+</ContentView>

@@ -33,9 +33,13 @@ public enum RecordingState { Idle, Recording, Failed }
 /// <param name="ThreadIsWorking">A turn is running: what is listed is the last finished round.</param>
 /// <param name="SharedFolder">A My checkout thread: the folder is the user's, and other hands may change it.</param>
 /// <param name="Round">The round the list ends at, counted from 1 (DQ-82); 0 when no round has ended.</param>
+/// <param name="MostListed">
+/// When <paramref name="Empty"/> is <see cref="ChangesEmpty.TooLargeToList"/>: the most files the engine lists, which this
+/// list passed (DQ-95); 0 when the listing passed its size bound first, so no count is known.
+/// </param>
 public sealed record ChangesSnapshot(
     ChangesScope Scope, ChangesEmpty Empty, IReadOnlyList<ChangedFile> Files, int MoreFiles, ChangesNotes Notes,
-    RecordingState Recording, bool ThreadIsWorking, bool SharedFolder, int Round = 0);
+    RecordingState Recording, bool ThreadIsWorking, bool SharedFolder, int Round = 0, int MostListed = 0);
 
 /// <summary>A change to one Changes subscription's view state. A closed set; the view model ignores a kind it does not know.</summary>
 public abstract record ChangesDelta;

@@ -26,71 +26,75 @@
             <Grid Grid.Row="0" Padding="{x:Static d:Metrics+DiffPanel.HeaderPadding}"
                   ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+DiffPanel.HeaderGap}">
                 <ContentView Grid.Column="0" x:Name="ViewSwitchSlot" VerticalOptions="Center" HorizontalOptions="Start" />
-                <!-- DQ-83: the ring 2 px outside, as a button's. DQ-7: disabled at 50% while there is nothing to list. -->
-                <Border Grid.Column="1" x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
-                        VerticalOptions="Center" c:KeyboardStop.RingOutside="True"
-                        IsEnabled="{Binding CanChooseScope}"
-                        Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"
-                        BackgroundColor="{DynamicResource Color.SurfaceRaised}"
-                        AutomationProperties.IsInAccessibleTree="True"
-                        SemanticProperties.Description="{x:Static g:ChangesSentences.ScopeGroup}">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeRadius}" />
-                    </Border.StrokeShape>
-                    <Border.Triggers>
-                        <DataTrigger TargetType="Border" Binding="{Binding CanChooseScope}" Value="False">
-                            <Setter Property="Opacity" Value="{x:Static d:Metrics+DiffPanel.DisabledOpacity}" />
-                        </DataTrigger>
-                    </Border.Triggers>
-                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+DiffPanel.ScopeGap}">
-                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:This round"
-                                         SemanticProperties.Description="{Binding ThisRoundName}"
-                                         IsEnabled="{Binding CanChooseScope}"
-                                         Clicked="OnThisRound">
-                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
-                                <Border.StrokeShape>
-                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
-                                </Border.StrokeShape>
-                                <Border.Triggers>
-                                    <DataTrigger TargetType="Border" Binding="{Binding IsThisRound}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
-                                    </DataTrigger>
-                                </Border.Triggers>
-                                <Label Text="{x:Static g:ChangesSentences.ThisRound}" Style="{StaticResource Text.Caption}"
-                                       TextColor="{DynamicResource Color.TitleInk}">
-                                    <Label.Triggers>
-                                        <DataTrigger TargetType="Label" Binding="{Binding IsThisRound}" Value="True">
-                                            <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                <!-- DQ-91: over the thread, the panel's close button follows the group (set by the thread view). -->
+                <HorizontalStackLayout Grid.Column="1" x:Name="HeaderEnd" Spacing="{x:Static d:Metrics+DiffPanel.HeaderGap}"
+                                       VerticalOptions="Center">
+                    <!-- DQ-83: the ring 2 px outside, as a button's. DQ-7: disabled at 50% while there is nothing to list. -->
+                    <Border x:Name="ScopeGroup" d:DesignId.Id="div:Diff scope" StrokeThickness="0"
+                            VerticalOptions="Center" c:KeyboardStop.RingOutside="True"
+                            IsEnabled="{Binding CanChooseScope}"
+                            Padding="{x:Static d:Metrics+DiffPanel.ScopePadding}"
+                            BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                            AutomationProperties.IsInAccessibleTree="True"
+                            SemanticProperties.Description="{x:Static g:ChangesSentences.ScopeGroup}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeRadius}" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding CanChooseScope}" Value="False">
+                                <Setter Property="Opacity" Value="{x:Static d:Metrics+DiffPanel.DisabledOpacity}" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+DiffPanel.ScopeGap}">
+                            <c:ContentButton Variant="Segment" d:DesignId.Id="button:This round"
+                                             SemanticProperties.Description="{Binding ThisRoundName}"
+                                             IsEnabled="{Binding CanChooseScope}"
+                                             Clicked="OnThisRound">
+                                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
+                                    </Border.StrokeShape>
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding IsThisRound}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
                                         </DataTrigger>
-                                    </Label.Triggers>
-                                </Label>
-                            </Border>
-                        </c:ContentButton>
-                        <c:ContentButton Variant="Segment" d:DesignId.Id="button:Whole thread"
-                                         SemanticProperties.Description="{Binding WholeThreadName}"
-                                         IsEnabled="{Binding CanChooseScope}"
-                                         Clicked="OnWholeThread">
-                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
-                                <Border.StrokeShape>
-                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
-                                </Border.StrokeShape>
-                                <Border.Triggers>
-                                    <DataTrigger TargetType="Border" Binding="{Binding IsWholeThread}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
-                                    </DataTrigger>
-                                </Border.Triggers>
-                                <Label Text="{x:Static g:ChangesSentences.WholeThread}" Style="{StaticResource Text.Caption}"
-                                       TextColor="{DynamicResource Color.TitleInk}">
-                                    <Label.Triggers>
-                                        <DataTrigger TargetType="Label" Binding="{Binding IsWholeThread}" Value="True">
-                                            <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                                    </Border.Triggers>
+                                    <Label Text="{x:Static g:ChangesSentences.ThisRound}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TitleInk}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsThisRound}" Value="True">
+                                                <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                </Border>
+                            </c:ContentButton>
+                            <c:ContentButton Variant="Segment" d:DesignId.Id="button:Whole thread"
+                                             SemanticProperties.Description="{Binding WholeThreadName}"
+                                             IsEnabled="{Binding CanChooseScope}"
+                                             Clicked="OnWholeThread">
+                                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+DiffPanel.ScopeButtonPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+DiffPanel.ScopeButtonRadius}" />
+                                    </Border.StrokeShape>
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding IsWholeThread}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
                                         </DataTrigger>
-                                    </Label.Triggers>
-                                </Label>
-                            </Border>
-                        </c:ContentButton>
-                    </HorizontalStackLayout>
-                </Border>
+                                    </Border.Triggers>
+                                    <Label Text="{x:Static g:ChangesSentences.WholeThread}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TitleInk}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsWholeThread}" Value="True">
+                                                <Setter Property="Style" Value="{StaticResource Text.CaptionMedium}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                </Border>
+                            </c:ContentButton>
+                        </HorizontalStackLayout>
+                    </Border>
+                </HorizontalStackLayout>
             </Grid>
 
             <!-- DQ-73: a snapshot being taken, or one that failed (in danger). -->

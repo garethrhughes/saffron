@@ -70,6 +70,44 @@ public sealed class ThreadPanelTests
     }
 
     [Fact]
+    public void Escape_inside_the_panel_over_the_thread_closes_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        thread.PanelOverlays = true;
+        thread.ToggleChangesCommand.Execute(null);
+
+        thread.LeavePanel();
+
+        thread.IsPanelOpen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Escape_inside_the_docked_panel_leaves_it_open()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        thread.ToggleEventsCommand.Execute(null);
+
+        thread.LeavePanel();
+
+        thread.IsEventsOpen.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_panels_close_button_closes_it_from_either_view()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        thread.PanelOverlays = true;
+        thread.ToggleEventsCommand.Execute(null);
+
+        thread.ClosePanelCommand.Execute(null);
+
+        thread.IsPanelOpen.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task The_changes_view_asks_for_nothing_while_the_events_view_is_shown()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
@@ -174,13 +212,13 @@ public sealed class ThreadPanelTests
     }
 }
 
-/// <summary>DQ-23: the thread header's ⋯ button and its menu, which holds Delete thread….</summary>
+/// <summary>DQ-23, DQ-89: the thread header's ⋯ button and its menu, which holds Events and Delete thread….</summary>
 public sealed class ThreadMoreMenuTests
 {
     private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
 
     [Fact]
-    public void The_more_button_opens_a_menu_holding_delete_thread_and_escape_closes_it()
+    public void The_more_button_opens_a_menu_holding_events_and_delete_thread_and_escape_closes_it()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
@@ -188,7 +226,7 @@ public sealed class ThreadMoreMenuTests
         thread.ToggleMoreMenuCommand.Execute(null);
 
         thread.IsMoreMenuOpen.ShouldBeTrue();
-        thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.IsDanger)).ShouldBe([("Delete thread…", "Delete", true)]);
+        thread.MoreMenu.Select(item => (item.Text, item.IsDanger)).ShouldBe([("Events", false), ("Delete thread…", true)]);
         harness.Keyboard.Press(Escape).ShouldBeTrue();
         thread.IsMoreMenuOpen.ShouldBeFalse();
         harness.Keyboard.Listening(Escape).ShouldBe(0);
@@ -201,7 +239,7 @@ public sealed class ThreadMoreMenuTests
         using ThreadViewModel thread = new(harness.Services, Fixtures.MainThread);
         thread.ToggleMoreMenuCommand.Execute(null);
 
-        thread.MoreMenu[0].Command.Execute(null);
+        thread.MoreMenu[^1].Command.Execute(null);
 
         thread.IsMoreMenuOpen.ShouldBeFalse();
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
