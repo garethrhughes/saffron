@@ -126,7 +126,7 @@ public static class EventProjection
         {
             fields.Add(output.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null
                 ? FieldOf(name, type, value, types)
-                : new ReturnedField(name, ValueKindOf(type), [], IsReturned: false));
+                : new ReturnedField(Name(name), ValueKindOf(type), [], IsReturned: false));
         }
 
         foreach (JsonProperty property in output.EnumerateObject().Where(property => !types.ContainsKey(property.Name)))
@@ -152,15 +152,15 @@ public static class EventProjection
         ReturnedValueKind kind = ValueKindOf(type);
         if (value.ValueKind != JsonValueKind.Array)
         {
-            string shown = Scalar(value);
-            ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? KnownMeanings.GetValueOrDefault(shown, ReturnedMeaning.Plain) : ReturnedMeaning.Plain;
-            return new ReturnedField(name, kind, [shown], meaning);
+            string returned = Scalar(value);
+            ReturnedMeaning meaning = kind == ReturnedValueKind.Status ? KnownMeanings.GetValueOrDefault(returned, ReturnedMeaning.Plain) : ReturnedMeaning.Plain;
+            return new ReturnedField(Name(name), kind, [Shown(returned)], meaning);
         }
 
         // Infosec review of 3b, L-3: a list is drawn up to a point, so a long reply cannot hold up the window.
         int count = value.GetArrayLength();
         List<JsonElement> shownItems = [.. value.EnumerateArray().Take(MaxShownLines)];
-        List<string> lines = [.. shownItems.Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Scalar(item))];
+        List<string> lines = [.. shownItems.Select(item => item.ValueKind == JsonValueKind.Object ? ObjectLine(item) : Shown(Scalar(item)))];
         List<IReadOnlyList<ReturnedPair>>? objects = kind == ReturnedValueKind.Objects
             ? [.. shownItems.Select(item => PairsOf(name, item, types))]
             : null;
@@ -171,16 +171,16 @@ public static class EventProjection
             objects?.Add([new ReturnedPair(string.Empty, more, Literal: false)]);
         }
 
-        return new ReturnedField(name, kind, lines, Objects: objects);
+        return new ReturnedField(Name(name), kind, lines, Objects: objects);
     }
 
     /// <summary>An object's pairs; a nested field declared a path, number or boolean is literal, drawn in Geist Mono.</summary>
     private static IReadOnlyList<ReturnedPair> PairsOf(string parent, JsonElement item, IReadOnlyDictionary<string, string> types) =>
         item.ValueKind != JsonValueKind.Object
-            ? [new ReturnedPair(string.Empty, Scalar(item), Literal: false)]
+            ? [new ReturnedPair(string.Empty, Shown(Scalar(item)), Literal: false)]
             : [.. item.EnumerateObject().Select(property => new ReturnedPair(
-                property.Name,
-                Scalar(property.Value),
+                Name(property.Name),
+                Shown(Scalar(property.Value)),
                 types.TryGetValue(parent + NestedSeparator + property.Name, out string? nested) && ValueKindOf(nested) is ReturnedValueKind.Value or ReturnedValueKind.Paths))];
 
     /// <summary>The reply indented two spaces; past <see cref="MaxJsonLines"/>, cut with a line that counts the rest.</summary>
@@ -199,7 +199,15 @@ public static class EventProjection
     }
 
     private static string ObjectLine(JsonElement item) =>
-        string.Join(" · ", item.EnumerateObject().Select(property => $"{property.Name}: {Scalar(property.Value)}"));
+        string.Join(" · ", item.EnumerateObject().Select(property => $"{Name(property.Name)}: {Shown(Scalar(property.Value))}"));
+
+    /// <summary>
+    /// Infosec L-4 (2026-12-07 answers): a name or value the agent returned, drawn with each hidden character as U+FFFD, so
+    /// none can reorder or hide text in the block. Only what is drawn is cleaned: a <c>one_of</c> value is matched as returned.
+    /// </summary>
+    private static string Name(string name) => HiddenCharacters.Replace(name);
+
+    private static string Shown(string value) => HiddenCharacters.Replace(value, keepLineBreaksAndTabs: true);
 
     private static string Scalar(JsonElement value) => value.ValueKind switch
     {

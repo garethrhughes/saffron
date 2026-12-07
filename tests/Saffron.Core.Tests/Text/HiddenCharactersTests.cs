@@ -34,6 +34,20 @@ public sealed class HiddenCharactersTests
         0x00, 0x1B, 0x7F, 0x85, 0x9F, 0xE000, 0xF8FF, 0xF0000, 0x10FFFD, 0x0378, 0x2065, 0xFFF0, 0xE0080, 0x1D173, 0x1BCA0,
     ];
 
+    /// <summary>Infosec L-4 and L-5 (2026-12-07 answers): a returned value's or an import's name, cleaned by the same rule.</summary>
+    [Theory]
+    [MemberData(nameof(Hidden))]
+    public void A_character_that_draws_as_nothing_is_replaced_in_a_name(int codePoint) =>
+        HiddenCharacters.Replace("ab" + char.ConvertFromUtf32(codePoint) + "c").ShouldBe("ab\uFFFDc");
+
+    [Fact]
+    public void Line_breaks_and_tabs_are_kept_only_when_asked()
+    {
+        HiddenCharacters.Replace("one\n\ttwo").ShouldBe("one\uFFFD\uFFFDtwo");
+        HiddenCharacters.Replace("one\n\ttwo", keepLineBreaksAndTabs: true).ShouldBe("one\n\ttwo");
+        HiddenCharacters.Replace("e\u0301 \u2705\uFE0F").ShouldBe("e\u0301 \u2705\uFE0F");
+    }
+
     [Theory]
     [MemberData(nameof(Hidden))]
     public void A_character_that_draws_as_nothing_is_replaced_in_a_diff_line(int codePoint) =>

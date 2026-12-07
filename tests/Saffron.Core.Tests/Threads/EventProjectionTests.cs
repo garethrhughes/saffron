@@ -43,6 +43,43 @@ public sealed class EventProjectionTests
     }
 
     [Fact]
+    public void A_returned_names_and_values_hidden_characters_are_drawn_as_replacement_characters()
+    {
+        // Infosec L-4: U+202E or a zero-width space in what an agent returned cannot reorder or hide text in the block.
+        string payload = """
+            {"outcome":"completed","output":{"sum\u200Bmary":"evil\u202Etxt.exe","files":["a\u2066.cs"],"findings":[{"fi\u200Ble":"x\u200By"}]},
+             "types":{"sum\u200Bmary":"text","files":"paths","findings":"objects"}}
+            """;
+
+        ReturnedItem returned = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>();
+
+        returned.Fields.Select(field => field.Name).ShouldBe(["sum\uFFFDmary", "files", "findings"]);
+        returned.Fields[0].Lines.ShouldBe(["evil\uFFFDtxt.exe"]);
+        returned.Fields[1].Lines.ShouldBe(["a\uFFFD.cs"]);
+        returned.Fields[2].Lines.ShouldBe(["fi\uFFFDle: x\uFFFDy"]);
+        returned.Fields[2].Objects.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe([new ReturnedPair("fi\uFFFDle", "x\uFFFDy", Literal: false)]);
+    }
+
+    [Fact]
+    public void A_one_of_value_is_matched_as_returned_and_drawn_cleaned()
+    {
+        // Infosec L-4: "pass\u200Bed" is not "passed", so it is not coloured as a pass, and is drawn with its hidden character shown.
+        string payload = """{"outcome":"completed","output":{"status":"pass\u200Bed"},"types":{"status":"one_of"}}""";
+
+        ReturnedField field = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0];
+
+        (field.Meaning, field.Lines.Single()).ShouldBe((ReturnedMeaning.Plain, "pass\uFFFDed"));
+    }
+
+    [Fact]
+    public void A_returned_text_keeps_its_line_breaks_and_tabs()
+    {
+        string payload = """{"outcome":"completed","output":{"summary":"one\n\ttwo"},"types":{"summary":"text"}}""";
+
+        EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Fields[0].Lines.ShouldBe(["one\n\ttwo"]);
+    }
+
+    [Fact]
     public void A_text_field_has_no_meaning_even_when_its_words_are_known()
     {
         string payload = """{"outcome":"completed","output":{"summary":"passed"},"types":{"summary":"text"}}""";

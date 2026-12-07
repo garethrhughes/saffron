@@ -12,6 +12,37 @@ namespace Saffron.Core.Text;
 /// </summary>
 internal static class HiddenCharacters
 {
+    /// <summary>U+FFFD, what <see cref="Replace"/> draws a hidden character as.</summary>
+    public const char Replacement = (char)0xFFFD;
+
+    private const int TextVariation = 0xFE0E;
+    private const int EmojiVariation = 0xFE0F;
+
+    /// <summary>
+    /// <paramref name="text"/> with each hidden character drawn as U+FFFD, walking code points (a character outside the
+    /// basic plane is one, and a lone surrogate is U+FFFD already). A variation selector straight after an emoji is kept:
+    /// it only picks how the emoji draws. For a name or a value an agent or an imported folder chose (infosec L-4 and L-5
+    /// of the 2026-12-07 answers); the diff keeps its own walk (<c>DiffText</c>), which also expands tabs and cuts.
+    /// </summary>
+    /// <param name="keepLineBreaksAndTabs">A line feed and a tab are the caller's to draw: a returned text keeps its lines.</param>
+    public static string Replace(string text, bool keepLineBreaksAndTabs = false)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        StringBuilder drawn = new(text.Length);
+        bool hasBase = false;
+        bool afterEmoji = false;
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            bool kept = keepLineBreaksAndTabs && rune.Value is '\n' or '\t';
+            bool hidden = !kept && IsHidden(rune, hasBase) && !(afterEmoji && rune.Value is TextVariation or EmojiVariation);
+            drawn.Append(hidden ? Replacement.ToString() : rune.ToString());
+            hasBase = !hidden && !Rune.IsWhiteSpace(rune);
+            afterEmoji = !hidden && Rune.GetUnicodeCategory(rune) == UnicodeCategory.OtherSymbol;
+        }
+
+        return drawn.ToString();
+    }
+
     /// <summary>
     /// Whether <paramref name="rune"/> would draw as nothing or move other text. Every control (a tab and a line end
     /// too: the caller that draws them says so itself), every format character, the line and paragraph separators,
