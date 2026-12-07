@@ -50,5 +50,6 @@
 | [0046](0046-apparmor-profile-for-bwrap-and-the-notice.md) | Ubuntu 24.04: an AppArmor profile for bwrap in the .deb, and a one-time notice (R-056) | Accepted on record (ADR 0042); option (b) the owner's, 2026-12-03 | 2026-12-03 |
 | [0047](0047-park-the-nightly-run.md) | Park the nightly run; it returns on the self-hosted runner | Accepted (owner) | 2026-12-06 |
 | [0048](0048-slice-3-in-four-parts.md) | Slice 3 is built in four parts: files, declared output, import, the Agents screen | Accepted (owner) | 2026-12-06 |
+| [0049](0049-applying-the-2026-12-07-design-answers.md) | Applying the 2026-12-07 design answers: renames detected, the not-recorded row, the returned JSON, git's two refusals | Accepted on record (ADR 0042) | 2026-12-07 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
