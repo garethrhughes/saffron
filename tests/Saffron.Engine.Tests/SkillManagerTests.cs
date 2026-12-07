@@ -247,6 +247,42 @@ public sealed class SkillManagerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_Add_chip_does_not_offer_a_projects_agents_for_a_home_skill_the_project_has_its_own_of()
+    {
+        // Review 0001, 3e step 2 M-2: the project's own caveman, carried by none of its agents, would win over the home one.
+        string project = Path.Combine(_fixture.Root, "projects", "app");
+        string projectRoot = Path.Combine(project, AppIdentity.ProjectFolderName);
+        Directory.CreateDirectory(Path.Combine(projectRoot, "skills", "caveman"));
+        File.WriteAllText(Path.Combine(projectRoot, "skills", "caveman", "SKILL.md"), SkillText);
+        Directory.CreateDirectory(Path.Combine(projectRoot, "agents"));
+        File.WriteAllText(Path.Combine(projectRoot, "agents", "builder.md"), "---\nname: builder\ndescription: Builds it.\n---\n\nBuild it.\n");
+        await _fixture.StartAsync();
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+
+        SkillFolder page = (await Threads.ReadSkillAsync(new ProjectSource(projectId), Caveman, Token)).ShouldNotBeNull();
+
+        page.CanCarry.ShouldBe(["reviewer"]);
+    }
+
+    [Fact]
+    public async Task Adding_a_home_skill_to_a_projects_agent_is_refused_when_the_project_has_its_own_of_that_name()
+    {
+        string project = Path.Combine(_fixture.Root, "projects", "app");
+        string projectRoot = Path.Combine(project, AppIdentity.ProjectFolderName);
+        Directory.CreateDirectory(Path.Combine(projectRoot, "skills", "caveman"));
+        File.WriteAllText(Path.Combine(projectRoot, "skills", "caveman", "SKILL.md"), SkillText);
+        Directory.CreateDirectory(Path.Combine(projectRoot, "agents"));
+        string builder = "---\nname: builder\ndescription: Builds it.\n---\n\nBuild it.\n";
+        File.WriteAllText(Path.Combine(projectRoot, "agents", "builder.md"), builder);
+        await _fixture.StartAsync();
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+
+        (await Threads.AddSkillToAgentAsync(new ProjectSource(projectId), Caveman, "builder", Token)).ShouldBeOfType<DefinitionNotSaved>();
+
+        File.ReadAllText(Path.Combine(projectRoot, "agents", "builder.md")).ShouldBe(builder);
+    }
+
+    [Fact]
     public async Task An_agent_that_already_carries_it_is_refused()
     {
         await _fixture.StartAsync();

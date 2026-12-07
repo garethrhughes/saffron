@@ -216,7 +216,9 @@ project's lease. No import record: the copy was made here. The copy opens.
 ## 7. Agents that carry it
 
 Add opens the place's agents that load, can carry it, and do not (a project's skill: the project's agents; every project's
-skill: every project's agents, and a project's agent when the project has no skill of that name). Choosing one rewrites only
+skill: every project's agents, and a project's agent when the project has no skill of that name). "No skill of that name" means
+no `skills/<name>` in the project's `.saffron/` at all, whether or not one of its agents carries it, and a link there counts as
+one (review 0001, 3e step 2 M-2); adding refuses the same agents the chip leaves out. Choosing one rewrites only
 its front matter's `skills:` (`FrontMatterLines.AddToList`: a flow list `[a, b]` gains the name, a block list gains a `- name`
 line with the same indent, no key gains `skills: [name]` before the closing fence) and saves through `SaveDefinitionAsync`'s
 agent path: the parser, the version read, the project's lease. Nothing listed reads "Every agent here carries it." (DQ-118).

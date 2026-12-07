@@ -47,17 +47,31 @@ internal sealed partial class ThreadEngine
             Origin = origin is null ? null : OriginShown(origin),
             AsksBeforeScripts = asks,
             Scripts = scripts is { Count: > 0 } ? scripts : null,
-            CanCarry = CanCarry(page.Ref, agents) is { Count: > 0 } offered ? offered : null,
+            CanCarry = CanCarry(page.Ref, agents, ProjectHasSkill(place, page.Ref.Name)) is { Count: > 0 } offered ? offered : null,
         };
+    }
+
+    /// <summary>
+    /// Whether the place's project has a skill of that name in its own folder, whether or not any agent carries it, or the
+    /// project's folder of that name is a link (review 0001, 3e step 2 M-2): its agents would load that one, not the home one.
+    /// </summary>
+    private bool ProjectHasSkill(ThreadSource place, string name)
+    {
+        if (Roots(place).FirstOrDefault(root => root.Kind == DefinitionRootKind.Project) is not { } project)
+        {
+            return false;
+        }
+
+        string folder = ImportWriter.SkillTarget(project.Path, name);
+        return Directory.Exists(folder) || DefinitionStore.IsLink(folder);
     }
 
     /// <summary>
     /// The place's agents that load and could carry the skill but do not (section 7): a project's skill, the project's agents;
     /// a home skill, the home agents, and the project's when the project has no skill of that name (its own would win).
     /// </summary>
-    private static List<string> CanCarry(DefinitionRef skill, IReadOnlyList<AgentListing> agents)
+    private static List<string> CanCarry(DefinitionRef skill, IReadOnlyList<AgentListing> agents, bool projectHasIt)
     {
-        bool projectHasIt = agents.Any(agent => (agent.Skills ?? []).Any(use => use.Name == skill.Name && use.Root == DefinitionRootKind.Project));
         return [.. agents
             .Where(agent => agent.State == AgentListingState.Ready && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
             .Where(agent => skill.Origin == AgentOrigin.Project
@@ -258,7 +272,8 @@ internal sealed partial class ThreadEngine
             async () =>
             {
                 IReadOnlyList<AgentListing> agents = await Definitions.ListAgentsAsync(Roots(place), cancellationToken).ConfigureAwait(false);
-                if (SkillFolderOf(place, skill) is null || agents.FirstOrDefault(listing => listing.Name == agent && CanCarry(skill, agents).Contains(agent)) is not AgentListing listing)
+                List<string> offered = CanCarry(skill, agents, ProjectHasSkill(place, skill.Name));
+                if (SkillFolderOf(place, skill) is null || !offered.Contains(agent) || agents.FirstOrDefault(listing => listing.Name == agent) is not AgentListing listing)
                 {
                     return (DefinitionSaveResult)new DefinitionNotSaved(DefinitionSaveRefusal.Problem, "That agent can't carry this skill here.");
                 }
