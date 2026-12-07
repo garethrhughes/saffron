@@ -6,15 +6,24 @@ namespace Saffron.Git;
 
 /// <summary>
 /// A skill's repository, cloned for an import (feature 0012, section 3; ADR 0028's rules for untrusted content): a public
-/// https address only, shallow, isolated from the user's and the system's git config, with no credential, no hook, no
-/// submodule and no link checked out; its folder watched while git runs and the clone stopped past the size cap. Git's
-/// words never leave this class.
+/// https address only, shallow, isolated from the user's and the system's git config and from the user's home folder, with
+/// no credential, no hook, no submodule and no link checked out; its folder watched while git runs and the clone stopped
+/// past the size or the entry cap. Git's words never leave this class.
 /// </summary>
 public sealed partial class GitTool
 {
     private static readonly TimeSpan SizeCheckInterval = TimeSpan.FromMilliseconds(200);
 
-    private static readonly EnumerationOptions EveryFile = new()
+    /// <summary>
+    /// The first git that reads only the global config <c>GIT_CONFIG_GLOBAL</c> names (infosec 3e step 2, M-1): an older one
+    /// reads the user's <c>~/.gitconfig</c> too, so it never clones, whatever the user's say-so for it elsewhere.
+    /// </summary>
+    public static readonly Version CloneFloor = new(2, 32, 0);
+
+    /// <summary>The empty home folder of a clone's git, beside the clone in Saffron's own folder for it.</summary>
+    internal const string CloneHomeFolder = "git-home";
+
+    private static readonly EnumerationOptions EveryEntry = new()
     {
         RecurseSubdirectories = true,
         AttributesToSkip = FileAttributes.ReparsePoint,
@@ -45,55 +54,69 @@ public sealed partial class GitTool
             throw new GitOperationException(CloneCodes.Unavailable);
         }
 
-        if (Directory.Exists(folder) || File.Exists(folder))
+        if (!Version.TryParse(availability.Version, out Version? version) || version < CloneFloor)
+        {
+            CloneFailed(_logger, CloneCodes.GitTooOld);
+            throw new GitOperationException(CloneCodes.GitTooOld);
+        }
+
+        string full = Path.GetFullPath(folder);
+        string home = Path.Combine(Path.GetDirectoryName(full) ?? throw new GitOperationException(CloneCodes.Failed), CloneHomeFolder);
+        if (Directory.Exists(full) || File.Exists(full) || Directory.Exists(home) || File.Exists(home))
         {
             throw new GitOperationException(CloneCodes.Failed);
         }
 
         try
         {
-            string commit = await CloneIntoAsync(git, address, folder, limits, cancellationToken).ConfigureAwait(false);
+            CreatePrivateFolder(home);
+            string commit = await CloneIntoAsync(git, address, full, home, limits, cancellationToken).ConfigureAwait(false);
             CloneDone(_logger);
             return commit;
         }
         catch (GitOperationException failure)
         {
             CloneFailed(_logger, failure.Code);
-            Remove(folder);
+            Remove(full);
             throw;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             CloneFailed(_logger, CloneCodes.Failed);
-            Remove(folder);
+            Remove(full);
             throw new GitOperationException(CloneCodes.Failed, failure);
         }
         catch (OperationCanceledException)
         {
-            Remove(folder);
+            Remove(full);
             throw;
+        }
+        finally
+        {
+            Remove(home);
         }
     }
 
-    private async Task<string> CloneIntoAsync(string git, string address, string folder, CloneLimits limits, CancellationToken cancellationToken)
+    private async Task<string> CloneIntoAsync(string git, string address, string folder, string home, CloneLimits limits, CancellationToken cancellationToken)
     {
-        GitCall isolated = new(Isolated: true);
-        using CancellationTokenSource tooLarge = new();
-        using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, tooLarge.Token);
-        Task watch = WatchSizeAsync(folder, limits.MostBytes, tooLarge, either.Token);
+        GitCall isolated = new(IsolatedHome: home);
+        using CloneWatch watch = new(folder, limits);
+        using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, watch.Over.Token);
+        Task watching = watch.RunAsync(either.Token);
         GitRun run;
         try
         {
-            run = await _runner.RunAsync(git, "clone", GitCommands.Clone(address, folder), readOnly: false, [], limits.Timeout, either.Token, isolated).ConfigureAwait(false);
+            run = await _runner.RunAsync(
+                git, "clone", GitCommands.Clone(address, folder, _options.AllowLocalClone), readOnly: false, [], limits.Timeout, either.Token, isolated).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (tooLarge.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (watch.Code is string over && !cancellationToken.IsCancellationRequested)
         {
-            throw new GitOperationException(CloneCodes.TooLarge);
+            throw new GitOperationException(over);
         }
         finally
         {
             await either.CancelAsync().ConfigureAwait(false);
-            await watch.ConfigureAwait(false);
+            await watching.ConfigureAwait(false);
         }
 
         if (!run.Succeeded)
@@ -101,9 +124,10 @@ public sealed partial class GitTool
             throw new GitOperationException(run.TimedOut ? CloneCodes.TimedOut : CloneFailure(run.ErrorText));
         }
 
-        if (SizeOf(folder) > limits.MostBytes)
+        // A last look once git is done: a clone that passed a cap between two looks is refused all the same.
+        if (CloneWatch.Exceeded(CloneWatch.Measure(folder, default), limits) is string passed)
         {
-            throw new GitOperationException(CloneCodes.TooLarge);
+            throw new GitOperationException(passed);
         }
 
         string gitDirectory = Path.Combine(folder, ".git");
@@ -126,42 +150,15 @@ public sealed partial class GitTool
             ? CloneCodes.NeedsCredentials
             : CloneCodes.Failed;
 
-    /// <summary>Stops the clone, through <paramref name="tooLarge"/>, once its folder passes <paramref name="mostBytes"/>.</summary>
-    private static async Task WatchSizeAsync(string folder, long mostBytes, CancellationTokenSource tooLarge, CancellationToken stop)
+    private static void CreatePrivateFolder(string folder)
     {
-        try
+        if (OperatingSystem.IsWindows())
         {
-            while (!stop.IsCancellationRequested)
-            {
-                await Task.Delay(SizeCheckInterval, stop).ConfigureAwait(false);
-                if (SizeOf(folder) > mostBytes)
-                {
-                    await tooLarge.CancelAsync().ConfigureAwait(false);
-                    return;
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The clone ended.
-        }
-    }
-
-    private static long SizeOf(string folder)
-    {
-        if (!Directory.Exists(folder))
-        {
-            return 0;
+            Directory.CreateDirectory(folder);
+            return;
         }
 
-        try
-        {
-            return new DirectoryInfo(folder).EnumerateFiles("*", EveryFile).Sum(file => file.Length);
-        }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-        {
-            return 0;
-        }
+        Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     private static void Remove(string folder)
@@ -177,6 +174,75 @@ public sealed partial class GitTool
         {
             // Left for the engine's sweep of its imports folder at the next start.
         }
+    }
+
+    /// <summary>
+    /// What a clone's folder holds, looked at while git runs: it stops the clone, through <see cref="Over"/>, once the folder
+    /// passes either cap (infosec 3e step 2, L-1). A look that fails keeps the last look's numbers, never zero.
+    /// </summary>
+    private sealed class CloneWatch(string folder, CloneLimits limits) : IDisposable
+    {
+        public CancellationTokenSource Over { get; } = new();
+
+        /// <summary>The cap that was passed: <see cref="CloneCodes.TooLarge"/> or <see cref="CloneCodes.TooManyEntries"/>; null until one is.</summary>
+        public string? Code { get; private set; }
+
+        public async Task RunAsync(CancellationToken stop)
+        {
+            (long Bytes, int Entries) last = default;
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    await Task.Delay(SizeCheckInterval, stop).ConfigureAwait(false);
+                    last = Measure(folder, last);
+                    if (Exceeded(last, limits) is string code)
+                    {
+                        Code = code;
+                        await Over.CancelAsync().ConfigureAwait(false);
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The clone ended.
+            }
+        }
+
+        public static string? Exceeded((long Bytes, int Entries) measured, CloneLimits limits) =>
+            measured.Bytes > limits.MostBytes ? CloneCodes.TooLarge : measured.Entries > limits.MostEntries ? CloneCodes.TooManyEntries : null;
+
+        /// <summary>The bytes of every file and the count of every file and folder, links not followed; <paramref name="last"/> when the look fails.</summary>
+        public static (long Bytes, int Entries) Measure(string folder, (long Bytes, int Entries) last)
+        {
+            if (!Directory.Exists(folder))
+            {
+                return last;
+            }
+
+            try
+            {
+                long bytes = 0;
+                int entries = 0;
+                foreach (FileSystemInfo entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", EveryEntry))
+                {
+                    entries++;
+                    if (entry is FileInfo file)
+                    {
+                        bytes += file.Length;
+                    }
+                }
+
+                return (Math.Max(bytes, last.Bytes), Math.Max(entries, last.Entries));
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                return last;
+            }
+        }
+
+        public void Dispose() => Over.Dispose();
     }
 
     [LoggerMessage(EventId = 6012, Level = LogLevel.Information, Message = "A skill's repository was cloned")]

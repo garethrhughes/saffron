@@ -176,6 +176,52 @@ public sealed class SkillSourceImportTests : IAsyncDisposable
         NoScratchLeft.ShouldBeTrue();
     }
 
+    /// <summary>Infosec 3e step 2, L-5: a pipe chosen as the package is refused before it is opened; opening it would wait for good.</summary>
+    [Fact]
+    public async Task A_pipe_chosen_as_a_package_is_refused_without_being_opened()
+    {
+        string pipe = Path.Combine(_fixture.HomeDirectory, "caveman.zip");
+        using (System.Diagnostics.Process made = System.Diagnostics.Process.Start("mkfifo", [pipe]))
+        {
+            await made.WaitForExitAsync(Token);
+            made.ExitCode.ShouldBe(0);
+        }
+
+        _fixture.Files.NotRegular(pipe);
+        await _fixture.StartAsync();
+
+        Task<ImportPreviewResult> preview = Threads.PreviewSkillPackageImportAsync(Place, pipe, Token);
+        try
+        {
+            ImportRefused refused = (await preview.WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBeOfType<ImportRefused>();
+            refused.Detail.ShouldBe("The package isn't a plain file.");
+            NoScratchLeft.ShouldBeTrue();
+        }
+        finally
+        {
+            if (!preview.IsCompleted)
+            {
+                // The old open is waiting for a writer: one comes and goes, so the test's thread is not left behind.
+                await using FileStream writer = new(pipe, FileMode.Open, FileAccess.Write);
+            }
+        }
+    }
+
+    /// <summary>Infosec 3e step 2, M-1 and L-1: a git too old to clone safely, and a repository of too many files, each say so in a sentence of their own.</summary>
+    [Theory]
+    [InlineData(CloneCodes.GitTooOld, "Saffron needs git 2.32 or newer to fetch a repository. Update git, or clone it yourself and import the folder.")]
+    [InlineData(CloneCodes.TooManyEntries, "The repository has more than 10,000 files and folders. Clone it yourself and import the skill's folder.")]
+    public async Task A_clone_refused_by_git_version_or_entry_count_says_why_and_leaves_nothing(string code, string sentence)
+    {
+        _fixture.Git.CloneFailure = code;
+        await _fixture.StartAsync();
+
+        ImportRefused refused = (await Threads.PreviewSkillGitImportAsync(Place, Address, null, Token)).ShouldBeOfType<ImportRefused>();
+
+        refused.Detail.ShouldBe(sentence);
+        NoScratchLeft.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task A_folder_inside_the_repository_that_leaves_it_is_refused_before_any_clone()
     {

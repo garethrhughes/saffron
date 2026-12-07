@@ -153,9 +153,14 @@ public interface IGitTool
     Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken);
 }
 
-/// <summary>How long a clone may take and how large its folder may grow (feature 0012, section 3).</summary>
-public sealed record CloneLimits(TimeSpan Timeout, long MostBytes)
+/// <summary>
+/// How long a clone may take, how large its folder may grow, and how many files and folders it may hold (feature 0012,
+/// section 3; infosec 3e step 2, L-1).
+/// </summary>
+public sealed record CloneLimits(TimeSpan Timeout, long MostBytes, int MostEntries = CloneLimits.DefaultMostEntries)
 {
+    public const int DefaultMostEntries = 10_000;
+
     public static CloneLimits Default { get; } = new(TimeSpan.FromSeconds(60), 64L * 1024 * 1024);
 }
 
@@ -167,6 +172,12 @@ public static class CloneCodes
     public const string NeedsCredentials = "needs_credentials";
     public const string TimedOut = "timed_out";
     public const string TooLarge = "too_large";
+
+    /// <summary>More files and folders than <see cref="CloneLimits.MostEntries"/> (infosec 3e step 2, L-1).</summary>
+    public const string TooManyEntries = "too_many_entries";
+
+    /// <summary>The pinned git is older than 2.32, or its version unknown: it reads the user's <c>~/.gitconfig</c> whatever it is told (infosec 3e step 2, M-1).</summary>
+    public const string GitTooOld = "git_too_old";
     public const string Unavailable = "git_unavailable";
 }
 

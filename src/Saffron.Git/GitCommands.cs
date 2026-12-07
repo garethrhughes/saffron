@@ -229,12 +229,14 @@ public static class GitCommands
     /// <summary>
     /// A skill's repository (feature 0012, section 3): https only (git's own rule, after Core's address check), no redirect,
     /// a link checked out as a plain file, every object checked, no hook, no fsmonitor, no credential helper, no submodule;
-    /// shallow, one branch, no tags, no template (so no hooks folder). The address follows <c>--</c>.
+    /// shallow, one branch, no tags, no template (so no hooks folder). The address follows <c>--</c>. <paramref name="allowLocal"/>
+    /// lets git's local transport through as well, for tests only (<see cref="GitOptions.AllowLocalClone"/>).
     /// </summary>
-    public static IReadOnlyList<string> Clone(string address, string folder) =>
+    public static IReadOnlyList<string> Clone(string address, string folder, bool allowLocal = false) =>
     [
         NoPager,
-        Config, "protocol.allow=never", Config, "protocol.https.allow=always", Config, "http.followRedirects=false", Config, "core.symlinks=false",
+        Config, "protocol.allow=never", Config, "protocol.https.allow=always", .. (allowLocal ? (string[])[Config, "protocol.file.allow=always"] : []),
+        Config, "http.followRedirects=false", Config, "core.symlinks=false",
         Config, "transfer.fsckObjects=true", Config, "core.hooksPath=/dev/null", Config, "core.fsmonitor=false", Config, "credential.helper=",
         Config, "submodule.recurse=false",
         "clone", "--depth", "1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--template=", "--quiet", PathsFollow, address, folder,

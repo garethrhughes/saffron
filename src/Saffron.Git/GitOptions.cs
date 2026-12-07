@@ -61,6 +61,12 @@ public sealed record GitOptions
     internal Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? Starting { get; init; }
 
     /// <summary>
+    /// Lets a clone use git's local <c>file://</c> transport, for tests only (infosec 3e step 2, L-1: a real clone against a
+    /// local repository). The heads never set it, and the address check before a clone still refuses anything but https.
+    /// </summary>
+    internal bool AllowLocalClone { get; init; }
+
+    /// <summary>
     /// Variables added after the fixed environment, for tests only (<c>GIT_TEST_ASSUME_DIFFERENT_OWNER</c>, V2c-8). The
     /// heads never set it.
     /// </summary>
