@@ -122,6 +122,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
             // Infosec 3e step 2, M-2: the file as opened must be in the real agents folder (a swap for a link after the look is refused).
             string agents = FolderPaths.Resolved(Path.Combine(root.Path, AgentsFolder)) ?? throw new DefinitionFormatException(null, "The agents folder cannot be read.");
+            if (!IsWhereExpected(root.Path, Path.Combine(root.Path, AgentsFolder), agents))
+            {
+                throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
+            }
+
             byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile, inside: agents).ConfigureAwait(false);
             AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             description = agent.Description;
@@ -171,7 +176,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                     throw new DefinitionFormatException(null, "The skill's folder, or a folder on its way, is a symlink.");
                 }
 
-                List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken, isRegularFile).ConfigureAwait(false);
+                List<SkillFile> files = await ReadSkillFilesAsync(folder, cancellationToken, isRegularFile, root: root.Path).ConfigureAwait(false);
                 SkillFile skillFile = files.Find(file => file.Path == SkillParser.FileName)
                     ?? throw new DefinitionFormatException(null, "The skill's folder has no SKILL.md.");
                 SkillDefinition skill = SkillParser.Parse(yaml, name, Decode(skillFile.Bytes));
@@ -193,7 +198,16 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     /// a git folder, <see cref="SkillFolderFiles.IsLeftOut"/>; infosec 3e, L-1 and M-2) is skipped, never entered, and its
     /// path added to <paramref name="leftOut"/>, so whatever loads, copies or imports a skill leaves it behind alike.
     /// </summary>
-    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, List<string>? leftOut = null)
+    /// <summary>
+    /// True when <paramref name="real"/>, a folder's resolved place, is still where <paramref name="folder"/> lies under
+    /// <paramref name="root"/>: a parent swapped for a link between the link check and the resolve moves it, and is refused
+    /// (infosec confirmation of 3e step 2, C-1).
+    /// </summary>
+    internal static bool IsWhereExpected(string root, string folder, string real) =>
+        FolderPaths.Resolved(root) is string realRoot
+        && string.Equals(Path.GetRelativePath(realRoot, real), Path.GetRelativePath(root, folder), StringComparison.Ordinal);
+
+    internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, List<string>? leftOut = null, string? root = null)
     {
         // The folder itself is never a link, and its real place is fixed before the walk, so every file is opened inside the
         // folder whose entries were checked (infosec re-check of 3e step 2, M-1 and L-1).
@@ -203,6 +217,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
 
         string real = FolderPaths.Resolved(folder) ?? throw new DefinitionFormatException(null, "The skill's folder cannot be read.");
+        if (root is not null && !IsWhereExpected(root, folder, real))
+        {
+            throw new DefinitionFormatException(null, "The skill's folder, or a folder on its way, is a symlink.");
+        }
+
         List<SkillFile> files = [];
         long total = 0;
         Stack<(string Folder, int Depth)> pending = new([(real, 0)]);

@@ -1,7 +1,7 @@
 # 0012 — Slice 3e step 2: the skills manager
 
 **Date:** 2026-12-07
-**Status:** Built (2026-12-07); infosec review BLOCK (M-1, M-2, L-1 to L-6), fixed 2026-12-07; the re-check found Export and Duplicate didn't look for a link again once they held the project (its M-1), fixed with the folder refused when a link and resolved before the walk (L-1) and the editor's read opened inside its folder (L-2); passed; R-061 is for
+**Status:** Built (2026-12-07); infosec review BLOCK (M-1, M-2, L-1 to L-6), fixed 2026-12-07; the re-check found Export and Duplicate didn't look for a link again once they held the project (its M-1), fixed with the folder refused when a link and resolved before the walk (L-1) and the editor's read opened inside its folder (L-2); confirmed PASS WITH COMMENTS, its C-1 (a parent swapped for a link between the check and the resolve, on loads without the lease) fixed by checking the resolved place against where the folder lies under its root; R-061 is for
 the owner.
 **Source:** [ADR 0050](../decisions/0050-the-skills-manager-comes-forward.md) step 2 (accepted by Gareth Hughes, 2026-12-07:
 "might as well do it now then", "Accept") and the frame `docs/design/Skills.dc.html`. Decisions below are accepted on record

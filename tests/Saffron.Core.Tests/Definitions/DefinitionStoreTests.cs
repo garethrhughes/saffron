@@ -1,5 +1,6 @@
 using System.Text;
 using Saffron.Core.Definitions;
+using Saffron.Core.Diagnostics;
 using Saffron.Yaml;
 using Shouldly;
 using Xunit;
@@ -297,6 +298,37 @@ public sealed class DefinitionStoreTests : IDisposable
             Path.Combine(_project.Path, "skills", "notes"), TestContext.Current.CancellationToken, SwapForLinkWhenChecked("reference.md", secret)));
 
         refused.Message.ShouldBe("The file is not inside its folder.");
+    }
+
+    /// <summary>Infosec confirmation of 3e step 2, C-1: a folder's resolved place is checked against where it lies under its root.</summary>
+    [Fact]
+    public void A_folder_is_where_expected_only_while_no_folder_on_its_way_is_a_link()
+    {
+        string root = _project.Path;
+        string folder = Path.Combine(root, "skills", "rules");
+        Directory.CreateDirectory(folder);
+        DefinitionStore.IsWhereExpected(root, folder, FolderPaths.Resolved(folder)!).ShouldBeTrue();
+
+        // A parent swapped for a link after the link check: the resolved place is the link's target, and is refused.
+        string outside = Path.Combine(_folder, "outside");
+        Directory.CreateDirectory(Path.Combine(outside, "rules"));
+        Directory.Move(Path.Combine(root, "skills"), Path.Combine(_folder, "skills-old"));
+        Directory.CreateSymbolicLink(Path.Combine(root, "skills"), outside);
+        DefinitionStore.IsWhereExpected(root, folder, FolderPaths.Resolved(folder)!).ShouldBeFalse();
+    }
+
+    /// <summary>The user's own link above the root (a linked home, say) moves the root and the folder alike, and is accepted.</summary>
+    [Fact]
+    public void A_link_above_the_root_keeps_a_folder_where_expected()
+    {
+        string folder = Path.Combine(_project.Path, "skills", "rules");
+        Directory.CreateDirectory(folder);
+        string linked = Path.Combine(_folder, "linked-project");
+        Directory.CreateSymbolicLink(linked, Path.Combine(_folder, "project"));
+        string root = Path.Combine(linked, ".saffron");
+        string through = Path.Combine(root, "skills", "rules");
+
+        DefinitionStore.IsWhereExpected(root, through, FolderPaths.Resolved(through)!).ShouldBeTrue();
     }
 
     private string WriteSecret()
