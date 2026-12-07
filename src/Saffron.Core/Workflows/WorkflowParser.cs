@@ -1,0 +1,659 @@
+using System.Globalization;
+using System.Text;
+using Saffron.Core.Definitions;
+
+namespace Saffron.Core.Workflows;
+
+/// <summary>
+/// Reads a workflow file (feature 0013, sections 1 and 2) over the tree <see cref="IYamlReader"/> builds. Pure: the store
+/// reads the bytes. Throws <see cref="DefinitionFormatException"/> with the file's line, the first problem found.
+/// </summary>
+public static class WorkflowParser
+{
+    public const string Extension = ".yml";
+    public const int MaxBytes = 256 * 1024;
+    public const int MaxNameLength = 80;
+    public const int MaxDepth = 8;
+    public const int MaxBlocks = 200;
+    public const int MaxConditionDepth = 4;
+    public const int MaxConditions = 32;
+    public const int MaxWith = 32;
+    public const int MaxInputs = 32;
+    public const int MaxRounds = 100;
+    public const int MaxTurns = 1000;
+    public const int MaxAnswers = 8;
+    public const int MaxShown = 16;
+    public const int MaxCommandLength = 4096;
+    public const int MaxLiteralLength = 4096;
+
+    public static IReadOnlyList<string> DefaultAnswers { get; } = ["accept", "revise", "stop"];
+
+    private static readonly string[] Kinds = ["agent", "loop", "if", "gate", "run", "report", "publish", "call"];
+
+    /// <summary>Parses <paramref name="text"/>, the file <c>&lt;file&gt;.yml</c>.</summary>
+    public static WorkflowDefinition Parse(IYamlReader reader, string fileName, string text)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(fileName);
+        ArgumentNullException.ThrowIfNull(text);
+        string file = Path.GetFileNameWithoutExtension(fileName);
+        if (!FrontMatter.NamePattern().IsMatch(file) || !fileName.EndsWith(Extension, StringComparison.Ordinal))
+        {
+            throw new DefinitionFormatException(null, $"The file name is not lower-case letters, digits and hyphens, ending {Extension}.");
+        }
+
+        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
+        {
+            throw new DefinitionFormatException(null, $"The file is larger than {MaxBytes / 1024} KiB.");
+        }
+
+        YamlNode root;
+        try
+        {
+            root = reader.Read(text);
+        }
+        catch (YamlReadException failure)
+        {
+            throw new DefinitionFormatException(failure.Line, failure.DuplicateKey ? "A key appears twice." : failure.Message, failure);
+        }
+
+        if (root is not YamlMap map)
+        {
+            throw new DefinitionFormatException(root.Line, "The file is not a set of keys and values.");
+        }
+
+        Known(map, "name", "description", "inputs", "steps");
+        string name = Text(Required(map, "name"), "name", MaxNameLength);
+        string? description = map.Find("description") is { } d ? Text(d, "description", AgentParser.MaxDescriptionLength) : null;
+        List<WorkflowInput> inputs = map.Find("inputs") is { } i ? Inputs(i) : [];
+
+        State state = new(inputs);
+        IReadOnlyList<RawBlock> raw = Blocks(Required(map, "steps"), "steps", depth: 1, state);
+        state.GenerateIds();
+        IReadOnlyList<WorkflowBlock> steps = Build(raw, state);
+        state.CheckReferences();
+        return new WorkflowDefinition(file, name, description, inputs, steps);
+    }
+
+    /// <summary>A block read but not built: an agent step's id is given after every written id is known.</summary>
+    private sealed record RawBlock(YamlMap Map, string Kind, string? Id, IReadOnlyList<RawBlock> Steps, IReadOnlyList<RawBlock> Else)
+    {
+        public string? GivenId { get; set; }
+    }
+
+    private sealed class State(List<WorkflowInput> inputs)
+    {
+        public HashSet<string> Ids { get; } = new(StringComparer.Ordinal);
+
+        public List<RawBlock> Unnamed { get; } = [];
+
+        public List<(Reference Reference, int Line)> Uses { get; } = [];
+
+        public List<(string Id, int Line)> Skips { get; } = [];
+
+        public int Count { get; set; }
+
+        public void GenerateIds()
+        {
+            Dictionary<string, int> used = new(StringComparer.Ordinal);
+            foreach (RawBlock block in Unnamed)
+            {
+                string agent = ((YamlScalar)block.Map.Find("agent")!).Value;
+                int n = used.GetValueOrDefault(agent);
+                string id;
+                do
+                {
+                    n++;
+                    id = n == 1 ? agent : string.Create(CultureInfo.InvariantCulture, $"{agent}-{n}");
+                }
+                while (Ids.Contains(id) || References.IsReservedId(id));
+
+                used[agent] = n;
+                Ids.Add(id);
+                block.GivenId = id;
+            }
+        }
+
+        public void CheckReferences()
+        {
+            foreach ((Reference reference, int line) in Uses)
+            {
+                if (reference.Kind == ReferenceKind.Step && !Ids.Contains(reference.Name))
+                {
+                    throw new DefinitionFormatException(line, $"{reference} names the step {reference.Name}, which is not in this workflow.");
+                }
+
+                if (reference.Kind == ReferenceKind.Input && !inputs.Any(input => input.Name == reference.Name))
+                {
+                    throw new DefinitionFormatException(line, $"{reference} names the input {reference.Name}, which inputs does not declare.");
+                }
+            }
+
+            foreach ((string id, int line) in Skips)
+            {
+                if (!Ids.Contains(id))
+                {
+                    throw new DefinitionFormatException(line, $"{id} is skipped names a step that is not in this workflow.");
+                }
+            }
+        }
+    }
+
+    private static List<WorkflowInput> Inputs(YamlNode node)
+    {
+        if (node is not YamlMap map)
+        {
+            throw new DefinitionFormatException(node.Line, "inputs is not a set of keys and values.");
+        }
+
+        if (map.Entries.Count > MaxInputs)
+        {
+            throw new DefinitionFormatException(node.Line, $"inputs has more than {MaxInputs} entries.");
+        }
+
+        List<WorkflowInput> inputs = [];
+        foreach ((YamlScalar key, YamlNode value) in map.Entries)
+        {
+            if (!References.FieldPattern().IsMatch(key.Value))
+            {
+                throw new DefinitionFormatException(key.Line, $"The input {key.Value} is not lower-case letters, digits and underscores.");
+            }
+
+            if (value is not YamlMap spec)
+            {
+                throw new DefinitionFormatException(value.Line, $"The input {key.Value} is not {{ from: task }} or {{ default: <value> }}.");
+            }
+
+            Known(spec, "from", "default");
+            bool fromTask = false;
+            if (spec.Find("from") is { } from)
+            {
+                if (Text(from, "from", 16) != "task")
+                {
+                    throw new DefinitionFormatException(from.Line, "from is task.");
+                }
+
+                fromTask = true;
+            }
+
+            string? fallback = spec.Find("default") is { } d ? Text(d, "default", MaxLiteralLength) : null;
+            if (fromTask && fallback is not null)
+            {
+                throw new DefinitionFormatException(spec.Line, $"The input {key.Value} has both from and default.");
+            }
+
+            inputs.Add(new WorkflowInput(key.Value, fromTask, fallback));
+        }
+
+        return inputs;
+    }
+
+    private static List<RawBlock> Blocks(YamlNode node, string what, int depth, State state)
+    {
+        if (node is not YamlList list || list.Items.Count == 0)
+        {
+            throw new DefinitionFormatException(node.Line, $"{what} is not a list of blocks.");
+        }
+
+        if (depth > MaxDepth)
+        {
+            throw new DefinitionFormatException(node.Line, $"Blocks are nested more than {MaxDepth} deep.");
+        }
+
+        List<RawBlock> blocks = [];
+        foreach (YamlNode item in list.Items)
+        {
+            if (++state.Count > MaxBlocks)
+            {
+                throw new DefinitionFormatException(item.Line, $"The workflow has more than {MaxBlocks} blocks.");
+            }
+
+            if (item is not YamlMap map)
+            {
+                throw new DefinitionFormatException(item.Line, "A step is not a set of keys and values.");
+            }
+
+            string[] kinds = [.. Kinds.Where(kind => map.Find(kind) is not null)];
+            if (kinds.Length != 1)
+            {
+                throw new DefinitionFormatException(map.Line, kinds.Length == 0
+                    ? $"A step has none of {string.Join(", ", Kinds)}."
+                    : $"A step has more than one of {string.Join(", ", kinds)}.");
+            }
+
+            string kind = kinds[0];
+            string? id = map.Find("id") is { } idNode ? Id(idNode, state) : null;
+            List<RawBlock> steps = [];
+            List<RawBlock> otherwise = [];
+            switch (kind)
+            {
+                case "agent":
+                    Known(map, "agent", "id", "with", "context", "fresh_each_round", "limits");
+                    break;
+                case "loop":
+                    Known(map, "loop", "id");
+                    YamlMap loop = Map(map.Find("loop")!, "loop");
+                    Known(loop, "until", "max_rounds", "on_exhausted", "steps");
+                    steps = Blocks(Required(loop, "steps"), "The loop's steps", depth + 1, state);
+                    break;
+                case "if":
+                    Known(map, "if", "id", "steps", "else");
+                    steps = Blocks(Required(map, "steps"), "The if's steps", depth + 1, state);
+                    otherwise = map.Find("else") is { } e ? Blocks(e, "else", depth + 1, state) : [];
+                    break;
+                case "gate":
+                    Known(map, "gate", "id");
+                    break;
+                case "run":
+                    Known(map, "run", "id", "with");
+                    break;
+                case "report":
+                    Known(map, "report", "id");
+                    break;
+                case "publish":
+                    Known(map, "publish", "id");
+                    break;
+                default:
+                    Known(map, "call", "id", "with");
+                    break;
+            }
+
+            if (id is null && kind is "gate" or "run" or "publish")
+            {
+                throw new DefinitionFormatException(map.Line, $"A {kind} step has no id; later steps read what it returns by its id.");
+            }
+
+            RawBlock block = new(map, kind, id, steps, otherwise);
+            if (kind == "agent")
+            {
+                // The agent name is read now so that a generated id can use it.
+                Text(map.Find("agent")!, "agent", 64);
+                if (id is null)
+                {
+                    state.Unnamed.Add(block);
+                }
+            }
+
+            blocks.Add(block);
+        }
+
+        return blocks;
+    }
+
+    private static string Id(YamlNode node, State state)
+    {
+        string id = Text(node, "id", 64);
+        if (!References.StepIdPattern().IsMatch(id))
+        {
+            throw new DefinitionFormatException(node.Line, $"The id {id} is not lower-case letters, digits, hyphens and underscores.");
+        }
+
+        if (References.IsReservedId(id))
+        {
+            throw new DefinitionFormatException(node.Line, $"The id {id} is reserved: references starting {id}. mean something else.");
+        }
+
+        if (!state.Ids.Add(id))
+        {
+            throw new DefinitionFormatException(node.Line, $"The id {id} is used twice.");
+        }
+
+        return id;
+    }
+
+    private static List<WorkflowBlock> Build(IReadOnlyList<RawBlock> blocks, State state) => [.. blocks.Select(block => Build(block, state))];
+
+    private static WorkflowBlock Build(RawBlock block, State state)
+    {
+        YamlMap map = block.Map;
+        int line = map.Line;
+        switch (block.Kind)
+        {
+            case "agent":
+                {
+                    string agent = Text(map.Find("agent")!, "agent", 64);
+                    if (!FrontMatter.NamePattern().IsMatch(agent))
+                    {
+                        throw new DefinitionFormatException(map.Find("agent")!.Line, $"agent names {agent}, which is not an agent's name.");
+                    }
+
+                    StepContext context = StepContext.Fresh;
+                    YamlNode? contextNode = map.Find("context");
+                    YamlNode? alias = map.Find("fresh_each_round");
+                    if (contextNode is not null && alias is not null)
+                    {
+                        throw new DefinitionFormatException(alias.Line, "A step has both context and fresh_each_round; keep context.");
+                    }
+
+                    if (contextNode is not null)
+                    {
+                        context = Text(contextNode, "context", 16) switch
+                        {
+                            "fresh" => StepContext.Fresh,
+                            "continue" => StepContext.Continue,
+                            _ => throw new DefinitionFormatException(contextNode.Line, "context is fresh or continue."),
+                        };
+                    }
+                    else if (alias is not null)
+                    {
+                        context = Boolean(alias, "fresh_each_round") ? StepContext.Fresh : StepContext.Continue;
+                    }
+
+                    return new AgentBlock(block.Id ?? block.GivenId!, line, agent, With(map, state), context, Limits(map));
+                }
+
+            case "loop":
+                {
+                    YamlMap loop = (YamlMap)map.Find("loop")!;
+                    Condition until = Condition(Required(loop, "until"), "until", 1, state);
+                    int? rounds = loop.Find("max_rounds") is { } r ? Integer(r, "max_rounds", 1, MaxRounds) : null;
+                    OnExhausted exhausted = loop.Find("on_exhausted") is { } o
+                        ? Text(o, "on_exhausted", 16) switch
+                        {
+                            "ask" => OnExhausted.Ask,
+                            "fail" => OnExhausted.Fail,
+                            "continue" => OnExhausted.Continue,
+                            _ => throw new DefinitionFormatException(o.Line, "on_exhausted is ask, fail or continue."),
+                        }
+                        : OnExhausted.Ask;
+                    return new LoopBlock(block.Id, line, until, rounds, exhausted, Build(block.Steps, state));
+                }
+
+            case "if":
+                return new IfBlock(block.Id, line, Condition(map.Find("if")!, "if", 1, state), Build(block.Steps, state), Build(block.Else, state));
+            case "gate":
+                {
+                    YamlMap gate = Map(map.Find("gate")!, "gate");
+                    Known(gate, "show", "answers");
+                    List<Reference> show = [];
+                    if (gate.Find("show") is { } shown)
+                    {
+                        foreach (YamlNode item in Items(shown, "show", MaxShown))
+                        {
+                            string text = Text(item, "show", 256);
+                            Reference reference = References.TryParse(text, out string? problem) is { Kind: ReferenceKind.Step } step
+                                ? step
+                                : throw new DefinitionFormatException(item.Line, problem ?? $"show names {text}, which is not a step's field such as architect.summary.");
+                            state.Uses.Add((reference, item.Line));
+                            show.Add(reference);
+                        }
+                    }
+
+                    List<string> answers = [];
+                    if (gate.Find("answers") is { } given)
+                    {
+                        foreach (YamlNode item in Items(given, "answers", MaxAnswers))
+                        {
+                            string answer = Text(item, "answers", 32);
+                            if (!References.FieldPattern().IsMatch(answer) || answers.Contains(answer, StringComparer.Ordinal))
+                            {
+                                throw new DefinitionFormatException(item.Line, $"The answer {answer} is not a lower-case word, or is given twice.");
+                            }
+
+                            answers.Add(answer);
+                        }
+                    }
+
+                    return new GateBlock(block.Id!, line, show, answers.Count > 0 ? answers : DefaultAnswers);
+                }
+
+            case "run":
+                return new RunBlock(block.Id!, line, Text(map.Find("run")!, "run", MaxCommandLength), With(map, state));
+            case "report":
+                {
+                    YamlMap report = Map(map.Find("report")!, "report");
+                    Known(report, "from", "save_to");
+                    string from = report.Find("from") is { } f ? Text(f, "from", 16) : "all";
+                    if (from != "all")
+                    {
+                        throw new DefinitionFormatException(report.Find("from")!.Line, "from is all.");
+                    }
+
+                    string saveTo = report.Find("save_to") is { } s ? RelativeFolder(s) : ".saffron/reports/";
+                    return new ReportBlock(block.Id, line, from, saveTo);
+                }
+
+            case "publish":
+                {
+                    YamlMap publish = Map(map.Find("publish")!, "publish");
+                    Known(publish, "pull_request");
+                    string? bodyFrom = null;
+                    if (publish.Find("pull_request") is { } pr)
+                    {
+                        YamlMap request = Map(pr, "pull_request");
+                        Known(request, "body_from");
+                        bodyFrom = request.Find("body_from") is { } b ? Text(b, "body_from", 64) : null;
+                    }
+
+                    return new PublishBlock(block.Id!, line, bodyFrom);
+                }
+
+            default:
+                {
+                    string workflow = Text(map.Find("call")!, "call", 64);
+                    if (!FrontMatter.NamePattern().IsMatch(workflow))
+                    {
+                        throw new DefinitionFormatException(line, $"call names {workflow}, which is not a workflow's file name.");
+                    }
+
+                    return new CallBlock(block.Id, line, workflow, With(map, state));
+                }
+        }
+    }
+
+    private static List<WithEntry> With(YamlMap map, State state)
+    {
+        if (map.Find("with") is not { } node)
+        {
+            return [];
+        }
+
+        YamlMap with = Map(node, "with");
+        if (with.Entries.Count > MaxWith)
+        {
+            throw new DefinitionFormatException(with.Line, $"with has more than {MaxWith} entries.");
+        }
+
+        List<WithEntry> entries = [];
+        foreach ((YamlScalar key, YamlNode value) in with.Entries)
+        {
+            if (!References.FieldPattern().IsMatch(key.Value))
+            {
+                throw new DefinitionFormatException(key.Line, $"The name {key.Value} in with is not lower-case letters, digits and underscores.");
+            }
+
+            entries.Add(new WithEntry(key.Value, Value(value, state, nested: false)));
+        }
+
+        return entries;
+    }
+
+    private static WithValue Value(YamlNode node, State state, bool nested)
+    {
+        if (node is YamlList list)
+        {
+            if (nested)
+            {
+                throw new DefinitionFormatException(node.Line, "A list in with holds values, not lists.");
+            }
+
+            return new WithList([.. Items(list, "A list in with", MaxWith).Select(item => Value(item, state, nested: true))]);
+        }
+
+        string text = Text(node, "A value in with", MaxLiteralLength);
+        if (text.Length >= 2 && text[0] == '"' && text[^1] == '"')
+        {
+            return new WithLiteral(text[1..^1]);
+        }
+
+        Reference? reference = References.TryParse(text, out string? problem);
+        if (problem is not null)
+        {
+            throw new DefinitionFormatException(node.Line, problem);
+        }
+
+        if (reference is null)
+        {
+            return new WithLiteral(text);
+        }
+
+        state.Uses.Add((reference, node.Line));
+        return new WithReference(reference);
+    }
+
+    private static Condition Condition(YamlNode node, string what, int depth, State state)
+    {
+        if (node is YamlScalar scalar)
+        {
+            Condition condition;
+            try
+            {
+                condition = ConditionParser.Parse(scalar.Value);
+            }
+            catch (FormatException failure)
+            {
+                throw new DefinitionFormatException(node.Line, $"{what}: {failure.Message}", failure);
+            }
+
+            Note(condition, node.Line, state);
+            return condition;
+        }
+
+        if (depth > MaxConditionDepth)
+        {
+            throw new DefinitionFormatException(node.Line, $"Conditions are nested more than {MaxConditionDepth} deep.");
+        }
+
+        if (node is not YamlMap map || map.Entries.Count != 1 || map.Entries[0].Key.Value is not ("all" or "any"))
+        {
+            throw new DefinitionFormatException(node.Line, $"{what} is a condition, or all: or any: with a list of conditions.");
+        }
+
+        string join = map.Entries[0].Key.Value;
+        List<Condition> parts = [.. Items(map.Entries[0].Value, join, MaxConditions).Select(item => Condition(item, join, depth + 1, state))];
+        return join == "all" ? new AllCondition(parts) : new AnyCondition(parts);
+    }
+
+    private static void Note(Condition condition, int line, State state)
+    {
+        switch (condition)
+        {
+            case CompareCondition compare:
+                state.Uses.Add((compare.Reference, line));
+                break;
+            case InCondition contains:
+                state.Uses.Add((contains.Reference, line));
+                break;
+            case SkippedCondition skipped:
+                state.Skips.Add((skipped.StepId, line));
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static StepLimits? Limits(YamlMap map)
+    {
+        if (map.Find("limits") is not { } node)
+        {
+            return null;
+        }
+
+        YamlMap limits = Map(node, "limits");
+        Known(limits, "turns", "budget_usd");
+        int? turns = limits.Find("turns") is { } t ? Integer(t, "turns", 1, MaxTurns) : null;
+        decimal? budget = null;
+        if (limits.Find("budget_usd") is { } b)
+        {
+            string text = Text(b, "budget_usd", 16);
+            if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value) || value <= 0 || value > 1000)
+            {
+                throw new DefinitionFormatException(b.Line, "budget_usd is a number above 0 and at most 1000.");
+            }
+
+            budget = value;
+        }
+
+        return new StepLimits(turns, budget);
+    }
+
+    private static string RelativeFolder(YamlNode node)
+    {
+        string text = Text(node, "save_to", 256);
+        string[] parts = text.TrimEnd('/').Split('/');
+        if (text.Length == 0 || text[0] == '/' || text.Contains('\\', StringComparison.Ordinal) || text.Contains(':', StringComparison.Ordinal)
+            || parts.Any(part => part is "" or "." or ".."))
+        {
+            throw new DefinitionFormatException(node.Line, "save_to is a folder inside the working folder, such as .saffron/reports/.");
+        }
+
+        return text;
+    }
+
+    private static int Integer(YamlNode node, string what, int min, int max)
+    {
+        string text = Text(node, what, 8);
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value >= min && value <= max
+            ? value
+            : throw new DefinitionFormatException(node.Line, string.Create(CultureInfo.InvariantCulture, $"{what} is a whole number from {min} to {max}."));
+    }
+
+    private static bool Boolean(YamlNode node, string what) => Text(node, what, 8) switch
+    {
+        "true" => true,
+        "false" => false,
+        _ => throw new DefinitionFormatException(node.Line, $"{what} is true or false."),
+    };
+
+    private static YamlNode Required(YamlMap map, string key) =>
+        map.Find(key) ?? throw new DefinitionFormatException(map.Line, $"{key} is missing.");
+
+    private static YamlMap Map(YamlNode node, string what) =>
+        node as YamlMap ?? throw new DefinitionFormatException(node.Line, $"{what} is not a set of keys and values.");
+
+    private static IReadOnlyList<YamlNode> Items(YamlNode node, string what, int max)
+    {
+        if (node is not YamlList list || list.Items.Count == 0)
+        {
+            throw new DefinitionFormatException(node.Line, $"{what} is not a list.");
+        }
+
+        return list.Items.Count > max
+            ? throw new DefinitionFormatException(node.Line, $"{what} has more than {max} entries.")
+            : list.Items;
+    }
+
+    private static void Known(YamlMap map, params string[] keys)
+    {
+        foreach (KeyValuePair<YamlScalar, YamlNode> entry in map.Entries)
+        {
+            if (!keys.Contains(entry.Key.Value, StringComparer.Ordinal))
+            {
+                throw new DefinitionFormatException(entry.Key.Line, $"Unknown key {entry.Key.Value}.");
+            }
+        }
+    }
+
+    private static string Text(YamlNode node, string what, int maxLength)
+    {
+        if (node is not YamlScalar scalar)
+        {
+            throw new DefinitionFormatException(node.Line, $"{what} is not a value.");
+        }
+
+        string text = scalar.Value;
+        if (text.Contains('\n', StringComparison.Ordinal) || text.Contains('\r', StringComparison.Ordinal))
+        {
+            throw new DefinitionFormatException(node.Line, $"{what} is more than one line.");
+        }
+
+        if (text.Any(char.IsControl))
+        {
+            throw new DefinitionFormatException(node.Line, $"{what} has a control character.");
+        }
+
+        return text.Length > maxLength
+            ? throw new DefinitionFormatException(node.Line, string.Create(CultureInfo.InvariantCulture, $"{what} is longer than {maxLength:N0} characters."))
+            : text;
+    }
+}

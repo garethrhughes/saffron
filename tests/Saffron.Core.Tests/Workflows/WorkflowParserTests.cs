@@ -1,0 +1,263 @@
+using Saffron.Core.Definitions;
+using Saffron.Core.Workflows;
+using Saffron.Yaml;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Workflows;
+
+/// <summary>Feature 0013, sections 1 and 2 (AC-2, AC-3): the workflow file, each block kind, and each problem with its line.</summary>
+public sealed class WorkflowParserTests
+{
+    private static readonly YamlDotNetReader Yaml = new();
+
+    private static WorkflowDefinition Parse(string text, string file = "cycle.yml") => WorkflowParser.Parse(Yaml, file, text);
+
+    private static DefinitionFormatException Problem(string text, string file = "cycle.yml") =>
+        Should.Throw<DefinitionFormatException>(() => WorkflowParser.Parse(Yaml, file, text));
+
+    /// <summary>The plan's Feature cycle (proposal 0001, section 11), less its call, goes through the parser.</summary>
+    private const string FeatureCycle = """
+        name: Feature cycle
+        inputs:
+          brief: { from: task }
+        steps:
+          - loop:
+              until: brief_ok.decision == "accept"
+              on_exhausted: ask
+              max_rounds: 5
+              steps:
+                - id: intake
+                  agent: feature-intake
+                  with: { brief: inputs.brief, feedback: brief_ok.feedback }
+                - id: brief_ok
+                  gate:
+                    show: [intake.summary, intake.acceptance_criteria, intake.feature_doc]
+                    answers: [accept, revise, stop]
+          - if: intake.trivial == false
+            steps:
+              - loop:
+                  until: proposal_ok.decision == "accept"
+                  max_rounds: 5
+                  steps:
+                    - id: architect
+                      agent: architect
+                      with: { feature_doc: intake.feature_doc, feedback: proposal_ok.feedback }
+                    - id: proposal_ok
+                      gate:
+                        show: [architect.summary, architect.proposal]
+          - loop:
+              until:
+                any:
+                  - infosec is skipped
+                  - infosec.verdict in ["approved", "approved_with_exception"]
+              max_rounds: 3
+              steps:
+                - loop:
+                    until: reviewer.verdict in ["pass", "pass_with_comments"]
+                    max_rounds: 3
+                    steps:
+                      - id: developer
+                        agent: developer
+                        context: continue
+                        with:
+                          proposal: architect.proposal
+                          findings: [reviewer.findings, infosec.findings]
+                      - id: checks
+                        run: project.commands.test
+                      - id: reviewer
+                        agent: reviewer
+                        context: fresh
+                        with:
+                          request: inputs.brief
+                          diff: thread.diff
+                - if:
+                    any:
+                      - developer.touches_security == true
+                      - intake.privacy_pia == true
+                  steps:
+                    - id: infosec
+                      agent: infosec
+                      with: { diff: thread.diff }
+          - id: decisions
+            agent: decision-log
+          - report:
+              from: all
+              save_to: .saffron/reports/
+          - id: publish
+            publish:
+              pull_request: { body_from: report }
+        """;
+
+    [Fact]
+    public void The_plans_feature_cycle_parses()
+    {
+        WorkflowDefinition workflow = Parse(FeatureCycle);
+
+        workflow.File.ShouldBe("cycle");
+        workflow.Name.ShouldBe("Feature cycle");
+        workflow.Inputs.ShouldBe([new WorkflowInput("brief", FromTask: true, Default: null)]);
+        workflow.AgentNames().ShouldBe(["feature-intake", "architect", "developer", "reviewer", "infosec", "decision-log"]);
+        workflow.AllBlocks().Select(block => block.Kind).Distinct().ShouldBe(["loop", "agent", "gate", "if", "run", "report", "publish"]);
+
+        LoopBlock first = workflow.Steps[0].ShouldBeOfType<LoopBlock>();
+        first.MaxRounds.ShouldBe(5);
+        first.Until.ShouldBe(new CompareCondition(new Reference(ReferenceKind.Step, "brief_ok", ["decision"]), CompareOp.Equal, new Literal(LiteralKind.Text, "accept")));
+        GateBlock gate = first.Steps[1].ShouldBeOfType<GateBlock>();
+        gate.Show.Select(reference => reference.ToString()).ShouldBe(["intake.summary", "intake.acceptance_criteria", "intake.feature_doc"]);
+
+        AgentBlock developer = workflow.AllBlocks().OfType<AgentBlock>().Single(step => step.StepId == "developer");
+        developer.Context.ShouldBe(StepContext.Continue);
+        developer.With[1].Value.ShouldBe(new WithList([
+            new WithReference(new Reference(ReferenceKind.Step, "reviewer", ["findings"])),
+            new WithReference(new Reference(ReferenceKind.Step, "infosec", ["findings"])),
+        ]), new WithValueComparer());
+
+        LoopBlock outer = workflow.Steps[2].ShouldBeOfType<LoopBlock>();
+        AnyCondition any = outer.Until.ShouldBeOfType<AnyCondition>();
+        any.Conditions[0].ShouldBe(new SkippedCondition("infosec"));
+        InCondition among = any.Conditions[1].ShouldBeOfType<InCondition>();
+        among.Values.Select(value => value.Text).ShouldBe(["approved", "approved_with_exception"]);
+        workflow.Steps[^2].ShouldBeOfType<ReportBlock>().SaveTo.ShouldBe(".saffron/reports/");
+        workflow.Steps[^1].ShouldBeOfType<PublishBlock>().BodyFrom.ShouldBe("report");
+    }
+
+    [Fact]
+    public void Two_agent_steps_without_ids_take_the_agents_names_and_the_second_use_is_numbered()
+    {
+        WorkflowDefinition workflow = Parse("""
+            name: Twice
+            steps:
+              - agent: developer
+              - id: developer-2
+                agent: reviewer
+              - agent: developer
+                with: { summary: developer.summary, note: plain words, quoted: '"a.b"' }
+            """);
+
+        AgentBlock[] steps = [.. workflow.Steps.Cast<AgentBlock>()];
+        steps.Select(step => step.StepId).ShouldBe(["developer", "developer-2", "developer-3"]);
+        steps[0].Context.ShouldBe(StepContext.Fresh);
+        steps[2].With.Select(entry => entry.Value).ShouldBe(
+            [new WithReference(new Reference(ReferenceKind.Step, "developer", ["summary"])), new WithLiteral("plain words"), new WithLiteral("a.b")],
+            new WithValueComparer());
+    }
+
+    [Theory]
+    [InlineData("fresh_each_round: true", StepContext.Fresh)]
+    [InlineData("fresh_each_round: false", StepContext.Continue)]
+    public void Fresh_each_round_is_read_as_context(string line, StepContext expected)
+    {
+        Parse($"name: A\nsteps:\n  - agent: developer\n    {line}\n").Steps[0].ShouldBeOfType<AgentBlock>().Context.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void An_if_has_an_else_and_a_call_and_limits_parse()
+    {
+        WorkflowDefinition workflow = Parse("""
+            name: Branches
+            description: One line.
+            steps:
+              - id: dev
+                agent: developer
+                limits: { turns: 40, budget_usd: 2.5 }
+              - if: dev.tests != "passed"
+                steps:
+                  - agent: developer
+                else:
+                  - call: design-direction
+                    with: { proposal: dev.summary }
+            """);
+
+        workflow.Description.ShouldBe("One line.");
+        workflow.Steps[0].ShouldBeOfType<AgentBlock>().Limits.ShouldBe(new StepLimits(40, 2.5m));
+        IfBlock branch = workflow.Steps[1].ShouldBeOfType<IfBlock>();
+        branch.When.ShouldBeOfType<CompareCondition>().Op.ShouldBe(CompareOp.NotEqual);
+        branch.Else[0].ShouldBeOfType<CallBlock>().Workflow.ShouldBe("design-direction");
+        branch.Steps[0].ShouldBeOfType<AgentBlock>().StepId.ShouldBe("developer");
+    }
+
+    [Theory]
+    [InlineData("name: A\n", 1, "steps is missing.")]
+    [InlineData("name: A\nsteps: []\n", 2, "steps is not a list of blocks.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\nextra: 1\n", 4, "Unknown key extra.")]
+    [InlineData("name: A\nsteps:\n  - wait: 5\n", 3, "A step has none of")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    run: make\n", 3, "more than one of agent, run")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    colour: red\n", 4, "Unknown key colour.")]
+    [InlineData("name: A\nsteps:\n  - id: Dev\n    agent: developer\n", 3, "The id Dev is not")]
+    [InlineData("name: A\nsteps:\n  - id: a\n    agent: developer\n  - id: a\n    agent: reviewer\n", 5, "The id a is used twice.")]
+    [InlineData("name: A\nsteps:\n  - id: inputs\n    agent: developer\n", 3, "reserved")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    with: { x: ghost.summary }\n", 4, "names the step ghost, which is not in this workflow.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    with: { x: inputs.brief }\n", 4, "which inputs does not declare.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    with: { x: thread.title }\n", 4, "thread.task or thread.diff")]
+    [InlineData("name: A\nsteps:\n  - gate: { show: [] }\n", 3, "no id")]
+    [InlineData("name: A\nsteps:\n  - id: r\n    run: make\n  - loop: { until: r.exit_code = 0, steps: [ { agent: developer } ] }\n", 5, "until: = is not an operator")]
+    [InlineData("name: A\nsteps:\n  - loop: { until: ghost is skipped, steps: [ { agent: developer } ] }\n", 3, "ghost is skipped names a step")]
+    [InlineData("name: A\nsteps:\n  - loop: { until: developer.x == 1, max_rounds: 0, steps: [ { agent: developer } ] }\n", 3, "max_rounds is a whole number from 1 to 100.")]
+    [InlineData("name: A\nsteps:\n  - loop: { until: developer.x == 1, on_exhausted: retry, steps: [ { agent: developer } ] }\n", 3, "on_exhausted is ask, fail or continue.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    context: warm\n", 4, "context is fresh or continue.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    context: fresh\n    fresh_each_round: true\n", 5, "both context and fresh_each_round")]
+    [InlineData("name: A\nsteps:\n  - report: { save_to: ../out }\n", 3, "save_to is a folder inside the working folder")]
+    [InlineData("name: A\nsteps:\n  - agent: Developer\n", 3, "which is not an agent's name.")]
+    [InlineData("name: A\nsteps:\n  - id: g\n    gate: { show: [thread.task] }\n", 4, "not a step's field")]
+    [InlineData("name: A\nsteps:\n  - id: g\n    gate: { answers: [ok, ok] }\n", 4, "The answer ok")]
+    [InlineData("name: A\ninputs:\n  brief: { from: task, default: x }\nsteps:\n  - agent: developer\n", 3, "both from and default")]
+    [InlineData("name: |\n  two\n  lines\nsteps:\n  - agent: developer\n", 1, "name is more than one line.")]
+    public void Each_problem_names_its_line(string text, int line, string reason)
+    {
+        DefinitionFormatException problem = Problem(text);
+
+        problem.Line.ShouldBe(line);
+        problem.Message.ShouldContain(reason);
+    }
+
+    [Fact]
+    public void A_duplicate_key_and_a_yaml_error_are_problems_with_lines()
+    {
+        Problem("name: A\nname: B\nsteps:\n  - agent: d\n").Message.ShouldContain("A key appears twice.");
+        Problem("name: A\nsteps:\n  - agent: [d\n").Line.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void The_file_name_size_depth_and_count_are_capped()
+    {
+        Problem("name: A\nsteps:\n  - agent: d\n", "Cycle.yml").Message.ShouldContain("file name");
+        Problem("name: A\nsteps:\n  - agent: d\n", "cycle.yaml").Message.ShouldContain("ending .yml");
+        Problem("name: A\n# " + new string('x', WorkflowParser.MaxBytes) + "\nsteps:\n  - agent: d\n").Message.ShouldContain("larger than 256 KiB");
+
+        string deep = "name: A\nsteps:\n";
+        string indent = "  ";
+        for (int level = 0; level < WorkflowParser.MaxDepth; level++)
+        {
+            deep += $"{indent}- if: d.x == 1\n{indent}  steps:\n";
+            indent += "    ";
+        }
+
+        deep += $"{indent}- agent: d\n";
+        Problem(deep).Message.ShouldContain("nested more than 8 deep");
+
+        string many = "name: A\nsteps:\n" + string.Concat(Enumerable.Range(0, WorkflowParser.MaxBlocks + 1).Select(n => $"  - id: s{n}\n    agent: d\n"));
+        Problem(many).Message.ShouldContain("more than 200 blocks");
+    }
+
+    [Fact]
+    public void Conditions_nest_four_deep_and_no_more()
+    {
+        static string Nested(int depth) => depth == 0 ? "d.x == 1" : $"{{ all: [ {Nested(depth - 1)} ] }}";
+
+        Parse($"name: A\nsteps:\n  - agent: d\n  - if: {Nested(4)}\n    steps: [ {{ agent: e }} ]\n");
+        Problem($"name: A\nsteps:\n  - agent: d\n  - if: {Nested(5)}\n    steps: [ {{ agent: e }} ]\n").Message.ShouldContain("nested more than 4 deep");
+    }
+
+    /// <summary>Records holding lists compare by reference; this compares <see cref="WithValue"/> trees by content.</summary>
+    private sealed class WithValueComparer : IEqualityComparer<WithValue>
+    {
+        public bool Equals(WithValue? x, WithValue? y) => (x, y) switch
+        {
+            (WithList a, WithList b) => a.Items.SequenceEqual(b.Items, this),
+            _ => object.Equals(x, y),
+        };
+
+        public int GetHashCode(WithValue obj) => 0;
+    }
+}

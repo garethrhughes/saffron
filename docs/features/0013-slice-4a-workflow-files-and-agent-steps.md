@@ -72,7 +72,7 @@ workflow that uses a block the runner does not run yet is listed but cannot be c
 
 ## 1. The file
 
-`.saffron/workflows/<file>.yml`, where `<file>` matches the agent-name rule (`^[a-z0-9][a-z0-9-]{0,63}$`). Keys at the top:
+`.saffron/workflows/<file>.yml`, where `<file>` matches the agent-name rule (`^[a-z0-9][a-z0-9-]{0,63}$`); a step id may also use underscores (`^[a-z0-9][a-z0-9_-]{0,63}$`, the plan's `brief_ok`), and `inputs`, `thread` and `project` are reserved. Keys at the top:
 
 | Key | Required | Meaning |
 |---|---|---|

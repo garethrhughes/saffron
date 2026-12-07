@@ -1,0 +1,185 @@
+namespace Saffron.Core.Workflows;
+
+/// <summary>What a reference names (ADR 0010; feature 0013, section 1).</summary>
+public enum ReferenceKind
+{
+    /// <summary><c>&lt;id&gt;.&lt;field&gt;</c>: a field of the latest completed execution of a step; a bare id only in <c>is skipped</c>.</summary>
+    Step,
+
+    /// <summary><c>inputs.&lt;name&gt;</c>.</summary>
+    Input,
+
+    /// <summary><c>thread.task</c> or <c>thread.diff</c>.</summary>
+    Thread,
+}
+
+/// <summary>A reference: <see cref="Name"/> is the step id, the input or <c>task</c>/<c>diff</c>; <see cref="Fields"/> the path into a step's JSON.</summary>
+public sealed record Reference(ReferenceKind Kind, string Name, IReadOnlyList<string> Fields)
+{
+    /// <summary>Equal by content: two references to the same field are the same reference.</summary>
+    public bool Equals(Reference? other) =>
+        other is not null && Kind == other.Kind && string.Equals(Name, other.Name, StringComparison.Ordinal) && Fields.SequenceEqual(other.Fields, StringComparer.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(Kind, Name, Fields.Count);
+
+    public override string ToString() => Kind switch
+    {
+        ReferenceKind.Input => "inputs." + Name,
+        ReferenceKind.Thread => "thread." + Name,
+        _ => Fields.Count == 0 ? Name : Name + "." + string.Join('.', Fields),
+    };
+}
+
+/// <summary>A value a step is given (<c>with:</c>).</summary>
+public abstract record WithValue;
+
+public sealed record WithLiteral(string Text) : WithValue;
+
+public sealed record WithReference(Reference Reference) : WithValue;
+
+public sealed record WithList(IReadOnlyList<WithValue> Items) : WithValue;
+
+/// <summary>One <c>with:</c> entry, in file order.</summary>
+public sealed record WithEntry(string Name, WithValue Value);
+
+/// <summary>A literal in a condition.</summary>
+public enum LiteralKind
+{
+    Text,
+    Number,
+    Boolean,
+    Null,
+}
+
+/// <summary>A condition's literal: the string unescaped, the number as written, <c>true</c>/<c>false</c>, or <c>null</c>.</summary>
+public sealed record Literal(LiteralKind Kind, string Text);
+
+public enum CompareOp
+{
+    Equal,
+    NotEqual,
+    Greater,
+    Less,
+    GreaterOrEqual,
+    LessOrEqual,
+}
+
+/// <summary>A condition, parsed to a tree and never evaluated as code (ADR 0010).</summary>
+public abstract record Condition;
+
+public sealed record CompareCondition(Reference Reference, CompareOp Op, Literal Value) : Condition;
+
+public sealed record InCondition(Reference Reference, IReadOnlyList<Literal> Values) : Condition;
+
+/// <summary><c>&lt;id&gt; is skipped</c>.</summary>
+public sealed record SkippedCondition(string StepId) : Condition;
+
+public sealed record AllCondition(IReadOnlyList<Condition> Conditions) : Condition;
+
+public sealed record AnyCondition(IReadOnlyList<Condition> Conditions) : Condition;
+
+/// <summary><c>context:</c>. Fresh is the default (feature 0013, AC-7).</summary>
+public enum StepContext
+{
+    Fresh,
+    Continue,
+}
+
+/// <summary>What a loop does when <c>max_rounds</c> is reached (ADR 0010).</summary>
+public enum OnExhausted
+{
+    Ask,
+    Fail,
+    Continue,
+}
+
+/// <summary>A step's <c>limits:</c>: parsed and kept, not enforced in 4a.</summary>
+public sealed record StepLimits(int? Turns, decimal? BudgetUsd);
+
+/// <summary>A block of a workflow. <see cref="Id"/> is set on every agent step (generated when not written) and where written on others. <see cref="Line"/> is 1-based.</summary>
+public abstract record WorkflowBlock(string? Id, int Line)
+{
+    /// <summary>The block's kind as written in the file.</summary>
+    public abstract string Kind { get; }
+}
+
+public sealed record AgentBlock(string StepId, int Line, string Agent, IReadOnlyList<WithEntry> With, StepContext Context, StepLimits? Limits)
+    : WorkflowBlock(StepId, Line)
+{
+    public override string Kind => "agent";
+}
+
+public sealed record LoopBlock(string? Id, int Line, Condition Until, int? MaxRounds, OnExhausted OnExhausted, IReadOnlyList<WorkflowBlock> Steps)
+    : WorkflowBlock(Id, Line)
+{
+    public override string Kind => "loop";
+}
+
+public sealed record IfBlock(string? Id, int Line, Condition When, IReadOnlyList<WorkflowBlock> Steps, IReadOnlyList<WorkflowBlock> Else)
+    : WorkflowBlock(Id, Line)
+{
+    public override string Kind => "if";
+}
+
+public sealed record GateBlock(string StepId, int Line, IReadOnlyList<Reference> Show, IReadOnlyList<string> Answers)
+    : WorkflowBlock(StepId, Line)
+{
+    public override string Kind => "gate";
+}
+
+/// <summary><see cref="Command"/> is the line as written: a command, or <c>project.commands.&lt;name&gt;</c> (4b).</summary>
+public sealed record RunBlock(string StepId, int Line, string Command, IReadOnlyList<WithEntry> With)
+    : WorkflowBlock(StepId, Line)
+{
+    public override string Kind => "run";
+}
+
+/// <summary><see cref="SaveTo"/> is relative to the working folder, '/'-separated.</summary>
+public sealed record ReportBlock(string? Id, int Line, string From, string SaveTo)
+    : WorkflowBlock(Id, Line)
+{
+    public override string Kind => "report";
+}
+
+public sealed record PublishBlock(string StepId, int Line, string? BodyFrom)
+    : WorkflowBlock(StepId, Line)
+{
+    public override string Kind => "publish";
+}
+
+public sealed record CallBlock(string? Id, int Line, string Workflow, IReadOnlyList<WithEntry> With)
+    : WorkflowBlock(Id, Line)
+{
+    public override string Kind => "call";
+}
+
+/// <summary>An input: from the thread's task, or a default value, or neither (null until 4c's start form).</summary>
+public sealed record WorkflowInput(string Name, bool FromTask, string? Default);
+
+/// <summary>A workflow file as parsed (feature 0013, section 1). <see cref="File"/> is the file name without <c>.yml</c>.</summary>
+public sealed record WorkflowDefinition(string File, string Name, string? Description, IReadOnlyList<WorkflowInput> Inputs, IReadOnlyList<WorkflowBlock> Steps)
+{
+    /// <summary>Every block, depth first in file order, an if's steps before its else.</summary>
+    public IEnumerable<WorkflowBlock> AllBlocks() => Walk(Steps);
+
+    /// <summary>The agents the workflow names, each once, in file order.</summary>
+    public IReadOnlyList<string> AgentNames() => [.. AllBlocks().OfType<AgentBlock>().Select(step => step.Agent).Distinct(StringComparer.Ordinal)];
+
+    private static IEnumerable<WorkflowBlock> Walk(IReadOnlyList<WorkflowBlock> blocks)
+    {
+        foreach (WorkflowBlock block in blocks)
+        {
+            yield return block;
+            IEnumerable<WorkflowBlock> inner = block switch
+            {
+                LoopBlock loop => Walk(loop.Steps),
+                IfBlock branch => Walk(branch.Steps).Concat(Walk(branch.Else)),
+                _ => [],
+            };
+            foreach (WorkflowBlock child in inner)
+            {
+                yield return child;
+            }
+        }
+    }
+}
