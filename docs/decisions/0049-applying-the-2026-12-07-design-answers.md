@@ -18,9 +18,12 @@ something new for, so the earlier records they amend stay true.
 
 ## Decision
 
-1. **Renames are detected** (DQ-65). The list is `diff-tree --raw -M -l1000`; a rename is one entry with both paths
-   (`ChangeKind.Renamed`, `ChangedFile.OldPath`) and its patch names both (`GitCommands.RenamePatch`). Past 1,000
-   candidates git stops looking and a rename is a D and an A, as before. A pure rename opens as `RenamedOnly`.
+1. **Renames are detected** (DQ-65). The list is `diff-tree --raw -M -l100`; a rename is one entry with both paths
+   (`ChangeKind.Renamed`, `ChangedFile.OldPath`) and its patch is the two blobs' (`GitCommands.RenamePatch`). Git compares
+   each deleted file with each added one only while those pairs number at most the limit's square, 10,000 (and one side
+   has at most 100); past that it pairs only exact renames, and the rest are a D and an A, as before. A list whose search
+   still runs past the diff's 10 s is listed again with `--no-renames`, and that pair of snapshots keeps that form. A pure
+   rename opens as `RenamedOnly`.
 2. **The diff carries more.** Each hunk its first old and new line (DQ-69); tabs are 4 columns and each hidden or
    direction-changing character its code point (`DiffLine.Hidden`, DQ-74); a symbolic link opens as `Link` with its
    target, read from the store and never followed (DQ-68); a list says which round it ends at (`ChangesSnapshot.Round`,
@@ -42,3 +45,11 @@ something new for, so the earlier records they amend stay true.
 - The contracts change; all changes are additive but the `DiffButton*` names, which are now `ChangesButton*`.
 - Not built, and asked of the designer: DQ-77's composer line (a start does not wait for the baseline), the count in
   "Too many files changed to list" (the engine stops reading before it knows one).
+- Fixed after the infosec review of 2026-12-07 (PASS WITH COMMENTS): the rename search is bounded at 10,000 pairs and
+  falls back to `--no-renames` on a timeout (M-1; this record said "past 1,000 candidates", but `-l1000` let a million
+  pairs through); a patch is refused when it holds another file's section, and a rename's patch diffs the two blobs (L-1);
+  a link whose target is not one line drawn exactly as it is (more than one line, a carriage return, a hidden character,
+  a tab, a cut) opens as its lines, with their tags (L-3); the returned block's names and values are cleaned in Core by
+  `HiddenCharacters.Replace`, and `one_of` still matches the raw value (L-4); the import preview's folder, names and
+  details are cleaned the same way before they enter the contract, and the dialog cuts by code point (L-5); the editor's
+  changed lines are compared as line ids, worked out once typing pauses, off the UI thread (L-2).
