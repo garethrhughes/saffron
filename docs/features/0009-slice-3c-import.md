@@ -1,7 +1,7 @@
 # 0009 — Slice 3c: import from a folder
 
 **Date:** 2026-12-07
-**Status:** Built on `main` (2026-12-07): Core's Claude-format adapter and planner, the engine's preview and import (migration 0007), the agent list's import item and the preview dialog (placeholders, DQ-87). **Slice 3's exit is met** (V3c-2, live). Owed: an infosec review.
+**Status:** Built on `main` (2026-12-07): Core's Claude-format adapter and planner, the engine's preview and import (migration 0007), the agent list's import item and the preview dialog (placeholders, DQ-87). **Slice 3's exit is met** (V3c-2, live). Infosec passed with comments, all fixed (section 11). Slice 3's code review (review 0001) found one Major, fixed in 1cbff10, and its Minors and nits are fixed too (section 12).
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Continue to 3c", after 3b
 ([feature 0008](0008-slice-3b-declared-output.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -61,8 +61,9 @@ and link to `../RULES.md` (G15), so a plain copy would neither declare output no
   rewritten to `engineering-rules/...`; a relative link to anything else is kept and counted in the preview.
 - **AC-5** `create-feature` and `jira-feature` are not imported (they drive other agents; Saffron's workflows do that)
   and the preview says so.
-- **AC-6** With "Import and rewrite", each file with a conflicting line starts with Saffron's fixed "In Saffron" note and
-  `<base>...HEAD` reads `HEAD`; "Import as written" writes the files as converted, nothing else changed.
+- **AC-6** With the "In Saffron" note chosen (the dialog's checkbox, on by default; first built as an "Import and rewrite"
+  button, section 7), each file with a conflicting line starts with Saffron's fixed "In Saffron" note and
+  `<base>...HEAD` reads `HEAD`; without it the files are written as converted, nothing else changed.
 - **AC-7** Into a project, files go to the project's `.saffron/`; from the Scratchpad, to `~/.saffron/` (every project).
   An existing file is replaced only when it was written by an earlier import and is unchanged since; otherwise it is
   kept and the preview says so. A link anywhere from the root down is refused and nothing is written there.
@@ -141,8 +142,10 @@ No absolute path is written into a file Saffron makes (the files may be checked 
 
 In an agent's body, a Markdown link target `../RULES.md[#…]`, `../rules/…` or `../templates/…` becomes
 `engineering-rules/RULES.md[#…]` and so on. Inside `engineering-rules`, links between its own files stay as they are
-(their relative layout is kept). Any other target starting `../` or `./` is kept and counted ("links to files not
-brought in").
+(their relative layout is kept). Any other relative target is kept and counted ("links to files not brought in"):
+one that starts `../` or `./` or neither (`notes/plan.md`, a sibling `release.md`). Not relative, and not counted: an
+address with a scheme (`https:`, `mailto:`), an anchor in the same file (`#testing`) and an absolute path. A link with a
+title (`[a](../RULES.md "The rules")`) is read like one without, and its title kept (review 0001, 3c n-2).
 
 ## 5. Lines that conflict with Saffron
 
@@ -155,7 +158,7 @@ flagged when it matches one of:
 
 The list is narrow on purpose: "the lockfile is committed" or "review a pull request" describe, they do not instruct.
 
-**The rewrite** does not edit prose, which would risk changing what a rule means. With "Import and rewrite":
+**The rewrite** does not edit prose, which would risk changing what a rule means. With the note chosen:
 
 - each agent file and the shared skill's `SKILL.md`, when it or (for the skill) its files have a flagged line, gets
   this note at the top of the body:
@@ -167,7 +170,7 @@ The list is narrow on purpose: "the lockfile is committed" or "review a pull req
 
 - every `<base>...HEAD` becomes `HEAD` (in the skill's files too).
 
-With "Import as written", nothing of this is added. The preview counts the flagged lines either way.
+Without it, nothing of this is added. The preview counts the flagged lines either way.
 
 ## 6. Where it goes, and importing again
 
@@ -205,10 +208,15 @@ in `agents/` and `skills/`: an import sweeps any entry of that name there (never
 ```csharp
 Task<ImportPreviewResult> PreviewImportAsync(ThreadSource into, string folder, CancellationToken cancellationToken);
 Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken);
+Task DiscardImportAsync(string previewId, CancellationToken cancellationToken);
 ```
 
-The preview is kept in memory under its id for ten minutes. Import reads the source again and compares each file's hash
-with the preview's; a change is "The folder changed since the preview" and nothing is written.
+The preview is kept in memory under its id for ten minutes, one per place: a new preview for the same place lets go of
+the one before. The dialog lets go of it at once when it does not import (Cancel, Close, Pick another folder…;
+`DiscardImportAsync`, review 0001, 3c m-1). Import reads the source again and compares each file's hash, and the
+provider's models, with the preview's; a change is "The folder changed since the preview" and nothing is written. An
+import that stops part way (a file cannot be written) keeps what it wrote, with its origin, and returns `ImportPartial`
+naming it; the dialog says so (DQ-B1, a placeholder) and the list is refreshed (review 0001, 3c m-2).
 
 **UI (placeholder, DQ-87).** The agent chip's list ends with a pinned "Import agents from a folder…". It closes the
 list, opens the folder picker, asks for the preview, and shows one dialog (wide):
@@ -217,7 +225,10 @@ list, opens the folder picker, asks for the preview, and shows one dialog (wide)
   skill **engineering-rules**." The literal names in Geist Mono.
 - Warning rows, each one line: not imported (orchestrators, problems), kept files, tools left out, summary-only agents,
   links not brought in, and "N lines conflict with Saffron (branches, commits, pushes, pull requests)."
-- Buttons: Cancel (focused), "Import as written", "Import and rewrite" (raised). With no flagged line: Cancel, Import.
+- Buttons, as first built: Cancel (focused), "Import as written", "Import and rewrite" (raised). **Superseded** by DQ-87's
+  answer, simplified after the owner's review: Cancel (focused) and Import (filled), with a checkbox, on by default,
+  "Add an "In Saffron" note to those files" when lines are flagged; "Nothing to import here" has Pick another folder…
+  and Close (`ImportSentences`).
 
 After an import the chip's list opens again with the new agents. A failure is a dialog with its one-line reason.
 
@@ -233,13 +244,14 @@ After an import the chip's list opens again with the new agents. A failure is a 
 
 | AC | Tests |
 |---|---|
-| AC-1, AC-5, AC-9 | `ClaudeImportPlannerTests`: temp folders: the preview's lists and notices; both layouts; nothing to import; a bad file skipped; a link refused; the limits |
-| AC-2, AC-3 | `ClaudeAgentConverterTests`: tools, model, description, other keys, role table, default; every output parses with `AgentParser` |
-| AC-4, AC-6 | `ClaudeAgentConverterTests`: link rewrite, flagged lines, both choices |
-| AC-7, AC-8 | `DefinitionImportTests` (engine, real SQLite): project and home roots; re-import updates an unchanged file and keeps a changed or foreign one; a linked `agents` folder refused; origin rows |
+| AC-1, AC-5, AC-9 | `ClaudeImportPlannerTests`: temp folders: the preview's lists and notices; both layouts; nothing to import; a bad file skipped; a link refused; the limits; shared files too deep for the skill; the models in the fingerprint; a skill being replaced put back. `DefinitionImportTests.An_import_never_writes_in_the_folder_it_reads` |
+| AC-2, AC-3 | `ClaudeFormatTests`: tools, model, description, other keys, role table, default; every output parses with `AgentParser` |
+| AC-4, AC-6 | `ClaudeFormatTests`: link rewrite, every relative link counted, titled links, flagged lines, both choices |
+| AC-7, AC-8 | `DefinitionImportTests` (engine, real SQLite): project and home roots; re-import updates an unchanged file and keeps a changed or foreign one; a linked `agents` folder refused; origin rows with their hashes and time; an origin forgotten when its file is gone |
+| Held previews | `DefinitionImportHoldTests` (engine, a manual clock): ten minutes, one per place, let go without importing; an import that stops part way and what it left swept by the next |
 | AC-10 | log canary in `DefinitionImportTests` |
 | V3c-1 | `RepositoryAgentsImportTests` |
-| UI | `ImportDialogTests`: the dialog's runs, rows and buttons from a preview |
+| UI | `ImportAgentsTests`, `ImportDescriptionLimitTests`: the dialog's runs, rows, checkbox and buttons from a preview; Cancel and Pick another let the preview go; a part-way import |
 | AC-11 | V3c-2, live |
 
 ## Privacy screening
@@ -318,3 +330,18 @@ that should not be. Semgrep was not run by the reviewer; the CI Semgrep job cove
 | I-2 | The sweep deletes any committed `.import-*` entry | Recorded as Saffron's reserved prefix (section 6) |
 | I-3 | The SQL here said `imported_at TEXT` | Corrected to the migration's `INTEGER` |
 
+## 12. Slice 3's code review (review 0001, 2026-12-07)
+
+The Major (M-1, the loose reader's block lists) is fixed in 1cbff10 and its follow-up 92a364b. The Minors and nits:
+
+| # | Finding | Fix |
+|---|---|---|
+| m-1 | A cancelled preview was held for its ten minutes | `DiscardImportAsync`; the dialog calls it on Cancel, Close and Pick another folder…. The held previews are one store for every source, so a package's or a clone's folder goes with its preview too |
+| m-2 | An import that stopped part way was said as the target refusing, and the list was not refreshed | `ImportPartial` names what was written; the dialog says so (DQ-B1) and the list is refreshed |
+| m-3 | Gaps: the forgotten origin, the ten minutes, one per place, a part-way write and its leftovers, AC-8's columns, the source never written | The tests in section 9 |
+| m-4 | This brief was stale | This section, the status line, sections 4, 5, 7 and 9 |
+| n-1 | `NothingToImport`'s comment said the folder's own name | It says where Saffron looked |
+| n-2 | AC-4 counted every relative link; the code only `../` and `./`, and no titled link | The code follows AC-4 (section 4) |
+| n-3 | `rules/` eight deep is nine inside `engineering-rules`: a skill that could not load, kept as changed at every import | A problem on the shared skill, as a skill's own depth is |
+| n-4 | The provider's models were not in the fingerprint | They are |
+| n-5 | A skill being replaced that could not be read once moved aside was left under a temporary name, and swept | It is put back |
