@@ -179,6 +179,28 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
         (await Threads.ListAgentsAsync(Place, Token)).ShouldContain(agent => agent.Name == "new-agent-2" && agent.CanChoose);
     }
 
+    /// <summary>Review 0001, 3d n2 (AC-9): a new agent or skill that is not made counts as a refusal, by its reason only.</summary>
+    [Fact]
+    public async Task A_new_agent_or_skill_not_made_is_logged_by_its_reason_without_a_path()
+    {
+        string outside = Path.Combine(_fixture.Root, "outside-agents");
+        Directory.CreateDirectory(outside);
+        Directory.Delete(Path.Combine(HomeRoot, "agents"), recursive: true);
+        Directory.CreateSymbolicLink(Path.Combine(HomeRoot, "agents"), outside);
+        await _fixture.StartAsync();
+
+        (await Threads.NewAgentAsync(Place, Token)).ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable));
+        (await Threads.NewSkillAsync(Place, Token)).ShouldBe(new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable));
+        await _fixture.Engine.StopAsync(Token);
+
+        string log = string.Concat(await Task.WhenAll(Directory.EnumerateFiles(_fixture.LogDirectory).Select(file => File.ReadAllTextAsync(file, Token))));
+        log.Split('\n').Count(line => line.Contains("A definition file was not saved", StringComparison.Ordinal)
+            && line.Contains("\"Reason\":\"Unwritable\"", StringComparison.Ordinal)).ShouldBe(2);
+        log.ShouldNotContain(outside);
+        log.ShouldNotContain(HomeRoot);
+        Directory.EnumerateFileSystemEntries(outside).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task No_content_or_path_reaches_a_log()
     {

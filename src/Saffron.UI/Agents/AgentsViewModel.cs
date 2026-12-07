@@ -25,11 +25,21 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
 
     public IRelayCommand<DefinitionRowViewModel> SelectCommand { get; } = select;
 
+    /// <summary>
+    /// The row as a screen reader says it: its name, ", selected" when it is the one open, then "Unsaved changes" while it
+    /// has them, which the fill and the dot show only by sight (review 0001, 3d m6). Placeholder wording: DQ-C3.
+    /// </summary>
+    public string Description => HasChanges
+        ? $"{Changes.ChangesSentences.ScopeName(Name, IsSelected)}. {AgentsViewModel.UnsavedLine}"
+        : Changes.ChangesSentences.ScopeName(Name, IsSelected);
+
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Description))]
     public partial bool IsSelected { get; set; }
 
     /// <summary>Its file is open with changes not saved: the row carries the accent dot (DQ-88).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Description))]
     public partial bool HasChanges { get; set; }
 }
 
@@ -121,6 +131,18 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public const string MarkdownButton = "Markdown";
 
     public const string FormTooltip = "The Form view comes in a later version.";
+
+    /// <summary>The View switch's Markdown button as a screen reader says it: the pressed one (review 0001, 3d m6).</summary>
+    public static string MarkdownViewName => Changes.ChangesSentences.ScopeName(MarkdownButton, selected: true);
+
+    /// <summary>The View switch's Form button as a screen reader says it: not pressed (slice 8).</summary>
+    public static string FormViewName => Changes.ChangesSentences.ScopeName(FormButton, selected: false);
+
+    /// <summary>The dialog's title when New agent made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-C1.</summary>
+    public const string NewAgentNotMadeTitle = "The agent wasn't made";
+
+    /// <summary>The dialog's title when New skill made nothing; its body says why (review 0001, 3d m2). Placeholder wording: DQ-C2.</summary>
+    public const string NewSkillNotMadeTitle = "The skill wasn't made";
 
     public const string SaveButton = "Save";
 
@@ -539,7 +561,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>Reads the place's list again; opens <paramref name="keep"/> when it is still listed, else the first agent.</summary>
     public async Task RefreshAsync(DefinitionRef? keep = null)
     {
-        ThreadSource place = _place();
+        // The Workspace's place is read on the UI thread, whichever thread asks (review 0001, 3d n1).
+        ThreadSource place = await OnUiThreadAsync(_place).ConfigureAwait(false);
         DefinitionCatalog catalog = await Task.Run(() => _services.Threads.ListDefinitionsAsync(place, CancellationToken.None)).ConfigureAwait(false);
         TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _services.Ui.Post(() =>
@@ -594,6 +617,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 Close();
             }
+            else if (open is not null && !moved && !IsDirty && !IsSaving && _opening is null && Document is { } current
+                && Equals(open.Ref, current.Ref) && _documentPlace is { } documentPlace)
+            {
+                // The open file, with nothing unsaved, is read again: it may have changed on disk (review 0001, 3d m3).
+                _ = OpenAsync(current.Ref, _rowProblem, documentPlace, current.File, _rowHidden, again: true);
+            }
 
             Mark();
             shown.SetResult();
@@ -602,6 +631,23 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     }
 
     private IEnumerable<DefinitionRowViewModel> All() => Agents.Concat(Skills);
+
+    private Task<T> OnUiThreadAsync<T>(Func<T> read)
+    {
+        TaskCompletionSource<T> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() =>
+        {
+            try
+            {
+                done.SetResult(read());
+            }
+            catch (Exception failure)
+            {
+                done.SetException(failure);
+            }
+        });
+        return done.Task;
+    }
 
     /// <summary>The open skill's page: its files and the agents that carry it; nothing for an agent. Call on the UI thread.</summary>
     private void FillSkill(SkillFolder? folder)
@@ -766,10 +812,18 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     private bool _rowHidden;
 
     /// <param name="file">For a skill, the file to open inside its folder; null for its SKILL.md (feature 0011).</param>
-    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place, string? file = null, bool hidden = false)
+    /// <param name="again">
+    /// The open file read again by a list read again: what is read replaces it only when it changed on disk and nothing
+    /// was typed or saved meanwhile (review 0001, 3d m3).
+    /// </param>
+    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place, string? file = null, bool hidden = false, bool again = false)
     {
         int load = Interlocked.Increment(ref _loads);
-        _opening = definition;
+        if (!again)
+        {
+            _opening = definition;
+        }
+
         bool skill = definition.Kind == DefinitionKind.Skill;
         DefinitionDocument? document = await Task.Run(() => skill && file is not null && file != SkillMainFile
             ? _services.Threads.ReadSkillFileAsync(place, definition, file, CancellationToken.None)
@@ -783,6 +837,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         _services.Ui.Post(() =>
         {
             if (load != Volatile.Read(ref _loads))
+            {
+                return;
+            }
+
+            if (again && (IsDirty || IsSaving || document?.Version == _version))
             {
                 return;
             }
@@ -969,11 +1028,36 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             return;
         }
 
+        PutSavedTextBack();
+
+        // Nothing unsaved holds the destination on its place now: a move of the Workspace held back shows (review 0001, 3d m5).
+        if (!Equals(_place(), Place))
+        {
+            _ = RefreshAsync(Opened);
+        }
+    }
+
+    /// <summary>
+    /// The text as saved, with the line the file was opened with: its problem and the line it names, not a refusal of the
+    /// changes discarded (review 0001, 3d m1). A file changed on disk keeps saying so until it is reloaded.
+    /// </summary>
+    private void PutSavedTextBack()
+    {
         EditorTextReplacement.Replace(Text, _savedText, value => Text = value);
-        Status = _documentProblem ?? _rowProblem ?? string.Empty;
-        RefusedLine = _documentProblemLine;
+        if (!ShowsReload)
+        {
+            Status = _documentProblem ?? _rowProblem ?? string.Empty;
+            RefusedLine = _documentProblemLine;
+        }
+
         NotifyDirty();
     }
+
+    /// <summary>
+    /// Where New agent, New skill and the import act: the place the list shows while a file has unsaved changes there, else
+    /// where the Workspace is, so a move held back until a Discard is not acted on in the old place (review 0001, 3d m5).
+    /// </summary>
+    private ThreadSource ActingPlace => IsDirty ? Place : _place();
 
     [RelayCommand]
     private Task ReloadAsync()
@@ -993,7 +1077,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     private async Task NewCoreAsync(bool skill)
     {
-        ThreadSource place = Place;
+        ThreadSource place = ActingPlace;
         DefinitionSaveResult result = await Task.Run(() => skill
             ? _services.Threads.NewSkillAsync(place, CancellationToken.None)
             : _services.Threads.NewAgentAsync(place, CancellationToken.None)).ConfigureAwait(false);
@@ -1004,13 +1088,21 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _services.Ui.Post(() => Status = Sentence((DefinitionNotSaved)result));
+        // Said in a dialog, not on the open file's line, which is about that file (review 0001, 3d m2).
+        DialogRequest dialog = new(
+            skill ? NewSkillNotMadeTitle : NewAgentNotMadeTitle,
+            [new DialogRun(Sentence((DefinitionNotSaved)result))],
+            [],
+            [new DialogButton(ImportSentences.Close, DialogButtonKind.Ghost)],
+            FocusedButton: 0,
+            CancelButton: 0);
+        await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false);
     }
 
     [RelayCommand]
     private async Task ImportAsync()
     {
-        if (await _import(Place).ConfigureAwait(false))
+        if (await _import(ActingPlace).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
         }
@@ -1051,7 +1143,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                     return;
                 }
 
-                EditorTextReplacement.Replace(Text, _savedText, value => Text = value);
+                PutSavedTextBack();
                 leave();
             });
         }

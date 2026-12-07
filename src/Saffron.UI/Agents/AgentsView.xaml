@@ -61,7 +61,8 @@
                 </Border.StrokeShape>
                 <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.ViewGroupGap}">
                     <c:ContentButton Variant="Segment" d:DesignId.Id="button:Form" IsEnabled="False"
-                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.FormButton}"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.FormViewName}"
+                                     SemanticProperties.Hint="{x:Static a:AgentsViewModel.FormTooltip}"
                                      ToolTipProperties.Text="{x:Static a:AgentsViewModel.FormTooltip}">
                         <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Agents.ViewButtonPadding}">
                             <Border.StrokeShape>
@@ -72,7 +73,7 @@
                         </Border>
                     </c:ContentButton>
                     <c:ContentButton Variant="Segment" d:DesignId.Id="button:Markdown"
-                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.MarkdownButton}">
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.MarkdownViewName}">
                         <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Agents.ViewButtonPadding}"
                                 BackgroundColor="{DynamicResource Color.Surface}">
                             <Border.StrokeShape>

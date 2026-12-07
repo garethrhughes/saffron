@@ -17,7 +17,7 @@
 
         <!-- A row: the name, and an agent's model at the right in Geist Mono 11. Selected: surface-active, title ink at 500. -->
         <DataTemplate x:Key="Row" x:DataType="a:DefinitionRowViewModel">
-            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Name}"
+            <c:ContentButton Variant="SidePanelRow" SemanticProperties.Description="{Binding Description}"
                              Command="{Binding SelectCommand}" CommandParameter="{Binding .}">
                 <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
                     <Border.Triggers>

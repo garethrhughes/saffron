@@ -128,7 +128,7 @@ internal sealed partial class ThreadEngine
     {
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(place);
-        return Task.Run(
+        return CountRefusalAsync(Task.Run(
             async () =>
             {
                 if (ImportRoot(place) is not (string root, ImportTarget target, _))
@@ -160,7 +160,19 @@ internal sealed partial class ThreadEngine
                     return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
                 }
             },
-            CancellationToken.None);
+            CancellationToken.None));
+    }
+
+    /// <summary>A new agent or skill that is not made is counted by its reason only, as a refused save is (AC-9, review 0001 3d n2).</summary>
+    private async Task<DefinitionSaveResult> CountRefusalAsync(Task<DefinitionSaveResult> making)
+    {
+        DefinitionSaveResult result = await making.ConfigureAwait(false);
+        if (result is DefinitionNotSaved refused)
+        {
+            DefinitionRefused(logger, refused.Reason);
+        }
+
+        return result;
     }
 
     private async Task<DefinitionSaveResult> SaveCoreAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)

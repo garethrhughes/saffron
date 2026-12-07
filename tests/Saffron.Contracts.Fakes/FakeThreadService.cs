@@ -307,6 +307,7 @@ public sealed class FakeThreadService : IThreadService
     public Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken)
     {
         NewDefinitions.Add("agent");
+        NewDefinitionPlaces.Add(place);
         return Task.FromResult(NewAgentResult);
     }
 
@@ -315,6 +316,9 @@ public sealed class FakeThreadService : IThreadService
 
     /// <summary>How many times <see cref="NewAgentAsync"/> and <see cref="NewSkillAsync"/> were asked, in order ("agent", "skill").</summary>
     public List<string> NewDefinitions { get; } = [];
+
+    /// <summary>The place each new agent or skill was made in, in the order of <see cref="NewDefinitions"/>.</summary>
+    public List<ThreadSource> NewDefinitionPlaces { get; } = [];
 
     /// <summary>The skills' pages <see cref="ReadSkillAsync"/> serves; an absent one reads as null.</summary>
     public Dictionary<DefinitionRef, SkillFolder> SkillFolders { get; } = [];
@@ -334,6 +338,7 @@ public sealed class FakeThreadService : IThreadService
     public Task<DefinitionSaveResult> NewSkillAsync(ThreadSource place, CancellationToken cancellationToken)
     {
         NewDefinitions.Add("skill");
+        NewDefinitionPlaces.Add(place);
         return Task.FromResult(NewSkillResult);
     }
 

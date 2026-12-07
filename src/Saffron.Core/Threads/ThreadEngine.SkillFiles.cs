@@ -31,7 +31,7 @@ internal sealed partial class ThreadEngine
     {
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(place);
-        return Task.Run(
+        return CountRefusalAsync(Task.Run(
             async () =>
             {
                 if (ImportRoot(place) is not (string root, ImportTarget target, _))
@@ -64,7 +64,7 @@ internal sealed partial class ThreadEngine
                     return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
                 }
             },
-            CancellationToken.None);
+            CancellationToken.None));
     }
 
     public Task<SkillFolder?> ReadSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)

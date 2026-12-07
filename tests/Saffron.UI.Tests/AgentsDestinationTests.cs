@@ -353,10 +353,11 @@ public sealed class AgentsDestinationTests : IDisposable
         await _harness.Ui.Until(() => Agents.Name == "new-agent");
         _harness.Dialogs.Current.ShouldBeNull();
 
+        // Review 0001, 3d m2: why nothing was made is said in a dialog, not on the open file's line.
         Threads.NewAgentResult = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         Agents.NewAgentCommand.Execute(null);
-        await _harness.Ui.Until(() => Agents.HasStatus);
-        Agents.Status.ShouldContain("link or cannot be written");
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Current!.Body.ShouldHaveSingleItem().Text.ShouldContain("link or cannot be written");
     }
 
     [Fact]
