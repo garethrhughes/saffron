@@ -41,7 +41,7 @@
                 <!-- Where the thread runs (feature 0004, section 9.3; ThreadHeader): the branch cut to 24 and "· worktree"
                      with the branch icon, "my checkout" with the folder, or the Scratchpad's pill (PLACEHOLDER, DQ-28).
                      The base and the folder's path are in the tooltip; the base is in the accessible name too (O-12). -->
-                <Grid Grid.Column="1" VerticalOptions="Center" ToolTipProperties.Text="{Binding LocationChipTooltip}">
+                <Grid Grid.Column="1" VerticalOptions="Center" c:Tooltip.Text="{Binding LocationChipTooltip}">
                     <Border x:Name="FullChip" VerticalOptions="Center" StrokeThickness="0" IsVisible="{Binding ShowsFullChip}"
                             Padding="{x:Static d:Metrics+ThreadHeader.LocationPillPadding}"
                             BackgroundColor="{DynamicResource Color.SurfaceRaised}"
@@ -120,7 +120,8 @@
                     <Grid VerticalOptions="Center">
                         <c:ContentButton x:Name="ChangesButton" Variant="HeaderToggle" d:DesignId.Id="button:Changes"
                                          SemanticProperties.Description="{Binding ChangesButtonName}"
-                                         ToolTipProperties.Text="{Binding ChangesButtonTooltip}"
+                                         c:Tooltip.Text="{Binding ChangesButtonName}"
+                                         c:Tooltip.KeyShortcuts="{Binding ChangesKeys}"
                                          Command="{Binding ToggleChangesCommand}" VerticalOptions="Center">
                             <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
                                     Stroke="{DynamicResource Color.BorderColor}"

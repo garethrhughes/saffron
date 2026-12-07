@@ -335,6 +335,24 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A tooltip (DQ-92, frame Details): 12 px title-ink on panel-bg, 1 px border, radius 6, padding 4 by 8, the keys 10 px
+    /// after the name; 6 px under its control; the popover's shadow at a third of its size, pop-shadow at 0 6 18.
+    /// </summary>
+    public static class Tooltip
+    {
+        public const double Gap = 6;
+        public const double KeysGap = 10;
+        public const double Border = 1;
+        public const double Radius = 6;
+        public const double PaddingVertical = 4;
+        public const double PaddingHorizontal = 8;
+        public const double ShadowOffsetY = 6;
+        public const double ShadowBlur = 18;
+
+        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+    }
+
+    /// <summary>
     /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
     /// <c>pop-shadow</c> at 0 12 32, 4 px padding, 240 to 360 wide (delta 2026-12-07: past that, second lines wrap) and
     /// at most 360 tall; rows 32 px, radius 7, padding 7 9, a 13 px check column.

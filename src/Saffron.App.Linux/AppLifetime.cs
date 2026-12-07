@@ -102,6 +102,9 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
     private SessionViewModels Compose(IUiDispatcher ui)
     {
         ProviderDirectory providers = new(services.GetRequiredService<IProviderSettings>(), ui);
+
+        // The window's drawn tooltips (DQ-92): set before any page is built.
+        Tooltip.Presenter = new TooltipPresenter(TimeProvider.System, ui, services.GetRequiredService<IKeyboardService>());
         ThreadServices threads = new(
             services.GetRequiredService<IThreadService>(),
             ui,

@@ -53,13 +53,22 @@ public sealed class ThreadHeaderTests
     }
 
     [Fact]
-    public async Task The_changes_button_is_called_changes_and_its_key_is_in_its_tooltip()
+    public async Task The_changes_button_is_called_changes()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
         (thread.ChangesButtonText, thread.ChangesButtonName).ShouldBe(("Changes", "Changes"));
-        thread.ChangesButtonTooltip.ShouldBe($"Changes ({harness.Keyboard.Describe(ChangesChord)})");
+    }
+
+    /// <summary>DQ-92: the tooltip's second part is the keys as the menus spell them, with no parentheses.</summary>
+    [Fact]
+    public async Task The_changes_buttons_keys_are_its_tooltips_second_part()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        thread.ChangesKeys.ShouldBe(harness.Keyboard.Describe(ChangesChord));
     }
 
     [Fact]

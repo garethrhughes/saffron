@@ -140,6 +140,9 @@ public static class TextStyles
     /// <summary>A popover row's second line (DQ-48): 12 px at 1.4, wrapping.</summary>
     public const string PopoverDetail = "Text.PopoverDetail";
 
+    /// <summary>A tooltip's name (DQ-92, Details): 12 px at 1.35. Its keys are <see cref="Mono11"/>.</summary>
+    public const string Tooltip = "Text.Tooltip";
+
     /// <summary>A note at a popover row's end, a branch's age (DQ-48): 11 px.</summary>
     public const string PopoverTrailing = "Text.PopoverTrailing";
 
@@ -172,6 +175,7 @@ public static class TextStyles
     private const double DiffLineHeight = 1.7;
     private const double LooseLineHeight = 1.5;
     private const double PopoverDetailLineHeight = 1.4;
+    private const double TooltipLineHeight = 1.35;
 
     public static IReadOnlyList<TextStyleSpec> All { get; } =
     [
@@ -223,6 +227,7 @@ public static class TextStyles
         new(DiffSentence, Fonts.Geist400, 12.5, LooseLineHeight, SingleLine: false),
         new(DialogTitle, Fonts.Geist600, 15, InheritedLineHeight),
         new(PopoverDetail, Fonts.Geist400, 12, PopoverDetailLineHeight, SingleLine: false),
+        new(Tooltip, Fonts.Geist400, 12, TooltipLineHeight),
         new(PopoverTrailing, Fonts.Geist400, 11, InheritedLineHeight),
         new(NoticeTitle, Fonts.Geist600, 14, InheritedLineHeight),
     ];

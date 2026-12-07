@@ -1,0 +1,246 @@
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Input;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// DQ-92 (frame Details): a tooltip is the name and then its keys; it shows after 600 ms of hover and at once on keyboard
+/// focus, and goes on leave, Esc or click.
+/// </summary>
+public sealed class TooltipTests
+{
+    private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
+
+    private static (TooltipPresenter Presenter, ContentButton Anchor, Harness Harness) Built(string text = "Changes", string keys = "Ctrl Shift D")
+    {
+        Harness harness = new();
+        TooltipPresenter presenter = new(harness.Time, harness.Ui, harness.Keyboard);
+        ContentButton anchor = new();
+        Tooltip.SetText(anchor, text);
+        Tooltip.SetKeyShortcuts(anchor, keys);
+        return (presenter, anchor, harness);
+    }
+
+    [Fact]
+    public void Hover_shows_the_tooltip_after_600_ms()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+
+            presenter.Showing.ShouldBe(new TooltipContent(anchor, "Changes", "Ctrl Shift D"));
+        }
+    }
+
+    [Fact]
+    public void Hover_shorter_than_600_ms_shows_nothing()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds - 1));
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void Leaving_before_600_ms_cancels_the_tooltip()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            presenter.PointerOver(anchor, false);
+            harness.Time.Advance(TimeSpan.FromSeconds(1));
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void Leaving_hides_a_shown_tooltip()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            harness.Time.Advance(TimeSpan.FromSeconds(1));
+
+            presenter.PointerOver(anchor, false);
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void Keyboard_focus_shows_the_tooltip_at_once()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+
+            presenter.Showing?.Anchor.ShouldBe(anchor);
+        }
+    }
+
+    [Fact]
+    public void Losing_keyboard_focus_hides_it()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+
+            presenter.KeyboardFocus(anchor, false);
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void Esc_hides_the_tooltip_and_is_left_to_the_window()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+
+            bool consumed = harness.Keyboard.Press(Escape);
+
+            (presenter.Showing, consumed).ShouldBe((null, false));
+        }
+    }
+
+    [Fact]
+    public void Esc_is_listened_for_only_while_a_tooltip_shows()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+            presenter.Dismiss();
+
+            harness.Keyboard.Listening(Escape).ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public void A_tooltip_with_no_key_has_no_second_part()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built("feat/x · worktree", string.Empty);
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+
+            presenter.Showing!.HasKeys.ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public void An_element_with_no_tooltip_text_shows_nothing()
+    {
+        (TooltipPresenter presenter, _, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(new ContentButton(), true);
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void Another_control_takes_the_tooltip_over()
+    {
+        (TooltipPresenter presenter, ContentButton first, Harness harness) = Built();
+        using (harness)
+        {
+            ContentButton second = new();
+            Tooltip.SetText(second, "More");
+            presenter.KeyboardFocus(first, true);
+
+            presenter.KeyboardFocus(second, true);
+            presenter.KeyboardFocus(first, false);
+
+            presenter.Showing?.Anchor.ShouldBe(second);
+        }
+    }
+
+    [Fact]
+    public void Clicking_a_watched_button_hides_its_tooltip()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.Watch(anchor);
+            presenter.KeyboardFocus(anchor, true);
+
+            anchor.Activate();
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void A_watched_button_hovered_shows_after_600_ms()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.Watch(anchor);
+
+            anchor.PointerState = ButtonPointerState.Hover;
+            harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+
+            presenter.Showing?.Anchor.ShouldBe(anchor);
+        }
+    }
+
+    [Fact]
+    public void A_watched_button_with_visible_keyboard_focus_shows_at_once()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.Watch(anchor);
+
+            anchor.KeyboardFocusVisible = true;
+
+            presenter.Showing?.Anchor.ShouldBe(anchor);
+        }
+    }
+
+    [Fact]
+    public void The_tooltip_sits_6_px_under_its_control_centred_on_it()
+    {
+        Point at = TooltipPlacement.Compute(new Rect(100, 10, 80, 28), new Size(120, 26), new Size(1440, 900));
+
+        at.ShouldBe(new Point(80, 10 + 28 + Metrics.Tooltip.Gap));
+    }
+
+    [Fact]
+    public void The_tooltip_is_kept_inside_the_window_at_its_right_edge()
+    {
+        Point at = TooltipPlacement.Compute(new Rect(1400, 10, 30, 28), new Size(120, 26), new Size(1440, 900));
+
+        at.X.ShouldBe(1440 - 120);
+    }
+
+    [Fact]
+    public void Near_the_window_bottom_the_tooltip_goes_above_its_control()
+    {
+        Point at = TooltipPlacement.Compute(new Rect(100, 870, 80, 28), new Size(120, 26), new Size(1440, 900));
+
+        at.Y.ShouldBe(870 - Metrics.Tooltip.Gap - 26);
+    }
+}

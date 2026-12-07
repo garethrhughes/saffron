@@ -160,6 +160,19 @@ public sealed class ContentButton : ContentView
         set => SetValue(DeleteCommandProperty, value);
     }
 
+    public static readonly BindableProperty KeyboardFocusVisibleProperty =
+        BindableProperty.Create(nameof(KeyboardFocusVisible), typeof(bool), typeof(ContentButton), false);
+
+    /// <summary>
+    /// Keyboard focus is on this button and shown, as the platform reports it (GTK's focus-visible: reached with the
+    /// keyboard, not a click). Its tooltip shows at once then (DQ-92).
+    /// </summary>
+    public bool KeyboardFocusVisible
+    {
+        get => (bool)GetValue(KeyboardFocusVisibleProperty);
+        set => SetValue(KeyboardFocusVisibleProperty, value);
+    }
+
     /// <summary>The button that has keyboard focus, as the platform last said; null when none of them has it.</summary>
     private static ContentButton? _keyboardFocused;
 

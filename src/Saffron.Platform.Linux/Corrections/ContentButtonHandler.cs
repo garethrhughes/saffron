@@ -16,7 +16,23 @@ namespace Saffron.Platform.Linux.Corrections;
 /// <param name="MappedProperties">Names of the view's properties that change the class or the name.</param>
 /// <param name="PointerChanged">Told whether the pointer is over the button and whether it is pressed, each time either changes.</param>
 /// <param name="FocusChanged">Told when keyboard focus enters (true) or leaves (false) the button.</param>
-public sealed record ContentButtonAdapter<TButton>(Action<TButton> Activate, Func<TButton, string> CssClass, IReadOnlyList<string> MappedProperties, Action<TButton, bool, bool>? PointerChanged = null, Action<TButton, bool>? FocusChanged = null)
+/// <param name="FocusVisibleChanged">
+/// Told when focus on the button starts or stops being shown: GTK's focus-visible, set when focus came from the keyboard,
+/// not a click (a tooltip shows at once then, DQ-92).
+/// </param>
+/// <param name="KeyShortcuts">
+/// The button's keys as the menus spell them, given to GTK as the accessible key shortcuts (aria-keyshortcuts, DQ-92);
+/// empty for none. <paramref name="KeyShortcutsProperty"/> names the property whose change re-reads it.
+/// </param>
+public sealed record ContentButtonAdapter<TButton>(
+    Action<TButton> Activate,
+    Func<TButton, string> CssClass,
+    IReadOnlyList<string> MappedProperties,
+    Action<TButton, bool, bool>? PointerChanged = null,
+    Action<TButton, bool>? FocusChanged = null,
+    Action<TButton, bool>? FocusVisibleChanged = null,
+    Func<TButton, string>? KeyShortcuts = null,
+    string? KeyShortcutsProperty = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -36,6 +52,7 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     private readonly ContentButtonAdapter<TButton> _adapter;
     private string? _appliedClass;
     private bool _focused;
+    private bool _focusVisible;
 
     public ContentButtonHandler(ContentButtonAdapter<TButton> adapter)
         : base(CreateMapper(adapter))
@@ -104,6 +121,11 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
             mapper[property] = MapCssClass;
         }
 
+        if (adapter.KeyShortcutsProperty is { } keys)
+        {
+            mapper[keys] = MapKeyShortcuts;
+        }
+
         return mapper;
     }
 
@@ -146,6 +168,14 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         }
     }
 
+    private static void MapKeyShortcuts(ContentButtonHandler<TButton> handler, TButton view)
+    {
+        if (handler._adapter.KeyShortcuts?.Invoke(view) is { } keys)
+        {
+            Gtk4Accessibility.SetKeyShortcuts(handler.PlatformView, keys);
+        }
+    }
+
     // GTK's own hover (prelight) and pressed (active) flags, so the content follows exactly what the stylesheet's
     // :hover and :active would; a filled button's content hides anything the stylesheet paints under it.
     private void OnStateFlagsChanged(Gtk.Widget sender, Gtk.Widget.StateFlagsChangedSignalArgs args)
@@ -162,6 +192,13 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         {
             _focused = focused;
             _adapter.FocusChanged?.Invoke(view, focused);
+        }
+
+        bool focusVisible = focused && flags.HasFlag(Gtk.StateFlags.FocusVisible);
+        if (focusVisible != _focusVisible)
+        {
+            _focusVisible = focusVisible;
+            _adapter.FocusVisibleChanged?.Invoke(view, focusVisible);
         }
     }
 
@@ -183,7 +220,8 @@ public static partial class Gtk4Accessibility
     private const string GtkLibrary = "libgtk-4.so.1";
     private const string GObjectLibrary = "libgobject-2.0.so.0";
 
-    // GTK_ACCESSIBLE_PROPERTY_LABEL in gtkenums.h.
+    // GTK_ACCESSIBLE_PROPERTY_KEY_SHORTCUTS and GTK_ACCESSIBLE_PROPERTY_LABEL in gtkenums.h.
+    private const int AccessiblePropertyKeyShortcuts = 3;
     private const int AccessiblePropertyLabel = 4;
 
     // G_TYPE_STRING: fundamental type 16, shifted by G_TYPE_FUNDAMENTAL_SHIFT (2).
@@ -191,6 +229,9 @@ public static partial class Gtk4Accessibility
 
     /// <summary>Sets the accessible name of <paramref name="widget"/>, as a screen reader announces it.</summary>
     public static void SetLabel(Gtk.Widget widget, string label) => SetText(widget, AccessiblePropertyLabel, label);
+
+    /// <summary>Sets the keys that activate <paramref name="widget"/>, as a screen reader announces them (aria-keyshortcuts).</summary>
+    public static void SetKeyShortcuts(Gtk.Widget widget, string keys) => SetText(widget, AccessiblePropertyKeyShortcuts, keys);
 
     /// <summary>
     /// Sets an accessible text property (GtkAccessibleProperty) of <paramref name="widget"/>. There is deliberately no reset:

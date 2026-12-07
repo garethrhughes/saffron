@@ -65,7 +65,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        ChangesButtonTooltip = $"{ChangesSentences.ChangesButton} ({services.Keyboard.Describe(ChangesChord)})";
+        ChangesKeys = services.Keyboard.Describe(ChangesChord);
         _eventsKeyCap = services.Keyboard.Describe(EventsChord);
         _deleteKeyCap = services.Keyboard.Describe(DeleteChord);
         _eventsFromMenu = new RelayCommand(EventsFromMenu);
@@ -160,8 +160,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public string ChangesButtonText { get; } = ChangesSentences.ChangesButton;
 
-    /// <summary>The key is in the tooltip, not on the button (DQ-80): "Changes (Ctrl Shift D)", or "⌘D" on macOS.</summary>
-    public string ChangesButtonTooltip { get; }
+    /// <summary>
+    /// The key is in the tooltip, not on the button (DQ-80), as its second part (DQ-92): "Ctrl Shift D", or "⌘D" on
+    /// macOS. The tooltip's name is <see cref="ChangesButtonName"/>, so the warn form says "Changes. Some weren't recorded.".
+    /// </summary>
+    public string ChangesKeys { get; }
 
     /// <summary>
     /// Some changes weren't recorded: the Changes button carries the warn dot, open or closed, and its name says so, until
