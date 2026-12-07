@@ -44,6 +44,7 @@ public static class Gtk4Backend
         AccessibleTextResetCrashes.Register(); // live drive, 2026-12-03: a reset text crashes GTK 4.22's AT-SPI bridge
         EditorTrapsTab.Register(); // gap 25
         EditorIgnoresArrangedHeight.Register(); // gap 18
+        EditorWithoutScrollerIgnoresTheWheel.Register(); // 2026-12-07: a text view with no scrolled window ignores the wheel
 
         // Gap 24's icon slot (EntryIconSlotAddsHeight) is a stylesheet rule: Gtk4Stylesheet writes it.
         return builder;
