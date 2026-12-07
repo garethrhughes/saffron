@@ -107,6 +107,29 @@ public sealed class TooltipTests
         }
     }
 
+    // L-3: the drawn tooltip is at most 360 wide; a longer name (a folder's path, a base a repository named) wraps.
+    [Fact]
+    public void A_name_wider_than_the_tooltip_allows_wraps_at_its_width()
+    {
+        double inside = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border);
+
+        TooltipLayer.NameWidth(natural: 900, keys: 0).ShouldBe(inside);
+    }
+
+    [Fact]
+    public void The_keys_take_their_room_from_the_name_and_not_the_maximum()
+    {
+        double inside = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border);
+
+        TooltipLayer.NameWidth(natural: 900, keys: 60).ShouldBe(inside - 60 - Metrics.Tooltip.KeysGap);
+    }
+
+    [Fact]
+    public void A_name_that_fits_keeps_its_own_width()
+    {
+        TooltipLayer.NameWidth(natural: 80, keys: 60).ShouldBe(-1);
+    }
+
     [Fact]
     public void The_drawn_tooltip_has_no_place_for_a_control_that_is_not_drawn()
     {

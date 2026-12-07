@@ -20,7 +20,8 @@ public sealed class TooltipLayer : Grid
     {
         InputTransparent = true;
         CascadeInputTransparent = true;
-        _name = new Label { VerticalOptions = LayoutOptions.Center };
+        // A long name (a path has no spaces) breaks at any character once it reaches the tooltip's width (L-3).
+        _name = new Label { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.CharacterWrap };
         _name.SetDynamicResource(StyleProperty, TextStyles.Tooltip);
         _name.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         _keys = new Label { VerticalOptions = LayoutOptions.Center };
@@ -92,8 +93,27 @@ public sealed class TooltipLayer : Grid
         _name.Text = showing.Text;
         _keys.Text = showing.Keys;
         _keys.IsVisible = showing.HasKeys;
+        _name.WidthRequest = -1;
         Surface.IsVisible = true;
+        if (Handler is not null)
+        {
+            double natural = ((IView)_name).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
+            double keys = showing.HasKeys ? ((IView)_keys).Measure(double.PositiveInfinity, double.PositiveInfinity).Width : 0;
+            _name.WidthRequest = NameWidth(natural, keys);
+        }
+
         Place();
+    }
+
+    /// <summary>
+    /// The name's width: its own while the tooltip fits <see cref="Metrics.Tooltip.MaxWidth"/> (-1), else what is left of
+    /// that width beside the keys, where it wraps (infosec review of the third round, L-3).
+    /// </summary>
+    public static double NameWidth(double natural, double keys)
+    {
+        double room = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border)
+            - (keys > 0 ? keys + Metrics.Tooltip.KeysGap : 0);
+        return natural > room ? room : -1;
     }
 
     /// <summary>
