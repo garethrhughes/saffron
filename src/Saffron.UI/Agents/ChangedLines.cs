@@ -3,7 +3,9 @@ namespace Saffron.UI.Agents;
 /// <summary>
 /// The lines of the Markdown view that are not in the file as saved (DQ-88: a 3 px accent bar beside each). The lines both
 /// texts start and end with are set aside first, so one edit costs a pass over the text; what is left between is compared
-/// line by line (the longest common subsequence) while it is small, and marked whole when it is not.
+/// line by line (the longest common subsequence) while it is small, and marked whole when it is not. Each line is read once,
+/// into an id (by its hash, with an equality check), and the ids are what is compared, so the cost does not grow with how
+/// long the lines are (infosec L-2 of the 2026-12-07 answers).
 /// </summary>
 public static class ChangedLines
 {
@@ -20,8 +22,9 @@ public static class ChangedLines
             return [];
         }
 
-        string[] before = saved.Split('\n');
-        string[] after = text.Split('\n');
+        Dictionary<string, int> ids = new(StringComparer.Ordinal);
+        int[] before = IdsOf(saved, ids);
+        int[] after = IdsOf(text, ids);
         int start = 0;
         while (start < before.Length && start < after.Length && before[start] == after[start])
         {
@@ -51,8 +54,27 @@ public static class ChangedLines
         return Unmatched(before.AsSpan(start, oldCount), after.AsSpan(start, newCount), start);
     }
 
+    /// <summary>Each line's id: the same text, the same id.</summary>
+    private static int[] IdsOf(string text, Dictionary<string, int> ids)
+    {
+        string[] lines = text.Split('\n');
+        int[] numbered = new int[lines.Length];
+        for (int index = 0; index < lines.Length; index++)
+        {
+            if (!ids.TryGetValue(lines[index], out int id))
+            {
+                id = ids.Count;
+                ids.Add(lines[index], id);
+            }
+
+            numbered[index] = id;
+        }
+
+        return numbered;
+    }
+
     /// <summary>The lines of <paramref name="after"/> outside a longest common subsequence with <paramref name="before"/>.</summary>
-    private static List<int> Unmatched(ReadOnlySpan<string> before, ReadOnlySpan<string> after, int offset)
+    private static List<int> Unmatched(ReadOnlySpan<int> before, ReadOnlySpan<int> after, int offset)
     {
         int rows = before.Length + 1;
         int columns = after.Length + 1;

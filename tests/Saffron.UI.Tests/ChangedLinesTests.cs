@@ -37,6 +37,26 @@ public sealed class ChangedLinesTests
         ChangedLines.Of("a\nb\nc\nd\ne\n", "a\nB\nc\nD\ne\n").ShouldBe([2, 4]);
     }
 
+    /// <summary>
+    /// Infosec L-2 (2026-12-07 answers): lines are compared as ids, each line read once, so the comparison's cost does not
+    /// grow with how long the lines are. A thousand lines of 20,000 characters that differ only at their ends, every pair
+    /// compared, would otherwise read each line a thousand times.
+    /// </summary>
+    [Fact]
+    public void Long_lines_that_differ_at_their_ends_are_compared_without_reading_each_a_thousand_times()
+    {
+        string prefix = new('x', 20_000);
+        string saved = string.Join('\n', Enumerable.Range(0, 1000).Select(index => $"{prefix}a{index:D4}"));
+        string edited = string.Join('\n', Enumerable.Range(0, 1000).Select(index => $"{prefix}b{index:D4}"));
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+
+        IReadOnlyList<int> changed = ChangedLines.Of(saved, edited);
+
+        watch.Stop();
+        changed.Count.ShouldBe(1000);
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromMilliseconds(500));
+    }
+
     [Fact]
     public void A_file_larger_than_the_exact_comparison_marks_the_middle_between_the_first_and_last_difference()
     {

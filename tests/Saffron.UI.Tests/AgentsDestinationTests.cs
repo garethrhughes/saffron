@@ -103,6 +103,8 @@ public sealed class AgentsDestinationTests : IDisposable
 
         await agents.ShowAsync();
         await harness.Ui.Until(() => agents.IsDirty);
+        harness.Time.Advance(AgentsViewModel.ChangedLinesDebounce);
+        await harness.Ui.Until(() => agents.ChangedLines.Count > 0);
 
         agents.ChangedLines.ShouldBe([3]);
         agents.Line.ShouldBe(SaveLine.Unsaved);
@@ -163,8 +165,44 @@ public sealed class AgentsDestinationTests : IDisposable
         lines[2] = lines[2] + " Edited.";
 
         Agents.Text = string.Join('\n', lines);
+        _harness.Time.Advance(AgentsViewModel.ChangedLinesDebounce);
+        await _harness.Ui.Until(() => Agents.ChangedLines.Count > 0);
 
         Agents.ChangedLines.ShouldBe([3]);
+    }
+
+    /// <summary>
+    /// Infosec L-2 (2026-12-07 answers): the changed lines are not worked out on the UI thread at each keystroke. They are
+    /// worked out once typing pauses, off it, and only the result is posted; an edit typed meanwhile replaces the one before.
+    /// </summary>
+    [Fact]
+    public async Task The_changed_lines_are_worked_out_after_typing_pauses_and_only_applied_on_the_UI_thread()
+    {
+        await ShowAsync();
+        string[] lines = Agents.Text.Split('\n');
+        List<(IReadOnlyList<int> Lines, bool Posted)> applied = [];
+        Agents.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AgentsViewModel.ChangedLines))
+            {
+                applied.Add((Agents.ChangedLines, _harness.Ui.IsPosting));
+            }
+        };
+
+        lines[2] += " Edited.";
+        Agents.Text = string.Join('\n', lines);
+        applied.ShouldBeEmpty();
+        _harness.Time.Advance(AgentsViewModel.ChangedLinesDebounce / 2);
+        lines[4] += " Edited too.";
+        Agents.Text = string.Join('\n', lines);
+        _harness.Time.Advance(AgentsViewModel.ChangedLinesDebounce / 2);
+        applied.ShouldBeEmpty();
+        _harness.Time.Advance(AgentsViewModel.ChangedLinesDebounce);
+        await _harness.Ui.Until(() => applied.Count > 0);
+
+        (IReadOnlyList<int> marked, bool posted) = applied.ShouldHaveSingleItem();
+        marked.ShouldBe([3, 5]);
+        posted.ShouldBeTrue();
     }
 
     [Fact]

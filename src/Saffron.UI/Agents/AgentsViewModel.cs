@@ -109,6 +109,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public const string CancelButton = "Cancel";
 
+    /// <summary>
+    /// How long typing pauses before the changed lines are worked out (infosec L-2 of the 2026-12-07 answers): off the UI
+    /// thread, once, for the text as it then is.
+    /// </summary>
+    public static readonly TimeSpan ChangedLinesDebounce = TimeSpan.FromMilliseconds(150);
+
     /// <summary>Save: Ctrl+S, or ⌘S on macOS (DQ-88).</summary>
     public static readonly KeyChord SaveChord = new(KeyModifiers.Primary, "S");
 
@@ -121,6 +127,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     private string _savedText = string.Empty;
     private string _version = string.Empty;
     private int _loads;
+    private ITimer? _changedLinesTimer;
+    private int _changedLinesAsked;
 
     /// <param name="place">Where the Workspace is: the project of its open thread or form, or the Scratchpad.</param>
     /// <param name="tryInThread">Opens the Workspace on a new thread of the place with the agent named chosen.</param>
@@ -245,8 +253,51 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     partial void OnTextChanged(string value)
     {
-        ChangedLines = HasDocument ? global::Saffron.UI.Agents.ChangedLines.Of(_savedText, value) : [];
+        MarkChangedLinesLater();
         MarkChanges();
+    }
+
+    /// <summary>
+    /// The gutter's changed lines for the text as it is once typing pauses (infosec L-2): worked out on the timer's thread,
+    /// and only the result posted, if no later edit asked again. No document, or the text as saved, clears them at once.
+    /// Call on the UI thread.
+    /// </summary>
+    private void MarkChangedLinesLater()
+    {
+        if (!HasDocument || string.Equals(Text, _savedText, StringComparison.Ordinal))
+        {
+            ClearChangedLines();
+            return;
+        }
+
+        int asked = Interlocked.Increment(ref _changedLinesAsked);
+        string saved = _savedText;
+        string text = Text;
+        _changedLinesTimer?.Dispose();
+        _changedLinesTimer = _services.Time.CreateTimer(
+            _ =>
+            {
+                IReadOnlyList<int> changed = global::Saffron.UI.Agents.ChangedLines.Of(saved, text);
+                _services.Ui.Post(() =>
+                {
+                    if (Volatile.Read(ref _changedLinesAsked) == asked)
+                    {
+                        ChangedLines = changed;
+                    }
+                });
+            },
+            null,
+            ChangedLinesDebounce,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>No changed line, and none still on its way. Call on the UI thread.</summary>
+    private void ClearChangedLines()
+    {
+        Interlocked.Increment(ref _changedLinesAsked);
+        _changedLinesTimer?.Dispose();
+        _changedLinesTimer = null;
+        ChangedLines = [];
     }
 
     private void MarkChanges()
@@ -317,7 +368,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         _ = AskThenAsync(leave);
     }
 
-    public void Dispose() => Hide();
+    public void Dispose()
+    {
+        Hide();
+        _changedLinesTimer?.Dispose();
+        _changedLinesTimer = null;
+    }
 
     /// <summary>Reads the place's list again; opens <paramref name="keep"/> when it is still listed, else the first agent.</summary>
     public async Task RefreshAsync(DefinitionRef? keep = null)
@@ -468,7 +524,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Status = document.Problem ?? rowProblem ?? string.Empty;
         ShowsReload = false;
         RefusedLine = null;
-        ChangedLines = [];
+        ClearChangedLines();
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShownPath));
         NotifyDirty();
@@ -500,7 +556,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Status = string.Empty;
         ShowsReload = false;
         RefusedLine = null;
-        ChangedLines = [];
+        ClearChangedLines();
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShownPath));
         Mark();
@@ -531,7 +587,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                 Status = _rowProblem ?? string.Empty;
                 ShowsReload = false;
                 RefusedLine = null;
-                ChangedLines = global::Saffron.UI.Agents.ChangedLines.Of(_savedText, Text);
+                MarkChangedLinesLater();
                 bool renamed = !Equals(saved.Ref, document.Ref);
                 if (renamed)
                 {
