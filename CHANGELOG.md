@@ -48,6 +48,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **The changed-lines check no longer fails on a busy machine.** Its test timed the comparison against 500 ms; it now counts the characters the comparison reads, so it fails only if long lines are read once per comparison again (issue #19).
 - **Unlock leaves Locked.** A successful Unlock no longer stays Locked when a check made while you typed the password said "locked" first. A keychain check started before a save or Disconnect no longer counts the saved token twice or shows a removed one as stored.
 - **A removed token stays removed.** A keychain check that finished after Disconnect could bring the token back on the card. A token found again after a locked keychain keeps its rejection, and a token put back outside Saffron is logged and saved to disk at once.
 - **A tool waiting for you no longer times out.** A thread waiting on your answer to a tool request could, rarely, end as timed out when the agent's own timer ran out just as the request came in. A timer that ran out after the request started is now ignored.

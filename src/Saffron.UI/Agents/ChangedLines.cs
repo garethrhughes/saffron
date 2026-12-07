@@ -13,16 +13,23 @@ public static class ChangedLines
     private const long MaxCells = 1_000_000;
 
     /// <summary>The 1-based numbers of the lines of <paramref name="text"/> that <paramref name="saved"/> does not have there.</summary>
-    public static IReadOnlyList<int> Of(string saved, string text)
+    public static IReadOnlyList<int> Of(string saved, string text) => Of(saved, text, StringComparer.Ordinal);
+
+    /// <summary>
+    /// <see cref="Of(string, string)"/> with the comparer that reads the lines given: a test counts the characters it reads,
+    /// so the cost is measured as work, not time (issue #19).
+    /// </summary>
+    internal static IReadOnlyList<int> Of(string saved, string text, IEqualityComparer<string> lines)
     {
         ArgumentNullException.ThrowIfNull(saved);
         ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(lines);
         if (string.Equals(saved, text, StringComparison.Ordinal))
         {
             return [];
         }
 
-        Dictionary<string, int> ids = new(StringComparer.Ordinal);
+        Dictionary<string, int> ids = new(lines);
         int[] before = IdsOf(saved, ids);
         int[] after = IdsOf(text, ids);
         int start = 0;

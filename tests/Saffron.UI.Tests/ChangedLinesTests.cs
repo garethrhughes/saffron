@@ -39,22 +39,22 @@ public sealed class ChangedLinesTests
 
     /// <summary>
     /// Infosec L-2 (2026-12-07 answers): lines are compared as ids, each line read once, so the comparison's cost does not
-    /// grow with how long the lines are. A thousand lines of 20,000 characters that differ only at their ends, every pair
-    /// compared, would otherwise read each line a thousand times.
+    /// grow with how long the lines are. A thousand lines that differ only at their ends, every pair compared, would otherwise
+    /// read each line a thousand times. The work is counted, not timed (issue #19): every character the comparison reads
+    /// through its line comparer is counted, and the count must stay within a small multiple of the texts' length.
     /// </summary>
     [Fact]
     public void Long_lines_that_differ_at_their_ends_are_compared_without_reading_each_a_thousand_times()
     {
-        string prefix = new('x', 20_000);
+        string prefix = new('x', 200);
         string saved = string.Join('\n', Enumerable.Range(0, 1000).Select(index => $"{prefix}a{index:D4}"));
         string edited = string.Join('\n', Enumerable.Range(0, 1000).Select(index => $"{prefix}b{index:D4}"));
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        CountingLineComparer comparer = new();
 
-        IReadOnlyList<int> changed = ChangedLines.Of(saved, edited);
+        IReadOnlyList<int> changed = ChangedLines.Of(saved, edited, comparer);
 
-        watch.Stop();
         changed.Count.ShouldBe(1000);
-        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromMilliseconds(500));
+        comparer.CharactersRead.ShouldBeLessThanOrEqualTo(2L * (saved.Length + edited.Length));
     }
 
     [Fact]
@@ -66,5 +66,23 @@ public sealed class ChangedLinesTests
         IReadOnlyList<int> changed = ChangedLines.Of(saved, edited);
 
         (changed[0], changed[^1], changed.Count).ShouldBe((11, 2991, 2981));
+    }
+
+    /// <summary>The ordinal comparer, counting each character it reads: a hash reads the line, an equality check reads both.</summary>
+    private sealed class CountingLineComparer : IEqualityComparer<string>
+    {
+        public long CharactersRead { get; private set; }
+
+        public bool Equals(string? x, string? y)
+        {
+            CharactersRead += (x?.Length ?? 0) + (y?.Length ?? 0);
+            return StringComparer.Ordinal.Equals(x, y);
+        }
+
+        public int GetHashCode(string obj)
+        {
+            CharactersRead += obj.Length;
+            return StringComparer.Ordinal.GetHashCode(obj);
+        }
     }
 }
