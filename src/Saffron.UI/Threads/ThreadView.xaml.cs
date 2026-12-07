@@ -59,6 +59,13 @@ public sealed partial class ThreadView : ContentView
     // nor a column that is 0 while hidden.
     private void ShowPanel()
     {
+        // Set first: lying over the thread while a request waits closes the panel (M-1), so what is open is read after.
+        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowWidth(), Metrics.DiffPanel.Width);
+        if (_thread is not null && Width > 0)
+        {
+            _thread.PanelOverlays = placement.Overlays;
+        }
+
         bool changes = _thread is { IsChangesOpen: true };
         bool events = _thread is { IsEventsOpen: true };
         bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus);
@@ -66,12 +73,6 @@ public sealed partial class ThreadView : ContentView
         {
             // Closed or switched from inside it (the chord): focus goes where it was before it came into the panel, the composer (X2c-C4).
             Composer.FocusInput();
-        }
-
-        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowWidth(), Metrics.DiffPanel.Width);
-        if (_thread is not null && Width > 0)
-        {
-            _thread.PanelOverlays = placement.Overlays;
         }
 
         bool open = changes || events;

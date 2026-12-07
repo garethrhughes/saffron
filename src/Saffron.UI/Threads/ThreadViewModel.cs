@@ -400,6 +400,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool PanelOverlays { get; set; }
 
+    partial void OnPanelOverlaysChanged(bool value) => _ = CloseOverlayOverRequest();
+
+    /// <summary>
+    /// The panel over the thread would hide the right of a waiting approval card while its Allow buttons stay live
+    /// (infosec review of the third round, M-1). While a request waits in the shown thread it closes, and the screen
+    /// reader is told; opening it over the thread then closes it again with the same sentence. It never reopens by
+    /// itself. The docked panel hides nothing and is left open.
+    /// </summary>
+    private bool CloseOverlayOverRequest()
+    {
+        if (!_isShown || _approval is null || !PanelOverlays || !ChangesPanel.IsOpen)
+        {
+            return false;
+        }
+
+        string view = ChangesPanel.View == ThreadPanelView.Events ? EventsViewText : ChangesViewText;
+        ChangesPanel.IsOpen = false;
+        Announced?.Invoke(RunSentences.PanelClosedForRequest(view));
+        return true;
+    }
+
     /// <summary>The close button of the panel over the thread (DQ-91; Details).</summary>
     [RelayCommand]
     private void ClosePanel() => ChangesPanel.IsOpen = false;
@@ -439,6 +460,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     private void FollowChangesPanel()
     {
+        if (CloseOverlayOverRequest())
+        {
+            return;
+        }
+
         OnPropertyChanged(nameof(IsPanelOpen));
         OnPropertyChanged(nameof(IsChangesOpen));
         OnPropertyChanged(nameof(IsEventsOpen));
@@ -892,6 +918,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             Announced?.Invoke(RunSentences.AgentWaiting);
         }
+
+        _ = CloseOverlayOverRequest();
     }
 
     /// <summary>Shows <paramref name="card"/> as the last row, in place of any card before it, or removes the card when null.</summary>

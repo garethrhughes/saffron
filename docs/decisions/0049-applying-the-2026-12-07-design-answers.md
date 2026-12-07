@@ -58,8 +58,21 @@ something new for, so the earlier records they amend stay true.
 
 ## Third round (DELTA-2026-12-07-design-answers-3.md)
 
-- DQ-95: a list of more than `ChangesOptions.MostListedFiles` (20,000, a capture's most paths) is too many to list, and
-  `ChangesSnapshot.MostListed` carries that bound for the sentence; a listing past its 32 MiB output first carries 0
-  and keeps "Too many files changed to list."
+- DQ-95: `ChangesOptions.MostListedFiles` (20,000) is the wording's threshold, applied after the list is read: a list
+  of more files is shown as too many to list, and `ChangesSnapshot.MostListed` carries that number for the sentence.
+  It does not bound the read; the read is bounded by git's 32 MiB output cap, and a listing past that cap carries 0
+  and keeps "Too many files changed to list." (infosec review of the third round, I-1).
 - DQ-105: `IProviderSettings.WithdrawGitAsync` ("Stop using it") clears the `git.consent` setting and resolves git with
-  no say-so, so an older git chosen by you asks again (ADR 0045); a git nobody chose is answered as it is.
+  no say-so, so an older git chosen by you asks again (ADR 0045); a git nobody chose is answered as it is. Check again,
+  Use this git anyway and Stop using it take one gate in `ProviderSettingsService` across the setting and the resolve;
+  inside it Allow goes ahead only while the same git (path, version, digest) still asks, and Stop using it only while
+  it is still chosen anyway; `GitRuntime` keeps only the latest-started resolve (infosec review, L-1).
+- DQ-91, a deviation (infosec review of the third round, M-1): the panel over the thread would hide the right of a
+  waiting approval card while Allow once and Always allow stay live. So while a request waits in the shown thread,
+  the panel over the thread closes and the screen reader is told "Changes closed so you can see the request" (or
+  "Events ..."); opening it over the thread while the request waits closes it again with the same sentence (the
+  plainest of the two choices: a window under 1180 has no room to dock it). It never reopens by itself. "Clicking the
+  thread doesn't close it" is unchanged: only a waiting request closes it, and the docked panel is left open.
+- DQ-92 (infosec review, L-3): the location chip's tooltip, drawn, is at most 360 wide and wraps (design question:
+  the designer's maximum width); the base branch and folder in it are cleaned of hidden characters in Core.
+- DQ-104's JSON view (infosec review, I-2) shows at most 64 KiB of characters, then "And N more characters."
