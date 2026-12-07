@@ -1,7 +1,7 @@
 # 0013 — Slice 4a: workflow files and agent steps
 
 **Date:** 2026-12-07
-**Status:** Part-built (parser, listing, storage, payloads); paused by the owner on 2026-12-07 until slice 3 is code-reviewed.
+**Status:** Part-built (parser, listing, storage, payloads); paused on 2026-12-07 for slice 3's code review, resumed the same day through `create-feature`.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Next slice", after slice 3e. The split is
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md). The decisions below are taken on his behalf and accepted on record under
 [ADR 0042](../decisions/0042-what-comes-to-the-owner.md). Each one follows the approved format
