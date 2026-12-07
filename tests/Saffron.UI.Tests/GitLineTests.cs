@@ -18,7 +18,7 @@ public sealed class GitLineTests
     public async Task Opening_the_page_reads_git_without_searching_again()
     {
         using Harness harness = new();
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.RefreshAsync();
 
@@ -30,7 +30,7 @@ public sealed class GitLineTests
     public async Task A_ready_git_shows_where_it_was_found_with_a_tick_and_no_check_again()
     {
         using Harness harness = new();
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.RefreshAsync();
 
@@ -41,7 +41,7 @@ public sealed class GitLineTests
     public async Task Check_again_asks_for_git_to_be_found_again()
     {
         using Harness harness = new();
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
@@ -50,7 +50,7 @@ public sealed class GitLineTests
     }
 
     [Theory]
-    [InlineData(GitState.NotFound, "Not found", "Scratchpad threads don't need git. For worktrees in a project, install git 2.35.2 or later, then Check again.")]
+    [InlineData(GitState.NotFound, "Not found", "Saffron can't find git, so projects work in the folder directly and changes aren't recorded. Install git, then Check again.")]
     [InlineData(GitState.NotSafe, "Not safe to run", "Another account can change this git, so Saffron won't run it. Projects work in the folder directly until it's fixed.")]
     [InlineData(GitState.Changed, "Changed", "The git file changed after Saffron checked it. Check again to look at it afresh.")]
     [InlineData(GitState.Script, "Not safe to run", "This git is a script, not a program, so Saffron won't run it.")]
@@ -59,25 +59,25 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(state, null);
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
         (line.IsReady, line.StatusText, line.Sentence, line.HasVersion, line.ShowsCheckAgain).ShouldBe((false, status, sentence, false, true));
     }
 
-    /// <summary>The frame draws a git that was not found as a neutral ring, and one Saffron refuses as a cross.</summary>
+    /// <summary>DQ-105 (frame Details): a git that was not found is a danger cross, as one Saffron refuses is.</summary>
     [Theory]
-    [InlineData(GitState.NotFound, StatusMarkKind.Waiting, false)]
+    [InlineData(GitState.NotFound, StatusMarkKind.Stopped, true)]
     [InlineData(GitState.NotSafe, StatusMarkKind.Stopped, true)]
     [InlineData(GitState.Changed, StatusMarkKind.Stopped, true)]
     [InlineData(GitState.Script, StatusMarkKind.Stopped, true)]
     [InlineData(GitState.NoVersion, StatusMarkKind.Stopped, true)]
-    public async Task Not_found_is_neutral_and_a_refusal_is_danger(GitState state, StatusMarkKind mark, bool danger)
+    public async Task Not_found_and_a_refusal_are_danger(GitState state, StatusMarkKind mark, bool danger)
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(state, "2.47.1", "/opt/tools/bin/git");
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
@@ -93,7 +93,7 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, "2.34.1", "/usr/bin/git");
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
@@ -109,7 +109,7 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, null, "/usr/bin/git");
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
@@ -124,13 +124,132 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(GitState.Unconfirmed, "2.34.1", "/usr/bin/git");
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
         await line.CheckAgainAsync();
 
         await line.UseAnywayAsync();
 
         harness.World.Providers.GitAllowances.ShouldBe(1);
-        (line.IsReady, line.ShowsUseAnyway, line.Note).ShouldBe((true, false, "older than 2.35.2, chosen by you"));
+        (line.IsReady, line.ShowsUseAnyway, line.Sentence).ShouldBe((true, false, "Older than 2.35.2, chosen by you."));
+    }
+
+    /// <summary>DQ-105 (frame Details): an older git chosen by you is Ready with its version, its sentence and Stop using it.</summary>
+    [Fact]
+    public async Task An_older_git_chosen_by_you_is_ready_says_so_and_offers_stop_using_it()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Ready, "2.34.1", "/usr/bin/git", ChosenAnyway: true);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+
+        await line.RefreshAsync();
+
+        (line.StatusText, line.Mark, line.VersionText, line.HasSentence, line.ShowsCheckAgain, line.ShowsStopUsing)
+            .ShouldBe(("Ready", StatusMarkKind.Done, "2.34.1", true, false, true));
+    }
+
+    [Fact]
+    public async Task A_git_of_unknown_version_chosen_by_you_says_so()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Ready, null, "/usr/bin/git", ChosenAnyway: true);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+
+        await line.RefreshAsync();
+
+        line.Sentence.ShouldBe("Version not known, chosen by you.");
+    }
+
+    [Fact]
+    public async Task Stop_using_it_asks_the_engine_and_returns_to_the_warning()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.Ready, "2.34.1", "/usr/bin/git", ChosenAnyway: true);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+        await line.RefreshAsync();
+
+        await line.StopUsingAsync();
+
+        harness.World.Providers.GitWithdrawals.ShouldBe(1);
+        (line.IsWarn, line.ShowsUseAnyway, line.ShowsStopUsing).ShouldBe((true, true, false));
+    }
+
+    [Fact]
+    public async Task A_ready_git_nobody_chose_has_no_sentence_and_nothing_to_press()
+    {
+        using Harness harness = new();
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+
+        await line.RefreshAsync();
+
+        (line.HasSentence, line.ShowsCheckAgain, line.ShowsStopUsing).ShouldBe((false, false, false));
+    }
+
+    /// <summary>DQ-105 (frame Details): a script and a git with no version show no version, whatever was read.</summary>
+    [Theory]
+    [InlineData(GitState.Script)]
+    [InlineData(GitState.NoVersion)]
+    public async Task A_script_or_a_git_with_no_version_shows_no_version(GitState state)
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(state, "2.47.1", "/home/someone/bin/git");
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+
+        await line.CheckAgainAsync();
+
+        line.HasVersion.ShouldBeFalse();
+    }
+
+    /// <summary>DQ-105 (frame Details): a check that takes longer than 300 ms says Checking, with nothing to press.</summary>
+    [Fact]
+    public async Task A_slow_check_says_checking_after_300_ms_with_nothing_to_press()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.NotFound, null);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+        await line.RefreshAsync();
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Providers.GitCheckHeld = held.Task;
+
+        Task checking = line.CheckAgainAsync();
+        harness.Time.Advance(TimeSpan.FromMilliseconds(GitLineViewModel.CheckingDelayMilliseconds));
+
+        (line.IsChecking, line.StatusText, line.Mark, line.HasSentence, line.ShowsCheckAgain)
+            .ShouldBe((true, "Checking", StatusMarkKind.None, false, false));
+        held.SetResult();
+        await checking;
+    }
+
+    [Fact]
+    public async Task A_quick_check_never_says_checking()
+    {
+        using Harness harness = new();
+        harness.World.Providers.Git = new GitCard(GitState.NotFound, null);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Providers.GitCheckHeld = held.Task;
+
+        Task checking = line.CheckAgainAsync();
+        harness.Time.Advance(TimeSpan.FromMilliseconds(GitLineViewModel.CheckingDelayMilliseconds - 1));
+
+        line.IsChecking.ShouldBeFalse();
+        held.SetResult();
+        await checking;
+    }
+
+    [Fact]
+    public async Task The_answer_ends_checking()
+    {
+        using Harness harness = new();
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Providers.GitCheckHeld = held.Task;
+        Task checking = line.CheckAgainAsync();
+        harness.Time.Advance(TimeSpan.FromMilliseconds(GitLineViewModel.CheckingDelayMilliseconds));
+
+        held.SetResult();
+        await checking;
+
+        (line.IsChecking, line.StatusText).ShouldBe((false, "Ready"));
     }
 
     [Theory]
@@ -144,11 +263,11 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(state, "2.47.1", "/usr/bin/git");
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
-        (line.ShowsUseAnyway, line.HasNote).ShouldBe((false, false));
+        line.ShowsUseAnyway.ShouldBeFalse();
     }
 
     [Fact]
@@ -156,11 +275,11 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(GitState.NotFound, null);
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
-        line.PathText.ShouldBe("Looked in your PATH");
+        line.PathText.ShouldBe("Not on your PATH");
     }
 
     [Fact]
@@ -168,7 +287,7 @@ public sealed class GitLineTests
     {
         using Harness harness = new();
         harness.World.Providers.Git = new GitCard(GitState.NotSafe, "2.47.1", "/opt/tools/bin/git");
-        GitLineViewModel line = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel line = new(harness.World.Providers, harness.Ui, harness.Time);
 
         await line.CheckAgainAsync();
 
@@ -179,7 +298,7 @@ public sealed class GitLineTests
     public async Task Opening_providers_reads_the_git_line()
     {
         using Harness harness = new();
-        SettingsViewModel settings = new(harness.Providers, new GitLineViewModel(harness.World.Providers, harness.Ui));
+        SettingsViewModel settings = new(harness.Providers, new GitLineViewModel(harness.World.Providers, harness.Ui, harness.Time));
 
         await settings.RefreshAsync();
 
@@ -192,7 +311,7 @@ public sealed class GitLineTests
     public void Git_is_one_card_of_its_own_under_the_providers()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Providers)!);
-        GitLineViewModel git = new(harness.World.Providers, harness.Ui);
+        GitLineViewModel git = new(harness.World.Providers, harness.Ui, harness.Time);
 
         SettingsViewModel settings = new(harness.Providers, git);
 

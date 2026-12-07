@@ -59,3 +59,5 @@ something new for, so the earlier records they amend stay true.
 - DQ-95: a list of more than `ChangesOptions.MostListedFiles` (20,000, a capture's most paths) is too many to list, and
   `ChangesSnapshot.MostListed` carries that bound for the sentence; a listing past its 32 MiB output first carries 0
   and keeps "Too many files changed to list."
+- DQ-105: `IProviderSettings.WithdrawGitAsync` ("Stop using it") clears the `git.consent` setting and resolves git with
+  no say-so, so an older git chosen by you asks again (ADR 0045); a git nobody chose is answered as it is.

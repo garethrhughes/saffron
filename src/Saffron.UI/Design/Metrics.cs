@@ -993,6 +993,11 @@ public static class Metrics
         public const double BadgePaddingHorizontal = 7;
         public const double StatusGap = 6;
         public const double StatusTickSize = 11;
+
+        /// <summary>The Git row's Checking spinner (frame Details, DQ-105): 12 px, a 24-unit box at stroke 2.4.</summary>
+        public const double CheckingSpinnerSize = 12;
+        public const double CheckingSpinnerViewBox = 24;
+        public const double CheckingSpinnerStroke = 2.4;
         public const double ModelChipGap = 6;
         public const double ModelChipPaddingVertical = 3;
         public const double ModelChipPaddingHorizontal = 10;

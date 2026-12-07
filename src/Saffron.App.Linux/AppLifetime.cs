@@ -117,7 +117,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             {
                 Clipboard = services.GetService<IClipboardWriter>(),
             },
-            new SettingsViewModel(providers, new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui)));
+            new SettingsViewModel(providers, new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui, TimeProvider.System)));
     }
 
     [LoggerMessage(EventId = 2100, Level = LogLevel.Error, Message = "No engine is registered in this build; showing the start-up error")]

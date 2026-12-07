@@ -66,6 +66,9 @@ public static class IconPaths
     /// <summary>Three quarters of a ring in a 14-unit box, stroke 2: the spinner in Start thread (DQ-54).</summary>
     public const string Spinner = "M7 1a6 6 0 1 0 6 6";
 
+    /// <summary>Three quarters of a ring in a 24-unit box: the Git row's Checking spinner (frame Details, DQ-105).</summary>
+    public const string CheckingSpinner = "M12 3a9 9 0 1 0 9 9";
+
     /// <summary>docs/design/WsNew.dc.html: the return icon in the key cap beside Start thread (delta 2026-12-01, item 3).</summary>
     public const string Return = "M20 5v7a3 3 0 0 1-3 3H5|m9 11-4 4 4 4";
 
