@@ -82,7 +82,7 @@ internal sealed class TempFolder : IDisposable
 }
 
 /// <summary>A watchdog that records instead of killing anything.</summary>
-internal sealed class RecordingWatchdog(bool ownsSessionGroup) : IGroupWatchdog
+internal sealed class RecordingWatchdog(bool ownsSessionGroup, Exception? killFails = null) : IGroupWatchdog
 {
     private readonly TaskCompletionSource _fired = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -104,5 +104,13 @@ internal sealed class RecordingWatchdog(bool ownsSessionGroup) : IGroupWatchdog
 
     public bool HasFired => _fired.Task.IsCompleted;
 
-    public void KillOwnGroup() => _fired.TrySetResult();
+    /// <summary>Records the kill; throws <c>killFails</c> after it when one was given.</summary>
+    public void KillOwnGroup()
+    {
+        _fired.TrySetResult();
+        if (killFails is not null)
+        {
+            throw killFails;
+        }
+    }
 }

@@ -402,6 +402,9 @@
           "Saffron.Core": "[0.1.0, )"
         }
       },
+      "saffron.testing": {
+        "type": "Project"
+      },
       "Microsoft.Extensions.Logging": {
         "type": "CentralTransitive",
         "requested": "[11.0.0, )",

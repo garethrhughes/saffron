@@ -123,6 +123,38 @@ public sealed class BridgeHostTests
     }
 
     [Fact]
+    public async Task A_watchdog_that_throws_when_it_fires_does_not_fault_the_bridges_exit()
+    {
+        await using FakeHubSocket hub = new();
+        RecordingWatchdog watchdog = new(ownsSessionGroup: true, killFails: new InvalidOperationException("kill failed"));
+        HostSession bridge = new(hub.Endpoint, Capability, watchdog);
+        await WelcomeAsync(hub);
+
+        await hub.CloseConnectionAsync();
+        await watchdog.Fired.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
+
+        (await bridge.CloseInputAsync()).ShouldBe(0);
+        await bridge.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_standard_error_that_is_gone_does_not_fault_the_bridges_exit_and_the_watchdog_still_fires()
+    {
+        await using FakeHubSocket hub = new();
+        RecordingWatchdog watchdog = new(ownsSessionGroup: true);
+        StringWriter closed = new();
+        closed.Dispose();
+        HostSession bridge = new(hub.Endpoint, Capability, watchdog, closed);
+        await WelcomeAsync(hub);
+
+        await hub.CloseConnectionAsync();
+        await watchdog.Fired.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
+
+        (await bridge.CloseInputAsync()).ShouldBe(0);
+        await bridge.DisposeAsync();
+    }
+
+    [Fact]
     public async Task The_watchdog_stays_still_when_the_bridge_is_not_in_its_sessions_group()
     {
         await using FakeHubSocket hub = new();
@@ -214,8 +246,9 @@ public sealed class BridgeHostTests
         private readonly StreamReader _reader;
         private readonly Stream _inputWriter;
 
-        public HostSession(string? endpoint, string? capability, IGroupWatchdog watchdog)
+        public HostSession(string? endpoint, string? capability, IGroupWatchdog watchdog, StringWriter? error = null)
         {
+            Error = error ?? new StringWriter();
             _inputWriter = _input.Writer.AsStream();
             _reader = new StreamReader(_output.Reader.AsStream(), Encoding.UTF8);
             Running = BridgeHost.RunAsync(
@@ -223,7 +256,7 @@ public sealed class BridgeHostTests
                 _input.Reader.AsStream(), _output.Writer.AsStream(), Error, watchdog, CancellationToken.None);
         }
 
-        public StringWriter Error { get; } = new();
+        public StringWriter Error { get; }
 
         public Task<int> Running { get; }
 

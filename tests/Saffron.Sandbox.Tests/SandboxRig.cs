@@ -12,6 +12,8 @@ namespace Saffron.Sandbox.Tests;
 /// </summary>
 internal sealed class SandboxRig : IDisposable
 {
+    private readonly List<string> _tags = [];
+
     public SandboxRig()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists(LinuxCommandSandbox.BwrapPath), "bwrap is not installed at " + LinuxCommandSandbox.BwrapPath + ".");
@@ -62,29 +64,7 @@ internal sealed class SandboxRig : IDisposable
     /// Issue #19: a watch on every host process whose command line holds <paramref name="tag"/> now, each opened while it
     /// still holds the tag (a pid reused after it ended is never watched).
     /// </summary>
-    public static List<ProcessExitHandle> Watch(string tag)
-    {
-        List<ProcessExitHandle> watched = [];
-        foreach (int pid in Running(tag))
-        {
-            ProcessExitHandle? handle = ProcessExit.Watch(pid);
-            if (handle is null)
-            {
-                continue;
-            }
-
-            if (Holds(pid, tag))
-            {
-                watched.Add(handle);
-            }
-            else
-            {
-                handle.Dispose();
-            }
-        }
-
-        return watched;
-    }
+    public static List<ProcessExitHandle> Watch(string tag) => ProcessExit.WatchTagged(tag);
 
     /// <summary>Completes when every process in <paramref name="watched"/> has ended, on the kernel's signal; fails when one does not.</summary>
     public static async Task EndedAsync(List<ProcessExitHandle> watched)
@@ -103,41 +83,22 @@ internal sealed class SandboxRig : IDisposable
     public static Task GoneAsync(string tag) => EndedAsync(Watch(tag));
 
     /// <summary>The pids of host processes whose command line holds <paramref name="tag"/>.</summary>
-    public static List<int> Running(string tag)
+    public static List<int> Running(string tag) => ProcessExit.Tagged(tag);
+
+    /// <summary>
+    /// A tag unique to this test for the processes it starts: whatever still holds it when the test ends, passed or
+    /// failed, is killed then, so a held command never outlives its test (corrections-log pattern 9).
+    /// </summary>
+    public string NewTag(string prefix)
     {
-        List<int> found = [];
-        foreach (string folder in Directory.EnumerateDirectories("/proc"))
-        {
-            if (!int.TryParse(Path.GetFileName(folder), out int pid) || pid == Environment.ProcessId)
-            {
-                continue;
-            }
-
-            if (Holds(pid, tag))
-            {
-                found.Add(pid);
-            }
-        }
-
-        return found;
-    }
-
-    /// <summary>True when the command line of <paramref name="pid"/> holds <paramref name="tag"/> (a process that has ended has none).</summary>
-    private static bool Holds(int pid, string tag)
-    {
-        try
-        {
-            return File.ReadAllText($"/proc/{pid}/cmdline").Contains(tag, StringComparison.Ordinal);
-        }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-        {
-            // Gone, or not ours.
-            return false;
-        }
+        string tag = prefix + Guid.NewGuid().ToString("N")[..8];
+        _tags.Add(tag);
+        return tag;
     }
 
     public void Dispose()
     {
+        _tags.ForEach(ProcessExit.KillTagged);
         try
         {
             Directory.Delete(Root, recursive: true);

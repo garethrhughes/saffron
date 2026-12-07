@@ -70,3 +70,8 @@ None.
 
 - Issue #19 is the list; grep afresh, since slice 4a added tests. The `ChangedLines` one is already fixed (4a1030f).
 - Commits go straight to `main` (the owner's standing choice).
+- `RealProcessTests` (the CLI adapter's tree kill on a real process) now runs on Linux only: it waits on a pidfd, which macOS
+  does not have. When the macOS CI job returns, restore a macOS check of the tree kill (for example a kqueue `EVFILT_PROC`
+  wait on the child) so that path is tested again.
+- A process a test holds blocked (on a FIFO or an endless sleep) carries a tag unique to the test in its command line, and the
+  test's end kills whatever still holds it (`ProcessExit.KillTagged`), so a red run never leaves one running.

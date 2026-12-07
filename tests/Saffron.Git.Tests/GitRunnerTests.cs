@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -66,6 +67,8 @@ public sealed class GitRunnerTests
         // run is cancelled then. The runner says when, the shell killed and gone, it starts waiting for the streams, and the
         // stray is let go (through a second FIFO) only after that. The runner says again when the wait is over; whether the
         // stray had let go by then is taken at that moment. A wait that does not wait is over before the stray is let go.
+        // The shell then blocks on a third FIFO no one writes, not on a sleep, so both it and the stray keep the folder's
+        // path in their command lines: whatever still holds it when the test ends, passed or failed, is killed then.
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
         string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
         try
@@ -73,14 +76,16 @@ public sealed class GitRunnerTests
             string left = Path.Combine(folder, "let-go");
             string started = Path.Combine(folder, "started");
             string hold = Path.Combine(folder, "hold");
+            string never = Path.Combine(folder, "never");
             MakeFifo(started);
             MakeFifo(hold);
+            MakeFifo(never);
             using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
             TaskCompletionSource observing = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource<bool> letGoWhenObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             Task<GitRun> run = Runner(observingStreams: () => observing.TrySetResult(), streamsObserved: () => letGoWhenObserved.TrySetResult(File.Exists(left))).RunAsync(
-                Shell, "test", ["-c", "( ( read -r _ < \"$3\"; : > \"$1\" ) & ); echo $$ > \"$2\"; exec sleep infinity", "sh", left, started, hold], readOnly: true, [], Patience, cancel.Token);
+                Shell, "test", ["-c", "( ( read -r _ < \"$3\"; : > \"$1\" ) & ); echo $$ > \"$2\"; read -r _ < \"$4\"", "sh", left, started, hold, never], readOnly: true, [], Patience, cancel.Token);
             await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience, Token);
             await cancel.CancelAsync();
 
@@ -92,6 +97,11 @@ public sealed class GitRunnerTests
         }
         finally
         {
+            if (OperatingSystem.IsLinux())
+            {
+                ProcessExit.KillTagged(folder);
+            }
+
             Directory.Delete(folder, recursive: true);
         }
     }

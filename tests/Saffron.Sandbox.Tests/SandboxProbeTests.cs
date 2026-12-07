@@ -440,7 +440,7 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task P2_a_command_that_escapes_its_session_leaves_nothing_behind()
     {
-        string tag = "saffronp2" + Guid.NewGuid().ToString("N")[..8];
+        string tag = _rig.NewTag("saffronp2");
 
         // The escapee says it runs under its tag through a FIFO the command waits on, then blocks on another that no one
         // ever writes: it never ends by itself, and the command ends only once it is there (issue #19).
@@ -454,7 +454,7 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task P3_killing_the_sandbox_mid_command_ends_the_whole_tree()
     {
-        string tag = "saffronp3" + Guid.NewGuid().ToString("N")[..8];
+        string tag = _rig.NewTag("saffronp3");
         // Each tagged process says "up" once it runs under its tag, then blocks on a FIFO that no one ever writes (issue #19).
         await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, ["-c", $$"""
             mkfifo /tmp/hold
@@ -472,7 +472,7 @@ public sealed class SandboxProbeTests : IDisposable
         List<ProcessExitHandle> watched = SandboxRig.Watch(tag);
         watched.Count.ShouldBeGreaterThanOrEqualTo(3);
         process.Kill();
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken);
         await SandboxRig.EndedAsync(watched);
         SandboxRig.Running(tag).ShouldBeEmpty();
     }
@@ -585,12 +585,17 @@ public sealed class SandboxProbeTests : IDisposable
         result.ForModel.ShouldBe("Exit code 3\nout\nerr");
     }
 
-    // The timeout only turns a command that is never killed into a failure (the command never ends by itself).
-    [Fact(Timeout = 30_000)]
+    [Fact]
     public async Task A_timeout_kills_the_command_and_keeps_what_it_wrote()
     {
         // The command never ends by itself (a sleep with no end, not a delay): the one-second timeout is what is under test.
-        CommandResult result = await _rig.Runner.RunAsync(_rig.Policy, "echo before; sleep infinity; echo after", _rig.Work, TimeSpan.FromSeconds(1), null, TestContext.Current.CancellationToken);
+        // The sleep is tagged, so the rig kills it when the test ends should the timeout not. The hang guard only turns a
+        // command that is never killed into a failure, inside the test, so the rig's Dispose still runs (it does not after
+        // a test timeout).
+        string tag = _rig.NewTag("saffrontimeout");
+        CommandResult result = await _rig.Runner.RunAsync(
+            _rig.Policy, $"echo before; bash -c 'exec -a {tag} sleep infinity'; echo after", _rig.Work, TimeSpan.FromSeconds(1), null, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         result.TimedOut.ShouldBeTrue();
         result.ExitCode.ShouldBeNull();
@@ -600,7 +605,7 @@ public sealed class SandboxProbeTests : IDisposable
     [Fact]
     public async Task Cancelling_kills_the_command()
     {
-        string tag = "saffroncancel" + Guid.NewGuid().ToString("N")[..8];
+        string tag = _rig.NewTag("saffroncancel");
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         TaskCompletionSource up = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -613,7 +618,7 @@ public sealed class SandboxProbeTests : IDisposable
         watched.ShouldNotBeEmpty();
         await stop.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(running);
+        await Should.ThrowAsync<OperationCanceledException>(running.WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken));
         await SandboxRig.EndedAsync(watched);
         SandboxRig.Running(tag).ShouldBeEmpty();
     }

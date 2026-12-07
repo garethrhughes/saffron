@@ -82,7 +82,8 @@ public sealed class RealProcessTests : IDisposable
                 events.Add(providerEvent);
 
                 // The stand-in writes its init (this SessionStarted) only once its child runs and both pids are written.
-                child = ProcessExit.Watch(ReadPid("child-pid").ShouldNotBeNull());
+                // The child blocks until it is killed, so it runs now: a watch on it is never null.
+                child = ProcessExit.Watch(ReadPid("child-pid").ShouldNotBeNull()).ShouldNotBeNull();
                 await stop.CancelAsync();
             }
         });
@@ -97,9 +98,9 @@ public sealed class RealProcessTests : IDisposable
         // The stream ends only after the adapter has waited for the process it killed, so the script is gone
         // by now. Its child was killed in the same call; its end is the kernel's signal on its pidfd.
         IsAlive(own).ShouldBeFalse();
-        using (child)
+        using (child.ShouldNotBeNull())
         {
-            await EndedAsync(child);
+            await child.EndedAsync(HangGuard);
         }
 
         string[] ending = [.. _log.Lines.Where(line => line.Contains("tree killed", StringComparison.Ordinal) || line.Contains("CLI process exited", StringComparison.Ordinal))];
@@ -116,14 +117,14 @@ public sealed class RealProcessTests : IDisposable
 
         SetMode("grandchild");
 
-        List<ProcessExitHandle?> watched = await CancelOnceStartedAsync("child-pid", "grandchild-pid");
+        List<ProcessExitHandle> watched = await CancelOnceStartedAsync("child-pid", "grandchild-pid");
 
         IsAlive(ReadPid("own-pid").ShouldNotBeNull()).ShouldBeFalse();
-        foreach (ProcessExitHandle? descendant in watched)
+        foreach (ProcessExitHandle descendant in watched)
         {
             using (descendant)
             {
-                await EndedAsync(descendant);
+                await descendant.EndedAsync(HangGuard);
             }
         }
 
@@ -232,29 +233,26 @@ public sealed class RealProcessTests : IDisposable
 
     /// <summary>
     /// Streams a turn and stops it at its SessionStarted, which the stand-in writes only once its children run and their pid
-    /// files are written; returns, when the stream has ended, a watch on each process named in <paramref name="pidFiles"/>
-    /// (null for one already gone), opened while it still ran.
+    /// files are written; returns, when the stream has ended, a watch on each process named in <paramref name="pidFiles"/>,
+    /// opened while it still ran (each blocks until it is killed, so none is gone yet).
     /// </summary>
-    private async Task<List<ProcessExitHandle?>> CancelOnceStartedAsync(params string[] pidFiles)
+    private async Task<List<ProcessExitHandle>> CancelOnceStartedAsync(params string[] pidFiles)
     {
         using CancellationTokenSource stop = new();
-        List<ProcessExitHandle?> watched = [];
+        List<ProcessExitHandle> watched = [];
         await Should.ThrowAsync<OperationCanceledException>(async () =>
         {
             await foreach (ProviderEvent providerEvent in Provider().StreamAsync(Request(), new StubTurnHost(), stop.Token))
             {
                 providerEvent.ShouldBeOfType<SessionStarted>();
                 ReadPid("own-pid").ShouldNotBeNull();
-                watched.AddRange(pidFiles.Select(file => ProcessExit.Watch(ReadPid(file).ShouldNotBeNull())));
+                watched.AddRange(pidFiles.Select(file => ProcessExit.Watch(ReadPid(file).ShouldNotBeNull()).ShouldNotBeNull()));
                 await stop.CancelAsync();
             }
         });
 
         return watched;
     }
-
-    /// <summary>Completes when the watched process has ended; a null watch is a process that had ended before it was opened.</summary>
-    private static Task EndedAsync(ProcessExitHandle? watched) => watched?.EndedAsync(HangGuard) ?? Task.CompletedTask;
 
     private int? ReadPid(string file)
     {

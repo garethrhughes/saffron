@@ -61,7 +61,7 @@ public static class BridgeHost
                             await ReportAsync(error, BridgeCodes.HubLost).ConfigureAwait(false);
                         }
 
-                        Watch(server, watchdog);
+                        WatchAfterLoss(server, watchdog);
                     },
                     CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
             }
@@ -84,6 +84,24 @@ public static class BridgeHost
         }
     }
 
+    /// <summary>
+    /// The watch once the hub has gone. It is the last thing the bridge does and the exit waits on it, so a kill that
+    /// fails leaves the group to the runtime and never turns the bridge's exit into a crash.
+    /// </summary>
+    private static void WatchAfterLoss(McpServer server, IGroupWatchdog watchdog)
+    {
+        try
+        {
+            Watch(server, watchdog);
+        }
+#pragma warning disable CA1031 // Whatever the kill throws, the bridge still exits 0 (issue #19 review).
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Nothing to report to: the app is gone, and standard error may be too.
+        }
+    }
+
     private static async Task ReportAsync(TextWriter error, string code)
     {
         try
@@ -91,7 +109,7 @@ public static class BridgeHost
             await error.WriteLineAsync(code).ConfigureAwait(false);
             await error.FlushAsync().ConfigureAwait(false);
         }
-        catch (IOException)
+        catch (Exception failure) when (failure is IOException or ObjectDisposedException)
         {
             // Nobody reads our standard error any more.
         }

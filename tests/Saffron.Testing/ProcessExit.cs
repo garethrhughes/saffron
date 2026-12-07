@@ -18,6 +18,7 @@ public static partial class ProcessExit
     private const short PollInvalid = 0x020;
     private const int NoSuchProcess = 3;
     private const int Interrupted = 4;
+    private const int KillSignal = 9;
 
     /// <summary>A handle on <paramref name="pid"/> to wait for its end with; null when no such process is running now.</summary>
     public static ProcessExitHandle? Watch(int pid)
@@ -30,6 +31,77 @@ public static partial class ProcessExit
 
         int error = Marshal.GetLastPInvokeError();
         return error == NoSuchProcess ? null : throw new InvalidOperationException($"pidfd_open failed with errno {error}.");
+    }
+
+    /// <summary>
+    /// A watch on every process whose command line holds <paramref name="tag"/> now, each opened while it still holds the
+    /// tag, so a pid that ended and was reused is never watched.
+    /// </summary>
+    public static List<ProcessExitHandle> WatchTagged(string tag)
+    {
+        List<ProcessExitHandle> watched = [];
+        foreach (int pid in Tagged(tag))
+        {
+            if (Watch(pid) is not ProcessExitHandle handle)
+            {
+                continue;
+            }
+
+            if (Holds(pid, tag))
+            {
+                watched.Add(handle);
+            }
+            else
+            {
+                handle.Dispose();
+            }
+        }
+
+        return watched;
+    }
+
+    /// <summary>
+    /// Kills every process whose command line holds <paramref name="tag"/>: a test's teardown, so a process it held is
+    /// never left running when the test fails (corrections-log pattern 9). Through the pidfd, so never a reused pid.
+    /// </summary>
+    public static void KillTagged(string tag)
+    {
+        foreach (ProcessExitHandle handle in WatchTagged(tag))
+        {
+            using (handle)
+            {
+                handle.Kill();
+            }
+        }
+    }
+
+    /// <summary>The pids of processes, other than this one, whose command line holds <paramref name="tag"/>.</summary>
+    public static List<int> Tagged(string tag)
+    {
+        List<int> found = [];
+        foreach (string folder in Directory.EnumerateDirectories("/proc"))
+        {
+            if (int.TryParse(Path.GetFileName(folder), out int pid) && pid != Environment.ProcessId && Holds(pid, tag))
+            {
+                found.Add(pid);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>True when the command line of <paramref name="pid"/> holds <paramref name="tag"/> (a process that has ended has none).</summary>
+    private static bool Holds(int pid, string tag)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/cmdline").Contains(tag, StringComparison.Ordinal);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Gone, or not ours.
+            return false;
+        }
     }
 
     /// <summary>Completes when every one of <paramref name="handles"/> has ended; fails when one has not within <paramref name="hangGuard"/>.</summary>
@@ -74,8 +146,26 @@ public static partial class ProcessExit
 
     internal static void Close(int descriptor) => _ = close(descriptor);
 
+    /// <summary>Sends SIGKILL through the pidfd; a process that has already ended is left as it is.</summary>
+    internal static void Kill(int descriptor)
+    {
+        if (pidfd_send_signal(descriptor, KillSignal, IntPtr.Zero, 0) == 0)
+        {
+            return;
+        }
+
+        int error = Marshal.GetLastPInvokeError();
+        if (error != NoSuchProcess)
+        {
+            throw new InvalidOperationException($"pidfd_send_signal failed with errno {error}.");
+        }
+    }
+
     [LibraryImport(LibC, EntryPoint = "pidfd_open", SetLastError = true)]
     private static partial int pidfd_open(int pid, uint flags);
+
+    [LibraryImport(LibC, EntryPoint = "pidfd_send_signal", SetLastError = true)]
+    private static partial int pidfd_send_signal(int descriptor, int signal, IntPtr info, uint flags);
 
     [LibraryImport(LibC, EntryPoint = "poll", SetLastError = true)]
     private static partial int poll(ref PollDescriptor descriptors, nuint count, int timeoutMilliseconds);
@@ -119,6 +209,13 @@ public sealed class ProcessExitHandle : IDisposable
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
+    }
+
+    /// <summary>Kills the process (SIGKILL); one that has already ended is left as it is.</summary>
+    public void Kill()
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        ProcessExit.Kill(_descriptor);
     }
 
     public void Dispose()

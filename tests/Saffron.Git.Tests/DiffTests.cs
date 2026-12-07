@@ -1,5 +1,6 @@
 using System.Text;
 using Saffron.Core.Git;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -13,7 +14,19 @@ public sealed class DiffTests : IDisposable
 
     private readonly GitSandbox _sandbox = new();
 
-    public void Dispose() => _sandbox.Dispose();
+    public void Dispose()
+    {
+        // A process a test held blocked carries the slow file's path as its tag; it never outlives the test, even one
+        // that timed out (issue #19).
+        if (OperatingSystem.IsLinux())
+        {
+            ProcessExit.KillTagged(SlowRenames);
+        }
+
+        _sandbox.Dispose();
+    }
+
+    private string SlowRenames => _sandbox.Combine("slow-renames");
 
     private static CancellationToken Token => GitSandbox.Token;
 
@@ -476,18 +489,19 @@ public sealed class DiffTests : IDisposable
     /// list, and an id outlives its list (the file is found by listing the pair again), so a later search that runs out of
     /// time fails rather than listing the pair in the other form, where the same place is another file.
     /// </summary>
-    // The timeout only turns a search that is never stopped into a failure (from the second call it never ends by itself).
-    [Fact(Timeout = 30_000)]
+    [Fact]
     public async Task A_pair_listed_with_renames_is_never_listed_again_without_them()
     {
-        string slow = _sandbox.Combine("slow-renames");
+        string slow = SlowRenames;
         string real = ExecutableSearch.Find("git", _sandbox.PathValue)!;
         string script = _sandbox.Combine("bin", "git");
         Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+        // The endless sleep runs under the slow file's path, unique to this test, so Dispose kills it, passed or failed,
+        // should the limit not.
         GitSandbox.WriteExecutable(script, $$"""
-            #!/bin/sh
+            #!/bin/bash
             case " $* " in
-              *" -M "*) if [ -e '{{slow}}' ]; then exec sleep infinity; fi;;
+              *" -M "*) if [ -e '{{slow}}' ]; then exec -a '{{slow}}' sleep infinity; fi;;
             esac
             exec '{{real}}' "$@"
 
@@ -506,7 +520,9 @@ public sealed class DiffTests : IDisposable
         // From here the search never ends by itself (a sleep with no end, not a delay): the one-second limit ends it.
         await File.WriteAllTextAsync(slow, string.Empty, Token);
 
-        await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, from, to, 2000, TestContext.Current.CancellationToken));
+        // The hang guard only turns a search that is never stopped into a failure, inside the test (not a test timeout,
+        // after which Dispose never runs and the held process would be left).
+        await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, from, to, 2000, Token).WaitAsync(TimeSpan.FromSeconds(30), Token));
     }
 
     /// <summary>
