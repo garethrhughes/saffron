@@ -171,7 +171,7 @@ internal sealed partial class ThreadEngine
     /// The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).
     /// A thread whose copy cannot be read is not the assistant: none (review 0001, 3a M-1).
     /// </summary>
-    private static IReadOnlyList<string> GrantedFor(ThreadEntry entry) => entry switch
+    internal static IReadOnlyList<string> GrantedFor(ThreadEntry entry) => entry switch
     {
         { Agent: ThreadAgent agent } => [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))],
         { UnreadableCopy: not null } => [],

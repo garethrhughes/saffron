@@ -98,6 +98,23 @@ public sealed class RuntimePinTests : IAsyncDisposable
         Provider.Requests.ShouldHaveSingleItem().Runtime.ShouldBe(updated);
     }
 
+    /// <summary>
+    /// Review 0001 fixes, minor 3: the pinned file, checked again, is now a script or gives no version. The card says so
+    /// in its own words (design answers M-2), not as Changed or Not safe for another reason, and every turn is blocked.
+    /// </summary>
+    [Theory]
+    [InlineData("refused_script", RuntimeTrust.Script)]
+    [InlineData("refused_no_version", RuntimeTrust.NoVersion)]
+    public async Task A_pinned_binary_that_is_now_a_script_or_gives_no_version_says_so(string code, RuntimeTrust trust)
+    {
+        await _fixture.StartAsync();
+        Provider.CheckResult = code;
+        await _fixture.RestartAsync();
+
+        ProviderCard card = await CardAsync();
+        (card.Runtime!.Trust, card.Runtime.ProblemCode, card.Connection).ShouldBe((trust, code, ProviderConnection.RuntimeNotTrusted));
+    }
+
     /// <summary>AC-3, at spawn: the adapter refuses a changed file; Core checks again and the card says Changed.</summary>
     [Fact]
     public async Task A_binary_changed_at_spawn_ends_the_turn_and_the_card_shows_changed()

@@ -184,6 +184,21 @@ public sealed class EventProjectionTests
         json.ShouldBe("{\n  \"summary\": \"a\\nb\\tc\"\n}");
     }
 
+    /// <summary>
+    /// Review 0001 fixes, infosec L-3: the line and paragraph separators and the next-line control in a returned string
+    /// stay on the string's line, as the escapes the JSON writer spells them with; they never start a line of their own
+    /// in the { } JSON view (which turns every line ending left after writing into a line).
+    /// </summary>
+    [Fact]
+    public void The_json_view_keeps_a_value_with_unicode_line_separators_on_one_line()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"a\u2028b\u2029c\u0085d\"},\"types\":{\"summary\":\"text\"}}";
+
+        string json = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json;
+
+        json.ShouldBe("{\n  \"summary\": \"a\\u2028b\\u2029c\\u0085d\"\n}");
+    }
+
     /// <summary>I-2: a reply of few lines but many characters is cut too, and says how many characters are left.</summary>
     [Fact]
     public void A_reply_with_more_characters_than_the_json_view_draws_is_cut_and_says_how_many_are_left()
