@@ -52,5 +52,6 @@
 | [0048](0048-slice-3-in-four-parts.md) | Slice 3 is built in four parts: files, declared output, import, the Agents screen | Accepted (owner) | 2026-12-06 |
 | [0049](0049-applying-the-2026-12-07-design-answers.md) | Applying the 2026-12-07 design answers: renames detected, the not-recorded row, the returned JSON, git's two refusals | Accepted on record (ADR 0042) | 2026-12-07 |
 | [0050](0050-the-skills-manager-comes-forward.md) | The skills manager comes forward from slice 8 as slice 3e: skill files, new skill, import from a folder, file or Git address, export | Accepted (owner) | 2026-12-07 |
+| [0051](0051-slice-4-in-three-parts.md) | Slice 4 is built in three parts: workflow files and agent steps, the other blocks, the strip, Stages view and Feature cycle | Accepted (owner) | 2026-12-07 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
