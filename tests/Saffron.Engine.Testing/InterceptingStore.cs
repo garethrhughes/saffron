@@ -1,6 +1,6 @@
 using Saffron.Core.Storage;
 
-namespace Saffron.Engine.Tests;
+namespace Saffron.Engine.Testing;
 
 /// <summary>Stands between the engine and the store so a test can act at the moment the engine hands over a write.</summary>
 public sealed class InterceptingStore(IThreadStore inner) : IThreadStore

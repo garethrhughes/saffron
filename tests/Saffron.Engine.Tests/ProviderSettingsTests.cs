@@ -140,6 +140,51 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         (await CardAsync(fixture)).Connection.ShouldBe(shown);
     }
 
+    /// <summary>
+    /// Review of 4a16e1f, item 1: the engine hands the service the credential the turn was approved with. A token is saved
+    /// first, so the stored credential is no longer the first one; a turn's result handed over with any other credential
+    /// is about a replaced one and changes nothing, and the composer would never say Rejected.
+    /// </summary>
+    [Fact]
+    public async Task A_rejected_turn_marks_the_credential_it_was_approved_with()
+    {
+        await _fixture.StartAsync();
+        await SaveAsync("a-new-token");
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.CredentialRejected, retryable: false, code: "api_status_401"));
+
+        ThreadId thread = await _fixture.StartThreadAsync();
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected);
+    }
+
+    /// <summary>
+    /// The accepted twin of the test above. A save clears a rejection itself, so the rejection must come after the save
+    /// and before the completed turn ends: turn A, approved with the saved token, waits at a gate; turn B, approved with
+    /// the same token, is rejected; then A completes. Its "ok" clears the rejection only when handed over with that token.
+    /// </summary>
+    [Fact]
+    public async Task A_completed_turn_clears_a_rejection_of_the_credential_it_was_approved_with()
+    {
+        await _fixture.StartAsync();
+        await SaveAsync("a-new-token");
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("Hi")).Emit(new MessageCompleted("Hi")).Wait(gate).Emit(new TurnCompleted()));
+        ThreadId completing = await _fixture.StartThreadAsync();
+        await gate.Reached.WaitAsync(TestContext.Current.CancellationToken);
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.CredentialRejected, retryable: false, code: "api_status_401"));
+        ThreadId rejected = await _fixture.StartThreadAsync("Another");
+        await using (ThreadView rejectedView = _fixture.Observe(rejected))
+        {
+            await rejectedView.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected);
+        }
+
+        gate.Release();
+
+        await using ThreadView view = _fixture.Observe(completing);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && seen.Composer?.Block == SendBlock.None);
+    }
+
     [Theory]
     [InlineData(SecretStoreProblem.NoSessionBus, SendBlock.SecretStoreUnavailable, ProviderConnection.SecretStoreUnavailable)]
     [InlineData(SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, ProviderConnection.SecretStoreUnavailable)]
@@ -269,6 +314,10 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         (await workspace.MoveNextAsync()).ShouldBeTrue();
         workspace.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ProviderFooterChanged>().Footer!.Connection.ShouldBe(ProviderConnection.NotConnected);
     }
+
+    private async Task SaveAsync(string token) =>
+        (await _fixture.Engine.Providers.SaveCredentialAsync(Fake, "fake-token", new SecretText(token), TestContext.Current.CancellationToken))
+            .ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.Saved));
 
     private Task<ProviderCard> CardAsync() => CardAsync(_fixture);
 

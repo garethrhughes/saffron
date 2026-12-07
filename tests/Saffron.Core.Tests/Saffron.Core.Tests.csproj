@@ -10,6 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Saffron.Core\Saffron.Core.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Yaml\Saffron.Yaml.csproj" />
+    <!-- Review of 4a16e1f, item 5: the provider settings tests run against a real SQLite file (AGENTS.md, ADR 0014). -->
+    <ProjectReference Include="..\..\src\Saffron.Storage.Sqlite\Saffron.Storage.Sqlite.csproj" />
     <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
   </ItemGroup>
 </Project>
