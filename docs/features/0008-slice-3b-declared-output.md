@@ -109,6 +109,15 @@ Every declared field is required and no other field is allowed (as the schema sa
     match the declared fields" (section 6).
   - Not valid, second attempt: `step_finished { outcome: failed }` and `error { code: output_invalid, retryable: true }`;
     the thread goes `Failed`. Retry sends the fixed message again as attempt 1 of a new step (one more retry follows).
+  - Not valid, first attempt, with no session to ask again in (the provider reported none): the step fails at once,
+    `error { code: output_invalid_not_asked_again, retryable: true }`, and the card says only "The agent didn't return
+    the fields it declares." (placeholder; review 0001, 3b n6).
+  - A pause that lands as the first reply ends asks nothing again: the step ends interrupted (review 0001, 3b n5).
+  - After a second attempt, the turn's end, its log lines (`runId`, `stepExecutionId`) and the snapshot after the turn
+    belong to the second step, as the catch-up after a restart has them (review 0001, 3b m2).
+  - A text value that is not valid text (a lone surrogate escape such as `\ud800`) is a reason like any other,
+    "<field> is not valid text." ("The reply is not valid text." for a field name), and is asked for again (review 0001,
+    3b m1; placeholder).
 - A turn that fails or is stopped for any other reason ends as today; nothing is checked.
 - The returned JSON is kept only in the `step_finished` payload (the event log, `saffron.db`), deleted with the thread.
 
@@ -160,9 +169,9 @@ Checked on CLI 2.1.337 (section 9):
 |---|---|
 | AC-1, AC-8 | Engine with the fake provider: the request's `OutputSchema` for an agent thread and none for the assistant |
 | AC-2 | Engine: a valid `OutputReturned`; `step_finished` payload; thread items |
-| AC-3, AC-4 | Engine: invalid then valid (two steps, `attempt: 2`, the fixed message); invalid twice (Failed, `output_invalid`); Retry |
+| AC-3, AC-4 | Engine: invalid then valid (two steps, `attempt: 2`, the fixed message); invalid twice (Failed, `output_invalid`); Retry. `DeclaredOutputTests` (review 0001): no session at the first miss; a pause as the first reply ends; pause, quit and a kill during attempt 2; the second step's log lines and snapshot; paging across the returned block |
 | AC-5 | Engine: a reply turn is checked |
-| §2 | `ReturnsValidatorTests`: each type accepted and refused; missing and extra fields; size cap; reasons name fields only |
+| §2 | `ReturnsValidatorTests`: each type accepted and refused; missing and extra fields; size cap; reasons name fields only; a field given twice; `objects` not a list, over 1,000 items, or holding a non-object; control, NUL, drive and backslash paths; a lone surrogate |
 | AC-6 | `SpawnContractTests` (arguments with a schema, policy allows `StructuredOutput`, `init` expectation); adapter replay of a recorded `structured_output` stream; `StructuredOutput` not a tool call |
 | AC-7 | Log canary: a returned value with a marker; the marker is in no log; event log rows have no value |
 | UI | View-model tests for the returned block; the fidelity suite unchanged |
@@ -233,7 +242,7 @@ returned values are plain label text. Semgrep was not run by the reviewer; the C
 
 | Id | Finding | Done |
 |---|---|---|
-| M-1 | A schema past Linux's 128 KiB argument limit failed the spawn as `runtime_missing`, and the Providers card then said the CLI had changed | `returns:` over 64 KiB as a schema is refused when the file is read, with its line; E2BIG at spawn is `RuntimeIncompatible` `arguments_too_long`. The schema is written compact |
+| M-1 | A schema past Linux's 128 KiB argument limit failed the spawn as `runtime_missing`, and the Providers card then said the CLI had changed | `returns:` over 64 KiB as a schema is refused when the file is read, with its line; E2BIG at spawn is `RuntimeIncompatible` `arguments_too_long`. The schema is written compact. Review 0001, 3b m3: Windows' 32,767-character command line is under the cap; its refusal (error 206) maps to `arguments_too_long` too, and the gap is risk R-062 |
 | L-1 | A call id used twice (a `Read` and a `StructuredOutput`) would drop the `Read`'s result unchecked | A repeated id fails the turn, `tool_use_duplicate` |
 | L-2 | The 256 KiB cap was on the reply, not on the escaped form kept | The validator returns the kept form (declaration order, escaped) and caps that |
 | L-3 | A valid reply could hold 32,000 lines to draw | The thread draws 50 items of a list, then "And N more." |

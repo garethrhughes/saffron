@@ -95,6 +95,18 @@ public sealed class FakeTurn
         return this;
     }
 
+    /// <summary>
+    /// Emits <paramref name="providerEvent"/> even when the turn has been stopped by then: a real adapter can have read the
+    /// CLI's last line already when a stop lands (review 0001, 3b n5).
+    /// </summary>
+    public FakeTurn EmitEvenIfStopped(ProviderEvent providerEvent)
+    {
+        _steps.Add(new EvenIfStopped(providerEvent));
+        return this;
+    }
+
+    internal sealed record EvenIfStopped(ProviderEvent Event);
+
     internal sealed class SessionMarker
     {
         public static SessionMarker Instance { get; } = new();
@@ -526,6 +538,9 @@ public sealed class FakeProvider : IProvider
                         break;
                     case Func<ITurnHost, CancellationToken, Task> act:
                         await act(host, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case FakeTurn.EvenIfStopped late:
+                        yield return late.Event;
                         break;
                     case FakeTurn.SessionMarker:
                         yield return new SessionStarted(request.Session is ResumeSession resumed ? resumed.Handle : ((NewSession)request.Session).Id.ToString(), request.Runtime?.Version ?? string.Empty);

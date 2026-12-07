@@ -372,8 +372,10 @@ internal sealed partial class ThreadEngine(
         Chips(AgentNameOf(entry), entry.ModelAlias, agentMenu: false));
 
     /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>
-    private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished, ThreadAgent? agent) =>
-        new(kind, retryable && !NotRetryable.Contains(kind), retryAfter, finished, kind == RunErrorKind.OutputInvalid ? AgentRefOf(agent) : null);
+    /// <param name="code">The error's code: a first miss with no session was not asked again (review 0001, 3b n6).</param>
+    private static FailureCard Card(RunErrorKind kind, bool retryable, DateTimeOffset? retryAfter, int finished, ThreadAgent? agent, string code) =>
+        new(kind, retryable && !NotRetryable.Contains(kind), retryAfter, finished, kind == RunErrorKind.OutputInvalid ? AgentRefOf(agent) : null,
+            AskedAgain: code != OutputInvalidNotAskedAgainCode);
 
     /// <summary>Leaving Failed, for any reason, takes the card away. Called under the thread's lock.</summary>
     private static void ClearFailure(ThreadEntry entry)
@@ -497,7 +499,7 @@ internal sealed partial class ThreadEngine(
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call), call.StepExecutionId, refSeq: call.Seq)));
         }
 
-        entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished, entry.Agent);
+        entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished, entry.Agent, "app_exited");
 
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, StepFinished(StepOutcomes.Interrupted), stepExecutionId)));
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Error, Error(kind, retryable: true, retryAfter: null, "app_exited"), stepExecutionId)));
@@ -830,6 +832,7 @@ internal sealed partial class ThreadEngine(
 
         // The step that is running: a reply asked for again is a new step of the same turn (feature 0008, section 3).
         string step = stepExecutionId;
+        IDisposable? attemptScope = null;
         try
         {
             turn.Token.ThrowIfCancellationRequested();
@@ -894,13 +897,19 @@ internal sealed partial class ThreadEngine(
 
                     if (attempt == MaxOutputAttempts || entry.Session is not string session)
                     {
-                        end = new Failed(RunErrorKind.OutputInvalid, Retryable: true, RetryAfter: null, OutputInvalidCode, Problems: check.Problems);
+                        // Review 0001, 3b n6: with no session at the first miss there is nothing to ask again in.
+                        end = new Failed(RunErrorKind.OutputInvalid, Retryable: true, RetryAfter: null, attempt > 1 ? OutputInvalidCode : OutputInvalidNotAskedAgainCode, Problems: check.Problems);
                         break;
                     }
 
+                    // Review 0001, 3b n5: a stop that landed as the reply ended asks nothing again.
+                    turn.Token.ThrowIfCancellationRequested();
                     (step, RunId next) = await AskAgainAsync(entry, step, check.Problems, attempt + 1).ConfigureAwait(false);
                     request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems) };
-                    using IDisposable? attemptScope = logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal)
+
+                    // Review 0001, 3b m2: kept until the turn's end is written, so its end and failure log under this step.
+                    attemptScope?.Dispose();
+                    attemptScope = logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal)
                     {
                         ["runId"] = next.Value,
                         ["stepExecutionId"] = step,
@@ -947,8 +956,10 @@ internal sealed partial class ThreadEngine(
             turn.MarkDone();
             turn.Dispose();
 
-            // Feature 0005, section 6.3: after the turn's end is committed, and never part of the turn.
-            StartAfterTurnSnapshot(entry, turn, stepExecutionId);
+            // Feature 0005, section 6.3: after the turn's end is committed, and never part of the turn. Tagged with the
+            // step that finished last, as the catch-up after a restart tags it (review 0001, 3b m2).
+            StartAfterTurnSnapshot(entry, turn, step);
+            attemptScope?.Dispose();
         }
     }
 
@@ -1361,7 +1372,7 @@ internal sealed partial class ThreadEngine(
         }
 
         StepTools tools = await ReadLastStepToolsAsync(threadId, cancellationToken).ConfigureAwait(false);
-        return Card(RunErrorNames.Parse(error.Kind), error.Retryable, error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null, tools.Finished, agent);
+        return Card(RunErrorNames.Parse(error.Kind), error.Retryable, error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null, tools.Finished, agent, error.Code);
     }
 
     private sealed record StepTools(IReadOnlyList<StoredEvent> Open, int Finished);
@@ -1430,7 +1441,7 @@ internal sealed partial class ThreadEngine(
                 ops.Add(new AppendEvent(error));
                 Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, failed.Kind, failed.Retryable, failed.RetryAfter)]));
                 LogTurnFailed(logger, failed.Kind, failed.Code);
-                entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls, entry.Agent);
+                entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls, entry.Agent, failed.Code);
                 Post(entry, new FailureChanged(entry.Failure));
                 if (failed.ForgetSession && entry.Session is not null)
                 {

@@ -58,6 +58,12 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string ToolUseDuplicate = "tool_use_duplicate";
 
     private const int E2Big = 7;
+
+    /// <summary>
+    /// Windows' ERROR_FILENAME_EXCED_RANGE: CreateProcess refuses a command line over 32,767 characters, which a schema
+    /// near <c>MaxSchemaBytes</c> passes (review 0001, 3b m3; risk R-062). No Unix errno has this number.
+    /// </summary>
+    private const int ErrorFilenameExcedRange = 206;
     private const string ProcessUnreadable = "process_unreadable";
     private const string Undecided = "Undecided";
 
@@ -801,7 +807,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         {
             return (_launcher.Start(SpawnContract.Turn(pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."))), run, null);
         }
-        catch (Win32Exception failure) when (failure.NativeErrorCode == E2Big)
+        catch (Win32Exception failure) when (failure.NativeErrorCode is E2Big or ErrorFilenameExcedRange)
         {
             run?.Dispose();
             return Refuse(RunErrorKind.RuntimeIncompatible, ArgumentsTooLong);

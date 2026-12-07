@@ -216,6 +216,15 @@ public sealed class ReturnedRowTests : IDisposable
         body.ShouldBe("The agent didn't return the fields it declares. It was asked twice.");
     }
 
+    [Fact]
+    public void A_first_miss_with_no_session_does_not_say_it_was_asked_twice()
+    {
+        // Review 0001, 3b n6 (DQ-A4).
+        FailureCard card = new(RunErrorKind.OutputInvalid, CanRetry: true, null, ToolCallsFinished: 0, AskedAgain: false);
+
+        RunSentences.ForFailureCard(card, _harness.Services.Providers.Words, TimeZoneInfo.Utc).ShouldBe("The agent didn't return the fields it declares.");
+    }
+
     private static bool IsShown(Element element)
     {
         for (Element? at = element; at is not null; at = at.Parent)

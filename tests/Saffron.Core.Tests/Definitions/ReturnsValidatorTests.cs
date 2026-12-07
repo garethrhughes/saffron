@@ -134,4 +134,100 @@ public sealed class ReturnsValidatorTests
         problems.Count.ShouldBe(ReturnsValidator.MaxProblems + 1);
         problems[^1].ShouldBe("And 10 more.");
     }
+    [Theory]
+    [InlineData("""{"summary":"\ud800"}""", "summary is not valid text.")]
+    [InlineData("""{"summary":"a\udc00b"}""", "summary is not valid text.")]
+    public void Text_with_a_lone_surrogate_is_named_not_thrown(string json, string reason)
+    {
+        // Review 0001, 3b m1: a lone surrogate escape parses, and reading it as a string throws.
+        ReturnsValidator.Check(ReturnsDeclaration.Default, json).Problems.ShouldBe([reason]);
+    }
+
+    [Fact]
+    public void A_lone_surrogate_in_any_declared_text_is_named_by_field()
+    {
+        const string json = """
+            {"summary":"Done","tests":"\ud800","files_changed":["\ud800"],"touches_security":false,"score":1,
+             "plan":"\udfff","notes":["\ud800"],"findings":[{"file":"a.cs","severity":"\ud800"}]}
+            """;
+
+        ReturnsValidator.Check(Developer, json).Problems.ShouldBe(
+        [
+            "tests is not valid text.",
+            "files_changed[0] is not valid text.",
+            "plan is not valid text.",
+            "notes[0] is not valid text.",
+            "findings[0].severity is not valid text.",
+        ]);
+    }
+
+    [Fact]
+    public void A_field_name_with_a_lone_surrogate_refuses_the_reply()
+    {
+        ReturnsValidator.Check(ReturnsDeclaration.Default, """{"summary":"x","\ud800":1}""").Problems.ShouldBe(["The reply is not valid text."]);
+    }
+
+    [Fact]
+    public void A_field_given_twice_is_one_reason_without_its_name()
+    {
+        ReturnsValidator.Check(ReturnsDeclaration.Default, """{"summary":"a","summary":"b"}""").Problems.ShouldBe(["A field appears twice in the reply."]);
+    }
+
+    [Fact]
+    public void A_field_given_twice_inside_an_object_names_the_object()
+    {
+        ReturnsDeclaration findings = new([Developer.Fields[^1]]);
+
+        ReturnsValidator.Check(findings, """{"findings":[{"file":"a","file":"b","severity":"low"}]}""").Problems
+            .ShouldBe(["A field appears twice in findings[0]."]);
+    }
+
+    [Theory]
+    [InlineData("""{"findings":{"file":"a","severity":"low"}}""", "findings must be a list of objects.")]
+    [InlineData("""{"findings":"none"}""", "findings must be a list of objects.")]
+    [InlineData("""{"findings":["a.cs"]}""", "findings[0] is not an object.")]
+    [InlineData("""{"findings":[[1]]}""", "findings[0] is not an object.")]
+    public void Objects_that_are_not_a_list_of_objects_are_named(string json, string reason)
+    {
+        ReturnsValidator.Check(new ReturnsDeclaration([Developer.Fields[^1]]), json).Problems.ShouldBe([reason]);
+    }
+
+    [Fact]
+    public void Objects_over_the_item_cap_are_one_reason()
+    {
+        string many = "[" + string.Join(',', Enumerable.Repeat("""{"file":"a","severity":"low"}""", ReturnsValidator.MaxItems + 1)) + "]";
+
+        ReturnsValidator.Check(new ReturnsDeclaration([Developer.Fields[^1]]), $$"""{"findings":{{many}}}""").Problems
+            .ShouldBe(["findings has more than 1000 items."]);
+    }
+
+    [Theory]
+    [InlineData("a\u0000b.cs")]
+    [InlineData("a\nb.cs")]
+    [InlineData("a\u001bb.cs")]
+    [InlineData("C:/Windows/x")]
+    [InlineData("c:x")]
+    [InlineData("\\\\server\\share")]
+    [InlineData("\\x.cs")]
+    [InlineData("src\\..\\..\\x")]
+    [InlineData("/etc/passwd")]
+    [InlineData("~/x")]
+    [InlineData("")]
+    public void A_path_with_a_control_character_a_drive_or_a_backslash_root_is_refused(string path)
+    {
+        ReturnsValidator.Check(PlanOnly, Plan(path)).Problems.ShouldBe(["plan must be a relative path in the working folder."]);
+    }
+
+    [Theory]
+    [InlineData("src/a.cs")]
+    [InlineData("src\\a.cs")]
+    [InlineData("a..b/c")]
+    public void An_ordinary_relative_path_is_kept(string path)
+    {
+        ReturnsValidator.Check(PlanOnly, Plan(path)).IsValid.ShouldBeTrue();
+    }
+
+    private static ReturnsDeclaration PlanOnly => new([new ReturnField("plan", ReturnFieldType.Path, null, [], [])]);
+
+    private static string Plan(string path) => JsonSerializer.Serialize(new Dictionary<string, string> { ["plan"] = path });
 }

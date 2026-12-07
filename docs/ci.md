@@ -14,6 +14,8 @@ that line to turn it back on. Where it had got to (runs 47001504936 and after): 
 NU1004), CRLF on Windows (fixed, `.gitattributes`), Xcode 27.2 on the `xcode-27` image and Mac Catalyst 17.0 (set);
 `Saffron.App` built on Windows; both of its lockfiles are committed. Not reached: a green Mac Catalyst build, and the
 Windows test run on the test projects that hold on every OS (the engine's own tests are Linux-only until slice 9).
+Known Windows gap to check when the job returns: an agent's `returns:` schema near its 64 KiB cap does not fit
+Windows' 32,767-character command line; it fails as `arguments_too_long` (risk R-062).
 
 ## Jobs
 

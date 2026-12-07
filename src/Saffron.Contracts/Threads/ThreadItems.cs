@@ -91,7 +91,11 @@ public sealed record ToolCallItem(long Seq, string Tool, ToolKind Kind, string T
 /// <param name="RetryAfter">For a usage limit: Retry stays disabled until then.</param>
 /// <param name="ToolCallsFinished">Calls that finished in the step that broke; the card's sentence counts them.</param>
 /// <param name="Agent">For <see cref="RunErrorKind.OutputInvalid"/>: the thread's agent, which the card's Open the agent opens (DQ-86).</param>
-public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffset? RetryAfter, int ToolCallsFinished, DefinitionRef? Agent = null);
+/// <param name="AskedAgain">
+/// For <see cref="RunErrorKind.OutputInvalid"/>: the reply was asked for a second time before the turn failed. False when
+/// there was no session to ask again in (review 0001, 3b n6).
+/// </param>
+public sealed record FailureCard(RunErrorKind Kind, bool CanRetry, DateTimeOffset? RetryAfter, int ToolCallsFinished, DefinitionRef? Agent = null, bool AskedAgain = true);
 
 /// <summary>What Always allow would store for the waiting call (feature 0003, section 4.3); None: the button is not drawn.</summary>
 public enum ApprovalOfferKind { None, Prefix, Exact }

@@ -157,7 +157,10 @@ public static class RunSentences
             RunErrorKind.StorageFailed => "Saffron couldn't save this thread.",
 
             // AgentsSheet, "When the second reply doesn't match" (DQ-86).
-            RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares. It was asked twice.",
+            RunErrorKind.OutputInvalid when card.AskedAgain => "The agent didn't return the fields it declares. It was asked twice.",
+
+            // Placeholder, designer question DQ-A4: the first reply missed and there was no session to ask again in (review 0001, 3b n6).
+            RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
             _ => ForError(card.Kind, card.RetryAfter, words, zone),
         };
         bool saysSaved = card.CanRetry && card.ToolCallsFinished > 0 && card.Kind is not (RunErrorKind.UsageLimit or RunErrorKind.ClosedWhileWaiting or RunErrorKind.OutputInvalid);

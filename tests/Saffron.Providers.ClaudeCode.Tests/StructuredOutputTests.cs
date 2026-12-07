@@ -163,6 +163,18 @@ public sealed class StructuredOutputTests : IDisposable
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "arguments_too_long")]);
     }
 
+    [Fact]
+    public async Task A_command_line_too_long_for_windows_is_not_a_missing_cli()
+    {
+        // Review 0001, 3b m3: CreateProcess refuses a command line over 32,767 characters with ERROR_FILENAME_EXCED_RANGE (206);
+        // a schema near the 64 KiB cap passes that on Windows. Thrown here as the launcher would there.
+        _fixture.Launcher.OnStart = _ => throw new System.ComponentModel.Win32Exception(206, "The filename or extension is too long.");
+
+        List<ProviderEvent> events = await _fixture.RunAsync(WithSchema(_fixture.Request()));
+
+        events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "arguments_too_long")]);
+    }
+
     private static string WithReadFirst(string assistant)
     {
         JsonObject line = JsonNode.Parse(assistant)!.AsObject();

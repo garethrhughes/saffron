@@ -52,7 +52,17 @@ public static class ReturnsValidator
         using (document)
         {
             List<string> problems = [];
-            CheckObject(document.RootElement, declaration.Fields, prefix: string.Empty, problems);
+            try
+            {
+                CheckObject(document.RootElement, declaration.Fields, prefix: string.Empty, problems);
+            }
+            catch (InvalidOperationException)
+            {
+                // Review 0001, 3b m1: a field name that is not valid text (a lone surrogate escape) cannot be read at all.
+                // Placeholder, designer question DQ-A3.
+                return Refused("The reply is not valid text.");
+            }
+
             if (problems.Count > MaxProblems)
             {
                 problems = [.. problems.Take(MaxProblems), $"And {problems.Count - MaxProblems} more."];
@@ -114,7 +124,11 @@ public static class ReturnsValidator
         switch (field.Type)
         {
             case ReturnFieldType.Text:
-                if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+                if (IsInvalidText(value))
+                {
+                    problems.Add(NotValidText(name));
+                }
+                else if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
                 {
                     problems.Add($"{name} must be text, not empty.");
                 }
@@ -135,14 +149,22 @@ public static class ReturnsValidator
 
                 break;
             case ReturnFieldType.OneOf:
-                if (value.ValueKind != JsonValueKind.String || !field.Values.Contains(value.GetString(), StringComparer.Ordinal))
+                if (IsInvalidText(value))
+                {
+                    problems.Add(NotValidText(name));
+                }
+                else if (value.ValueKind != JsonValueKind.String || !field.Values.Contains(value.GetString(), StringComparer.Ordinal))
                 {
                     problems.Add($"{name} must be one of: {string.Join(", ", field.Values)}.");
                 }
 
                 break;
             case ReturnFieldType.Path:
-                if (!IsPath(value))
+                if (IsInvalidText(value))
+                {
+                    problems.Add(NotValidText(name));
+                }
+                else if (!IsPath(value))
                 {
                     problems.Add($"{name} must be a relative path in the working folder.");
                 }
@@ -197,7 +219,11 @@ public static class ReturnsValidator
         int index = 0;
         foreach (JsonElement element in value.EnumerateArray())
         {
-            if (item(element) is string expected)
+            if (IsInvalidText(element))
+            {
+                problems.Add(NotValidText($"{name}[{index}]"));
+            }
+            else if (item(element) is string expected)
             {
                 problems.Add($"{name}[{index}] must be {expected}.");
             }
@@ -205,6 +231,31 @@ public static class ReturnsValidator
             index++;
         }
     }
+
+    /// <summary>
+    /// A string that is not valid UTF-16 (a lone surrogate escape such as <c>\ud800</c>), which parses but cannot be read as
+    /// text: <see cref="JsonElement.GetString"/> throws for it (review 0001, 3b m1).
+    /// </summary>
+    private static bool IsInvalidText(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = value.GetString();
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    // Placeholder, designer question DQ-A3: a field's text holds a lone surrogate (review 0001, 3b m1).
+    private static string NotValidText(string name) => $"{name} is not valid text.";
 
     /// <summary>A relative path: a string, not empty, not rooted, no <c>..</c> part, no control or format character.</summary>
     private static bool IsPath(JsonElement value)

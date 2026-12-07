@@ -17,6 +17,9 @@ internal sealed partial class ThreadEngine
 
     private const string OutputInvalidCode = "output_invalid";
 
+    /// <summary>A first miss with no session to ask again in (review 0001, 3b n6): the card does not say it was asked twice.</summary>
+    private const string OutputInvalidNotAskedAgainCode = "output_invalid_not_asked_again";
+
     /// <summary>Saffron's fixed message asking again. The reasons name fields and types, never a returned value.</summary>
     internal static string AskAgainText(IReadOnlyList<string> problems) =>
         $"Your reply did not return the JSON your instructions declare. Problems: {string.Join(" ", problems)} Return it again; change nothing else.";
