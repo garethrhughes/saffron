@@ -184,6 +184,9 @@
         "dependencies": {
           "Saffron.Core": "[0.1.0, )"
         }
+      },
+      "saffron.testing": {
+        "type": "Project"
       }
     }
   }

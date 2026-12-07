@@ -390,6 +390,7 @@ public sealed class LiveCommandTests : IAsyncLifetime
             if (hold > TimeSpan.Zero)
             {
                 // C-5: the call held as long as a user might take to answer it, with the bridge's progress keeping it alive.
+                // Kept on purpose (issue #19): the hold on the real CLI's clock is what this live check is about, not a wait.
                 Note($"holding the call for {hold.TotalMinutes} minutes");
                 await Task.Delay(hold, cancellationToken);
             }

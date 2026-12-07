@@ -13,6 +13,7 @@
     <PackageReference Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
     <!-- The adapter's pinning checks on real files with the real statx reader (feature 0002, AC-2). -->
     <ProjectReference Include="..\..\src\Saffron.Providers.ClaudeCode\Saffron.Providers.ClaudeCode.csproj" />

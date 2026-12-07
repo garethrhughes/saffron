@@ -37,16 +37,16 @@ public sealed class ToolTimeoutTests : IDisposable
     {
         FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall);
         process.ExitsWhenInputCloses = false;
+        long openedAt = _fixture.Time.GetTimestamp();
         await using IAsyncEnumerator<ProviderEvent> events = Start();
         await UntilAsync(events, typeof(MessageCompleted));
         Task<bool> next = events.MoveNextAsync().AsTask();
+        long ceilingAt = openedAt + Ticks(TurnTimeouts.Default.ToolCeiling);
 
         _fixture.Time.Advance(TurnTimeouts.Default.Idle * 3);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
-        next.IsCompleted.ShouldBeFalse();
+        await ShouldStillWaitForAsync(next, ceilingAt);
         _fixture.Time.Advance(TurnTimeouts.Default.ToolCeiling - (TurnTimeouts.Default.Idle * 3) - TimeSpan.FromMilliseconds(1));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
-        next.IsCompleted.ShouldBeFalse();
+        await ShouldStillWaitForAsync(next, ceilingAt);
         _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         (await next.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).ShouldBeTrue();
@@ -65,14 +65,14 @@ public sealed class ToolTimeoutTests : IDisposable
         await UntilAsync(events, typeof(MessageCompleted));
         Task<bool> next = events.MoveNextAsync().AsTask();
         _fixture.Time.Advance(TurnTimeouts.Default.Idle * 2);
+        long resultAt = _fixture.Time.GetTimestamp();
 
         process.Emit(FirstResult);
         (await next.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).ShouldBeTrue();
         events.Current.ShouldBeOfType<ToolResult>().Outcome.ShouldBe(ToolOutcome.Succeeded);
         next = events.MoveNextAsync().AsTask();
         _fixture.Time.Advance(TurnTimeouts.Default.Idle - TimeSpan.FromMilliseconds(1));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
-        next.IsCompleted.ShouldBeFalse();
+        await ShouldStillWaitForAsync(next, resultAt + Ticks(TurnTimeouts.Default.Idle));
         _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         (await next.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).ShouldBeTrue();
@@ -87,6 +87,7 @@ public sealed class ToolTimeoutTests : IDisposable
             .Replace("toolu_fixture", "toolu_second", StringComparison.Ordinal);
         FakeChildProcess process = _fixture.EnqueueBridged(lines);
         process.ExitsWhenInputCloses = false;
+        long firstOpenedAt = _fixture.Time.GetTimestamp();
         await using IAsyncEnumerator<ProviderEvent> events = Start();
         await UntilAsync(events, typeof(MessageCompleted));
         Task<bool> next = events.MoveNextAsync().AsTask();
@@ -97,8 +98,7 @@ public sealed class ToolTimeoutTests : IDisposable
         next = events.MoveNextAsync().AsTask();
 
         _fixture.Time.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromMilliseconds(1));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
-        next.IsCompleted.ShouldBeFalse();
+        await ShouldStillWaitForAsync(next, firstOpenedAt + Ticks(TurnTimeouts.Default.ToolCeiling));
         _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         (await next.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).ShouldBeTrue();
@@ -140,6 +140,20 @@ public sealed class ToolTimeoutTests : IDisposable
 
     private IAsyncEnumerator<ProviderEvent> Start() =>
         _fixture.Provider.StreamAsync(_fixture.ToolRequest(), _fixture.Host, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+
+    private long Ticks(TimeSpan span) => Core.Timing.Deadline.Ticks(_fixture.Time, span);
+
+    /// <summary>
+    /// Issue #19: the turn still waits, and for <paramref name="deadline"/>: a timer is armed for that moment and the stream
+    /// has not moved on. Whichever comes first is a definite signal; a turn that ended early wins and fails the test.
+    /// </summary>
+    private async Task ShouldStillWaitForAsync(Task<bool> next, long deadline)
+    {
+        Task armed = _fixture.Time.ArmedAtAsync(deadline, TestContext.Current.CancellationToken);
+        Task first = await Task.WhenAny(next, armed).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        (first == armed).ShouldBeTrue("the turn moved on before its deadline");
+        next.IsCompleted.ShouldBeFalse();
+    }
 
     private static async Task UntilAsync(IAsyncEnumerator<ProviderEvent> events, Type until)
     {

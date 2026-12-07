@@ -4,6 +4,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Processes;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -46,23 +47,25 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
-    public void A_childs_environment_names_are_read_without_their_values()
+    public async Task A_childs_environment_names_are_read_without_their_values()
     {
-        ProcessStartInfo start = new("/bin/sleep") { ArgumentList = { "30" }, UseShellExecute = false };
+        ProcessStartInfo start = new("/bin/sh")
+        {
+            ArgumentList = { "-c", "echo ready; read -r _" },
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        };
         start.Environment.Clear();
         start.Environment["SAFFRON_CANARY_SETTINGS_ENV"] = "value-canary-5b1e";
         start.Environment["PATH"] = "/usr/bin:/bin";
         Process child = Process.Start(start)!;
         _started.Add(child);
 
-        // Between the fork and the exec the child still has this process's environment: wait for the exec.
-        Stopwatch waited = Stopwatch.StartNew();
+        // Between the fork and the exec the child still has this process's environment. The shell says "ready" only once
+        // it runs, and then waits on its input: from then on its environment is the one it was started with (issue #19).
+        await ReadyAsync(child, "ready");
         IReadOnlyList<string> names = _inspector.EnvironmentNames(child.Id).ShouldNotBeNull();
-        while (names.Count != 2 && waited.Elapsed < Patience)
-        {
-            Thread.Sleep(10);
-            names = _inspector.EnvironmentNames(child.Id).ShouldNotBeNull();
-        }
 
         names.Order(StringComparer.Ordinal).ShouldBe(["PATH", "SAFFRON_CANARY_SETTINGS_ENV"]);
         names.ShouldNotContain(name => name.Contains("value-canary", StringComparison.Ordinal));
@@ -152,14 +155,12 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
-    public void Descendants_are_found_by_parent_whatever_their_session()
+    public async Task Descendants_are_found_by_parent_whatever_their_session()
     {
-        // The second sleep leaves the shell's session, as the runtime's per-command shell does (Y-3).
-        Process shell = StartDetached("/bin/sh", "-c", "sleep 30 & setsid sleep 31 & wait");
-        // Wait for the second child to have left the session, not only to exist: setsid's child is listed before
-        // it calls setsid(), and a fast runner caught it there every time.
-        WaitUntil(() => _inspector.Descendants(shell.Id) is { Count: >= 2 } found
-                        && found.Any(facts => facts.SessionId != shell.Id));
+        // The second child leaves the shell's session, as the runtime's per-command shell does (Y-3). It says "left" only
+        // after setsid(), and the first child was started before it: when the line arrives both are there (issue #19).
+        Process shell = StartDetached("/bin/sh", "-c", "sleep 30 & setsid sh -c 'echo left; exec sleep 31' & wait");
+        await ReadyAsync(shell, "left");
 
         IReadOnlyList<ProcessFacts> descendants = _inspector.Descendants(shell.Id);
 
@@ -168,25 +169,28 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
-    public void In_session_lists_the_users_processes_in_that_session()
+    public async Task In_session_lists_the_users_processes_in_that_session()
     {
-        Process shell = StartDetached("/bin/sh", "-c", "sleep 30 & wait");
-        WaitUntil(() => _inspector.InSession(shell.Id, User).Count >= 2);
+        // The child is forked before the shell says "up" (issue #19).
+        Process shell = StartDetached("/bin/sh", "-c", "sleep 30 & echo up; wait");
+        await ReadyAsync(shell, "up");
 
         _inspector.InSession(shell.Id, User).ShouldContain(shell.Id);
         _inspector.InSession(shell.Id, User + 1).ShouldBeEmpty();
     }
 
     [Fact]
-    public void Killing_the_group_ends_a_grandchild_that_ignores_sigterm()
+    public async Task Killing_the_group_ends_a_grandchild_that_ignores_sigterm()
     {
-        Process shell = StartDetached("/bin/sh", "-c", "trap '' TERM; sleep 600 & wait");
-        WaitUntil(() => _inspector.Descendants(shell.Id).Count >= 1);
-        int grandchild = _inspector.Descendants(shell.Id)[0].Pid;
+        // The shell names its child once it has forked it (issue #19); the child inherits the ignored SIGTERM.
+        Process shell = StartDetached("/bin/sh", "-c", "trap '' TERM; sleep 600 & echo $!; wait");
+        int grandchild = int.Parse((await ReadLineAsync(shell)).ShouldNotBeNull(), System.Globalization.CultureInfo.InvariantCulture);
+        _inspector.Descendants(shell.Id).ShouldContain(facts => facts.Pid == grandchild);
+        using ProcessExitHandle watched = ProcessExit.Watch(grandchild).ShouldNotBeNull();
 
         _inspector.KillGroup(shell.Id);
 
-        WaitUntil(() => IsGone(grandchild));
+        await watched.EndedAsync(Patience);
         shell.WaitForExit(Patience).ShouldBeTrue();
     }
 
@@ -217,19 +221,31 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
-    public void The_sweep_kills_a_recorded_session_and_spares_another()
+    public async Task The_sweep_kills_a_recorded_session_and_spares_another()
     {
-        Process recorded = StartDetached("/bin/sh", "-c", "sleep 30 & wait");
-        Process other = StartDetached("/bin/sh", "-c", "sleep 31 & wait");
-        WaitUntil(() => _inspector.InSession(recorded.Id, User).Count >= 2 && _inspector.InSession(other.Id, User).Count >= 2);
+        // Each child is forked before its shell says "up" (issue #19).
+        Process recorded = StartDetached("/bin/sh", "-c", "sleep 30 & echo up; wait");
+        Process other = StartDetached("/bin/sh", "-c", "sleep 31 & echo up; wait");
+        await ReadyAsync(recorded, "up");
+        await ReadyAsync(other, "up");
         ProcessFacts leader = _inspector.Read(recorded.Id).ShouldNotBeNull();
+        List<ProcessExitHandle> members = [.. _inspector.InSession(recorded.Id, User).Select(ProcessExit.Watch).OfType<ProcessExitHandle>()];
 
         ProcessSweepResult result = ProcessSweep.Run(
             [new ProcessMark(new RunId("run-1"), leader.Pid, leader.SessionId, leader.StartTicks, _inspector.BootId!)], _inspector, User);
 
         result.Killed.ShouldBe(2);
         recorded.WaitForExit(Patience).ShouldBeTrue();
-        WaitUntil(() => _inspector.InSession(recorded.Id, User).Count == 0);
+        try
+        {
+            await ProcessExit.WhenAllEndedAsync(members, Patience);
+        }
+        finally
+        {
+            members.ForEach(member => member.Dispose());
+        }
+
+        _inspector.InSession(recorded.Id, User).Count.ShouldBe(0);
         other.HasExited.ShouldBeFalse();
         _inspector.InSession(other.Id, User).Count.ShouldBe(2);
     }
@@ -249,22 +265,13 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
         return process;
     }
 
-    private static bool IsGone(int pid) => !Directory.Exists("/proc/" + pid) || File.ReadAllText($"/proc/{pid}/stat").Contains(") Z ", StringComparison.Ordinal);
-
     /// <summary>The path the kernel names the process's executable by: what its maps say.</summary>
     private static string ExecutableOf(int pid) => File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: false)!.FullName;
 
-    private static void WaitUntil(Func<bool> condition)
-    {
-        Stopwatch waited = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (waited.Elapsed > Patience)
-            {
-                throw new TimeoutException("The processes did not reach the state the test waits for.");
-            }
+    /// <summary>The next line <paramref name="process"/> writes; the patience only turns one never written into a failure.</summary>
+    private static async Task<string?> ReadLineAsync(Process process) =>
+        await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Patience, TestContext.Current.CancellationToken);
 
-            Thread.Sleep(10);
-        }
-    }
+    /// <summary>Waits for <paramref name="process"/> to write <paramref name="line"/>, the definite signal that it got that far.</summary>
+    private static async Task ReadyAsync(Process process, string line) => (await ReadLineAsync(process)).ShouldBe(line);
 }

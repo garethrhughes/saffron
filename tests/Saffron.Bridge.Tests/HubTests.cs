@@ -100,7 +100,7 @@ public sealed class HubTests : IAsyncLifetime
 
         await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse(Arguments), "approve"));
         await bridge.WriteAsync(new CallFrame(2, JsonElement.Parse(Arguments), "approve"));
-        await WaitUntilAsync(() => _handler.Calls.Count == 2);
+        await _handler.CallsReachedAsync(2);
         _handler.Gate.SetResult();
 
         long[] ids = [((AnswerFrame)(await bridge.ReadAsync())!).Id, ((AnswerFrame)(await bridge.ReadAsync())!).Id];
@@ -115,7 +115,7 @@ public sealed class HubTests : IAsyncLifetime
         _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await bridge.WriteAsync(new CallFrame(3, JsonElement.Parse(Arguments), "approve"));
-        await WaitUntilAsync(() => _handler.Calls.Count == 1);
+        await _handler.CallsReachedAsync(1);
         await bridge.WriteAsync(new CancelFrame(3));
 
         await _handler.Cancelled.Task.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
@@ -349,7 +349,7 @@ public sealed class HubTests : IAsyncLifetime
         await using TestBridgeConnection bridge = await ClaimAsync(run);
         _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await bridge.WriteAsync(new CallFrame(4, JsonElement.Parse(Arguments), "approve"));
-        await WaitUntilAsync(() => _handler.Calls.Count == 1);
+        await _handler.CallsReachedAsync(1);
 
         run.Dispose();
 
@@ -467,14 +467,5 @@ public sealed class HubTests : IAsyncLifetime
         (await _log.WaitForAsync(1052)).ShouldContain("Code=" + code);
         run.Claimed.IsCompletedSuccessfully.ShouldBeFalse();
         _handler.Calls.ShouldBeEmpty();
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        using CancellationTokenSource timeout = new(McpSession.Patience);
-        while (!condition())
-        {
-            await Task.Delay(10, timeout.Token);
-        }
     }
 }

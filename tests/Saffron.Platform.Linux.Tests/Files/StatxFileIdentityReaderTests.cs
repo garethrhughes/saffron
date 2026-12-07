@@ -159,7 +159,18 @@ public sealed class StatxFileIdentityReaderTests : IDisposable
         File.CreateSymbolicLink(device, "/dev/zero");
 
         Task<byte[]?> fromFifo = Task.Run(() => _reader.ReadSmallRegularFile(fifo, 100), TestContext.Current.CancellationToken);
-        bool returned = await Task.WhenAny(fromFifo, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)) == fromFifo;
+        bool returned;
+        try
+        {
+            // A hang guard only: a read that does not block returns at once; one that blocks never would.
+            await fromFifo.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            returned = true;
+        }
+        catch (TimeoutException)
+        {
+            returned = false;
+        }
+
         if (!returned)
         {
             using Process writer = Process.Start(new ProcessStartInfo("timeout") { ArgumentList = { "2", "sh", "-c", ": > \"$1\"", "sh", fifo }, UseShellExecute = false })!;

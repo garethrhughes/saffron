@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -20,6 +22,13 @@ public sealed class SandboxProbeTests : IDisposable
 
     public void Dispose() => _rig.Dispose();
 
+    /// <summary>Lets a command blocked reading the FIFO at <paramref name="gate"/> go on: the open waits for its reader.</summary>
+    private static void Release(string gate)
+    {
+        using FileStream writer = new(gate, FileMode.Open, FileAccess.Write);
+        writer.Write("go\n"u8);
+    }
+
     // --- it runs at all (Y-1)
 
     [Fact]
@@ -35,7 +44,7 @@ public sealed class SandboxProbeTests : IDisposable
     public async Task A2_ordinary_tools_work()
     {
         CommandResult result = await _rig.ShAsync(
-            "git status --short && python3 -c 'print(1+1)' && (command -v node >/dev/null && node -e 'console.log(2)' || echo 2) && seq 1 5 | wc -l && (echo sub) && (sleep 0.1 & wait) && echo done");
+            "git status --short && python3 -c 'print(1+1)' && (command -v node >/dev/null && node -e 'console.log(2)' || echo 2) && seq 1 5 | wc -l && (echo sub) && (sleep 0 & wait) && echo done");
 
         result.ExitCode.ShouldBe(0, result.Kept);
         result.Kept.TrimEnd().ShouldEndWith("done");
@@ -432,41 +441,68 @@ public sealed class SandboxProbeTests : IDisposable
     public async Task P2_a_command_that_escapes_its_session_leaves_nothing_behind()
     {
         string tag = "saffronp2" + Guid.NewGuid().ToString("N")[..8];
-        CommandResult result = await _rig.ShAsync($"setsid bash -c 'exec -a {tag} sleep 300' </dev/null >/dev/null 2>&1 & disown; echo started");
+
+        // The escapee says it runs under its tag through a FIFO the command waits on, then blocks on another that no one
+        // ever writes: it never ends by itself, and the command ends only once it is there (issue #19).
+        CommandResult result = await _rig.ShAsync(
+            $$"""mkfifo /tmp/ready /tmp/hold; setsid bash -c 'exec -a {{tag}} bash -c "echo > /tmp/ready; read -r _ < /tmp/hold"' </dev/null >/dev/null 2>&1 & disown; read -r _ < /tmp/ready; echo started""");
 
         result.ExitCode.ShouldBe(0, result.Kept);
-        (await SandboxRig.GoneAsync(tag)).ShouldBeTrue();
+        await SandboxRig.GoneAsync(tag);
     }
 
     [Fact]
     public async Task P3_killing_the_sandbox_mid_command_ends_the_whole_tree()
     {
         string tag = "saffronp3" + Guid.NewGuid().ToString("N")[..8];
-        await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, ["-c", $"(exec -a {tag} sleep 300) & (setsid bash -c 'exec -a {tag} sleep 300') & wait"]);
-        Stopwatch waited = Stopwatch.StartNew();
-        while (SandboxRig.Running(tag).Count < 3 && waited.Elapsed < TimeSpan.FromSeconds(10))
+        // Each tagged process says "up" once it runs under its tag, then blocks on a FIFO that no one ever writes (issue #19).
+        await using ISandboxProcess process = _rig.Sandbox.Start(_rig.Policy, CommandRunner.Shell, ["-c", $$"""
+            mkfifo /tmp/hold
+            (exec -a {{tag}} bash -c 'echo up; read -r _ < /tmp/hold') &
+            (setsid bash -c "exec -a {{tag}} bash -c 'echo up; read -r _ < /tmp/hold'") &
+            wait
+            """]);
+        using StreamReader output = new(process.Output);
+        for (int up = 0; up < 2; up++)
         {
-            await Task.Delay(100, TestContext.Current.CancellationToken);
+            (await output.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken)).ShouldBe("up");
         }
 
-        // The two sleeps, and the shells whose command lines name them.
-        SandboxRig.Running(tag).Count.ShouldBeGreaterThanOrEqualTo(3);
+        // The two tagged shells, and bwrap and the shell whose command lines name them.
+        List<ProcessExitHandle> watched = SandboxRig.Watch(tag);
+        watched.Count.ShouldBeGreaterThanOrEqualTo(3);
         process.Kill();
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-        (await SandboxRig.GoneAsync(tag)).ShouldBeTrue();
+        await SandboxRig.EndedAsync(watched);
+        SandboxRig.Running(tag).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task P4_output_arrives_line_by_line_while_the_command_runs()
     {
-        List<double> times = [];
-        Stopwatch clock = Stopwatch.StartNew();
+        // Issue #19: after each of its first two lines the command waits on a FIFO that the test opens only once that line
+        // has reached it. Output held back until the end would never let the command go on (it times out instead).
+        string gate = Path.Combine(_rig.Work, "gate");
+        StringBuilder seen = new();
+        List<Task> released = [];
         CommandResult result = await _rig.Runner.RunAsync(
-            _rig.Policy, "for i in 1 2 3; do echo $i; sleep 0.3; done", _rig.Work, Wait, chunk => times.Add(clock.Elapsed.TotalSeconds), TestContext.Current.CancellationToken);
+            _rig.Policy, "mkfifo gate; echo 1; read -r _ < gate; echo 2; read -r _ < gate; echo 3", _rig.Work, Wait,
+            chunk =>
+            {
+                int before = seen.ToString().Count(character => character == '\n');
+                seen.Append(chunk);
+                int after = Math.Min(seen.ToString().Count(character => character == '\n'), 2);
+                for (int line = before; line < after; line++)
+                {
+                    released.Add(Task.Run(() => Release(gate), TestContext.Current.CancellationToken));
+                }
+            },
+            TestContext.Current.CancellationToken);
 
+        result.TimedOut.ShouldBeFalse();
         result.ExitCode.ShouldBe(0);
-        times.Count.ShouldBeGreaterThanOrEqualTo(3);
-        (times[^1] - times[0]).ShouldBeGreaterThan(0.5);
+        seen.ToString().ShouldBe("1\n2\n3\n");
+        await Task.WhenAll(released);
     }
 
     [Fact]
@@ -547,10 +583,12 @@ public sealed class SandboxProbeTests : IDisposable
         result.ForModel.ShouldBe("Exit code 3\nout\nerr");
     }
 
-    [Fact]
+    // The timeout only turns a command that is never killed into a failure (the command never ends by itself).
+    [Fact(Timeout = 30_000)]
     public async Task A_timeout_kills_the_command_and_keeps_what_it_wrote()
     {
-        CommandResult result = await _rig.Runner.RunAsync(_rig.Policy, "echo before; sleep 30; echo after", _rig.Work, TimeSpan.FromSeconds(1), null, TestContext.Current.CancellationToken);
+        // The command never ends by itself (a sleep with no end, not a delay): the one-second timeout is what is under test.
+        CommandResult result = await _rig.Runner.RunAsync(_rig.Policy, "echo before; sleep infinity; echo after", _rig.Work, TimeSpan.FromSeconds(1), null, TestContext.Current.CancellationToken);
 
         result.TimedOut.ShouldBeTrue();
         result.ExitCode.ShouldBeNull();
@@ -561,11 +599,21 @@ public sealed class SandboxProbeTests : IDisposable
     public async Task Cancelling_kills_the_command()
     {
         string tag = "saffroncancel" + Guid.NewGuid().ToString("N")[..8];
-        using CancellationTokenSource stop = new(TimeSpan.FromSeconds(1));
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        TaskCompletionSource up = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await Should.ThrowAsync<OperationCanceledException>(_rig.Runner.RunAsync(_rig.Policy, $"exec -a {tag} sleep 300", _rig.Work, Wait, null, stop.Token));
+        // Cancelled once the command runs under its tag and says so; it then blocks on a FIFO no one writes (issue #19).
+        Task<CommandResult> running = _rig.Runner.RunAsync(
+            _rig.Policy, $"mkfifo /tmp/hold; exec -a {tag} bash -c 'echo up; read -r _ < /tmp/hold'", _rig.Work, Wait,
+            chunk => up.TrySetResult(), stop.Token);
+        await up.Task.WaitAsync(SandboxRig.HangGuard, TestContext.Current.CancellationToken);
+        List<ProcessExitHandle> watched = SandboxRig.Watch(tag);
+        watched.ShouldNotBeEmpty();
+        await stop.CancelAsync();
 
-        (await SandboxRig.GoneAsync(tag)).ShouldBeTrue();
+        await Should.ThrowAsync<OperationCanceledException>(running);
+        await SandboxRig.EndedAsync(watched);
+        SandboxRig.Running(tag).ShouldBeEmpty();
     }
 
     [Fact]

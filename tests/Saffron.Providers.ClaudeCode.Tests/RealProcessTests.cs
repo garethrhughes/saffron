@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
 using Saffron.Providers.ClaudeCode.Processes;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -11,8 +13,10 @@ namespace Saffron.Providers.ClaudeCode.Tests;
 /// <summary>
 /// The three things only a real child process shows (feature brief 0001, section 7.4): the tree is killed, an
 /// exit with no result is seen, and closing standard input lets the child end by itself. The child is a shell
-/// script standing in for the CLI, found through a PATH the test builds. Unix only.
+/// script standing in for the CLI, found through a PATH the test builds. Linux only: it reads /proc, and waits for a
+/// process to end on its pidfd (issue #19).
 /// </summary>
+[SupportedOSPlatform("linux")]
 public sealed class RealProcessTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("saffron-process-").FullName;
@@ -22,6 +26,11 @@ public sealed class RealProcessTests : IDisposable
     private readonly CapturingLogger<ClaudeCodeProvider> _log = new();
     private readonly FakeFileIdentityReader _files = new();
     private readonly RuntimePin? _pin;
+
+    private const string LinuxOnly = "The stand-in CLI is a shell script, and the test reads /proc and pidfds: Linux only.";
+
+    /// <summary>Only turns a process that never ends into a failure; nothing waits it out.</summary>
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
 
     public RealProcessTests()
     {
@@ -58,11 +67,12 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task Cancelling_kills_the_whole_tree()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), LinuxOnly);
 
         SetMode("deaf");
         using CancellationTokenSource stop = new();
         List<ProviderEvent> events = [];
+        ProcessExitHandle? child = null;
 
         await Should.ThrowAsync<OperationCanceledException>(async () =>
         {
@@ -70,14 +80,8 @@ public sealed class RealProcessTests : IDisposable
             {
                 events.Add(providerEvent);
 
-                // Stopped only once the stand-in has started its own child and said so: on a busy machine the
-                // session can be reported before the script has got that far.
-                using CancellationTokenSource limit = new(TimeSpan.FromSeconds(30));
-                while (ReadPid("own-pid") is null)
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(10), limit.Token);
-                }
-
+                // The stand-in writes its init (this SessionStarted) only once its child runs and both pids are written.
+                child = ProcessExit.Watch(ReadPid("child-pid").ShouldNotBeNull());
                 await stop.CancelAsync();
             }
         });
@@ -88,16 +92,15 @@ public sealed class RealProcessTests : IDisposable
         // child that ignored everything and the child it started are both dead.
         events.ShouldHaveSingleItem().ShouldBeOfType<SessionStarted>();
         int own = ReadPid("own-pid").ShouldNotBeNull();
-        int child = ReadPid("child-pid").ShouldNotBeNull();
 
         // The stream ends only after the adapter has waited for the process it killed, so the script is gone
-        // by now. Its child was killed in the same call; the kernel may take a moment more to remove it.
+        // by now. Its child was killed in the same call; its end is the kernel's signal on its pidfd.
         IsAlive(own).ShouldBeFalse();
-        using CancellationTokenSource reaped = new(TimeSpan.FromSeconds(30));
-        while (IsAlive(child))
+        using (child)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), reaped.Token);
+            await EndedAsync(child);
         }
+
         string[] ending = [.. _log.Lines.Where(line => line.Contains("tree killed", StringComparison.Ordinal) || line.Contains("CLI process exited", StringComparison.Ordinal))];
         ending.Length.ShouldBe(2);
         ending[0].ShouldContain("CLI process tree killed: stopped");
@@ -108,18 +111,21 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task Cancelling_kills_a_tree_whose_grandchild_holds_stderr()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), LinuxOnly);
 
         SetMode("grandchild");
 
-        await CancelOnceStartedAsync("grandchild-pid");
+        List<ProcessExitHandle?> watched = await CancelOnceStartedAsync("child-pid", "grandchild-pid");
 
-        int own = ReadPid("own-pid").ShouldNotBeNull();
-        int child = ReadPid("child-pid").ShouldNotBeNull();
-        int grandchild = ReadPid("grandchild-pid").ShouldNotBeNull();
-        IsAlive(own).ShouldBeFalse();
-        await UntilGoneAsync(child);
-        await UntilGoneAsync(grandchild);
+        IsAlive(ReadPid("own-pid").ShouldNotBeNull()).ShouldBeFalse();
+        foreach (ProcessExitHandle? descendant in watched)
+        {
+            using (descendant)
+            {
+                await EndedAsync(descendant);
+            }
+        }
+
         _log.Lines.ShouldContain(line => line.Contains("CLI process tree killed: stopped", StringComparison.Ordinal));
         _log.Lines.ShouldNotContain(line => line.Contains("still held open", StringComparison.Ordinal));
     }
@@ -132,11 +138,11 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task A_stray_that_escaped_the_tree_and_holds_stderr_does_not_hang_the_turn()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), LinuxOnly);
 
         SetMode("stray");
 
-        await CancelOnceStartedAsync("stray-pid").WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        await CancelOnceStartedAsync().WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
         IsAlive(ReadPid("own-pid").ShouldNotBeNull()).ShouldBeFalse();
         IsAlive(ReadPid("stray-pid").ShouldNotBeNull()).ShouldBeTrue();
@@ -146,7 +152,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task A_child_that_exits_with_no_result_is_seen_as_exited_with_its_code()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), LinuxOnly);
 
         SetMode("crash");
 
@@ -159,7 +165,7 @@ public sealed class RealProcessTests : IDisposable
     [Fact]
     public async Task A_child_ends_by_itself_when_its_standard_input_is_closed_and_gets_only_the_built_environment()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in CLI is a shell script, run on Unix only.");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), LinuxOnly);
 
         SetMode("polite");
 
@@ -223,34 +229,31 @@ public sealed class RealProcessTests : IDisposable
 
     private void SetMode(string mode) => File.WriteAllText(Path.Combine(_bin, "mode"), mode);
 
-    /// <summary>Streams a turn and stops it once the stand-in has written <paramref name="pidFile"/>; returns when the stream has ended.</summary>
-    private async Task CancelOnceStartedAsync(string pidFile)
+    /// <summary>
+    /// Streams a turn and stops it at its SessionStarted, which the stand-in writes only once its children run and their pid
+    /// files are written; returns, when the stream has ended, a watch on each process named in <paramref name="pidFiles"/>
+    /// (null for one already gone), opened while it still ran.
+    /// </summary>
+    private async Task<List<ProcessExitHandle?>> CancelOnceStartedAsync(params string[] pidFiles)
     {
         using CancellationTokenSource stop = new();
+        List<ProcessExitHandle?> watched = [];
         await Should.ThrowAsync<OperationCanceledException>(async () =>
         {
             await foreach (ProviderEvent providerEvent in Provider().StreamAsync(Request(), new StubTurnHost(), stop.Token))
             {
                 providerEvent.ShouldBeOfType<SessionStarted>();
-                using CancellationTokenSource limit = new(TimeSpan.FromSeconds(30));
-                while (ReadPid(pidFile) is null || ReadPid("own-pid") is null)
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(10), limit.Token);
-                }
-
+                ReadPid("own-pid").ShouldNotBeNull();
+                watched.AddRange(pidFiles.Select(file => ProcessExit.Watch(ReadPid(file).ShouldNotBeNull())));
                 await stop.CancelAsync();
             }
         });
+
+        return watched;
     }
 
-    private static async Task UntilGoneAsync(int pid)
-    {
-        using CancellationTokenSource reaped = new(TimeSpan.FromSeconds(30));
-        while (IsAlive(pid))
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), reaped.Token);
-        }
-    }
+    /// <summary>Completes when the watched process has ended; a null watch is a process that had ended before it was opened.</summary>
+    private static Task EndedAsync(ProcessExitHandle? watched) => watched?.EndedAsync(HangGuard) ?? Task.CompletedTask;
 
     private int? ReadPid(string file)
     {

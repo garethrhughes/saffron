@@ -85,10 +85,22 @@ internal sealed class TempFolder : IDisposable
 internal sealed class RecordingWatchdog(bool ownsSessionGroup) : IGroupWatchdog
 {
     private readonly TaskCompletionSource _fired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public bool OwnsSessionGroup { get; } = ownsSessionGroup;
+    /// <summary>Read by the bridge's watch only once it has found its input still open, as its last check before it fires.</summary>
+    public bool OwnsSessionGroup
+    {
+        get
+        {
+            _asked.TrySetResult();
+            return ownsSessionGroup;
+        }
+    }
 
     public Task Fired => _fired.Task;
+
+    /// <summary>Completes when the watch has asked whether the group is its session (issue #19: a signal, not a pause).</summary>
+    public Task Asked => _asked.Task;
 
     public bool HasFired => _fired.Task.IsCompleted;
 

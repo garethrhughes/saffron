@@ -20,27 +20,35 @@ while [ $# -gt 0 ]; do
   shift
 done
 IFS= read -r first_line
-printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","tools":[],"permissionMode":"default","mcp_servers":[],"slash_commands":[],"skills":[],"plugins":[],"analytics_disabled":true,"claude_code_version":"0.0.0"}\n' "$(pwd -P)" "$session"
 env | cut -d= -f1 | sort > "$here/environment-names"
+# The children are started and their pid files written before the init line: the init (the turn's SessionStarted) is the
+# test's signal that they exist (issue #19), so the test never looks for the files again and again.
 case "$mode" in
   deaf)
+    trap '' TERM HUP INT
     sleep 300 &
     echo "$!" > "$here/child-pid"
     echo "$$" > "$here/own-pid"
-    trap '' TERM HUP INT
-    while :; do sleep 1; done
     ;;
   grandchild)
-    sh -c 'sleep 300 & echo "$!" > "$1/grandchild-pid"; wait' sh "$here" &
+    trap '' TERM HUP INT
+    # The child says when the grandchild's pid is written, through a FIFO whose read blocks until it does.
+    mkfifo "$here/grandchild-ready"
+    sh -c 'sleep 300 & echo "$!" > "$1/grandchild-pid"; echo > "$1/grandchild-ready"; wait' sh "$here" &
     echo "$!" > "$here/child-pid"
     echo "$$" > "$here/own-pid"
-    trap '' TERM HUP INT
-    while :; do sleep 1; done
+    read -r _ < "$here/grandchild-ready"
     ;;
   stray)
+    trap '' TERM HUP INT
     ( sleep 300 & echo "$!" > "$here/stray-pid" )
     echo "$$" > "$here/own-pid"
-    trap '' TERM HUP INT
+    ;;
+esac
+printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","tools":[],"permissionMode":"default","mcp_servers":[],"slash_commands":[],"skills":[],"plugins":[],"analytics_disabled":true,"claude_code_version":"0.0.0"}\n' "$(pwd -P)" "$session"
+case "$mode" in
+  deaf|grandchild|stray)
+    # Deaf to everything, its input closing included: only the kill ends it.
     while :; do sleep 1; done
     ;;
   crash)

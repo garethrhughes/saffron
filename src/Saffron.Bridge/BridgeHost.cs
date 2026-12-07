@@ -36,6 +36,7 @@ public static class BridgeHost
         ArgumentNullException.ThrowIfNull(watchdog);
 
         HubConnection connection = await HubClient.ConnectAsync(settings, cancellationToken).ConfigureAwait(false);
+        Task watching = Task.CompletedTask;
         await using (connection.Client)
         {
             IHubLink link = connection.Client is HubClient client ? client : new DeadHubLink(connection.FailureCode!);
@@ -51,7 +52,7 @@ public static class BridgeHost
             }
             else if (connection.Client is HubClient connected)
             {
-                _ = connected.Gone.ContinueWith(
+                watching = connected.Gone.ContinueWith(
                     async _ =>
                     {
                         await ReportAsync(error, BridgeCodes.HubLost).ConfigureAwait(false);
@@ -61,8 +62,12 @@ public static class BridgeHost
             }
 
             await server.RunAsync(input, cancellationToken).ConfigureAwait(false);
-            return 0;
         }
+
+        // The client is closed, so the hub's connection has ended: the bridge ends once its watch has decided, never
+        // while that decision is still to come (issue #19).
+        await watching.ConfigureAwait(false);
+        return 0;
     }
 
     /// <summary>The app is gone. Only while the runtime still holds our input open, and only when the group is its session.</summary>

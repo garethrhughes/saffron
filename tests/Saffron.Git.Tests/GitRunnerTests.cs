@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -54,24 +55,48 @@ public sealed class GitRunnerTests
         // Review R17: on cancellation the process was disposed while the tasks reading its output and writing its input
         // were still running, and nothing ever awaited them. A stream is seen to have ended here by what still holds it:
         // a process the kill does not reach (its parent has gone, so it is no longer in the tree) keeps the pipes open
-        // for a second and leaves a file just before it lets go of them.
+        // and leaves a file just before it lets go of them.
+        // Issue #19: every step waits on a signal. The shell names itself through a FIFO once that stray is forked, the run is
+        // cancelled then, and the stray is let go (through a second FIFO) only once the kill has ended the shell.
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
         string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
         try
         {
             string left = Path.Combine(folder, "let-go");
+            string started = Path.Combine(folder, "started");
+            string hold = Path.Combine(folder, "hold");
+            MakeFifo(started);
+            MakeFifo(hold);
             using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            cancel.CancelAfter(TimeSpan.FromMilliseconds(200));
 
-            await Should.ThrowAsync<OperationCanceledException>(() => Runner().RunAsync(
-                Shell, "test", ["-c", "( ( sleep 1; : > \"$1\" ) & ); sleep 30", "sh", left], readOnly: true, [], Patience, cancel.Token));
+            Task<GitRun> run = Runner().RunAsync(
+                Shell, "test", ["-c", "( ( read -r _ < \"$3\"; : > \"$1\" ) & ); echo $$ > \"$2\"; exec sleep infinity", "sh", left, started, hold], readOnly: true, [], Patience, cancel.Token);
+            int shell = int.Parse((await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience, Token)).Trim(), System.Globalization.CultureInfo.InvariantCulture);
 
-            File.Exists(left).ShouldBeTrue();
+            // Whether the stray had let go when the run returned, taken at that moment.
+            Task<bool> letGoBeforeReturn = run.ContinueWith(_ => File.Exists(left), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            using (ProcessExitHandle killed = ProcessExit.Watch(shell).ShouldNotBeNull())
+            {
+                await cancel.CancelAsync();
+                await killed.EndedAsync(Patience);
+            }
+
+            await Task.Run(() => File.WriteAllText(hold, "go\n"), Token).WaitAsync(Patience, Token);
+
+            await Should.ThrowAsync<OperationCanceledException>(() => run);
+            (await letGoBeforeReturn).ShouldBeTrue("the run returned while a stray still held its streams");
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    private static void MakeFifo(string path)
+    {
+        using System.Diagnostics.Process mkfifo = System.Diagnostics.Process.Start("mkfifo", [path]);
+        mkfifo.WaitForExit();
+        mkfifo.ExitCode.ShouldBe(0);
     }
 
     [Fact]

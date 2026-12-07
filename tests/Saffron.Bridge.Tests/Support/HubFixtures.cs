@@ -13,6 +13,7 @@ internal sealed class CapturingLogger<T> : ILogger<T>
 {
     private readonly Lock _gate = new();
     private readonly List<string> _lines = [];
+    private readonly List<(int EventId, TaskCompletionSource<string> Logged)> _waiting = [];
 
     public IReadOnlyList<string> Lines
     {
@@ -35,26 +36,39 @@ internal sealed class CapturingLogger<T> : ILogger<T>
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
         string values = state is IEnumerable<KeyValuePair<string, object?>> pairs ? string.Join(' ', pairs.Select(pair => $"{pair.Key}={pair.Value}")) : string.Empty;
+        string line = $"{eventId.Id} {logLevel} {formatter(state, exception)} | {values}";
+        List<TaskCompletionSource<string>> answered;
         lock (_gate)
         {
-            _lines.Add($"{eventId.Id} {logLevel} {formatter(state, exception)} | {values}");
+            _lines.Add(line);
+            answered = [.. _waiting.Where(waiter => waiter.EventId == eventId.Id).Select(waiter => waiter.Logged)];
+            _waiting.RemoveAll(waiter => waiter.EventId == eventId.Id);
+        }
+
+        foreach (TaskCompletionSource<string> logged in answered)
+        {
+            logged.TrySetResult(line);
         }
     }
 
-    /// <summary>Waits until a line with <paramref name="eventId"/> is logged.</summary>
-    public async Task<string> WaitForAsync(int eventId)
+    /// <summary>
+    /// The first line with <paramref name="eventId"/>: at once when it has been logged, otherwise when it is (issue #19:
+    /// the line itself is the signal, nothing looks again). The patience only turns a line never logged into a failure.
+    /// </summary>
+    public Task<string> WaitForAsync(int eventId)
     {
-        using CancellationTokenSource timeout = new(McpSession.Patience);
-        while (true)
+        TaskCompletionSource<string> logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
         {
-            string? line = Lines.FirstOrDefault(entry => entry.StartsWith(eventId + " ", StringComparison.Ordinal));
-            if (line is not null)
+            if (_lines.FirstOrDefault(entry => entry.StartsWith(eventId + " ", StringComparison.Ordinal)) is string line)
             {
-                return line;
+                return Task.FromResult(line);
             }
 
-            await Task.Delay(10, timeout.Token);
+            _waiting.Add((eventId, logged));
         }
+
+        return logged.Task.WaitAsync(McpSession.Patience);
     }
 }
 
@@ -106,6 +120,7 @@ internal sealed class RecordingHandler : IBridgeHandler
 {
     private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
+    private readonly List<(int Count, TaskCompletionSource Reached)> _waiting = [];
 
     public string Reply { get; set; } = """{"behavior":"allow"}""";
 
@@ -127,9 +142,17 @@ internal sealed class RecordingHandler : IBridgeHandler
 
     public async ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
+        List<TaskCompletionSource> reached;
         lock (_gate)
         {
             _calls.Add(arguments.GetRawText());
+            reached = [.. _waiting.Where(waiter => waiter.Count <= _calls.Count).Select(waiter => waiter.Reached)];
+            _waiting.RemoveAll(waiter => waiter.Count <= _calls.Count);
+        }
+
+        foreach (TaskCompletionSource waiter in reached)
+        {
+            waiter.TrySetResult();
         }
 
         if (Gate is TaskCompletionSource gate)
@@ -146,6 +169,23 @@ internal sealed class RecordingHandler : IBridgeHandler
         }
 
         return BridgeReply.Answer(Reply);
+    }
+
+    /// <summary>Completes once <paramref name="count"/> calls have reached the handler (issue #19: a signal, not a look again).</summary>
+    public Task CallsReachedAsync(int count)
+    {
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_calls.Count >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            _waiting.Add((count, reached));
+        }
+
+        return reached.Task.WaitAsync(McpSession.Patience);
     }
 }
 

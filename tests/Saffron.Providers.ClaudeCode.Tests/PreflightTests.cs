@@ -183,20 +183,22 @@ public sealed class PreflightTests : IDisposable
     public async Task No_result_within_thirty_seconds_fails_and_the_process_is_killed()
     {
         _fixture.Launcher.EnqueueFor(start => Fill(start, Recording()[..2]), process => process.ExitsWhenInputCloses = false);
+        long startedAt = _fixture.Time.GetTimestamp();
+        Task<FakeChildProcess> started = FirstStartedAsync();
         Task<PreflightResult> running = PreflightAsync();
-        while (_fixture.Launcher.Processes.Count == 0 || !_fixture.Launcher.Processes[0].FirstInput.IsCompleted)
-        {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
 
+        // The deadline is fixed before the message is written: once it is, moving the clock past it ends the wait.
+        FakeChildProcess process = await started.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await process.FirstInput.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         _fixture.Time.Advance(TimeSpan.FromSeconds(30) - TimeSpan.FromMilliseconds(1));
-        running.IsCompleted.ShouldBeFalse();
+        Task armed = _fixture.Time.ArmedAtAsync(startedAt + Saffron.Core.Timing.Deadline.Ticks(_fixture.Time, TimeSpan.FromSeconds(30)), TestContext.Current.CancellationToken);
+        (await Task.WhenAny(running, armed).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken) == armed).ShouldBeTrue("the preflight ended before thirty seconds");
         _fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await _fixture.Launcher.Processes[0].InputClosed.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await process.InputClosed.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         _fixture.Time.Advance(_fixture.Options.ExitWait);
 
         (await running.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).ShouldBe(new PreflightResult(false, "preflight_timeout"));
-        _fixture.Launcher.Processes[0].WasKilled.ShouldBeTrue();
+        process.WasKilled.ShouldBeTrue();
         Directory.Exists(_fixture.Options.PreflightDirectory).ShouldBeFalse();
     }
 
@@ -326,12 +328,10 @@ public sealed class PreflightTests : IDisposable
         ClaimsTheRun = false;
         EnqueueRecorded();
         Task<PreflightResult> preflight = PreflightAsync();
-        while (_fixture.Launcher.Processes.Count == 0 || !_fixture.Launcher.Processes[0].FirstInput.IsCompleted)
-        {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
 
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        // The init is read and checked (4003) before the claim is waited for, until the deadline fixed before the message:
+        // past that deadline the wait ends at once, whenever its timer is armed.
+        await _fixture.Log.LoggedAsync(4003, TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         _fixture.Time.Advance(_fixture.Options.PreflightTimeout);
 
         (await preflight.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)).ShouldBe(new PreflightResult(false, "preflight_bridge"));
@@ -345,6 +345,14 @@ public sealed class PreflightTests : IDisposable
 
         (await PreflightAsync()).ShouldBe(new PreflightResult(false, "bridge_changed"));
         _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    /// <summary>The first process the launcher starts, the moment it is started (issue #19: a signal, not a look again).</summary>
+    private Task<FakeChildProcess> FirstStartedAsync()
+    {
+        TaskCompletionSource<FakeChildProcess> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Launcher.Started = (process, _) => started.TrySetResult(process);
+        return started.Task;
     }
 
     private Task<PreflightResult> PreflightAsync() => _fixture.Provider.PreflightAsync(_fixture.Pin(), TestContext.Current.CancellationToken);

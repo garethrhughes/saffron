@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Core.Commands;
+using Saffron.Testing;
 using Xunit;
 
 namespace Saffron.Sandbox.Tests;
@@ -54,22 +55,52 @@ internal sealed class SandboxRig : IDisposable
     public Task<CommandResult> ShAsync(string command) =>
         Runner.RunAsync(Policy, command, Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
 
-    /// <summary>Waits up to ten seconds for no host process to hold <paramref name="tag"/>; true when none does.</summary>
-    public static async Task<bool> GoneAsync(string tag)
+    /// <summary>Only turns a process that never ends into a failure; nothing waits it out to let something catch up.</summary>
+    public static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Issue #19: a watch on every host process whose command line holds <paramref name="tag"/> now, each opened while it
+    /// still holds the tag (a pid reused after it ended is never watched).
+    /// </summary>
+    public static List<ProcessExitHandle> Watch(string tag)
     {
-        Stopwatch waited = Stopwatch.StartNew();
-        while (Running(tag).Count > 0)
+        List<ProcessExitHandle> watched = [];
+        foreach (int pid in Running(tag))
         {
-            if (waited.Elapsed > TimeSpan.FromSeconds(10))
+            ProcessExitHandle? handle = ProcessExit.Watch(pid);
+            if (handle is null)
             {
-                return false;
+                continue;
             }
 
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            if (Holds(pid, tag))
+            {
+                watched.Add(handle);
+            }
+            else
+            {
+                handle.Dispose();
+            }
         }
 
-        return true;
+        return watched;
     }
+
+    /// <summary>Completes when every process in <paramref name="watched"/> has ended, on the kernel's signal; fails when one does not.</summary>
+    public static async Task EndedAsync(List<ProcessExitHandle> watched)
+    {
+        try
+        {
+            await ProcessExit.WhenAllEndedAsync(watched, HangGuard);
+        }
+        finally
+        {
+            watched.ForEach(handle => handle.Dispose());
+        }
+    }
+
+    /// <summary>Every host process that holds <paramref name="tag"/> now has ended (or ends): fails when one does not.</summary>
+    public static Task GoneAsync(string tag) => EndedAsync(Watch(tag));
 
     /// <summary>The pids of host processes whose command line holds <paramref name="tag"/>.</summary>
     public static List<int> Running(string tag)
@@ -82,20 +113,27 @@ internal sealed class SandboxRig : IDisposable
                 continue;
             }
 
-            try
+            if (Holds(pid, tag))
             {
-                if (File.ReadAllText(Path.Combine(folder, "cmdline")).Contains(tag, StringComparison.Ordinal))
-                {
-                    found.Add(pid);
-                }
-            }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-            {
-                // Gone, or not ours.
+                found.Add(pid);
             }
         }
 
         return found;
+    }
+
+    /// <summary>True when the command line of <paramref name="pid"/> holds <paramref name="tag"/> (a process that has ended has none).</summary>
+    private static bool Holds(int pid, string tag)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/cmdline").Contains(tag, StringComparison.Ordinal);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Gone, or not ours.
+            return false;
+        }
     }
 
     public void Dispose()

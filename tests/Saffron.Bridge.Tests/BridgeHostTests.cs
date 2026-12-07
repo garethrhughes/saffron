@@ -134,6 +134,10 @@ public sealed class BridgeHostTests
         await bridge.SendAsync(McpSession.ApproveCall("1", Arguments));
         await bridge.ReceiveAsync();
 
+        // The watch found the input open and asked about the group; the bridge's end waits for the watch's decision.
+        await watchdog.Asked.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
+        await bridge.CloseInputAsync();
+
         watchdog.HasFired.ShouldBeFalse();
     }
 
@@ -145,9 +149,9 @@ public sealed class BridgeHostTests
         HostSession bridge = new(hub.Endpoint, Capability, watchdog);
         await WelcomeAsync(hub);
 
+        // The bridge ends only once its watch has decided (issue #19): closing its client ended the hub's connection.
         int exitCode = await bridge.CloseInputAsync();
         await hub.CloseConnectionAsync();
-        await Task.Delay(100, TestContext.Current.CancellationToken);
 
         exitCode.ShouldBe(0);
         watchdog.HasFired.ShouldBeFalse();

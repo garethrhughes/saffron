@@ -119,7 +119,8 @@ public sealed class BridgeRunTests
         public async ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken)
         {
             Entered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            // Held until the call is cancelled: a wait that never ends by itself, not a pause.
+            await new TaskCompletionSource().Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             return BridgeReply.Answer("never");
         }
     }

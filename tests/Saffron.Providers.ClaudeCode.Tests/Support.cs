@@ -332,6 +332,7 @@ public sealed class CapturingLogger<T> : ILogger<T>
 {
     private readonly Lock _gate = new();
     private readonly List<string> _lines = [];
+    private readonly List<(int EventId, TaskCompletionSource<string> Logged)> _waiting = [];
 
     public IReadOnlyList<string> Lines
     {
@@ -353,10 +354,39 @@ public sealed class CapturingLogger<T> : ILogger<T>
     {
         ArgumentNullException.ThrowIfNull(formatter);
         string values = state is IEnumerable<KeyValuePair<string, object?>> pairs ? string.Join(' ', pairs.Select(pair => $"{pair.Key}={pair.Value}")) : string.Empty;
+        string line = $"{eventId.Id} {logLevel} {formatter(state, exception)} | {values}";
+        List<TaskCompletionSource<string>> answered;
         lock (_gate)
         {
-            _lines.Add($"{eventId.Id} {logLevel} {formatter(state, exception)} | {values}");
+            _lines.Add(line);
+            answered = [.. _waiting.Where(waiter => waiter.EventId == eventId.Id).Select(waiter => waiter.Logged)];
+            _waiting.RemoveAll(waiter => waiter.EventId == eventId.Id);
         }
+
+        foreach (TaskCompletionSource<string> logged in answered)
+        {
+            logged.TrySetResult(line);
+        }
+    }
+
+    /// <summary>
+    /// The first line logged with <paramref name="eventId"/>: at once when there is one, otherwise when it is logged (issue
+    /// #19: the line is the signal). <paramref name="hangGuard"/> only turns a line never logged into a failure.
+    /// </summary>
+    public Task<string> LoggedAsync(int eventId, TimeSpan hangGuard, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<string> logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_lines.FirstOrDefault(entry => entry.StartsWith(eventId + " ", StringComparison.Ordinal)) is string line)
+            {
+                return Task.FromResult(line);
+            }
+
+            _waiting.Add((eventId, logged));
+        }
+
+        return logged.Task.WaitAsync(hangGuard, cancellationToken);
     }
 }
 

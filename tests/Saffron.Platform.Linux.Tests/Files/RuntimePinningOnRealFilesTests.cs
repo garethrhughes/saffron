@@ -114,6 +114,10 @@ public sealed class RuntimePinningOnRealFilesTests : IDisposable
     {
         RuntimePin pin = Pin();
         DateTime modified = File.GetLastWriteTimeUtc(_target);
+
+        // Kept on purpose (issue #19): the kernel stamps the status-change time from its coarse clock, which moves once a
+        // tick (at most 10 ms on any HZ of 100 or more). Two ticks apart, the rewrite's time cannot equal the pin's: that
+        // the kernel moves this time on a write is what the test is about, so the pause is its subject, not a wait.
         Thread.Sleep(20);
         byte[] bytes = File.ReadAllBytes(_target);
         bytes[^1] ^= 1;

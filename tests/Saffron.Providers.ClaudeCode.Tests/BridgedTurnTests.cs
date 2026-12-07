@@ -260,9 +260,14 @@ public sealed class BridgedTurnTests : IDisposable
         FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall("bash-ask-every-call"));
         process.ExitsWhenInputCloses = false;
         TaskCompletionSource<PermissionDecision> never = new();
-        _fixture.Host.Decide = (_, _) => never.Task;
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Host.Decide = (_, _) =>
+        {
+            asked.TrySetResult();
+            return never.Task;
+        };
         Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
-        await WaitForAsync(() => _fixture.Host.Requests.Count == 1);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
 
         _fixture.Hub.Runs[^1].LoseBridge();
 
@@ -277,9 +282,10 @@ public sealed class BridgedTurnTests : IDisposable
     {
         FakeChildProcess process = _fixture.EnqueueBridged(Recorded.Lines("bash-ask-every-call"), claim: false, ask: false);
         Task<List<ProviderEvent>> turn = _fixture.RunAsync(_fixture.ToolRequest());
-        await process.FirstInput.WaitAsync(TimeSpan.FromSeconds(20), Token);
-        await Task.Delay(100, Token);
 
+        // The init is read and checked (4003) before the claim is waited for, until the connect deadline fixed at the
+        // spawn: past that deadline the wait ends at once, whenever its timer is armed.
+        await _fixture.Log.LoggedAsync(4003, TimeSpan.FromSeconds(20), Token);
         _fixture.Time.Advance(TurnTimeouts.Default.Connect);
 
         List<ProviderEvent> events = await turn.WaitAsync(TimeSpan.FromSeconds(20), Token);
@@ -365,9 +371,13 @@ public sealed class BridgedTurnTests : IDisposable
     {
         FakeChildProcess process = _fixture.EnqueueBridged(UpToTheFirstCall("bash-ask-every-call"));
         process.ExitsWhenInputCloses = false;
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _fixture.Host.Decide = async (_, cancellation) =>
         {
-            await Task.Delay(Timeout.Infinite, cancellation);
+            asked.TrySetResult();
+
+            // Held until the stop cancels it: a wait that never ends by itself, not a pause.
+            await new TaskCompletionSource().Task.WaitAsync(cancellation);
             return new PermissionAllowed();
         };
         using CancellationTokenSource stop = new();
@@ -379,18 +389,19 @@ public sealed class BridgedTurnTests : IDisposable
                 }
             },
             Token);
-        await WaitForAsync(() => _fixture.Host.Requests.Count == 1);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
         int cli = process.Id;
         _fixture.Processes.Add(new ProcessFacts(cli + 1, cli, cli + 1, cli + 1, AdapterFixture.User, 7_800));
         _fixture.Processes.Add(new ProcessFacts(cli + 2, cli + 1, cli + 1, cli + 1, AdapterFixture.User, 7_801));
 
         await stop.CancelAsync();
-        for (int tick = 0; tick < 200 && !turn.IsCompleted; tick++)
-        {
-            // The interrupt, exit and kill waits run on the fixture's clock.
-            _fixture.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(20, Token);
-        }
+
+        // The interrupt and exit waits run on the fixture's clock. Each deadline is fixed before the act the test sees
+        // (the interrupt written, the input closed), so moving the clock past it ends that wait whenever its timer is armed.
+        await process.Interrupted.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        _fixture.Time.Advance(_fixture.Options.InterruptWait);
+        await process.InputClosed.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        _fixture.Time.Advance(_fixture.Options.ExitWait);
 
         await Should.ThrowAsync<OperationCanceledException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20), Token));
 
@@ -619,16 +630,6 @@ public sealed class BridgedTurnTests : IDisposable
             opened.Claim();
             opened.LoseBridge();
             return opened;
-        }
-    }
-
-    private static async Task WaitForAsync(Func<bool> condition)
-    {
-        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        limit.CancelAfter(TimeSpan.FromSeconds(20));
-        while (!condition())
-        {
-            await Task.Delay(10, limit.Token);
         }
     }
 }

@@ -16,6 +16,7 @@
     <PackageReference Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Sandbox\Saffron.Sandbox.csproj" />
   </ItemGroup>
 </Project>

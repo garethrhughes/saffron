@@ -476,7 +476,8 @@ public sealed class DiffTests : IDisposable
     /// list, and an id outlives its list (the file is found by listing the pair again), so a later search that runs out of
     /// time fails rather than listing the pair in the other form, where the same place is another file.
     /// </summary>
-    [Fact]
+    // The timeout only turns a search that is never stopped into a failure (from the second call it never ends by itself).
+    [Fact(Timeout = 30_000)]
     public async Task A_pair_listed_with_renames_is_never_listed_again_without_them()
     {
         string slow = _sandbox.Combine("slow-renames");
@@ -486,7 +487,7 @@ public sealed class DiffTests : IDisposable
         GitSandbox.WriteExecutable(script, $$"""
             #!/bin/sh
             case " $* " in
-              *" -M "*) if [ -e '{{slow}}' ]; then sleep 3; fi;;
+              *" -M "*) if [ -e '{{slow}}' ]; then exec sleep infinity; fi;;
             esac
             exec '{{real}}' "$@"
 
@@ -502,9 +503,10 @@ public sealed class DiffTests : IDisposable
             });
         (await tool.ListChangesAsync(place, from, to, 2000, Token)).Entries.Select(entry => entry.Change).ShouldBe([RawChange.Renamed]);
 
+        // From here the search never ends by itself (a sleep with no end, not a delay): the one-second limit ends it.
         await File.WriteAllTextAsync(slow, string.Empty, Token);
 
-        await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, from, to, 2000, Token));
+        await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, from, to, 2000, TestContext.Current.CancellationToken));
     }
 
     /// <summary>
