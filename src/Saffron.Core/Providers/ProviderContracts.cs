@@ -73,6 +73,20 @@ public sealed record RuntimeSetting(
 /// <param name="Version">The version it printed, when it got that far.</param>
 public sealed record RuntimeResolution(RuntimePin? Pin, string? RefusedCode, string? FoundPath, string? ResolvedPath, string? Version);
 
+/// <summary>
+/// The refusal codes of <see cref="RuntimeResolution.RefusedCode"/> the Providers card words on its own, as git's
+/// <see cref="Git.GitRefusalCodes"/> are (slice 3's code review, 2026-12-07 design answers, M-2); every other
+/// <c>refused_…</c> code says Not safe to run because another account can change the file.
+/// </summary>
+public static class RuntimeRefusalCodes
+{
+    /// <summary>The file the program resolves to is not a native executable.</summary>
+    public const string Script = "refused_script";
+
+    /// <summary>The program did not answer when asked its version.</summary>
+    public const string NoVersion = "refused_no_version";
+}
+
 /// <param name="Code">Null when it passed; otherwise a short machine code such as <c>preflight_timeout</c> or <c>init_tools</c>.</param>
 /// <param name="WorktreeIsolationChecked">The isolation canary's worktree run, which needs git, ran and passed (feature 0004, section 7.4, D-29).</param>
 public sealed record PreflightResult(bool Passed, string? Code, bool WorktreeIsolationChecked = false);

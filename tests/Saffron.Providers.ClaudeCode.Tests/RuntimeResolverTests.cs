@@ -234,6 +234,27 @@ public sealed class RuntimeResolverTests : IDisposable
         await ShouldBeRefusedAsync("refused_script");
     }
 
+    /// <summary>
+    /// Slice 3's code review (2026-12-07 design answers, M-2): a script is refused with the code the engine words on its
+    /// own, so the card does not tell the user to fix the file's permissions.
+    /// </summary>
+    [Fact]
+    public async Task A_script_is_refused_with_the_code_the_card_words_as_a_script()
+    {
+        _fixture.FirstBytes[AdapterFixture.Executable] = "#!/u"u8.ToArray();
+
+        (await ResolveAsync()).RefusedCode.ShouldBe(RuntimeRefusalCodes.Script);
+    }
+
+    /// <summary>M-2: a program that gives no version is refused with the code the engine words on its own.</summary>
+    [Fact]
+    public async Task A_target_that_prints_no_version_is_refused_with_the_code_the_card_words_as_no_version()
+    {
+        _fixture.Launcher.Enqueue(string.Empty);
+
+        (await ResolveAsync()).RefusedCode.ShouldBe(RuntimeRefusalCodes.NoVersion);
+    }
+
     [Theory]
     [InlineData("Segmentation fault")]
     [InlineData("")]

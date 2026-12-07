@@ -20,8 +20,25 @@ public enum RuntimeState { Found, Missing, Unusable }
 /// <summary>
 /// Whether Saffron will start the pinned program (feature 0002, section 2). Only Trusted lets a turn start.
 /// Blocked: the preflight showed this version would load a project's own files (DQ-56); only another version helps.
+/// Script and NoVersion: refused, and worded on their own, as git's are (slice 3's code review, design answers M-2).
 /// </summary>
-public enum RuntimeTrust { Trusted, NotChecked, Changed, Unsafe, Untested, PreflightFailed, UnsupportedPlatform, Blocked }
+public enum RuntimeTrust
+{
+    Trusted,
+    NotChecked,
+    Changed,
+    Unsafe,
+    Untested,
+    PreflightFailed,
+    UnsupportedPlatform,
+    Blocked,
+
+    /// <summary>Refused: the program found is a script, not a program (DQ-125).</summary>
+    Script,
+
+    /// <summary>Refused: the program found didn't answer with its version (DQ-126).</summary>
+    NoVersion,
+}
 
 /// <summary>A program on the user's machine the provider needs. Null on a provider that needs none.</summary>
 /// <param name="IsTestedVersion">False when the version is outside the range the adapter was tested with (R-002).</param>

@@ -857,6 +857,17 @@ internal sealed partial class ProviderSettingsService(
         return path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
     }
 
+    /// <summary>
+    /// A refusal's trust: a script or a program with no version is worded on its own, as git's are (slice 3's code
+    /// review, 2026-12-07 design answers, M-2); any other refusal is Unsafe, another account can change the file.
+    /// </summary>
+    private static RuntimeTrust RefusedTrust(string code) => code switch
+    {
+        RuntimeRefusalCodes.Script => RuntimeTrust.Script,
+        RuntimeRefusalCodes.NoVersion => RuntimeTrust.NoVersion,
+        _ => RuntimeTrust.Unsafe,
+    };
+
     /// <summary>The state machine of feature 0002, section 2.1, read from the setting and the last check. Called under the lock.</summary>
     private RuntimeView Evaluate()
     {
@@ -872,7 +883,7 @@ internal sealed partial class ProviderSettingsService(
             {
                 RuntimeMissingCode => new RuntimeView(RuntimeTrust.NotChecked, code, PreflightDue: false, Missing: true),
                 UnsupportedPlatformCode => new RuntimeView(RuntimeTrust.UnsupportedPlatform, code, PreflightDue: false, Missing: false),
-                _ => new RuntimeView(RuntimeTrust.Unsafe, code, PreflightDue: false, Missing: false),
+                _ => new RuntimeView(RefusedTrust(code), code, PreflightDue: false, Missing: false),
             };
         }
 
@@ -882,7 +893,7 @@ internal sealed partial class ProviderSettingsService(
             {
                 UnsupportedPlatformCode => RuntimeTrust.UnsupportedPlatform,
                 ChangedDuringCheckCode => RuntimeTrust.Changed,
-                _ when check.StartsWith(RefusedPrefix, StringComparison.Ordinal) => RuntimeTrust.Unsafe,
+                _ when check.StartsWith(RefusedPrefix, StringComparison.Ordinal) => RefusedTrust(check),
                 _ => RuntimeTrust.Changed,
             };
             return new RuntimeView(trust, check, PreflightDue: false, Missing: false);

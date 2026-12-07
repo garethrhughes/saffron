@@ -15,8 +15,8 @@ public sealed partial class ClaudeCodeProvider
 {
     public const string RuntimeMissing = "runtime_missing";
     public const string RuntimeChanged = "runtime_changed";
-    public const string RefusedScript = "refused_script";
-    public const string RefusedNoVersion = "refused_no_version";
+    public const string RefusedScript = RuntimeRefusalCodes.Script;
+    public const string RefusedNoVersion = RuntimeRefusalCodes.NoVersion;
     public const string RefusedChangedDuringCheck = "refused_changed_during_check";
     public const string RefusedUnsupportedPlatform = "refused_unsupported_platform";
 

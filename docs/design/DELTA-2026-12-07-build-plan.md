@@ -128,3 +128,11 @@ is built:
 - The lines of the second row are sentences, so they are Geist 12, not Geist Mono (ADR 0015); names stay Geist Mono.
 - The dialog has no geometry expectations (the AgentsSheet frame is an answer sheet); it was checked by eye on the
   Agents fixture, open and closed, checkbox on and off.
+
+## Open after the slice 3 code review
+
+- **DQ-125** (designer) The Claude Code row's sentence when the CLI found is a script, not a program (a CLI installed
+  with npm is one): built as "This Claude Code is a script, not a program, so Saffron won't run it.", following git's
+  matching sentence (DQ-105).
+- **DQ-126** (designer) The Claude Code row's sentence when the CLI found didn't answer with its version: built as
+  "This Claude Code didn't answer with its version, so Saffron won't run it.", following git's matching sentence (DQ-105).

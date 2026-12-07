@@ -57,7 +57,9 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
 
     [Theory]
     [InlineData("runtime_missing", RuntimeState.Missing, SendBlock.RuntimeMissing, ProviderConnection.RuntimeMissing, RuntimeTrust.NotChecked)]
-    [InlineData("refused_no_version", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.Unsafe)]
+    [InlineData("refused_no_version", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.NoVersion)]
+    [InlineData("refused_script", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.Script)]
+    [InlineData("refused_owner", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.Unsafe)]
     [InlineData("refused_mode", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.Unsafe)]
     [InlineData("refused_unsupported_platform", RuntimeState.Unusable, SendBlock.RuntimeNotTrusted, ProviderConnection.RuntimeNotTrusted, RuntimeTrust.UnsupportedPlatform)]
     public async Task With_the_runtime_missing_or_refused_the_composer_is_blocked_and_no_thread_record_is_created(

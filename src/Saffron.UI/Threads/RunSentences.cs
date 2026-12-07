@@ -236,7 +236,7 @@ public static class RunSentences
         { State: RuntimeState.Missing } => "Not found",
         { Trust: RuntimeTrust.Trusted } => "Ready",
         { Trust: RuntimeTrust.Changed } => "Changed",
-        { Trust: RuntimeTrust.Unsafe } => "Not safe to run",
+        { Trust: RuntimeTrust.Unsafe or RuntimeTrust.Script or RuntimeTrust.NoVersion } => "Not safe to run",
         { Trust: RuntimeTrust.Untested } => "Not a tested version",
         { Trust: RuntimeTrust.PreflightFailed } => "Check failed",
         { Trust: RuntimeTrust.UnsupportedPlatform } => "Not supported here",
@@ -247,7 +247,8 @@ public static class RunSentences
 
     /// <summary>
     /// The one sentence under a program row that is not ready, or empty when it is (frame ProvidersCard, DQ-29, DQ-56).
-    /// Matched in the order of <see cref="RuntimeStatus"/>.
+    /// Matched in the order of <see cref="RuntimeStatus"/>. A script and a program with no version follow git's matching
+    /// sentences (DQ-105), not yet the designer's (DQ-125, DQ-126).
     /// </summary>
     public static string ForRuntime(RuntimeCard runtime) => runtime switch
     {
@@ -255,6 +256,8 @@ public static class RunSentences
         { Trust: RuntimeTrust.Trusted } => string.Empty,
         { Trust: RuntimeTrust.Changed } => $"The {runtime.Name} file changed after Saffron checked it. Check again to look at it afresh.",
         { Trust: RuntimeTrust.Unsafe } => "Another account can change this file, so Saffron won't run it. Fix its permissions, then Check again.",
+        { Trust: RuntimeTrust.Script } => $"This {runtime.Name} is a script, not a program, so Saffron won't run it.",
+        { Trust: RuntimeTrust.NoVersion } => $"This {runtime.Name} didn't answer with its version, so Saffron won't run it.",
         { Trust: RuntimeTrust.Untested } => UntestedSentence(runtime),
         { Trust: RuntimeTrust.PreflightFailed } => "Saffron couldn't finish checking this version. Check again.",
         { Trust: RuntimeTrust.UnsupportedPlatform } => $"{runtime.Name} can't be used on this operating system yet.",
