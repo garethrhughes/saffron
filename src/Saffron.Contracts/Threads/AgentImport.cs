@@ -45,6 +45,12 @@ public enum ImportNoticeKind
 
     /// <summary>A skill's git folder, left out: Saffron never imports or copies one (infosec 3e, M-2).</summary>
     GitFolderLeftOut,
+
+    /// <summary>
+    /// The shared skill, left off an agent that has no Read: a skill is read with it, and Read is never added (review of
+    /// the 0001 fixes, item 1).
+    /// </summary>
+    SharedSkillLeftOut,
 }
 
 /// <param name="Name">The agent or skill the notice is about.</param>

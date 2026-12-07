@@ -57,7 +57,8 @@ and link to `../RULES.md` (G15), so a plain copy would neither declare output no
 - **AC-3** An agent whose name is in the role table gets that `returns:` block; any other gets `{ summary }` and is named
   in the preview as returning only a summary.
 - **AC-4** `RULES.md`, `rules/` and `templates/` beside the agents become the skill `engineering-rules`, and every
-  imported agent carries it; a Markdown link in an agent to `../RULES.md`, `../rules/...` or `../templates/...` is
+  imported agent that lists Read carries it (one without Read is written without it, its links counted, and the preview
+  says so: Read is never added; review of the 0001 fixes, item 1); a Markdown link in an agent to `../RULES.md`, `../rules/...` or `../templates/...` is
   rewritten to `engineering-rules/...`; a relative link to anything else is kept and counted in the preview.
 - **AC-5** `create-feature` and `jira-feature` are not imported (they drive other agents; Saffron's workflows do that)
   and the preview says so.
@@ -100,7 +101,7 @@ most 200 files, 8 levels and 4 MiB, no link followed or entered, strict UTF-8, t
 | no `tools` | `[Read, Grep, Glob, Edit, Write, Bash]` (the plan: "a missing `tools:` becomes an explicit full list") |
 | `model` | kept when the provider's model list has it; `inherit` and an unknown one are left out (the latter named) |
 | anything else (`color`, …) | left out |
-| — | `skills: [engineering-rules]` when that skill is imported; `returns:` from the role table |
+| — | `skills: [engineering-rules]` when that skill is imported and the agent's tools list Read; `returns:` from the role table |
 
 The body is kept byte for byte, except the link rewrite (section 4) and, when chosen, the rewrite of section 5.
 

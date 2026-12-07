@@ -66,6 +66,27 @@ public sealed class DefinitionImportTests : IAsyncDisposable
         Directory.Exists(HomeRoot).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("tools: Grep, Glob, Bash")]
+    [InlineData("disallowedTools: Read")]
+    public async Task An_imported_agent_without_read_loads_without_the_shared_skill(string line)
+    {
+        // Review of the 0001 fixes, item 1 (feature 0009 AC-2, what is written loads): Read is never added, so the shared
+        // skill is left off and the preview says so.
+        Write("agents/scout.md", $"---\nname: scout\ndescription: Looks around.\n{line}\n---\n\nLook. Read [rules](../RULES.md).\n");
+        await _fixture.StartAsync();
+        ImportPreview preview = await PreviewAsync();
+        preview.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, "scout"));
+
+        (await Threads.ImportAsync(preview.Id, rewrite: true, Token)).ShouldBeOfType<ImportDone>();
+
+        IReadOnlyList<AgentChoice> agents = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+        agents.Single(agent => agent.Name == "scout").CanChoose.ShouldBeTrue();
+        string scout = await File.ReadAllTextAsync(Path.Combine(HomeRoot, "agents", "scout.md"), Token);
+        scout.ShouldNotContain("skills:");
+        scout.ShouldNotContain("Read,");
+    }
+
     [Fact]
     public async Task The_previews_names_are_cleaned_of_hidden_characters_before_they_leave_the_engine()
     {

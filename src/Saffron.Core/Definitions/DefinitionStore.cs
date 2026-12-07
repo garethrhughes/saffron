@@ -26,9 +26,6 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     /// <summary>The most folder levels in a skill (infosec review of 3a, L-5).</summary>
     public const int MaxSkillDepth = 8;
 
-    /// <summary>The tool an agent reads its skills with (review 0001, 3a m-1).</summary>
-    private const string ReadTool = "Read";
-
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <inheritdoc/>
@@ -53,7 +50,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                     ? new AgentListing(name, root.Kind, agent.Agent.Description, AgentListingState.Ready, null, agent.Agent.Model,
                         agent.Skills.Count == 0 ? null : [.. agent.Skills.Select(skill => new SkillUse(skill.Skill.Name, skill.Root))])
                     {
-                        ReadsSkills = agent.Agent.Tools.Contains(ReadTool, StringComparer.Ordinal),
+                        ReadsSkills = AgentParser.CanReadSkills(agent.Agent.Tools),
                     }
                     : new AgentListing(name, root.Kind, load.Description, AgentListingState.Problem, load.Problem));
             }
@@ -278,12 +275,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(agent.ModelLine, $"The model {model} is not one this provider offers.");
             }
 
-            if (agent.Skills.Count > 0 && !agent.Tools.Contains(ReadTool, StringComparer.Ordinal))
-            {
-                // Review 0001, 3a m-1: a skill is read through Read; without it the agent is told of a SKILL.md it cannot reach.
-                // Placeholder, designer question DQ-A1.
-                throw new DefinitionFormatException(agent.SkillsLine, "skills needs Read in tools: the agent reads a skill with it.");
-            }
+            AgentParser.CheckSkillsReadable(agent);
 
             // Infosec review of 3a, M-2: an agent from every project's folder carries only every project's skills, so a
             // repository cannot change what the user's own agent reads. A project's agent finds the project's first.

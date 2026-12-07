@@ -284,6 +284,31 @@ public sealed class ClaudeFormatTests
         converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.ToolsNarrowed, "developer", "Write, Bash"));
     }
 
+    [Theory]
+    [InlineData("tools: Grep, Glob, Bash")]
+    [InlineData("disallowedTools: Read")]
+    public void An_agent_without_read_is_written_without_the_shared_skill_and_what_is_written_loads(string line)
+    {
+        // Review of the 0001 fixes, item 1: a skill is read with Read, and Read is never added (that would widen a
+        // disallowedTools: Read), so the shared skill is left off and the preview says so.
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", line, StringComparison.Ordinal));
+
+        AgentDefinition agent = Parsed(converted.Plain);
+        agent.Tools.ShouldNotContain("Read");
+        Should.NotThrow(() => AgentParser.CheckSkillsReadable(agent));
+        agent.Skills.ShouldBeEmpty();
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, "developer"));
+    }
+
+    [Fact]
+    public void An_agent_without_read_keeps_its_rule_links_as_links_not_brought()
+    {
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", "tools: Grep, Bash", StringComparison.Ordinal));
+
+        converted.Plain.ShouldNotContain("](engineering-rules/");
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.LinksNotBrought, "developer", "4"));
+    }
+
     /// <summary>Front matter strict YAML refuses (an unquoted ": " in the description), so the loose reading is used.</summary>
     private static string Loose(string keys) =>
         "---\nname: developer\ndescription: Use for work: porting a design.\n" + keys + "\n---\n\nBody.\n";

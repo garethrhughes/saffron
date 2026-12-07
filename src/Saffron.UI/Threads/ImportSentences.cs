@@ -195,7 +195,7 @@ public static class ImportSentences
 
     /// <summary>
     /// What was left out or changed on the way in, one line per kind with its count and names, in the frame's order:
-    /// agents that drive others, summary-only roles, tools and models, cut descriptions, outside links, git folders, files
+    /// agents that drive others, summary-only roles, tools and models, agents left without the shared skill, cut descriptions, outside links, git folders, files
     /// kept, files Saffron can't read (DQ-107's two kinds among them).
     /// </summary>
     private static (int Count, string[] Lines) Changes(ImportPreview preview)
@@ -222,6 +222,10 @@ public static class ImportSentences
 
         string[] leftOut = [.. LeftOut(preview)];
         Line(leftOut.Length, "tool or model left out, not on Saffron's list or not offered by the provider", "tools and models left out, not on Saffron's list or not offered by the provider", leftOut);
+
+        // DQ-E1 (placeholder for the designer): an agent with no Read imported without the shared skill.
+        ImportNotice[] noRules = Of(ImportNoticeKind.SharedSkillLeftOut);
+        Line(noRules.Length, "agent left without the shared rules, as it has no Read to read them with", "agents left without the shared rules, as they have no Read to read them with", Names(noRules));
 
         ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
         string limit = shortened.Select(notice => Number(notice.Detail)).DefaultIfEmpty(0).Max().ToString("N0", CultureInfo.InvariantCulture);

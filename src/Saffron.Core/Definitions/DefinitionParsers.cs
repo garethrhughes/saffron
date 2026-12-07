@@ -45,6 +45,27 @@ public static class AgentParser
         };
     }
 
+    /// <summary>The tool an agent reads its skills with (review 0001, 3a m-1).</summary>
+    public const string ReadTool = "Read";
+
+    /// <summary>Whether an agent with <paramref name="tools"/> can read a skill: it lists Read.</summary>
+    public static bool CanReadSkills(IEnumerable<string> tools) => tools.Contains(ReadTool, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Refuses an agent that lists skills but not Read (review 0001, 3a m-1): it would be told of a <c>SKILL.md</c> it
+    /// cannot reach. The store's load and the import's self-check (feature 0009, AC-2) share it. Throws
+    /// <see cref="DefinitionFormatException"/> on the skills line.
+    /// </summary>
+    public static void CheckSkillsReadable(AgentDefinition agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        if (agent.Skills.Count > 0 && !CanReadSkills(agent.Tools))
+        {
+            // Placeholder, designer question DQ-A1.
+            throw new DefinitionFormatException(agent.SkillsLine, "skills needs Read in tools: the agent reads a skill with it.");
+        }
+    }
+
     /// <param name="line">The name's line in the file (review 0001, 3a m-3).</param>
     internal static void CheckName(string name, int? line, string expected, string what)
     {

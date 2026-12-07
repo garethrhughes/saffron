@@ -117,6 +117,18 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
+    public void An_agent_left_without_the_shared_skill_is_a_line_of_the_second_row_naming_the_agent()
+    {
+        // Review of the 0001 fixes, item 1: an agent with no Read is imported without engineering-rules.
+        DialogRequest dialog = ImportSentences.PreviewDialog(Preview with
+        {
+            Notices = [new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, "scout")],
+        });
+
+        dialog.FindingRows.Single(row => row.Text.Contains("left out or changed", StringComparison.Ordinal)).Names.ShouldBe(["1 agent left without the shared rules, as it has no Read to read them with: scout"]);
+    }
+
+    [Fact]
     public void A_skill_folder_previews_as_Import_a_skill_naming_the_skill()
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview("p2", "caveman-main", ImportTarget.Project, "app", [], ["caveman"], [], 0));

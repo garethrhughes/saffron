@@ -196,8 +196,16 @@ internal static partial class ClaudeFormat
             notices.Add(new ImportNotice(ImportNoticeKind.SummaryOnly, name));
         }
 
+        // A skill is read with Read, and Read is never added (it would widen a disallowedTools: Read): an agent without it is
+        // written without the shared skill, so what is written loads (review of the 0001 fixes, item 1; AC-2).
+        bool carriesSkill = sharedSkill && AgentParser.CanReadSkills(tools);
+        if (sharedSkill && !carriesSkill)
+        {
+            notices.Add(new ImportNotice(ImportNoticeKind.SharedSkillLeftOut, name));
+        }
+
         string body = front.Body;
-        (string linked, int notBrought) = RewriteLinks(body, sharedSkill);
+        (string linked, int notBrought) = RewriteLinks(body, carriesSkill);
         if (notBrought > 0)
         {
             notices.Add(new ImportNotice(ImportNoticeKind.LinksNotBrought, name, notBrought.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -212,7 +220,7 @@ internal static partial class ClaudeFormat
             head.Append("\nmodel: ").Append(Quoted(model));
         }
 
-        if (sharedSkill)
+        if (carriesSkill)
         {
             head.Append("\nskills: [").Append(SharedSkill).Append(']');
         }
@@ -227,8 +235,8 @@ internal static partial class ClaudeFormat
         string rewritten = conflicts > 0 ? head + InSaffronNote + "\n\n" + RewriteRange(linked).TrimEnd('\n') + "\n" : plain;
 
         // AC-2: what is written loads; a conversion Saffron's own parser refuses is a problem with the source.
-        AgentParser.Parse(yaml, name + ".md", plain);
-        AgentParser.Parse(yaml, name + ".md", rewritten);
+        AgentParser.CheckSkillsReadable(AgentParser.Parse(yaml, name + ".md", plain));
+        AgentParser.CheckSkillsReadable(AgentParser.Parse(yaml, name + ".md", rewritten));
         return new ConvertedAgent(name, plain, rewritten, conflicts, notices);
     }
 
