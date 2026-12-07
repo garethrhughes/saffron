@@ -2,6 +2,7 @@ using Saffron.Contracts.Common;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Git;
 using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
@@ -143,47 +144,75 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
     /// <summary>
     /// Review of 4a16e1f, item 1: the engine hands the service the credential the turn was approved with. A token is saved
     /// first, so the stored credential is no longer the first one; a turn's result handed over with any other credential
-    /// is about a replaced one and changes nothing, and the composer would never say Rejected.
+    /// is about a replaced one and changes nothing, and the composer would never say Rejected. The thread is a worktree
+    /// thread whose after-turn snapshot fails, so the end of the turn's tail is shown (<see cref="TailOverWithout"/>).
     /// </summary>
     [Fact]
     public async Task A_rejected_turn_marks_the_credential_it_was_approved_with()
     {
-        await _fixture.StartAsync();
+        SnapshotWorld world = new(_fixture);
+        await world.StartAsync();
         await SaveAsync("a-new-token");
-        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.CredentialRejected, retryable: false, code: "api_status_401"));
 
-        ThreadId thread = await _fixture.StartThreadAsync();
-
-        await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected);
+        await RejectedTurnIsShownAsync(world, "Hello");
     }
 
     /// <summary>
     /// The accepted twin of the test above. A save clears a rejection itself, so the rejection must come after the save
     /// and before the completed turn ends: turn A, approved with the saved token, waits at a gate; turn B, approved with
     /// the same token, is rejected; then A completes. Its "ok" clears the rejection only when handed over with that token.
+    /// Both are worktree threads whose after-turn snapshots fail, so the end of each tail is shown (<see cref="TailOverWithout"/>).
     /// </summary>
     [Fact]
     public async Task A_completed_turn_clears_a_rejection_of_the_credential_it_was_approved_with()
     {
-        await _fixture.StartAsync();
+        SnapshotWorld world = new(_fixture);
+        await world.StartAsync();
         await SaveAsync("a-new-token");
         TurnGate gate = new();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("Hi")).Emit(new MessageCompleted("Hi")).Wait(gate).Emit(new TurnCompleted()));
-        ThreadId completing = await _fixture.StartThreadAsync();
+        ThreadId completing = await world.BeginAsync(SnapshotWorld.Worktree);
         await gate.Reached.WaitAsync(TestContext.Current.CancellationToken);
-        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.CredentialRejected, retryable: false, code: "api_status_401"));
-        ThreadId rejected = await _fixture.StartThreadAsync("Another");
-        await using (ThreadView rejectedView = _fixture.Observe(rejected))
-        {
-            await rejectedView.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected);
-        }
+        await RejectedTurnIsShownAsync(world, "Another");
+        await using ThreadView view = _fixture.Observe(completing);
+        _fixture.Git.FailNextCapture(SnapshotCodes.GitFailed);
+        Task cleared = view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && seen.Composer?.Block == SendBlock.None, refuted: TailOverWithout(SendBlock.None));
 
         gate.Release();
 
-        await using ThreadView view = _fixture.Observe(completing);
-        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && seen.Composer?.Block == SendBlock.None);
+        await cleared;
     }
+
+    /// <summary>
+    /// Re-review of 1b0a3ac, item 6: a wait on the composer after a turn must not run to the patience limit when the block
+    /// never comes. The engine hands the turn's result to the provider settings, which post the composer, before it starts
+    /// the turn's after-turn snapshot; a snapshot that fails shows a "changes not recorded" row. Once that row is shown with
+    /// another block, the block waited for cannot come.
+    /// </summary>
+    /// <summary>
+    /// Starts a worktree thread whose turn is rejected and waits until its composer says so. The turn waits at a gate until
+    /// its baseline is taken; its after-turn snapshot is then made to fail (a git failure is not tried again, so one queued
+    /// failure is that snapshot's), so a wait that cannot succeed is refuted at once.
+    /// </summary>
+    private async Task RejectedTurnIsShownAsync(SnapshotWorld world, string text)
+    {
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnFailed(RunErrorKind.CredentialRejected, false, null, "api_status_401")));
+        ThreadId thread = await world.BeginAsync(SnapshotWorld.Worktree, text);
+        await using ThreadView view = _fixture.Observe(thread);
+        await gate.Reached.WaitAsync(TestContext.Current.CancellationToken);
+        _fixture.Git.FailNextCapture(SnapshotCodes.GitFailed);
+        Task shown = view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected, refuted: TailOverWithout(SendBlock.CredentialRejected));
+
+        gate.Release();
+
+        await shown;
+    }
+
+    private static Func<ThreadView, string?> TailOverWithout(SendBlock expected) => view =>
+        view.Items.OfType<ChangesNotRecordedItem>().Any() && view.Composer?.Block != expected
+            ? $"The turn's tail is over (its changes-not-recorded row is shown) and the composer says {view.Composer?.Block}, not {expected}."
+            : null;
 
     [Theory]
     [InlineData(SecretStoreProblem.NoSessionBus, SendBlock.SecretStoreUnavailable, ProviderConnection.SecretStoreUnavailable)]

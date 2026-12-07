@@ -129,10 +129,7 @@ public sealed class CredentialResultTests : IAsyncLifetime
     {
         await _settings.InitializeAsync(TestContext.Current.CancellationToken);
         long withA = await ApprovedCredentialAsync();
-        _secrets.DeleteAsync(_provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
-        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
-        _secrets.Put(_provider.CredentialKind.Key, "token-b");
-        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        await PutBackOutsideSaffronAsync("token-b");
 
         await _settings.MarkRejectedAsync(withA, TestContext.Current.CancellationToken);
 
@@ -166,6 +163,101 @@ public sealed class CredentialResultTests : IAsyncLifetime
         releaseOk.SetResult();
         await recheck;
         shown.ShouldBe(ProviderConnection.Connected);
+
+        // Re-review of 1b0a3ac, item 1: the rejection reached the store, so the replacement's "ok" must write over it.
+        (await StoredStatusAsync()).ShouldBe("ok");
+    }
+
+    /// <summary>
+    /// Re-review of 1b0a3ac, item 2: a look that could not see into a locked keychain says nothing about the token, so the
+    /// token found after it is the one that was there before, and its rejection still holds.
+    /// </summary>
+    [Fact]
+    public async Task A_token_found_again_after_a_locked_keychain_keeps_its_rejection()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        await _settings.MarkRejectedAsync(await ApprovedCredentialAsync(), TestContext.Current.CancellationToken);
+        _secrets.Problem = SecretStoreProblem.Locked;
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        _secrets.Problem = SecretStoreProblem.None;
+
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+
+        (await ConnectionAsync(), await StoredStatusAsync()).ShouldBe((ProviderConnection.CredentialRejected, "rejected"));
+    }
+
+    /// <summary>
+    /// The other half of item 2: a look past a locked keychain does not undo a look that found the token gone either, so a
+    /// token put back after both is a new one and its predecessor's rejection is cleared.
+    /// </summary>
+    [Fact]
+    public async Task A_token_put_back_after_it_was_seen_gone_is_new_even_with_a_locked_look_between()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        await _settings.MarkRejectedAsync(await ApprovedCredentialAsync(), TestContext.Current.CancellationToken);
+        _secrets.DeleteAsync(_provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        _secrets.Problem = SecretStoreProblem.Locked;
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        _secrets.Problem = SecretStoreProblem.None;
+        _secrets.Put(_provider.CredentialKind.Key, "token-b");
+
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+
+        (await ConnectionAsync()).ShouldBe(ProviderConnection.Connected);
+    }
+
+    /// <summary>
+    /// Re-review of 1b0a3ac, item 4: looks at the keychain can finish out of order. An answer asked for before a disconnect
+    /// that arrives after the disconnect's own look is out of date, and must not bring back a token that is gone.
+    /// </summary>
+    [Fact]
+    public async Task A_keychain_answer_older_than_the_one_shown_is_ignored()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _secrets.HoldExists = () =>
+        {
+            _secrets.HoldExists = null;
+            asked.SetResult();
+            return release.Task;
+        };
+        Task stale = _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        await asked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        (await _settings.DisconnectAsync(_provider.Id, TestContext.Current.CancellationToken)).ShouldBe(SecretStoreProblem.None);
+
+        release.SetResult();
+        await stale;
+
+        (await ConnectionAsync()).ShouldBe(ProviderConnection.NotConnected);
+    }
+
+    /// <summary>
+    /// Re-review of 1b0a3ac, item 5 (infosec C-6): a token saved after the keychain was seen empty is one new credential. The
+    /// save counts it; the look that follows the save must not count it again as one put back outside Saffron.
+    /// </summary>
+    [Fact]
+    public async Task A_token_saved_after_the_keychain_was_seen_empty_is_counted_once()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        _secrets.DeleteAsync(_provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        long before = await ApprovedCredentialAsync();
+
+        await SaveAsync("token-b");
+
+        (await ApprovedCredentialAsync()).ShouldBe(before + 1);
+    }
+
+    /// <summary>Infosec C-7: a token seen back in the keychain and counted as new is logged once, by its event id alone.</summary>
+    [Fact]
+    public async Task A_token_seen_back_in_the_keychain_is_logged_once()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await PutBackOutsideSaffronAsync("token-b");
+
+        _log.Lines.Where(line => line.Id == 1026).ShouldHaveSingleItem();
     }
 
     /// <summary>A start that finds the token stored is not a new credential: a rejection stored by the last run still holds.</summary>
@@ -230,6 +322,19 @@ public sealed class CredentialResultTests : IAsyncLifetime
         await _sqlite.FlushAsync(TestContext.Current.CancellationToken);
 
         await SaveAsync("token-b");
+
+        (await CommittedStatusAsync()).ShouldBe("ok");
+    }
+
+    /// <summary>Re-review of 1b0a3ac, item 3: the "ok" of a token put back outside Saffron is on disk when the look that saw it returns.</summary>
+    [Fact]
+    public async Task A_put_back_tokens_ok_is_committed_before_the_look_returns()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        await _settings.MarkRejectedAsync(await ApprovedCredentialAsync(), TestContext.Current.CancellationToken);
+        await _sqlite.FlushAsync(TestContext.Current.CancellationToken);
+
+        await PutBackOutsideSaffronAsync("token-b");
 
         (await CommittedStatusAsync()).ShouldBe("ok");
     }
@@ -313,6 +418,15 @@ public sealed class CredentialResultTests : IAsyncLifetime
     private async Task SaveAsync(string token) =>
         (await _settings.SaveCredentialAsync(_provider.Id, _provider.CredentialKind.Id, new SecretText(token), TestContext.Current.CancellationToken))
             .ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.Saved));
+
+    /// <summary>The token is removed and another put in its place outside Saffron, with a look at the keychain after each.</summary>
+    private async Task PutBackOutsideSaffronAsync(string token)
+    {
+        _secrets.DeleteAsync(_provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        _secrets.Put(_provider.CredentialKind.Key, token);
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+    }
 
     private Task PutAsync(string key, string json) =>
         _sqlite.WriteAsync(new WriteCommand([new SetSetting(key, json, DateTimeOffset.UnixEpoch)], Flush: true), TestContext.Current.CancellationToken).AsTask();

@@ -385,22 +385,21 @@
       "saffron.core": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Bridge.Protocol": "[0.0.0, )",
-          "Saffron.Contracts": "[0.0.0, )",
-          "YamlDotNet": "[18.1.1, )"
+          "Saffron.Bridge.Protocol": "[0.1.0, )",
+          "Saffron.Contracts": "[0.1.0, )"
         }
       },
       "saffron.git": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "saffron.platform.linux": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Maui.Platforms.Linux.Gtk4": "[0.1.0-preview.16.26575.3, )",
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "Microsoft.Extensions.Logging": {
@@ -435,12 +434,6 @@
           "GirCore.WebKit-6.0": "0.8.1",
           "Microsoft.Maui.Controls": "11.0.10"
         }
-      },
-      "YamlDotNet": {
-        "type": "CentralTransitive",
-        "requested": "[18.1.1, )",
-        "resolved": "18.1.1",
-        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       }
     }
   }

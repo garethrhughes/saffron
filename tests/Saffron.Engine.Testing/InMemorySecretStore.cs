@@ -64,17 +64,31 @@ public sealed class InMemorySecretStore : ISecretStore
         }
     }
 
+    /// <summary>
+    /// Called as each look (<see cref="ExistsAsync"/>) is answered. A task returned holds that answer, as it was worked out
+    /// then, until the task completes: a test can let looks finish in another order than they were asked in.
+    /// </summary>
+    public Func<Task?>? HoldExists { get; set; }
+
     public Task<SecretPresence> ExistsAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
     {
+        SecretPresence answer;
+        Task? hold;
         lock (_gate)
         {
-            if (Unavailable(prompt) is SecretStoreProblem problem)
-            {
-                return Task.FromResult<SecretPresence>(new SecretPresenceUnknown(problem));
-            }
-
-            return Task.FromResult<SecretPresence>(_items.ContainsKey(key) ? new SecretPresent() : new SecretAbsent());
+            answer = Unavailable(prompt) is SecretStoreProblem problem
+                ? new SecretPresenceUnknown(problem)
+                : _items.ContainsKey(key) ? new SecretPresent() : new SecretAbsent();
+            hold = HoldExists?.Invoke();
         }
+
+        return hold is null ? Task.FromResult(answer) : AnswerOnceReleasedAsync(hold, answer);
+    }
+
+    private static async Task<SecretPresence> AnswerOnceReleasedAsync(Task hold, SecretPresence answer)
+    {
+        await hold.ConfigureAwait(false);
+        return answer;
     }
 
     /// <summary>How many times a value was asked for. Asking whether an item exists does not count.</summary>

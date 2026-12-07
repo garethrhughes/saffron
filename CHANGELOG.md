@@ -48,6 +48,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A removed token stays removed.** A keychain check that finished after Disconnect could bring the token back on the card. A token found again after a locked keychain keeps its rejection, and a token put back outside Saffron is logged and saved to disk at once.
 - **A good token stays good after a crash.** Saving or disconnecting a token now writes its state to disk at once. A token put back in the keychain outside Saffron counts as new, and a damaged stored state is replaced by the next result.
 - **A token's state follows the right token.** A turn that ends after you saved another token no longer marks the new one accepted or rejected. A save cancelled once the keychain has the token still clears the old rejection, and a damaged stored state no longer stops start-up.
 - **A rejected token stays rejected after a quit.** Quitting just as a token was rejected could lose that, so the next start said Connected. The rejection is now stored before the card or a composer shows it.

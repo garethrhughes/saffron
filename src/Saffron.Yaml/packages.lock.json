@@ -23,8 +23,8 @@
       "saffron.core": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Bridge.Protocol": "[0.0.0, )",
-          "Saffron.Contracts": "[0.0.0, )"
+          "Saffron.Bridge.Protocol": "[0.1.0, )",
+          "Saffron.Contracts": "[0.1.0, )"
         }
       }
     }

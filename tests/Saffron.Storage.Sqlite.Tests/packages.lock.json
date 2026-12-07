@@ -240,22 +240,21 @@
       "saffron.core": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Bridge.Protocol": "[0.0.0, )",
-          "Saffron.Contracts": "[0.0.0, )",
-          "YamlDotNet": "[18.1.1, )"
+          "Saffron.Bridge.Protocol": "[0.1.0, )",
+          "Saffron.Contracts": "[0.1.0, )"
         }
       },
       "saffron.engine.testing": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "saffron.storage.sqlite": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[11.0.0, )",
-          "Saffron.Core": "[0.0.0, )"
+          "Saffron.Core": "[0.1.0, )"
         }
       },
       "saffron.testing": {
@@ -271,12 +270,6 @@
           "SQLitePCLRaw.bundle_e_sqlite3": "3.0.5",
           "SQLitePCLRaw.core": "3.0.5"
         }
-      },
-      "YamlDotNet": {
-        "type": "CentralTransitive",
-        "requested": "[18.1.1, )",
-        "resolved": "18.1.1",
-        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       }
     }
   }

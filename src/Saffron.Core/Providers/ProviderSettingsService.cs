@@ -70,6 +70,11 @@ internal sealed partial class ProviderSettingsService(
     // The keychain was last seen without the credential, so the next one seen there is a new one (review of 4a16e1f, 7).
     private bool _seenAbsent;
 
+    // Looks at the keychain, numbered as they are asked; and the newest whose answer has been taken. Answers can come back
+    // in another order than they were asked in: one older than the answer already taken is out of date (re-review of 1b0a3ac, 4).
+    private long _looksAsked;
+    private long _lookTaken;
+
     // Which credential is stored: one more each time one is saved or removed, or one is seen back in the keychain after it
     // was seen gone. A turn records it when it is approved.
     private long _credentialGeneration;
@@ -797,11 +802,19 @@ internal sealed partial class ProviderSettingsService(
     private async Task RefreshCoreAsync(SecretPrompt prompt, CancellationToken cancellationToken)
     {
         // Only whether it is there is asked: the value is not read into this process for a card or a block.
+        long look = Interlocked.Increment(ref _looksAsked);
         SecretPresence presence = await secrets.ExistsAsync(_credential.Key, prompt, cancellationToken).ConfigureAwait(false);
         bool changed;
         long? returned = null;
         lock (_gate)
         {
+            if (look < _lookTaken)
+            {
+                // A later look has been answered already: this answer is about the keychain as it was before that one.
+                return;
+            }
+
+            _lookTaken = look;
             ProviderCard before = Card();
             _stored = presence is SecretPresent;
             _storeProblem = presence is SecretPresenceUnknown unknown ? unknown.Problem : SecretStoreProblem.None;
@@ -823,6 +836,7 @@ internal sealed partial class ProviderSettingsService(
         if (returned is long credential)
         {
             // As for a save: a rejection was about the credential that went, and this one is in the keychain now.
+            CredentialSeenBack(logger);
             await SetRejectedAsync(false, credential, flush: true, CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -837,6 +851,9 @@ internal sealed partial class ProviderSettingsService(
     {
         lock (_gate)
         {
+            // This change is counted here, so the look that follows it does not count it again as a credential put back
+            // outside Saffron (re-review of 1b0a3ac, 5; infosec C-6).
+            _seenAbsent = false;
             return ++_credentialGeneration;
         }
     }
@@ -1096,6 +1113,9 @@ internal sealed partial class ProviderSettingsService(
 
     [LoggerMessage(EventId = 1025, Level = LogLevel.Warning, Message = "The stored git say-so could not be read; it is treated as none")]
     private static partial void GitConsentUnreadable(ILogger logger);
+
+    [LoggerMessage(EventId = 1026, Level = LogLevel.Information, Message = "A credential was found in the keychain again after it was seen gone; it is counted as a new one")]
+    private static partial void CredentialSeenBack(ILogger logger);
 
     [LoggerMessage(EventId = 1021, Level = LogLevel.Information, Message = "Runtime preflight: passed {Passed}, code {Code}, {Milliseconds} ms")]
     private static partial void PreflightRan(ILogger logger, bool passed, string code, long milliseconds);

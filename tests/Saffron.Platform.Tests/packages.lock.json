@@ -180,16 +180,15 @@
       "saffron.core": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Bridge.Protocol": "[0.0.0, )",
-          "Saffron.Contracts": "[0.0.0, )",
-          "YamlDotNet": "[18.1.1, )"
+          "Saffron.Bridge.Protocol": "[0.1.0, )",
+          "Saffron.Contracts": "[0.1.0, )"
         }
       },
       "saffron.platform": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Extensions.Logging": "[11.0.0, )",
-          "Saffron.Core": "[0.0.0, )",
+          "Saffron.Core": "[0.1.0, )",
           "Serilog": "[4.4.1, )",
           "Serilog.Extensions.Logging": "[11.0.0, )",
           "Serilog.Formatting.Compact": "[3.0.0, )",
@@ -238,12 +237,6 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
-      },
-      "YamlDotNet": {
-        "type": "CentralTransitive",
-        "requested": "[18.1.1, )",
-        "resolved": "18.1.1",
-        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       }
     }
   }

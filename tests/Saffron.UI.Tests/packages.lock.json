@@ -242,7 +242,7 @@
       "saffron.contracts.fakes": {
         "type": "Project",
         "dependencies": {
-          "Saffron.Contracts": "[0.0.0, )"
+          "Saffron.Contracts": "[0.1.0, )"
         }
       },
       "saffron.testing": {
@@ -253,7 +253,7 @@
         "dependencies": {
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "Microsoft.Maui.Controls": "[11.0.10, )",
-          "Saffron.Contracts": "[0.0.0, )"
+          "Saffron.Contracts": "[0.1.0, )"
         }
       },
       "CommunityToolkit.Mvvm": {
