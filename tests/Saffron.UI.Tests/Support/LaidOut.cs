@@ -1,0 +1,82 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+
+namespace Saffron.UI.Tests.Support;
+
+/// <summary>
+/// Lays out a view tree without a platform: every element gets a handler that measures a layout by its own layout manager,
+/// a label as <see cref="CharacterWidth"/> per character and <see cref="LineHeight"/> high, and anything else by its size
+/// requests. The sizes are stand-ins; what a test reads is where the layout puts the parts against each other.
+/// </summary>
+internal static class LaidOut
+{
+    public const double CharacterWidth = 7;
+    public const double LineHeight = 16;
+
+    /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
+    public static void Attach(View root)
+    {
+        foreach (VisualElement element in ((IVisualTreeElement)root).GetVisualTreeDescendants().OfType<VisualElement>().Prepend(root).Distinct())
+        {
+            element.Handler ??= new StandInHandler();
+        }
+    }
+
+    /// <summary>The right edge of <paramref name="element"/> in <paramref name="root"/>'s space, from the frames the layout gave.</summary>
+    public static double RightIn(VisualElement element, VisualElement root)
+    {
+        double x = element.Frame.Right;
+        for (Element? at = element.Parent; at is VisualElement parent && !ReferenceEquals(parent, root); at = parent.Parent)
+        {
+            x += parent.Frame.X;
+        }
+
+        return x;
+    }
+
+    private sealed class StandInHandler : IViewHandler
+    {
+        public bool HasContainer { get; set; }
+
+        public object? ContainerView => null;
+
+        public IView? VirtualView { get; private set; }
+
+        IElement? IElementHandler.VirtualView => VirtualView;
+
+        public object? PlatformView => null;
+
+        public IMauiContext? MauiContext { get; private set; }
+
+        public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
+        {
+            ICrossPlatformLayout layout => layout.CrossPlatformMeasure(widthConstraint, heightConstraint),
+            Label label => new Size((label.Text?.Length ?? 0) * CharacterWidth, LineHeight),
+            IView view => new Size(Math.Max(0, view.Width), Math.Max(0, view.Height)),
+            _ => Size.Zero,
+        };
+
+        public void PlatformArrange(Rect frame)
+        {
+            if (VirtualView is ICrossPlatformLayout layout)
+            {
+                layout.CrossPlatformArrange(new Rect(Point.Zero, frame.Size));
+            }
+        }
+
+        public void SetMauiContext(IMauiContext mauiContext) => MauiContext = mauiContext;
+
+        public void SetVirtualView(IElement view) => VirtualView = (IView)view;
+
+        public void UpdateValue(string property)
+        {
+        }
+
+        public void Invoke(string command, object? args = null)
+        {
+        }
+
+        public void DisconnectHandler() => VirtualView = null;
+    }
+}

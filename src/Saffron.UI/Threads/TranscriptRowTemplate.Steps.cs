@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -89,6 +90,17 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetHeadingLevel(this, SemanticHeadingLevel.Level2);
             Padding = Metrics.Transcript.RowPadding;
             Content = line;
+        }
+
+        /// <summary>
+        /// Measured afresh at the width it is given, then arranged. The transcript measures a row once and arranges it again
+        /// without measuring it when its outcome changes in place; the grid would then place the outcome by the sizes it had
+        /// when it was hidden, past the column's right edge (the live check of 2026-12-07).
+        /// </summary>
+        protected override Size ArrangeOverride(Rect bounds)
+        {
+            ((IView)this).Measure(bounds.Width, bounds.Height);
+            return base.ArrangeOverride(bounds);
         }
 
         protected override void OnBindingContextChanged()

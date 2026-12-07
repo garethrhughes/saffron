@@ -1,5 +1,6 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
@@ -276,6 +277,32 @@ public sealed class StepHeaderRowTests : IDisposable
         Microsoft.Maui.Controls.Shapes.Path icon = All<Microsoft.Maui.Controls.Shapes.Path>(view).Single(IsShown);
         (DesignId.GetId(icon), Icon.GetSize(icon), Icon.GetStrokeWidth(icon), ((HorizontalStackLayout)LabelOf(view, words).Parent).Spacing)
             .ShouldBe((iconId, size, stroke, gap));
+    }
+
+    [Theory]
+    [InlineData(StepOutcome.HandedOff, false, "Handed off")]
+    [InlineData(StepOutcome.Done, false, "Done")]
+    [InlineData(StepOutcome.None, true, "Working")]
+    public void The_row_ends_at_the_transcript_columns_right_edge_after_its_outcome_changes_in_place(StepOutcome outcome, bool running, string words)
+    {
+        // The live check of 2026-12-07: the list measures a row once and arranges it again without measuring it when its
+        // outcome changes in place, so the row lays its parts out afresh at the width it is given.
+        const double RowWidth = 1136;
+        StepHeaderRow row = new(Plan);
+        View view = Bound(row);
+        LaidOut.Attach(view);
+        Size measured = ((IView)view).Measure(RowWidth, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, RowWidth, measured.Height));
+
+        row.Update(Plan with { Outcome = outcome });
+        row.IsRunning = running;
+        ((IView)view).Arrange(new Rect(0, 0, RowWidth, measured.Height));
+
+        double column = RowWidth - Metrics.Transcript.PaddingHorizontal;
+        Label said = LabelOf(view, words);
+        LaidOut.RightIn(said, view).ShouldBe(column, 0.5);
+        LaidOut.RightIn(All<BoxView>(view).Single(box => DesignId.GetId(box) == TranscriptRowTemplate.StepRuleId), view)
+            .ShouldBeLessThan(column - said.Width);
     }
 
     [Fact]

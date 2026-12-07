@@ -232,6 +232,12 @@ As built, after the review of 4a (accepted on record, ADR 0042):
 - **A handoff the store refuses** (item 5) puts memory back to the finishing step, which fails (`storage_failed`,
   retryable) with the cursor on it; Retry runs it again. A completed step that did not hand off for any other reason (its
   thread being deleted) is never recorded as the workflow's end (item 4).
+- **After the re-review of 4a** (accepted on record, ADR 0042): a handoff whose write fails as the store closes
+  (`InvalidOperationException`, `ChannelClosedException`) is undone as a refused one (infosec N-4); the step's message and
+  open calls, closed in memory by a refused handoff, are written with the step's failure (N-5); the handoff is logged (1104)
+  only once stored (N-3). A copy that throws anything as it is read (`WorkflowFrom`) fails that thread closed as unreadable,
+  and never the load of the other threads; `CreateThreadAsync` refuses any workflow start whose copy did not read, a missing
+  copy included (not reachable through `StartAsync`, whose `CopyProblem` refuses it first).
 - **Always allow rules stay thread-wide** (infosec I-2): a rule the user gave in one step holds for every later step, as
   it holds for every later turn of a one-agent thread. Each step's tools are still only its own agent's.
 
@@ -267,7 +273,9 @@ user-visible sentence). Every value, a string or "(none)" too, is in its own fen
 backticks in it (three at least), with `json` after the opening fence for an object or array; a list's items are inside
 its one fence. "(cut at 64 KiB)" follows the closing fence. A message over 256 KiB keeps whole values while they fit and
 as much of the next as fits, its fence closed, then ends with "(cut at 256 KiB)", all within the 256 KiB. A field the step did not return, an
-input with no default and `null` are "(none)". A step given `thread.diff` is not run yet: the workflow is listed as not yet
+input with no default and `null` are "(none)". A task that leaves a fence open (CommonMark's rule at the top level: three or
+more backticks or tildes, indented at most three spaces) has it closed, with the same character and length, before the
+heading, so the heading and the values' fences are never inside it (infosec N-2). A step given `thread.diff` is not run yet: the workflow is listed as not yet
 ("Gives a step thread.diff, which Saffron gives from slice 4b.", DQ-146), so no step is ever sent "(none)" in its place.
 
 ### 4.4 Failure, stop, pause, retry
@@ -338,9 +346,13 @@ The event log lists `handoff` as `from → to`.
 the step's first `step_started`; `Number` is `Path[0] + 1`; `Outcome` is `StepOutcome.None | HandedOff | Done | Failed`.
 Live, it arrives in `ItemsAppended` when its step begins and changes in place by `ItemReplaced` (HandedOff at the handoff,
 Done or Failed at the step's end, None again when the step runs again). Read from the store (a snapshot or `ReadOlderAsync`),
-the outcome is the step's last `step_finished` before the next header: completed is HandedOff when another step began after
-it and Done when none did, failed is Failed, anything else (interrupted, asked again) None; a run of the step started after
-its last end shows None. The event log row of a `handoff` has the fields `from` and `to` only.
+the outcome is the step's last `step_finished` before the next header: completed is HandedOff when a `handoff` whose `from`
+is the step follows it, whether or not the next step has begun (a pause, a quit or a block at the handoff stops the thread
+between the two, with the handoff written and no next `step_started`), and Done when none does; failed is Failed, anything
+else (interrupted, asked again) None; a run of the step started after its last end shows None (re-review of 4a, Major 1).
+Live, the step's returned block and the next step's header are posted once the handoff's write is stored, and only to a
+view whose snapshot was read before them; a view that subscribed while the write was on its way read them from the store
+(infosec N-1). The event log row of a `handoff` has the fields `from` and `to` only.
 
 ## 7. Tests (AC traceability)
 
@@ -364,6 +376,7 @@ fake provider. Guards: `tests/Saffron.Core.Tests/Threads/GrantedToolsTests`.
 | AC-11 | `WorkflowRunTests.Nothing_of_the_task_a_with_value_or_a_returned_value_is_logged_and_the_event_log_shows_a_handoff_as_its_two_ids` |
 | §3, failing closed | `WorkflowRunTests.A_workflow_thread_whose_workflow_file_content_is_gone_fails_closed_before_the_provider_starts`, `..._whose_agent_file_content_is_gone_...`, `..._whose_skill_file_content_is_gone_...`, `..._whose_workflow_copy_no_longer_parses_...`, `..._whose_agent_copy_no_longer_parses_...`, `..._whose_copy_now_uses_a_block_not_run_yet_...`, `..._whose_copy_lacks_an_agent_the_workflow_names_...`, `..._whose_copy_lacks_a_skill_an_agent_names_fails_closed_and_never_runs_the_agent_without_it`, `..._whose_cursor_is_damaged_...`, `..._whose_cursor_is_not_one_index_in_range_...` (below zero, not JSON, a longer path); `AgentThreadTests.A_thread_with_a_workflow_copy_is_never_loaded_as_the_assistant_infosec_M1`; `GrantedToolsTests.A_workflow_thread_whose_copy_cannot_be_read_is_granted_no_tools`, `..._whatever_agent_it_holds`, `A_workflow_thread_with_no_steps_agent_is_never_granted_the_assistants_tools` |
 | Review of 4a | `WorkflowRunTests.A_steps_skills_are_its_own_agents_only` (AC-5), `A_step_that_runs_again_shows_no_outcome_on_its_header_until_it_ends_live_and_read_back`, `A_step_that_completes_as_its_thread_is_deleted_is_never_recorded_as_the_workflows_end`, `A_handoff_the_store_refuses_fails_the_finishing_step_and_its_retry_runs_that_step_again`, `A_pause_that_lands_as_a_step_ends_hands_off_and_begins_nothing_until_a_message_begins_the_next_step`, `A_first_step_retried_after_a_restart_goes_on_to_hand_off_to_the_next`, `A_step_whose_session_is_lost_forgets_it_and_its_retry_is_sent_its_message_in_a_new_session`, `A_block_found_at_the_handoff_stops_the_thread_before_the_next_step_which_a_message_begins_once_it_is_cleared` (infosec I-3); `StepMessageTests.A_returned_string_with_fences_and_headings_cannot_close_its_block_or_add_a_value` (I-1), `The_whole_message_is_cut_at_256_KiB_with_a_note_inside_the_cap_and_the_last_value_still_fenced`, `A_task_over_256_KiB_is_cut_with_the_note` |
+| Re-review of 4a | `WorkflowRunTests.A_pause_that_lands_as_a_step_ends_...` and `A_block_found_at_the_handoff_...` (now read back in a view opened after the thread rests, and again after a restart: Handed off; Major 1), `The_next_step_runs_on_the_approval_its_handoff_check_made` (Major 2), `A_workflow_thread_whose_copy_throws_as_it_is_read_fails_closed_and_the_other_threads_load` (suggestion), `A_handoff_the_store_refuses_fails_the_finishing_step_and_its_retry_runs_that_step_again` (a view open at the refusal keeps one header and no returned block, and during the Retry shows no next step; N-1), `A_view_opened_as_the_handoff_is_written_shows_its_rows_once` (N-1's posting after the write), `A_handoff_whose_write_throws_as_the_store_closes_fails_the_finishing_step_as_a_refused_one` (N-4), `A_handoff_the_store_refuses_still_stores_the_message_it_closed` (N-5); `StepMessageTests.A_task_that_leaves_a_fence_open_has_it_closed_before_the_heading_so_a_forged_reply_stays_in_its_own`, `A_task_fence_is_closed_with_its_own_kind_and_length_only_when_it_is_left_open`, `A_task_left_open_without_values_is_sent_as_it_is` (N-2), `A_value_that_is_only_backticks_is_fenced_by_a_longer_run`, `A_value_with_tildes_stays_inside_its_backtick_fence`, `A_value_with_a_long_backtick_run_cut_at_256_KiB_still_has_its_fence_closed` (infosec's gaps) |
 
 Each guard above was checked by removing it: the run-time check, the load's marking, `GrantedFor`'s two lines, the fresh
 context's forgetting, Retry's composed message, the composed message kept out of the user's message, the header's outcome,
@@ -373,7 +386,16 @@ yet, a skill an agent names that the copy lacks, an agent the workflow names tha
 (the first review found these four untested). `FileMissing` alone does not: a content row that is gone leaves empty bytes,
 which no workflow, agent or skill file parses as, so the parse refuses the copy too; it stays as a second line. So do the
 header's outcome reset live and read back, the handoff's block and pause checks, the completed-but-not-handed-off guard,
-the handoff's undo, the begun step's `Begins`, the value's fence length, the data line and the 256 KiB note. The step
+the handoff's undo, the begun step's `Begins`, the value's fence length, the data line and the 256 KiB note. After the re-review, each of these
+turned a test red when removed or reverted: the header's read of `handoff` (the pause and block tests, Done in place of Handed
+off), `turn.Approval = approval` (the approval test: the second step ran the first's untested pin), the broad catch in
+`WorkflowFrom` (the load threw for every thread), the posts after the write (a stray Step 2 header), the observer watermark
+(the header shown twice), the carried writes (the message lost), and the task's fence closed (the forged value outside its
+fence). Without N-4's wider catch the thread never leaves Working, so its test fails only at the wait's limit. Not
+observable, and so untested: the undo's approval (a refused handoff ends storage_failed, whose end reads no approval;
+commented), and `CreateThreadAsync`'s refusal (unreachable, see 4.2). With the broad catch, `WorkflowFrom`'s three checks
+whose absence threw (a block not run yet, an agent missing, a cursor below zero) no longer turn a test red when removed:
+the catch fails the thread closed the same way; they stay as the first line. The step
 session's removal from memory (`SessionOp`) is not observable in 4a (a step's session is read from memory only when the
 step begins, once per thread); its stored row's removal is tested.
 
@@ -385,7 +407,7 @@ chips) and `StepHeaderRowTests` (the header row and the event log's handoff row)
 | AC-1 | `WorkflowChoiceTests.Workflows_follow_the_agents_under_their_own_heading_by_their_name_project_first`, `A_chosen_workflow_starts_with_its_key_from_the_folder_it_was_chosen_in`, `Choosing_a_workflow_names_it_on_the_chip_and_the_model_chip_reads_per_step_with_no_choice`, `The_chosen_workflow_is_the_current_row_when_the_list_opens_again`, `Choosing_an_agent_after_a_workflow_gives_the_model_chip_back` |
 | AC-1, chosen again | `ChosenWorkflowRefreshTests.A_chosen_workflow_is_taken_afresh_when_the_list_is_read`, `A_chosen_workflow_that_is_gone_is_cleared_and_the_line_says_so`, `A_chosen_workflow_that_can_no_longer_run_is_cleared_with_its_reason`, `A_refused_workflow_start_keeps_the_text_and_names_the_workflow_not_an_agent` |
 | AC-2, AC-3 | `WorkflowChoiceTests.A_workflow_that_cannot_run_is_shown_disabled_with_its_one_line_reason`, `A_workflow_that_cannot_run_cannot_be_chosen` (the second guards the existing `CanChoose` check for a workflow row; it passed before the UI part) |
-| AC-8 | `StepHeaderRowTests.A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model`, `A_header_appended_live_changes_its_outcome_in_place`, `Headers_paged_in_from_older_items_are_drawn`, `The_row_draws_step_n_in_capitals_the_agent_the_model_and_a_rule`, `Step_n_is_10px_bold_tracked_secondary_the_agent_semibold_title_ink_the_model_mono_11_secondary`, `A_finished_step_says_so_in_ok_after_the_check` (Handed off, Done), `A_failed_step_says_failed_in_danger_after_the_cross`, `A_step_with_no_outcome_that_is_not_running_shows_nothing_after_the_rule`, `The_drawn_row_follows_its_outcome_and_says_it_to_a_screen_reader`; running: `A_running_step_says_working_in_warn_after_a_7px_dot_5_apart`, `Only_the_newest_header_of_a_working_thread_is_running`, `A_header_appended_live_runs_and_the_one_before_stops`, `A_step_with_no_outcome_in_a_thread_that_is_not_working_is_not_running` (Stopped, Failed, NeedsYou), `The_running_header_paged_in_from_older_items_runs`; announced: `A_steps_end_is_announced_with_its_number_agent_and_outcome`; geometry: `The_parts_are_10_apart_in_the_rows_padding`, `The_outcomes_icon_has_the_frames_size_stroke_and_gap`, `A_header_with_no_model_leaves_no_second_gap`; `The_header_is_a_heading_for_a_screen_reader` |
+| AC-8 | `StepHeaderRowTests.A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model`, `A_header_appended_live_changes_its_outcome_in_place`, `Headers_paged_in_from_older_items_are_drawn`, `The_row_draws_step_n_in_capitals_the_agent_the_model_and_a_rule`, `Step_n_is_10px_bold_tracked_secondary_the_agent_semibold_title_ink_the_model_mono_11_secondary`, `A_finished_step_says_so_in_ok_after_the_check` (Handed off, Done), `A_failed_step_says_failed_in_danger_after_the_cross`, `A_step_with_no_outcome_that_is_not_running_shows_nothing_after_the_rule`, `The_drawn_row_follows_its_outcome_and_says_it_to_a_screen_reader`; running: `A_running_step_says_working_in_warn_after_a_7px_dot_5_apart`, `Only_the_newest_header_of_a_working_thread_is_running`, `A_header_appended_live_runs_and_the_one_before_stops`, `A_step_with_no_outcome_in_a_thread_that_is_not_working_is_not_running` (Stopped, Failed, NeedsYou), `The_running_header_paged_in_from_older_items_runs`; announced: `A_steps_end_is_announced_with_its_number_agent_and_outcome`; geometry: `The_parts_are_10_apart_in_the_rows_padding`, `The_outcomes_icon_has_the_frames_size_stroke_and_gap`, `A_header_with_no_model_leaves_no_second_gap`, `The_row_ends_at_the_transcript_columns_right_edge_after_its_outcome_changes_in_place` (Handed off, Done, Working; laid out with stand-in handlers, `Support/LaidOut.cs`); `The_header_is_a_heading_for_a_screen_reader` |
 | AC-11 | `StepHeaderRowTests.The_event_log_shows_a_handoff_as_its_two_step_ids`, `Another_kinds_from_and_to_fields_keep_their_names` |
 
 Each geometry value of the header (the 10 column and stack spacing, the 5 and 6 outcome gaps, the icons' 11/3 and 12/3, the
@@ -414,11 +436,15 @@ the task, so reaper can have it only through `with:`; it carries the canary, so 
 update); SETUP, S4-A, S4-B, QUIT, the logs (M-B5: the canary in none of the app's log files), the throwaway repository
 (M-D3) and this repository (HERE) all passed, at the first attempt. Estimated cost $0.010 over 2 turns; 36 s.
 
-Found, not changed (a defect for the developer): **the step header row is wider than the transcript column.** In the
+Found, then fixed (re-review of 4a): **the step header row was wider than the transcript column.** In the
 run's screenshot (1440x900 window), Step 1's "Handed off" ends about 8 px past the right edge of the returned blocks
 beneath it, and Step 2's rule runs further still, so its "Done" is cut off by the window's edge (only "Do" shows). The
 accessible names are right, so S4-A passes; the geometry check does not cover the row (no frame has a fixture for it).
-Where: the header's grid in `src/Saffron.UI/Threads/TranscriptRowTemplate.Steps.cs`.
+Where: the header's grid in `src/Saffron.UI/Threads/TranscriptRowTemplate.Steps.cs`. Cause: the transcript list measures a
+row once and arranges it again without measuring it when its outcome changes in place (a `PropertyChanged`, not a new row).
+The grid then placed the outcome by the sizes it measured while the outcome was hidden: its Auto column at the column's
+right edge with no width, the words drawn past it. Fix: the row measures itself afresh at the width it is arranged at
+(`StepHeaderRowView.ArrangeOverride`). Not yet re-run live.
 
 ## Privacy screening
 
