@@ -15,12 +15,12 @@ Slice 3 went through infosec only. The owner paused slice 4 on 2026-12-07 until 
 Severity: M is Major (blocks), m is Minor, n is a nit. Line numbers are at 4a131e2.
 
 ## Slice 3a code review (6fbac39..715eebd) — BLOCK
-M-1 Unparseable stored copy falls back to assistant with every tool, no instructions (ThreadEngine.Agents.cs:122-145, ThreadEngine.cs:98-101). Scenario: 3a agent with ~64KB returns: block, upgrade to 3b (MaxSchemaBytes) -> on restart AgentFrom null -> all tools. Fix: fail closed (Failed/needs_you, no tools) or store parsed tools/model/schema with copy; test for unreadable copy.
+M-1 Unparseable stored copy falls back to assistant with every tool, no instructions (ThreadEngine.Agents.cs:122-145, ThreadEngine.cs:98-101). Scenario: 3a agent with ~64KB returns: block, upgrade to 3b (MaxSchemaBytes) -> on restart AgentFrom null -> all tools. Fix: fail closed (Failed/needs_you, no tools) or store parsed tools/model/schema with copy; test for unreadable copy. **Fixed in cfb38e7** (fails at the turn, `agent_copy_unreadable`, no tools; sentence DQ-127).
 m-1 Agent with skills but no Read told to read SKILL.md it cannot reach (Agents.cs:159-188; SpawnContract --add-dir only if tools). Fix: refuse at load, notice, or inline SKILL.md bodies.
 m-2 Chip sends name only; a project agent appearing after choosing the home one runs instead (NewThreadViewModel.cs:671; LoadAgentAsync first root). Fix: pass origin, load only that root.
 m-3 CheckName always reports line 2 (DefinitionParsers.cs:43-52). Fix: pass name node's line; same for SKILL.md.
 m-4 Missing skill problem has no line (DefinitionStore.cs:266).
-Nits: 0007 §2 D-7 perf test missing; §7 names SkillParserTests (absent), golden files (inline), AC-9 two-thread engine test (single thread only); §1.2 unknown model: load error not enforced (infosec L-1 open); ReadThreadCopyAsync LEFT JOIN + (byte[]) cast -> InvalidCastException on missing content row.
+Nits: 0007 §2 D-7 perf test missing; §7 names SkillParserTests (absent), golden files (inline), AC-9 two-thread engine test (single thread only); §1.2 unknown model: load error not enforced (infosec L-1 open); ReadThreadCopyAsync LEFT JOIN + (byte[]) cast -> InvalidCastException on missing content row (**fixed in cfb38e7**).
 AC gaps: AC-4 denial only tested with empty grant; AC-6 unreadable-copy untested.
 
 ## Slice 3b (715eebd..80bbd21) — PASS WITH COMMENTS
@@ -33,7 +33,7 @@ n6 Card says "asked twice" when no-session failed at attempt 1 (RunSentences.cs:
 n7 AC-3 "names each problem by field" vs undeclared field unnamed (deliberate) — fix AC wording; 0008 status line says check-live scenario owed but drive_live.py:994 S3-B covers it.
 
 ## Slice 3c code review (1fe582f, a660e5d, 3c half of bac1955) — BLOCK
-M-1 Loose front-matter reader (used when strict YAML fails, e.g. unquoted ": " in description) glues block lists into one scalar: disallowedTools "- Bash - Write" matches nothing -> agent imported with full tool list it forbade (bypasses infosec 3c M-1); block-list tools: -> tools: []. LooseFrontMatterReader.cs:56-59,66-74 -> ClaudeFormat.cs:122-158,330-335. Reproduced. Fix: return YamlList for "- item" lines or refuse; fail closed on '-'-prefixed unknown tool; tests for both shapes.
+M-1 Loose front-matter reader (used when strict YAML fails, e.g. unquoted ": " in description) glues block lists into one scalar: disallowedTools "- Bash - Write" matches nothing -> agent imported with full tool list it forbade (bypasses infosec 3c M-1); block-list tools: -> tools: []. LooseFrontMatterReader.cs:56-59,66-74 -> ClaudeFormat.cs:122-158,330-335. Reproduced. Fix: return YamlList for "- item" lines or refuse; fail closed on '-'-prefixed unknown tool; tests for both shapes. **Fixed in 1cbff10** (block lists read as lists; an unreadable disallowedTools entry refuses the agent).
 m-1 Cancelled preview never released (ThreadEngine.Import.cs:65-81; WorkspaceViewModel.cs:411-414). Fix: DiscardImport on Cancel/Pick another, or sweep expired.
 m-2 Partial import reported as link/unwritable refusal, list not refreshed (Import.cs:247-253; ImportSentences.cs:284; WorkspaceViewModel.cs:419-423). Fix: ImportPartial result naming what was written; refresh.
 m-3 Untested: ForgetImportOrigin (data-inventory.md:132 cites a test that doesn't cover it), preview time expiry and one-per-place, mid-write failure/SweepLeftovers, AC-8 hash/time columns; "source never written".
@@ -41,10 +41,10 @@ m-4 Brief 0009 stale: status line "Owed: infosec", §9 nonexistent test classes 
 Nits: n-1 NothingToImport doc comment (Detail is whole path); n-2 AC-4 "other relative links counted" vs code (only ../ ./; titled links neither); n-3 rules/ 8-deep becomes 9-deep in engineering-rules -> unloadable skill, KeepChanged forever; n-4 model list not in fingerprint; n-5 ImportWriter.WriteSkillAsync IO error after moving old aside -> old copy swept.
 
 ## Slice 3d (a660e5d..40236ae) — BLOCK
-M1 Fixing a broken agent and saving still shows the problem; Try stays off (AgentsViewModel.cs:784,787,860,545,867): Document.Problem never cleared; _rowProblem kept for any row. Fix: clear Document problem on save; keep row problem only for hidden rows; test.
-M2 Unreadable listed agent (>256KiB, not UTF-8, link) opens to nothing: Close() hides status line (AgentsViewModel.cs:754-758; AgentsView.xaml:111). Fix: keep row selected, show row problem without a document; test.
-M3 Save result applied to whatever file is open when the save (waiting on the command lease) finishes (AgentsViewModel.cs:849-881): Discard doesn't discard; wrong _savedText/_version; rename case can write another file's text. Fix: load token check in continuation; block leaving or show Saving…; test.
-M4 AC-10 minimum window size unverified (no fidelity file). Run check or mark partly unverified.
+M1 Fixing a broken agent and saving still shows the problem; Try stays off (AgentsViewModel.cs:784,787,860,545,867): Document.Problem never cleared; _rowProblem kept for any row. Fix: clear Document problem on save; keep row problem only for hidden rows; test. **Fixed in b1fdf6a.**
+M2 Unreadable listed agent (>256KiB, not UTF-8, link) opens to nothing: Close() hides status line (AgentsViewModel.cs:754-758; AgentsView.xaml:111). Fix: keep row selected, show row problem without a document; test. **Fixed in e3c1cf4.**
+M3 Save result applied to whatever file is open when the save (waiting on the command lease) finishes (AgentsViewModel.cs:849-881): Discard doesn't discard; wrong _savedText/_version; rename case can write another file's text. Fix: load token check in continuation; block leaving or show Saving…; test. **Fixed in 3e9f307** (the save lands only on its own file; switching files waits for it).
+M4 AC-10 minimum window size unverified (no fidelity file). Run check or mark partly unverified. **Fixed in 8cd2362**: run by hand at 960x640 in three themes; AC-10 marked partly unverified (no expected boxes at the minimum size).
 m1 Discard from leave dialog leaves RefusedLine (AskThenAsync :978-982).
 m2 New agent failure written into open file's status line, sticks (:940).
 m3 Refresh never re-reads clean open file -> stale text (:557).
@@ -56,8 +56,8 @@ n1 _place() read off UI thread in RefreshAsync after ConfigureAwait(false).
 n2 NewAgentAsync refusals not logged (AC-9).
 
 ## 2026-12-07 design answers (40236ae..58b4de0) — BLOCK
-M-1 { } JSON view escapes ' < & é (Utf8JsonWriter default encoder) (EventProjection.cs:35,193-212). Fix: UnsafeRelaxedJsonEscaping/UnicodeRanges.All + HiddenCharacters.Replace(keepLineBreaksAndTabs); test with ' < é U+202E.
-M-2 CLI refused_script / refused_no_version shown as "Fix its permissions" (RunSentences.cs:252; ProviderSettingsService.cs:875,885; RuntimeResolver.cs:60,66). npm claude is a node script. Fix: carry reason like GitRefusalCodes; own sentences (designer wording if new).
+M-1 { } JSON view escapes ' < & é (Utf8JsonWriter default encoder) (EventProjection.cs:35,193-212). Fix: UnsafeRelaxedJsonEscaping/UnicodeRanges.All + HiddenCharacters.Replace(keepLineBreaksAndTabs); test with ' < é U+202E. **Fixed in 3940a6b** (hidden characters now draw as U+FFFD).
+M-2 CLI refused_script / refused_no_version shown as "Fix its permissions" (RunSentences.cs:252; ProviderSettingsService.cs:875,885; RuntimeResolver.cs:60,66). npm claude is a node script. Fix: carry reason like GitRefusalCodes; own sentences (designer wording if new). **Fixed in f2656b7** (RuntimeTrust.Script / NoVersion; sentences DQ-125, DQ-126).
 m-1 DQ-82 round number counts after_turn rows, off by one per failed snapshot (ChangesService.cs:199).
 m-2 File turned into folder: D row says "can no longer be read" (GitTool.Diff.cs:102; PatchParser.cs:97-100). Keep own section.
 m-3 GitUnsure row tail still the agent-facing sentence (PermissionEngine.cs:70-74).
@@ -77,8 +77,8 @@ n7 Add a file "SKILL.md/notes.md" reports link/unwritable; should say "SKILL.md 
 Gaps: DQ-91 shadow/no-scrim untested; DQ-93 fidelity only.
 
 ## 3e step 2 + import dialog (58227df..d1fe454) — BLOCK
-M-1 Import again offered for engineering-rules (shared skill, source = whole folder) but always refused by OnlySkill check; also refused when a skills/<folder>/ skill's name: differs from folder (SkillSources.cs:59-61; Import.cs:58-63; ClaudeImportPlanner.cs:245). Fix: re-plan as first imported and filter to the named skill (or record which skill), or don't offer for shared; tests for folder/file Import again.
-M-2 Add chip offers project agents for a home skill even when project has its own skill of that name -> agent loads project's skill silently (SkillManager.cs:58-67). Fix: projectHasIt = Directory.Exists(SkillTarget(projectRoot, name)); test.
+M-1 Import again offered for engineering-rules (shared skill, source = whole folder) but always refused by OnlySkill check; also refused when a skills/<folder>/ skill's name: differs from folder (SkillSources.cs:59-61; Import.cs:58-63; ClaudeImportPlanner.cs:245). Fix: re-plan as first imported and filter to the named skill (or record which skill), or don't offer for shared; tests for folder/file Import again. **Fixed in ecfc86c** for engineering-rules. The name-differs case did not reproduce: such a skill is refused at import (ClaudeFormat.cs CheckName), so it never has a record; a picked folder named otherwise works (tests pin both; reviewer confirmed).
+M-2 Add chip offers project agents for a home skill even when project has its own skill of that name -> agent loads project's skill silently (SkillManager.cs:58-67). Fix: projectHasIt = Directory.Exists(SkillTarget(projectRoot, name)); test. **Fixed in caf125c.**
 m-1 Cancelled preview keeps package/clone folder (up to 64 MiB) until another preview/restart; AC-6 and PIA 0002:83 overstate. Fix: DropPreviewAsync on non-import answers + expiry timer (same as 3c m-1).
 m-2 PIA 0002:21 cites nonexistent tests; real: A_dropped_preview_takes_its_folder_with_it, A_folder_left_by_a_stopped_app_is_removed_at_start, A_repository_that_wants_a_credential_says_https_only_and_leaves_nothing, A_package_with_a_path_that_leaves_it_is_refused_and_leaves_nothing.
 m-3 Safety says "This one has none" for a skill that couldn't be read (SkillManager.cs:40-43; AgentsViewModel.SkillsManager.cs:118-120). Fix: unknown state + sentence.
@@ -88,3 +88,7 @@ n-1 GitAddress '..' check can't fire (Uri collapses dot segments) — check raw 
 n-2 0012 §3 clone omits -c submodule.recurse=false; §1 From is full path with ~.
 n-3 SkillPackage const Directory hides System.IO.Directory.
 
+
+## The Majors' fixes (2026-12-07)
+
+Every Major above is fixed through the `developer` agent, test first (cfb38e7 to 8cd2362), recorded in [ADR 0053](../decisions/0053-fixing-slice-3s-code-review-the-majors.md). The `reviewer` passed the fixes with comments (no Blocker or Major); `infosec` approved them with one Medium (a workflow thread, in 4a code nothing calls yet, would load as the assistant) and three Lows. Those, and the reviewer's same-class Minors (a nested `disallowedTools` entry still dropped, Discard while a save waits, three untested guards), are fixed in a follow-up round. The Minors and nits above are left for a later pass.
