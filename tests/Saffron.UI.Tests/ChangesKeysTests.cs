@@ -18,7 +18,7 @@ public sealed class ChangesKeysTests
     {
         Harness harness = new(Fixtures.Create(fixture)!);
         ChangesViewModel panel = new(harness.World.Changes, harness.Ui, harness.Time, Fixtures.MainThread);
-        panel.Open();
+        harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
         return (harness, panel);
     }
@@ -29,16 +29,16 @@ public sealed class ChangesKeysTests
         (Harness harness, ChangesViewModel panel) = await OpenedAsync();
         using Harness _ = harness;
 
-        ChangesKeys.ForScope(panel, Key(KeyboardStop.Right)).ShouldBeTrue();
-        panel.Scope.ShouldBe(ChangesScope.WholeThread);
-        ChangesKeys.ForScope(panel, Key(KeyboardStop.Right)).ShouldBeTrue();
-        panel.Scope.ShouldBe(ChangesScope.WholeThread);
-        ChangesKeys.ForScope(panel, Key(KeyboardStop.Left)).ShouldBeTrue();
-        panel.Scope.ShouldBe(ChangesScope.ThisRound);
-        ChangesKeys.ForScope(panel, Key(KeyboardStop.Space)).ShouldBeTrue();
-        panel.Scope.ShouldBe(ChangesScope.WholeThread);
-        ChangesKeys.ForScope(panel, Key(KeyNames.Enter)).ShouldBeTrue();
-        panel.Scope.ShouldBe(ChangesScope.ThisRound);
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Right)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Scope.ShouldBe(ChangesScope.WholeThread));
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Right)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Scope.ShouldBe(ChangesScope.WholeThread));
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Left)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Scope.ShouldBe(ChangesScope.ThisRound));
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Space)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Scope.ShouldBe(ChangesScope.WholeThread));
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyNames.Enter)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Scope.ShouldBe(ChangesScope.ThisRound));
     }
 
     [Theory]
@@ -52,8 +52,8 @@ public sealed class ChangesKeysTests
         (Harness harness, ChangesViewModel panel) = await OpenedAsync();
         using Harness _ = harness;
 
-        ChangesKeys.ForScope(panel, Key(key)).ShouldBeFalse();
-        panel.Scope.ShouldBe(ChangesScope.ThisRound);
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(key)).ShouldBeFalse());
+        harness.Ui.Post(() => panel.Scope.ShouldBe(ChangesScope.ThisRound));
     }
 
     [Fact]
@@ -62,10 +62,10 @@ public sealed class ChangesKeysTests
         (Harness harness, ChangesViewModel panel) = await OpenedAsync();
         using Harness _ = harness;
 
-        ChangesKeys.ForScope(panel, Key(KeyboardStop.Right, KeyModifiers.Primary)).ShouldBeFalse();
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.Down, KeyModifiers.Shift)).ShouldBeFalse();
+        harness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Right, KeyModifiers.Primary)).ShouldBeFalse());
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Down, KeyModifiers.Shift)).ShouldBeFalse());
         ChangesKeys.ForDiff(Key(KeyboardStop.End, KeyModifiers.Alt)).ShouldBeNull();
-        (panel.Scope, panel.Selected).ShouldBe((ChangesScope.ThisRound, panel.Files[0]));
+        harness.Ui.Post(() => (panel.Scope, panel.Selected).ShouldBe((ChangesScope.ThisRound, panel.Files[0])));
     }
 
     [Fact]
@@ -74,17 +74,17 @@ public sealed class ChangesKeysTests
         (Harness harness, ChangesViewModel panel) = await OpenedAsync();
         using Harness _ = harness;
 
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.Down)).ShouldBeTrue();
-        panel.Selected.ShouldBe(panel.Files[1]);
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.End)).ShouldBeTrue();
-        panel.Selected.ShouldBe(panel.Files[2]);
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.Up)).ShouldBeTrue();
-        panel.Selected.ShouldBe(panel.Files[1]);
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.Home)).ShouldBeTrue();
-        panel.Selected.ShouldBe(panel.Files[0]);
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Down)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[1]));
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.End)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[2]));
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Up)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[1]));
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Home)).ShouldBeTrue());
+        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[0]));
 
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.Left)).ShouldBeFalse();
-        ChangesKeys.ForFiles(panel, Key(KeyboardStop.Space)).ShouldBeFalse();
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Left)).ShouldBeFalse());
+        harness.Ui.Post(() => ChangesKeys.ForFiles(panel, Key(KeyboardStop.Space)).ShouldBeFalse());
     }
 
     [Theory]

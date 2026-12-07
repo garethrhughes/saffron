@@ -56,6 +56,21 @@ public sealed class TestDispatcher : IUiDispatcher
         }
     }
 
+    private TaskCompletionSource? _queued;
+
+    /// <summary>
+    /// Completes when the next post is made while the dispatcher is held (see <see cref="Hold"/>): the moment that post
+    /// waits in the queue (feature 0014). Fails after ten seconds.
+    /// </summary>
+    public Task QueuedAsync()
+    {
+        lock (_gate)
+        {
+            _queued ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _queued.Task.WaitAsync(Patience);
+        }
+    }
+
     public void Post(Action action)
     {
         lock (_gate)
@@ -63,6 +78,8 @@ public sealed class TestDispatcher : IUiDispatcher
             if (_held is not null)
             {
                 _held.Add(action);
+                _queued?.TrySetResult();
+                _queued = null;
                 return;
             }
 

@@ -177,19 +177,8 @@ internal sealed partial class ThreadEngine
             tail = entry.SnapshotTail;
         }
 
-        await Owed(tail).WaitAsync(turn.Token).ConfigureAwait(false);
+        await new Hosting.SignalledAwait(tail.WaitAsync(turn.Token), Signals.OwedSnapshotAwaited);
         await new Hosting.SignalledAwait(SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token), Signals.BeforeTurnSnapshotAwaited);
-    }
-
-    /// <summary>The snapshot a turn waits for; when it is still owed, tests are told the turn waits (feature 0014).</summary>
-    private Task Owed(Task tail)
-    {
-        if (!tail.IsCompleted)
-        {
-            Signals.OwedSnapshotAwaited?.Invoke();
-        }
-
-        return tail;
     }
 
     /// <summary>

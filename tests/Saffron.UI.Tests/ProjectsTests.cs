@@ -27,10 +27,10 @@ public sealed class SidePanelProjectTests
         using WorkspaceViewModel workspace = Create(harness);
         harness.Folders.Answer = PickedFolder;
 
-        await workspace.OpenFolderAsync();
+        await harness.Ui.RunAsync(() => workspace.OpenFolderAsync());
 
         harness.World.Workspace.AddedFolders.ShouldBe([PickedFolder]);
-        workspace.HasRefusal.ShouldBeFalse();
+        harness.Ui.Post(() => workspace.HasRefusal.ShouldBeFalse());
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class SidePanelProjectTests
         using WorkspaceViewModel workspace = Create(harness);
         harness.Folders.Answer = null;
 
-        await workspace.OpenFolderAsync();
+        await harness.Ui.RunAsync(() => workspace.OpenFolderAsync());
 
         harness.Folders.Opened.ShouldBe(1);
         harness.World.Workspace.AddedFolders.ShouldBeEmpty();
@@ -54,7 +54,7 @@ public sealed class SidePanelProjectTests
         harness.Folders.Answer = PickedFolder;
         harness.World.Workspace.NextAddResult = new ProjectNotAdded(ProjectRefusal.AlreadyOpen, "fragile");
 
-        await workspace.OpenFolderAsync();
+        await harness.Ui.RunAsync(() => workspace.OpenFolderAsync());
 
         harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ProjectSource("fragile"))]);
     }
@@ -70,8 +70,8 @@ public sealed class SidePanelProjectTests
         harness.Ui.Run(() => harness.Keyboard.Press(WorkspaceViewModel.OpenFolderChord)).ShouldBeTrue();
 
         harness.Folders.Opened.ShouldBe(1);
-        workspace.OpenFolderKeyCap.ShouldBe("Primary O");
-        workspace.Dispose();
+        harness.Ui.Post(() => workspace.OpenFolderKeyCap.ShouldBe("Primary O"));
+        harness.Ui.Post(() => workspace.Dispose());
         harness.Keyboard.Listening(WorkspaceViewModel.OpenFolderChord).ShouldBe(0);
     }
 
@@ -84,11 +84,11 @@ public sealed class SidePanelProjectTests
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
         harness.Folders.Answer = PickedFolder;
 
-        await workspace.OpenFolderAsync();
+        await harness.Ui.RunAsync(() => workspace.OpenFolderAsync());
         await harness.Ui.Until(() => workspace.Entries.Any(entry => entry.Text == "orchard"));
 
-        workspace.Entries.Single(entry => entry.Text == "orchard").IsEmphasised.ShouldBeTrue();
-        workspace.NewThread.ShouldNotBeNull().Source.ShouldBeOfType<ProjectSource>();
+        harness.Ui.Post(() => workspace.Entries.Single(entry => entry.Text == "orchard").IsEmphasised.ShouldBeTrue());
+        harness.Ui.Post(() => workspace.NewThread.ShouldNotBeNull().Source.ShouldBeOfType<ProjectSource>());
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class SidePanelProjectTests
         harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
 
-        SidePanelEntry row = workspace.Entries.Single(entry => entry.Text == "squirrel-notes");
+        SidePanelEntry row = harness.Ui.Run(() => workspace.Entries.Single(entry => entry.Text == "squirrel-notes"));
         row.SelectCommand.ShouldNotBeNull().Execute(row);
         await harness.Ui.Until(() => workspace.NewThread?.Source is ProjectSource { ProjectId: "squirrel-notes" });
 
@@ -112,11 +112,11 @@ public sealed class SidePanelProjectTests
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
         using WorkspaceViewModel workspace = Create(harness);
 
-        workspace.Apply(Reset(harness));
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
 
-        SidePanelEntry row = workspace.Entries.Single(entry => entry.Text == "fragile");
+        SidePanelEntry row = harness.Ui.Run(() => workspace.Entries.Single(entry => entry.Text == "fragile"));
         (row.IsMissing, row.AccessibleName).ShouldBe((true, "fragile, folder missing"));
-        workspace.Entries.Single(entry => entry.Text == "squirrel-notes").AccessibleName.ShouldBe("squirrel-notes");
+        harness.Ui.Post(() => workspace.Entries.Single(entry => entry.Text == "squirrel-notes").AccessibleName.ShouldBe("squirrel-notes"));
     }
 
     [Fact]
@@ -148,8 +148,8 @@ public sealed class PlacementChipTests : IDisposable
     private NewThreadViewModel Form(ThreadSource source)
     {
         NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, source);
-        form.Apply(_harness.World.Workspace.NewThreadOf(source));
-        form.SetProjects(_harness.World.Workspace.Snapshot.Projects);
+        _harness.Ui.Post(() => form.Apply(_harness.World.Workspace.NewThreadOf(source)));
+        _harness.Ui.Post(() => form.SetProjects(_harness.World.Workspace.Snapshot.Projects));
         return form;
     }
 
@@ -162,16 +162,16 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
 
-        (form.LocationLabel, form.ShowsLocation, form.LocationChipLabel, form.LocationHasMenu).ShouldBe(("saffron", true, "New worktree", true));
-        (form.ShowsBase, form.BaseChipLabel).ShouldBe((true, "main"));
-        form.UnderRowText.ShouldBe("Runs now. One other thread is working.");
+        _harness.Ui.Post(() => (form.LocationLabel, form.ShowsLocation, form.LocationChipLabel, form.LocationHasMenu).ShouldBe(("saffron", true, "New worktree", true)));
+        _harness.Ui.Post(() => (form.ShowsBase, form.BaseChipLabel).ShouldBe((true, "main")));
+        _harness.Ui.Post(() => form.UnderRowText.ShouldBe("Runs now. One other thread is working."));
     }
 
     [Fact]
     public async Task Starting_sends_the_place_and_base_chosen_on_the_chips()
     {
         using NewThreadViewModel form = Form(Saffron);
-        form.ChooseBase(new BaseBranch("origin/main", IsRemote: true));
+        _harness.Ui.Post(() => form.ChooseBase(new BaseBranch("origin/main", IsRemote: true)));
         _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
 
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
@@ -185,11 +185,11 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
 
-        form.ChooseLocation(WorkspaceKind.Checkout);
+        _harness.Ui.Post(() => form.ChooseLocation(WorkspaceKind.Checkout));
         _harness.Ui.Post(() => form.Composer.Text = "Add a line to README.md");
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
-        (form.LocationChipLabel, form.ShowsBase).ShouldBe(("My checkout", false));
+        _harness.Ui.Post(() => (form.LocationChipLabel, form.ShowsBase).ShouldBe(("My checkout", false)));
         _harness.World.Threads.Placements.ShouldBe([new Placement(WorkspaceKind.Checkout, null)]);
     }
 
@@ -197,13 +197,13 @@ public sealed class PlacementChipTests : IDisposable
     public void A_folder_that_is_not_a_repository_offers_my_checkout_only_and_says_why()
     {
         using NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, Notes);
-        form.Apply(NotARepository(Notes));
+        _harness.Ui.Post(() => form.Apply(NotARepository(Notes)));
 
-        form.ChooseLocation(WorkspaceKind.Worktree);
+        _harness.Ui.Post(() => form.ChooseLocation(WorkspaceKind.Worktree));
 
-        (form.Location, form.LocationHasMenu, form.ShowsBase).ShouldBe((WorkspaceKind.Checkout, false, false));
-        form.ToggleLocationMenuCommand.CanExecute(null).ShouldBeFalse();
-        form.ChosenPlacement.ShouldBe(new Placement(WorkspaceKind.Checkout, null));
+        _harness.Ui.Post(() => (form.Location, form.LocationHasMenu, form.ShowsBase).ShouldBe((WorkspaceKind.Checkout, false, false)));
+        _harness.Ui.Post(() => form.ToggleLocationMenuCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Post(() => form.ChosenPlacement.ShouldBe(new Placement(WorkspaceKind.Checkout, null)));
     }
 
     [Theory]
@@ -217,11 +217,11 @@ public sealed class PlacementChipTests : IDisposable
         // DQ-53: "In this folder", no chevron, not a button, and no "in a" before it.
         using NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, Notes);
         NewThreadState state = NotARepository(Notes);
-        form.Apply(state with { Workspace = state.Workspace! with { Unavailable = reason } });
+        _harness.Ui.Post(() => form.Apply(state with { Workspace = state.Workspace! with { Unavailable = reason } }));
 
-        (form.LocationIsStatic, form.LocationChipLabel, form.ShowsInA).ShouldBe((true, "In this folder", false));
-        (form.StatusLine, form.StatusIsDanger, form.ShowsCancel).ShouldBe((sentence, false, false));
-        form.UnderRowText.ShouldBe("Runs now.");
+        _harness.Ui.Post(() => (form.LocationIsStatic, form.LocationChipLabel, form.ShowsInA).ShouldBe((true, "In this folder", false)));
+        _harness.Ui.Post(() => (form.StatusLine, form.StatusIsDanger, form.ShowsCancel).ShouldBe((sentence, false, false)));
+        _harness.Ui.Post(() => form.UnderRowText.ShouldBe("Runs now."));
     }
 
     /// <summary>DQ-53's third reason (delta 2026-12-07): a missing project says DQ-51's sentence, with where its folder was.</summary>
@@ -237,12 +237,12 @@ public sealed class PlacementChipTests : IDisposable
     {
         ScratchpadSource scratchpad = new();
         using NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, scratchpad);
-        form.Apply(new NewThreadState(scratchpad, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), string.Empty, new ComposerState(SendBlock.None, []), 0));
+        _harness.Ui.Post(() => form.Apply(new NewThreadState(scratchpad, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), string.Empty, new ComposerState(SendBlock.None, []), 0)));
         _harness.Ui.Post(() => form.Composer.Text = "Outline for the agents talk");
 
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
-        (form.ShowsLocation, form.ShowsBase).ShouldBe((false, false));
+        _harness.Ui.Post(() => (form.ShowsLocation, form.ShowsBase).ShouldBe((false, false)));
         _harness.World.Threads.Starts.ShouldBe([new StartCall(scratchpad, "Outline for the agents talk")]);
         _harness.World.Threads.Placements.ShouldBeEmpty();
     }
@@ -257,11 +257,11 @@ public sealed class PlacementChipTests : IDisposable
 
         Task starting = _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
-        (form.StatusLine, form.ShowsCancel, form.Composer.IsInputLocked, form.Composer.ShowsSpinner).ShouldBe(("Making a worktree…", true, true, true));
-        form.CanChangePlacement.ShouldBeFalse();
-        form.ToggleBaseMenuCommand.CanExecute(null).ShouldBeFalse();
-        form.ChooseLocation(WorkspaceKind.Checkout);
-        form.Location.ShouldBe(WorkspaceKind.Worktree);
+        _harness.Ui.Post(() => (form.StatusLine, form.ShowsCancel, form.Composer.IsInputLocked, form.Composer.ShowsSpinner).ShouldBe(("Making a worktree…", true, true, true)));
+        _harness.Ui.Post(() => form.CanChangePlacement.ShouldBeFalse());
+        _harness.Ui.Post(() => form.ToggleBaseMenuCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Post(() => form.ChooseLocation(WorkspaceKind.Checkout));
+        _harness.Ui.Post(() => form.Location.ShouldBe(WorkspaceKind.Worktree));
         made.SetResult();
         await starting;
     }
@@ -276,11 +276,11 @@ public sealed class PlacementChipTests : IDisposable
         Task starting = _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
 
         _harness.Time.Advance(TimeSpan.FromSeconds(4));
-        form.StatusLine.ShouldBe("Making a worktree…");
+        _harness.Ui.Post(() => form.StatusLine.ShouldBe("Making a worktree…"));
         _harness.Time.Advance(TimeSpan.FromSeconds(1));
         await _harness.Ui.Until(() => form.StatusLine.Length > "Making a worktree…".Length);
 
-        form.StatusLine.ShouldBe("Making a worktree… Large checkouts can take a minute.");
+        _harness.Ui.Post(() => form.StatusLine.ShouldBe("Making a worktree… Large checkouts can take a minute."));
         made.SetResult();
         await starting;
     }
@@ -315,8 +315,8 @@ public sealed class PlacementChipTests : IDisposable
         _harness.Ui.Post(() => form.CancelStartCommand.Execute(null));
         await starting;
 
-        (form.Composer.Text, form.Composer.IsInputLocked, form.Composer.ShowsSpinner, form.Composer.CanSubmit).ShouldBe(("Add a line to README.md", false, false, true));
-        (form.HasStatusLine, form.ShowsCancel, form.CanChangePlacement).ShouldBe((false, false, true));
+        _harness.Ui.Post(() => (form.Composer.Text, form.Composer.IsInputLocked, form.Composer.ShowsSpinner, form.Composer.CanSubmit).ShouldBe(("Add a line to README.md", false, false, true)));
+        _harness.Ui.Post(() => (form.HasStatusLine, form.ShowsCancel, form.CanChangePlacement).ShouldBe((false, false, true)));
         _harness.World.Threads.Starts.ShouldBeEmpty();
     }
 
@@ -332,9 +332,9 @@ public sealed class PlacementChipTests : IDisposable
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.StatusIsDanger);
 
-        (form.StatusLine, form.Composer.IsInputLocked, form.Composer.CanSubmit, form.Composer.HasBlockSentence).ShouldBe((sentence, false, true, false));
-        form.ChooseLocation(WorkspaceKind.Checkout);
-        form.HasStatusLine.ShouldBeFalse();
+        _harness.Ui.Post(() => (form.StatusLine, form.Composer.IsInputLocked, form.Composer.CanSubmit, form.Composer.HasBlockSentence).ShouldBe((sentence, false, true, false)));
+        _harness.Ui.Post(() => form.ChooseLocation(WorkspaceKind.Checkout));
+        _harness.Ui.Post(() => form.HasStatusLine.ShouldBeFalse());
     }
 
     [Fact]
@@ -345,12 +345,12 @@ public sealed class PlacementChipTests : IDisposable
 
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
-        form.ChooseLocation(WorkspaceKind.Checkout);
-        form.ChooseBase("origin/main");
+        _harness.Ui.Post(() => form.ChooseLocation(WorkspaceKind.Checkout));
+        _harness.Ui.Post(() => form.ChooseBase("origin/main"));
 
-        form.CanChangePlacement.ShouldBeFalse();
-        form.ToggleLocationMenuCommand.CanExecute(null).ShouldBeFalse();
-        (form.Location, form.BaseChipLabel).ShouldBe((WorkspaceKind.Worktree, "main"));
+        _harness.Ui.Post(() => form.CanChangePlacement.ShouldBeFalse());
+        _harness.Ui.Post(() => form.ToggleLocationMenuCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Post(() => (form.Location, form.BaseChipLabel).ShouldBe((WorkspaceKind.Worktree, "main")));
     }
 
     [Fact]
@@ -360,11 +360,11 @@ public sealed class PlacementChipTests : IDisposable
 
         _harness.Ui.Post(() => form.ToggleLocationMenuCommand.Execute(null));
 
-        form.OpenMenu.ShouldBe(ChipMenu.Location);
-        form.Menu.Title.ShouldBe("Where it runs");
-        form.Menu.Shown.Select(item => (item.Label, item.IsCurrent, item.DetailIsWarning)).ShouldBe([("New worktree", true, false), ("My checkout", false, true)]);
-        form.Menu.Shown[0].Detail.ShouldBe("Its own branch from the base. Your checkout isn't touched.");
-        form.Menu.Shown[1].Detail.ShouldBe("Edits your files directly, with nothing kept to undo them. Commands don't run here with this Claude Code version.");
+        _harness.Ui.Post(() => form.OpenMenu.ShouldBe(ChipMenu.Location));
+        _harness.Ui.Post(() => form.Menu.Title.ShouldBe("Where it runs"));
+        _harness.Ui.Post(() => form.Menu.Shown.Select(item => (item.Label, item.IsCurrent, item.DetailIsWarning)).ShouldBe([("New worktree", true, false), ("My checkout", false, true)]));
+        _harness.Ui.Post(() => form.Menu.Shown[0].Detail.ShouldBe("Its own branch from the base. Your checkout isn't touched."));
+        _harness.Ui.Post(() => form.Menu.Shown[1].Detail.ShouldBe("Edits your files directly, with nothing kept to undo them. Commands don't run here with this Claude Code version."));
     }
 
     [Fact]
@@ -372,11 +372,11 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
         _harness.Ui.Post(() => form.ToggleBaseMenuCommand.Execute(null));
-        form.Menu.Shown.Select(item => (item.Label, item.IsLiteral)).ShouldBe([("Local", false), ("main", true), ("feat/provider-interface", true), ("Remote", false), ("origin/main", true)]);
+        _harness.Ui.Post(() => form.Menu.Shown.Select(item => (item.Label, item.IsLiteral)).ShouldBe([("Local", false), ("main", true), ("feat/provider-interface", true), ("Remote", false), ("origin/main", true)]));
 
-        form.Menu.Shown[2].Command!.Execute(null);
+        _harness.Ui.Post(() => form.Menu.Shown[2].Command!.Execute(null));
 
-        (form.IsMenuOpen, form.BaseChipLabel).ShouldBe((false, "feat/provider-interface"));
+        _harness.Ui.Post(() => (form.IsMenuOpen, form.BaseChipLabel).ShouldBe((false, "feat/provider-interface")));
     }
 
     [Fact]
@@ -386,28 +386,28 @@ public sealed class PlacementChipTests : IDisposable
         using NewThreadViewModel form = Form(Saffron);
         DateTimeOffset now = _harness.Time.GetUtcNow();
         NewThreadState state = _harness.World.Workspace.NewThreadOf(Saffron);
-        form.Apply(state with
+        _harness.Ui.Post(() => form.Apply(state with
         {
             Workspace = state.Workspace! with { Bases = [new BaseBranch("main", false, now.AddHours(-2)), new BaseBranch("origin/spike", true, now.AddDays(-35))] },
-        });
+        }));
 
         _harness.Ui.Post(() => form.ToggleBaseMenuCommand.Execute(null));
 
-        form.Menu.ShowsFilter.ShouldBeTrue();
-        form.Menu.Shown.Where(item => item.IsOption).Select(item => (item.Label, item.Trailing, item.IsCurrent)).ShouldBe([("main", "2 h", true), ("origin/spike", "5 w", false)]);
+        _harness.Ui.Post(() => form.Menu.ShowsFilter.ShouldBeTrue());
+        _harness.Ui.Post(() => form.Menu.Shown.Where(item => item.IsOption).Select(item => (item.Label, item.Trailing, item.IsCurrent)).ShouldBe([("main", "2 h", true), ("origin/spike", "5 w", false)]));
     }
 
     [Fact]
     public void A_list_of_more_than_eight_projects_has_a_filter_and_open_folder_stays_while_filtering()
     {
         using NewThreadViewModel form = Form(Saffron);
-        form.SetProjects([.. Enumerable.Range(1, 9).Select(index => new ProjectRow($"p{index}", $"project-{index}", []))]);
+        _harness.Ui.Post(() => form.SetProjects([.. Enumerable.Range(1, 9).Select(index => new ProjectRow($"p{index}", $"project-{index}", []))]));
         _harness.Ui.Post(() => form.ToggleProjectMenuCommand.Execute(null));
 
         _harness.Ui.Post(() => form.Menu.FilterText = "project-7");
 
-        form.Menu.ShowsFilter.ShouldBeTrue();
-        form.Menu.Shown.Where(item => item.IsOption).Select(item => item.Label).ShouldBe(["project-7", "Open folder…"]);
+        _harness.Ui.Post(() => form.Menu.ShowsFilter.ShouldBeTrue());
+        _harness.Ui.Post(() => form.Menu.Shown.Where(item => item.IsOption).Select(item => item.Label).ShouldBe(["project-7", "Open folder…"]));
     }
 
     [Fact]
@@ -415,15 +415,15 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
         int opened = 0;
-        form.OpenFolder = new CommunityToolkit.Mvvm.Input.RelayCommand(() => opened++);
+        _harness.Ui.Post(() => form.OpenFolder = new CommunityToolkit.Mvvm.Input.RelayCommand(() => opened++));
         _harness.Ui.Post(() => form.ToggleProjectMenuCommand.Execute(null));
 
-        PopoverItem open = form.Menu.Shown[^1];
+        PopoverItem open = _harness.Ui.Run(() => form.Menu.Shown[^1]);
         // The test keyboard writes a chord's modifiers by name; the platform writes "Ctrl O" or "⌘O".
         (open.Label, open.KeyCap, open.IsPinned).ShouldBe(("Open folder…", "Primary O", true));
         open.Command!.Execute(null);
 
-        (opened, form.IsMenuOpen).ShouldBe((1, false));
+        _harness.Ui.Post(() => (opened, form.IsMenuOpen).ShouldBe((1, false)));
     }
 
     [Fact]
@@ -431,12 +431,12 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
         List<(ChipMenu, bool)> closed = [];
-        form.MenuClosed += (menu, byKeyboard) => closed.Add((menu, byKeyboard));
+        _harness.Ui.Post(() => form.MenuClosed += (menu, byKeyboard) => closed.Add((menu, byKeyboard)));
         _harness.Ui.Post(() => form.ToggleLocationMenuCommand.Execute(null));
 
         _harness.Ui.Run(() => _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape))).ShouldBeTrue();
 
-        form.IsMenuOpen.ShouldBeFalse();
+        _harness.Ui.Post(() => form.IsMenuOpen.ShouldBeFalse());
         closed.ShouldBe([(ChipMenu.Location, true)]);
         _harness.Keyboard.Listening(new KeyChord(KeyModifiers.None, KeyNames.Escape)).ShouldBe(0);
     }
@@ -447,16 +447,16 @@ public sealed class PlacementChipTests : IDisposable
         using WorkspaceViewModel workspace = new(_harness.World.Workspace, _harness.Services, _harness.Folders);
         _harness.Ui.Post(() => workspace.Activate());
         await _harness.Ui.Until(() => workspace.NewThread?.Source == Saffron);
-        NewThreadViewModel form = workspace.NewThread!;
+        NewThreadViewModel form = _harness.Ui.Run(() => workspace.NewThread!);
         _harness.Ui.Post(() => form.ToggleProjectMenuCommand.Execute(null));
 
         // Projects.dc.html: the projects under their label, a rule, the Scratchpad with its second line, a rule, Open folder….
-        form.Menu.Shown.Select(item => (item.Kind, item.Label, item.IsCurrent)).ShouldBe([
+        _harness.Ui.Post(() => form.Menu.Shown.Select(item => (item.Kind, item.Label, item.IsCurrent)).ShouldBe([
             (PopoverItemKind.Section, "Projects", false), (PopoverItemKind.Option, "saffron", true), (PopoverItemKind.Option, "squirrel-notes", false),
             (PopoverItemKind.Option, "fragile", false), (PopoverItemKind.Separator, "", false), (PopoverItemKind.Option, "Scratchpad", false),
-            (PopoverItemKind.Separator, "", false), (PopoverItemKind.Option, "Open folder…", false)]);
-        form.Menu.Shown[5].Detail.ShouldBe("A folder of its own, no git");
-        form.Menu.Shown[2].Command!.Execute(null);
+            (PopoverItemKind.Separator, "", false), (PopoverItemKind.Option, "Open folder…", false)]));
+        _harness.Ui.Post(() => form.Menu.Shown[5].Detail.ShouldBe("A folder of its own, no git"));
+        _harness.Ui.Post(() => form.Menu.Shown[2].Command!.Execute(null));
         await _harness.Ui.Until(() => workspace.NewThread?.Source == Notes);
 
         _harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(Notes)]);
@@ -466,14 +466,14 @@ public sealed class PlacementChipTests : IDisposable
     public void A_base_that_is_no_longer_listed_falls_back_to_the_default_and_a_kept_choice_stays()
     {
         using NewThreadViewModel form = Form(Saffron);
-        form.ChooseBase("origin/main");
+        _harness.Ui.Post(() => form.ChooseBase("origin/main"));
         NewThreadState state = _harness.World.Workspace.NewThreadOf(Saffron);
 
-        form.Apply(state);
-        form.BaseChipLabel.ShouldBe("origin/main");
-        form.Apply(state with { Workspace = state.Workspace! with { Bases = [new BaseBranch("main", IsRemote: false)] } });
+        _harness.Ui.Post(() => form.Apply(state));
+        _harness.Ui.Post(() => form.BaseChipLabel.ShouldBe("origin/main"));
+        _harness.Ui.Post(() => form.Apply(state with { Workspace = state.Workspace! with { Bases = [new BaseBranch("main", IsRemote: false)] } }));
 
-        form.BaseChipLabel.ShouldBe("main");
+        _harness.Ui.Post(() => form.BaseChipLabel.ShouldBe("main"));
     }
 
     [Fact]
@@ -482,9 +482,9 @@ public sealed class PlacementChipTests : IDisposable
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
         ProjectSource fragile = new("fragile");
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, fragile);
-        form.SetProjects(harness.World.Workspace.Snapshot.Projects);
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 
-        form.CanRemoveProject.ShouldBeTrue();
+        harness.Ui.Post(() => form.CanRemoveProject.ShouldBeTrue());
         await harness.Ui.RunAsync(() => form.RemoveProjectCommand.ExecuteAsync(null));
 
         harness.World.Workspace.RemovedProjects.ShouldBe(["fragile"]);
@@ -496,8 +496,8 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
 
-        form.CanRemoveProject.ShouldBeFalse();
-        form.RemoveProjectCommand.CanExecute(null).ShouldBeFalse();
+        _harness.Ui.Post(() => form.CanRemoveProject.ShouldBeFalse());
+        _harness.Ui.Post(() => form.RemoveProjectCommand.CanExecute(null).ShouldBeFalse());
     }
 
     public static TheoryData<SendBlock, string, bool> Blocks => new()
@@ -513,9 +513,9 @@ public sealed class PlacementChipTests : IDisposable
     {
         using NewThreadViewModel form = Form(Saffron);
 
-        form.Composer.Apply(new ComposerState(block, []));
+        _harness.Ui.Post(() => form.Composer.Apply(new ComposerState(block, [])));
 
-        (form.Composer.BlockSentence, form.Composer.OffersProviders, form.Composer.CanSubmit).ShouldBe((sentence, offersProviders, false));
+        _harness.Ui.Post(() => (form.Composer.BlockSentence, form.Composer.OffersProviders, form.Composer.CanSubmit).ShouldBe((sentence, offersProviders, false)));
     }
 }
 
@@ -538,8 +538,8 @@ public sealed class ThreadPlaceTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        (thread.HeaderPath, thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("~/Documents/saffron", "feat/provider-interface", true, false));
-        thread.LocationChipName.ShouldBe("Worktree on branch feat/provider-interface from main");
+        harness.Ui.Post(() => (thread.HeaderPath, thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("~/Documents/saffron", "feat/provider-interface", true, false)));
+        harness.Ui.Post(() => thread.LocationChipName.ShouldBe("Worktree on branch feat/provider-interface from main"));
     }
 
     [Fact]
@@ -550,9 +550,9 @@ public sealed class ThreadPlaceTests
         using ThreadViewModel thread = await OpenAsync(harness);
         ThreadLocation checkout = new(ThreadLocationKind.Project, "saffron", WorkspaceKind.Checkout, DisplayPath: "~/Documents/saffron");
 
-        thread.Apply(new ThreadDeltaBatch([new HeaderChanged(new ThreadHeader(Fixtures.MainThread, "Fix", checkout, ThreadState.Done, ThreadStateReason.None, CanPause: false))]));
+        harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(new ThreadHeader(Fixtures.MainThread, "Fix", checkout, ThreadState.Done, ThreadStateReason.None, CanPause: false))])));
 
-        (thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("my checkout", false, true));
+        harness.Ui.Post(() => (thread.LocationChipText, thread.ShowsBranchIcon, thread.ShowsFolderIcon).ShouldBe(("my checkout", false, true)));
     }
 
     [Fact]
@@ -570,12 +570,12 @@ public sealed class ThreadPlaceTests
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        _ = thread.RequestDeleteAsync();
+        harness.Ui.Post(() => _ = thread.RequestDeleteAsync());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         DialogRequest dialog = harness.Dialogs.Current!;
-        dialog.Title.ShouldBe("Delete this thread?");
-        dialog.Body.ShouldBe([new DialogRun(thread.Title, DialogRunStyle.Strong), new DialogRun(" runs in its own worktree. Your project's folder isn't touched either way.")]);
+        harness.Ui.Post(() => dialog.Title.ShouldBe("Delete this thread?"));
+        harness.Ui.Post(() => dialog.Body.ShouldBe([new DialogRun(thread.Title, DialogRunStyle.Strong), new DialogRun(" runs in its own worktree. Your project's folder isn't touched either way.")]));
         dialog.Warnings.Select(Words).ShouldBe(
         [
             "The worktree has 3 changes that aren't committed.",
@@ -596,7 +596,7 @@ public sealed class ThreadPlaceTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        Task asked = thread.RequestDeleteAsync();
+        Task asked = harness.Ui.Run(() => thread.RequestDeleteAsync());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         harness.Ui.Post(() => harness.Dialogs.Choose(1));
@@ -610,7 +610,7 @@ public sealed class ThreadPlaceTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        Task asked = thread.RequestDeleteAsync();
+        Task asked = harness.Ui.Run(() => thread.RequestDeleteAsync());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         harness.Ui.Post(() => harness.Dialogs.Choose(2));
@@ -624,7 +624,7 @@ public sealed class ThreadPlaceTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.DeleteWorktreeThread)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        Task asked = thread.RequestDeleteAsync();
+        Task asked = harness.Ui.Run(() => thread.RequestDeleteAsync());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
@@ -640,11 +640,11 @@ public sealed class ThreadPlaceTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
         using ThreadViewModel thread = await OpenAsync(harness);
-        Task asked = thread.RequestDeleteAsync();
+        Task asked = harness.Ui.Run(() => thread.RequestDeleteAsync());
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
 
         DialogRequest dialog = harness.Dialogs.Current!;
-        dialog.Body.ShouldBe([new DialogRun(thread.Title, DialogRunStyle.Strong), new DialogRun(". Its messages and the files Saffron kept for it go. This can't be undone.")]);
+        harness.Ui.Post(() => dialog.Body.ShouldBe([new DialogRun(thread.Title, DialogRunStyle.Strong), new DialogRun(". Its messages and the files Saffron kept for it go. This can't be undone.")]));
         dialog.Warnings.ShouldBeEmpty();
         dialog.Buttons.ShouldBe([new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Delete", DialogButtonKind.Danger)]);
         (dialog.FocusedButton, dialog.CancelButton, dialog.Width).ShouldBe((0, 0, DialogWidth.Standard));

@@ -55,7 +55,10 @@ really guarantees.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No network or third party. |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing derived. |
 
-**Result:** No PIA: the change is to how tests wait, plus at most internal signal hooks that carry no data.
+**Result:** No PIA: the change is to how tests wait, plus signal hooks that carry no data. The hooks (`EngineSignals`) are public so that
+the test projects can set them; no access modifier or `InternalsVisibleTo` limits them. What keeps them for tests is
+`EngineSignalsPlacementTests` (tests/Saffron.Architecture.Tests): no `src/` project but `Saffron.Core` may name `EngineSignals` or
+touch a `Signals` property, so the heads leave every hook unset (infosec L-1, decided on record).
 
 ## Open Questions
 
@@ -75,3 +78,19 @@ None.
   wait on the child) so that path is tested again.
 - A process a test holds blocked (on a FIFO or an endless sleep) carries a tag unique to the test in its command line, and the
   test's end kills whatever still holds it (`ProcessExit.KillTagged`), so a red run never leaves one running.
+- **UI tests act on the UI thread.** The test dispatcher runs a post on whatever thread posts it, so a test that read or wrote a view
+  model from its own thread could do so at the same time as a background read's post: the race behind a "Collection was modified"
+  seen 4 times in 20 runs. The rule: in a UI test whose view model posts through the harness dispatcher (`Harness.Ui`), every
+  statement that reads or changes that view model goes through `Ui.Post`, `Ui.Run` or `Ui.RunAsync`. Proven red first:
+  `Typing_while_a_list_read_is_posted_runs_after_the_post_and_never_during_it` lets a held list post go in the middle of an edit;
+  typed from the test's thread it failed with that exception, typed through the dispatcher it passes.
+- **Exempt from that rule, and why:**
+  - A view model made without the dispatcher (`ShellViewModel`, `ProviderCardViewModel`; so `ShellViewModelTests`,
+    `ProviderRuntimeRowTests` and the provider-card tests in `WorkspaceAndSettingsTests`): nothing posts to it from another thread;
+    it changes only in the test's own calls or in work the test awaits.
+  - Making and disposing a view model (`new`, `using`, a helper that builds one) before anything is posted to it, or at the end.
+  - Code inside a dispatcher `Hold()`, where no post runs until it is let go, and inside callbacks that the fakes run on their own
+    threads.
+  - Pure view tests with no view model behind a dispatcher.
+  - Subscribing a handler (`+=`) to a view model's event: a field-like event adds its handler atomically, and the handler
+    itself runs wherever the event is raised (two such, in `AgentsDestinationTests` and `ChangesPanelTests`).

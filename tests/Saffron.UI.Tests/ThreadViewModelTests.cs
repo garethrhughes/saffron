@@ -31,28 +31,28 @@ public sealed class ThreadViewModelTests : IDisposable
 
     private ThreadViewModel Streaming(out AgentBlockRow tail)
     {
-        ThreadViewModel thread = Create();
-        thread.Apply(Reset(new UserMessageItem(1, "hello")));
-        thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(2, [], IsStreaming: true, WasInterrupted: false)]), new BlockOpened(2, 0, TextBlockKind.Paragraph)));
-        tail = (AgentBlockRow)thread.Rows[1];
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => thread.Apply(Reset(new UserMessageItem(1, "hello"))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(2, [], IsStreaming: true, WasInterrupted: false)]), new BlockOpened(2, 0, TextBlockKind.Paragraph))));
+        tail = _harness.Ui.Run(() => (AgentBlockRow)thread.Rows[1]);
         return thread;
     }
 
     [Fact]
     public void A_reset_shows_the_header_and_one_row_per_user_message_block_and_error()
     {
-        ThreadViewModel thread = Create();
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
 
-        thread.Apply(Reset(
+        _harness.Ui.Post(() => thread.Apply(Reset(
             new UserMessageItem(1, "hello"),
             new AgentMessageItem(2, [Paragraph("one"), Paragraph("two")], IsStreaming: false, WasInterrupted: false),
-            new RunErrorItem(3, RunErrorKind.TimedOut, Retryable: true, RetryAfter: null)));
+            new RunErrorItem(3, RunErrorKind.TimedOut, Retryable: true, RetryAfter: null))));
 
-        thread.Title.ShouldBe("Compare embedding models");
-        thread.LocationLabel.ShouldBe("Scratchpad");
-        thread.CanPause.ShouldBeTrue();
-        thread.Rows.Rows.Select(row => row.GetType()).ShouldBe([typeof(UserMessageRow), typeof(AgentBlockRow), typeof(AgentBlockRow), typeof(RunErrorRow)]);
-        ((RunErrorRow)thread.Rows[3]).Sentence.ShouldBe("The run stopped responding.");
+        _harness.Ui.Post(() => thread.Title.ShouldBe("Compare embedding models"));
+        _harness.Ui.Post(() => thread.LocationLabel.ShouldBe("Scratchpad"));
+        _harness.Ui.Post(() => thread.CanPause.ShouldBeTrue());
+        _harness.Ui.Post(() => thread.Rows.Rows.Select(row => row.GetType()).ShouldBe([typeof(UserMessageRow), typeof(AgentBlockRow), typeof(AgentBlockRow), typeof(RunErrorRow)]));
+        _harness.Ui.Post(() => ((RunErrorRow)thread.Rows[3]).Sentence.ShouldBe("The run stopped responding."));
     }
 
     [Fact]
@@ -60,12 +60,12 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         ThreadViewModel thread = Streaming(out AgentBlockRow tail);
 
-        thread.Apply(Batch(new TailTextAppended(2, 0, "Both ")));
-        thread.Apply(Batch(new TailTextAppended(2, 0, "findings ")));
-        thread.Apply(Batch(new TailTextAppended(2, 0, "stand.")));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "Both "))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "findings "))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "stand."))));
 
-        tail.TailText.ShouldBe("Both findings stand.");
-        tail.IsClosed.ShouldBeFalse();
+        _harness.Ui.Post(() => tail.TailText.ShouldBe("Both findings stand."));
+        _harness.Ui.Post(() => tail.IsClosed.ShouldBeFalse());
     }
 
     [Fact]
@@ -74,10 +74,10 @@ public sealed class ThreadViewModelTests : IDisposable
         ThreadViewModel thread = Streaming(out AgentBlockRow first);
         TextBlock closed = Paragraph("First.");
 
-        thread.Apply(Batch(new TailTextAppended(2, 0, "First."), new BlockClosed(2, 0, closed), new BlockOpened(2, 1, TextBlockKind.Paragraph), new TailTextAppended(2, 1, "Second")));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "First."), new BlockClosed(2, 0, closed), new BlockOpened(2, 1, TextBlockKind.Paragraph), new TailTextAppended(2, 1, "Second"))));
 
-        first.Block.ShouldBeSameAs(closed);
-        ((AgentBlockRow)thread.Rows[2]).TailText.ShouldBe("Second");
+        _harness.Ui.Post(() => first.Block.ShouldBeSameAs(closed));
+        _harness.Ui.Post(() => ((AgentBlockRow)thread.Rows[2]).TailText.ShouldBe("Second"));
     }
 
     [Fact]
@@ -85,28 +85,28 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         ThreadViewModel thread = Streaming(out AgentBlockRow first);
         TextBlock closed = Paragraph("First.");
-        thread.Apply(Batch(new BlockClosed(2, 0, closed), new BlockOpened(2, 1, TextBlockKind.Paragraph)));
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, closed), new BlockOpened(2, 1, TextBlockKind.Paragraph))));
 
-        thread.Apply(Batch(new TailTextAppended(2, 1, "more")));
-        thread.Apply(Batch(new TailTextAppended(2, 0, "late text for a closed block")));
-        thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("a second close"))));
-        thread.Apply(Batch(new BlockClosed(2, 1, Paragraph("more")), new MessageClosed(2, WasInterrupted: false)));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 1, "more"))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "late text for a closed block"))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("a second close")))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 1, Paragraph("more")), new MessageClosed(2, WasInterrupted: false))));
 
-        thread.Rows[1].ShouldBeSameAs(first);
-        first.Block.ShouldBeSameAs(closed);
-        first.TailText.ShouldBe(string.Empty);
+        _harness.Ui.Post(() => thread.Rows[1].ShouldBeSameAs(first));
+        _harness.Ui.Post(() => first.Block.ShouldBeSameAs(closed));
+        _harness.Ui.Post(() => first.TailText.ShouldBe(string.Empty));
     }
 
     [Fact]
     public void Only_the_row_that_changed_is_marked_for_measuring()
     {
         ThreadViewModel thread = Streaming(out _);
-        thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("First.")), new BlockOpened(2, 1, TextBlockKind.Paragraph)));
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("First.")), new BlockOpened(2, 1, TextBlockKind.Paragraph))));
         List<int> invalidated = [];
-        thread.Rows.Invalidated += invalidated.Add;
+        _harness.Ui.Post(() => thread.Rows.Invalidated += invalidated.Add);
 
-        thread.Apply(Batch(new TailTextAppended(2, 1, "a")));
-        thread.Apply(Batch(new TailTextAppended(2, 1, "b")));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 1, "a"))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 1, "b"))));
 
         invalidated.ShouldBe([2, 2]);
     }
@@ -115,61 +115,61 @@ public sealed class ThreadViewModelTests : IDisposable
     public void An_interrupted_message_keeps_its_text_and_gains_a_marker_row()
     {
         ThreadViewModel thread = Streaming(out AgentBlockRow tail);
-        thread.Apply(Batch(new TailTextAppended(2, 0, "partial")));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "partial"))));
 
-        thread.Apply(Batch(new MessageClosed(2, WasInterrupted: true)));
+        _harness.Ui.Post(() => thread.Apply(Batch(new MessageClosed(2, WasInterrupted: true))));
 
-        tail.TailText.ShouldBe("partial");
-        thread.Rows[2].ShouldBeOfType<InterruptedRow>();
+        _harness.Ui.Post(() => tail.TailText.ShouldBe("partial"));
+        _harness.Ui.Post(() => thread.Rows[2].ShouldBeOfType<InterruptedRow>());
     }
 
     [Fact]
     public void A_replaced_item_keeps_the_rows_of_blocks_that_did_not_change()
     {
-        ThreadViewModel thread = Create();
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
         TextBlock kept = Paragraph("kept");
-        thread.Apply(Reset(new UserMessageItem(1, "hello"), new AgentMessageItem(2, [kept, Paragraph("old")], IsStreaming: false, WasInterrupted: false)));
-        TranscriptRow before = thread.Rows[1];
+        _harness.Ui.Post(() => thread.Apply(Reset(new UserMessageItem(1, "hello"), new AgentMessageItem(2, [kept, Paragraph("old")], IsStreaming: false, WasInterrupted: false))));
+        TranscriptRow before = _harness.Ui.Run(() => thread.Rows[1]);
 
-        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [kept, Paragraph("new"), Paragraph("extra")], IsStreaming: false, WasInterrupted: false))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [kept, Paragraph("new"), Paragraph("extra")], IsStreaming: false, WasInterrupted: false)))));
 
-        thread.Rows.Count.ShouldBe(4);
-        thread.Rows[1].ShouldBeSameAs(before);
-        ((AgentBlockRow)thread.Rows[2]).Block!.Spans[0].Text.ShouldBe("new");
+        _harness.Ui.Post(() => thread.Rows.Count.ShouldBe(4));
+        _harness.Ui.Post(() => thread.Rows[1].ShouldBeSameAs(before));
+        _harness.Ui.Post(() => ((AgentBlockRow)thread.Rows[2]).Block!.Spans[0].Text.ShouldBe("new"));
     }
 
     [Fact]
     public void A_header_change_updates_the_title_and_whether_pause_is_offered()
     {
-        ThreadViewModel thread = Create();
-        thread.Apply(Reset());
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => thread.Apply(Reset()));
 
-        thread.Apply(Batch(new HeaderChanged(Header(ThreadState.Stopped, canPause: false) with { Title = "Renamed" })));
+        _harness.Ui.Post(() => thread.Apply(Batch(new HeaderChanged(Header(ThreadState.Stopped, canPause: false) with { Title = "Renamed" }))));
 
-        thread.Title.ShouldBe("Renamed");
-        thread.State.ShouldBe(ThreadState.Stopped);
-        thread.CanPause.ShouldBeFalse();
+        _harness.Ui.Post(() => thread.Title.ShouldBe("Renamed"));
+        _harness.Ui.Post(() => thread.State.ShouldBe(ThreadState.Stopped));
+        _harness.Ui.Post(() => thread.CanPause.ShouldBeFalse());
     }
 
     [Fact]
     public void A_delta_of_an_unknown_kind_is_ignored()
     {
-        ThreadViewModel thread = Create();
-        thread.Apply(Reset(new UserMessageItem(1, "hello")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => thread.Apply(Reset(new UserMessageItem(1, "hello"))));
 
-        thread.Apply(Batch(new FutureDelta(), new ItemsAppended([new UserMessageItem(2, "again")])));
+        _harness.Ui.Post(() => thread.Apply(Batch(new FutureDelta(), new ItemsAppended([new UserMessageItem(2, "again")]))));
 
-        thread.Rows.Count.ShouldBe(2);
+        _harness.Ui.Post(() => thread.Rows.Count.ShouldBe(2));
     }
 
     [Fact]
     public void The_usage_limit_row_carries_the_reset_time()
     {
-        ThreadViewModel thread = Create();
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
 
-        thread.Apply(Reset(new RunErrorItem(1, RunErrorKind.UsageLimit, Retryable: true, new DateTimeOffset(2026, 11, 30, 12, 30, 0, TimeSpan.Zero))));
+        _harness.Ui.Post(() => thread.Apply(Reset(new RunErrorItem(1, RunErrorKind.UsageLimit, Retryable: true, new DateTimeOffset(2026, 11, 30, 12, 30, 0, TimeSpan.Zero)))));
 
-        ((RunErrorRow)thread.Rows[0]).Sentence.ShouldBe("You've reached your plan's usage limit. It resets at 12:30.");
+        _harness.Ui.Post(() => ((RunErrorRow)thread.Rows[0]).Sentence.ShouldBe("You've reached your plan's usage limit. It resets at 12:30."));
     }
 
     [Fact]
@@ -178,11 +178,11 @@ public sealed class ThreadViewModelTests : IDisposable
         using Harness harness = new(Fixtures.Create(Fixtures.TokenRejected)!);
         ThreadViewModel thread = new(harness.Services, Fixtures.ScriptedThread);
 
-        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Header(), [new RunErrorItem(1, RunErrorKind.CredentialRejected, false, null)], 1, false, Free))));
-        RunErrorRow row = (RunErrorRow)thread.Rows[0];
-        row.OpenProvidersCommand!.Execute(null);
+        harness.Ui.Post(() => thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Header(), [new RunErrorItem(1, RunErrorKind.CredentialRejected, false, null)], 1, false, Free)))));
+        RunErrorRow row = harness.Ui.Run(() => (RunErrorRow)thread.Rows[0]);
+        harness.Ui.Post(() => row.OpenProvidersCommand!.Execute(null));
 
-        row.Sentence.ShouldBe("Anthropic didn't accept your Claude token.");
+        harness.Ui.Post(() => row.Sentence.ShouldBe("Anthropic didn't accept your Claude token."));
         harness.ProvidersOpened.ShouldBe(1);
     }
 
@@ -191,43 +191,43 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         using Harness harness = new();
         ThreadViewModel thread = new(harness.Services, Id);
-        thread.Apply(Reset(new RunErrorItem(1, RunErrorKind.CredentialRejected, Retryable: false, RetryAfter: null)));
-        RunErrorRow row = (RunErrorRow)thread.Rows[0];
-        row.Sentence.ShouldBe("Your provider didn't accept your token.");
+        harness.Ui.Post(() => thread.Apply(Reset(new RunErrorItem(1, RunErrorKind.CredentialRejected, Retryable: false, RetryAfter: null))));
+        RunErrorRow row = harness.Ui.Run(() => (RunErrorRow)thread.Rows[0]);
+        harness.Ui.Post(() => row.Sentence.ShouldBe("Your provider didn't accept your token."));
         List<int> invalidated = [];
-        thread.Rows.Invalidated += invalidated.Add;
+        harness.Ui.Post(() => thread.Rows.Invalidated += invalidated.Add);
 
         harness.Providers.Apply(Fixtures.Create(Fixtures.Providers)!.Providers.Cards);
 
-        thread.Rows[0].ShouldBeSameAs(row);
-        row.Sentence.ShouldBe("Anthropic didn't accept your Claude token.");
+        harness.Ui.Post(() => thread.Rows[0].ShouldBeSameAs(row));
+        harness.Ui.Post(() => row.Sentence.ShouldBe("Anthropic didn't accept your Claude token."));
         invalidated.ShouldBe([0]);
     }
 
     [Fact]
     public void A_stream_that_opens_and_closes_a_block_in_one_batch_shows_the_closed_block()
     {
-        ThreadViewModel thread = Create();
-        thread.Apply(Reset(new UserMessageItem(1, "hello")));
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => thread.Apply(Reset(new UserMessageItem(1, "hello"))));
         TextBlock heading = new(TextBlockKind.Heading, [new TextSpan("Title")], Level: 2);
 
-        thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(2, [], IsStreaming: true, WasInterrupted: false)]), new BlockOpened(2, 0, TextBlockKind.Heading), new BlockClosed(2, 0, heading)));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(2, [], IsStreaming: true, WasInterrupted: false)]), new BlockOpened(2, 0, TextBlockKind.Heading), new BlockClosed(2, 0, heading))));
 
-        ((AgentBlockRow)thread.Rows[1]).Block.ShouldBeSameAs(heading);
+        _harness.Ui.Post(() => ((AgentBlockRow)thread.Rows[1]).Block.ShouldBeSameAs(heading));
     }
 
     [Fact]
     public void A_message_replaced_while_it_streams_shows_only_the_final_text()
     {
         ThreadViewModel thread = Streaming(out _);
-        thread.Apply(Batch(new TailTextAppended(2, 0, "draft that will not survive")));
+        _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 0, "draft that will not survive"))));
 
-        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [Paragraph("Final text.")], IsStreaming: false, WasInterrupted: false))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [Paragraph("Final text.")], IsStreaming: false, WasInterrupted: false)))));
 
-        thread.Rows.Count.ShouldBe(2);
-        AgentBlockRow final = (AgentBlockRow)thread.Rows[1];
-        final.IsClosed.ShouldBeTrue();
-        final.Block!.Spans[0].Text.ShouldBe("Final text.");
+        _harness.Ui.Post(() => thread.Rows.Count.ShouldBe(2));
+        AgentBlockRow final = _harness.Ui.Run(() => (AgentBlockRow)thread.Rows[1]);
+        _harness.Ui.Post(() => final.IsClosed.ShouldBeTrue());
+        _harness.Ui.Post(() => final.Block!.Spans[0].Text.ShouldBe("Final text."));
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class ThreadViewModelTests : IDisposable
         await _harness.Ui.Until(() => thread.Composer.Text.Length == 0 && thread.Rows.Count == 2);
 
         _harness.World.Threads.Sends.ShouldBe([new SendCall(Id, "continue")]);
-        thread.Composer.Block.ShouldBe(SendBlock.ThreadBusy);
+        _harness.Ui.Post(() => thread.Composer.Block.ShouldBe(SendBlock.ThreadBusy));
     }
 
     [Fact]
@@ -266,15 +266,15 @@ public sealed class ThreadViewModelTests : IDisposable
     {
         _harness.World.Threads.AddThread(Header(), [], new ComposerState(SendBlock.None, []));
         using ThreadViewModel thread = Create();
-        thread.Apply(Reset());
+        _harness.Ui.Post(() => thread.Apply(Reset()));
         _harness.World.Threads.Publish(Id, new ComposerChanged(new ComposerState(SendBlock.ThreadBusy, [])));
         _harness.Ui.Post(() => thread.Composer.Text = "too soon");
 
         await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
         await _harness.Ui.Until(() => thread.Composer.Block == SendBlock.ThreadBusy);
 
-        thread.Composer.Text.ShouldBe("too soon");
-        thread.Composer.CanSubmit.ShouldBeFalse();
+        _harness.Ui.Post(() => thread.Composer.Text.ShouldBe("too soon"));
+        _harness.Ui.Post(() => thread.Composer.CanSubmit.ShouldBeFalse());
     }
 
     [Fact]
@@ -285,12 +285,12 @@ public sealed class ThreadViewModelTests : IDisposable
         _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.CanPause);
 
-        await thread.PauseAsync();
+        await _harness.Ui.RunAsync(() => thread.PauseAsync());
         await _harness.Ui.Until(() => thread.State == ThreadState.Stopped);
 
         _harness.World.Threads.Pauses.ShouldBe([Id]);
-        thread.Rows.Rows[^1].ShouldBeOfType<InterruptedRow>();
-        thread.Composer.Block.ShouldBe(SendBlock.None);
+        _harness.Ui.Post(() => thread.Rows.Rows[^1].ShouldBeOfType<InterruptedRow>());
+        _harness.Ui.Post(() => thread.Composer.Block.ShouldBe(SendBlock.None));
     }
 
     [Fact]
@@ -299,11 +299,11 @@ public sealed class ThreadViewModelTests : IDisposable
         _harness.World.Threads.AddThread(Header(ThreadState.Done, false), [], Free);
         using ThreadViewModel thread = Create();
         bool removed = false;
-        thread.Removed += () => removed = true;
+        _harness.Ui.Post(() => thread.Removed += () => removed = true);
         _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Title.Length > 0);
 
-        Task asked = thread.RequestDeleteAsync();
+        Task asked = _harness.Ui.Run(() => thread.RequestDeleteAsync());
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.World.Threads.Deletes.ShouldBeEmpty();
         _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
@@ -321,17 +321,17 @@ public sealed class ThreadViewModelTests : IDisposable
         using ThreadViewModel thread = Create();
         _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
-        thread.HasOlder.ShouldBeTrue();
-        thread.Rows[0].Seq.ShouldBe(251);
+        _harness.Ui.Post(() => thread.HasOlder.ShouldBeTrue());
+        _harness.Ui.Post(() => thread.Rows[0].Seq.ShouldBe(251));
 
-        await thread.LoadOlderAsync();
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
         await _harness.Ui.Until(() => thread.Rows.Count == 400);
-        thread.Rows[0].Seq.ShouldBe(51);
-        thread.HasOlder.ShouldBeTrue();
+        _harness.Ui.Post(() => thread.Rows[0].Seq.ShouldBe(51));
+        _harness.Ui.Post(() => thread.HasOlder.ShouldBeTrue());
 
-        await thread.LoadOlderAsync();
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
         await _harness.Ui.Until(() => thread.Rows.Count == 450);
-        thread.HasOlder.ShouldBeFalse();
+        _harness.Ui.Post(() => thread.HasOlder.ShouldBeFalse());
     }
 
     private sealed record FutureDelta : ThreadDelta;

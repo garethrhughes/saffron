@@ -40,8 +40,8 @@ public sealed class SkillsManagerDestinationTests : IDisposable
             new SessionViewModels(_harness.Providers, new WorkspaceViewModel(_harness.World.Workspace, _harness.Services, _harness.Folders), new SettingsViewModel(_harness.Providers)));
         await session.StartAsync(Token);
         await _harness.Ui.Until(() => _shell.Workspace?.CurrentPlace is ProjectSource);
-        Agents.OpenWhenShown(Caveman);
-        RailItem item = _shell.Destinations.Single(entry => entry.Destination == RailDestination.AgentsAndSkills);
+        _harness.Ui.Post(() => Agents.OpenWhenShown(Caveman));
+        RailItem item = _harness.Ui.Run(() => _shell.Destinations.Single(entry => entry.Destination == RailDestination.AgentsAndSkills));
         _harness.Ui.Post(() => item.SelectCommand.Execute(item));
         await _harness.Ui.Until(() => Agents.Document is not null && Agents.SkillFiles.Count > 0);
     }
@@ -51,9 +51,9 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        (Agents.HasOrigin, Agents.OriginText, Agents.CanImportAgain).ShouldBe((true, "[WHERE IT WAS IMPORTED FROM]", true));
-        (Agents.AsksBeforeScripts, Agents.ScriptsSentence).ShouldBe((true, "An imported skill can carry code. This one has none."));
-        Agents.CarrierChips.Select(chip => (chip.Name, chip.IsAdd)).ShouldBe([("developer", false), ("reviewer", false), ("Add", true)]);
+        _harness.Ui.Post(() => (Agents.HasOrigin, Agents.OriginText, Agents.CanImportAgain).ShouldBe((true, "[WHERE IT WAS IMPORTED FROM]", true)));
+        _harness.Ui.Post(() => (Agents.AsksBeforeScripts, Agents.ScriptsSentence).ShouldBe((true, "An imported skill can carry code. This one has none.")));
+        _harness.Ui.Post(() => Agents.CarrierChips.Select(chip => (chip.Name, chip.IsAdd)).ShouldBe([("developer", false), ("reviewer", false), ("Add", true)]));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { Origin = null };
         await ShowAsync();
 
-        (Agents.HasOrigin, Agents.ShowsNotImported, Agents.CanImportAgain).ShouldBe((false, true, false));
+        _harness.Ui.Post(() => (Agents.HasOrigin, Agents.ShowsNotImported, Agents.CanImportAgain).ShouldBe((false, true, false)));
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { Scripts = null, ScriptsUnknown = true };
         await ShowAsync();
 
-        Agents.ScriptsSentence.ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether this one has any.");
+        _harness.Ui.Post(() => Agents.ScriptsSentence.ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether this one has any."));
     }
 
     /// <summary>Review 0001, 3e step 2 m-4: a second click while Duplicate is on its way does not make a second copy.</summary>
@@ -120,7 +120,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
 
         Threads.ScriptsSettings.ShouldBe([(Caveman, false)]);
         await _harness.Ui.Until(() => !Agents.AsksBeforeScripts);
-        Agents.ScriptsSwitchState.ShouldBe("Off");
+        _harness.Ui.Post(() => Agents.ScriptsSwitchState.ShouldBe("Off"));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         await _harness.Ui.RunAsync(() => Agents.ToggleScriptsCommand.ExecuteAsync(null));
 
         Threads.ScriptsSettings.ShouldBeEmpty();
-        Agents.Status.ShouldBe(AgentsViewModel.TryWhileUnsaved);
+        _harness.Ui.Run(() => Agents.Status).ShouldBe(AgentsViewModel.TryWhileUnsaved);
     }
 
     [Fact]
@@ -140,15 +140,15 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        Agents.CarrierChips[^1].Command!.Execute(null);
+        _harness.Ui.Post(() => Agents.CarrierChips[^1].Command!.Execute(null));
         await _harness.Ui.Until(() => Agents.IsCarrierMenuOpen);
-        PopoverItem architect = Agents.CarrierMenu.Shown.Single();
+        PopoverItem architect = _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Single());
         architect.Label.ShouldBe("architect");
         architect.Command!.Execute(null);
 
         await _harness.Ui.Until(() => Agents.CarriedBy.Contains("architect"));
         Threads.Carries.ShouldBe([(Caveman, "architect")]);
-        Agents.IsCarrierMenuOpen.ShouldBeFalse();
+        _harness.Ui.Post(() => Agents.IsCarrierMenuOpen.ShouldBeFalse());
     }
 
     [Fact]
@@ -157,10 +157,10 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { CanCarry = null };
         await ShowAsync();
 
-        Agents.CarrierChips[^1].Command!.Execute(null);
+        _harness.Ui.Post(() => Agents.CarrierChips[^1].Command!.Execute(null));
         await _harness.Ui.Until(() => Agents.IsCarrierMenuOpen);
 
-        PopoverItem only = Agents.CarrierMenu.Shown.Single();
+        PopoverItem only = _harness.Ui.Run(() => Agents.CarrierMenu.Shown.Single());
         (only.Label, only.IsEnabled).ShouldBe((AgentsViewModel.EveryAgentCarries, false));
     }
 
@@ -201,7 +201,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         _harness.Ui.Post(() => Agents.DuplicateCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
 
-        Agents.Status.ShouldBeEmpty();
+        _harness.Ui.Run(() => Agents.Status).ShouldBeEmpty();
         DialogRequest dialog = _harness.Dialogs.Current.ShouldNotBeNull();
         dialog.Title.ShouldBe(AgentsViewModel.DuplicateNotMadeTitle);
         dialog.Body.ShouldBe([new DialogRun("Not saved: a skill of that name is already there.")]);
@@ -259,15 +259,15 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         await ShowAsync();
 
         _harness.Ui.Post(() => Agents.ShowGitAddressCommand.Execute(null));
-        Agents.IsEnteringGitAddress.ShouldBeTrue();
-        Agents.ConfirmGitImportCommand.CanExecute(null).ShouldBeFalse();
+        _harness.Ui.Post(() => Agents.IsEnteringGitAddress.ShouldBeTrue());
+        _harness.Ui.Post(() => Agents.ConfirmGitImportCommand.CanExecute(null).ShouldBeFalse());
         _harness.Ui.Post(() => Agents.GitAddress = " https://github.com/someone/skills ");
         _harness.Ui.Post(() => Agents.GitFolder = "skills/caveman");
         Task importing = _harness.Ui.RunAsync(() => Agents.ConfirmGitImportCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         Threads.GitPreviews.ShouldBe([(Place, "https://github.com/someone/skills", "skills/caveman")]);
-        Agents.IsEnteringGitAddress.ShouldBeFalse();
+        _harness.Ui.Post(() => Agents.IsEnteringGitAddress.ShouldBeFalse());
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await importing;
     }

@@ -18,7 +18,7 @@ public sealed class EngineSignals
     /// <summary>A caller found a folder held by a running command and waits for it to end (feature 0006, section 3.4; infosec 3e, M-1).</summary>
     public Action? FolderQueued { get; set; }
 
-    /// <summary>A turn found the snapshot of the turn before still owed and waits for it before it is given the folder (feature 0005, section 6.3).</summary>
+    /// <summary>A turn found the snapshot of the turn before still owed and waits for it before it is given the folder (feature 0005, section 6.3). Called only when the await really suspends.</summary>
     public Action? OwedSnapshotAwaited { get; set; }
 
     /// <summary>

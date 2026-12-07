@@ -293,9 +293,13 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>What <see cref="NewAgentAsync"/> returns.</summary>
     public DefinitionSaveResult NewAgentResult { get; set; } = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
 
+    /// <summary>Called as a list is read, on the reading thread, before it is handed back (feature 0014): where a test acts at that moment.</summary>
+    public Action? OnListDefinitions { get; set; }
+
     public Task<DefinitionCatalog> ListDefinitionsAsync(ThreadSource place, CancellationToken cancellationToken)
     {
         DefinitionLists.Add(place);
+        OnListDefinitions?.Invoke();
         return Task.FromResult(Definitions);
     }
 

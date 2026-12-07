@@ -282,7 +282,9 @@ public sealed class EngineFixture : IAsyncDisposable
                     done.TrySetResult();
                 }
             }
-            catch (Exception failure) when (failure is SqliteException or InvalidOperationException)
+#pragma warning disable CA1031 // Whatever the condition throws is the test's answer: it reaches the waiting test as itself, not as a timeout, and never the store's writer.
+            catch (Exception failure)
+#pragma warning restore CA1031
             {
                 done.TrySetException(failure);
             }

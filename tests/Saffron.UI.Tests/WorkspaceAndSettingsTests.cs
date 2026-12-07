@@ -28,9 +28,9 @@ public sealed class WorkspaceViewModelTests
         using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
         using WorkspaceViewModel workspace = Create(harness);
 
-        workspace.Apply(Reset(harness));
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
 
-        workspace.Entries.Select(entry => (entry.Kind, entry.Text)).ShouldBe(
+        harness.Ui.Post(() => workspace.Entries.Select(entry => (entry.Kind, entry.Text)).ShouldBe(
         [
             (SidePanelEntryKind.SectionLabel, "SCRATCHPAD"),
             (SidePanelEntryKind.ScratchpadThread, "Outline for the agents talk"),
@@ -42,12 +42,12 @@ public sealed class WorkspaceViewModelTests
             (SidePanelEntryKind.ProjectThread, "Document the workflow file"),
             (SidePanelEntryKind.Project, "squirrel-notes"),
             (SidePanelEntryKind.Project, "fragile"),
-        ]);
-        workspace.Entries.Where(entry => entry.HasMark).Select(entry => (entry.Mark, entry.MarkLabel)).ShouldBe(
-            [(StatusMarkKind.Working, "Working"), (StatusMarkKind.NeedsYou, "Needs you")]);
-        workspace.Entries.Single(entry => entry.IsSelected).Text.ShouldBe("New thread");
-        workspace.Entries.Single(entry => entry.IsEmphasised).Text.ShouldBe("saffron");
-        workspace.NeedsYouCount.ShouldBe(1);
+        ]));
+        harness.Ui.Post(() => workspace.Entries.Where(entry => entry.HasMark).Select(entry => (entry.Mark, entry.MarkLabel)).ShouldBe(
+            [(StatusMarkKind.Working, "Working"), (StatusMarkKind.NeedsYou, "Needs you")]));
+        harness.Ui.Post(() => workspace.Entries.Single(entry => entry.IsSelected).Text.ShouldBe("New thread"));
+        harness.Ui.Post(() => workspace.Entries.Single(entry => entry.IsEmphasised).Text.ShouldBe("saffron"));
+        harness.Ui.Post(() => workspace.NeedsYouCount.ShouldBe(1));
     }
 
     [Fact]
@@ -70,12 +70,12 @@ public sealed class WorkspaceViewModelTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Apply(Reset(harness));
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
 
-        workspace.Apply(new WorkspaceDeltaBatch([new ThreadRowRemoved(Fixtures.MainThread), new ThreadRowRemoved(Fixtures.OutlineThread)]));
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ThreadRowRemoved(Fixtures.MainThread), new ThreadRowRemoved(Fixtures.OutlineThread)])));
 
-        workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Model calls behind a Provider");
-        workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Outline for the agents talk");
+        harness.Ui.Post(() => workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Model calls behind a Provider"));
+        harness.Ui.Post(() => workspace.Entries.Select(entry => entry.Text).ShouldNotContain("Outline for the agents talk"));
     }
 
     [Fact]
@@ -84,13 +84,13 @@ public sealed class WorkspaceViewModelTests
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
         using WorkspaceViewModel workspace = Create(harness);
 
-        workspace.Apply(Reset(harness));
-        workspace.IsThread.ShouldBeTrue();
-        workspace.OpenThread!.Id.ShouldBe(Fixtures.MainThread);
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
+        harness.Ui.Post(() => workspace.IsThread.ShouldBeTrue());
+        harness.Ui.Post(() => workspace.OpenThread!.Id.ShouldBe(Fixtures.MainThread));
 
-        workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new NewThreadSelected(new ScratchpadSource()))]));
-        workspace.IsNewThread.ShouldBeTrue();
-        workspace.NewThread!.Source.ShouldBe(new ScratchpadSource());
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new NewThreadSelected(new ScratchpadSource()))])));
+        harness.Ui.Post(() => workspace.IsNewThread.ShouldBeTrue());
+        harness.Ui.Post(() => workspace.NewThread!.Source.ShouldBe(new ScratchpadSource()));
     }
 
     [Fact]
@@ -98,12 +98,12 @@ public sealed class WorkspaceViewModelTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
         using WorkspaceViewModel workspace = Create(harness);
-        workspace.Apply(Reset(harness));
-        ThreadViewModel open = workspace.OpenThread!;
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
+        ThreadViewModel open = harness.Ui.Run(() => workspace.OpenThread!);
 
-        workspace.Apply(new WorkspaceDeltaBatch([new NeedsYouChanged([])]));
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new NeedsYouChanged([])])));
 
-        workspace.OpenThread.ShouldBeSameAs(open);
+        harness.Ui.Post(() => workspace.OpenThread.ShouldBeSameAs(open));
     }
 
     [Fact]
@@ -114,10 +114,10 @@ public sealed class WorkspaceViewModelTests
         harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.Entries.Count > 0);
 
-        SidePanelEntry row = workspace.Entries.Single(entry => entry.Text == "Compare embedding models");
+        SidePanelEntry row = harness.Ui.Run(() => workspace.Entries.Single(entry => entry.Text == "Compare embedding models"));
         row.SelectCommand!.Execute(row);
         await harness.Ui.Until(() => workspace.OpenThread?.Id == Fixtures.EmbeddingThread);
-        await workspace.NewScratchpadThreadAsync();
+        await harness.Ui.RunAsync(() => workspace.NewScratchpadThreadAsync());
         await harness.Ui.Until(() => workspace.IsNewThread);
 
         harness.World.Workspace.Selections.ShouldBe([new ThreadSelected(Fixtures.EmbeddingThread), new NewThreadSelected(new ScratchpadSource())]);
@@ -372,12 +372,12 @@ public sealed class SettingsAndSessionTests
         using Harness harness = new(Fixtures.Create(Fixtures.Providers)!);
         SettingsViewModel settings = new(harness.Providers);
 
-        settings.Sections.Select(section => section.Name).ShouldBe(["General", "Providers", "Connections", "Projects", "Appearance", "Keyboard"]);
-        settings.Sections.Single(section => section.IsSelected).Name.ShouldBe("Providers");
-        settings.Cards.ShouldHaveSingleItem().Name.ShouldBe("Anthropic");
+        harness.Ui.Post(() => settings.Sections.Select(section => section.Name).ShouldBe(["General", "Providers", "Connections", "Projects", "Appearance", "Keyboard"]));
+        harness.Ui.Post(() => settings.Sections.Single(section => section.IsSelected).Name.ShouldBe("Providers"));
+        harness.Ui.Post(() => settings.Cards.ShouldHaveSingleItem().Name.ShouldBe("Anthropic"));
 
         harness.Ui.Post(() => settings.Sections[0].SelectCommand.Execute(settings.Sections[0]));
-        settings.IsProviders.ShouldBeFalse();
+        harness.Ui.Post(() => settings.IsProviders.ShouldBeFalse());
     }
 
     [Fact]
@@ -385,21 +385,21 @@ public sealed class SettingsAndSessionTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.FirstRun)!);
         SettingsViewModel settings = new(harness.Providers);
-        ProviderCardViewModel card = settings.Cards[0];
+        ProviderCardViewModel card = harness.Ui.Run(() => settings.Cards[0]);
         harness.Ui.Post(() => card.TokenText = "half pasted");
 
         harness.Providers.Apply([harness.World.Providers.Cards[0] with { Runtime = null }]);
 
-        settings.Cards.ShouldHaveSingleItem().ShouldBeSameAs(card);
-        card.TokenText.ShouldBe("half pasted");
-        card.HasRuntime.ShouldBeFalse();
+        harness.Ui.Post(() => settings.Cards.ShouldHaveSingleItem().ShouldBeSameAs(card));
+        harness.Ui.Post(() => card.TokenText.ShouldBe("half pasted"));
+        harness.Ui.Post(() => card.HasRuntime.ShouldBeFalse());
     }
 
     [Fact]
     public async Task Opening_providers_looks_again_for_the_program_and_the_keychain_without_a_prompt()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Providers)!);
-        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
         await session.StartAsync(TestContext.Current.CancellationToken);
 
         TaskCompletionSource refreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -409,12 +409,12 @@ public sealed class SettingsAndSessionTests
             before?.Invoke(call);
             refreshed.TrySetResult();
         };
-        shell.OpenProviders();
+        harness.Ui.Post(() => shell.OpenProviders());
 
         // The refresh goes to the service off the UI thread: wait for the call itself (feature 0014).
         await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-        shell.ShowsSettings.ShouldBeTrue();
+        harness.Ui.Post(() => shell.ShowsSettings.ShouldBeTrue());
         harness.World.Providers.Refreshes.ShouldBe([new RefreshCall(Fixtures.Provider, MayPrompt: false)]);
     }
 
@@ -422,14 +422,14 @@ public sealed class SettingsAndSessionTests
     public async Task A_ready_engine_shows_the_workspace_and_feeds_the_needs_you_pill()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
-        (AppSession session, ShellViewModel shell, _) = Create(harness);
-        shell.Stage.ShouldBe(AppStage.Starting);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
+        harness.Ui.Post(() => shell.Stage.ShouldBe(AppStage.Starting));
 
         await session.StartAsync(TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
 
-        shell.Stage.ShouldBe(AppStage.Ready);
-        shell.ShowsWorkspace.ShouldBeTrue();
+        harness.Ui.Post(() => shell.Stage.ShouldBe(AppStage.Ready));
+        harness.Ui.Post(() => shell.ShowsWorkspace.ShouldBeTrue());
         harness.World.Host.StartCalls.ShouldBe(1);
     }
 
@@ -440,16 +440,16 @@ public sealed class SettingsAndSessionTests
     public async Task An_engine_that_did_not_start_shows_the_error_with_the_log_folder_and_builds_nothing_that_calls_a_service(string fixture, string sentence)
     {
         using Harness harness = new(Fixtures.Create(fixture)!);
-        (AppSession session, ShellViewModel shell, Func<int> created) = Create(harness);
+        (AppSession session, ShellViewModel shell, Func<int> created) = harness.Ui.Run(() => Create(harness));
 
         await session.StartAsync(TestContext.Current.CancellationToken);
         harness.Ui.Post(() => shell.NewThreadCommand.Execute(null));
 
-        shell.IsStartupError.ShouldBeTrue();
-        shell.StartupErrorText.ShouldBe(sentence);
-        shell.LogDirectory.ShouldBe(FakeEngineHost.FixtureLogDirectory);
-        shell.ShowsWorkspace.ShouldBeFalse();
-        shell.Workspace.ShouldBeNull();
+        harness.Ui.Post(() => shell.IsStartupError.ShouldBeTrue());
+        harness.Ui.Post(() => shell.StartupErrorText.ShouldBe(sentence));
+        harness.Ui.Post(() => shell.LogDirectory.ShouldBe(FakeEngineHost.FixtureLogDirectory));
+        harness.Ui.Post(() => shell.ShowsWorkspace.ShouldBeFalse());
+        harness.Ui.Post(() => shell.Workspace.ShouldBeNull());
         created().ShouldBe(0);
         harness.World.Workspace.Selections.ShouldBeEmpty();
     }
@@ -472,44 +472,44 @@ public sealed class SettingsAndSessionTests
     public async Task A_destination_that_is_not_built_shows_its_name_and_not_built_yet(RailDestination destination, string title)
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
-        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
         await session.StartAsync(TestContext.Current.CancellationToken);
 
         harness.Ui.Post(() => shell.SelectedDestination = destination);
 
-        shell.ShowsNotBuilt.ShouldBeTrue();
-        shell.NotBuiltTitle.ShouldBe(title);
-        shell.NotBuiltText.ShouldBe("Not in this version yet.");
-        shell.WindowTitle.ShouldBe(title + " — " + ShellViewModel.AppName);
+        harness.Ui.Post(() => shell.ShowsNotBuilt.ShouldBeTrue());
+        harness.Ui.Post(() => shell.NotBuiltTitle.ShouldBe(title));
+        harness.Ui.Post(() => shell.NotBuiltText.ShouldBe("Not in this version yet."));
+        harness.Ui.Post(() => shell.WindowTitle.ShouldBe(title + " — " + ShellViewModel.AppName));
     }
 
     [Fact]
     public async Task The_window_is_titled_by_the_open_thread_then_by_the_settings_page()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
-        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
         await session.StartAsync(TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => shell.WindowTitle != ShellViewModel.AppName);
 
-        shell.WindowTitle.ShouldBe("Model calls behind a Provider — " + ShellViewModel.AppName);
+        harness.Ui.Post(() => shell.WindowTitle.ShouldBe("Model calls behind a Provider — " + ShellViewModel.AppName));
 
-        shell.OpenProviders();
-        shell.WindowTitle.ShouldBe("Providers — " + ShellViewModel.AppName);
+        harness.Ui.Post(() => shell.OpenProviders());
+        harness.Ui.Post(() => shell.WindowTitle.ShouldBe("Providers — " + ShellViewModel.AppName));
     }
 
     [Fact]
     public async Task The_pill_opens_the_waiting_thread_and_names_it()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.Main)!);
-        (AppSession session, ShellViewModel shell, _) = Create(harness);
+        (AppSession session, ShellViewModel shell, _) = harness.Ui.Run(() => Create(harness));
         await session.StartAsync(TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => shell.ThreadsNeedingYou == 1);
         harness.Ui.Post(() => shell.SelectedDestination = RailDestination.Settings);
 
-        shell.NeedsYouTooltip.ShouldBe("Document the workflow file");
-        await shell.OpenNextWaitingAsync();
+        harness.Ui.Post(() => shell.NeedsYouTooltip.ShouldBe("Document the workflow file"));
+        await harness.Ui.RunAsync(() => shell.OpenNextWaitingAsync());
 
-        shell.SelectedDestination.ShouldBe(RailDestination.Workspace);
+        harness.Ui.Post(() => shell.SelectedDestination.ShouldBe(RailDestination.Workspace));
         harness.World.Workspace.Selections.ShouldContain(new ThreadSelected(Fixtures.WorkflowFileThread));
     }
 }
@@ -525,11 +525,11 @@ public sealed class EventLogViewModelTests
         harness.Ui.Post(() => log.Activate());
         await harness.Ui.Until(() => log.Rows.Count == 7);
 
-        log.Rows.Rows.Select(row => row.Kind).ShouldBe(["message", "state_changed", "step_started", "message", "usage", "step_finished", "state_changed"]);
-        log.Rows[0].FieldsText.ShouldBe("role user · chars 104");
-        log.Rows[0].SeqText.ShouldBe("1");
-        log.Rows[0].TimeText.ShouldBe("09:14:01");
-        log.Rows[4].FieldsText.ShouldBe("input 1204 · output 58 · cache_read 0 · cache_write 0");
+        harness.Ui.Post(() => log.Rows.Rows.Select(row => row.Kind).ShouldBe(["message", "state_changed", "step_started", "message", "usage", "step_finished", "state_changed"]));
+        harness.Ui.Post(() => log.Rows[0].FieldsText.ShouldBe("role user · chars 104"));
+        harness.Ui.Post(() => log.Rows[0].SeqText.ShouldBe("1"));
+        harness.Ui.Post(() => log.Rows[0].TimeText.ShouldBe("09:14:01"));
+        harness.Ui.Post(() => log.Rows[4].FieldsText.ShouldBe("input 1204 · output 58 · cache_read 0 · cache_write 0"));
     }
 
     [Fact]
@@ -539,11 +539,11 @@ public sealed class EventLogViewModelTests
         using EventLogViewModel log = new(harness.World.Threads, harness.Ui, new ThreadId("t"));
         EventLogRow Row(long seq) => new(seq, DateTimeOffset.UnixEpoch, "message", null, []);
 
-        log.Apply(new EventLogBatch(true, [Row(5)], HasOlder: true));
-        log.Apply(new EventLogBatch(false, [Row(6)], HasOlder: false));
+        harness.Ui.Post(() => log.Apply(new EventLogBatch(true, [Row(5)], HasOlder: true)));
+        harness.Ui.Post(() => log.Apply(new EventLogBatch(false, [Row(6)], HasOlder: false)));
 
-        log.Rows.Rows.Select(row => row.Seq).ShouldBe([5, 6]);
-        log.HasOlder.ShouldBeFalse();
+        harness.Ui.Post(() => log.Rows.Rows.Select(row => row.Seq).ShouldBe([5, 6]));
+        harness.Ui.Post(() => log.HasOlder.ShouldBeFalse());
     }
 }
 

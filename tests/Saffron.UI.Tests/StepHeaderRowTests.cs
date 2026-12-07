@@ -30,7 +30,7 @@ public sealed class StepHeaderRowTests : IDisposable
     {
         _harness.World.Threads.AddThread(Working, items, Free);
         ThreadViewModel thread = new(_harness.Services, Id);
-        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Working, items, items[0].Seq, HasOlder: false, Free))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Working, items, items[0].Seq, HasOlder: false, Free)))));
         return thread;
     }
 
@@ -69,23 +69,23 @@ public sealed class StepHeaderRowTests : IDisposable
             Plan,
             new AgentMessageItem(4, [], IsStreaming: false, WasInterrupted: false, "opus"));
 
-        thread.Rows.Rows.Select(row => row.GetType().Name).ShouldBe(["UserMessageRow", "StepHeaderRow", "ModelLineRow"]);
-        StepHeaderRow header = thread.Rows.Rows.OfType<StepHeaderRow>().Single();
-        (header.StepText, header.Agent, header.Model, header.OutcomeText).ShouldBe(("Step 1", "architect", "opus", string.Empty));
+        _harness.Ui.Post(() => thread.Rows.Rows.Select(row => row.GetType().Name).ShouldBe(["UserMessageRow", "StepHeaderRow", "ModelLineRow"]));
+        StepHeaderRow header = _harness.Ui.Run(() => thread.Rows.Rows.OfType<StepHeaderRow>().Single());
+        _harness.Ui.Post(() => (header.StepText, header.Agent, header.Model, header.OutcomeText).ShouldBe(("Step 1", "architect", "opus", string.Empty)));
     }
 
     [Fact]
     public void A_header_appended_live_changes_its_outcome_in_place()
     {
-        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"));
-        thread.Apply(Batch(new ItemsAppended([Plan])));
-        StepHeaderRow header = thread.Rows.Rows.OfType<StepHeaderRow>().Single();
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(new UserMessageItem(1, "Add a provider")));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([Plan]))));
+        StepHeaderRow header = _harness.Ui.Run(() => thread.Rows.Rows.OfType<StepHeaderRow>().Single());
         List<string> seen = [];
 
         foreach (StepOutcome outcome in new[] { StepOutcome.HandedOff, StepOutcome.None, StepOutcome.Failed, StepOutcome.Done })
         {
-            thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = outcome })));
-            seen.Add(thread.Rows.Rows.OfType<StepHeaderRow>().Single() == header ? header.OutcomeText : "replaced");
+            _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = outcome }))));
+            _harness.Ui.Post(() => seen.Add(thread.Rows.Rows.OfType<StepHeaderRow>().Single() == header ? header.OutcomeText : "replaced"));
         }
 
         seen.ShouldBe(["Handed off", string.Empty, "Failed", "Done"]);
@@ -105,10 +105,10 @@ public sealed class StepHeaderRowTests : IDisposable
         _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
 
-        await thread.LoadOlderAsync();
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
         await _harness.Ui.Until(() => thread.Rows.Count == items.Length);
 
-        thread.Rows[1].ShouldBeOfType<StepHeaderRow>().OutcomeText.ShouldBe("Handed off");
+        _harness.Ui.Post(() => thread.Rows[1].ShouldBeOfType<StepHeaderRow>().OutcomeText.ShouldBe("Handed off"));
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class StepHeaderRowTests : IDisposable
     public void A_running_step_says_working_in_warn_after_a_7px_dot_5_apart()
     {
         StepHeaderRow row = new(Plan) { IsRunning = true };
-        View view = Bound(row);
+        View view = _harness.Ui.Run(() => Bound(row));
 
         Label working = LabelOf(view, "Working");
         Border dot = All<Border>(view).Single(box => DesignId.GetId(box) == TranscriptRowTemplate.StepWorkingDotId);
@@ -192,19 +192,19 @@ public sealed class StepHeaderRowTests : IDisposable
     public void Only_the_newest_header_of_a_working_thread_is_running()
     {
         StepHeaderItem build = new(7, 2, "build", "developer", "sonnet");
-        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan, build);
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(new UserMessageItem(1, "Add a provider"), Plan, build));
 
-        thread.Rows.Rows.OfType<StepHeaderRow>().Select(row => row.IsRunning).ShouldBe([false, true]);
+        _harness.Ui.Post(() => thread.Rows.Rows.OfType<StepHeaderRow>().Select(row => row.IsRunning).ShouldBe([false, true]));
     }
 
     [Fact]
     public void A_header_appended_live_runs_and_the_one_before_stops()
     {
-        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan);
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(new UserMessageItem(1, "Add a provider"), Plan));
 
-        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.HandedOff }), new ItemsAppended([new StepHeaderItem(7, 2, "build", "developer", "sonnet")])));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.HandedOff }), new ItemsAppended([new StepHeaderItem(7, 2, "build", "developer", "sonnet")]))));
 
-        thread.Rows.Rows.OfType<StepHeaderRow>().Select(row => row.IsRunning).ShouldBe([false, true]);
+        _harness.Ui.Post(() => thread.Rows.Rows.OfType<StepHeaderRow>().Select(row => row.IsRunning).ShouldBe([false, true]));
     }
 
     [Theory]
@@ -213,11 +213,11 @@ public sealed class StepHeaderRowTests : IDisposable
     [InlineData(ThreadState.NeedsYou)]
     public void A_step_with_no_outcome_in_a_thread_that_is_not_working_is_not_running(ThreadState state)
     {
-        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan);
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(new UserMessageItem(1, "Add a provider"), Plan));
 
-        thread.Apply(Batch(new HeaderChanged(Working with { State = state })));
+        _harness.Ui.Post(() => thread.Apply(Batch(new HeaderChanged(Working with { State = state }))));
 
-        thread.Rows.Rows.OfType<StepHeaderRow>().Single().IsRunning.ShouldBeFalse();
+        _harness.Ui.Post(() => thread.Rows.Rows.OfType<StepHeaderRow>().Single().IsRunning.ShouldBeFalse());
     }
 
     [Fact]
@@ -234,24 +234,24 @@ public sealed class StepHeaderRowTests : IDisposable
         _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
 
-        await thread.LoadOlderAsync();
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
         await _harness.Ui.Until(() => thread.Rows.Count == items.Length);
 
-        thread.Rows[1].ShouldBeOfType<StepHeaderRow>().IsRunning.ShouldBeTrue();
+        _harness.Ui.Post(() => thread.Rows[1].ShouldBeOfType<StepHeaderRow>().IsRunning.ShouldBeTrue());
     }
 
     [Fact]
     public void A_steps_end_is_announced_with_its_number_agent_and_outcome()
     {
-        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan);
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(new UserMessageItem(1, "Add a provider"), Plan));
         List<string> said = [];
-        thread.Announced += said.Add;
+        _harness.Ui.Post(() => thread.Announced += said.Add);
 
-        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.HandedOff })));
-        thread.Apply(Batch(new ItemReplaced(Plan)));
-        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Failed })));
-        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Failed })));
-        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Done })));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.HandedOff }))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Failed }))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Failed }))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Done }))));
 
         said.ShouldBe(["Step 1, architect, Handed off", "Step 1, architect, Failed", "Step 1, architect, Done"]);
     }
@@ -289,12 +289,12 @@ public sealed class StepHeaderRowTests : IDisposable
         // outcome changes in place, so the row lays its parts out afresh at the width it is given.
         const double RowWidth = 1136;
         StepHeaderRow row = new(Plan);
-        View view = Bound(row);
+        View view = _harness.Ui.Run(() => Bound(row));
         LaidOut.Attach(view);
         Size measured = ((IView)view).Measure(RowWidth, double.PositiveInfinity);
         ((IView)view).Arrange(new Rect(0, 0, RowWidth, measured.Height));
 
-        row.Update(Plan with { Outcome = outcome });
+        _harness.Ui.Post(() => row.Update(Plan with { Outcome = outcome }));
         _harness.Ui.Post(() => row.IsRunning = running);
         ((IView)view).Arrange(new Rect(0, 0, RowWidth, measured.Height));
 
@@ -327,10 +327,10 @@ public sealed class StepHeaderRowTests : IDisposable
     public void The_drawn_row_follows_its_outcome_and_says_it_to_a_screen_reader()
     {
         StepHeaderRow row = new(Plan);
-        View view = Bound(row);
+        View view = _harness.Ui.Run(() => Bound(row));
         string running = SemanticProperties.GetDescription(view);
 
-        row.Update(Plan with { Outcome = StepOutcome.HandedOff });
+        _harness.Ui.Post(() => row.Update(Plan with { Outcome = StepOutcome.HandedOff }));
 
         (running, SemanticProperties.GetDescription(view)).ShouldBe(("Step 1, architect, opus", "Step 1, architect, opus, Handed off"));
         IsShown(LabelOf(view, "Handed off")).ShouldBeTrue();
@@ -342,7 +342,7 @@ public sealed class StepHeaderRowTests : IDisposable
         EventLogRowViewModel row = new(new EventLogRow(
             12, DateTimeOffset.UnixEpoch, "handoff", null, [new EventLogField("from", "plan"), new EventLogField("to", "build")]));
 
-        row.FieldsText.ShouldBe("plan → build");
+        _harness.Ui.Post(() => row.FieldsText.ShouldBe("plan → build"));
     }
 
     [Fact]
@@ -351,6 +351,6 @@ public sealed class StepHeaderRowTests : IDisposable
         EventLogRowViewModel row = new(new EventLogRow(
             13, DateTimeOffset.UnixEpoch, "state_changed", null, [new EventLogField("from", "working"), new EventLogField("to", "done")]));
 
-        row.FieldsText.ShouldBe("from working · to done");
+        _harness.Ui.Post(() => row.FieldsText.ShouldBe("from working · to done"));
     }
 }

@@ -34,7 +34,7 @@ public sealed class ChangesInThreadTests
         using ThreadViewModel thread = Shown(harness);
         await harness.Ui.Until(() => thread.Title.Length > 0);
 
-        thread.IsChangesOpen.ShouldBeFalse();
+        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeFalse());
         harness.World.Changes.Observed.ShouldBeEmpty();
     }
 
@@ -47,14 +47,14 @@ public sealed class ChangesInThreadTests
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
         await harness.Ui.Until(() => thread.Changes.IsLoaded && !thread.Changes.IsFileLoading);
 
-        thread.IsChangesOpen.ShouldBeTrue();
-        thread.Changes.Files.Count.ShouldBe(3);
+        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeTrue());
+        harness.Ui.Post(() => thread.Changes.Files.Count.ShouldBe(3));
         harness.World.Changes.Observed.ShouldBe([new ObserveChangesCall(Fixtures.MainThread, ChangesScope.ThisRound)]);
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
 
-        thread.IsChangesOpen.ShouldBeFalse();
-        (thread.Changes.IsLoaded, thread.Changes.Files.Count).ShouldBe((false, 0));
+        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeFalse());
+        harness.Ui.Post(() => (thread.Changes.IsLoaded, thread.Changes.Files.Count).ShouldBe((false, 0)));
     }
 
     [Fact]
@@ -67,12 +67,12 @@ public sealed class ChangesInThreadTests
         harness.Ui.Post(() => thread.Activate());
         harness.Ui.Run(() => harness.Keyboard.Press(ChangesChord)).ShouldBeTrue();
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
-        thread.IsChangesOpen.ShouldBeTrue();
+        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeTrue());
 
         harness.Ui.Run(() => harness.Keyboard.Press(ChangesChord)).ShouldBeTrue();
-        thread.IsChangesOpen.ShouldBeFalse();
+        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeFalse());
 
-        thread.Dispose();
+        harness.Ui.Post(() => thread.Dispose());
         harness.Keyboard.Listening(ChangesChord).ShouldBe(0);
         harness.Ui.Run(() => harness.Keyboard.Press(ChangesChord)).ShouldBeFalse();
     }
@@ -84,20 +84,20 @@ public sealed class ChangesInThreadTests
         using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
         harness.Ui.Post(() => workspace.Activate());
         await harness.Ui.Until(() => workspace.OpenThread?.Id == Fixtures.MainThread);
-        ThreadViewModel first = workspace.OpenThread!;
+        ThreadViewModel first = harness.Ui.Run(() => workspace.OpenThread!);
         harness.Ui.Post(() => first.ToggleChangesCommand.Execute(null));
         await harness.Ui.Until(() => first.Changes.IsLoaded);
 
         await harness.World.Workspace.SelectAsync(new ThreadSelected(Fixtures.EmbeddingThread), TestContext.Current.CancellationToken);
         await harness.Ui.Until(() => workspace.OpenThread?.Id == Fixtures.EmbeddingThread);
-        ThreadViewModel second = workspace.OpenThread!;
+        ThreadViewModel second = harness.Ui.Run(() => workspace.OpenThread!);
         await harness.Ui.Until(() => second.Changes.IsLoaded);
 
-        second.IsChangesOpen.ShouldBeTrue();
+        harness.Ui.Post(() => second.IsChangesOpen.ShouldBeTrue());
         harness.World.Changes.Observed[^1].ShouldBe(new ObserveChangesCall(Fixtures.EmbeddingThread, ChangesScope.ThisRound));
 
         // The thread that was left let go of its panel and of the chord.
-        first.Changes.IsLoaded.ShouldBeFalse();
+        harness.Ui.Post(() => first.Changes.IsLoaded.ShouldBeFalse());
         harness.Keyboard.Listening(ChangesChord).ShouldBe(1);
     }
 
@@ -106,11 +106,11 @@ public sealed class ChangesInThreadTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         ChangesPanelState panel = new();
-        ThreadViewModel gone = Shown(harness, panel: panel);
-        gone.Dispose();
+        ThreadViewModel gone = harness.Ui.Run(() => Shown(harness, panel: panel));
+        harness.Ui.Post(() => gone.Dispose());
         using ThreadViewModel shown = Shown(harness, Fixtures.EmbeddingThread, panel);
         List<string?> heardByGone = [];
-        gone.PropertyChanged += (_, args) => heardByGone.Add(args.PropertyName);
+        harness.Ui.Post(() => gone.PropertyChanged += (_, args) => heardByGone.Add(args.PropertyName));
 
         harness.Ui.Post(() => panel.IsOpen = true);
         await harness.Ui.Until(() => shown.Changes.IsLoaded);
@@ -128,12 +128,12 @@ public sealed class ChangesInThreadTests
         await harness.Ui.Until(() => thread.ChangesNotRecorded);
 
         // With the panel closed the button's name carries it (O-11).
-        thread.IsChangesOpen.ShouldBeFalse();
-        thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded");
+        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeFalse());
+        harness.Ui.Post(() => thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded"));
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
-        (thread.Changes.StatusText, thread.Changes.StatusIsDanger).ShouldBe(("Changes from the last turn couldn't be recorded.", true));
+        harness.Ui.Post(() => (thread.Changes.StatusText, thread.Changes.StatusIsDanger).ShouldBe(("Changes from the last turn couldn't be recorded.", true)));
     }
 
     [Fact]
@@ -142,15 +142,15 @@ public sealed class ChangesInThreadTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = Shown(harness);
         await harness.Ui.Until(() => thread.Title.Length > 0);
-        thread.ChangesButtonName.ShouldBe("Changes");
+        harness.Ui.Post(() => thread.ChangesButtonName.ShouldBe("Changes"));
 
         harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: true));
         await harness.Ui.Until(() => thread.ChangesNotRecorded);
-        thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded");
+        harness.Ui.Post(() => thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded"));
 
         harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: false));
         await harness.Ui.Until(() => !thread.ChangesNotRecorded);
-        thread.ChangesButtonName.ShouldBe("Changes");
+        harness.Ui.Post(() => thread.ChangesButtonName.ShouldBe("Changes"));
     }
 
     [Fact]
@@ -159,11 +159,11 @@ public sealed class ChangesInThreadTests
         using Harness harness = new(Fixtures.Create(Fixtures.ChangesScratchpad)!);
         using ThreadViewModel thread = Shown(harness, Fixtures.OutlineThread);
 
-        thread.ToggleChangesCommand.CanExecute(null).ShouldBeTrue();
+        harness.Ui.Post(() => thread.ToggleChangesCommand.CanExecute(null).ShouldBeTrue());
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
         await harness.Ui.Until(() => thread.Changes.IsLoaded);
 
-        thread.Changes.EmptyText.ShouldBe("The Scratchpad has no repository, so changes aren't recorded here.");
+        harness.Ui.Post(() => thread.Changes.EmptyText.ShouldBe("The Scratchpad has no repository, so changes aren't recorded here."));
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed class ChangesInThreadTests
         using Harness harness = new(Fixtures.Create(Fixtures.ChangesNoChanges)!);
         using ThreadViewModel thread = Shown(harness);
         List<string> announced = [];
-        thread.Announced += announced.Add;
+        harness.Ui.Post(() => thread.Announced += announced.Add);
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
         await harness.Ui.Until(() => thread.Changes.IsLoaded);

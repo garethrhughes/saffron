@@ -16,20 +16,20 @@ public sealed class MissingProjectComposerTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
-        form.SetProjects(harness.World.Workspace.Snapshot.Projects);
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 
         harness.Ui.Post(() => form.Activate());
         await harness.Ui.Until(() => form.Composer.IsProjectMissing);
 
-        form.Composer.ShowsInput.ShouldBeFalse();
-        form.Composer.HasBlockSentence.ShouldBeFalse();
-        (form.Composer.ProjectMissingLead, form.Composer.ProjectMissingPath, form.Composer.ProjectMissingTail)
-            .ShouldBe(("This project's folder isn't at ", "~/Documents/fragile", " any more. Put it back, or remove the project."));
-        form.Composer.OffersRemoveProject.ShouldBeTrue();
+        harness.Ui.Post(() => form.Composer.ShowsInput.ShouldBeFalse());
+        harness.Ui.Post(() => form.Composer.HasBlockSentence.ShouldBeFalse());
+        harness.Ui.Post(() => (form.Composer.ProjectMissingLead, form.Composer.ProjectMissingPath, form.Composer.ProjectMissingTail)
+            .ShouldBe(("This project's folder isn't at ", "~/Documents/fragile", " any more. Put it back, or remove the project.")));
+        harness.Ui.Post(() => form.Composer.OffersRemoveProject.ShouldBeTrue());
 
         TaskCompletionSource removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.World.Workspace.OnRemoveProject = _ => removed.TrySetResult();
-        form.Composer.RemoveProjectCommand.ShouldNotBeNull().Execute(null);
+        harness.Ui.Post(() => form.Composer.RemoveProjectCommand.ShouldNotBeNull().Execute(null));
 
         // The removal goes to the service off the UI thread and posts nothing back: wait for the call itself.
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -43,12 +43,12 @@ public sealed class MissingProjectComposerTests
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
         using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
-        form.SetProjects(harness.World.Workspace.Snapshot.Projects);
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
 
         harness.Ui.Post(() => form.Activate());
         await harness.Ui.Until(() => form.Composer.IsProjectMissing);
 
-        form.HasStatusLine.ShouldBeFalse();
+        harness.Ui.Post(() => form.HasStatusLine.ShouldBeFalse());
     }
 
     [Fact]
@@ -58,10 +58,10 @@ public sealed class MissingProjectComposerTests
         ComposerViewModel composer = new(ComposerForm.Reply, harness.Providers, _ => Task.CompletedTask, () => { });
 
         harness.Ui.Post(() => composer.ProjectPath = "~/code/old-site");
-        composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
+        harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.ProjectMissing, [])));
 
-        (composer.ProjectMissingLead, composer.ProjectMissingPath, composer.ProjectMissingTail)
-            .ShouldBe(("This project's folder isn't at ", "~/code/old-site", " any more. Put it back to carry on, or delete this thread."));
+        harness.Ui.Post(() => (composer.ProjectMissingLead, composer.ProjectMissingPath, composer.ProjectMissingTail)
+            .ShouldBe(("This project's folder isn't at ", "~/code/old-site", " any more. Put it back to carry on, or delete this thread.")));
     }
 
     [Fact]
@@ -74,10 +74,10 @@ public sealed class MissingProjectComposerTests
             DeleteThreadCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(() => deletes++),
         };
 
-        composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
+        harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.ProjectMissing, [])));
         harness.Ui.Post(() => composer.DeleteThreadCommand.Execute(null));
 
-        (composer.OffersDeleteThread, composer.OffersRemoveProject, composer.DeleteThreadText, deletes).ShouldBe((true, false, "Delete this thread…", 1));
+        harness.Ui.Post(() => (composer.OffersDeleteThread, composer.OffersRemoveProject, composer.DeleteThreadText, deletes).ShouldBe((true, false, "Delete this thread…", 1)));
     }
 
     [Fact]
@@ -86,9 +86,9 @@ public sealed class MissingProjectComposerTests
         using Harness harness = new();
         ComposerViewModel composer = new(ComposerForm.NewThread, harness.Providers, _ => Task.CompletedTask, () => { });
 
-        composer.Apply(new ComposerState(SendBlock.ProjectMissing, []));
+        harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.ProjectMissing, [])));
 
-        composer.OffersDeleteThread.ShouldBeFalse();
+        harness.Ui.Post(() => composer.OffersDeleteThread.ShouldBeFalse());
     }
 
     [Fact]
@@ -97,8 +97,8 @@ public sealed class MissingProjectComposerTests
         using Harness harness = new();
         ComposerViewModel composer = new(ComposerForm.Reply, harness.Providers, _ => Task.CompletedTask, () => { });
 
-        composer.Apply(new ComposerState(SendBlock.None, []));
+        harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.None, [])));
 
-        (composer.IsProjectMissing, composer.ShowsInput).ShouldBe((false, true));
+        harness.Ui.Post(() => (composer.IsProjectMissing, composer.ShowsInput).ShouldBe((false, true)));
     }
 }

@@ -35,7 +35,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
 
     private void Rail(RailDestination destination)
     {
-        RailItem item = _shell.Destinations.Single(entry => entry.Destination == destination);
+        RailItem item = _harness.Ui.Run(() => _shell.Destinations.Single(entry => entry.Destination == destination));
         _harness.Ui.Post(() => item.SelectCommand.Execute(item));
     }
 
@@ -45,7 +45,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
             new SessionViewModels(_harness.Providers, new WorkspaceViewModel(_harness.World.Workspace, _harness.Services, _harness.Folders), new SettingsViewModel(_harness.Providers)));
         await session.StartAsync(Token);
         await _harness.Ui.Until(() => _shell.Workspace?.CurrentPlace is ProjectSource);
-        Agents.OpenWhenShown(Developer);
+        _harness.Ui.Post(() => Agents.OpenWhenShown(Developer));
         Rail(RailDestination.AgentsAndSkills);
         await _harness.Ui.Until(() => Agents.Document is not null);
     }
@@ -65,7 +65,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await _harness.Ui.Until(() => _shell.SelectedDestination == RailDestination.Workspace);
 
-        (Agents.IsDirty, Agents.Status, Agents.RefusedLine, Agents.Line).ShouldBe((false, string.Empty, (int?)null, SaveLine.Saved));
+        _harness.Ui.Run(() => (Agents.IsDirty, Agents.Status, Agents.RefusedLine, Agents.Line)).ShouldBe((false, string.Empty, (int?)null, SaveLine.Saved));
     }
 
     /// <summary>m2: a new agent that was not made said why on the open file's line, where it stuck and kept Try off.</summary>
@@ -78,7 +78,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         _harness.Ui.Post(() => Agents.NewAgentCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
 
-        (Agents.Status, Agents.CanTry).ShouldBe((string.Empty, true));
+        _harness.Ui.Run(() => (Agents.Status, Agents.CanTry)).ShouldBe((string.Empty, true));
         DialogRequest dialog = _harness.Dialogs.Current.ShouldNotBeNull();
         dialog.Title.ShouldBe(AgentsViewModel.NewAgentNotMadeTitle);
         dialog.Body.ShouldBe([new DialogRun(AgentsViewModel.Sentence(new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable)))]);
@@ -94,7 +94,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         _harness.Ui.Post(() => Agents.NewSkillCommand.Execute(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null || Agents.HasStatus);
 
-        Agents.Status.ShouldBeEmpty();
+        _harness.Ui.Run(() => Agents.Status).ShouldBeEmpty();
         _harness.Dialogs.Current.ShouldNotBeNull().Title.ShouldBe(AgentsViewModel.NewSkillNotMadeTitle);
     }
 
@@ -118,10 +118,10 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         await ShowAsync();
         Threads.DefinitionFiles[Developer] = Threads.DefinitionFiles[Developer] with { Text = "---\nname: developer\n---\nChanged on disk.\n", Version = "v2" };
 
-        await Agents.RefreshAsync(Developer);
+        await _harness.Ui.RunAsync(() => Agents.RefreshAsync(Developer));
         await _harness.Ui.Until(() => Agents.Text.Contains("Changed on disk.", StringComparison.Ordinal));
 
-        (Agents.IsDirty, Agents.Line).ShouldBe((false, SaveLine.Saved));
+        _harness.Ui.Run(() => (Agents.IsDirty, Agents.Line)).ShouldBe((false, SaveLine.Saved));
         _harness.Ui.Post(() => Agents.Text += "Typed.\n");
         await _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
         Threads.DefinitionSaves.ShouldHaveSingleItem().Version.ShouldBe("v2");
@@ -133,12 +133,12 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     {
         await ShowAsync();
         _harness.Ui.Post(() => Agents.Text += "Typed.\n");
-        string typed = Agents.Text;
+        string typed = _harness.Ui.Run(() => Agents.Text);
         Threads.DefinitionFiles[Developer] = Threads.DefinitionFiles[Developer] with { Text = "---\nname: developer\n---\nChanged on disk.\n", Version = "v2" };
 
-        await Agents.RefreshAsync(Developer);
+        await _harness.Ui.RunAsync(() => Agents.RefreshAsync(Developer));
 
-        (Agents.Text, Agents.IsDirty).ShouldBe((typed, true));
+        _harness.Ui.Run(() => (Agents.Text, Agents.IsDirty)).ShouldBe((typed, true));
     }
 
     /// <summary>m5: once a move held by unsaved changes is discarded, the destination follows the Workspace.</summary>
@@ -189,7 +189,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         RecordingSources sources = new();
         (AgentsViewModel agents, _, _) = await HeldMoveAsync(sources);
 
-        agents.LeaveThen(() => { });
+        _harness.Ui.Post(() => agents.LeaveThen(() => { }));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
         _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
         await _harness.Ui.Until(() => !agents.IsDirty);
@@ -237,12 +237,12 @@ public sealed class AgentsDestinationReviewTests : IDisposable
             return Task.FromResult(false);
         };
         AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, import, sources);
-        await agents.ShowAsync();
+        await _harness.Ui.RunAsync(() => agents.ShowAsync());
         await _harness.Ui.Until(() => agents.Document is not null);
         _harness.Ui.Post(() => agents.Text += "Edited in a.\n");
         place = new ProjectSource("b");
-        await agents.RefreshAsync();
-        agents.Place.ShouldBe(new ProjectSource("a"));
+        await _harness.Ui.RunAsync(() => agents.RefreshAsync());
+        _harness.Ui.Post(() => agents.Place.ShouldBe(new ProjectSource("a")));
         return (agents, import, imported);
     }
 
@@ -251,12 +251,12 @@ public sealed class AgentsDestinationReviewTests : IDisposable
     public async Task A_row_says_whether_it_is_chosen_and_whether_it_has_unsaved_changes()
     {
         await ShowAsync();
-        DefinitionRowViewModel developer = Agents.Agents.Single(row => row.Ref == Developer);
-        DefinitionRowViewModel architect = Agents.Agents.Single(row => row.Ref == Architect);
+        DefinitionRowViewModel developer = _harness.Ui.Run(() => Agents.Agents.Single(row => row.Ref == Developer));
+        DefinitionRowViewModel architect = _harness.Ui.Run(() => Agents.Agents.Single(row => row.Ref == Architect));
 
-        (developer.Description, architect.Description).ShouldBe(("developer, selected", "architect"));
+        _harness.Ui.Post(() => (developer.Description, architect.Description).ShouldBe(("developer, selected", "architect")));
         _harness.Ui.Post(() => Agents.Text += "\nMore.\n");
-        developer.Description.ShouldBe("developer, selected. Unsaved changes");
+        _harness.Ui.Post(() => developer.Description.ShouldBe("developer, selected. Unsaved changes"));
     }
 
     /// <summary>m6: the View switch says which view is pressed.</summary>
@@ -273,7 +273,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         List<bool> onUiThread = [];
         DefinitionRef made = new(DefinitionKind.Agent, "new-agent", AgentOrigin.Project);
         Threads.NewAgentResult = new DefinitionSaved(made, "v1");
-        Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(made, null, null)] };
+        _harness.Ui.Post(() => Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(made, null, null)] });
         Threads.DefinitionFiles[made] = new DefinitionDocument(made, ".saffron/agents/new-agent.md", "---\nname: new-agent\n---\n", "v1", null);
         AgentsViewModel agents = new(_harness.Services, () =>
         {
