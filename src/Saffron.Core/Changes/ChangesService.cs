@@ -189,11 +189,14 @@ internal sealed partial class ChangesService(
     }
 
     /// <summary>
-    /// DQ-82: the round a scope's list ends at, as the turns that have ended up to its newer snapshot. A turn's end that
-    /// could not be recorded has no row (review 0001, design answers m-1), so the turns are also counted by the ones the
-    /// snapshots up to it bracket: the baseline and a before-turn marker carry their turn too. A newer snapshot that is
-    /// not a turn's end (the whole thread's, while a turn runs) brackets a turn that has not ended, which is left out.
-    /// Each count can only miss a turn, never add one, so the larger is taken.
+    /// DQ-82: the round a scope's list ends at, as the turns that have ended up to its newer snapshot. Turns are counted,
+    /// not steps: an answer asked for again is one turn whose end carries the second attempt's step (review 0001, 3b m2;
+    /// review of the 0001 fixes, item 2). Walking the rows in order, a turn's start (the baseline, a late baseline, a
+    /// before-turn marker) opens a turn and its end closes it. A turn is counted at its end's row, or, when its end could
+    /// not be recorded (design answers m-1), at the next turn's start. A turn still open at the list's end is the running
+    /// one (the whole thread's newer snapshot, while a turn runs), and is left out. Each turn writes at most one start and
+    /// one end, so the count never adds a turn. It can miss one: a turn whose end has no after-turn row (not recorded, or
+    /// written as the late baseline) when the next turn's start has no row either (it changed nothing, or failed).
     /// </summary>
     private static int RoundOf(ChangesScope scope, SnapshotRecord[] rows)
     {
@@ -202,11 +205,23 @@ internal sealed partial class ChangesService(
             return 0;
         }
 
-        SnapshotRecord[] upTo = [.. rows.Where(row => row.N <= pair.To.N)];
-        int ends = upTo.Count(row => row.Kind == SnapshotKinds.AfterTurn);
-        string? running = pair.To.Kind == SnapshotKinds.AfterTurn ? null : pair.To.StepExecutionId;
-        int turns = upTo.Select(row => row.StepExecutionId).OfType<string>().Where(turn => turn != running).Distinct(StringComparer.Ordinal).Count();
-        return Math.Max(ends, turns);
+        int turns = 0;
+        bool open = false;
+        foreach (SnapshotRecord row in rows.Where(row => row.N <= pair.To.N))
+        {
+            if (row.Kind == SnapshotKinds.AfterTurn)
+            {
+                turns++;
+                open = false;
+            }
+            else
+            {
+                turns += open ? 1 : 0;
+                open = true;
+            }
+        }
+
+        return turns;
     }
 
     // More: files beyond those listed; for too many to list, the bound passed (DQ-95), 0 when the listing passed its size bound.
