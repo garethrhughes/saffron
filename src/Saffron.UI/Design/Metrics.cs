@@ -1128,10 +1128,8 @@ public static class Metrics
     /// </summary>
     public static class PopupMenu
     {
+        /// <summary>240 at every width, Events and its key cap included (Details, Dialogs; DQ-89).</summary>
         public const double Width = 240;
-
-        /// <summary>ThreadHeader: 260 wide when it holds what the header had no room for, with their key caps.</summary>
-        public const double WideWidth = 260;
 
         /// <summary>ThreadHeader: a 1 px border-color line between groups, 4 above and below.</summary>
         public const double SeparatorHeight = 1;

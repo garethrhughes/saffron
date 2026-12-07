@@ -2,6 +2,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Changes;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
@@ -121,30 +122,32 @@ public sealed class ThreadHeaderTests
         ThreadHeaderFit.Choose(shortTitle, 560).ShouldBe(new HeaderFitResult(HeaderFit.Compact, 80));
     }
 
-    [Fact]
-    public async Task While_everything_fits_the_more_menu_holds_delete_thread_only()
+    [Theory]
+    [InlineData(HeaderFit.Full)]
+    [InlineData(HeaderFit.TitleCut)]
+    [InlineData(HeaderFit.Compact)]
+    [InlineData(HeaderFit.ChangesIcon)]
+    public async Task The_more_menu_holds_events_above_a_line_and_delete_thread_at_every_width(HeaderFit fit)
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        thread.MoreMenu.Select(item => (item.Text, item.StartsGroup)).ShouldBe([("Delete thread…", false)]);
-        thread.MoreMenuWidth.ShouldBe(Metrics.PopupMenu.Width);
-    }
-
-    [Fact]
-    public async Task When_the_header_narrows_events_moves_into_the_more_menu_above_delete_thread()
-    {
-        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
-        using ThreadViewModel thread = await OpenAsync(harness);
-
-        thread.HeaderFit = HeaderFit.Compact;
+        thread.HeaderFit = fit;
 
         thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.StartsGroup)).ShouldBe(
         [
             ("Events", harness.Keyboard.Describe(EventsChord), false),
             ("Delete thread…", harness.Keyboard.Describe(ThreadViewModel.DeleteChord), true),
         ]);
-        thread.MoreMenuWidth.ShouldBe(Metrics.PopupMenu.WideWidth);
+    }
+
+    [Fact]
+    public async Task Events_in_the_more_menu_takes_the_list_icon_not_the_scratchpads_page()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+
+        thread.MoreMenu[0].IconData.ShouldBe(IconPaths.List);
     }
 
     [Fact]
@@ -158,6 +161,32 @@ public sealed class ThreadHeaderTests
         thread.MoreMenu[0].Command.Execute(null);
 
         (thread.IsMoreMenuOpen, thread.IsEventsOpen).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task Events_in_the_more_menu_leaves_the_panel_open_when_it_already_shows_events()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+        thread.ToggleEventsCommand.Execute(null);
+        thread.ToggleMoreMenuCommand.Execute(null);
+
+        thread.MoreMenu[0].Command.Execute(null);
+
+        thread.IsEventsOpen.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Events_in_the_more_menu_switches_an_open_changes_panel_to_events()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = await OpenAsync(harness);
+        thread.ToggleChangesCommand.Execute(null);
+        thread.ToggleMoreMenuCommand.Execute(null);
+
+        thread.MoreMenu[0].Command.Execute(null);
+
+        (thread.IsChangesOpen, thread.IsEventsOpen).ShouldBe((false, true));
     }
 
     [Fact]

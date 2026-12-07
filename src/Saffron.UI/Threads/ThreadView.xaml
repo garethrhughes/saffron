@@ -173,8 +173,7 @@
                             </Border>
                         </Grid>
                     </Grid>
-                    <!-- ⋯ (DQ-23, ThreadHeader): 30 by 31; its menu holds Delete thread…, under Events once the header has
-                         given way. -->
+                    <!-- ⋯ (DQ-23, DQ-93): 30 by 31; its menu holds Events, a line and Delete thread… at every width (DQ-89). -->
                     <c:ContentButton x:Name="MoreButton" Variant="HeaderToggle" d:DesignId.Id="button:More"
                                      SemanticProperties.Description="More"
                                      Command="{Binding ToggleMoreMenuCommand}" VerticalOptions="Center">
@@ -215,7 +214,7 @@
             </Grid.GestureRecognizers>
         </Grid>
         <c:PopupMenuView Grid.Row="0" Grid.RowSpan="3" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
-                         Items="{Binding MoreMenu}" MenuWidth="{Binding MoreMenuWidth}" IsVisible="{Binding IsMoreMenuOpen}"
+                         Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
                          HorizontalOptions="End" VerticalOptions="Start"
                          Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />
     </Grid>

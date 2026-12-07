@@ -51,8 +51,8 @@ public static class IconPaths
     /// <summary>docs/design/ThreadHeader.dc.html: Changes as the panel icon, once the header has no room for its word (DQ-80).</summary>
     public const string ChangesPanel = "M3 4h18v16H3z|M15 4v16";
 
-    /// <summary>docs/design/ThreadHeader.dc.html: Events in the ⋯ menu (the Scratchpad thread's page shape).</summary>
-    public const string Events = ScratchpadThread;
+    /// <summary>docs/design/Details.dc.html: Events in the ⋯ menu, a list, so the header never draws the page icon twice (DQ-89, DQ-90).</summary>
+    public const string List = "M9 6h11|M9 12h11|M9 18h11|M4 6h.01|M4 12h.01|M4 18h.01";
 
     /// <summary>docs/design/Dialogs.dc.html: Delete thread… in the menu, and the warn triangle of the delete dialog's warning rows.</summary>
     public const string Trash = "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13";
