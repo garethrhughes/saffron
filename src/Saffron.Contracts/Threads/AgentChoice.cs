@@ -19,14 +19,37 @@ public enum AgentOrigin
     EveryProject,
 }
 
+/// <summary>What a row of the agent chip's menu starts (feature 0013, section 5).</summary>
+public enum AgentChoiceKind
+{
+    Agent,
+
+    /// <summary>A workflow file: listed after the agents, under its own heading.</summary>
+    Workflow,
+}
+
 /// <summary>
 /// One row of the agent chip's menu. <see cref="Unavailable"/> is null when it can be chosen; otherwise the one line
-/// shown in place of the description: the file's problem, or that the project's agent of the same name hides it.
-/// <see cref="Model"/> is the agent's own model, which the model chip shows once it is chosen; null for the default.
+/// shown in place of the description: the file's problem, or that the project's file of the same name hides it.
+/// <see cref="Model"/> is the agent's own model, which the model chip shows once it is chosen; null for the default
+/// and for a workflow (each step has its agent's model).
 /// </summary>
+/// <param name="Name">An agent's name; a workflow's file name without <c>.yml</c>.</param>
 public sealed record AgentChoice(string Name, string? Description, AgentOrigin Origin, string? Unavailable, string? Model = null)
 {
     public bool CanChoose => Unavailable is null;
+
+    /// <summary>An agent (the built-in included) or a workflow (feature 0013, section 5).</summary>
+    public AgentChoiceKind Kind { get; init; } = AgentChoiceKind.Agent;
+
+    /// <summary>
+    /// What <c>StartAsync</c>'s <c>agent</c> takes for this row, with <see cref="Origin"/>: an agent's name, or a workflow's
+    /// key. The UI passes it as it is and never builds one.
+    /// </summary>
+    public string Key { get; init; } = Name;
+
+    /// <summary>What the row shows: an agent's name; a workflow's <c>name:</c>, or its file name when the file did not parse (AC-1).</summary>
+    public string Title { get; init; } = Name;
 }
 
 /// <summary>The chosen agent could not be loaded when the thread was to start (AC-7). Nothing was created; the draft is kept.</summary>

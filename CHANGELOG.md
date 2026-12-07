@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Workflows run their agent steps.** A workflow in `.saffron/workflows/<name>.yml` is listed after the agents on the agent chip. Its steps run top to bottom, each its agent's turn in its own session, handing its returned fields to the next. Files using later blocks are listed, not chosen.
 - **A simpler import.** The import preview has three rows: what comes in, what was left out or changed, and the flagged lines. A checkbox, on, adds an "In Saffron" note to the flagged files; the buttons are Cancel and Import. The Agents and skills panel's headings show their counts.
 - **The skills manager.** Import a skill from a .zip or .skill file or a public https Git address, Import again from where it came from, Export, Duplicate, and add it to an agent from its page. Safety's switch asks before its scripts run.
 - **Skills are folders.** A skill lists its files, subfolders too; each text file opens and saves in place, and Add a file makes one. New agent and New skill end their own lists. Import from a folder takes a folder with a SKILL.md as one skill. An import that finds nothing names the folder.

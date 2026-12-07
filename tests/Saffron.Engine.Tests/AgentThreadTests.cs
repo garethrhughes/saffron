@@ -224,8 +224,9 @@ public sealed class AgentThreadTests : IAsyncDisposable
 
         await SendAndWaitForFailedAsync(thread);
 
+        // Feature 0013: a workflow thread's own kind, not an agent copy's.
         _fixture.Provider.Requests.Count.ShouldBe(1);
-        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["agent_copy_unreadable"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["workflow_copy_unreadable"]);
     }
 
     [Fact]

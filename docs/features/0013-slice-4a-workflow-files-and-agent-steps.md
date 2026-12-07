@@ -1,7 +1,7 @@
 # 0013 — Slice 4a: workflow files and agent steps
 
 **Date:** 2026-12-07
-**Status:** Part-built (parser, listing, storage, payloads); paused on 2026-12-07 for slice 3's code review, resumed the same day through `create-feature`.
+**Status:** Part-built. Parser, listing, storage and payloads first; paused on 2026-12-07 for slice 3's code review, resumed the same day through `create-feature`. The engine (listing and choosing, the start and its copy, the runner, failing closed, the header projection) is built (2026-12-07); the UI (the menu's Workflows section and the step header row) follows.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "Next slice", after slice 3e. The split is
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md). The decisions below are taken on his behalf and accepted on record under
 [ADR 0042](../decisions/0042-what-comes-to-the-owner.md). Each one follows the approved format
@@ -162,6 +162,20 @@ provider starts. 4a replaces that marking with the runner, and must keep the two
 tool set), and a copy whose workflow, agent or skill file content row is gone (`WorkflowCopyRecord.FileMissing`, read
 through a `LEFT JOIN`) fails closed the same way rather than throwing or reading as no workflow. The marking's log line (1095, "agent copy unreadable") and its card sentence (DQ-127, "this thread's copy of its agent") are about agent threads; 4a replaces them for workflow threads, and its runner reads `FileMissing` itself.
 
+**As built.** `LoadAsync` reads `thread_workflow` first: a thread with that row is a workflow thread whatever else it has. The
+copy is read as it ran (`ThreadEngine.WorkflowFrom`): the workflow file, each agent with the skills it names, and the cursor.
+Any of these marks the thread `UnreadableWorkflow` (never `Agent`): `FileMissing`, a workflow or agent file that no longer
+parses, a block this build does not run, a skill an agent names that the copy lacks, an agent the workflow names that the
+copy lacks, or a cursor that is not `{"path":[i]}` with `0 <= i <= steps`. Every turn of such a thread fails before the
+provider starts with `RunErrorKind.WorkflowCopyUnreadable`, code `workflow_copy_unreadable`, not retryable (its card
+sentence is DQ-147); `GrantedFor` gives it no tools, nor a workflow thread with no step agent. Its log line is 1103 ("its
+copy of its workflow can no longer be read"); 1095 stays the agent threads'. The start reads the copy it is about to write
+the same way, so a workflow that could not run after a restart is not started either.
+
+Two agents of one workflow can carry different skills of one name (a project agent's from the project, a home agent's
+from home): a thread's copy holds one skill per name, so the start is refused with "Two of the workflow's agents carry
+different skills of the same name." (DQ-148). The same skill carried by two agents is one row.
+
 At start, Core loads the workflow, then each agent it names, through the existing `LoadAgentAsync`, with the same roots
 (project first). Any problem refuses the start with `AgentRefused(reason)`, and nothing is created. A workflow from
 every project's folder uses only every project's agents. This follows the rule for an agent's skills (infosec review of
@@ -171,9 +185,11 @@ every project's folder uses only every project's agents. This follows the rule f
 
 ### 4.1 State
 
-`ThreadEntry.Workflow` holds the parsed copy and a cursor. The **cursor** is the index into the top-level `steps` of the
+`ThreadEntry.Workflow` holds the parsed copy and a cursor (`ThreadWorkflow`). The **cursor** is the index into the top-level `steps` of the
 step to run next. Only agent steps run in 4a, so a flat index is enough. 4b turns it into a path. It is stored in
-`thread_workflow.cursor` as JSON, `{ "path": [i] }`, written in the same command as each step's `step_finished`.
+`thread_workflow.cursor` as JSON, `{ "path": [i] }`, written in the same command as each step's `step_finished`. Once the
+last step has finished it is `{"path":[n],"last":[n-1]}`: `last` is the step whose agent and session a message after the
+end uses (4b's loops make that more than "the last one").
 
 **Sessions** are per step id, in `thread_step_session`, written as the thread's session is written today. The thread's own `Session` column is not used by a workflow thread.
 
@@ -190,13 +206,20 @@ Running a step means a turn as today, with:
   given from the copy and the earlier steps' outputs (accepted on record, ADR 0042, 2026-12-07: no second copy of
   confidential text in the log);
 - `step_started` gains `Step` (the id), `Path` (`[i]`), `Begins` (true on a step's first `step_started`, absent on a
-  retry's second attempt) and `Given`. `Round` is 4b's.
+  retry's second attempt) and `Given`. `Round` is 4b's. As built, every `step_started` of a workflow step carries `Step` and
+  `Path` (a retry, a resume and an answer asked for again too); only the one that begins an execution carries `Begins` and
+  `Given`. Every `step_finished` of a workflow step carries `Step`, whatever its outcome; a message after the end has neither.
 
 When the step's turn completes with valid output, the turn's end writes, in one command:
 - `step_finished` (with `Step`);
 - if there is a next step: `handoff { from, to }` and the cursor advanced, and the next step starts at once in the same
   task, without a `state_changed` (the thread stays Working);
 - if it was the last step: the cursor past the end and `state_changed` to Done.
+
+The `handoff` event carries the finishing step's `step_execution_id`. A snapshot is taken before each step's turn; the snapshot
+after a turn is taken once, when the turn ends (the last step's end, or a stop or failure). A step that begins with
+`context: fresh` forgets its step's stored session in the same command (in 4a a step begins once per thread, so this only
+matters from 4b's loops on).
 
 ### 4.3 What a step is sent
 
@@ -220,11 +243,22 @@ The heading appears only when the step has `with:`. A value is rendered like thi
 Each value is cut at 64 KiB, with "(cut at 64 KiB)" after it. The whole message is cut at 256 KiB. The step's agent
 reads files named by a path field itself, from the working folder.
 
+As built (`Saffron.Core.Workflows.StepMessage`): the parts are joined by a blank line, with no newline at the end; sizes are
+in UTF-16 characters (64 Ki and 256 Ki), and a cut never splits a surrogate pair. A list item's later lines are indented two
+spaces under its `- `. JSON is indented two spaces, with letters written as themselves. A field the step did not return, an
+input with no default and `null` are "(none)". A step given `thread.diff` is not run yet: the workflow is listed as not yet
+("Gives a step thread.diff, which Saffron gives from slice 4b.", DQ-146), so no step is ever sent "(none)" in its place.
+
 ### 4.4 Failure, stop, pause, retry
 
 These use the same paths as a one-agent thread. The cursor is not advanced by a step that did not complete. Retry sends
 the step its composed message again, in the step's session when it has one. When the failure was `output_invalid`,
 Retry sends the ask-again message, as 3b does. Resume after a pause continues the interrupted step in its session.
+
+As built: with a session, Retry sends the fixed retry text (or the note) in it, as a one-agent thread does. Without one, it
+sends the composed message, then the note after a blank line; the retry's user message stores only the note (empty for
+none). A message sent to a paused, stopped or failed workflow step works the same way: in the step's session the words alone,
+without one the composed message and then the words; only the words are stored.
 
 ### 4.5 Recovery
 
@@ -245,6 +279,14 @@ Contracts: `ListAgentsAsync` returns the same `AgentChoice` rows plus workflows,
 (`Agent | Workflow`) and `Name` set to the file name. `StartAsync(source, text, placement, agent, ...)` takes
 `workflow:<file>` in `agent` for a workflow. The UI never builds that prefix by hand: `AgentChoice.Key` carries it.
 
+As built: `AgentChoice` gains `Kind` (default `Agent`), `Key` (an agent's name; `workflow:<file>` for a workflow) and `Title`
+(what the row shows: an agent's name; a workflow's `name:`, or its file name when it did not parse). A workflow row has no
+`Model`. Its `Unavailable` is the problem's line (`<file>, line N: <reason>`) for a problem or a block not run yet, and
+"Hidden by this project's workflow of the same file name." for a hidden one (DQ-145). `StartAsync(..., agent, origin, ...)`
+keeps to the folder chosen, as for an agent: `EveryProject` loads the workflow from home only; `Project` refuses a workflow
+that is no longer in the project. The composer of a started workflow thread names the workflow on its agent chip and the
+running step's model on its model chip.
+
 UI: the agent chip's menu gets a "Workflows" heading after the agents, with rows of the same shape. A chosen workflow
 sets the chip's text to the workflow's name, and the model chip shows "per step" (no model choice). No frame draws this
 menu section; it follows the agent rows' look (a placeholder until the designer answers DQ-124).
@@ -264,16 +306,42 @@ block (3b) stays under the agent's message as it is.
 
 The event log lists `handoff` as `from → to`.
 
+**Contract (as built).** `StepHeaderItem(Seq, Number, Step, Agent, Model, Outcome)` is a `ThreadItem`, keyed by the seq of
+the step's first `step_started`; `Number` is `Path[0] + 1`; `Outcome` is `StepOutcome.None | HandedOff | Done | Failed`.
+Live, it arrives in `ItemsAppended` when its step begins and changes in place by `ItemReplaced` (HandedOff at the handoff,
+Done or Failed at the step's end, None again when the step runs again). Read from the store (a snapshot or `ReadOlderAsync`),
+the outcome is the step's last `step_finished` before the next header: completed is HandedOff when another step began after
+it and Done when none did, failed is Failed, anything else (interrupted, asked again) None; a run of the step started after
+its last end shows None. The event log row of a `handoff` has the fields `from` and `to` only.
+
 ## 7. Tests (AC traceability)
 
-- Core, parser: valid files of each block kind, and every problem in §2.2 with its line (AC-2, AC-3). Conditions: each
-  form, each literal kind, nesting, and malformed inputs (unterminated string, unknown operator, `in` without a list,
-  too deep).
-- Core, store: listing order, hiding, the not-yet line, a missing agent (AC-1 to AC-3).
-- Engine, against a real SQLite file and the fake provider: a two-step run (AC-5, AC-8), the message the second step is
-  sent (AC-6), context fresh and continue (AC-7), the copy surviving an edit (AC-4), stop and retry mid-step, and a restart
-  between steps (AC-9). Also a message after Done (AC-10), and that the log has no values (AC-11).
-- UI: the menu's Workflows section and the step header row, from deltas.
+Core (`tests/Saffron.Core.Tests/Workflows/`): `WorkflowParserTests` and `ConditionParserTests` (the file, every problem in
+§2.2 with its line, each condition form), `WorkflowStoreTests` (listing, hiding, not yet, a missing agent), `StepMessageTests`
+(§4.3). Engine (`tests/Saffron.Engine.Tests/`): `WorkflowListingTests`, `WorkflowRunTests`, against a real SQLite file and the
+fake provider. Guards: `tests/Saffron.Core.Tests/Threads/GrantedToolsTests`.
+
+| AC | Tests |
+|---|---|
+| AC-1 | `WorkflowStoreTests.Workflows_from_both_roots_are_listed_by_name_and_the_project_wins_a_file`; `WorkflowListingTests.Workflows_follow_the_agents_project_first_then_home_by_their_name_with_their_key`, `A_project_workflow_hides_a_home_one_of_the_same_file_name` |
+| AC-2 | `WorkflowParserTests` (each problem); `WorkflowStoreTests.A_missing_agent_is_the_workflows_problem_on_its_steps_line`, `A_parse_problem_is_listed_with_the_file_and_line`; `WorkflowListingTests.A_workflow_with_a_problem_cannot_be_chosen_and_says_the_file_line_and_reason` |
+| AC-3 | `WorkflowStoreTests.A_workflow_with_a_block_not_run_yet_is_listed_not_yet_with_its_line`, `A_step_given_thread_diff_is_listed_not_yet_with_its_line`; `WorkflowListingTests.A_workflow_with_a_block_not_run_yet_says_which_block_and_from_which_part`; `WorkflowRunTests.A_workflow_with_a_block_not_run_yet_is_refused_and_nothing_is_made` |
+| AC-4 | `WorkflowRunTests.The_copy_is_written_with_the_thread_and_editing_or_deleting_the_files_changes_nothing`, `A_workflow_whose_agent_is_missing_is_refused_and_nothing_is_made`, `A_home_workflow_runs_only_home_agents_and_a_chosen_home_workflow_is_not_replaced_by_a_projects`, `A_workflow_whose_agents_carry_different_skills_of_one_name_is_refused_and_nothing_is_made` |
+| AC-5 | `WorkflowRunTests.Two_steps_run_top_to_bottom_each_as_its_own_agent_and_the_thread_ends_done`, `A_step_whose_reply_is_invalid_twice_fails_the_thread_and_its_header_and_retry_asks_again` |
+| AC-6 | `StepMessageTests` (every rendering, the cuts); `WorkflowRunTests.The_second_step_is_sent_the_task_and_each_with_value_and_the_message_is_never_stored`, `A_first_step_given_values_is_sent_them_and_only_the_task_is_stored_as_the_users_message` |
+| AC-7 | `WorkflowRunTests.A_step_that_begins_resumes_its_last_session_only_with_context_continue` (default, fresh, continue, `fresh_each_round` true and false) |
+| AC-8 | `WorkflowRunTests.Between_two_steps_one_command_writes_the_end_the_handoff_the_cursor_and_the_next_start_with_no_state_change`, `Each_step_has_a_header_with_its_number_agent_model_and_outcome_live_and_read_back` |
+| AC-9 | `WorkflowRunTests.A_failed_step_is_retried_in_its_session_and_a_finished_step_never_runs_again`, `A_failed_step_with_no_session_is_sent_its_message_again_and_the_retry_stores_none_of_it`, `A_paused_step_resumes_in_its_session_and_the_cursor_did_not_move`, `A_stopped_step_continues_with_its_message_when_it_has_no_session`, `After_a_kill_mid_step_the_thread_is_failed_and_retry_runs_the_step_at_the_cursor_from_the_rebuilt_outputs`, `A_quit_mid_step_pauses_it_and_after_a_restart_a_message_continues_that_step` |
+| AC-10 | `WorkflowRunTests.A_message_after_the_end_goes_to_the_last_steps_agent_in_its_session_and_the_workflow_does_not_run_again` (in memory and after a restart) |
+| AC-11 | `WorkflowRunTests.Nothing_of_the_task_a_with_value_or_a_returned_value_is_logged_and_the_event_log_shows_a_handoff_as_its_two_ids` |
+| §3, failing closed | `WorkflowRunTests.A_workflow_thread_whose_workflow_file_content_is_gone_fails_closed_before_the_provider_starts`, `..._whose_agent_file_content_is_gone_...`, `..._whose_workflow_copy_no_longer_parses_...`, `..._whose_agent_copy_no_longer_parses_...`, `..._whose_cursor_is_damaged_...`; `AgentThreadTests.A_thread_with_a_workflow_copy_is_never_loaded_as_the_assistant_infosec_M1`; `GrantedToolsTests.A_workflow_thread_whose_copy_cannot_be_read_is_granted_no_tools`, `..._whatever_agent_it_holds`, `A_workflow_thread_with_no_steps_agent_is_never_granted_the_assistants_tools` |
+
+Each guard above was checked by removing it: the run-time check, the load's marking, `GrantedFor`'s two lines, the fresh
+context's forgetting, Retry's composed message, the composed message kept out of the user's message, the header's outcome,
+the last step's cursor, the outputs rebuilt at load, the last step as the owner after the end, the chosen folder, and the
+skill clash each turn a test red.
+
+UI: the menu's Workflows section and the step header row, from deltas (the second part of 4a).
 
 ## Privacy screening
 
@@ -297,3 +365,13 @@ The event log lists `handoff` as `from → to`.
 
 - DQ-124 (to the designer): how the agent chip's menu shows workflows; until answered, a "Workflows" heading in the
   agent rows' style.
+- DQ-145 (to the designer): a home workflow hidden by the project's: "Hidden by this project's workflow of the same file
+  name." (`ThreadEngine.Agents.cs`, `WorkflowChoice`).
+- DQ-146 (to the designer): a workflow with a step given `thread.diff`: "Gives a step thread.diff, which Saffron gives from
+  slice 4b." (`WorkflowSupport.Reason`).
+- DQ-147 (to the designer): the error row and card of a workflow thread whose copy cannot be read: "Saffron can't read this
+  thread's copy of its workflow. Start a new thread to run the workflow." (`RunSentences.ForError`).
+- DQ-148 (to the designer): a start refused because two agents carry different skills of one name: "Two of the workflow's
+  agents carry different skills of the same name." (`ThreadEngine.Workflows.cs`, `CopyProblem`).
+- DQ-149 (to the designer): a start refused for no reason the store gave: "The workflow could not be loaded."
+  (`ThreadEngine.Workflows.cs`, `StartWorkflowAsync` and `CopyProblem`).

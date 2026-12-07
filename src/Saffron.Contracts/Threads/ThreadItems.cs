@@ -65,6 +65,31 @@ public sealed record AskedAgainItem(long Seq, DateTimeOffset? At = null) : Threa
 /// </summary>
 public sealed record ChangesNotRecordedItem(long Seq, DateTimeOffset At) : ThreadItem(Seq);
 
+/// <summary>What a workflow step's header row shows at its end (feature 0013, section 6): nothing while it runs or is paused.</summary>
+public enum StepOutcome
+{
+    None,
+
+    /// <summary>The step finished and the next one began ("Handed off").</summary>
+    HandedOff,
+
+    /// <summary>The workflow's last step finished ("Done").</summary>
+    Done,
+
+    Failed,
+}
+
+/// <summary>
+/// The header row drawn before a workflow step's first message (feature 0013, section 6, AC-8), keyed by the seq of the
+/// step's first <c>step_started</c>. A retry or a resume of the step draws no second header; its outcome changes in place
+/// (<c>ItemReplaced</c>).
+/// </summary>
+/// <param name="Number">The step's 1-based position: "Step N".</param>
+/// <param name="Step">The step's id in the workflow file.</param>
+/// <param name="Agent">The step's agent's name.</param>
+/// <param name="Model">The model alias the step runs with (Geist Mono).</param>
+public sealed record StepHeaderItem(long Seq, int Number, string Step, string Agent, string Model, StepOutcome Outcome = StepOutcome.None) : ThreadItem(Seq);
+
 public sealed record RunErrorItem(long Seq, RunErrorKind Kind, bool Retryable, DateTimeOffset? RetryAfter) : ThreadItem(Seq);
 
 /// <summary>

@@ -7,6 +7,7 @@ using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
 
@@ -15,8 +16,10 @@ namespace Saffron.Core.Threads;
 /// disk, so editing them changes nothing for the thread (AC-6).
 /// </summary>
 /// <param name="Returns">The JSON every reply of the agent must return (feature 0008).</param>
+/// <param name="Model">The agent's own model; null for the default. A workflow step runs with it (feature 0013, AC-5).</param>
 internal sealed record ThreadAgent(
-    string Name, string Hash, IReadOnlyList<string> Tools, string Instructions, ThreadCopyRecord Copy, IReadOnlyList<SkillDefinition> Skills, ReturnsDeclaration Returns);
+    string Name, string Hash, IReadOnlyList<string> Tools, string Instructions, ThreadCopyRecord Copy, IReadOnlyList<SkillDefinition> Skills, ReturnsDeclaration Returns,
+    string? Model = null);
 
 /// <summary>A YAML reader for an engine given none: every agent file is a problem, and the built-in assistant still runs.</summary>
 internal sealed class NoYamlReader : IYamlReader
@@ -67,6 +70,12 @@ internal sealed partial class ThreadEngine
             return placement is null ? StartAsync(source, text, cancellationToken) : StartAsync(source, text, placement, cancellationToken);
         }
 
+        if (WorkflowKeys.FileOf(agent) is string workflow)
+        {
+            // Feature 0013, section 5: a workflow's key, as AgentChoice.Key carries it.
+            return Task.Run(() => StartWorkflowAsync(source, text, placement, workflow, from, cancellationToken), CancellationToken.None);
+        }
+
         return Task.Run(
             async () =>
             {
@@ -104,7 +113,28 @@ internal sealed partial class ThreadEngine
             choices.Add(new AgentChoice(listing.Name, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable, listing.Model));
         }
 
+        // Feature 0013, section 5: the workflows after the agents, project first, then home.
+        IReadOnlyList<WorkflowListing> workflows = await Definitions.ListWorkflowsAsync(Roots(source), cancellationToken).ConfigureAwait(false);
+        choices.AddRange(workflows.Select(WorkflowChoice));
         return choices;
+    }
+
+    /// <summary>A workflow's row in the chip's menu (AC-1 to AC-3): its name, and when it cannot be chosen, why.</summary>
+    private static AgentChoice WorkflowChoice(WorkflowListing listing)
+    {
+        string? unavailable = listing.State switch
+        {
+            // Placeholder, designer question DQ-145.
+            WorkflowListingState.Hidden => "Hidden by this project's workflow of the same file name.",
+            WorkflowListingState.Problem or WorkflowListingState.NotYet => listing.Problem?.ToString() ?? "The file cannot be used.",
+            _ => null,
+        };
+        return new AgentChoice(listing.File, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable)
+        {
+            Kind = AgentChoiceKind.Workflow,
+            Key = WorkflowKeys.Prefix + listing.File,
+            Title = listing.Title ?? listing.File,
+        };
     }
 
     /// <summary>The roots for a new thread in <paramref name="source"/>: the project's <c>.saffron/</c> first, then the home one (AC-1).</summary>
@@ -151,23 +181,23 @@ internal sealed partial class ThreadEngine
         entry.UnreadableCopy = entry.Agent is null ? copy : null;
     }
 
-    /// <summary>
-    /// A thread with a workflow copy is never the assistant (infosec, review 0001 fixes, M-1): until workflows run (feature
-    /// 0013), it is marked as a copy that cannot be read, so its turns fail closed with no tools, under the workflow's name.
-    /// </summary>
-    private void ApplyWorkflowCopy(ThreadEntry entry, WorkflowCopyRecord workflow)
-    {
-        entry.Agent = null;
-        entry.UnreadableCopy = new ThreadCopyRecord(entry.Id, workflow.Name, workflow.Root, workflow.File, [], AgentFileMissing: true);
-        AgentCopyUnreadable(logger, entry.Id);
-    }
-
     /// <summary>The thread's agent from its copy, or null when the copy can no longer be parsed (a later reader refuses it) or is incomplete.</summary>
     private ThreadAgent? AgentFrom(ThreadCopyRecord copy)
     {
-        if (copy.AgentFileMissing || copy.SkillFileMissing)
+        ThreadAgent? agent = ParseAgent(copy);
+        if (agent is null)
         {
             AgentCopyUnreadable(logger, copy.ThreadId);
+        }
+
+        return agent;
+    }
+
+    /// <summary>An agent from a copy, without logging: null when the copy is incomplete or no longer parses.</summary>
+    private ThreadAgent? ParseAgent(ThreadCopyRecord copy)
+    {
+        if (copy.AgentFileMissing || copy.SkillFileMissing)
+        {
             return null;
         }
 
@@ -181,11 +211,10 @@ internal sealed partial class ThreadEngine
                 skills.Add(SkillParser.Parse(yaml, skill.Name, Encoding.UTF8.GetString(file.Bytes)));
             }
 
-            return new ThreadAgent(agent.Name, copy.AgentFile.Hash, agent.Tools, agent.Instructions, copy, skills, agent.Returns);
+            return new ThreadAgent(agent.Name, copy.AgentFile.Hash, agent.Tools, agent.Instructions, copy, skills, agent.Returns, agent.Model);
         }
         catch (Exception failure) when (failure is DefinitionFormatException or InvalidOperationException)
         {
-            AgentCopyUnreadable(logger, copy.ThreadId);
             return null;
         }
     }
@@ -194,15 +223,17 @@ internal sealed partial class ThreadEngine
     /// The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).
     /// A thread whose copy cannot be read is not the assistant: none (review 0001, 3a M-1).
     /// </summary>
+    /// <remarks>A workflow thread is never the assistant (feature 0013, section 3): with its copy unreadable, or no step's agent, it gets none.</remarks>
     internal static IReadOnlyList<string> GrantedFor(ThreadEntry entry) => entry switch
     {
+        { UnreadableWorkflow: not null } => [],
         { Agent: ThreadAgent agent } => [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))],
-        { UnreadableCopy: not null } => [],
+        { UnreadableCopy: not null } or { Workflow: not null } => [],
         _ => ScratchpadPolicy.Tools,
     };
 
-    /// <summary>The name the thread's header and step events show: its agent's, even when its copy cannot be read.</summary>
-    private static string AgentNameOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? AgentName;
+    /// <summary>The name the thread's header and step events show: its agent's, even when its copy cannot be read; a workflow's when its copy cannot be.</summary>
+    private static string AgentNameOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? entry.UnreadableWorkflow?.Name ?? AgentName;
 
     /// <summary>
     /// Writes the thread's run folder from its copy (section 3): the instructions file, with a Skills section naming each

@@ -50,6 +50,12 @@ public enum RunErrorKind
     /// 0001, 3a M-1). Nothing is started; Retry cannot fix it.
     /// </summary>
     AgentCopyUnreadable,
+
+    /// <summary>
+    /// A workflow thread's stored copy can no longer be read: its workflow or an agent does not parse, part of it is
+    /// missing, or its cursor is damaged (feature 0013, section 3). Nothing is started and no tool is given; Retry cannot fix it.
+    /// </summary>
+    WorkflowCopyUnreadable,
 }
 
 /// <summary>

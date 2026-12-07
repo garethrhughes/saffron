@@ -517,7 +517,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         IReadOnlyList<AgentChoice> agents = await Task.Run(() => _services.Threads.ListAgentsAsync(source, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
-            if (Equals(source, Source) && agents.FirstOrDefault(agent => agent.Name == name && agent.Origin == origin && origin != AgentOrigin.BuiltIn) is { } chosen)
+            if (Equals(source, Source) && agents.FirstOrDefault(agent => agent.Kind == AgentChoiceKind.Agent && agent.Name == name && agent.Origin == origin && origin != AgentOrigin.BuiltIn) is { } chosen)
             {
                 _agents = agents;
                 ChooseAgent(chosen);
@@ -675,7 +675,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         AgentChoice? agent = ChosenAgent;
         AgentProblem = null;
         Task<StartThreadResult> call = Task.Run(() => agent is not null
-            ? _services.Threads.StartAsync(Source, text, placement, agent.Name, agent.Origin, placement is null ? CancellationToken.None : cancel.Token)
+            ? _services.Threads.StartAsync(Source, text, placement, agent.Key, agent.Origin, placement is null ? CancellationToken.None : cancel.Token)
             : placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)
             : _services.Threads.StartAsync(Source, text, placement, cancel.Token));

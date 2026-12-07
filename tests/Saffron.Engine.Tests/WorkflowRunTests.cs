@@ -1,0 +1,648 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// Feature 0013, sections 3 and 4 (AC-4 to AC-11): a workflow thread starts from its copy and runs its agent steps top to
+/// bottom, one turn each, in a session kept per step.
+/// </summary>
+public sealed class WorkflowRunTests : IAsyncDisposable
+{
+    private const string Task = "Add a dark theme";
+
+    private const string DeveloperBody = "DEVELOPER-INSTRUCTIONS Make the change.";
+    private const string ReviewerBody = "REVIEWER-INSTRUCTIONS Review the change.";
+
+    private const string DeveloperReturns = "  summary: { type: text }\n  files: { type: paths }\n";
+    private const string ReviewerReturns = "  verdict: { type: one_of, values: [approved, changes_requested] }\n";
+
+    private const string Built = """{"summary":"Made it.","files":["src/a.cs"]}""";
+    private const string Approved = """{"verdict":"approved"}""";
+    private const string NoVerdict = """{"verdict":"maybe"}""";
+
+    private const string Cycle = "name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n    with:\n      summary: developer.summary\n      files: developer.files\n"
+        + "      rule: Be brief.\n      later: reviewer.verdict\n";
+
+    /// <summary>What the reviewer step is sent after the developer returned <see cref="Built"/> (section 4.3).</summary>
+    private const string ReviewerMessage = "Add a dark theme\n\n## What you are given\n\n### summary\nMade it.\n\n### files\n```json\n[\n  \"src/a.cs\"\n]\n```\n\n"
+        + "### rule\nBe brief.\n\n### later\n(none)";
+
+    private readonly EngineFixture _fixture;
+    private readonly string _home;
+    private readonly ConcurrentQueue<WriteCommand> _writes = new();
+
+    public WorkflowRunTests()
+    {
+        _fixture = new EngineFixture { WrapStore = store => new InterceptingStore(store) { BeforeWrite = _writes.Enqueue } };
+        _home = Path.Combine(_fixture.Root, "home");
+        _fixture.HomeDirectory = _home;
+        WorkflowFiles.Agent(HomeRoot, "developer", DeveloperReturns, body: DeveloperBody);
+        WorkflowFiles.Agent(HomeRoot, "reviewer", ReviewerReturns, model: "fake-large", tools: "[Read]", body: ReviewerBody);
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "cycle.yml"), Cycle);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static Placement Scratchpad => new(WorkspaceKind.Scratchpad, null);
+
+    private IThreadService Threads => _fixture.Engine.Threads;
+
+    private string HomeRoot => Path.Combine(_home, AppIdentity.GlobalFolderName);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task Two_steps_run_top_to_bottom_each_as_its_own_agent_and_the_thread_ends_done()
+    {
+        // AC-5.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        await RunAsync(ThreadState.Done);
+
+        TurnRequest developer = _fixture.Provider.Requests[0];
+        TurnRequest reviewer = _fixture.Provider.Requests[1];
+        _fixture.Provider.Requests.Count.ShouldBe(2);
+        (await File.ReadAllTextAsync(reviewer.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+        developer.GrantedTools.ShouldBeEmpty();
+        reviewer.GrantedTools.ShouldBe(["Read"]);
+        developer.ModelAlias.ShouldBe("fake-default");
+        reviewer.ModelAlias.ShouldBe("fake-large");
+        developer.OutputSchema!.ShouldContain("\"files\"");
+        reviewer.OutputSchema!.ShouldContain("\"verdict\"");
+        developer.Session.ShouldBeOfType<NewSession>();
+        reviewer.Session.ShouldBeOfType<NewSession>();
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_finished' ORDER BY seq").ShouldBe(["developer", "reviewer"]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+    }
+
+    [Fact]
+    public async Task Between_two_steps_one_command_writes_the_end_the_handoff_the_cursor_and_the_next_start_with_no_state_change()
+    {
+        // AC-8, section 4.2.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        await RunAsync(ThreadState.Done);
+
+        _fixture.Column("SELECT kind FROM event WHERE kind IN ('step_started', 'step_finished', 'handoff', 'state_changed') ORDER BY seq").ShouldBe(
+            ["state_changed", "step_started", "step_finished", "handoff", "step_started", "step_finished", "state_changed"]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'handoff'").ShouldBe(["""{"from":"developer","to":"reviewer"}"""]);
+        using JsonDocument second = JsonDocument.Parse(_fixture.Column("SELECT payload_json FROM event WHERE kind = 'step_started' ORDER BY seq DESC LIMIT 1").Single());
+        second.RootElement.GetProperty("step").GetString().ShouldBe("reviewer");
+        second.RootElement.GetProperty("path").EnumerateArray().Select(index => index.GetInt32()).ShouldBe([1]);
+        second.RootElement.GetProperty("agent").GetString().ShouldBe("reviewer");
+        second.RootElement.GetProperty("begins").GetBoolean().ShouldBeTrue();
+
+        WriteCommand handoff = _writes.Single(command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff));
+        handoff.Ops.OfType<AppendEvent>().Select(op => op.Event.Kind).ShouldBe([EventKinds.StepFinished, EventKinds.Handoff, EventKinds.StepStarted]);
+        handoff.Ops.OfType<SetWorkflowCursor>().Single().CursorJson.ShouldBe("""{"path":[1]}""");
+    }
+
+    [Fact]
+    public async Task The_second_step_is_sent_the_task_and_each_with_value_and_the_message_is_never_stored()
+    {
+        // AC-6, section 4.3.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        await RunAsync(ThreadState.Done);
+
+        _fixture.Provider.Requests[0].UserMessage.ShouldBe(Task);
+        _fixture.Provider.Requests[1].UserMessage.ShouldBe(ReviewerMessage);
+        _fixture.Column("SELECT json_extract(payload_json, '$.given') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(
+            [Task.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewerMessage.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user'").ShouldBe([Task]);
+        _fixture.Column("SELECT count(*) FROM event WHERE payload_json LIKE '%What you are given%'").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM message_in_flight WHERE text LIKE '%What you are given%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_first_step_given_values_is_sent_them_and_only_the_task_is_stored_as_the_users_message()
+    {
+        // Section 4.2: the composed message is never a user message event, from the thread's first step on.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "cycle.yml"), "name: Cycle\nsteps:\n  - agent: developer\n    with:\n      rule: Be careful.\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (ThreadId _, ThreadView view) = await RunAsync(ThreadState.Done);
+        await using (view)
+        {
+            view.Items.OfType<UserMessageItem>().Single().Text.ShouldBe(Task);
+        }
+
+        _fixture.Provider.Requests[0].UserMessage.ShouldBe(Task + "\n\n## What you are given\n\n### rule\nBe careful.");
+        _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'user'").ShouldBe([Task]);
+    }
+
+    [Fact]
+    public async Task Each_step_has_a_header_with_its_number_agent_model_and_outcome_live_and_read_back()
+    {
+        // AC-8, section 6.
+        await _fixture.StartAsync();
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new MessageStarted()).Emit(new MessageCompleted("Ok.")).Emit(new OutputReturned(Approved)).Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await using (ThreadView live = _fixture.Observe(thread))
+        {
+            await gate.Reached;
+            await live.WaitForAsync(view => view.Items.OfType<StepHeaderItem>().Count() == 2);
+            live.Items.OfType<StepHeaderItem>().Select(Shown).ShouldBe([(1, "developer", "developer", "fake-default", StepOutcome.HandedOff), (2, "reviewer", "reviewer", "fake-large", StepOutcome.None)]);
+            gate.Release();
+            await live.WaitForStateAsync(ThreadState.Done);
+            live.Items.OfType<StepHeaderItem>().Last().Outcome.ShouldBe(StepOutcome.Done);
+
+            // The header comes before the step's first message.
+            int header = live.Items.ToList().FindIndex(item => item is StepHeaderItem { Number: 2 });
+            live.Items[header + 1].ShouldBeOfType<AgentMessageItem>();
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(view => view.Header is not null);
+        again.Items.OfType<StepHeaderItem>().Select(Shown).ShouldBe([(1, "developer", "developer", "fake-default", StepOutcome.HandedOff), (2, "reviewer", "reviewer", "fake-large", StepOutcome.Done)]);
+        ThreadPage oldest = await Threads.ReadOlderAsync(thread, again.Items.OfType<StepHeaderItem>().Last().Seq, 10, Token);
+        oldest.Items.OfType<StepHeaderItem>().Select(Shown).ShouldBe([(1, "developer", "developer", "fake-default", StepOutcome.HandedOff)]);
+    }
+
+    [Fact]
+    public async Task A_step_whose_reply_is_invalid_twice_fails_the_thread_and_its_header_and_retry_asks_again()
+    {
+        // AC-5: as in 3b; the cursor does not move.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(NoVerdict));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(NoVerdict));
+
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await using (view)
+        {
+            view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.OutputInvalid);
+            view.Failure.Agent.ShouldBe(new DefinitionRef(DefinitionKind.Agent, "reviewer", AgentOrigin.EveryProject));
+            view.Items.OfType<StepHeaderItem>().Last().Outcome.ShouldBe(StepOutcome.Failed);
+        }
+
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["developer", "reviewer", "reviewer"]);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[^1].UserMessage.ShouldStartWith("Your reply did not return the JSON your instructions declare.");
+        _fixture.Provider.Requests[^1].Session.ShouldBeOfType<ResumeSession>();
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("    context: fresh\n", false)]
+    [InlineData("    context: continue\n", true)]
+    [InlineData("    fresh_each_round: true\n", false)]
+    [InlineData("    fresh_each_round: false\n", true)]
+    public async Task A_step_that_begins_resumes_its_last_session_only_with_context_continue(string context, bool resumes)
+    {
+        // AC-7. In 4a a step begins once per thread, so its last execution's session is put there by hand.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "cycle.yml"), "name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n" + context);
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute($"INSERT INTO thread_step_session (thread_id, step_id, handle) VALUES ('{thread.Value}', 'reviewer', 'reviewer-earlier')");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        TurnRequest reviewer = _fixture.Provider.Requests[^1];
+        if (resumes)
+        {
+            reviewer.Session.ShouldBe(new ResumeSession("reviewer-earlier"));
+        }
+        else
+        {
+            reviewer.Session.ShouldBeOfType<NewSession>();
+            _fixture.Column("SELECT handle FROM thread_step_session WHERE step_id = 'reviewer'").ShouldNotContain("reviewer-earlier");
+        }
+    }
+
+    [Fact]
+    public async Task The_copy_is_written_with_the_thread_and_editing_or_deleting_the_files_changes_nothing()
+    {
+        // AC-4.
+        await _fixture.StartAsync();
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        ThreadId thread = await StartAsync();
+        await gate.Reached;
+
+        File.Delete(Path.Combine(HomeRoot, "agents", "reviewer.md"));
+        WorkflowFiles.Agent(HomeRoot, "developer", DeveloperReturns, body: "CHANGED");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "cycle.yml"), "name: Changed\nsteps:\n  - agent: developer\n");
+        gate.Release();
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests.Count.ShouldBe(2);
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[1].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+        _fixture.Provider.Requests[1].UserMessage.ShouldBe(ReviewerMessage);
+        WriteCommand made = _writes.Single(command => command.Ops.OfType<InsertThread>().Any());
+        WorkflowCopyRecord copy = made.Ops.OfType<InsertWorkflowCopy>().Single().Copy;
+        copy.Agents.Select(agent => agent.Name).ShouldBe(["developer", "reviewer"]);
+        copy.Name.ShouldBe("cycle");
+        _fixture.Column("SELECT name FROM thread_definition WHERE kind = 'agent' ORDER BY position").ShouldBe(["developer", "reviewer"]);
+    }
+
+    [Fact]
+    public async Task A_workflow_with_a_block_not_run_yet_is_refused_and_nothing_is_made()
+    {
+        // Section 3: a stale menu cannot start what 4b runs.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - id: ok\n    gate: { show: [developer.summary] }\n");
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:gated", Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a gate block, which Saffron runs from slice 4b.");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM thread_workflow").ShouldBe(["0"]);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_workflow_whose_agent_is_missing_is_refused_and_nothing_is_made()
+    {
+        File.Delete(Path.Combine(HomeRoot, "agents", "reviewer.md"));
+        await _fixture.StartAsync();
+
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:cycle", Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("The agent reviewer cannot be used");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Column("SELECT count(*) FROM definition_content").ShouldBe(["0"]);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_home_workflow_runs_only_home_agents_and_a_chosen_home_workflow_is_not_replaced_by_a_projects()
+    {
+        // Section 3, as an agent's skills (infosec review of 3a, M-2), and review 0001, 3a m-2.
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(project);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        string projectRoot = Path.Combine(project, AppIdentity.ProjectFolderName);
+        WorkflowFiles.Agent(projectRoot, "reviewer", ReviewerReturns, body: "PROJECT-REVIEWER");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:cycle", AgentOrigin.EveryProject, Token);
+        await WaitForAsync(result.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
+
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[1].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+        _fixture.Column("SELECT root FROM thread_definition WHERE kind = 'agent' ORDER BY position").ShouldBe(["home", "home"]);
+
+        WorkflowFiles.Write(Path.Combine(projectRoot, "workflows", "cycle.yml"), "name: Project cycle\nsteps:\n  - agent: reviewer\n");
+        (await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:cycle", AgentOrigin.Project, Token))
+            .ShouldBeOfType<ThreadStarted>();
+        File.Delete(Path.Combine(HomeRoot, "workflows", "cycle.yml"));
+        (await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:cycle", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<AgentRefused>();
+    }
+
+    [Fact]
+    public async Task A_workflow_whose_agents_carry_different_skills_of_one_name_is_refused_and_nothing_is_made()
+    {
+        // Section 3: a thread's copy holds one skill per name; a project agent's skill and a home agent's are different files.
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(project);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        string projectRoot = Path.Combine(project, AppIdentity.ProjectFolderName);
+        WorkflowFiles.Write(Path.Combine(projectRoot, "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Project notes\n---\nProject.\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Home notes\n---\nHome.\n");
+        WorkflowFiles.Write(Path.Combine(projectRoot, "agents", "developer.md"), $"---\nname: developer\ndescription: Builds\ntools: [Read]\nskills: [notes]\nreturns:\n{DeveloperReturns}---\nBuild.\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "agents", "reviewer.md"), $"---\nname: reviewer\ndescription: Reviews\ntools: [Read]\nskills: [notes]\nreturns:\n{ReviewerReturns}---\nReview.\n");
+        WorkflowFiles.Workflow(projectRoot, "both", "Both", "developer", "reviewer");
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:both", AgentOrigin.Project, Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Two of the workflow's agents carry different skills of the same name.");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_step_is_retried_in_its_session_and_a_finished_step_never_runs_again()
+    {
+        // AC-9.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Fails(RunErrorKind.ProviderError));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests.Count.ShouldBe(3);
+        TurnRequest retried = _fixture.Provider.Requests[2];
+        (await File.ReadAllTextAsync(retried.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+        retried.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
+        retried.UserMessage.ShouldBe("Continue from where you stopped. Your last tool call may already have run: check before repeating a change.");
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.outcome') = 'completed' ORDER BY seq")
+            .ShouldBe(["developer", "reviewer"]);
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.begins'), 0) FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["1", "1", "0"]);
+    }
+
+    [Fact]
+    public async Task A_failed_step_with_no_session_is_sent_its_message_again_and_the_retry_stores_none_of_it()
+    {
+        // AC-9, section 4.4.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "fake_failure")));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.RetryAsync(thread, note: "Try harder", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage + "\n\nTry harder");
+        _fixture.Provider.Requests[2].Session.ShouldBeOfType<NewSession>();
+        _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.origin') = 'retry'").ShouldBe(["Try harder"]);
+        _fixture.Column("SELECT count(*) FROM event WHERE payload_json LIKE '%What you are given%'").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task A_paused_step_resumes_in_its_session_and_the_cursor_did_not_move()
+    {
+        // AC-9.
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("Look")).Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await Threads.PauseAsync(thread, Token);
+        await WaitForAsync(thread, ThreadState.Stopped);
+
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished' ORDER BY seq")
+            .ShouldBe(["developer:completed", "reviewer:interrupted"]);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        TurnRequest resumed = _fixture.Provider.Requests[2];
+        resumed.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
+        resumed.UserMessage.ShouldBe("Carry on");
+        (await File.ReadAllTextAsync(resumed.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+    }
+
+    [Fact]
+    public async Task A_stopped_step_continues_with_its_message_when_it_has_no_session()
+    {
+        // AC-9: Stop the thread after a failure, then a message; the step is sent what it is given, then the words.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "fake_failure")));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+        await Threads.StopAsync(thread, Token);
+        await WaitForAsync(thread, ThreadState.Stopped);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage + "\n\nCarry on");
+    }
+
+    [Fact]
+    public async Task After_a_kill_mid_step_the_thread_is_failed_and_retry_runs_the_step_at_the_cursor_from_the_rebuilt_outputs()
+    {
+        // AC-9, section 4.5.
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await _fixture.StartAfterAKillAsync();
+
+        _fixture.Column("SELECT state FROM thread").ShouldBe(["failed"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.step') || ':' || json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished' ORDER BY seq")
+            .ShouldBe(["developer:completed", "reviewer:interrupted"]);
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests.Count.ShouldBe(3);
+        _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[2].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+    }
+
+    [Fact]
+    public async Task A_quit_mid_step_pauses_it_and_after_a_restart_a_message_continues_that_step()
+    {
+        // AC-9: a clean quit is a pause (decision A-11).
+        await _fixture.StartAsync();
+        TurnGate never = new();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(never));
+        ThreadId thread = await StartAsync();
+        await never.Reached;
+
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.None);
+        await WaitForAsync(thread, ThreadState.Done);
+
+        _fixture.Provider.Requests.Count.ShouldBe(3);
+        _fixture.Provider.Requests[2].Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
+        _fixture.Provider.Requests[2].ModelAlias.ShouldBe("fake-large");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_message_after_the_end_goes_to_the_last_steps_agent_in_its_session_and_the_workflow_does_not_run_again(bool restarted)
+    {
+        // AC-10, section 4.6: as the thread is in memory, and as it is read back.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+        if (restarted)
+        {
+            await _fixture.RestartAsync();
+        }
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved, "Still fine."));
+
+        (await Threads.SendAsync(thread, "One more look", Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView after = _fixture.Observe(thread))
+        {
+            await after.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
+            after.Items.OfType<StepHeaderItem>().Count().ShouldBe(2);
+        }
+
+        _fixture.Provider.Requests.Count.ShouldBe(3);
+        TurnRequest last = _fixture.Provider.Requests[2];
+        last.UserMessage.ShouldBe("One more look");
+        last.Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[1])));
+        (await File.ReadAllTextAsync(last.InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+        _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.step'), '-') FROM event WHERE kind = 'step_started' ORDER BY seq").ShouldBe(["developer", "reviewer", "-"]);
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+    }
+
+    [Fact]
+    public async Task Nothing_of_the_task_a_with_value_or_a_returned_value_is_logged_and_the_event_log_shows_a_handoff_as_its_two_ids()
+    {
+        // AC-11.
+        const string Canary = "WORKFLOW-CANARY-3f9b";
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "cycle.yml"),
+            $"name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n    with:\n      note: {Canary}-WITH\n      summary: developer.summary\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning($$"""{"summary":"{{Canary}}-RETURNED","files":[]}"""));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Canary + "-TASK", Scratchpad, "workflow:cycle", Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForAsync(thread, ThreadState.Done);
+        _fixture.Provider.Requests[1].UserMessage.ShouldContain(Canary + "-RETURNED");
+        StoredEvent handoff = new("t", 9, "s", EventKinds.Handoff, DateTimeOffset.UnixEpoch, _fixture.Column("SELECT payload_json FROM event WHERE kind = 'handoff'").Single(), null, null);
+        await _fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(_fixture.LogDirectory, Canary).ShouldBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "Cycle").ShouldBeEmpty();
+        EventProjection.ToRow(handoff).Fields.Select(field => $"{field.Name}={field.Value}").ShouldBe(["from=developer", "to=reviewer"]);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_whose_workflow_file_content_is_gone_fails_closed_before_the_provider_starts()
+    {
+        // Section 3, "What 4a must keep" (infosec, review 0001 fixes, M-1): FileMissing.
+        ThreadId thread = await RunThenChangeTheCopyAsync("DELETE FROM definition_content WHERE hash = (SELECT hash FROM thread_workflow)");
+
+        await SendAndWaitForFailedAsync(thread);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_whose_agent_file_content_is_gone_fails_closed_before_the_provider_starts()
+    {
+        ThreadId thread = await RunThenChangeTheCopyAsync("DELETE FROM definition_content WHERE hash = (SELECT hash FROM thread_definition WHERE name = 'reviewer')");
+
+        await SendAndWaitForFailedAsync(thread);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_whose_workflow_copy_no_longer_parses_fails_closed_before_the_provider_starts()
+    {
+        byte[] refused = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n    colour: red\n");
+        ThreadId thread = await RunThenChangeTheCopyAsync($"UPDATE definition_content SET bytes = X'{Convert.ToHexString(refused)}' WHERE hash = (SELECT hash FROM thread_workflow)");
+
+        await SendAndWaitForFailedAsync(thread);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_whose_agent_copy_no_longer_parses_fails_closed_before_the_provider_starts()
+    {
+        byte[] refused = System.Text.Encoding.UTF8.GetBytes("---\nname: reviewer\ndescription: Reviews\ntools: [Teleport]\n---\nBody\n");
+        ThreadId thread = await RunThenChangeTheCopyAsync(
+            $"UPDATE definition_content SET bytes = X'{Convert.ToHexString(refused)}' WHERE hash = (SELECT hash FROM thread_definition WHERE name = 'reviewer')");
+
+        await SendAndWaitForFailedAsync(thread);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_whose_cursor_is_damaged_fails_closed_before_the_provider_starts()
+    {
+        ThreadId thread = await RunThenChangeTheCopyAsync("UPDATE thread_workflow SET cursor = '{\"path\":[7]}'");
+
+        await SendAndWaitForFailedAsync(thread);
+    }
+
+    private static (int, string, string, string, StepOutcome) Shown(StepHeaderItem header) => (header.Number, header.Step, header.Agent, header.Model, header.Outcome);
+
+    private static string SessionOf(TurnRequest request) => request.Session switch
+    {
+        NewSession fresh => fresh.Id.ToString(),
+        ResumeSession resumed => resumed.Handle,
+        _ => throw new InvalidOperationException("No session."),
+    };
+
+    private async Task<ThreadId> StartAsync()
+    {
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:cycle", Token);
+        return result.ShouldBeOfType<ThreadStarted>().Id;
+    }
+
+    private async Task<(ThreadId Thread, ThreadView View)> RunAsync(ThreadState state)
+    {
+        ThreadId thread = await StartAsync();
+        ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(state);
+        return (thread, view);
+    }
+
+    private async Task WaitForAsync(ThreadId thread, ThreadState state)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(state);
+    }
+
+    /// <summary>A workflow thread that ran to its end; then, with the engine stopped, <paramref name="change"/> made to its stored copy, and a new launch.</summary>
+    private async Task<ThreadId> RunThenChangeTheCopyAsync(string change)
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+        await _fixture.Engine.StopAsync(Token);
+        _fixture.Execute(change);
+        await _fixture.StartAsync();
+        return thread;
+    }
+
+    /// <summary>
+    /// Sends a message. A provider turn is queued, so a turn that wrongly runs (as the assistant, with every tool) ends Done
+    /// rather than hanging; the thread must fail with nothing started and no Retry.
+    /// </summary>
+    private async Task SendAndWaitForFailedAsync(ThreadId thread)
+    {
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved, "Ran."));
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            (await Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.None);
+            await view.WaitForTurnAsync(userMessages: 2, ThreadState.Failed);
+            view.Failure.ShouldNotBeNull().CanRetry.ShouldBeFalse();
+        }
+
+        _fixture.Provider.Requests.Count.ShouldBe(2);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') || ':' || json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'")
+            .ShouldBe(["workflow_copy_unreadable:workflow_copy_unreadable"]);
+    }
+}

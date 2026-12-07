@@ -93,6 +93,9 @@ public static class RunSentences
 
         // PLACEHOLDER (DQ-127, feature 0007): no frame; review 0001, 3a M-1.
         RunErrorKind.AgentCopyUnreadable => "Saffron can't read this thread's copy of its agent. Start a new thread to run the agent.",
+
+        // Placeholder, designer question DQ-147 (feature 0013, section 3): no frame.
+        RunErrorKind.WorkflowCopyUnreadable => "Saffron can't read this thread's copy of its workflow. Start a new thread to run the workflow.",
         _ => "The run stopped.",
     };
 
@@ -109,7 +112,7 @@ public static class RunSentences
     /// </summary>
     public static bool CardLeadsToProviders(RunErrorKind kind) =>
         kind is not (RunErrorKind.FolderUnsafe or RunErrorKind.SandboxUnavailable or RunErrorKind.WorkspaceMissing or RunErrorKind.SandboxCheckoutGit
-            or RunErrorKind.AgentCopyUnreadable);
+            or RunErrorKind.AgentCopyUnreadable or RunErrorKind.WorkflowCopyUnreadable);
 
     /// <summary>The failure card's title in a single-agent thread (ThreadCards, DQ-32). A workflow step's card is WsFailed's.</summary>
     public const string FailureTitle = "The run stopped";

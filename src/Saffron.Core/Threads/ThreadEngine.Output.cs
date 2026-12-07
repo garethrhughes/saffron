@@ -43,7 +43,7 @@ internal sealed partial class ThreadEngine
             }
 
             CloseOpenCalls(entry, stepExecutionId, ops);
-            StepFinishedPayload missed = new(StepOutcomes.OutputInvalid, Problems: problems);
+            StepFinishedPayload missed = WithStep(entry, new StepFinishedPayload(StepOutcomes.OutputInvalid, Problems: problems));
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(missed, EventJson.Default.StepFinishedPayload), stepExecutionId)));
             entry.FinishedCalls = 0;
             entry.OpenCalls.Clear();
@@ -53,10 +53,7 @@ internal sealed partial class ThreadEngine
                 JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, AskAgainText(problems), Origin: MessageOrigins.AskedAgain), EventJson.Default.MessagePayload),
                 stepExecutionId: null);
             ops.Add(new AppendEvent(asked));
-            ops.Add(new AppendEvent(NewEvent(
-                entry, EventKinds.StepStarted,
-                JsonSerializer.Serialize(new StepStartedPayload(entry.Agent?.Name ?? AgentName, entry.ModelAlias, runId.Value, entry.Agent?.Hash, attempt), EventJson.Default.StepStartedPayload),
-                nextStep)));
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, attempt), nextStep)));
             Post(entry, new ItemsAppended([new AskedAgainItem(asked.Seq, asked.At)]));
             OutputAskedAgain(logger, problems.Count, attempt);
             written = Queue(new WriteCommand(ops, Flush: true));

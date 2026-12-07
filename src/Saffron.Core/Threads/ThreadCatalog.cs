@@ -175,6 +175,18 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public ThreadCopyRecord? UnreadableCopy { get; set; }
 
+    /// <summary>
+    /// The workflow the thread runs, from its copy (feature 0013, section 4.1): its steps, cursor, outputs and step sessions.
+    /// <see cref="Agent"/> is then the agent of the step that runs, or after the end of the last step.
+    /// </summary>
+    public ThreadWorkflow? Workflow { get; set; }
+
+    /// <summary>
+    /// The thread's copy of its workflow when that copy can no longer be read (feature 0013, section 3; infosec, review 0001
+    /// fixes, M-1): the thread is a workflow thread, never the assistant. Every turn fails before the provider is started, with no tools.
+    /// </summary>
+    public WorkflowCopyRecord? UnreadableWorkflow { get; set; }
+
     /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
     public string ProviderId { get; init; } = string.Empty;
 

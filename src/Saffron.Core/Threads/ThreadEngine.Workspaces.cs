@@ -103,11 +103,12 @@ internal sealed partial class ThreadEngine
     /// DQ-54: a start cancelled before its thread is written returns <see cref="ThreadStartCancelled"/>, with nothing
     /// made: a worktree git finished making is removed again.
     /// </summary>
-    private async Task<StartThreadResult> StartProjectOrCancelAsync(ProjectSource source, string text, Placement? placement, Definitions.LoadedAgent? agent, CancellationToken cancellationToken)
+    private async Task<StartThreadResult> StartProjectOrCancelAsync(
+        ProjectSource source, string text, Placement? placement, Definitions.LoadedAgent? agent, CancellationToken cancellationToken, Definitions.LoadedWorkflow? workflow = null)
     {
         try
         {
-            return await StartProjectAsync(source, text, placement, agent, cancellationToken).ConfigureAwait(false);
+            return await StartProjectAsync(source, text, placement, agent, workflow, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -116,7 +117,8 @@ internal sealed partial class ThreadEngine
         }
     }
 
-    private async Task<StartThreadResult> StartProjectAsync(ProjectSource source, string text, Placement? placement, Definitions.LoadedAgent? agent, CancellationToken cancellationToken)
+    private async Task<StartThreadResult> StartProjectAsync(
+        ProjectSource source, string text, Placement? placement, Definitions.LoadedAgent? agent, Definitions.LoadedWorkflow? workflow, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (projects.Find(source.ProjectId) is not ProjectRecord project || !projects.IsAvailable(project))
@@ -140,7 +142,7 @@ internal sealed partial class ThreadEngine
             RepositoryFacts? facts = (probe as Repository)?.Facts;
             WorkspaceRecord checkout = new(id, WorkspaceKind.Checkout, project.Path, facts?.TopLevel, facts?.GitDirectory, facts?.CommonDirectory, null, null, null, now);
             cancellationToken.ThrowIfCancellationRequested();
-            StartThreadResult started = await CreateThreadAsync(new NewThread(source, text, approval, id, now, project.Id, checkout, [], agent), () => Task.CompletedTask).ConfigureAwait(false);
+            StartThreadResult started = await CreateThreadAsync(new NewThread(source, text, approval, id, now, project.Id, checkout, [], agent, workflow), () => Task.CompletedTask).ConfigureAwait(false);
             WorkspaceMade(logger, WorkspaceKind.Checkout, watch.ElapsedMilliseconds);
             return started;
         }
@@ -168,7 +170,7 @@ internal sealed partial class ThreadEngine
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return await StartWorktreeAsync(new NewThread(source, text, approval, id, now, project.Id, null, [], agent), project, repository, chosen, watch, cancellationToken).ConfigureAwait(false);
+        return await StartWorktreeAsync(new NewThread(source, text, approval, id, now, project.Id, null, [], agent, workflow), project, repository, chosen, watch, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Section 4.1's order of writes: the pending record, the worktree, then the thread with its workspace and the record cleared.</summary>

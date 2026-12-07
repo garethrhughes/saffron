@@ -399,6 +399,12 @@ public static class EventProjection
                     }
 
                     break;
+                case EventKinds.Handoff:
+                    // Feature 0013, AC-11: the two step ids, nothing else.
+                    HandoffPayload handoff = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.HandoffPayload)!;
+                    fields.Add(new EventLogField("from", handoff.From));
+                    fields.Add(new EventLogField("to", handoff.To));
+                    break;
                 case EventKinds.Usage:
                     UsagePayload usage = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.UsagePayload)!;
                     fields.Add(Number("input_tokens", usage.InputTokens));

@@ -65,12 +65,14 @@ public sealed class RunSentencesTests
         { RunErrorKind.WorkspaceMissing, "This thread's folder was moved or deleted.", false },
         { RunErrorKind.SandboxCheckoutGit, "Claude Code can't run commands in your own checkout with this version. Start a New worktree thread to run commands.", false },
         { RunErrorKind.AgentCopyUnreadable, "Saffron can't read this thread's copy of its agent. Start a new thread to run the agent.", false },
+        { RunErrorKind.WorkflowCopyUnreadable, "Saffron can't read this thread's copy of its workflow. Start a new thread to run the workflow.", false },
     };
 
     [Fact]
     public void A_card_for_a_copy_that_cannot_be_read_does_not_lead_to_providers()
     {
         RunSentences.CardLeadsToProviders(RunErrorKind.AgentCopyUnreadable).ShouldBeFalse();
+        RunSentences.CardLeadsToProviders(RunErrorKind.WorkflowCopyUnreadable).ShouldBeFalse();
     }
 
     [Theory]

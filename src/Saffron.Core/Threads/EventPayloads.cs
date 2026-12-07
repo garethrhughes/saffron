@@ -146,7 +146,7 @@ public sealed record DecisionPayload(string CallId, long? RequestSeq, string Out
 /// <param name="Step">Feature 0013, section 4.2: the workflow step's id; null for a one-agent thread and a message after a workflow's end.</param>
 /// <param name="Path">With <paramref name="Step"/>: where the step is in the workflow, an index per level.</param>
 /// <param name="Begins">True when this starts a new execution of <paramref name="Step"/> (the thread's start or a handoff); a retry or resume does not.</param>
-/// <param name="Given">With <paramref name="Begins"/>: the size in characters of the message the step was sent, which the step's blob holds.</param>
+/// <param name="Given">With <paramref name="Begins"/>: the size in characters of the message the step was sent. The message itself is not stored (feature 0013, section 4.2).</param>
 public sealed record StepStartedPayload(
     string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,
     int? Given = null);
@@ -238,6 +238,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(PendingWorkspace))]
 [JsonSerializable(typeof(RuntimeSetting))]
 [JsonSerializable(typeof(Git.GitConsent))]
+[JsonSerializable(typeof(string))]
 public sealed partial class EventJson : JsonSerializerContext;
 
 /// <summary>The names error kinds have in an <c>error</c> event: the enum's name in snake case.</summary>
