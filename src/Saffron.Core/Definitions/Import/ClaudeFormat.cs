@@ -48,6 +48,9 @@ internal static partial class ClaudeFormat
         ["Bash"] = "Bash",
     };
 
+    /// <summary>The same map for <c>disallowedTools</c>, whatever the case: a restriction is never lost to spelling.</summary>
+    private static readonly Dictionary<string, string> ForbiddenNames = new Dictionary<string, string>(ToolNames, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The role table (section 2, G14): an agent's <c>returns:</c> block by its name, as YAML lines under <c>returns:</c>.</summary>
     private static readonly Dictionary<string, string> Roles = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -151,9 +154,9 @@ internal static partial class ClaudeFormat
         HashSet<string> forbidden = new(StringComparer.Ordinal);
         if (front.Value("disallowedTools") is YamlNode disallowed)
         {
-            foreach (string tool in ToolList(disallowed))
+            foreach (string entry in ToolList(disallowed))
             {
-                forbidden.Add(ToolNames.TryGetValue(tool, out string? saffron) ? saffron : tool);
+                forbidden.Add(ForbiddenTool(entry, disallowed));
             }
         }
 
@@ -326,6 +329,23 @@ internal static partial class ClaudeFormat
         return description;
     }
 
+    /// <summary>
+    /// The Saffron tool one <c>disallowedTools</c> entry forbids, failing closed (review 0001, 3c M-1): a rule on part of a
+    /// tool (a name followed by a pattern in brackets) forbids all of it, the name is matched whatever its case, and an entry that is not a
+    /// tool name at all refuses the agent rather than dropping a restriction.
+    /// </summary>
+    private static string ForbiddenTool(string entry, YamlNode node)
+    {
+        Match match = ForbiddenEntry().Match(entry);
+        if (!match.Success)
+        {
+            throw new DefinitionFormatException(FrontMatter.FileLine(node), "disallowedTools has an entry that is not a tool name.");
+        }
+
+        string tool = match.Groups["tool"].Value;
+        return ForbiddenNames.TryGetValue(tool, out string? saffron) ? saffron : tool;
+    }
+
     /// <summary>Claude's <c>tools:</c>: <c>A, B</c> as one value, or a list.</summary>
     private static IEnumerable<string> ToolList(YamlNode node) => node switch
     {
@@ -345,6 +365,9 @@ internal static partial class ClaudeFormat
 
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
+
+    [GeneratedRegex(@"^(?<tool>[A-Za-z][A-Za-z0-9_]*)(?:\([^()]*\))?$", RegexOptions.CultureInvariant)]
+    private static partial Regex ForbiddenEntry();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex WhitespaceRun();

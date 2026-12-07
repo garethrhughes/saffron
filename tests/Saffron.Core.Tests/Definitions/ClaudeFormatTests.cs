@@ -264,4 +264,66 @@ public sealed class ClaudeFormatTests
         Parsed(converted.Plain).Tools.ShouldBe(["Read"]);
         converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.ToolsNarrowed, "developer", "Write, Bash"));
     }
+
+    /// <summary>Front matter strict YAML refuses (an unquoted ": " in the description), so the loose reading is used.</summary>
+    private static string Loose(string keys) =>
+        "---\nname: developer\ndescription: Use for work: porting a design.\n" + keys + "\n---\n\nBody.\n";
+
+    [Fact]
+    public void A_block_list_of_forbidden_tools_read_the_loose_way_still_forbids_them_review_3c_M1()
+    {
+        ConvertedAgent converted = Convert(Loose("disallowedTools:\n  - Bash\n  - Write"));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read", "Grep", "Glob", "Edit"]);
+    }
+
+    [Fact]
+    public void An_unindented_block_list_of_forbidden_tools_read_the_loose_way_still_forbids_them_review_3c_M1()
+    {
+        ConvertedAgent converted = Convert(Loose("disallowedTools:\n- Bash\n- MultiEdit"));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read", "Grep", "Glob", "Write"]);
+    }
+
+    [Fact]
+    public void A_block_list_of_tools_read_the_loose_way_gives_exactly_those_tools_review_3c_M1()
+    {
+        ConvertedAgent converted = Convert(Loose("tools:\n  - Read\n  - 'Grep'\n  - WebFetch"));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read", "Grep"]);
+    }
+
+    [Fact]
+    public void A_key_whose_indented_lines_mix_list_items_and_text_is_refused_review_3c_M1()
+    {
+        Should.Throw<DefinitionFormatException>(() => Convert(Loose("disallowedTools:\n  - Bash\n  Write")));
+    }
+
+    [Theory]
+    [InlineData("disallowedTools: Bash - Write")]
+    [InlineData("disallowedTools: -Bash")]
+    [InlineData("disallowedTools: [Bash, Write tool]")]
+    public void A_forbidden_tool_saffron_cannot_recognise_refuses_the_agent_review_3c_M1(string line)
+    {
+        Should.Throw<DefinitionFormatException>(() => Convert(Developer.Replace("color: green", line, StringComparison.Ordinal)))
+            .Message.ShouldContain("disallowedTools");
+    }
+
+    [Theory]
+    [InlineData("disallowedTools: Bash(git push:*)")]
+    [InlineData("disallowedTools: bash")]
+    public void A_partial_or_differently_cased_forbidden_tool_forbids_the_whole_tool_review_3c_M1(string line)
+    {
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", line, StringComparison.Ordinal));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read", "Grep", "Glob", "Edit", "Write"]);
+    }
+
+    [Fact]
+    public void A_forbidden_tool_saffron_does_not_have_changes_nothing()
+    {
+        ConvertedAgent converted = Convert(Developer.Replace("color: green", "disallowedTools: WebFetch, mcp__github__push", StringComparison.Ordinal));
+
+        Parsed(converted.Plain).Tools.ShouldBe(["Read", "Grep", "Glob", "Edit", "Write", "Bash"]);
+    }
 }

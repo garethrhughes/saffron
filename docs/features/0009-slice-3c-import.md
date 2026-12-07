@@ -290,7 +290,9 @@ data inventory gains the `definition_import` row with the build.
 - Claude-format front matter is not always YAML: `design.md` and `infosec.md` have a description with an unquoted
   `: ` in it, which strict YAML refuses and the other tool accepts. The importer reads such front matter as plain
   `key: value` lines (`LooseFrontMatterReader`), only after YAML fails to parse it and never after one of the reader's
-  own refusals (alias, depth, size). Saffron's own files stay strict.
+  own refusals (alias, depth, size). Saffron's own files stay strict. The loose reading takes `- item` lines under a
+  key with no value as a list (review 0001, 3c M-1: they had been glued into one value, so a block list of
+  `disallowedTools` forbade nothing); a key whose lines mix items and text is refused.
 - The vendor-words rule (`VendorWordsTests`) keeps the CLI's name out of Core, so the planner does not name the hidden
   folder: a folder with no `agents/` is read through its one hidden subfolder that has `agents/`.
 - A target root is writable only when its parent exists (a project folder, or the home folder).
@@ -302,7 +304,7 @@ that should not be. Semgrep was not run by the reviewer; the CI Semgrep job cove
 
 | # | Finding | Fix |
 |---|---|---|
-| M-1 | Saffron's own `.saffron` could be the source, read with the other tool's default (no `tools:` = every tool); `disallowedTools` and `permissionMode` were dropped | The planner passes over `.saffron` and `.saffron-*` as the hidden source and refuses one picked itself (`AlreadySaffron`); `disallowedTools` is subtracted and `permissionMode: plan` keeps only Read, Grep, Glob, each with a `ToolsNarrowed` notice ("reviewer does not get Bash: its file forbids them.") |
+| M-1 | Saffron's own `.saffron` could be the source, read with the other tool's default (no `tools:` = every tool); `disallowedTools` and `permissionMode` were dropped | The planner passes over `.saffron` and `.saffron-*` as the hidden source and refuses one picked itself (`AlreadySaffron`); `disallowedTools` is subtracted and `permissionMode: plan` keeps only Read, Grep, Glob, each with a `ToolsNarrowed` notice ("reviewer does not get Bash: its file forbids them."). Fail closed (review 0001, 3c M-1): a `disallowedTools` entry is matched whatever its case, a rule on part of a tool (`Bash(git push:*)`) forbids the whole tool, and an entry that is not a tool name refuses the agent with a problem ("disallowedTools has an entry that is not a tool name.") |
 | L-1 | An unreadable file or folder faulted the preview silently | `UnauthorizedAccessException` is a file's problem; a folder that cannot be listed is `FolderUnreadable`; the UI flow ends in a dialog with the reason whatever fails, never an exception's message |
 | L-2 | A pipe hung the preview; the read was not bounded | Every read in the planner asks the statx reader whether the path is a regular file (a problem otherwise, never opened); every read stops one byte past its limit |
 | L-3 | A write could replace a file that appeared, or delete a skill that changed, in the window before it | A new agent's move does not overwrite; a skill folder is replaced only when its manifest hash, checked after it is moved aside, is the one written, and put back otherwise |
