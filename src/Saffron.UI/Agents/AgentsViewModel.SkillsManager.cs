@@ -202,7 +202,7 @@ public sealed partial class AgentsViewModel
     }
 
     [RelayCommand]
-    private void Duplicate() => LeaveThen(() => _ = DuplicateCoreAsync());
+    private void Duplicate() => SwitchThen(() => _ = DuplicateCoreAsync());
 
     private async Task DuplicateCoreAsync()
     {
@@ -296,7 +296,7 @@ public sealed partial class AgentsViewModel
     }
 
     [RelayCommand]
-    private void ImportAgain() => LeaveThen(() => _ = ImportAgainCoreAsync());
+    private void ImportAgain() => SwitchThen(() => _ = ImportAgainCoreAsync());
 
     private async Task ImportAgainCoreAsync()
     {

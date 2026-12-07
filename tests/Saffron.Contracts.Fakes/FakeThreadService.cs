@@ -279,12 +279,20 @@ public sealed class FakeThreadService : IThreadService
     public Task<DefinitionDocument?> ReadDefinitionAsync(ThreadSource place, DefinitionRef definition, CancellationToken cancellationToken) =>
         Task.FromResult(DefinitionFiles.GetValueOrDefault(definition));
 
-    public Task<DefinitionSaveResult> SaveDefinitionAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
+    /// <summary>When set, a save of a definition waits for it once asked, as a save waits on the command lease while a command runs in the project.</summary>
+    public TaskCompletionSource? SaveHold { get; set; }
+
+    public async Task<DefinitionSaveResult> SaveDefinitionAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
     {
         DefinitionSaves.Add((place, definition, text, version));
+        if (SaveHold is { } hold)
+        {
+            await hold.Task.ConfigureAwait(false);
+        }
+
         if (SaveResult is { } result)
         {
-            return Task.FromResult(result);
+            return result;
         }
 
         string saved = text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -293,7 +301,7 @@ public sealed class FakeThreadService : IThreadService
             DefinitionFiles[definition] = document with { Text = text, Version = saved, Problem = null };
         }
 
-        return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(definition, saved));
+        return new DefinitionSaved(definition, saved);
     }
 
     public Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken)

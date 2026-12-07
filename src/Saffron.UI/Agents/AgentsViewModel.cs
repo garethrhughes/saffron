@@ -453,7 +453,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(DiscardCommand))]
     public partial bool IsSaving { get; private set; }
 
     /// <summary>The destination is shown: read the place's list again and take Ctrl+S. Call on the UI thread.</summary>
@@ -503,13 +503,30 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public void LeaveThen(Action leave)
     {
         ArgumentNullException.ThrowIfNull(leave);
-        if (!IsDirty)
+        if (!IsDirty || IsSaving)
         {
+            // While a save is on its way there is nothing to discard: the destination is left, the file stays open, and
+            // the save lands on it (review 0001, 3d M3).
             leave();
             return;
         }
 
         _ = AskThenAsync(leave);
+    }
+
+    /// <summary>
+    /// Opens another file (or makes one) in place of the open one: as <see cref="LeaveThen"/>, but nothing while a save
+    /// is on its way, so the save's result has its own file to land on and Discard cannot undo what it writes (review 0001,
+    /// 3d M3). Call on the UI thread.
+    /// </summary>
+    private void SwitchThen(Action open)
+    {
+        if (IsSaving)
+        {
+            return;
+        }
+
+        LeaveThen(open);
     }
 
     public void Dispose()
@@ -627,7 +644,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             return;
         }
 
-        LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, row.Path, _rowHidden));
+        SwitchThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, row.Path, _rowHidden));
     }
 
     [RelayCommand]
@@ -677,7 +694,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 CancelAddFile();
                 FillSkill(folder);
-                LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, path, _rowHidden));
+                SwitchThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, path, _rowHidden));
             }
 
             done.SetResult();
@@ -725,7 +742,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             return Task.CompletedTask;
         }
 
-        LeaveThen(() => _ = OpenAsync(row));
+        SwitchThen(() => _ = OpenAsync(row));
         return Task.CompletedTask;
     }
 
@@ -869,6 +886,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         }
 
         IsSaving = true;
+        // The file this save is for: its result is applied to it only (review 0001, 3d M3).
+        int load = Volatile.Read(ref _loads);
         string text = Text;
         string version = _version;
         // A skill's other files save into their own file inside the skill's folder; SKILL.md is the skill's definition (feature 0011).
@@ -880,6 +899,14 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         _services.Ui.Post(() =>
         {
             IsSaving = false;
+            if (load != Volatile.Read(ref _loads))
+            {
+                // Another file was opened while the save waited (the text was typed back to the saved one, and a list
+                // read again opened another): the save is done on disk and is nothing to the file now open.
+                done.SetResult();
+                return;
+            }
+
             if (result is DefinitionSaved saved)
             {
                 _savedText = text;
@@ -931,7 +958,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         await done.Task.ConfigureAwait(false);
     }
 
-    private bool CanDiscard() => IsDirty;
+    private bool CanDiscard() => IsDirty && !IsSaving;
 
     /// <summary>Puts the text as saved back, without asking: the user chose it beside Save (DQ-88).</summary>
     [RelayCommand(CanExecute = nameof(CanDiscard))]
@@ -951,18 +978,18 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task ReloadAsync()
     {
-        return Document is { } document && _documentPlace is { } place
+        return !IsSaving && Document is { } document && _documentPlace is { } place
             ? OpenAsync(document.Ref, _rowProblem, place, document.File, _rowHidden)
             : Task.CompletedTask;
     }
 
     /// <summary>"New agent", at the end of the Agents list: makes one from its template and opens it (feature 0011).</summary>
     [RelayCommand]
-    private void NewAgent() => LeaveThen(() => _ = NewCoreAsync(skill: false));
+    private void NewAgent() => SwitchThen(() => _ = NewCoreAsync(skill: false));
 
     /// <summary>"New skill", at the end of the Skills list.</summary>
     [RelayCommand]
-    private void NewSkill() => LeaveThen(() => _ = NewCoreAsync(skill: true));
+    private void NewSkill() => SwitchThen(() => _ = NewCoreAsync(skill: true));
 
     private async Task NewCoreAsync(bool skill)
     {

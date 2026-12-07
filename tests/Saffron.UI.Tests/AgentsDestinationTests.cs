@@ -515,6 +515,87 @@ public sealed class AgentsDestinationTests : IDisposable
         Agents.Unreadable.ShouldBe(AgentsViewModel.FileCannotBeRead);
     }
 
+    private static readonly DefinitionRef Architect = new(DefinitionKind.Agent, "architect", AgentOrigin.Project);
+
+    private const string ArchitectText = "---\nname: architect\ndescription: Plans.\n---\n";
+
+    /// <summary>Review 0001, 3d M3: a save waiting on the command lease is applied to the file it was for, whatever is open when it lands.</summary>
+    [Fact]
+    public async Task A_save_that_lands_after_another_file_opened_leaves_that_file_alone()
+    {
+        Threads.DefinitionFiles[Architect] = new DefinitionDocument(Architect, ".saffron/agents/architect.md", ArchitectText, "architect-v1", null);
+        await ShowAsync();
+        string saved = Agents.Text;
+        Threads.SaveHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Agents.Text += "\nMore.\n";
+        Task save = Agents.SaveCommand.ExecuteAsync(null);
+
+        // Typed back to the text as saved, nothing is unsaved, so a list read again may open another file.
+        Agents.Text = saved;
+        await Agents.RefreshAsync(Architect);
+        await _harness.Ui.Until(() => Agents.Name == "architect");
+        Threads.SaveHold.SetResult();
+        await save;
+
+        (Agents.Name, Agents.Text, Agents.IsDirty, Agents.Line).ShouldBe(("architect", ArchitectText, false, SaveLine.Saved));
+        Agents.Text += "Plans more.\n";
+        await Agents.SaveCommand.ExecuteAsync(null);
+        Threads.DefinitionSaves[^1].ShouldBe((new ProjectSource("saffron"), Architect, ArchitectText + "Plans more.\n", "architect-v1"));
+    }
+
+    /// <summary>Review 0001, 3d M3: choosing another file while a save waits does nothing; the save lands on its own file.</summary>
+    [Fact]
+    public async Task Choosing_another_file_while_a_save_waits_does_nothing_and_the_save_lands_on_its_own_file()
+    {
+        Threads.DefinitionFiles[Architect] = new DefinitionDocument(Architect, ".saffron/agents/architect.md", ArchitectText, "architect-v1", null);
+        await ShowAsync();
+        Threads.SaveHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Agents.Text += "\nMore.\n";
+        string edited = Agents.Text;
+        Task save = Agents.SaveCommand.ExecuteAsync(null);
+
+        DefinitionRowViewModel architect = Agents.Agents.Single(row => row.Ref == Architect);
+        architect.SelectCommand.Execute(architect);
+        bool asked = _harness.Dialogs.Current is not null;
+        Threads.SaveHold.SetResult();
+        await save;
+
+        (asked, Agents.Name, Agents.Text, Agents.IsDirty, Agents.Line, architect.IsSelected).ShouldBe((false, "developer", edited, false, SaveLine.Saved, false));
+    }
+
+    /// <summary>Review 0001, 3d M3: Discard while a save waits put the old text back, and the save then wrote the new text anyway.</summary>
+    [Fact]
+    public async Task Discard_is_not_available_while_a_save_waits()
+    {
+        await ShowAsync();
+        Threads.SaveHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Agents.Text += "\nMore.\n";
+        Task save = Agents.SaveCommand.ExecuteAsync(null);
+
+        bool canDiscard = Agents.DiscardCommand.CanExecute(null);
+        Threads.SaveHold.SetResult();
+        await save;
+
+        canDiscard.ShouldBeFalse();
+    }
+
+    /// <summary>Review 0001, 3d M3: leaving the destination while a save waits does not ask; the save lands on its file.</summary>
+    [Fact]
+    public async Task Leaving_the_destination_while_a_save_waits_goes_without_asking_and_the_save_still_lands()
+    {
+        await ShowAsync();
+        Threads.SaveHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Agents.Text += "\nMore.\n";
+        Task save = Agents.SaveCommand.ExecuteAsync(null);
+
+        Rail(RailDestination.Workspace);
+        (bool asked, RailDestination at) = (_harness.Dialogs.Current is not null, _shell.SelectedDestination);
+        Threads.SaveHold.SetResult();
+        await save;
+
+        (asked, at, Agents.IsDirty).ShouldBe((false, RailDestination.Workspace, false));
+    }
+
     [Theory]
     [InlineData(DefinitionSaveRefusal.NameTaken, "already there")]
     [InlineData(DefinitionSaveRefusal.Gone, "no longer there")]
