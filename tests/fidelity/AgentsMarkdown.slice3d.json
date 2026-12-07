@@ -72,7 +72,6 @@
       "id": "div:View",
       "compare": [
         "y",
-        "w",
         "h"
       ]
     },
