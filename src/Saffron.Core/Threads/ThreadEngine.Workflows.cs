@@ -491,6 +491,7 @@ internal sealed partial class ThreadEngine
         HandOffUndo undo;
         List<WriteOp> closes = [];
         List<ThreadItem> shown = [];
+        StepHeaderItem? handedOff;
         long firstSeq;
         using (entry.Enter())
         {
@@ -522,7 +523,7 @@ internal sealed partial class ThreadEngine
                 shown.Add(returnedItem);
             }
 
-            WriteHandOff(entry, workflow, returned, stepExecutionId, ops);
+            handedOff = WriteHandOff(entry, workflow, returned, stepExecutionId, ops);
             turn.Approval = approval;
             entry.FinishedCalls = 0;
             entry.ReplyStarted = false;
@@ -558,13 +559,22 @@ internal sealed partial class ThreadEngine
 
         using (entry.Enter())
         {
-            // An observer that subscribed after the handoff's seqs were given out read them from the store: it is not told twice.
-            foreach (ThreadSubscription subscriber in entry.Subscribers.Where(subscriber => subscriber.Watermark < firstSeq))
+            // One change, one batch (re-review of 4a's second round, suggestion 1): the step's returned block, the next
+            // step's header, the finishing step's header handed off, and the composer. An observer that subscribed after the
+            // handoff's seqs were given out read the rows from the store: it is told of the composer only, never twice.
+            ComposerChanged composer = new(Composer(entry));
+            List<ThreadDelta> rows = [new ItemsAppended(shown)];
+            if (handedOff is not null)
             {
-                subscriber.Post(new ItemsAppended(shown));
+                rows.Add(new ItemReplaced(handedOff));
             }
 
-            Post(entry, new ComposerChanged(Composer(entry)));
+            rows.Add(composer);
+            foreach (ThreadSubscription subscriber in entry.Subscribers)
+            {
+                subscriber.Post(subscriber.Watermark < firstSeq ? rows : [composer]);
+            }
+
             HandedOff(logger, entry.Workflow!.Cursor + 1, entry.Workflow.Steps.Count);
         }
 
@@ -576,19 +586,30 @@ internal sealed partial class ThreadEngine
     /// output kept, its header handed off, the <c>handoff</c> event and the cursor, and the thread pointed at the next step,
     /// whose context is applied as it begins. Under the thread's lock.
     /// </summary>
-    private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, JsonElement returned, string stepExecutionId, List<WriteOp> ops)
+    /// <returns>
+    /// The finishing step's header, handed off, for the caller to post once the write is stored; null when it has none. It
+    /// is not posted here: a refused write must never have shown it handed off (re-review of 4a's second round, N-1).
+    /// </returns>
+    private StepHeaderItem? WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, JsonElement returned, string stepExecutionId, List<WriteOp> ops)
     {
         AgentBlock from = workflow.Running!;
         workflow.Outputs[from.StepId] = returned.Clone();
-        MarkHeader(entry, StepOutcome.HandedOff);
+        StepHeaderItem? handedOff = workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
+        workflow.Header = handedOff;
         workflow.Cursor++;
         AgentBlock to = workflow.Running!;
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.StepId, to.StepId), EventJson.Default.HandoffPayload), stepExecutionId)));
         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
         PrepareStep(entry, begins: true, ops);
+        return handedOff;
     }
 
     /// <summary>What a handoff changes in memory, as it was before, to put back when the store refuses it (review of 4a, item 5).</summary>
+    /// <remarks>
+    /// The seqs the refused handoff numbered (its events and the next step's start) are not given back: the next event takes
+    /// the seq after them, and the gap is intended. Nothing reads seq as contiguous; every reader orders by it and pages from
+    /// a seq it was given (infosec, re-review of 4a's second round).
+    /// </remarks>
     private sealed class HandOffUndo
     {
         private readonly ThreadWorkflow _workflow;

@@ -293,7 +293,9 @@ internal sealed partial class ThreadEngine(
             {
                 using (entry.Enter())
                 {
-                    if (entry.Turn is ActiveTurn turn)
+                    // A turn whose task ended without taking itself off the thread (it threw past its end) is not
+                    // running: waiting on it again would loop here for ever (re-review of 4a, item 2).
+                    if (entry.Turn is ActiveTurn { Completion.IsCompleted: false } turn)
                     {
                         turn.Stop(StopReason.Quit);
                         stopping.Add(turn.Completion);

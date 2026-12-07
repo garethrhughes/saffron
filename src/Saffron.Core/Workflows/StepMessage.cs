@@ -5,10 +5,15 @@ using System.Text.Json;
 namespace Saffron.Core.Workflows;
 
 /// <summary>
-/// What a workflow step is sent (feature 0013, section 4.3, AC-6): the thread's task, then each <c>with:</c> value under
-/// its name, in a fence of its own. Confidential (task text and returned fields): never logged, and never stored; a step's
-/// <c>step_started</c> keeps only its size.
+/// What a workflow step is sent (feature 0013, section 4.3, AC-6): with <c>with:</c> values, the heading, the data line and
+/// each value under its name in a fence of its own, then the thread's task under its own heading, last; with none, the task
+/// alone. Confidential (task text and returned fields): never logged, and never stored; a step's <c>step_started</c> keeps
+/// only its size.
 /// </summary>
+/// <remarks>
+/// The task comes last (re-review of 4a's second round, infosec NF-1) so that nothing in it, a fence or an HTML block it
+/// leaves open, can hold the message's own layout: nothing of the layout follows it. The task is never parsed.
+/// </remarks>
 public static class StepMessage
 {
     /// <summary>The most of one value a step is sent, in UTF-16 characters (64 Ki).</summary>
@@ -18,6 +23,9 @@ public static class StepMessage
     public const int MaxMessageCharacters = 256 * 1024;
 
     public const string Heading = "## What you are given";
+
+    /// <summary>The heading the task follows when the step is given values.</summary>
+    public const string TaskHeading = "## Your task";
 
     /// <summary>
     /// The line under the heading (infosec, review of 4a, I-1): a value may be another step's reply, so it is marked as
@@ -30,23 +38,24 @@ public static class StepMessage
 
     public const string CutNote = "(cut at 64 KiB)";
 
-    /// <summary>The last line of a message cut at <see cref="MaxMessageCharacters"/>, inside the cap.</summary>
+    /// <summary>The line that marks a message cut at <see cref="MaxMessageCharacters"/>, inside the cap.</summary>
     public const string MessageCutNote = "(cut at 256 KiB)";
 
     private const string ItemMark = "- ";
     private const string ItemIndent = "  ";
     private const string PartBreak = "\n\n";
     private const char Backtick = '`';
-    private const char Tilde = '~';
-    private const int MaxFenceIndent = 3;
     private const int ShortestFence = 3;
     private const string JsonInfo = "json";
 
     /// <summary>The JSON a step is shown: indented, and with letters written as themselves, for a model to read.</summary>
     private static readonly JsonWriterOptions Indented = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>The most a cut message holds before its note, so the note fits inside the cap.</summary>
-    private static readonly int CutBudget = MaxMessageCharacters - PartBreak.Length - MessageCutNote.Length;
+    /// <summary>The message's opening when the step is given values: the heading and the data line.</summary>
+    private static readonly string Opening = Heading + PartBreak + DataNote;
+
+    /// <summary>The cut note as it follows what was cut.</summary>
+    private static readonly string CutMark = PartBreak + MessageCutNote;
 
     /// <param name="resolve">A reference's value: the field of the step's latest completed execution, the task or an input; null for none.</param>
     public static string Compose(string task, AgentBlock step, Func<Reference, JsonElement?> resolve)
@@ -54,14 +63,30 @@ public static class StepMessage
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(step);
         ArgumentNullException.ThrowIfNull(resolve);
+        if (step.With.Count == 0)
+        {
+            return TaskAlone(task);
+        }
+
         List<GivenValue> values = [.. step.With.Select(given => Given(given, resolve))];
-        StringBuilder message = Opening(task, values.Count > 0);
+        string closing = PartBreak + TaskHeading + PartBreak + task;
+        StringBuilder message = new(Opening);
         foreach (GivenValue value in values)
         {
             message.Append(value.Render());
         }
 
-        return message.Length <= MaxMessageCharacters ? message.ToString() : CutToCap(task, values);
+        if (message.Length + closing.Length <= MaxMessageCharacters)
+        {
+            return message.Append(closing).ToString();
+        }
+
+        // Section 4.3: the values are cut first, so the task is sent whole; a task too long to follow even the opening and
+        // the note is sent without the values, the note after it.
+        int room = MaxMessageCharacters - CutMark.Length - closing.Length;
+        return room < Opening.Length
+            ? Cut(task, MaxMessageCharacters - CutMark.Length) + CutMark
+            : CutValues(values, room).Append(CutMark).Append(closing).ToString();
     }
 
     /// <summary>The field <paramref name="fields"/> names inside <paramref name="output"/>; null when a part of the path is not there.</summary>
@@ -80,88 +105,36 @@ public static class StepMessage
         return current;
     }
 
-    private static StringBuilder Opening(string task, bool given)
-    {
-        StringBuilder message = new(task);
-        if (!given)
-        {
-            return message;
-        }
-
-        if (OpenFence(task) is string open)
-        {
-            // Infosec N-2: a fence the task leaves open would hold the heading, and the first value's fence would close it.
-            message.Append('\n').Append(open);
-        }
-
-        return message.Append(PartBreak).Append(Heading).Append(PartBreak).Append(DataNote);
-    }
+    /// <summary>The task as it is, or cut with <see cref="MessageCutNote"/> after it when it is over the cap.</summary>
+    private static string TaskAlone(string task) =>
+        task.Length <= MaxMessageCharacters ? task : Cut(task, MaxMessageCharacters - CutMark.Length) + CutMark;
 
     /// <summary>
-    /// The fence <paramref name="text"/> leaves open, as CommonMark reads a fence at the top level: a line of three or more
-    /// backticks or tildes, indented at most three spaces (a backtick fence's info has no backtick), closed by a line of
-    /// the same character at least as long with nothing after it but spaces. Null when every fence is closed.
+    /// The opening and the values in at most <paramref name="room"/> characters: whole values while they fit, then as much
+    /// of the next as fits with its fence closed.
     /// </summary>
-    private static string? OpenFence(string text)
+    private static StringBuilder CutValues(List<GivenValue> values, int room)
     {
-        string? open = null;
-        foreach (string line in text.Split('\n'))
-        {
-            string trimmed = line.TrimEnd('\r');
-            int indent = trimmed.Length - trimmed.TrimStart(' ').Length;
-            if (indent > MaxFenceIndent)
-            {
-                continue;
-            }
-
-            string rest = trimmed[indent..];
-            char mark = rest.Length > 0 ? rest[0] : '\0';
-            int run = mark is Backtick or Tilde ? rest.Length - rest.TrimStart(mark).Length : 0;
-            if (open is null)
-            {
-                bool fence = run >= ShortestFence && (mark == Tilde || !rest[run..].Contains(Backtick, StringComparison.Ordinal));
-                open = fence ? rest[..run] : null;
-            }
-            else if (mark == open[0] && run >= open.Length && string.IsNullOrWhiteSpace(rest[run..]))
-            {
-                open = null;
-            }
-        }
-
-        return open;
-    }
-
-    /// <summary>
-    /// A message over the cap: whole values while they fit, then as much of the next as fits with its fence closed, then
-    /// <see cref="MessageCutNote"/>. Never over <see cref="MaxMessageCharacters"/>.
-    /// </summary>
-    private static string CutToCap(string task, List<GivenValue> values)
-    {
-        StringBuilder message = Opening(task, values.Count > 0);
-        if (message.Length > CutBudget)
-        {
-            return Cut(message.ToString(), CutBudget) + PartBreak + MessageCutNote;
-        }
-
+        StringBuilder message = new(Opening);
         foreach (GivenValue value in values)
         {
             string rendered = value.Render();
-            if (message.Length + rendered.Length <= CutBudget)
+            if (message.Length + rendered.Length <= room)
             {
                 message.Append(rendered);
                 continue;
             }
 
-            int room = CutBudget - message.Length - value.Overhead;
-            if (room > 0)
+            int left = room - message.Length - value.Overhead;
+            if (left > 0)
             {
-                message.Append((value with { Body = Cut(value.Body, room), WasCut = false }).Render());
+                message.Append((value with { Body = Cut(value.Body, left), WasCut = false }).Render());
             }
 
             break;
         }
 
-        return message.Append(PartBreak).Append(MessageCutNote).ToString();
+        return message;
     }
 
     /// <summary>One <c>with:</c> value as it is sent: its body cut at 64 KiB, and the fence that holds it.</summary>

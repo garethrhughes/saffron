@@ -143,7 +143,11 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>A clean quit and a new launch on the same files.</summary>
     public async Task RestartAsync()
     {
-        await Engine.StopAsync(CancellationToken.None);
+        if (!await StopWithinLimitAsync(Engine))
+        {
+            throw StopRanOut();
+        }
+
         await StartAsync();
     }
 
@@ -229,25 +233,38 @@ public sealed class EngineFixture : IAsyncDisposable
         bool stuck = false;
         foreach ((SaffronEngine engine, ILoggerFactory loggers) in _engines)
         {
-            using CancellationTokenSource limit = new(StopLimit);
-            try
-            {
-                await engine.StopAsync(limit.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                stuck = true;
-            }
-
+            stuck |= !await StopWithinLimitAsync(engine);
             loggers.Dispose();
         }
 
         _engines.Clear();
         if (stuck)
         {
-            throw new TimeoutException($"An engine did not stop within {StopLimit.TotalSeconds:0} s: a test left something held, or the engine waits on something nothing ends.");
+            throw StopRanOut();
         }
     }
+
+    /// <summary>
+    /// Stops <paramref name="engine"/>; false when it did not stop within <see cref="StopLimit"/>. The stop runs on the
+    /// thread pool, so an engine that never yields as it stops (re-review of 4a, item 2: a stop that went round a loop
+    /// for ever on its caller's thread) is caught by the same limit as one that waits.
+    /// </summary>
+    private static async Task<bool> StopWithinLimitAsync(SaffronEngine engine)
+    {
+        using CancellationTokenSource limit = new(StopLimit);
+        try
+        {
+            await Task.Run(() => engine.StopAsync(limit.Token), CancellationToken.None).WaitAsync(limit.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static TimeoutException StopRanOut() =>
+        new($"An engine did not stop within {StopLimit.TotalSeconds:0} s: a test left something held, or the engine waits on something nothing ends.");
 
     /// <summary>Every file under <paramref name="folder"/> whose bytes contain <paramref name="needle"/> as UTF-8.</summary>
     public static List<string> FilesContaining(string folder, string needle)
