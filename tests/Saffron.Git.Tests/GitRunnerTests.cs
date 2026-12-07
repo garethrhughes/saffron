@@ -1,6 +1,5 @@
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
-using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -19,8 +18,8 @@ public sealed class GitRunnerTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static GitRunner Runner(Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? starting = null, int mostOutputBytes = 1 << 20) => new(
-        new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, Starting = starting, MostOutputBytes = mostOutputBytes },
+    private static GitRunner Runner(Action<IReadOnlyList<string>, IReadOnlyDictionary<string, string>>? starting = null, int mostOutputBytes = 1 << 20, Action? observingStreams = null) => new(
+        new GitOptions { PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, Starting = starting, MostOutputBytes = mostOutputBytes, ObservingStreams = observingStreams },
         NullLogger.Instance);
 
     [Fact]
@@ -56,8 +55,9 @@ public sealed class GitRunnerTests
         // were still running, and nothing ever awaited them. A stream is seen to have ended here by what still holds it:
         // a process the kill does not reach (its parent has gone, so it is no longer in the tree) keeps the pipes open
         // and leaves a file just before it lets go of them.
-        // Issue #19: every step waits on a signal. The shell names itself through a FIFO once that stray is forked, the run is
-        // cancelled then, and the stray is let go (through a second FIFO) only once the kill has ended the shell.
+        // Issue #19: every step waits on a signal. The shell names itself through a FIFO once that stray is forked, and the
+        // run is cancelled then. The runner says when, the shell killed and gone, it starts waiting for the streams: the run
+        // must not have returned at that point, and the stray is let go (through a second FIFO) only after it.
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
         string folder = Directory.CreateTempSubdirectory("saffron-runner-").FullName;
         try
@@ -68,23 +68,20 @@ public sealed class GitRunnerTests
             MakeFifo(started);
             MakeFifo(hold);
             using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            TaskCompletionSource observing = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            Task<GitRun> run = Runner().RunAsync(
+            Task<GitRun> run = Runner(observingStreams: () => observing.TrySetResult()).RunAsync(
                 Shell, "test", ["-c", "( ( read -r _ < \"$3\"; : > \"$1\" ) & ); echo $$ > \"$2\"; exec sleep infinity", "sh", left, started, hold], readOnly: true, [], Patience, cancel.Token);
-            int shell = int.Parse((await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience, Token)).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+            await Task.Run(() => File.ReadAllText(started), Token).WaitAsync(Patience, Token);
+            await cancel.CancelAsync();
 
-            // Whether the stray had let go when the run returned, taken at that moment.
-            Task<bool> letGoBeforeReturn = run.ContinueWith(_ => File.Exists(left), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            using (ProcessExitHandle killed = ProcessExit.Watch(shell).ShouldNotBeNull())
-            {
-                await cancel.CancelAsync();
-                await killed.EndedAsync(Patience);
-            }
-
+            // A runner that does not wait for the streams never gets here; one that does is held here by the stray.
+            await observing.Task.WaitAsync(Patience, Token);
+            run.IsCompleted.ShouldBeFalse("the run returned while a stray still held its streams");
             await Task.Run(() => File.WriteAllText(hold, "go\n"), Token).WaitAsync(Patience, Token);
 
             await Should.ThrowAsync<OperationCanceledException>(() => run);
-            (await letGoBeforeReturn).ShouldBeTrue("the run returned while a stray still held its streams");
+            File.Exists(left).ShouldBeTrue();
         }
         finally
         {

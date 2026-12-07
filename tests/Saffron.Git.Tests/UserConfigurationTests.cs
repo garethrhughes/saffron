@@ -51,7 +51,9 @@ public sealed class UserConfigurationTests : IDisposable
 
         // The same length and the same modification time: only the status-change time tells, which the key switches off.
         // Git compares that time in whole seconds, so the edit is made in a later second than the commit. Kept on purpose
-        // (issue #19): the second boundary of the file system's own clock is what the test is about; no signal moves it.
+        // (issue #19): the status-change time is the one stat field left to tell the edit (the size is kept and the
+        // modification time put back on purpose, and a new inode would let git see the edit under the user's key too).
+        // No call can set it; the kernel stamps it from the wall clock, so a real second must pass between the two.
         await Task.Delay(TimeSpan.FromSeconds(1.1), Token);
         File.WriteAllText(Path.Combine(repository, "a.txt"), "ONE\ntwo\n");
         File.SetLastWriteTimeUtc(Path.Combine(repository, "a.txt"), Earlier);

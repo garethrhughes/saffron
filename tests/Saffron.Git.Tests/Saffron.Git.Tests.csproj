@@ -15,7 +15,6 @@
     <PackageReference Include="Shouldly" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Git\Saffron.Git.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
   </ItemGroup>

@@ -71,4 +71,10 @@ public sealed record GitOptions
     /// heads never set it.
     /// </summary>
     internal IReadOnlyDictionary<string, string>? TestVariables { get; init; }
+
+    /// <summary>
+    /// Called when a cancelled run, its process killed and exited, starts waiting for its three streams to end, for tests
+    /// only (issue #19: the point a test waits on instead of a pause). Carries nothing. The heads never set it.
+    /// </summary>
+    internal Action? ObservingStreams { get; init; }
 }

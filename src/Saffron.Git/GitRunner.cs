@@ -102,7 +102,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
             if (cancellationToken.IsCancellationRequested)
             {
                 // Review R17: the three stream tasks are seen to their end before the process is disposed under them.
-                await ObserveAsync(input, output, error).ConfigureAwait(false);
+                await ObserveAsync(options.ObservingStreams, input, output, error).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
@@ -146,8 +146,9 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
     }
 
     /// <summary>Waits for the stream tasks of a run that is being abandoned. What one of them failed with is of no use to the caller: the run was cancelled.</summary>
-    private static async Task ObserveAsync(params Task[] streams)
+    private static async Task ObserveAsync(Action? observing, params Task[] streams)
     {
+        observing?.Invoke();
         try
         {
             await Task.WhenAll(streams).ConfigureAwait(false);
