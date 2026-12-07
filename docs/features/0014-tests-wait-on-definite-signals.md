@@ -49,11 +49,11 @@ really guarantees.
 
 | # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect, derive, log, store, expose or send any new data about a person? | No | Tests and test-only signals; no new data. |
-| 2 | Does it change who can see existing data? | No | No access changes. |
-| 3 | Does it change how long data is kept, or how it is deleted, exported or purged? | No | No retention changes. |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | Tests and test-only signals; no new data. |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | No access changes. |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | No retention changes. |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No network or third party. |
-| 5 | Does it derive new information about people? | No | Nothing derived. |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing derived. |
 
 **Result:** No PIA: the change is to how tests wait, plus at most internal signal hooks that carry no data.
 
