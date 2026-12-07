@@ -223,4 +223,23 @@ public static class GitCommands
 
     private static IReadOnlyList<string> Scoped(IReadOnlyList<string> arguments, string scope) =>
         scope.Length == 0 ? arguments : [.. arguments, PathsFollow, scope];
+
+    private const string Config = "-c";
+
+    /// <summary>
+    /// A skill's repository (feature 0012, section 3): https only (git's own rule, after Core's address check), no redirect,
+    /// a link checked out as a plain file, every object checked, no hook, no fsmonitor, no credential helper, no submodule;
+    /// shallow, one branch, no tags, no template (so no hooks folder). The address follows <c>--</c>.
+    /// </summary>
+    public static IReadOnlyList<string> Clone(string address, string folder) =>
+    [
+        NoPager,
+        Config, "protocol.allow=never", Config, "protocol.https.allow=always", Config, "http.followRedirects=false", Config, "core.symlinks=false",
+        Config, "transfer.fsckObjects=true", Config, "core.hooksPath=/dev/null", Config, "core.fsmonitor=false", Config, "credential.helper=",
+        Config, "submodule.recurse=false",
+        "clone", "--depth", "1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--template=", "--quiet", PathsFollow, address, folder,
+    ];
+
+    /// <summary>The commit a clone checked out, read through the clone's own git folder.</summary>
+    public static IReadOnlyList<string> CloneHead(string gitDirectory) => [NoPager, GitDir + gitDirectory, "rev-parse", "--verify", EndOfOptions, "HEAD^{commit}"];
 }

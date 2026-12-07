@@ -55,7 +55,32 @@ public sealed record SkillFileRow(string Path, SkillFileKind Kind);
 /// A skill's page (feature 0011): its folder as shown (<c>.saffron/skills/caveman/</c>), its files (<c>SKILL.md</c> first,
 /// then by path, subfolders included) and the agents of the place that carry it.
 /// </summary>
-public sealed record SkillFolder(DefinitionRef Ref, string ShownPath, IReadOnlyList<SkillFileRow> Files, IReadOnlyList<string> CarriedBy);
+/// <param name="Origin">Where an import brought it from (feature 0012, section 4); null when no import wrote it.</param>
+/// <param name="AsksBeforeScripts">Safety's "Ask before running its scripts": its <c>SKILL.md</c>'s <c>scripts:</c> line, ask when absent (section 8).</param>
+/// <param name="Scripts">Its files of code, by path, for Safety's sentence; null is none.</param>
+/// <param name="CanCarry">The place's agents that load, could carry it and do not: what the Add chip offers (section 7); null is none.</param>
+public sealed record SkillFolder(
+    DefinitionRef Ref, string ShownPath, IReadOnlyList<SkillFileRow> Files, IReadOnlyList<string> CarriedBy, SkillOrigin? Origin = null,
+    bool AsksBeforeScripts = true, IReadOnlyList<string>? Scripts = null, IReadOnlyList<string>? CanCarry = null);
+
+/// <summary>What a skill was imported from (feature 0012, section 4).</summary>
+public enum SkillSourceKind
+{
+    Folder,
+    File,
+    Git,
+}
+
+/// <summary>
+/// Where an import brought a skill from: a folder or a package file (<see cref="Source"/> with the home folder as <c>~</c>), or
+/// a Git address (without <c>https://</c>) with the folder inside the repository and the commit fetched. Hidden characters
+/// are drawn as U+FFFD.
+/// </summary>
+/// <param name="CanImportAgain">Import again is offered: the record names a source that can be read as this one skill.</param>
+public sealed record SkillOrigin(SkillSourceKind Kind, string Source, string? Folder, string? Commit, bool CanImportAgain);
+
+/// <summary>What Export did (feature 0012, section 5): <see cref="Shown"/> is the file written, with the home folder as <c>~</c>; or why nothing was.</summary>
+public sealed record SkillExportResult(bool Exported, string? Shown, string? Problem);
 
 public abstract record DefinitionSaveResult;
 

@@ -50,4 +50,7 @@ public sealed class UnavailableGitTool : IGitTool
 
     public Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken) =>
         Task.FromException<FilePatch>(new GitOperationException(Code));
+
+    public Task<string> CloneAsync(string address, string folder, CloneLimits limits, CancellationToken cancellationToken) =>
+        Task.FromException<string>(new GitOperationException(CloneCodes.Unavailable));
 }

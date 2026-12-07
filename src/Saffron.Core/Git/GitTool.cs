@@ -139,9 +139,35 @@ public interface IGitTool
     /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
     Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Clones a public <c>https</c> repository into <paramref name="folder"/> (which must not exist), shallow, with no
+    /// credential, no global or system config, no hook, no submodule and no link checked out, within
+    /// <paramref name="limits"/>; returns the commit (feature 0012, section 3). Only an address <c>GitAddress.Check</c>
+    /// accepts is cloned. On any failure the folder is removed.
+    /// </summary>
+    /// <exception cref="GitOperationException">With one of <see cref="CloneCodes"/>.</exception>
+    Task<string> CloneAsync(string address, string folder, CloneLimits limits, CancellationToken cancellationToken);
+
     /// <summary>One listed file's patch between the same two commits, within <paramref name="limits"/> (sections 8.2 and 8.3).</summary>
     /// <exception cref="GitOperationException">With one of <see cref="SnapshotCodes"/>.</exception>
     Task<FilePatch> ReadPatchAsync(SnapshotPlace place, string fromCommit, string toCommit, ChangedEntry entry, DiffLimits limits, CancellationToken cancellationToken);
+}
+
+/// <summary>How long a clone may take and how large its folder may grow (feature 0012, section 3).</summary>
+public sealed record CloneLimits(TimeSpan Timeout, long MostBytes)
+{
+    public static CloneLimits Default { get; } = new(TimeSpan.FromSeconds(60), 64L * 1024 * 1024);
+}
+
+/// <summary>Why a clone failed (feature 0012, section 3): fixed codes, never git's words.</summary>
+public static class CloneCodes
+{
+    public const string NotHttps = "not_https";
+    public const string Failed = "clone_failed";
+    public const string NeedsCredentials = "needs_credentials";
+    public const string TimedOut = "timed_out";
+    public const string TooLarge = "too_large";
+    public const string Unavailable = "git_unavailable";
 }
 
 /// <summary>A git operation failed. <see cref="Code"/> is fixed; git's own words are never carried.</summary>
