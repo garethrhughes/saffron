@@ -74,6 +74,24 @@ public interface IThreadService
     /// <summary>Makes <c>new-agent.md</c> (or the next free name) from a template in the place's root (AC-7).</summary>
     Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken);
 
+    /// <summary>Makes <c>skills/new-skill/SKILL.md</c> (or the next free name) from a template in the place's root (feature 0011).</summary>
+    Task<DefinitionSaveResult> NewSkillAsync(ThreadSource place, CancellationToken cancellationToken);
+
+    /// <summary>A skill's folder: its files with whether each opens, and the agents that carry it; null when it is gone (feature 0011).</summary>
+    Task<SkillFolder?> ReadSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken);
+
+    /// <summary>One text file of a skill, by its path inside the skill's folder; null when it is gone, not text, or not allowed.</summary>
+    Task<DefinitionDocument?> ReadSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes <paramref name="text"/> into the skill's own file <paramref name="file"/> when the file on disk is still
+    /// <paramref name="version"/>, within the skill's limits; <c>SKILL.md</c> must also load (feature 0011).
+    /// </summary>
+    Task<DefinitionSaveResult> SaveSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, string text, string version, CancellationToken cancellationToken);
+
+    /// <summary>Makes the empty file <paramref name="file"/> inside the skill's folder, with its folders (feature 0011).</summary>
+    Task<DefinitionSaveResult> AddSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken);
+
     /// <summary>Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working.</summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 

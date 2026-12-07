@@ -296,7 +296,79 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(definition, saved));
     }
 
-    public Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken) => Task.FromResult(NewAgentResult);
+    public Task<DefinitionSaveResult> NewAgentAsync(ThreadSource place, CancellationToken cancellationToken)
+    {
+        NewDefinitions.Add("agent");
+        return Task.FromResult(NewAgentResult);
+    }
+
+    /// <summary>What <see cref="NewSkillAsync"/> returns.</summary>
+    public DefinitionSaveResult NewSkillResult { get; set; } = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+
+    /// <summary>How many times <see cref="NewAgentAsync"/> and <see cref="NewSkillAsync"/> were asked, in order ("agent", "skill").</summary>
+    public List<string> NewDefinitions { get; } = [];
+
+    /// <summary>The skills' pages <see cref="ReadSkillAsync"/> serves; an absent one reads as null.</summary>
+    public Dictionary<DefinitionRef, SkillFolder> SkillFolders { get; } = [];
+
+    /// <summary>The files of skills other than <c>SKILL.md</c> <see cref="ReadSkillFileAsync"/> serves, by skill and path.</summary>
+    public Dictionary<(DefinitionRef Skill, string File), DefinitionDocument> SkillFiles { get; } = [];
+
+    /// <summary>Each skill-file save asked for.</summary>
+    public List<(ThreadSource Place, DefinitionRef Skill, string File, string Text, string Version)> SkillFileSaves { get; } = [];
+
+    /// <summary>Each file added to a skill.</summary>
+    public List<(ThreadSource Place, DefinitionRef Skill, string File)> SkillFileAdds { get; } = [];
+
+    /// <summary>When set, what adding a file returns; otherwise the file is added, empty, to the skill's page and its files.</summary>
+    public DefinitionSaveResult? AddSkillFileResult { get; set; }
+
+    public Task<DefinitionSaveResult> NewSkillAsync(ThreadSource place, CancellationToken cancellationToken)
+    {
+        NewDefinitions.Add("skill");
+        return Task.FromResult(NewSkillResult);
+    }
+
+    public Task<SkillFolder?> ReadSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken) =>
+        Task.FromResult(SkillFolders.GetValueOrDefault(skill));
+
+    public Task<DefinitionDocument?> ReadSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken) =>
+        Task.FromResult(file == "SKILL.md" && DefinitionFiles.TryGetValue(skill, out DefinitionDocument? main) ? main : SkillFiles.GetValueOrDefault((skill, file)));
+
+    public Task<DefinitionSaveResult> SaveSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, string text, string version, CancellationToken cancellationToken)
+    {
+        SkillFileSaves.Add((place, skill, file, text, version));
+        if (SaveResult is { } result)
+        {
+            return Task.FromResult(result);
+        }
+
+        string saved = text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (SkillFiles.TryGetValue((skill, file), out DefinitionDocument? document))
+        {
+            SkillFiles[(skill, file)] = document with { Text = text, Version = saved };
+        }
+
+        return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(skill, saved));
+    }
+
+    public Task<DefinitionSaveResult> AddSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken)
+    {
+        SkillFileAdds.Add((place, skill, file));
+        if (AddSkillFileResult is { } result)
+        {
+            return Task.FromResult(result);
+        }
+
+        string shown = SkillFolders.TryGetValue(skill, out SkillFolder? folder) ? folder.ShownPath + file : file;
+        SkillFiles[(skill, file)] = new DefinitionDocument(skill, shown, string.Empty, "0", null, file);
+        if (folder is not null)
+        {
+            SkillFolders[skill] = folder with { Files = [.. folder.Files, new SkillFileRow(file, SkillFileKind.Text)] };
+        }
+
+        return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(skill, "0"));
+    }
 
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
     {

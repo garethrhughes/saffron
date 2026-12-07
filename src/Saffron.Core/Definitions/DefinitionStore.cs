@@ -40,7 +40,8 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
                 AgentLoad load = await LoadFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
                 listings.Add(load.Agent is { } agent
-                    ? new AgentListing(name, root.Kind, agent.Agent.Description, AgentListingState.Ready, null, agent.Agent.Model)
+                    ? new AgentListing(name, root.Kind, agent.Agent.Description, AgentListingState.Ready, null, agent.Agent.Model,
+                        agent.Skills.Count == 0 ? null : [.. agent.Skills.Select(skill => new SkillUse(skill.Skill.Name, skill.Root))])
                     : new AgentListing(name, root.Kind, load.Description, AgentListingState.Problem, load.Problem));
             }
         }

@@ -169,7 +169,7 @@ public sealed class ClaudeFormatTests
         ConvertedAgent converted = Convert(Developer.Replace("Use when implementing features\n  or bug fixes.", description, StringComparison.Ordinal));
 
         Parsed(converted.Plain).Description.ShouldBe("First sentence is here.");
-        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.DescriptionShortened, "developer"));
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.DescriptionShortened, "developer", AgentParser.MaxDescriptionLength.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     [Theory]

@@ -53,6 +53,13 @@ internal static class ClaudeImportPlanner
         }
 
         string from = Path.GetFileName(root);
+        string skillFile = Path.Combine(root, SkillParser.FileName);
+        if (File.Exists(skillFile) || DefinitionStore.IsLink(skillFile))
+        {
+            // A folder with a SKILL.md in it is one skill, whatever else it holds (feature 0011).
+            return await SingleSkillAsync(yaml, root, from, isRegularFile, cancellationToken).ConfigureAwait(false);
+        }
+
         string source = root;
         if (!Directory.Exists(Path.Combine(root, DefinitionStore.AgentsFolder)))
         {
@@ -125,6 +132,55 @@ internal static class ClaudeImportPlanner
 
         fingerprint.Sort(StringComparer.Ordinal);
         return new ImportPlan(from, agents, skills, notices, conflicts, DefinitionStore.Hash(Encoding.UTF8.GetBytes(string.Join('\n', fingerprint))));
+    }
+
+    /// <summary>
+    /// The picked folder as one skill (feature 0011): every file in it within 3a's limits, no link entered; its name is its
+    /// <c>SKILL.md</c>'s <c>name:</c>, so a download named <c>caveman-main</c> is still <c>caveman</c>. A folder that cannot
+    /// be one skill is refused with the reason, not listed as nothing to import.
+    /// </summary>
+    private static async Task<ImportPlan> SingleSkillAsync(IYamlReader yaml, string root, string from, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
+    {
+        List<SkillFile> files;
+        try
+        {
+            files = await DefinitionStore.ReadSkillFilesAsync(root, cancellationToken, isRegularFile).ConfigureAwait(false);
+        }
+        catch (DefinitionFormatException problem)
+        {
+            throw new ImportFolderException(ImportRefusal.FolderUnreadable, problem.Message);
+        }
+
+        SkillFile main = files.Find(file => file.Path == SkillParser.FileName)
+            ?? throw new ImportFolderException(ImportRefusal.FolderUnreadable, "The folder's SKILL.md cannot be read.");
+        string name;
+        string plain;
+        string rewritten;
+        bool flagged = files.Any(file => Conflicts(file.Bytes) > 0);
+        try
+        {
+            string text = DefinitionStore.Decode(main.Bytes);
+            name = FrontMatter.Parse(new LooseFrontMatterReader(yaml), text).RequiredText("name", 64);
+            plain = ClaudeFormat.ConvertSkillFile(yaml, name, text, note: false);
+            rewritten = ClaudeFormat.ConvertSkillFile(yaml, name, text, flagged);
+            SkillParser.Parse(yaml, name, plain);
+            SkillParser.Parse(yaml, name, rewritten);
+        }
+        catch (DefinitionFormatException problem)
+        {
+            throw new ImportFolderException(ImportRefusal.FolderUnreadable, new DefinitionProblem(SkillParser.FileName, problem.Line, problem.Message).ToString());
+        }
+
+        List<PlannedFile> planned =
+        [
+            new PlannedFile(SkillParser.FileName, Encoding.UTF8.GetBytes(plain), Encoding.UTF8.GetBytes(rewritten)),
+            .. files.Where(file => file.Path != SkillParser.FileName).Select(file => new PlannedFile(file.Path, file.Bytes, RewrittenBytes(file.Bytes))),
+        ];
+        PlannedSkill skill = new(name, root, DefinitionStore.ManifestHash(files), planned);
+        List<ImportNotice> notices = [];
+        int conflicts = Flagged(name, SkillConflicts(skill), notices);
+        string fingerprint = DefinitionStore.Hash(Encoding.UTF8.GetBytes(string.Join('\n', files.Select(file => $"skill/{file.Path}:{file.Hash}").Order(StringComparer.Ordinal))));
+        return new ImportPlan(from, [], [skill], notices, conflicts, fingerprint);
     }
 
     /// <summary>The shared files as the skill <c>engineering-rules</c> (section 3), or null when there are none or they cannot be read.</summary>

@@ -42,7 +42,8 @@ internal sealed partial class ThreadEngine
 
                 if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
                 {
-                    return new ImportRefused(ImportRefusal.NothingToImport, Shown(planned.Plan.From));
+                    // The folder the person picked, as their path, the home folder as ~ (DQ-106).
+                    return new ImportRefused(ImportRefusal.NothingToImport, Shown(PickedPath(folder)));
                 }
 
                 DateTimeOffset now = time.GetUtcNow();
@@ -224,6 +225,21 @@ internal sealed partial class ThreadEngine
     /// the shared rule, walking code points, before it enters the contract. The dialog only cuts it.
     /// </summary>
     private static string Shown(string text) => HiddenCharacters.Replace(text);
+
+    /// <summary>The folder picked, whole, with the home folder written <c>~</c> (DQ-106). The user's own path, for the dialog only; never logged.</summary>
+    private string PickedPath(string folder)
+    {
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (string.IsNullOrEmpty(homeDirectory))
+        {
+            return full;
+        }
+
+        string home = Path.TrimEndingDirectorySeparator(Path.GetFullPath(homeDirectory));
+        return full == home ? "~"
+            : full.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? "~/" + full[(home.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/')
+            : full;
+    }
 
     /// <summary>The project's <c>.saffron/</c> for a project, the home one from the Scratchpad (section 6); null when there is none.</summary>
     private (string Root, ImportTarget Target, string? ProjectName)? ImportRoot(ThreadSource into)
