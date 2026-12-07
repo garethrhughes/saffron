@@ -240,7 +240,7 @@ public static class ImportSentences
 
         ImportNotice[] problems = Of(ImportNoticeKind.Problem);
         Line(problems.Length, "file Saffron can't read, not text or not UTF-8", "files Saffron can't read, not text or not UTF-8",
-            problems.Select(notice => notice.Detail is { } detail ? $"{Clean(notice.Name)} ({Clean(detail, int.MaxValue)})" : Clean(notice.Name)));
+            problems.Select(notice => notice.Detail is { } detail ? $"{Clean(notice.Name)} ({Clean(detail, MaxSourceReason)})" : Clean(notice.Name)));
         return (total, [.. lines]);
     }
 

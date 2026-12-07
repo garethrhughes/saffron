@@ -92,6 +92,20 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
+    public void A_problem_detail_is_cut_to_240_code_points_infosec_L1()
+    {
+        // Infosec L-1 (commit 94cb36a): a problem's detail can echo a front-matter name of any length; it is cut like
+        // the other engine sentences so one file cannot push the checkbox and buttons off the dialog.
+        DialogRequest dialog = ImportSentences.PreviewDialog(Preview with
+        {
+            Notices = [new ImportNotice(ImportNoticeKind.Problem, "long", "The name " + new string('x', 5000) + " is not allowed.")],
+        });
+
+        string line = dialog.FindingRows[1].Names.ShouldHaveSingleItem();
+        line.ShouldBe("1 file Saffron can't read, not text or not UTF-8: long (The name " + new string('x', 231) + ")");
+    }
+
+    [Fact]
     public void A_skills_git_folder_left_out_is_a_line_of_the_second_row_naming_the_skill_infosec_3e_M2()
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview(
