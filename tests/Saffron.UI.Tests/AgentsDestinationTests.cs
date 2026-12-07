@@ -411,7 +411,7 @@ public sealed class AgentsDestinationTests : IDisposable
     {
         ThreadSource place = new ScratchpadSource();
         const string hidden = "A project agent named developer is used instead.";
-        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, "sonnet", hidden)], []);
+        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, "sonnet", hidden, Hidden: true)], []);
         Threads.DefinitionFiles[Developer] = new DefinitionDocument(Developer, "~/.saffron/agents/developer.md", "---\nname: developer\n---\n", "v1", null);
         AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, _ => Task.FromResult(false));
         await agents.ShowAsync();
@@ -424,6 +424,49 @@ public sealed class AgentsDestinationTests : IDisposable
 
         agents.CanTry.ShouldBeFalse();
         agents.Status.ShouldBe(hidden);
+    }
+
+    /// <summary>Review 0001, 3d M1: fixing a broken agent and saving it took its problem away, and Try in a thread came back.</summary>
+    [Fact]
+    public async Task Saving_a_broken_agent_that_now_loads_clears_its_problem_and_Try_comes_back()
+    {
+        ThreadSource place = new ScratchpadSource();
+        const string problem = "developer.md, line 3: description is longer than 1,024 characters.";
+        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, null, problem)], []);
+        Threads.DefinitionFiles[Developer] = new DefinitionDocument(Developer, "~/.saffron/agents/developer.md", "---\nname: developer\n---\n", "v1", problem, ProblemLine: 3);
+        AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, _ => Task.FromResult(false));
+        await agents.ShowAsync();
+        await _harness.Ui.Until(() => agents.Document is not null);
+        (agents.Status, agents.CanTry).ShouldBe((problem, false));
+
+        // As the engine does once the saved text loads, the list no longer gives the row a problem.
+        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, "sonnet", null)], []);
+        agents.Text += "Fixed.\n";
+        await agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => !agents.IsDirty);
+
+        (agents.Status, agents.RefusedLine, agents.CanTry, agents.Line).ShouldBe((string.Empty, (int?)null, true, SaveLine.Saved));
+    }
+
+    /// <summary>Review 0001, 3d M1: a later read of the list showed the problem the file was opened with again.</summary>
+    [Fact]
+    public async Task A_broken_agent_saved_so_it_loads_keeps_no_problem_when_the_list_is_read_again()
+    {
+        ThreadSource place = new ScratchpadSource();
+        const string problem = "developer.md, line 3: description is longer than 1,024 characters.";
+        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, null, problem)], []);
+        Threads.DefinitionFiles[Developer] = new DefinitionDocument(Developer, "~/.saffron/agents/developer.md", "---\nname: developer\n---\n", "v1", problem, ProblemLine: 3);
+        AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, _ => Task.FromResult(false));
+        await agents.ShowAsync();
+        await _harness.Ui.Until(() => agents.Document is not null);
+        Threads.Definitions = new DefinitionCatalog(null, [new DefinitionRow(Developer, "sonnet", null)], []);
+        agents.Text += "Fixed.\n";
+        await agents.SaveCommand.ExecuteAsync(null);
+        await _harness.Ui.Until(() => !agents.IsDirty);
+
+        await agents.RefreshAsync(agents.Opened);
+
+        (agents.Status, agents.CanTry).ShouldBe((string.Empty, true));
     }
 
     [Theory]

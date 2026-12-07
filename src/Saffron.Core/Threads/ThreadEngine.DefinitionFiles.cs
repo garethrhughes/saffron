@@ -47,16 +47,18 @@ internal sealed partial class ThreadEngine
                         AgentListingState.Hidden => "Hidden by this project's agent of the same name.",
                         AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                         _ => null,
-                    }))];
+                    },
+                    listing.State == AgentListingState.Hidden))];
                 List<DefinitionRow> skills = [];
                 HashSet<string> seen = new(StringComparer.Ordinal);
                 foreach (DefinitionRoot root in roots)
                 {
                     foreach (string name in SafeSkillNames(root.Path))
                     {
+                        bool hidden = !seen.Add(name);
                         skills.Add(new DefinitionRow(
                             new DefinitionRef(DefinitionKind.Skill, name, OriginOf(root.Kind)), null,
-                            seen.Add(name) ? null : "Hidden by this project's skill of the same name."));
+                            hidden ? "Hidden by this project's skill of the same name." : null, hidden));
                     }
                 }
 

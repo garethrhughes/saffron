@@ -542,6 +542,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 // The row's problem as listed now (a rename onto a name the project has, say), so Try stays off (infosec 3d, L-2).
                 _rowProblem = shownRow.Row.Problem;
+                _rowHidden = shownRow.Row.Hidden;
                 Status = shownDocument.Problem ?? _rowProblem ?? string.Empty;
             }
 
@@ -612,7 +613,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             return;
         }
 
-        LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, row.Path));
+        LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, row.Path, _rowHidden));
     }
 
     [RelayCommand]
@@ -662,7 +663,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 CancelAddFile();
                 FillSkill(folder);
-                LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, path));
+                LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, path, _rowHidden));
             }
 
             done.SetResult();
@@ -714,7 +715,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         return Task.CompletedTask;
     }
 
-    private Task OpenAsync(DefinitionRowViewModel row) => OpenAsync(row.Ref, row.Row.Problem, Place);
+    private Task OpenAsync(DefinitionRowViewModel row) => OpenAsync(row.Ref, row.Row.Problem, Place, hidden: row.Row.Hidden);
 
     /// <summary>The definition open, or being opened: what a refresh keeps.</summary>
     public DefinitionRef? Opened => _opening ?? Document?.Ref;
@@ -724,11 +725,14 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>The place the open document was read from: Save, Reload and Try act there, whatever the list shows (infosec 3d, M-1).</summary>
     private ThreadSource? _documentPlace;
 
-    /// <summary>The open row's own problem (hidden by the project's, say), which a save does not clear (infosec 3d, L-2).</summary>
+    /// <summary>The open row's own problem as listed: the hiding, or a load problem (infosec 3d, L-2).</summary>
     private string? _rowProblem;
 
+    /// <summary>The open row is hidden by the project's of the same name: a save keeps its problem; it clears a load problem (review 0001, 3d M1).</summary>
+    private bool _rowHidden;
+
     /// <param name="file">For a skill, the file to open inside its folder; null for its SKILL.md (feature 0011).</param>
-    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place, string? file = null)
+    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place, string? file = null, bool hidden = false)
     {
         int load = Interlocked.Increment(ref _loads);
         _opening = definition;
@@ -759,6 +763,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             }
 
             _documentPlace = place;
+            _rowHidden = hidden;
             Load(document, rowProblem);
             FillSkill(folder);
             if (_typed is { } typed && Equals(typed.Ref, document.Ref))
@@ -812,6 +817,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         _opening = null;
         _documentPlace = null;
         _rowProblem = null;
+        _rowHidden = false;
         _savedText = string.Empty;
         _version = string.Empty;
         Document = null;
@@ -854,27 +860,36 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                 _savedText = text;
                 _version = saved.Version;
 
-                // Saved text loads (the engine refuses text that does not), so the problem it was opened with is gone.
+                // Saved text loads (the engine refuses text that does not), so the problem it was opened with is gone,
+                // from the document and from its row; only a hiding stays (review 0001, 3d M1).
                 _documentProblem = null;
                 _documentProblemLine = null;
+                _rowProblem = _rowHidden ? _rowProblem : null;
                 Status = _rowProblem ?? string.Empty;
                 ShowsReload = false;
                 RefusedLine = null;
                 MarkChangedLinesLater();
                 bool renamed = !Equals(saved.Ref, document.Ref);
+                Document = document with
+                {
+                    Ref = saved.Ref,
+                    ShownPath = renamed ? ShownPathOf(document.ShownPath, document.Ref.Name, saved.Ref.Name) : document.ShownPath,
+                    Problem = null,
+                    ProblemLine = null,
+                };
+                OnPropertyChanged(nameof(Name));
+                OnPropertyChanged(nameof(ShownPath));
+
                 if (renamed)
                 {
-                    Document = document with { Ref = saved.Ref, ShownPath = ShownPathOf(document.ShownPath, document.Ref.Name, saved.Ref.Name) };
-                    OnPropertyChanged(nameof(Name));
-                    OnPropertyChanged(nameof(ShownPath));
+                    // A rename lists the new name with its own problem.
+                    _rowProblem = null;
+                    _rowHidden = false;
                 }
 
-                if (renamed || !Equals(_place(), Place))
-                {
-                    // A rename lists the new name with its own problem; a move held while the text was unsaved now shows.
-                    _rowProblem = null;
-                    _ = RefreshAsync(keep: saved.Ref);
-                }
+                // The list is read again: the row's problem as it now is (a skill the agent names still missing, a rename
+                // onto a name the project has), and a move held while the text was unsaved now shows.
+                _ = RefreshAsync(keep: saved.Ref);
 
                 NotifyDirty();
                 MarkChanges();
@@ -912,7 +927,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     private Task ReloadAsync()
     {
         return Document is { } document && _documentPlace is { } place
-            ? OpenAsync(document.Ref, _rowProblem, place, document.File)
+            ? OpenAsync(document.Ref, _rowProblem, place, document.File, _rowHidden)
             : Task.CompletedTask;
     }
 

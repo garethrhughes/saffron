@@ -1,5 +1,6 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -56,6 +57,28 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
         catalog.ProjectName.ShouldBeNull();
         catalog.Agents.Select(row => (row.Ref.Name, row.Model, row.Problem is null)).ShouldBe([("broken", null, false), ("developer", "sonnet", true)]);
         catalog.Skills.ShouldHaveSingleItem().Ref.ShouldBe(new DefinitionRef(DefinitionKind.Skill, "ci-local", AgentOrigin.EveryProject));
+    }
+
+    /// <summary>Review 0001, 3d M1: a row says whether its problem is the hiding, which a save does not clear, or a load problem.</summary>
+    [Fact]
+    public async Task A_row_hidden_by_the_projects_of_the_same_name_says_so_and_a_broken_row_does_not()
+    {
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "plain");
+        Directory.CreateDirectory(project);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        string projectRoot = Path.Combine(project, AppIdentity.ProjectFolderName);
+        Directory.CreateDirectory(Path.Combine(projectRoot, "agents"));
+        File.WriteAllText(Path.Combine(projectRoot, "agents", "developer.md"), Developer);
+        Directory.CreateDirectory(Path.Combine(projectRoot, "skills", "ci-local"));
+        File.WriteAllText(Path.Combine(projectRoot, "skills", "ci-local", "SKILL.md"), "---\nname: ci-local\ndescription: Run CI.\n---\n\nRun it.\n");
+
+        DefinitionCatalog catalog = await Threads.ListDefinitionsAsync(new ProjectSource(projectId), Token);
+
+        catalog.Agents.Select(row => (row.Ref.Name, row.Ref.Origin, row.Hidden, row.Problem is null)).ShouldBe(
+            [("developer", AgentOrigin.Project, false, true), ("broken", AgentOrigin.EveryProject, false, false), ("developer", AgentOrigin.EveryProject, true, false)],
+            ignoreOrder: true);
+        catalog.Skills.Select(row => (row.Ref.Origin, row.Hidden)).ShouldBe([(AgentOrigin.Project, false), (AgentOrigin.EveryProject, true)]);
     }
 
     [Fact]

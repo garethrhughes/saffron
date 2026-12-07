@@ -13,8 +13,10 @@ public sealed record DefinitionRef(DefinitionKind Kind, string Name, AgentOrigin
 /// <summary>
 /// A row of the destination's side panel. <see cref="Model"/> is an agent's own model, null for the default or a skill;
 /// <see cref="Problem"/> is why it cannot be used (a load problem, or hidden by the project's of the same name).
+/// <see cref="Hidden"/> is true when that problem is the hiding, which a save does not clear; a load problem a save that
+/// loads does clear (review 0001, 3d M1).
 /// </summary>
-public sealed record DefinitionRow(DefinitionRef Ref, string? Model, string? Problem);
+public sealed record DefinitionRow(DefinitionRef Ref, string? Model, string? Problem, bool Hidden = false);
 
 /// <summary>What the destination lists for a place: the project's name (null for the Scratchpad), its agents and skills.</summary>
 public sealed record DefinitionCatalog(string? ProjectName, IReadOnlyList<DefinitionRow> Agents, IReadOnlyList<DefinitionRow> Skills);

@@ -171,7 +171,7 @@ reviewer. Each finding is fixed, with a test:
 |---|---|---|
 | **M-1** (Medium): a file opened in project A could be saved into project B's file of the same name after the Workspace moved (Ctrl+O) | The view model keeps the place each file was read from; Save, Reload and Try act there. While the text has unsaved changes the destination stays on its place; the move shows once it is saved. Closing a file drops a read still on its way | `AgentsDestinationTests.A_file_with_changes_stays_on_its_place…` |
 | **L-1**: a failed skill save left its `.save-` temp file in the skill, which an agent would be given | The temp file is removed whatever happens | `DefinitionFilesTests.A_skill_saves_in_place_and_leaves_no_temporary_file…` |
-| **L-2**: a save cleared a hidden home agent's problem, turning Try on for the project's agent of that name | The row's problem outlives a save, and a list read again sets it afresh | `AgentsDestinationTests.A_hidden_agent_keeps_Try_off_after_a_save…` |
+| **L-2**: a save cleared a hidden home agent's problem, turning Try on for the project's agent of that name | A hiding outlives a save, and a list read again sets the row's problem afresh (a load problem a save clears: section 10, M1) | `AgentsDestinationTests.A_hidden_agent_keeps_Try_off_after_a_save…` |
 | **L-3**: opening, saving and listing did not check for a regular file, so a pipe would hang | Every definition read passes the statx regular-file check (also the 3a listing) | `DefinitionFilesTests.A_pipe_named_like_an_agent_is_never_opened…` |
 | **L-4**: a rename deleted the old file unchecked, and a failed delete was reported as not saved | The old file goes only if its hash is still the version opened and no link is on its way; a failed delete does not undo the save; a parser refusal at the last check says the parser's reason | `DefinitionFilesTests.A_rename_keeps_the_old_file…` |
 | **L-5**: SKILL.md's 256 KiB limit and the skill's 4 MiB budget differ; a save does not check the folder's total | Accepted on record: a save that pushes a skill over its budget shows the load problem in the list, and nothing is given to an agent; aligning the limits waits for the Skills screen | — |
@@ -228,3 +228,12 @@ written while it ran; the agents launch alone was clean.
 | I-2 The throwaway root takes the default umask | Accepted on record (single-user machine, unguessable name) |
 | I-3 A failed database copy was silent | It prints a line |
 | I-4 The editor switch is global to the UI tests | The Agents tests share its test collection |
+
+## 10. Code review fixes (review 0001, 2026-12-07)
+
+Slice 3's code review ([review 0001](../reviews/0001-slice-3-code-review.md), section "Slice 3d") found four Major
+problems here. Each is fixed test first:
+
+| Finding | Fix | Test |
+|---|---|---|
+| **M1** Fixing a broken agent and saving still showed its problem, and Try in a thread stayed off | A save that loads clears the open file's problem and its row's load problem; only a hiding (the list's row says `Hidden`) outlives it. Every save reads the list again, so a problem that remains (a skill the agent names still missing) comes back from the list | `AgentsDestinationTests.Saving_a_broken_agent_that_now_loads_clears_its_problem_and_Try_comes_back`, `…A_broken_agent_saved_so_it_loads_keeps_no_problem_when_the_list_is_read_again`, `DefinitionFilesTests.A_row_hidden_by_the_projects_of_the_same_name_says_so_and_a_broken_row_does_not` |
