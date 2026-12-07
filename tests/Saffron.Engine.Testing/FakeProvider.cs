@@ -378,8 +378,21 @@ public sealed class FakeProvider : IProvider
         }
     }
 
-    public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)]);
+    /// <summary>When set, <see cref="ModelsAsync"/> throws it: the CLI missing, not yet checked, or a script refused.</summary>
+    public Exception? ModelsFailure { get; set; }
+
+    /// <summary>How many times the model list was read.</summary>
+    public int ModelsReads => Volatile.Read(ref _modelsReads);
+
+    private int _modelsReads;
+
+    public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _modelsReads);
+        return ModelsFailure is Exception failure
+            ? Task.FromException<IReadOnlyList<ModelInfo>>(failure)
+            : Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)]);
+    }
 
     /// <summary>A pin as a resolution would make it; <paramref name="inode"/> tells two pins apart.</summary>
     public static RuntimePin Pin(string version = TestedVersion, ulong inode = 4242, string foundPath = FoundPath, string targetPath = TargetPath) =>

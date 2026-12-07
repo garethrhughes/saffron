@@ -60,6 +60,27 @@ public sealed class AgentThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task When_the_provider_cannot_list_its_models_an_agent_with_a_model_has_a_problem_and_the_others_run()
+    {
+        // Review of the 0001 fixes, item 3: the menu and a start never fail on the model list; it is read once per listing.
+        await _fixture.StartAsync();
+        _fixture.Provider.ModelsFailure = new InvalidOperationException("The CLI is not there.");
+        WriteAgent(HomeRoot, "developer", "Builds", model: "fake-large");
+        WriteAgent(HomeRoot, "writer", "Writes");
+        WriteAgent(HomeRoot, "reader", "Reads", model: "fake-default");
+        int before = _fixture.Provider.ModelsReads;
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        _fixture.Provider.ModelsReads.ShouldBe(before + 1);
+        choices.Select(choice => (choice.Name, choice.CanChoose)).ShouldBe([("assistant", true), ("developer", false), ("reader", false), ("writer", true)]);
+        choices.Single(choice => choice.Name == "developer").Unavailable!.ShouldContain("line 4: Saffron couldn't get this provider's models, so it can't check fake-large.");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary));
+        (await Threads.StartAsync(new ScratchpadSource(), "Write it", Scratchpad, "writer", Token)).ShouldBeOfType<ThreadStarted>();
+        (await Threads.StartAsync(new ScratchpadSource(), "Build it", Scratchpad, "developer", Token)).ShouldNotBeOfType<ThreadStarted>();
+    }
+
+    [Fact]
     public async Task A_thread_runs_with_the_agents_instructions_model_tools_and_skills()
     {
         await _fixture.StartAsync();

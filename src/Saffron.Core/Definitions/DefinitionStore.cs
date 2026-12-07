@@ -34,6 +34,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         ArgumentNullException.ThrowIfNull(roots);
         List<AgentListing> listings = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
+        ModelList modelList = new(models);
         foreach (DefinitionRoot root in roots)
         {
             foreach (string file in AgentFiles(root))
@@ -45,7 +46,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                     continue;
                 }
 
-                AgentLoad load = await LoadFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
+                AgentLoad load = await LoadFileAsync(roots, root, file, modelList, cancellationToken).ConfigureAwait(false);
                 listings.Add(load.Agent is { } agent
                     ? new AgentListing(name, root.Kind, agent.Agent.Description, AgentListingState.Ready, null, agent.Agent.Model,
                         agent.Skills.Count == 0 ? null : [.. agent.Skills.Select(skill => new SkillUse(skill.Skill.Name, skill.Root))])
@@ -89,7 +90,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
             if (File.Exists(file) || IsLink(file))
             {
-                return await LoadFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
+                return await LoadFileAsync(roots, root, file, new ModelList(models), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -248,7 +249,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
     }
 
-    private async Task<AgentLoad> LoadFileAsync(IReadOnlyList<DefinitionRoot> roots, DefinitionRoot root, string file, CancellationToken cancellationToken)
+    private async Task<AgentLoad> LoadFileAsync(IReadOnlyList<DefinitionRoot> roots, DefinitionRoot root, string file, ModelList modelList, CancellationToken cancellationToken)
     {
         string shown = Shown(root, file);
         string? description = null;
@@ -269,10 +270,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile, inside: agents).ConfigureAwait(false);
             AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             description = agent.Description;
-            if (agent.Model is string model && models is not null && !(await models(cancellationToken).ConfigureAwait(false)).Contains(model, StringComparer.Ordinal))
+            if (agent.Model is string model && await modelList.ProblemWithAsync(model, cancellationToken).ConfigureAwait(false) is string modelProblem)
             {
-                // Feature 0007, section 1.2 (infosec review of 3a, L-1). Placeholder, designer question DQ-A2.
-                throw new DefinitionFormatException(agent.ModelLine, $"The model {model} is not one this provider offers.");
+                // Feature 0007, section 1.2 (infosec review of 3a, L-1).
+                throw new DefinitionFormatException(agent.ModelLine, modelProblem);
             }
 
             AgentParser.CheckSkillsReadable(agent);
@@ -302,6 +303,50 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         catch (UnauthorizedAccessException)
         {
             return new AgentLoad(null, description, new DefinitionProblem(shown, null, "The file could not be read."));
+        }
+    }
+
+    /// <summary>
+    /// The provider's model aliases, read once per listing or load, and only when an agent names a model (review of the
+    /// 0001 fixes, item 3). A list that cannot be read is a problem on each <c>model:</c> line, never an exception out of
+    /// the store; a cancelled read is cancelled.
+    /// </summary>
+    private sealed class ModelList(Func<CancellationToken, Task<IReadOnlyCollection<string>>>? source)
+    {
+        private IReadOnlyCollection<string>? _aliases;
+        private bool _unreadable;
+
+        /// <summary>Why <paramref name="model"/> cannot be used, or null when it can (or nothing is checked).</summary>
+        public async Task<string?> ProblemWithAsync(string model, CancellationToken cancellationToken)
+        {
+            if (source is null)
+            {
+                return null;
+            }
+
+            if (_aliases is null && !_unreadable)
+            {
+                try
+                {
+                    _aliases = await source(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+#pragma warning disable CA1031 // Whatever the provider throws (its CLI missing, not yet checked, a script refused), every agent without a model still loads.
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                    _unreadable = true;
+                }
+            }
+
+            return _unreadable
+                ? $"Saffron couldn't get this provider's models, so it can't check {model}." // Placeholder, designer question DQ-E2.
+                : _aliases!.Contains(model, StringComparer.Ordinal)
+                    ? null
+                    : $"The model {model} is not one this provider offers."; // Placeholder, designer question DQ-A2.
         }
     }
 

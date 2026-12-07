@@ -151,6 +151,50 @@ public sealed class DefinitionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task The_providers_models_are_read_once_per_listing()
+    {
+        // Review of the 0001 fixes, item 3.
+        int reads = 0;
+        DefinitionStore store = new(new YamlDotNetReader(), models: _ =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult<IReadOnlyCollection<string>>(["sonnet", "haiku"]);
+        });
+        Write(_home, "agents/one.md", "---\nname: one\ndescription: d\nmodel: haiku\n---\nInstructions.\n");
+        Write(_home, "agents/two.md", "---\nname: two\ndescription: d\nmodel: sonnet\n---\nInstructions.\n");
+
+        await store.ListAgentsAsync([_home], TestContext.Current.CancellationToken);
+
+        reads.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task When_the_models_cannot_be_read_an_agent_with_a_model_has_a_problem_on_its_line_and_the_others_load()
+    {
+        // Review of the 0001 fixes, item 3: the list failing is never an exception out of the listing or the load.
+        DefinitionStore store = new(new YamlDotNetReader(), models: _ => throw new InvalidOperationException("The CLI is gone."));
+        Write(_home, "agents/known.md", "---\nname: known\ndescription: d\nmodel: haiku\n---\nInstructions.\n");
+        Write(_home, "agents/plain.md", "---\nname: plain\ndescription: d\n---\nInstructions.\n");
+
+        IReadOnlyList<AgentListing> listed = await store.ListAgentsAsync([_home], TestContext.Current.CancellationToken);
+        AgentLoad load = await store.LoadAgentAsync([_home], "known", TestContext.Current.CancellationToken);
+
+        listed.Select(agent => (agent.Name, agent.State)).ShouldBe([("known", AgentListingState.Problem), ("plain", AgentListingState.Ready)]);
+        (load.Problem!.Line, load.Problem.Reason).ShouldBe((4, "Saffron couldn't get this provider's models, so it can't check haiku."));
+    }
+
+    [Fact]
+    public async Task A_cancelled_listing_is_cancelled_not_a_problem()
+    {
+        using CancellationTokenSource cancelled = new();
+        await cancelled.CancelAsync();
+        DefinitionStore store = new(new YamlDotNetReader(), models: token => Task.FromCanceled<IReadOnlyCollection<string>>(token));
+        Write(_home, "agents/known.md", "---\nname: known\ndescription: d\nmodel: haiku\n---\nInstructions.\n");
+
+        await Should.ThrowAsync<OperationCanceledException>(() => store.ListAgentsAsync([_home], cancelled.Token));
+    }
+
+    [Fact]
     public async Task An_agent_is_loaded_from_the_root_it_was_chosen_from()
     {
         // Review 0001, 3a m-2: the home agent chosen in the menu runs, even if the project gains one of the same name.
