@@ -48,6 +48,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A lost bridge ends the turn at once.** An agent's runtime that kept writing after Saffron's bridge went could finish its output before the turn failed; the loss is now seen before the next line. The timer fix of a permission request is held by tests, not reasoning.
 - **The changed-lines check no longer fails on a busy machine.** Its test timed the comparison against 500 ms; it now counts the characters the comparison reads, so it fails only if long lines are read once per comparison again (issue #19).
 - **Unlock leaves Locked.** A successful Unlock no longer stays Locked when a check made while you typed the password said "locked" first. A keychain check started before a save or Disconnect no longer counts the saved token twice or shows a removed one as stored.
 - **A removed token stays removed.** A keychain check that finished after Disconnect could bring the token back on the card. A token found again after a locked keychain keeps its rejection, and a token put back outside Saffron is logged and saved to disk at once.

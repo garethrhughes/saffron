@@ -353,10 +353,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 // Section 5.4: while a request waits there is no deadline; an allowed call's ceiling runs from its allow.
                 // The deadline and the clock's change signal are read together, so a request that starts after the read
                 // always completes the signal this wait checks.
-                (long due, Task? changed) = !bridged ? (deadline, null)
-                    : verified ? clock.Read(open.Select(call => (call.Id, call.OpenedAt)), deadline, request.Timeouts.ToolCeiling)
-                    : (deadline, clock.Changed);
-                (bool arrived, bool woken, string? line) = await LineWithinAsync(read, due, changed, bridged ? bridge!.Lost : null, cancellationToken).ConfigureAwait(false);
+                TurnClock.Reading reading = !bridged ? new TurnClock.Reading(deadline, Changed: null, Lost: null)
+                    : verified ? clock.Read(open.Select(call => (call.Id, call.OpenedAt)), deadline, request.Timeouts.ToolCeiling, bridge!.Lost)
+                    : new TurnClock.Reading(deadline, clock.Changed, bridge!.Lost);
+                (bool arrived, bool woken, string? line) = await LineWithinAsync(read, reading, cancellationToken).ConfigureAwait(false);
                 if (woken)
                 {
                     if (bridge!.Lost.IsCompleted)
@@ -1091,29 +1091,30 @@ public sealed partial class ClaudeCodeProvider : IProvider
     }
 
     /// <summary>
-    /// The next line if it arrives before the deadline (none at <see cref="TurnClock.Never"/>), or woken early when
-    /// <paramref name="changed"/> (the clock's own signal, read with the deadline) or <paramref name="lost"/> completes
-    /// first, so the caller can compute its deadline again. Throws when cancelled.
+    /// The next line if it arrives before the reading's deadline (none at <see cref="TurnClock.Never"/>), or woken early
+    /// when its change signal or the bridge's loss completes first, so the caller can compute its deadline again. Throws
+    /// when cancelled.
     /// </summary>
-    private async Task<(bool Arrived, bool Woken, string? Line)> LineWithinAsync(Task<string?> read, long deadline, Task? changed, Task? lost, CancellationToken cancellationToken)
+    private async Task<(bool Arrived, bool Woken, string? Line)> LineWithinAsync(Task<string?> read, TurnClock.Reading reading, CancellationToken cancellationToken)
     {
+        if (reading.Lost is { IsCompleted: true })
+        {
+            // Infosec of 360bd11: a CLI that writes without pause after the bridge went never leaves a read pending.
+            return (false, true, null);
+        }
+
         if (!read.IsCompleted)
         {
             using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task timer = deadline == TurnClock.Never ? Task.Delay(Timeout.Infinite, waiting.Token) : Deadline.WaitAsync(_time, deadline, waiting.Token);
-            Task first = changed is null || lost is null
-                ? await Task.WhenAny(read, timer).ConfigureAwait(false)
-                : await Task.WhenAny(read, timer, changed, lost).ConfigureAwait(false);
+            Task timer = reading.Deadline == TurnClock.Never ? Task.Delay(Timeout.Infinite, waiting.Token) : Deadline.WaitAsync(_time, reading.Deadline, waiting.Token);
+            Task first = reading is { Changed: Task changed, Lost: Task lost }
+                ? await Task.WhenAny(read, timer, changed, lost).ConfigureAwait(false)
+                : await Task.WhenAny(read, timer).ConfigureAwait(false);
             await waiting.CancelAsync().ConfigureAwait(false);
             if (first != read)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                // A deadline that passed after the clock changed is stale: the caller computes it again (a request that
-                // started stops every timer). The clock's own task is checked, never a task built on it: that one
-                // completes only when a queued continuation runs, which can be after the timer's, and then a stale
-                // deadline was taken as reached (CI runs 47789864042 and 47792803214).
-                bool stale = changed is { IsCompleted: true } || lost is { IsCompleted: true };
-                return stale ? (false, true, null) : (false, false, null);
+                return reading.Stale ? (false, true, null) : (false, false, null);
             }
         }
 

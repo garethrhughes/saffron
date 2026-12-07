@@ -46,6 +46,18 @@ public sealed class ManualTimeProvider : TimeProvider
         return timer;
     }
 
+    /// <summary>Waits from <see cref="ArmedAtAsync"/> not yet answered or cancelled.</summary>
+    public int ArmedWaiters
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _armedWaiters.Count;
+            }
+        }
+    }
+
     /// <summary>
     /// Completes once a timer is armed to fire at <paramref name="timestamp"/> (on <see cref="GetTimestamp"/>'s clock), or at
     /// once if one is: a definite signal that code under test is waiting for that moment, in place of a delay.
@@ -61,7 +73,17 @@ public sealed class ManualTimeProvider : TimeProvider
 
             TaskCompletionSource armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _armedWaiters.Add((timestamp, armed));
-            return armed.Task.WaitAsync(cancellationToken);
+            CancellationTokenRegistration registration = cancellationToken.Register(() =>
+            {
+                lock (_gate)
+                {
+                    _armedWaiters.Remove((timestamp, armed));
+                }
+
+                armed.TrySetCanceled(cancellationToken);
+            });
+            _ = armed.Task.ContinueWith(_ => registration.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return armed.Task;
         }
     }
 

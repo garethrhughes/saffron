@@ -85,33 +85,58 @@ public sealed class TurnClock(TimeProvider time)
         ArgumentNullException.ThrowIfNull(open);
         lock (_gate)
         {
-            if (_waiting > 0)
-            {
-                return Never;
-            }
-
-            long? oldest = null;
-            foreach ((string id, long openedAt) in open)
-            {
-                long from = _allowedAt.TryGetValue(id, out long allowed) ? allowed : openedAt;
-                oldest = oldest is long earlier ? Math.Min(earlier, from) : from;
-            }
-
-            return oldest is long start ? start + Core.Timing.Deadline.Ticks(time, ceiling) : idleDeadline;
+            return DeadlineHeld(open, idleDeadline, ceiling);
         }
     }
 
     /// <summary>
-    /// <see cref="Deadline"/> and <see cref="Changed"/> read together, under one lock: any change after the deadline was
-    /// computed completes the returned task, and it is complete by the time the change returns (only its continuations run
-    /// later). A waiter whose timer fires checks it to tell a deadline that has passed from one that went stale first.
+    /// <see cref="Deadline"/> and <see cref="Changed"/> read together, under one lock: any change not in the deadline
+    /// completes the returned task, and it is complete by the time the change returns (only its continuations run later). A waiter whose timer fires asks <see cref="Reading.Stale"/> to tell a deadline that has passed from one that
+    /// went stale first.
     /// </summary>
-    public (long Deadline, Task Changed) Read(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling)
+    public Reading Read(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling, Task? lost)
     {
+        ArgumentNullException.ThrowIfNull(open);
         lock (_gate)
         {
-            return (Deadline(open, idleDeadline, ceiling), _changed.Task);
+            // The change task is taken first: a change made while the deadline is worked out (on this thread, as the
+            // lock lets it in again) completes it, so it is never missed.
+            Task changed = _changed.Task;
+            return new Reading(DeadlineHeld(open, idleDeadline, ceiling), changed, lost);
         }
+    }
+
+    /// <summary>
+    /// A deadline with the signals that make it stale: <paramref name="Changed"/>, the clock's own change task taken with
+    /// the deadline, and <paramref name="Lost"/>, the bridge's loss. Null signals are for a turn without the bridge.
+    /// </summary>
+    public readonly record struct Reading(long Deadline, Task? Changed, Task? Lost)
+    {
+        /// <summary>
+        /// A timer that fired at <see cref="Deadline"/> is stale: the clock changed after the read (a request that started
+        /// stops every timer) or the bridge was lost, so the caller computes the deadline again. The signals themselves
+        /// are checked, never a task built on them: that one completes only when a queued continuation runs, which can be
+        /// after the timer's (CI runs 47789864042 and 47792803214).
+        /// </summary>
+        public bool Stale => Changed is { IsCompleted: true } || Lost is { IsCompleted: true };
+    }
+
+    /// <summary><see cref="Deadline"/> itself, called with the lock held: it takes no lock of its own.</summary>
+    private long DeadlineHeld(IEnumerable<(string Id, long OpenedAt)> open, long idleDeadline, TimeSpan ceiling)
+    {
+        if (_waiting > 0)
+        {
+            return Never;
+        }
+
+        long? oldest = null;
+        foreach ((string id, long openedAt) in open)
+        {
+            long from = _allowedAt.TryGetValue(id, out long allowed) ? allowed : openedAt;
+            oldest = oldest is long earlier ? Math.Min(earlier, from) : from;
+        }
+
+        return oldest is long start ? start + Core.Timing.Deadline.Ticks(time, ceiling) : idleDeadline;
     }
 
     /// <summary>Called under the lock.</summary>
