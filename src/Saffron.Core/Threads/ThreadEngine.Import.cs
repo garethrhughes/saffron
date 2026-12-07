@@ -39,7 +39,7 @@ internal sealed partial class ThreadEngine
         Planned planned;
         try
         {
-            planned = WithSource(await PlanImportAsync(into, folder, cancellationToken).ConfigureAwait(false), source);
+            planned = WithSource(await PlanImportAsync(into, folder, source?.OnlySkill, cancellationToken).ConfigureAwait(false), source);
         }
         catch (ImportFolderException refused)
         {
@@ -53,13 +53,6 @@ internal sealed partial class ThreadEngine
             DropScratch(source);
             // The folder the person picked, as their path, the home folder as ~ (DQ-106).
             return new ImportRefused(ImportRefusal.NothingToImport, Shown(source?.ShownFrom ?? PickedPath(folder)));
-        }
-
-        if (source?.OnlySkill is string only && (planned.Plan.Agents.Count != 0 || planned.Plan.Skills.Count != 1 || planned.Plan.Skills[0].Name != only))
-        {
-            // Import again: the source must still be that one skill (section 4).
-            DropScratch(source);
-            return new ImportRefused(ImportRefusal.FolderUnreadable, $"The source no longer holds the skill {only}.");
         }
 
         DateTimeOffset now = time.GetUtcNow();
@@ -128,7 +121,7 @@ internal sealed partial class ThreadEngine
         Planned again;
         try
         {
-            again = WithSource(await PlanImportAsync(held.Into, held.Folder, cancellationToken).ConfigureAwait(false), held.Source);
+            again = WithSource(await PlanImportAsync(held.Into, held.Folder, held.Source?.OnlySkill, cancellationToken).ConfigureAwait(false), held.Source);
         }
         catch (ImportFolderException refused)
         {
@@ -145,8 +138,12 @@ internal sealed partial class ThreadEngine
         return await WriteImportAsync(again, rewrite, held.Source, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Plans the import and decides, for each planned agent and skill, what the writer does with the target's file.</summary>
-    private async Task<Planned> PlanImportAsync(ThreadSource into, string folder, CancellationToken cancellationToken)
+    /// <summary>
+    /// Plans the import and decides, for each planned agent and skill, what the writer does with the target's file. With
+    /// <paramref name="onlySkill"/> (Import again, feature 0012 section 4) the source is planned as it was first imported and
+    /// cut to that one skill, so the shared skill, whose source is the whole folder, comes again without the folder's agents.
+    /// </summary>
+    private async Task<Planned> PlanImportAsync(ThreadSource into, string folder, string? onlySkill, CancellationToken cancellationToken)
     {
         (string root, ImportTarget target, string? projectName) = ImportRoot(into)
             ?? throw new ImportFolderException(ImportRefusal.TargetUnwritable, null);
@@ -165,6 +162,13 @@ internal sealed partial class ThreadEngine
         {
             // A folder that cannot be listed (infosec 3c, L-1): the reason, never the exception's message, which holds the path.
             throw new ImportFolderException(ImportRefusal.FolderUnreadable, null);
+        }
+
+        // A source with nothing in it at all is still said as nothing to import.
+        if (onlySkill is not null && (plan.Agents.Count != 0 || plan.Skills.Count != 0))
+        {
+            plan = ClaudeImportPlanner.OnlySkill(plan, onlySkill)
+                ?? throw new ImportFolderException(ImportRefusal.FolderUnreadable, $"The source no longer holds the skill {onlySkill}.");
         }
 
         Dictionary<string, string> written = (await store.ReadImportOriginsAsync(root + Path.DirectorySeparatorChar, cancellationToken).ConfigureAwait(false))

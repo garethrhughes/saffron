@@ -275,6 +275,38 @@ public sealed class SkillSourceImportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Import_again_from_a_package_updates_an_unchanged_skill()
+    {
+        string file = Package("caveman.skill", ("caveman/SKILL.md", SkillText), ("caveman/references/levels.md", "Lite.\n"));
+        await _fixture.StartAsync();
+        await Threads.ImportAsync(((ImportPreview)await Threads.PreviewSkillPackageImportAsync(Place, file, Token)).Id, rewrite: false, Token);
+        File.Delete(file);
+        Package("caveman.skill", ("caveman/SKILL.md", SkillText), ("caveman/references/levels.md", "Lite only.\n"));
+
+        ImportPreview again = (await Threads.PreviewImportAgainAsync(Place, Caveman, Token)).ShouldBeOfType<ImportPreview>();
+        (await Threads.ImportAsync(again.Id, rewrite: false, Token)).ShouldBeOfType<ImportDone>();
+
+        File.ReadAllText(Path.Combine(HomeRoot, "skills", "caveman", "references", "levels.md")).ShouldBe("Lite only.\n");
+    }
+
+    [Fact]
+    public async Task Import_again_from_a_picked_folder_named_otherwise_than_its_skill_updates_it()
+    {
+        // A download named caveman-main holds the skill caveman (feature 0011): its name is its SKILL.md's.
+        string folder = Path.Combine(_fixture.HomeDirectory, "Downloads", "caveman-main");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "SKILL.md"), SkillText);
+        await _fixture.StartAsync();
+        await Threads.ImportAsync(((ImportPreview)await Threads.PreviewImportAsync(Place, folder, Token)).Id, rewrite: false, Token);
+        File.WriteAllText(Path.Combine(folder, "SKILL.md"), SkillText + "More.\n");
+
+        ImportPreview again = (await Threads.PreviewImportAgainAsync(Place, Caveman, Token)).ShouldBeOfType<ImportPreview>();
+        (await Threads.ImportAsync(again.Id, rewrite: false, Token)).ShouldBeOfType<ImportDone>();
+
+        File.ReadAllText(Path.Combine(HomeRoot, "skills", "caveman", "SKILL.md")).ShouldContain("More.");
+    }
+
+    [Fact]
     public async Task A_skill_made_here_has_no_origin_and_no_import_again()
     {
         Directory.CreateDirectory(Path.Combine(HomeRoot, "skills", "caveman"));

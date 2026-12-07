@@ -179,6 +179,68 @@ public sealed class DefinitionImportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Import_again_of_the_shared_skill_updates_that_skill_and_nothing_else()
+    {
+        // Review 0001, 3e step 2 M-1: the shared skill's recorded source is the whole folder, which also holds agents.
+        await _fixture.StartAsync();
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: false, Token);
+        Write("RULES.md", "# Rules\n\nNewer rules.\n");
+        Write("agents/developer.md", "---\nname: developer\ndescription: Builds it, newer.\n---\n\nNewer.\n");
+        DefinitionRef shared = new(DefinitionKind.Skill, "engineering-rules", AgentOrigin.EveryProject);
+
+        ImportPreview again = (await Threads.PreviewImportAgainAsync(new ScratchpadSource(), shared, Token)).ShouldBeOfType<ImportPreview>();
+        again.Agents.ShouldBeEmpty();
+        again.Skills.ShouldBe(["engineering-rules"]);
+        (await Threads.ImportAsync(again.Id, rewrite: false, Token)).ShouldBeOfType<ImportDone>();
+
+        (await File.ReadAllTextAsync(Path.Combine(HomeRoot, "skills", "engineering-rules", "RULES.md"), Token)).ShouldContain("Newer rules.");
+        (await File.ReadAllTextAsync(Path.Combine(HomeRoot, "agents", "developer.md"), Token)).ShouldNotContain("newer");
+    }
+
+    [Fact]
+    public async Task Import_again_from_a_folder_that_no_longer_holds_the_skill_is_refused_and_writes_nothing()
+    {
+        await _fixture.StartAsync();
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: false, Token);
+        File.Delete(Path.Combine(_source, "RULES.md"));
+        DefinitionRef shared = new(DefinitionKind.Skill, "engineering-rules", AgentOrigin.EveryProject);
+
+        ImportRefused refused = (await Threads.PreviewImportAgainAsync(new ScratchpadSource(), shared, Token)).ShouldBeOfType<ImportRefused>();
+
+        refused.Detail.ShouldBe("The source no longer holds the skill engineering-rules.");
+    }
+
+    [Fact]
+    public async Task Import_again_of_a_skill_from_the_folders_skills_updates_that_skill_and_nothing_else()
+    {
+        Write("skills/talk/SKILL.md", "---\nname: talk\ndescription: Talk less.\n---\n\nFew words.\n");
+        await _fixture.StartAsync();
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: false, Token);
+        Write("skills/talk/SKILL.md", "---\nname: talk\ndescription: Talk less.\n---\n\nFewer words.\n");
+        DefinitionRef talk = new(DefinitionKind.Skill, "talk", AgentOrigin.EveryProject);
+
+        ImportPreview again = (await Threads.PreviewImportAgainAsync(new ScratchpadSource(), talk, Token)).ShouldBeOfType<ImportPreview>();
+        again.Agents.ShouldBeEmpty();
+        again.Skills.ShouldBe(["talk"]);
+        (await Threads.ImportAsync(again.Id, rewrite: false, Token)).ShouldBeOfType<ImportDone>();
+
+        (await File.ReadAllTextAsync(Path.Combine(HomeRoot, "skills", "talk", "SKILL.md"), Token)).ShouldContain("Fewer words.");
+    }
+
+    [Fact]
+    public async Task A_skill_in_the_folders_skills_whose_name_is_not_its_folders_is_not_imported()
+    {
+        // So Import again never meets a skills/<folder>/ skill whose name: differs from its folder: the first import refuses it.
+        Write("skills/talk/SKILL.md", "---\nname: caveman\ndescription: Talk less.\n---\n\nFew words.\n");
+        await _fixture.StartAsync();
+
+        ImportPreview preview = await PreviewAsync();
+
+        preview.Skills.ShouldBe(["engineering-rules"]);
+        preview.Notices.ShouldContain(notice => notice.Kind == ImportNoticeKind.Problem && notice.Name == "talk");
+    }
+
+    [Fact]
     public async Task A_source_changed_since_the_preview_writes_nothing()
     {
         await _fixture.StartAsync();

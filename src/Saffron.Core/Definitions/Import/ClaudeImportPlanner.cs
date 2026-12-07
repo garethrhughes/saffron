@@ -135,6 +135,28 @@ internal static class ClaudeImportPlanner
     }
 
     /// <summary>
+    /// The plan cut to the one skill <paramref name="name"/>, for Import again (feature 0012, section 4): no agent, no other
+    /// skill, only that skill's notices and conflicting lines; null when the plan has no skill of that name. The fingerprint
+    /// stays the whole source's, so any change to the source since the preview still writes nothing.
+    /// </summary>
+    public static ImportPlan? OnlySkill(ImportPlan plan, string name)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (plan.Skills.FirstOrDefault(skill => skill.Name == name) is not PlannedSkill kept)
+        {
+            return null;
+        }
+
+        return plan with
+        {
+            Agents = [],
+            Skills = [kept],
+            Notices = [.. plan.Notices.Where(notice => notice.Name == name)],
+            ConflictLines = SkillConflicts(kept),
+        };
+    }
+
+    /// <summary>
     /// The picked folder as one skill (feature 0011): every file in it within 3a's limits, no link entered; its name is its
     /// <c>SKILL.md</c>'s <c>name:</c>, so a download named <c>caveman-main</c> is still <c>caveman</c>. A folder that cannot
     /// be one skill is refused with the reason, not listed as nothing to import.

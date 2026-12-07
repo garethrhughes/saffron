@@ -186,8 +186,10 @@ Migration `0008_import_source.sql` adds to `definition_import`: `source_kind` (`
 `folder`), `source_commit` and `source_folder`. The page shows the source as the user knows it: a folder or a file with the
 home folder as `~`, an address with ` · <folder>` and ` @ <first 7 of the commit>`; a skill no import wrote reads "Not imported:
 made here." with no button. Import again is offered for a skill the record names; it previews from the same source (the
-folder, the file, or a new clone of the address and folder) and the preview must hold that skill, else it says the source no
-longer holds it. The import then decides as any import does: an unchanged skill is updated, a changed one kept (feature 0009,
+folder, the file, or a new clone of the address and folder), planned as it was first imported, and the preview is cut to that
+one skill: no agent and no other skill of the source comes with it, so the shared `engineering-rules`, whose recorded source is
+the whole folder, comes again alone (review 0001, 3e step 2 M-1). A source that no longer holds the skill says so. The preview's
+fingerprint stays the whole source's, so any change to the source between the preview and the import writes nothing. The import then decides as any import does: an unchanged skill is updated, a changed one kept (feature 0009,
 section 6).
 
 ## 5. Export
