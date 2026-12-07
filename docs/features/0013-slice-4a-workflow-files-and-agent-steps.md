@@ -269,15 +269,15 @@ The event log lists `handoff` as `from → to`.
 
 ## Privacy screening
 
-| Question | Answer |
-|---|---|
-| New personal data collected? | No |
-| New purpose for existing data? | No |
-| Data leaves the machine in a new way? | No. Steps send the provider what a one-agent thread sends: the task and returned fields the user's own agents produced |
-| New storage location? | No. The same database, with new tables for the copy, the cursor and step sessions. Classified `internal` (workflow files) and `confidential` (composed messages, as task text) |
-| New third party? | No |
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | A thread stores a copy of the user's own workflow file, its cursor and a session id per step, in the existing database; a step's composed message is not stored, only its size. Workflow files are `internal`; returned fields stay `confidential`, as task text |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | A step's agent is given the fields earlier steps returned, which the same provider already saw in this thread |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | The copy, cursor and step sessions are deleted with the thread, as a one-agent thread's copy is |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Steps send the provider what a one-agent thread sends |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
 
-No PIA needed. Data inventory: add the cursor and step sessions to the thread rows.
+**Result:** No PIA: a workflow thread stores its own copy and cursor in the existing database and sends nothing new. Data inventory: add the cursor and step sessions to the thread rows.
 
 ## Risks
 
