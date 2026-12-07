@@ -251,6 +251,45 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         _world.Git.Calls.Count(call => call == "patch").ShouldBe(5);
     }
 
+    /// <summary>
+    /// Infosec L-3: a link's target is said in one sentence only when its one line is the whole of it. A target of more
+    /// than one line, one that ends in a carriage return, or one with a hidden character opens as its lines, with their tags.
+    /// </summary>
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task A_link_whose_target_one_line_cannot_say_opens_as_its_lines()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Links are made on Unix only.");
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            File.CreateSymbolicLink(Path.Combine(folder, "two-lines"), "docs\n../../etc/passwd");
+            File.CreateSymbolicLink(Path.Combine(folder, "return"), "docs\r");
+            File.CreateSymbolicLink(Path.Combine(folder, "hidden"), "docs\u202Etxt.exe");
+            File.CreateSymbolicLink(Path.Combine(folder, "plain"), "docs");
+        }));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Checkout);
+        await _world.AttemptsAsync(thread, 2);
+        ChangesSnapshot list = await _world.ListAsync(thread, ChangesScope.WholeThread);
+        Dictionary<string, FileDiffHeader> headers = [];
+        Dictionary<string, List<DiffLine>> lines = [];
+        foreach (ChangedFile file in list.Files)
+        {
+            List<FileDiffDelta> deltas = [.. (await _world.OpenAsync(thread, ChangesScope.WholeThread, file.Id)).SelectMany(batch => batch.Deltas)];
+            headers[file.Path] = deltas[0].ShouldBeOfType<FileDiffOpened>().Header;
+            lines[file.Path] = [.. deltas.OfType<DiffLinesAppended>().SelectMany(appended => appended.Lines)];
+        }
+
+        (headers["plain"].Kind, headers["plain"].LinkTarget).ShouldBe((FileDiffKind.Link, "docs"));
+        foreach (string path in (string[])["two-lines", "return", "hidden"])
+        {
+            (headers[path].Kind, headers[path].IsLink, headers[path].LinkTarget).ShouldBe((FileDiffKind.Text, true, null), path);
+        }
+
+        lines["two-lines"].Where(line => line.Kind == DiffLineKind.Added).Select(line => line.Text).ShouldBe(["docs", "../../etc/passwd"]);
+        lines["hidden"].Single(line => line.Kind == DiffLineKind.Added).Hidden.ShouldNotBeEmpty();
+    }
+
     [Fact]
     public async Task A_files_text_and_path_are_made_safe_to_draw()
     {

@@ -413,9 +413,11 @@ internal sealed partial class ChangesService(
             header = header with { Kind = kind, OldBytes = patch.OldBytes, NewBytes = patch.NewBytes };
 
             // DQ-68: a link after the change is said with where it points, from its one added line, and no line is sent.
-            if (kind == FileDiffKind.Text && changed.NewMode == LinkMode && patch.Lines.FirstOrDefault(line => line.Marker == PatchMarkers.Added) is PatchLine target)
+            // Infosec L-3: only when that line is the whole target, as it is. One of more lines, or with a carriage return
+            // or a hidden character, opens as its lines, which carry their tags.
+            if (kind == FileDiffKind.Text && changed.NewMode == LinkMode && LinkTarget(patch) is string target)
             {
-                return (header with { Kind = FileDiffKind.Link, LinkTarget = DiffText.Line(target.Text, options.MostLineCharacters).Text }, patch);
+                return (header with { Kind = FileDiffKind.Link, LinkTarget = target }, patch);
             }
 
             return (header, patch);
@@ -426,7 +428,23 @@ internal sealed partial class ChangesService(
         }
     }
 
-    /// <summary>The entries the id's two commits list: the list an observer was last given, or git asked again (the id outlives a newer list).</summary>
+    /// <summary>
+    /// A link's target when its one added line is all of it and draws exactly as it is: no carriage return, no hidden
+    /// character, no tab turned to spaces, not cut at the bound.
+    /// </summary>
+    private string? LinkTarget(FilePatch patch)
+    {
+        PatchLine[] added = [.. patch.Lines.Where(line => line.Marker == PatchMarkers.Added).Take(2)];
+        if (added.Length != 1 || patch.TotalLines > patch.Lines.Count)
+        {
+            return null;
+        }
+
+        string drawn = DiffText.Line(added[0].Text, options.MostLineCharacters).Text;
+        return drawn == added[0].Text ? drawn : null;
+    }
+
+    /// <summary>The entries the id's two commits list:the list an observer was last given, or git asked again (the id outlives a newer list).</summary>
     private async Task<IReadOnlyList<ChangedEntry>> EntriesAsync(ThreadEntry entry, SnapshotPlace place, string fromCommit, string toCommit, CancellationToken cancellationToken)
     {
         lock (entry.Gate)
