@@ -31,7 +31,8 @@ public sealed record AgentDefinition(
     IReadOnlyList<string> ReservedKeys);
 
 /// <summary>A skill's <c>SKILL.md</c> as parsed (section 1.3).</summary>
-public sealed record SkillDefinition(string Name, string Description, string Body);
+/// <param name="AsksBeforeScripts">Safety's "Ask before running its scripts" (feature 0012, section 8): true for <c>scripts: ask</c> or no line, false for <c>scripts: run</c>.</param>
+public sealed record SkillDefinition(string Name, string Description, string Body, bool AsksBeforeScripts = true);
 
 /// <summary>One file of a skill: its path inside the skill folder ('/'-separated), its bytes and their SHA-256.</summary>
 public sealed record SkillFile(string Path, byte[] Bytes, string Hash);

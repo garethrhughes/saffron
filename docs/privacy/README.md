@@ -63,3 +63,4 @@ yet. What the plan itself leaves open:
 | # | Title | Feature / proposal / PR | Decision | Date | Review by |
 |---|---|---|---|---|---|
 | [0001](0001-architecture-plan.md) | Architecture plan | Proposal [0001](../proposals/0001-architecture-plan.md) | proceed with conditions (confirmed by Gareth Hughes, 2026-11-30: "PIA is fine") | 2026-11-30 | Slice 1 landing, D-4 answered, or 2027-11-30, whichever is first |
+| [0002](0002-skill-import-from-git.md) | Skill import from a Git address, and export | Feature [0012](../features/0012-slice-3e-skills-manager.md) | proceed with conditions (on Gareth Hughes's behalf, pending their review) | 2026-12-07 | The next release, or 2027-12-07 |

@@ -126,7 +126,20 @@ public sealed record InsertThreadCopy(ThreadCopyRecord Copy) : WriteOp;
 /// </summary>
 /// <param name="Kind">"agent" or "skill".</param>
 /// <param name="WrittenHash">The agent file's SHA-256, or the skill's manifest hash, as written.</param>
-public sealed record ImportOriginRecord(string Target, string Kind, string Source, string SourceHash, string WrittenHash, bool Rewritten, DateTimeOffset ImportedAt);
+/// <param name="SourceKind">What <paramref name="Source"/> is (feature 0012, section 4): a folder, a package file, or a Git address.</param>
+/// <param name="SourceCommit">For a Git address: the commit fetched.</param>
+/// <param name="SourceFolder">For a Git address: the folder inside the repository, '/'-separated; null for its top.</param>
+public sealed record ImportOriginRecord(
+    string Target, string Kind, string Source, string SourceHash, string WrittenHash, bool Rewritten, DateTimeOffset ImportedAt,
+    ImportSourceKind SourceKind = ImportSourceKind.Folder, string? SourceCommit = null, string? SourceFolder = null);
+
+/// <summary>Where an import read from (feature 0012, section 4).</summary>
+public enum ImportSourceKind
+{
+    Folder,
+    File,
+    Git,
+}
 
 /// <summary>Records <paramref name="Origin"/>, replacing a row for the same target.</summary>
 public sealed record SetImportOrigin(ImportOriginRecord Origin) : WriteOp;
