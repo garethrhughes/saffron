@@ -251,6 +251,79 @@ public sealed class DefinitionStoreTests : IDisposable
         (await _store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken)).Problem!.Reason.ShouldBe("No agent of this name.");
     }
 
+    /// <summary>
+    /// Infosec 3e step 2, M-2: a command can swap a skill's file for a link after Saffron looked at it and before it opens it
+    /// (here, inside the regular-file check, the last look before the open). The file as opened must be in the skill's
+    /// folder, so the user's key never reaches the thread's copy of the skill.
+    /// </summary>
+    [Fact]
+    public async Task A_skill_file_swapped_for_a_link_after_its_check_is_refused_when_an_agent_loads()
+    {
+        string secret = WriteSecret();
+        WriteAgent(_project, "developer", "d", skills: "[notes]");
+        WriteSkill(_project, "notes");
+        Write(_project, "skills/notes/reference.md", "Plain.\n");
+        DefinitionStore store = new(new YamlDotNetReader(), SwapForLinkWhenChecked("reference.md", secret));
+
+        AgentLoad load = await store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken);
+
+        load.Agent.ShouldBeNull();
+        load.Problem!.Reason.ShouldBe("The file is not inside its folder.");
+    }
+
+    /// <summary>Infosec 3e step 2, M-2: the same for the agent's own file, whose text becomes the thread's instructions.</summary>
+    [Fact]
+    public async Task An_agent_file_swapped_for_a_link_after_its_check_is_refused()
+    {
+        string secret = WriteSecret();
+        WriteAgent(_project, "developer", "d");
+        DefinitionStore store = new(new YamlDotNetReader(), SwapForLinkWhenChecked("developer.md", secret));
+
+        AgentLoad load = await store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken);
+
+        load.Agent.ShouldBeNull();
+        load.Problem!.Reason.ShouldBe("The file is not inside its folder.");
+    }
+
+    /// <summary>Infosec 3e step 2, M-2: the skill's files read for an export or a copy are checked the same way.</summary>
+    [Fact]
+    public async Task Reading_a_skills_files_refuses_one_swapped_for_a_link_after_its_check()
+    {
+        string secret = WriteSecret();
+        WriteSkill(_project, "notes");
+        Write(_project, "skills/notes/reference.md", "Plain.\n");
+
+        DefinitionFormatException refused = await Should.ThrowAsync<DefinitionFormatException>(() => DefinitionStore.ReadSkillFilesAsync(
+            Path.Combine(_project.Path, "skills", "notes"), TestContext.Current.CancellationToken, SwapForLinkWhenChecked("reference.md", secret)));
+
+        refused.Message.ShouldBe("The file is not inside its folder.");
+    }
+
+    private string WriteSecret()
+    {
+        string secret = Path.Combine(_folder, "ssh", "id_ed25519");
+        Directory.CreateDirectory(Path.GetDirectoryName(secret)!);
+        File.WriteAllText(secret, "PRIVATE KEY\n");
+        return secret;
+    }
+
+    /// <summary>A regular-file check that, the first time it is asked about <paramref name="name"/>, swaps that file for a link to <paramref name="target"/>.</summary>
+    private static Func<string, bool> SwapForLinkWhenChecked(string name, string target)
+    {
+        bool swapped = false;
+        return path =>
+        {
+            if (!swapped && Path.GetFileName(path) == name)
+            {
+                swapped = true;
+                File.Delete(path);
+                File.CreateSymbolicLink(path, target);
+            }
+
+            return true;
+        };
+    }
+
     private static void WriteAgent(DefinitionRoot root, string name, string description, string? skills = null) =>
         Write(root, $"agents/{name}.md", $"---\nname: {name}\ndescription: {description}\n" + (skills is null ? string.Empty : $"skills: {skills}\n") + "---\nInstructions.\n");
 

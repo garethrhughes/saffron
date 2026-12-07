@@ -74,6 +74,24 @@ public sealed class DefinitionSaveLeaseTests : IAsyncDisposable
         (await WaitsForTheCommandAsync(save, command)).ShouldBeOfType<DefinitionSaved>();
     }
 
+    /// <summary>Infosec 3e step 2, M-2: a project's skill is read for Export only while no command runs in the project, as Duplicate reads it.</summary>
+    [Fact]
+    public async Task A_project_skill_is_exported_only_after_the_command_running_in_the_project_ends()
+    {
+        (ProjectSource place, Task command) = await RunCommandInProjectAsync();
+        DefinitionRef skill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
+        string file = Path.Combine(_fixture.HomeDirectory, "caveman.zip");
+
+        Task<SkillExportResult> export = Threads.ExportSkillAsync(place, skill, file, Token);
+
+        await Task.Delay(Held, Token);
+        bool waited = !export.IsCompleted;
+        await File.WriteAllTextAsync(_stop, string.Empty, Token);
+        await command.WaitAsync(Token);
+        (await export.WaitAsync(Token)).Exported.ShouldBeTrue();
+        waited.ShouldBeTrue();
+    }
+
     /// <summary>The save is still waiting while the command runs, and finishes once it ends.</summary>
     private async Task<DefinitionSaveResult> WaitsForTheCommandAsync(Task<DefinitionSaveResult> save, Task command)
     {
