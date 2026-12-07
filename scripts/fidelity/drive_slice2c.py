@@ -201,10 +201,13 @@ ANSWERS = ("Cancel", "Delete thread, keep worktree", "Delete thread and worktree
 
 def open_delete_dialog():
     """The thread header's ⋯ button, then Delete thread… in its menu (DQ-23): the dialog of frame Dialogs (DQ-50)."""
+    # The menu opens on Events; Delete thread… is the next row (DQ-89), as drive_slice1 reaches it.
     if tab_to("More") < 0:
         return False
     xinput.key("Return")
-    if not wait_for(lambda: focused_name() == "Delete thread\u2026"):
+    if not wait_for(lambda: focused_name() == "Events"):
+        return False
+    if tab_to("Delete thread\u2026", limit=2) < 0:
         return False
     xinput.key("Return")
     return wait_for(lambda: button("Delete thread, keep worktree") is not None)
