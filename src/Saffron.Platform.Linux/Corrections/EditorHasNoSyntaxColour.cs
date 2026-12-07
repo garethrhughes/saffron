@@ -33,6 +33,15 @@ public static class FrontMatterColouring
     // A key's name is looked for only this far into its line.
     private const int MaxKeyEnd = 128;
 
+    /// <summary>
+    /// How much of a line is read (infosec L-1, 2026-12-07): enough for a key and a fence, so a huge line costs no more
+    /// than a short one. A longer line is read as this much and <see cref="CutMark"/>, which is never part of a fence.
+    /// </summary>
+    public const int MostCharsRead = MaxKeyEnd + 1;
+
+    /// <summary>Stands for the rest of a line not read: not whitespace, so a cut line is never taken for a fence.</summary>
+    public const char CutMark = '\u2026';
+
     private const string Fence = "---";
     private const char ByteOrderMark = '﻿';
 
@@ -62,6 +71,13 @@ public static class FrontMatterColouring
         }
 
         return spans;
+    }
+
+    /// <summary>A line as colouring reads it: whole up to <see cref="MostCharsRead"/>, else its start and the cut mark.</summary>
+    public static string LineStart(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.Length <= MostCharsRead ? line : string.Concat(line.AsSpan(0, MostCharsRead), [CutMark]);
     }
 
     private static string Trimmed(string line) => line.TrimEnd('\r', ' ', '\t');
@@ -237,6 +253,7 @@ public static class EditorHasNoSyntaxColour
 
         private static string LineText(Gtk.TextBuffer buffer, int line, int lines)
         {
+            // Only the line's start is copied out of GTK (infosec L-1): a key and a fence fit in it.
             Gtk.TextIter start = LineStart(buffer, line, lines);
             Gtk.TextIter end = start.Copy();
             if (!end.EndsLine())
@@ -244,7 +261,14 @@ public static class EditorHasNoSyntaxColour
                 end.ForwardToLineEnd();
             }
 
-            return buffer.GetText(start, end, false);
+            if (end.GetLineOffset() - start.GetLineOffset() <= FrontMatterColouring.MostCharsRead)
+            {
+                return buffer.GetText(start, end, false);
+            }
+
+            end = start.Copy();
+            end.ForwardChars(FrontMatterColouring.MostCharsRead);
+            return buffer.GetText(start, end, false) + FrontMatterColouring.CutMark;
         }
 
         private static Gdk.RGBA Rgba(Gtk4Colour colour) => new()

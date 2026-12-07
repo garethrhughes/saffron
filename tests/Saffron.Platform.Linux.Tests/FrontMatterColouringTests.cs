@@ -82,4 +82,24 @@ public sealed class FrontMatterColouringTests
 
         (asked, spans.Count).ShouldBe((FrontMatterColouring.MaxLines, FrontMatterColouring.MaxLines));
     }
+
+    // Infosec L-1 (2026-12-07): a line is read only as far as colouring needs, so a huge line costs no more than a short one.
+    [Fact]
+    public void A_long_line_is_read_only_to_its_start_and_a_cut_fence_is_not_a_fence()
+    {
+        string fenceThenText = "---" + new string(' ', 200) + "body";
+        FrontMatterColouring.LineStart(fenceThenText).Length.ShouldBe(FrontMatterColouring.MostCharsRead + 1);
+        IReadOnlyList<FrontMatterSpan> spans = Spans(
+            "---", "name: developer", FrontMatterColouring.LineStart(fenceThenText), "model: sonnet", "---");
+
+        spans.Count(span => span.Part == FrontMatterPart.Fence).ShouldBe(2);
+        spans.ShouldContain(new FrontMatterSpan(3, 0, 5, FrontMatterPart.Key));
+    }
+
+    [Fact]
+    public void A_line_within_the_read_is_read_whole()
+    {
+        FrontMatterColouring.LineStart("name: developer").ShouldBe("name: developer");
+        FrontMatterColouring.LineStart("---  ").ShouldBe("---  ");
+    }
 }

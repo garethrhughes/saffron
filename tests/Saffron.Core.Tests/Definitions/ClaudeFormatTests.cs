@@ -172,6 +172,19 @@ public sealed class ClaudeFormatTests
         converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.DescriptionShortened, "developer", AgentParser.MaxDescriptionLength.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
+    /// <summary>Infosec L-2 (2026-12-07): a cut with no sentence end never leaves half of a surrogate pair.</summary>
+    [Fact]
+    public void A_cut_through_an_emoji_drops_the_whole_emoji()
+    {
+        string description = new string('x', AgentParser.MaxDescriptionLength - 1) + "\U0001F600" + new string('y', 50);
+
+        ConvertedAgent converted = Convert(Developer.Replace("Use when implementing features\n  or bug fixes.", description, StringComparison.Ordinal));
+
+        string cut = Parsed(converted.Plain).Description;
+        cut.ShouldBe(new string('x', AgentParser.MaxDescriptionLength - 1));
+        char.IsHighSurrogate(cut[^1]).ShouldBeFalse();
+    }
+
     /// <summary>The cut is at the Agent Skills standard's 1,024 characters (500 until 2026-12-07).</summary>
     [Fact]
     public void A_description_of_1024_characters_is_kept_whole()

@@ -314,7 +314,9 @@ internal static partial class ClaudeFormat
 
         if (description.Length > AgentParser.MaxDescriptionLength)
         {
-            string head = description[..AgentParser.MaxDescriptionLength];
+            // Never half of a surrogate pair at the cut (infosec L-2, 2026-12-07).
+            int cutAt = char.IsHighSurrogate(description[AgentParser.MaxDescriptionLength - 1]) ? AgentParser.MaxDescriptionLength - 1 : AgentParser.MaxDescriptionLength;
+            string head = description[..cutAt];
             int end = head.LastIndexOf(". ", StringComparison.Ordinal);
             description = end > 0 ? head[..(end + 1)] : head.TrimEnd();
             // The limit travels with the notice, so the preview names it from the constant (DQ-107).

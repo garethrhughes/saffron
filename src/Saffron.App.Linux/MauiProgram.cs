@@ -121,9 +121,11 @@ public static partial class MauiProgram
         EditorFrontMatter: FrontMatterOf);
 
     /// <summary>The colours the UI declares for an editor's front matter (AgentsMarkdown), in the platform's terms; null when not coloured.</summary>
+    // Not coloured until both colours are known, so a missing one never draws text invisible (infosec L-3, 2026-12-07).
     private static Gtk4FrontMatterColours? FrontMatterOf(Microsoft.Maui.Controls.BindableObject editor) =>
         EditorFrontMatter.GetColours(editor)
-            ? new Gtk4FrontMatterColours(Colour(EditorFrontMatter.GetFenceColor(editor), 1), Colour(EditorFrontMatter.GetKeyColor(editor), 1))
+            && EditorFrontMatter.GetFenceColor(editor) is { } fence && EditorFrontMatter.GetKeyColor(editor) is { } key
+            ? new Gtk4FrontMatterColours(Colour(fence, 1), Colour(key, 1))
             : null;
 
     /// <summary>The line gutter the UI declares on an editor (DQ-88), in the platform's terms; null when it has none.</summary>
