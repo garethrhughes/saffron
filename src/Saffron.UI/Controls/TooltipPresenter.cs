@@ -23,6 +23,7 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
     private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
 
     private ITimer? _pending;
+    private VisualElement? _watched;
     private IDisposable? _escape;
     private bool _byKeyboard;
 
@@ -38,7 +39,8 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
         CancelPending();
         if (over)
         {
-            ITimer pending = time.CreateTimer(_ => ui.Post(() => ShowAfterHover(anchor)), null, TimeSpan.FromMilliseconds(HoverDelayMilliseconds), Timeout.InfiniteTimeSpan);
+            ITimer? pending = null;
+            pending = time.CreateTimer(_ => ui.Post(() => ShowAfterHover(anchor, pending)), null, TimeSpan.FromMilliseconds(HoverDelayMilliseconds), Timeout.InfiniteTimeSpan);
             _pending = pending;
         }
         else if (Showing?.Anchor == anchor && !_byKeyboard)
@@ -108,22 +110,62 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
         }
     }
 
-    private void ShowAfterHover(VisualElement anchor)
+    // A show the timer posted runs only while its hover is still the current one: a leave, a click or another hover since
+    // cancelled it, and a post already queued must not bring it back (infosec review of the third round, L-2).
+    private void ShowAfterHover(VisualElement anchor, ITimer? pending)
     {
-        _pending?.Dispose();
+        if (pending is null || !ReferenceEquals(_pending, pending))
+        {
+            return;
+        }
+
+        _pending.Dispose();
         _pending = null;
         Show(anchor, byKeyboard: false);
     }
 
+    /// <summary>
+    /// The control is in a window and drawn: it has a parent, and it and every element above it are visible. A control
+    /// hidden or taken away (a thread switch, a panel closed) has no tooltip (L-2).
+    /// </summary>
+    public static bool IsShown(VisualElement anchor)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        if (anchor.Parent is null)
+        {
+            return false;
+        }
+
+        for (Element? current = anchor; current is not null; current = current.Parent)
+        {
+            if (current is VisualElement { IsVisible: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The drawn tooltip cannot be placed by its control (L-2): it goes.</summary>
+    public void AnchorLost(VisualElement anchor)
+    {
+        if (ReferenceEquals(Showing?.Anchor, anchor))
+        {
+            Hide();
+        }
+    }
+
     private void Show(VisualElement anchor, bool byKeyboard)
     {
-        if (Tooltip.GetText(anchor) is not { Length: > 0 } text)
+        if (Tooltip.GetText(anchor) is not { Length: > 0 } text || !IsShown(anchor))
         {
             return;
         }
 
         _byKeyboard = byKeyboard;
         Showing = new TooltipContent(anchor, text, Tooltip.GetKeyShortcuts(anchor));
+        WatchAnchor(anchor);
         _escape ??= keyboard.Register(Escape, () =>
         {
             Dismiss();
@@ -136,6 +178,7 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
     {
         _escape?.Dispose();
         _escape = null;
+        WatchAnchor(null);
         if (Showing is null)
         {
             return;
@@ -143,6 +186,35 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
 
         Showing = null;
         Changed?.Invoke();
+    }
+
+    // While it shows, the anchor's own visibility and parent are followed: hidden or taken away, the tooltip goes.
+    private void WatchAnchor(VisualElement? anchor)
+    {
+        if (ReferenceEquals(_watched, anchor))
+        {
+            return;
+        }
+
+        if (_watched is not null)
+        {
+            _watched.PropertyChanged -= OnAnchorChanged;
+        }
+
+        _watched = anchor;
+        if (anchor is not null)
+        {
+            anchor.PropertyChanged += OnAnchorChanged;
+        }
+    }
+
+    private void OnAnchorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(VisualElement.IsVisible) or nameof(Element.Parent) or nameof(VisualElement.Window)
+            && sender is VisualElement anchor && !IsShown(anchor))
+        {
+            AnchorLost(anchor);
+        }
     }
 
     private void CancelPending()

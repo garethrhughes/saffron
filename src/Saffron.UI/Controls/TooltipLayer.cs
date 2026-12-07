@@ -96,11 +96,25 @@ public sealed class TooltipLayer : Grid
         Place();
     }
 
+    /// <summary>
+    /// Where <paramref name="anchor"/> is drawn in <paramref name="host"/>; null when it is not drawn there: it has no
+    /// handler, is hidden or taken away, or is not under the host (infosec review of the third round, L-2).
+    /// </summary>
+    public static Rect? AnchorBox(VisualElement anchor, Element host) =>
+        anchor.Handler is null || !TooltipPresenter.IsShown(anchor) ? null : PopoverPosition.BoxIn(anchor, host);
+
     private void Place()
     {
-        if (_presenter?.Showing is not { } showing || Parent is not Element host
-            || PopoverPosition.BoxIn(showing.Anchor, host) is not { } anchor)
+        if (_presenter?.Showing is not { } showing || Parent is not Element host)
         {
+            return;
+        }
+
+        if (AnchorBox(showing.Anchor, host) is not { } anchor)
+        {
+            // Never left where the last control was: the surface goes, and the presenter with it (L-2).
+            Surface.IsVisible = false;
+            _presenter.AnchorLost(showing.Anchor);
             return;
         }
 
