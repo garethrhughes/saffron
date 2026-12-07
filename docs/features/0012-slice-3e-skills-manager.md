@@ -73,7 +73,10 @@ it. Safety's "Ask before running its scripts" is stored in the skill's own `SKIL
    — `SkillSourceImportTests.A_Git_address_is_cloned…`, `…folder_inside_the_repository_that_leaves_it…`, `…no_SKILL_md…`,
      `…wants_a_credential…`, `Nothing_of_the_address_reaches_a_log`
 6. Every temporary folder of a file or Git import is removed when its preview is imported, dropped, replaced or expired, and
-   at start (`LoadAsync`). — `SkillSourceImportTests.A_dropped_preview_takes_its_folder_with_it`, `…left_by_a_stopped_app_is_removed_at_start`
+   at start (`LoadAsync`). Dropped includes the dialog's Cancel, Close and Pick another, which let the preview go at once
+   (`DiscardImportAsync`, review 0001, 3e step 2 m-1). — `SkillSourceImportTests.A_dropped_preview_takes_its_folder_with_it`,
+   `…left_by_a_stopped_app_is_removed_at_start`, `A_package_preview_let_go_without_importing_takes_its_folder_with_it`,
+   `A_clone_preview_let_go_without_importing_takes_its_folder_with_it`
 7. Export writes a `.zip` with the skill's folder as its one top folder, every file of the skill and nothing left out of a skill
    (`.git`, reserved names, links); it never writes through a link, and `.zip` is added to a name without it.
    A skill holding a link is refused, as loading it would be; a project's skill is read while no command runs in the project,
@@ -117,7 +120,7 @@ of its files of code) and `CanCarry` (the agents the Add chip offers). `ImportPr
 folder as `~`, or the address without `https://` and its folder inside (review 0001, 3e step 2 n-2). `SkillDefinition` gains `AsksBeforeScripts`. `IGitTool` gains `CloneAsync`.
 
 A preview of a file or Git import holds its temporary folder (`<data>/imports/<id>/`); the held preview names the source to
-record. The engine removes that folder when the preview is imported, dropped (a new preview for the place, an expired one) or
+record. The engine removes that folder when the preview is imported, dropped (the dialog not importing, a new preview for the place, an expired one) or
 at start. Nothing under `<data>` is visible to a command (`CommandPolicy`: the data folder is hidden).
 
 ## 2. Import from a file (`SkillPackage`)

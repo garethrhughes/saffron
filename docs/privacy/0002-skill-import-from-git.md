@@ -80,7 +80,7 @@ legal review needed
 
 - **Residual risk:** R-060 (the host sees the fetch; a hostile host can use the 60 s, 64 MiB and 10,000 files and folders a clone is allowed); R-061 (the clone runs outside the command sandbox; for the owner).
 - **Decision:** proceed with conditions
-- **Conditions:** public `https` only, no credential, git's home an empty folder of Saffron's own and git 2.32 or newer (infosec 3e step 2, M-1), never logged, the clone removed after the preview.
+- **Conditions:** public `https` only, no credential, git's home an empty folder of Saffron's own and git 2.32 or newer (infosec 3e step 2, M-1), never logged, the clone removed after the preview, at once when its dialog does not import (Cancel, Close or Pick another; review 0001, 3e step 2 m-1).
 - **Decided by:** on Gareth Hughes's behalf, pending their review (Developer Agent, 2026-12-07, under ADR 0042 and ADR 0050,
   whose acceptance named this screening).
 
