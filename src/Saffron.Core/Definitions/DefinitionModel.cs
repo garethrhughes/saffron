@@ -13,6 +13,12 @@ public sealed record DefinitionRoot(DefinitionRootKind Kind, string Path);
 /// <summary>Why a definition cannot be used: the file, the line when there is one, and one line of reason (AC-7).</summary>
 public sealed record DefinitionProblem(string File, int? Line, string Reason)
 {
+    /// <summary>
+    /// Why, with each hidden character drawn as U+FFFD: a reason can echo the file's text (a model's name, a tool's), and a
+    /// direction mark in it would reorder the sentence (review of the 0001 fixes, item 8; infosec L-4).
+    /// </summary>
+    public string Reason { get; init; } = Text.HiddenCharacters.Replace(Reason);
+
     public override string ToString() => Line is int line ? $"{File}, line {line}: {Reason}" : $"{File}: {Reason}";
 }
 

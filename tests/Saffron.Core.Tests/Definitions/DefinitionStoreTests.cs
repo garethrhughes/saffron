@@ -151,6 +151,18 @@ public sealed class DefinitionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_problem_that_echoes_the_file_draws_its_hidden_characters_as_replacement_characters()
+    {
+        // Review of the 0001 fixes, item 8 (infosec L-4): a direction mark in a model's name would reorder the sentence.
+        DefinitionStore store = new(new YamlDotNetReader(), models: _ => Task.FromResult<IReadOnlyCollection<string>>(["sonnet"]));
+        Write(_home, "agents/unknown.md", "---\nname: unknown\ndescription: d\nmodel: gpt\u202E9\n---\nInstructions.\n");
+
+        AgentLoad load = await store.LoadAgentAsync([_home], "unknown", TestContext.Current.CancellationToken);
+
+        load.Problem!.Reason.ShouldBe("The model gpt\uFFFD9 is not one this provider offers.");
+    }
+
+    [Fact]
     public async Task The_providers_models_are_read_once_per_listing()
     {
         // Review of the 0001 fixes, item 3.
