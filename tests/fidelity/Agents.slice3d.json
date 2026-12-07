@@ -67,13 +67,28 @@
       "reference": "h1:developer"
     },
     {
-      "id": "div:View"
+      "id": "div:View",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
     },
     {
-      "id": "button:Form"
+      "id": "button:Form",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
     },
     {
-      "id": "button:Markdown"
+      "id": "button:Markdown",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ]
     },
     {
       "id": "button:Try in a thread"

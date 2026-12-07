@@ -24,7 +24,7 @@
                        TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="End" />
             </HorizontalStackLayout>
 
-            <!-- View: Form (slice 8, not available) and Markdown (pressed). -->
+            <!-- View: Form (slice 8, not available) and Markdown (pressed); every segment is weight 500 (DQ-93). -->
             <Border Grid.Column="1" d:DesignId.Id="div:View" StrokeThickness="0" VerticalOptions="Center"
                     Padding="{x:Static d:Metrics+Agents.ViewGroupPadding}"
                     BackgroundColor="{DynamicResource Color.SurfaceRaised}"
@@ -40,7 +40,7 @@
                             <Border.StrokeShape>
                                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.ViewButtonRadius}" />
                             </Border.StrokeShape>
-                            <Label Text="{x:Static a:AgentsViewModel.FormButton}" Style="{StaticResource Text.Caption}"
+                            <Label Text="{x:Static a:AgentsViewModel.FormButton}" Style="{StaticResource Text.CaptionMedium}"
                                    TextColor="{DynamicResource Color.TitleInk}" />
                         </Border>
                     </c:ContentButton>
@@ -51,7 +51,7 @@
                             <Border.StrokeShape>
                                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.ViewButtonRadius}" />
                             </Border.StrokeShape>
-                            <Label Text="{x:Static a:AgentsViewModel.MarkdownButton}" Style="{StaticResource Text.Caption}"
+                            <Label Text="{x:Static a:AgentsViewModel.MarkdownButton}" Style="{StaticResource Text.CaptionMedium}"
                                    TextColor="{DynamicResource Color.TitleInk}" />
                         </Border>
                     </c:ContentButton>
