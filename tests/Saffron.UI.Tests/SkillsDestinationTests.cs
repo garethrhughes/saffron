@@ -61,9 +61,9 @@ public sealed class SkillsDestinationTests : IDisposable
         await ShowAsync();
 
         _harness.Ui.Run(() => (Agents.IsSkill, Agents.Name, Agents.ShownPath)).ShouldBe((true, "caveman", ".saffron/skills/caveman/"));
-        _harness.Ui.Post(() => Agents.SkillFiles.Select(row => row.Path).ShouldBe(["SKILL.md", "SOURCE.md"]));
-        _harness.Ui.Post(() => Agents.SkillFiles.Single(row => row.IsSelected).Path.ShouldBe("SKILL.md"));
-        _harness.Ui.Post(() => Agents.CarriedBy.ShouldBe(["developer", "reviewer"]));
+        _harness.Ui.Run(() => Agents.SkillFiles.Select(row => row.Path).ToList()).ShouldBe(["SKILL.md", "SOURCE.md"]);
+        _harness.Ui.Run(() => Agents.SkillFiles.Single(row => row.IsSelected).Path).ShouldBe("SKILL.md");
+        _harness.Ui.Run(() => Agents.CarriedBy.ToList()).ShouldBe(["developer", "reviewer"]);
         _harness.Ui.Run(() => Agents.Text).ShouldContain("Each file in the skill opens here as text and saves into that folder.");
         _harness.Ui.Run(() => Agents.CanTry).ShouldBeFalse();
     }
@@ -82,7 +82,7 @@ public sealed class SkillsDestinationTests : IDisposable
         _harness.Ui.Post(() => Agents.Text = "Lite and full.\n");
         await _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
 
-        _harness.Ui.Post(() => Threads.SkillFileSaves.ShouldBe([(new ProjectSource("saffron"), Caveman, "references/levels.md", "Lite and full.\n", "v-references/levels.md")]));
+        _harness.Ui.Run(() => Threads.SkillFileSaves.ToList()).ShouldBe([(new ProjectSource("saffron"), Caveman, "references/levels.md", "Lite and full.\n", "v-references/levels.md")]);
         Threads.DefinitionSaves.ShouldBeEmpty();
         _harness.Ui.Run(() => Agents.IsDirty).ShouldBeFalse();
     }
@@ -109,12 +109,12 @@ public sealed class SkillsDestinationTests : IDisposable
         await ShowAsync();
         SkillFileRowViewModel logo = _harness.Ui.Run(() => Agents.SkillFiles.Single(row => row.Path == "scripts/logo.png"));
 
-        _harness.Ui.Post(() => (logo.CanOpen, logo.Why).ShouldBe((false, sentence)));
-        _harness.Ui.Post(() => logo.Note.ShouldNotBeEmpty());
+        _harness.Ui.Run(() => (logo.CanOpen, logo.Why)).ShouldBe((false, sentence));
+        _harness.Ui.Run(() => logo.Note).ShouldNotBeEmpty();
         _harness.Ui.Post(() => logo.SelectCommand.Execute(logo));
 
-        _harness.Ui.Post(() => Agents.SkillFiles.Single(row => row.IsSelected).Path.ShouldBe("SKILL.md"));
-        _harness.Ui.Post(() => Agents.EditorLabel.ShouldBe("SKILL.md"));
+        _harness.Ui.Run(() => Agents.SkillFiles.Single(row => row.IsSelected).Path).ShouldBe("SKILL.md");
+        _harness.Ui.Run(() => Agents.EditorLabel).ShouldBe("SKILL.md");
     }
 
     [Fact]
@@ -139,14 +139,14 @@ public sealed class SkillsDestinationTests : IDisposable
         await ShowAsync();
 
         _harness.Ui.Post(() => Agents.AddFileCommand.Execute(null));
-        _harness.Ui.Post(() => Agents.IsAddingFile.ShouldBeTrue());
+        _harness.Ui.Run(() => Agents.IsAddingFile).ShouldBeTrue();
         _harness.Ui.Post(() => Agents.NewFilePath = "references/notes.md");
         await _harness.Ui.RunAsync(() => Agents.ConfirmAddFileCommand.ExecuteAsync(null));
 
         Threads.SkillFileAdds.ShouldBe([(new ProjectSource("saffron"), Caveman, "references/notes.md")]);
         await _harness.Ui.Until(() => Agents.EditorLabel == "references/notes.md");
-        _harness.Ui.Post(() => Agents.IsAddingFile.ShouldBeFalse());
-        _harness.Ui.Post(() => Agents.SkillFiles.Select(row => row.Path).ShouldContain("references/notes.md"));
+        _harness.Ui.Run(() => Agents.IsAddingFile).ShouldBeFalse();
+        _harness.Ui.Run(() => Agents.SkillFiles.Select(row => row.Path).ToList()).ShouldContain("references/notes.md");
     }
 
     [Fact]
@@ -159,9 +159,9 @@ public sealed class SkillsDestinationTests : IDisposable
         _harness.Ui.Post(() => Agents.NewFilePath = "SOURCE.md");
         await _harness.Ui.RunAsync(() => Agents.ConfirmAddFileCommand.ExecuteAsync(null));
 
-        _harness.Ui.Post(() => (Agents.IsAddingFile, Agents.AddFileStatus).ShouldBe((true, "A file of that name is already there.")));
+        _harness.Ui.Run(() => (Agents.IsAddingFile, Agents.AddFileStatus)).ShouldBe((true, "A file of that name is already there."));
         _harness.Ui.Post(() => Agents.CancelAddFileCommand.Execute(null));
-        _harness.Ui.Post(() => (Agents.IsAddingFile, Agents.AddFileStatus).ShouldBe((false, string.Empty)));
+        _harness.Ui.Run(() => (Agents.IsAddingFile, Agents.AddFileStatus)).ShouldBe((false, string.Empty));
     }
 
     [Fact]
@@ -180,8 +180,8 @@ public sealed class SkillsDestinationTests : IDisposable
         await _harness.Ui.Until(() => Agents.Name == "new-skill");
         _harness.Dialogs.Current.ShouldBeNull();
         Threads.NewDefinitions.ShouldBe(["skill"]);
-        _harness.Ui.Post(() => Agents.IsSkill.ShouldBeTrue());
-        _harness.Ui.Post(() => Agents.CarriedBy.ShouldBeEmpty());
+        _harness.Ui.Run(() => Agents.IsSkill).ShouldBeTrue();
+        _harness.Ui.Run(() => Agents.CarriedBy.ToList()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class SkillsDestinationTests : IDisposable
         shownAgents.ShouldBe(agentRows.ToString(System.Globalization.CultureInfo.InvariantCulture));
         (string shownSkills, int skillRows) = _harness.Ui.Run(() => (Agents.SkillCount, Agents.Skills.Count));
         shownSkills.ShouldBe(skillRows.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        _harness.Ui.Post(() => Agents.SkillsHeading.ShouldBe($"Skills, {Agents.Skills.Count}"));
+        _harness.Ui.Run(() => Agents.SkillsHeading).ShouldBe($"Skills, {Agents.Skills.Count}");
     }
 
     [Fact]

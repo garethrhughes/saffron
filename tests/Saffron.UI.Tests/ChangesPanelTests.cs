@@ -102,14 +102,14 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         before.ShouldBeEmpty();
-        harness.Ui.Post(() => (panel.EmptyText, panel.IsLoaded).ShouldBe(("Reading changes\u2026", false)));
+        harness.Ui.Run(() => (panel.EmptyText, panel.IsLoaded)).ShouldBe(("Reading changes\u2026", false));
 
         // Closing takes the sentence away, and a list that arrives in time never shows it.
         harness.Ui.Post(() => panel.Close());
-        harness.Ui.Post(() => panel.EmptyText.ShouldBeEmpty());
+        harness.Ui.Run(() => panel.EmptyText).ShouldBeEmpty();
         (Harness quick, ChangesViewModel listed) = await OpenedAsync(Fixtures.ThreadWithChanges);
         quick.Time.Advance(TimeSpan.FromSeconds(5));
-        quick.Ui.Post(() => listed.EmptyText.ShouldBeEmpty());
+        quick.Ui.Run(() => listed.EmptyText).ShouldBeEmpty();
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded);
 
-        harness.Ui.Post(() => (panel.EmptyText, panel.HasFiles, panel.StatusText).ShouldBe((ChangesSentences.Unreadable, false, string.Empty)));
+        harness.Ui.Run(() => (panel.EmptyText, panel.HasFiles, panel.StatusText)).ShouldBe((ChangesSentences.Unreadable, false, string.Empty));
         announced.ShouldBe([ChangesSentences.Unreadable]);
     }
 
@@ -140,7 +140,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
 
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ src/a.cs", ChangesSentences.Unreadable]));
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ src/a.cs", ChangesSentences.Unreadable]);
 
         static async IAsyncEnumerable<ChangesBatch> ListThenWaitAsync(ChangesBatch first, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -156,14 +156,14 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        harness.Ui.Post(() => panel.Files.Rows.Select(file => (file.Mark, file.Path, file.IsSelected)).ShouldBe(
+        harness.Ui.Run(() => panel.Files.Rows.Select(file => (file.Mark, file.Path, file.IsSelected)).ToList()).ShouldBe(
         [
             ("M", "src/core/session.ts", true), ("M", "src/providers/provider.ts", false), ("A", "test/providers/contract.cancel.test.ts", false),
-        ]));
-        harness.Ui.Post(() => panel.Files.Rows.Select(file => file.Kind).ShouldBe([ChangeKind.Modified, ChangeKind.Modified, ChangeKind.Added]));
+        ]);
+        harness.Ui.Run(() => panel.Files.Rows.Select(file => file.Kind).ToList()).ShouldBe([ChangeKind.Modified, ChangeKind.Modified, ChangeKind.Added]);
 
         // Main.dc.html lines 203 to 217, character for character.
-        harness.Ui.Post(() => Texts(panel).ShouldBe(
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(
         [
             "@@ src/core/session.ts",
             "  import { Session } from './types'",
@@ -180,8 +180,8 @@ public sealed class ChangesPanelTests : IDisposable
             "+     (m) => m.id === session.model,",
             "+   )",
             "    if (!model) throw new UnknownModel()",
-        ]));
-        harness.Ui.Post(() => panel.Lines.Rows.Select(line => line.Kind).Take(4).ShouldBe([DiffRowKind.FileHeader, DiffRowKind.Context, DiffRowKind.Removed, DiffRowKind.Added]));
+        ]);
+        harness.Ui.Run(() => panel.Lines.Rows.Select(line => line.Kind).Take(4).ToList()).ShouldBe([DiffRowKind.FileHeader, DiffRowKind.Context, DiffRowKind.Removed, DiffRowKind.Added]);
     }
 
     [Fact]
@@ -195,26 +195,26 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Select(deleted));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 3);
 
-        harness.Ui.Post(() => (deleted.Mark, deleted.Kind, deleted.AccessibleName).ShouldBe(("D", ChangeKind.Deleted, "Deleted, src/core/anthropic-models.ts")));
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ src/core/anthropic-models.ts", "- export const MODELS = {", "- }"]));
+        harness.Ui.Run(() => (deleted.Mark, deleted.Kind, deleted.AccessibleName)).ShouldBe(("D", ChangeKind.Deleted, "Deleted, src/core/anthropic-models.ts"));
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ src/core/anthropic-models.ts", "- export const MODELS = {", "- }"]);
     }
 
     [Fact]
     public async Task Switching_scope_asks_for_the_other_comparison()
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
-        harness.Ui.Post(() => (panel.IsThisRound, panel.IsWholeThread).ShouldBe((true, false)));
+        harness.Ui.Run(() => (panel.IsThisRound, panel.IsWholeThread)).ShouldBe((true, false));
 
         harness.Ui.Post(() => panel.SelectScope(ChangesScope.WholeThread));
         await harness.Ui.Until(() => panel.Files.Count == 4 && !panel.IsFileLoading);
 
         harness.World.Changes.Observed.ShouldBe([new ObserveChangesCall(Thread, ChangesScope.ThisRound), new ObserveChangesCall(Thread, ChangesScope.WholeThread)]);
-        harness.Ui.Post(() => (panel.IsThisRound, panel.IsWholeThread).ShouldBe((false, true)));
-        harness.Ui.Post(() => (panel.ThisRoundName, panel.WholeThreadName).ShouldBe(("This round", "Whole thread, selected")));
+        harness.Ui.Run(() => (panel.IsThisRound, panel.IsWholeThread)).ShouldBe((false, true));
+        harness.Ui.Run(() => (panel.ThisRoundName, panel.WholeThreadName)).ShouldBe(("This round", "Whole thread, selected"));
 
         // The open file is asked for again in the new comparison, and stays selected by its path.
         harness.World.Changes.Opened[^1].ShouldBe(new OpenFileCall(Thread, ChangesScope.WholeThread, Fixtures.SessionFileId));
-        harness.Ui.Post(() => panel.Selected!.Path.ShouldBe("src/core/session.ts"));
+        harness.Ui.Run(() => panel.Selected!.Path).ShouldBe("src/core/session.ts");
     }
 
     [Fact]
@@ -237,16 +237,16 @@ public sealed class ChangesPanelTests : IDisposable
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
         harness.Ui.Post(() => panel.Close());
 
-        harness.Ui.Post(() => (panel.Files.Count, panel.Lines.Count, panel.IsLoaded).ShouldBe((0, 0, false)));
+        harness.Ui.Run(() => (panel.Files.Count, panel.Lines.Count, panel.IsLoaded)).ShouldBe((0, 0, false));
         harness.World.Changes.Set(Thread, FakeChangesService.Empty(ChangesScope.ThisRound, ChangesEmpty.NoChanges));
-        harness.Ui.Post(() => panel.HasEmptyText.ShouldBeFalse());
+        harness.Ui.Run(() => panel.HasEmptyText).ShouldBeFalse();
 
         // Opening again asks again, and the file that was open is selected again.
         harness.World.Changes.Set(Thread, FakeChangesService.Listing(ChangesScope.ThisRound, File(0, ChangeKind.Modified, "a.txt"), File(1, ChangeKind.Modified, "src/core/session.ts")));
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded);
         harness.World.Changes.Observed.Count.ShouldBe(2);
-        harness.Ui.Post(() => panel.Selected!.Path.ShouldBe("src/core/session.ts"));
+        harness.Ui.Run(() => panel.Selected!.Path).ShouldBe("src/core/session.ts");
     }
 
     [Fact]
@@ -257,9 +257,9 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Files[2].SelectCommand.Execute(null));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 4);
 
-        harness.Ui.Post(() => panel.Files.Rows.Select(file => file.IsSelected).ShouldBe([false, false, true]));
-        harness.Ui.Post(() => Texts(panel)[0].ShouldBe("@@ test/providers/contract.cancel.test.ts"));
-        harness.Ui.Post(() => Texts(panel)[1].ShouldBe("+ test('a cancelled stream stops part-way', async () => {"));
+        harness.Ui.Run(() => panel.Files.Rows.Select(file => file.IsSelected).ToList()).ShouldBe([false, false, true]);
+        harness.Ui.Run(() => Texts(panel)[0]).ShouldBe("@@ test/providers/contract.cancel.test.ts");
+        harness.Ui.Run(() => Texts(panel)[1]).ShouldBe("+ test('a cancelled stream stops part-way', async () => {");
         harness.World.Changes.Opened.Select(call => call.FileId).ShouldBe(["fixture-from:fixture-to:0", "fixture-from:fixture-to:2"]);
     }
 
@@ -273,12 +273,12 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded);
 
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ src/core/session.ts"]));
-        harness.Ui.Post(() => panel.IsFileLoading.ShouldBeTrue());
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ src/core/session.ts"]);
+        harness.Ui.Run(() => panel.IsFileLoading).ShouldBeTrue();
 
         hold.SetResult();
         await harness.Ui.Until(() => !panel.IsFileLoading);
-        harness.Ui.Post(() => panel.Lines.Count.ShouldBe(15));
+        harness.Ui.Run(() => panel.Lines.Count).ShouldBe(15);
     }
 
     [Fact]
@@ -300,9 +300,9 @@ public sealed class ChangesPanelTests : IDisposable
         await harness.Ui.Until(() => !panel.IsFileLoading);
         hold.SetResult();
 
-        harness.Ui.Post(() => Texts(panel)[0].ShouldBe("@@ src/providers/provider.ts"));
-        harness.Ui.Post(() => panel.Lines.Count.ShouldBe(5));
-        harness.Ui.Post(() => Texts(panel).ShouldNotContain("- import { MODELS } from './anthropic-models'"));
+        harness.Ui.Run(() => Texts(panel)[0]).ShouldBe("@@ src/providers/provider.ts");
+        harness.Ui.Run(() => panel.Lines.Count).ShouldBe(5);
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldNotContain("- import { MODELS } from './anthropic-models'");
     }
 
     [Fact]
@@ -321,8 +321,8 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
 
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ notes.txt", "- one", "+ uno", "No newline at end of file", "Line 41", "  forty"]));
-        harness.Ui.Post(() => panel.Lines.Rows.Select(line => line.Kind).ShouldBe([DiffRowKind.FileHeader, DiffRowKind.Removed, DiffRowKind.Added, DiffRowKind.Note, DiffRowKind.Hunk, DiffRowKind.Context]));
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ notes.txt", "- one", "+ uno", "No newline at end of file", "Line 41", "  forty"]);
+        harness.Ui.Run(() => panel.Lines.Rows.Select(line => line.Kind).ToList()).ShouldBe([DiffRowKind.FileHeader, DiffRowKind.Removed, DiffRowKind.Added, DiffRowKind.Note, DiffRowKind.Hunk, DiffRowKind.Context]);
     }
 
     [Theory]
@@ -348,8 +348,8 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded);
 
-        harness.Ui.Post(() => (panel.HasEmptyText, panel.EmptyText).ShouldBe((true, sentence)));
-        harness.Ui.Post(() => (panel.HasFiles, panel.Files.Count, panel.Lines.Count).ShouldBe((false, 0, 0)));
+        harness.Ui.Run(() => (panel.HasEmptyText, panel.EmptyText)).ShouldBe((true, sentence));
+        harness.Ui.Run(() => (panel.HasFiles, panel.Files.Count, panel.Lines.Count)).ShouldBe((false, 0, 0));
         announced.ShouldBe([sentence]);
     }
 
@@ -362,7 +362,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded);
 
-        harness.Ui.Post(() => panel.EmptyText.ShouldBe("More than 20,000 files changed, too many to list."));
+        harness.Ui.Run(() => panel.EmptyText).ShouldBe("More than 20,000 files changed, too many to list.");
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesScratchpad, Fixtures.OutlineThread);
 
-        harness.Ui.Post(() => panel.EmptyText.ShouldBe("The Scratchpad has no repository, so changes aren't recorded here."));
+        harness.Ui.Run(() => panel.EmptyText).ShouldBe("The Scratchpad has no repository, so changes aren't recorded here.");
     }
 
     [Fact]
@@ -379,12 +379,12 @@ public sealed class ChangesPanelTests : IDisposable
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesNothingYet);
         List<string> announced = [];
         harness.Ui.Post(() => panel.Announced += announced.Add);
-        harness.Ui.Post(() => panel.EmptyText.ShouldBe("Recording the starting point…"));
+        harness.Ui.Run(() => panel.EmptyText).ShouldBe("Recording the starting point…");
 
         harness.World.Changes.Set(Thread, FakeChangesService.Listing(ChangesScope.ThisRound, File(0, ChangeKind.Added, "a.txt")));
         await harness.Ui.Until(() => panel.Files.Count == 1);
 
-        harness.Ui.Post(() => (panel.HasEmptyText, panel.HasFiles).ShouldBe((false, true)));
+        harness.Ui.Run(() => (panel.HasEmptyText, panel.HasFiles)).ShouldBe((false, true));
         announced.ShouldBeEmpty();
     }
 
@@ -393,8 +393,8 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        harness.Ui.Post(() => panel.HasStatus.ShouldBeFalse());
-        harness.Ui.Post(() => panel.Notes.ShouldBe(["Working. Showing round 1; round 2 shows when it ends."]));
+        harness.Ui.Run(() => panel.HasStatus).ShouldBeFalse();
+        harness.Ui.Run(() => panel.Notes.ToList()).ShouldBe(["Working. Showing round 1; round 2 shows when it ends."]);
     }
 
     [Fact]
@@ -404,19 +404,19 @@ public sealed class ChangesPanelTests : IDisposable
 
         harness.World.Changes.SetRecording(Thread, RecordingState.Recording, threadIsWorking: true);
         await harness.Ui.Until(() => panel.StatusText == "Recording changes…");
-        harness.Ui.Post(() => panel.StatusIsDanger.ShouldBeFalse());
+        harness.Ui.Run(() => panel.StatusIsDanger).ShouldBeFalse();
 
         harness.World.Changes.SetRecording(Thread, RecordingState.Failed, threadIsWorking: false);
         await harness.Ui.Until(() => panel.StatusIsDanger);
-        harness.Ui.Post(() => panel.StatusText.ShouldBe("Changes from the last turn couldn't be recorded."));
+        harness.Ui.Run(() => panel.StatusText).ShouldBe("Changes from the last turn couldn't be recorded.");
 
         harness.World.Changes.SetRecording(Thread, RecordingState.Idle, threadIsWorking: false);
         await harness.Ui.Until(() => !panel.HasStatus);
-        harness.Ui.Post(() => panel.StatusText.ShouldBeEmpty());
+        harness.Ui.Run(() => panel.StatusText).ShouldBeEmpty();
 
         // The list and the open file were never asked for again.
         harness.World.Changes.Opened.Count.ShouldBe(1);
-        harness.Ui.Post(() => panel.Files.Count.ShouldBe(3));
+        harness.Ui.Run(() => panel.Files.Count).ShouldBe(3);
     }
 
     [Fact]
@@ -424,9 +424,9 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesNotRecorded);
 
-        harness.Ui.Post(() => (panel.StatusText, panel.StatusIsDanger).ShouldBe(("Changes from the last turn couldn't be recorded.", true)));
-        harness.Ui.Post(() => panel.Files.Count.ShouldBe(3));
-        harness.Ui.Post(() => panel.Lines.Count.ShouldBe(15));
+        harness.Ui.Run(() => (panel.StatusText, panel.StatusIsDanger)).ShouldBe(("Changes from the last turn couldn't be recorded.", true));
+        harness.Ui.Run(() => panel.Files.Count).ShouldBe(3);
+        harness.Ui.Run(() => panel.Lines.Count).ShouldBe(15);
     }
 
     [Fact]
@@ -435,7 +435,7 @@ public sealed class ChangesPanelTests : IDisposable
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesNotes);
 
         // The fixture's clock is UTC, as the harness's time zone is; the thread is working on round 1 (DQ-82).
-        harness.Ui.Post(() => panel.Notes.ShouldBe(
+        harness.Ui.Run(() => panel.Notes.ToList()).ShouldBe(
         [
             "Working. Showing round 1; round 2 shows when it ends.",
             "Includes changes made outside this thread.",
@@ -443,9 +443,9 @@ public sealed class ChangesPanelTests : IDisposable
             "2 files too large to record. 1 nested repository isn't recorded. 1 other file couldn't be recorded.",
             "Changes before 14:02 weren't recorded.",
             "Everything that changed in this folder since the thread began.",
-        ]));
-        harness.Ui.Post(() => panel.HasNotes.ShouldBeTrue());
-        harness.Ui.Post(() => panel.StatusText.ShouldBe("Recording changes…"));
+        ]);
+        harness.Ui.Run(() => panel.HasNotes).ShouldBeTrue();
+        harness.Ui.Run(() => panel.StatusText).ShouldBe("Recording changes…");
     }
 
     [Fact]
@@ -453,25 +453,25 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesBinary);
 
-        harness.Ui.Post(() => (panel.HasNotes, panel.Notes.Count).ShouldBe((false, 0)));
+        harness.Ui.Run(() => (panel.HasNotes, panel.Notes.Count)).ShouldBe((false, 0));
     }
 
     [Fact]
     public async Task A_binary_a_large_and_a_cut_file_each_say_so()
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesBinary);
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ assets/logo.png", "Binary file. 48 KB, was 44 KB."]));
-        harness.Ui.Post(() => panel.Lines[1].Kind.ShouldBe(DiffRowKind.Note));
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ assets/logo.png", "Binary file. 48 KB, was 44 KB."]);
+        harness.Ui.Run(() => panel.Lines[1].Kind).ShouldBe(DiffRowKind.Note);
 
         harness.Ui.Post(() => panel.Select(panel.Files[1]));
         await harness.Ui.Until(() => !panel.IsFileLoading);
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ data/embeddings.json", "Too large to show: 3.2 MB."]));
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ data/embeddings.json", "Too large to show: 3.2 MB."]);
 
         (Harness cutHarness, ChangesViewModel cut) = await OpenedAsync(Fixtures.ChangesCut);
         await cutHarness.Ui.Until(() => cut.Lines.Count == Fixtures.MostDiffLines + 1);
-        cutHarness.Ui.Post(() => cut.Lines[^1].Text.ShouldBe("4,512 more lines not shown."));
-        cutHarness.Ui.Post(() => cut.Lines[^1].Kind.ShouldBe(DiffRowKind.Note));
-        cutHarness.Ui.Post(() => cut.Files.Rows.Select(file => (file.IsMore, file.Text)).ShouldBe([(false, "data/fixtures.generated.ts"), (true, "and 312 more files")]));
+        cutHarness.Ui.Run(() => cut.Lines[^1].Text).ShouldBe("4,512 more lines not shown.");
+        cutHarness.Ui.Run(() => cut.Lines[^1].Kind).ShouldBe(DiffRowKind.Note);
+        cutHarness.Ui.Run(() => cut.Files.Rows.Select(file => (file.IsMore, file.Text)).ToList()).ShouldBe([(false, "data/fixtures.generated.ts"), (true, "and 312 more files")]);
     }
 
     [Fact]
@@ -502,7 +502,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
 
-        harness.Ui.Post(() => Texts(panel).ShouldBe(["@@ gone.txt", "These changes can no longer be read."]));
+        harness.Ui.Run(() => Texts(panel).ToList()).ShouldBe(["@@ gone.txt", "These changes can no longer be read."]);
     }
 
     [Theory]
@@ -543,7 +543,7 @@ public sealed class ChangesPanelTests : IDisposable
         await harness.Ui.Until(() => panel.IsLoaded && !panel.IsFileLoading);
 
         // The first hunk's header gives way to the "@@ path" line, so the first batch adds one row fewer.
-        harness.Ui.Post(() => panel.Lines.Count.ShouldBe(Fixtures.MostDiffLines));
+        harness.Ui.Run(() => panel.Lines.Count).ShouldBe(Fixtures.MostDiffLines);
         inserts.Select(insert => insert.Count).ShouldBe([499, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 1500]);
         inserts.ShouldAllBe(insert => insert.OnDispatcher);
         inserts.Select(insert => insert.Post).Distinct().Count().ShouldBe(inserts.Count);
@@ -560,10 +560,10 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Run(() => panel.MoveSelection(FileMove.Down)).ShouldBeTrue();
 
         // Holding the key selects row after row and asks for none of them.
-        harness.Ui.Post(() => panel.Files.Rows.Select(file => file.IsSelected).ShouldBe([false, false, true]));
+        harness.Ui.Run(() => panel.Files.Rows.Select(file => file.IsSelected).ToList()).ShouldBe([false, false, true]);
         moved.ShouldBe([1, 2]);
         harness.World.Changes.Opened.Count.ShouldBe(1);
-        harness.Ui.Post(() => Texts(panel)[0].ShouldBe("@@ src/core/session.ts"));
+        harness.Ui.Run(() => Texts(panel)[0]).ShouldBe("@@ src/core/session.ts");
 
         harness.Time.Advance(TimeSpan.FromMilliseconds(ChangesViewModel.FileRestMilliseconds - 1));
         harness.World.Changes.Opened.Count.ShouldBe(1);
@@ -571,7 +571,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Time.Advance(TimeSpan.FromMilliseconds(1));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 4);
         harness.World.Changes.Opened.Select(call => call.FileId).ShouldBe(["fixture-from:fixture-to:0", "fixture-from:fixture-to:2"]);
-        harness.Ui.Post(() => Texts(panel)[0].ShouldBe("@@ test/providers/contract.cancel.test.ts"));
+        harness.Ui.Run(() => Texts(panel)[0]).ShouldBe("@@ test/providers/contract.cancel.test.ts");
     }
 
     [Fact]
@@ -579,14 +579,14 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        harness.Ui.Post(() => panel.MoveSelection(FileMove.Up).ShouldBeTrue());
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[0]));
-        harness.Ui.Post(() => panel.MoveSelection(FileMove.End).ShouldBeTrue());
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[2]));
-        harness.Ui.Post(() => panel.MoveSelection(FileMove.Down).ShouldBeTrue());
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[2]));
-        harness.Ui.Post(() => panel.MoveSelection(FileMove.Home).ShouldBeTrue());
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[0]));
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.Up)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.End)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[2]);
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.Down)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[2]);
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.Home)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
     }
 
     [Fact]
@@ -594,13 +594,13 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesCut);
 
-        harness.Ui.Post(() => panel.MoveSelection(FileMove.End).ShouldBeTrue());
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[0]));
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.End)).ShouldBeTrue();
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
         harness.Ui.Post(() => panel.Files[1].SelectCommand.Execute(null));
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[0]));
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
         harness.Ui.Post(() => panel.Select(panel.Files[1]));
-        harness.Ui.Post(() => panel.Selected.ShouldBe(panel.Files[0]));
-        harness.Ui.Post(() => panel.Files[1].IsSelected.ShouldBeFalse());
+        harness.Ui.Run(() => panel.Selected).ShouldBe(panel.Files[0]);
+        harness.Ui.Run(() => panel.Files[1].IsSelected).ShouldBeFalse();
     }
 
     [Fact]
@@ -608,7 +608,7 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = CreateEmpty();
 
-        harness.Ui.Post(() => panel.MoveSelection(FileMove.Down).ShouldBeFalse());
+        harness.Ui.Run(() => panel.MoveSelection(FileMove.Down)).ShouldBeFalse();
     }
 
     [Fact]
@@ -621,7 +621,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Time.Advance(TimeSpan.FromMilliseconds(ChangesViewModel.FileRestMilliseconds));
 
         harness.World.Changes.Opened.Count.ShouldBe(1);
-        harness.Ui.Post(() => panel.Lines.Count.ShouldBe(15));
+        harness.Ui.Run(() => panel.Lines.Count).ShouldBe(15);
     }
 
     [Fact]
@@ -635,10 +635,10 @@ public sealed class ChangesPanelTests : IDisposable
         // The same comparison listed again (a recording that changed nothing about it): nothing is read again.
         harness.World.Changes.Set(Thread, FakeChangesService.Listing(ChangesScope.ThisRound, File(7, ChangeKind.Added, "README.md"), provider));
         await harness.Ui.Until(() => panel.Files.Count == 2);
-        harness.Ui.Post(() => panel.Selected!.Path.ShouldBe("src/providers/provider.ts"));
-        harness.Ui.Post(() => panel.Files.Rows.Select(file => file.IsSelected).ShouldBe([false, true]));
+        harness.Ui.Run(() => panel.Selected!.Path).ShouldBe("src/providers/provider.ts");
+        harness.Ui.Run(() => panel.Files.Rows.Select(file => file.IsSelected).ToList()).ShouldBe([false, true]);
         harness.World.Changes.Opened.Count.ShouldBe(2);
-        harness.Ui.Post(() => panel.Lines.Count.ShouldBe(5));
+        harness.Ui.Run(() => panel.Lines.Count).ShouldBe(5);
 
         // A new snapshot: the same path under a new id is read again.
         ChangedFile again = new("next-from:next-to:0", ChangeKind.Modified, "src/providers/provider.ts");
@@ -650,7 +650,7 @@ public sealed class ChangesPanelTests : IDisposable
         // The path is gone from the list: the first file is opened.
         harness.World.Changes.Set(Thread, FakeChangesService.Listing(ChangesScope.ThisRound, new ChangedFile(Fixtures.SessionFileId, ChangeKind.Modified, "src/core/session.ts")));
         await harness.Ui.Until(() => !panel.IsFileLoading && panel.Lines.Count == 15);
-        harness.Ui.Post(() => panel.Selected!.Path.ShouldBe("src/core/session.ts"));
+        harness.Ui.Run(() => panel.Selected!.Path).ShouldBe("src/core/session.ts");
     }
 
     [Fact]
@@ -658,32 +658,32 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
 
-        harness.Ui.Post(() => panel.Files.Rows.Select(file => file.AccessibleName).ShouldBe(
+        harness.Ui.Run(() => panel.Files.Rows.Select(file => file.AccessibleName).ToList()).ShouldBe(
         [
             "Modified, src/core/session.ts", "Modified, src/providers/provider.ts", "Added, test/providers/contract.cancel.test.ts",
-        ]));
-        harness.Ui.Post(() => panel.Lines.Rows.Select(line => line.AccessibleName).Take(5).ShouldBe(
+        ]);
+        harness.Ui.Run(() => panel.Lines.Rows.Select(line => line.AccessibleName).Take(5).ToList()).ShouldBe(
         [
             "Changes in src/core/session.ts",
             "Unchanged: import { Session } from './types'",
             "Removed: import { MODELS } from './anthropic-models'",
             "Added: import type { Provider } from '../providers/provider'",
             "Unchanged: blank line",
-        ]));
-        harness.Ui.Post(() => panel.Lines[7].AccessibleName.ShouldBe("Added: provider: Provider,"));
-        harness.Ui.Post(() => (panel.ThisRoundName, panel.WholeThreadName).ShouldBe(("This round, selected", "Whole thread")));
+        ]);
+        harness.Ui.Run(() => panel.Lines[7].AccessibleName).ShouldBe("Added: provider: Provider,");
+        harness.Ui.Run(() => (panel.ThisRoundName, panel.WholeThreadName)).ShouldBe(("This round, selected", "Whole thread"));
     }
 
     [Fact]
     public async Task The_list_shows_at_most_eight_rows_before_it_scrolls()
     {
         (Harness harness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ThreadWithChanges);
-        harness.Ui.Post(() => panel.VisibleFileRows.ShouldBe(3));
+        harness.Ui.Run(() => panel.VisibleFileRows).ShouldBe(3);
 
         harness.World.Changes.Set(Thread, FakeChangesService.Listing(ChangesScope.ThisRound, [.. Enumerable.Range(0, 30).Select(index => File(index, ChangeKind.Modified, $"src/file{index}.ts"))]));
         await harness.Ui.Until(() => panel.Files.Count == 30);
 
-        harness.Ui.Post(() => panel.VisibleFileRows.ShouldBe(ChangesViewModel.MostFileRowsShown));
+        harness.Ui.Run(() => panel.VisibleFileRows).ShouldBe(ChangesViewModel.MostFileRowsShown);
         ChangesViewModel.MostFileRowsShown.ShouldBe(8);
     }
 
@@ -696,7 +696,7 @@ public sealed class ChangesPanelTests : IDisposable
         harness.Ui.Post(() => panel.Close());
         harness.Ui.Post(() => panel.Dispose());
 
-        harness.Ui.Post(() => (panel.IsLoaded, panel.Files.Count).ShouldBe((false, 0)));
+        harness.Ui.Run(() => (panel.IsLoaded, panel.Files.Count)).ShouldBe((false, 0));
     }
 }
 

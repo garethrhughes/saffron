@@ -48,8 +48,8 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadInWorktree)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        harness.Ui.Post(() => (thread.LocationChipText, thread.LocationChipSuffix, thread.HasLocationChipSuffix).ShouldBe(("feat/provider-interface", "· worktree", true)));
-        harness.Ui.Post(() => thread.LocationChipTooltip.ShouldBe("feat/provider-interface · worktree, from main\n~/Documents/saffron"));
+        harness.Ui.Run(() => (thread.LocationChipText, thread.LocationChipSuffix, thread.HasLocationChipSuffix)).ShouldBe(("feat/provider-interface", "· worktree", true));
+        harness.Ui.Run(() => thread.LocationChipTooltip).ShouldBe("feat/provider-interface · worktree, from main\n~/Documents/saffron");
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        harness.Ui.Post(() => (thread.ChangesButtonText, thread.ChangesButtonName).ShouldBe(("Changes", "Changes")));
+        harness.Ui.Run(() => (thread.ChangesButtonText, thread.ChangesButtonName)).ShouldBe(("Changes", "Changes"));
     }
 
     /// <summary>DQ-92: the tooltip's second part is the keys as the menus spell them, with no parentheses.</summary>
@@ -68,7 +68,7 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        harness.Ui.Post(() => thread.ChangesKeys.ShouldBe(harness.Keyboard.Describe(ChangesChord)));
+        harness.Ui.Run(() => thread.ChangesKeys).ShouldBe(harness.Keyboard.Describe(ChangesChord));
     }
 
     [Fact]
@@ -79,11 +79,11 @@ public sealed class ThreadHeaderTests
 
         harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: true));
         await harness.Ui.Until(() => thread.ChangesNotRecorded);
-        harness.Ui.Post(() => thread.ChangesButtonName.ShouldBe("Changes, some changes weren't recorded"));
+        harness.Ui.Run(() => thread.ChangesButtonName).ShouldBe("Changes, some changes weren't recorded");
 
         harness.World.Threads.Publish(Fixtures.MainThread, new ChangesRecordingChanged(NotRecorded: false));
         await harness.Ui.Until(() => !thread.ChangesNotRecorded);
-        harness.Ui.Post(() => thread.ChangesButtonName.ShouldBe("Changes"));
+        harness.Ui.Run(() => thread.ChangesButtonName).ShouldBe("Changes");
     }
 
     [Fact]
@@ -143,11 +143,11 @@ public sealed class ThreadHeaderTests
 
         harness.Ui.Post(() => thread.HeaderFit = fit);
 
-        harness.Ui.Post(() => thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.StartsGroup)).ShouldBe(
+        harness.Ui.Run(() => thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.StartsGroup)).ToList()).ShouldBe(
         [
             ("Events", harness.Keyboard.Describe(EventsChord), false),
             ("Delete thread…", harness.Keyboard.Describe(ThreadViewModel.DeleteChord), true),
-        ]));
+        ]);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        harness.Ui.Post(() => thread.MoreMenu[0].IconData.ShouldBe(IconPaths.List));
+        harness.Ui.Run(() => thread.MoreMenu[0].IconData).ShouldBe(IconPaths.List);
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class ThreadHeaderTests
 
         harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
 
-        harness.Ui.Post(() => (thread.IsMoreMenuOpen, thread.IsEventsOpen).ShouldBe((false, true)));
+        harness.Ui.Run(() => (thread.IsMoreMenuOpen, thread.IsEventsOpen)).ShouldBe((false, true));
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class ThreadHeaderTests
 
         harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
 
-        harness.Ui.Post(() => thread.IsEventsOpen.ShouldBeTrue());
+        harness.Ui.Run(() => thread.IsEventsOpen).ShouldBeTrue();
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class ThreadHeaderTests
 
         harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
 
-        harness.Ui.Post(() => (thread.IsChangesOpen, thread.IsEventsOpen).ShouldBe((false, true)));
+        harness.Ui.Run(() => (thread.IsChangesOpen, thread.IsEventsOpen)).ShouldBe((false, true));
     }
 
     [Fact]
@@ -205,11 +205,11 @@ public sealed class ThreadHeaderTests
         using ThreadViewModel thread = await OpenAsync(harness);
 
         harness.Ui.Post(() => thread.HeaderFit = HeaderFit.TitleCut);
-        harness.Ui.Post(() => (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((true, true, true)));
+        harness.Ui.Run(() => (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText)).ShouldBe((true, true, true));
         harness.Ui.Post(() => thread.HeaderFit = HeaderFit.Compact);
-        harness.Ui.Post(() => (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((false, false, true)));
+        harness.Ui.Run(() => (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText)).ShouldBe((false, false, true));
         harness.Ui.Post(() => thread.HeaderFit = HeaderFit.ChangesIcon);
-        harness.Ui.Post(() => (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText).ShouldBe((false, false, false)));
+        harness.Ui.Run(() => (thread.ShowsFullChip, thread.ShowsActivityText, thread.ShowsChangesText)).ShouldBe((false, false, false));
     }
 
     [Fact]
@@ -218,9 +218,9 @@ public sealed class ThreadHeaderTests
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
         using ThreadViewModel thread = await OpenAsync(harness);
 
-        harness.Ui.Post(() => (thread.ChangesViewName, thread.EventsViewName).ShouldBe(("Changes view, selected", "Events view")));
+        harness.Ui.Run(() => (thread.ChangesViewName, thread.EventsViewName)).ShouldBe(("Changes view, selected", "Events view"));
         harness.Ui.Post(() => thread.ShowEventsViewCommand.Execute(null));
-        harness.Ui.Post(() => (thread.ChangesViewName, thread.EventsViewName).ShouldBe(("Changes view", "Events view, selected")));
+        harness.Ui.Run(() => (thread.ChangesViewName, thread.EventsViewName)).ShouldBe(("Changes view", "Events view, selected"));
     }
 
     [Theory]

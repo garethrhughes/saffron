@@ -71,8 +71,8 @@ public sealed class ChangesAnswersTests : IDisposable
         (Harness gitHarness, ChangesViewModel git) = await OpenedAsync(Fixtures.ChangesGitMissing);
         (Harness scratchpadHarness, ChangesViewModel scratchpad) = await OpenedAsync(Fixtures.ChangesNoChanges);
 
-        gitHarness.Ui.Post(() => (git.EmptyText, git.ShowsOpenProviders).ShouldBe(("Saffron can't run git, so changes aren't recorded.", true)));
-        scratchpadHarness.Ui.Post(() => scratchpad.ShowsOpenProviders.ShouldBeFalse());
+        gitHarness.Ui.Run(() => (git.EmptyText, git.ShowsOpenProviders)).ShouldBe(("Saffron can't run git, so changes aren't recorded.", true));
+        scratchpadHarness.Ui.Run(() => scratchpad.ShowsOpenProviders).ShouldBeFalse();
     }
 
     [Fact]
@@ -93,8 +93,8 @@ public sealed class ChangesAnswersTests : IDisposable
         (Harness recordingHarness, ChangesViewModel recording) = await OpenedAsync(Fixtures.ChangesNothingYet);
         (Harness settledHarness, ChangesViewModel settled) = await OpenedAsync(Fixtures.ChangesNoChanges);
 
-        recordingHarness.Ui.Post(() => (recording.EmptyText, recording.ShowsSpinner).ShouldBe(("Recording the starting point…", true)));
-        settledHarness.Ui.Post(() => settled.ShowsSpinner.ShouldBeFalse());
+        recordingHarness.Ui.Run(() => (recording.EmptyText, recording.ShowsSpinner)).ShouldBe(("Recording the starting point…", true));
+        settledHarness.Ui.Run(() => settled.ShowsSpinner).ShouldBeFalse();
     }
 
     [Fact]
@@ -216,12 +216,12 @@ public sealed class ChangesAnswersTests : IDisposable
     {
         (Harness panelHarness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesPanelFrame);
 
-        panelHarness.Ui.Post(() => panel.Lines.Rows.Select(row => (row.Kind, row.Text)).Take(6).ShouldBe(
+        panelHarness.Ui.Run(() => panel.Lines.Rows.Select(row => (row.Kind, row.Text)).Take(6).ToList()).ShouldBe(
         [
             (DiffRowKind.FileHeader, "@@ src/core/session.ts"), (DiffRowKind.Context, "  import { Session } from './types'"),
             (DiffRowKind.Removed, "- import { MODELS } from './anthropic-models'"), (DiffRowKind.Added, "+ import type { Provider } from '../providers/provider'"),
             (DiffRowKind.Hunk, "Line 214"), (DiffRowKind.Context, "  export async function start("),
-        ]));
+        ]);
     }
 
     [Fact]
@@ -258,8 +258,8 @@ public sealed class ChangesAnswersTests : IDisposable
     {
         (Harness panelHarness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesPanelFrame);
 
-        panelHarness.Ui.Post(() => panel.DiffWidth.ShouldBe(panel.Lines.Rows.Max(row => row.Width), 1e-9));
-        panelHarness.Ui.Post(() => panel.DiffWidth.ShouldBeGreaterThan(Metrics.DiffPanel.Width));
+        panelHarness.Ui.Run(() => panel.DiffWidth).ShouldBe(panel.Lines.Rows.Max(row => row.Width), 1e-9);
+        panelHarness.Ui.Run(() => panel.DiffWidth).ShouldBeGreaterThan(Metrics.DiffPanel.Width);
     }
 
     [Theory]
@@ -280,8 +280,8 @@ public sealed class ChangesAnswersTests : IDisposable
     {
         (Harness panelHarness, ChangesViewModel panel) = await OpenedAsync(Fixtures.ChangesGitMissing);
 
-        panelHarness.Ui.Post(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Right)).ShouldBeFalse());
-        panelHarness.Ui.Post(() => panel.IsThisRound.ShouldBeTrue());
+        panelHarness.Ui.Run(() => ChangesKeys.ForScope(panel, Key(KeyboardStop.Right))).ShouldBeFalse();
+        panelHarness.Ui.Run(() => panel.IsThisRound).ShouldBeTrue();
     }
 
     [Theory]
@@ -298,6 +298,6 @@ public sealed class ChangesAnswersTests : IDisposable
         harness.Ui.Post(() => panel.Open());
         await harness.Ui.Until(() => panel.IsLoaded);
 
-        harness.Ui.Post(() => panel.CanChooseScope.ShouldBe(enabled));
+        harness.Ui.Run(() => panel.CanChooseScope).ShouldBe(enabled);
     }
 }

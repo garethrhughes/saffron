@@ -33,12 +33,12 @@ public sealed class SidePanelAnswersTests
 
         harness.Ui.Post(() => workspace.Apply(Reset(harness)));
 
-        harness.Ui.Post(() => workspace.Entries.Select(entry => (entry.Kind, entry.Text)).ShouldBe(
+        harness.Ui.Run(() => workspace.Entries.Select(entry => (entry.Kind, entry.Text)).ToList()).ShouldBe(
         [
             (SidePanelEntryKind.SectionLabel, "SCRATCHPAD"),
             (SidePanelEntryKind.EmptyNote, "No threads yet"),
             (SidePanelEntryKind.SectionLabel, "PROJECTS"),
-        ]));
+        ]);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class SidePanelAnswersTests
         using Harness harness = new();
         using WorkspaceViewModel workspace = Create(harness);
 
-        harness.Ui.Post(() => workspace.OpenFolderText.ShouldBe("Open folder…"));
+        harness.Ui.Run(() => workspace.OpenFolderText).ShouldBe("Open folder…");
     }
 
     public static TheoryData<ProjectRefusal, string> Refusals => new()
@@ -70,7 +70,7 @@ public sealed class SidePanelAnswersTests
         await harness.Ui.RunAsync(() => workspace.OpenFolderAsync());
         await harness.Ui.Until(() => workspace.HasRefusal);
 
-        harness.Ui.Post(() => workspace.RefusalText.ShouldBe(sentence));
+        harness.Ui.Run(() => workspace.RefusalText).ShouldBe(sentence);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class SidePanelAnswersTests
         await harness.Ui.RunAsync(() => workspace.OpenFolderAsync());
         await harness.Ui.Until(() => workspace.HasRefusal);
 
-        harness.Ui.Post(() => workspace.RefusalText.ShouldBe("That folder is already open as fragile."));
+        harness.Ui.Run(() => workspace.RefusalText).ShouldBe("That folder is already open as fragile.");
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class SidePanelAnswersTests
         await harness.Ui.Until(() => workspace.HasRefusal);
 
         harness.Time.Advance(TimeSpan.FromSeconds(9));
-        harness.Ui.Post(() => workspace.HasRefusal.ShouldBeTrue());
+        harness.Ui.Run(() => workspace.HasRefusal).ShouldBeTrue();
         harness.Time.Advance(TimeSpan.FromSeconds(1));
 
         await harness.Ui.Until(() => !workspace.HasRefusal);
@@ -132,7 +132,7 @@ public sealed class SidePanelAnswersTests
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", connection))])));
 
-        harness.Ui.Post(() => (workspace.FooterMark, workspace.FooterName, workspace.FooterDetail).ShouldBe((mark, words, reason)));
+        harness.Ui.Run(() => (workspace.FooterMark, workspace.FooterName, workspace.FooterDetail)).ShouldBe((mark, words, reason));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class SidePanelAnswersTests
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", ProviderConnection.RuntimeMissing))])));
 
-        harness.Ui.Post(() => (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Broken, harness.Providers.Words.Runtime + " not found")));
+        harness.Ui.Run(() => (workspace.FooterMark, workspace.FooterDetail)).ShouldBe((StatusMarkKind.Broken, harness.Providers.Words.Runtime + " not found"));
     }
 
     [Theory]
@@ -156,7 +156,7 @@ public sealed class SidePanelAnswersTests
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", connection))])));
 
-        harness.Ui.Post(() => (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Broken, reason)));
+        harness.Ui.Run(() => (workspace.FooterMark, workspace.FooterDetail)).ShouldBe((StatusMarkKind.Broken, reason));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class SidePanelAnswersTests
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", ProviderConnection.RuntimeNotTrusted))])));
 
-        harness.Ui.Post(() => (workspace.FooterMark, workspace.FooterDetail).ShouldBe((StatusMarkKind.Waiting, harness.Providers.Words.Runtime + " not checked")));
+        harness.Ui.Run(() => (workspace.FooterMark, workspace.FooterDetail)).ShouldBe((StatusMarkKind.Waiting, harness.Providers.Words.Runtime + " not checked"));
     }
 
     [Fact]
@@ -191,13 +191,13 @@ public sealed class SidePanelAnswersTests
         using WorkspaceViewModel workspace = Create(harness);
         harness.Ui.Post(() => workspace.Apply(Reset(harness)));
 
-        harness.Ui.Post(() => (workspace.NextWaitingThread, workspace.NextWaitingTitle).ShouldBe((first.Id, "Thread first")));
+        harness.Ui.Run(() => (workspace.NextWaitingThread, workspace.NextWaitingTitle)).ShouldBe((first.Id, "Thread first"));
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(first.Id))])));
-        harness.Ui.Post(() => (workspace.NextWaitingThread, workspace.NextWaitingTitle).ShouldBe((second.Id, "Thread second")));
+        harness.Ui.Run(() => (workspace.NextWaitingThread, workspace.NextWaitingTitle)).ShouldBe((second.Id, "Thread second"));
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(second.Id))])));
-        harness.Ui.Post(() => workspace.NextWaitingThread.ShouldBe(first.Id));
+        harness.Ui.Run(() => workspace.NextWaitingThread).ShouldBe(first.Id);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class SidePanelAnswersTests
 
         await harness.Ui.RunAsync(() => workspace.OpenNextWaitingAsync());
 
-        harness.Ui.Post(() => harness.World.Workspace.Selections.ShouldBe([new ThreadSelected(first.Id)]));
+        harness.Ui.Run(() => harness.World.Workspace.Selections.ToList()).ShouldBe([new ThreadSelected(first.Id)]);
     }
 
     [Fact]
@@ -222,9 +222,9 @@ public sealed class SidePanelAnswersTests
         using WorkspaceViewModel workspace = Create(harness);
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new WorkspaceReset(new WorkspaceSnapshot([open], [], new NewThreadSelected(new ScratchpadSource()), [], null))])));
-        harness.Ui.Post(() => workspace.OpenThreadTitle.ShouldBe(string.Empty));
+        harness.Ui.Run(() => workspace.OpenThreadTitle).ShouldBe(string.Empty);
 
         harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new SelectionChanged(new ThreadSelected(open.Id))])));
-        harness.Ui.Post(() => workspace.OpenThreadTitle.ShouldBe("Thread open"));
+        harness.Ui.Run(() => workspace.OpenThreadTitle).ShouldBe("Thread open");
     }
 }

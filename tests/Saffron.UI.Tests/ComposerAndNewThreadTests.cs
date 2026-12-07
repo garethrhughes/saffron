@@ -41,10 +41,10 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.Apply(new ComposerState(block, [])));
 
-        _harness.Ui.Post(() => composer.CanSubmit.ShouldBeFalse());
-        _harness.Ui.Post(() => composer.SubmitCommand.CanExecute(null).ShouldBeFalse());
-        _harness.Ui.Post(() => composer.BlockSentence.ShouldBe(sentence));
-        _harness.Ui.Post(() => composer.OffersProviders.ShouldBe(offersProviders));
+        _harness.Ui.Run(() => composer.CanSubmit).ShouldBeFalse();
+        _harness.Ui.Run(() => composer.SubmitCommand.CanExecute(null)).ShouldBeFalse();
+        _harness.Ui.Run(() => composer.BlockSentence).ShouldBe(sentence);
+        _harness.Ui.Run(() => composer.OffersProviders).ShouldBe(offersProviders);
     }
 
     [Fact]
@@ -65,11 +65,11 @@ public sealed class ComposerViewModelTests : IDisposable
     {
         ComposerViewModel composer = _harness.Ui.Run(() => Create(ComposerForm.Reply));
 
-        _harness.Ui.Post(() => composer.CanSubmit.ShouldBeFalse());
+        _harness.Ui.Run(() => composer.CanSubmit).ShouldBeFalse();
         _harness.Ui.Post(() => composer.Text = "  \n ");
-        _harness.Ui.Post(() => composer.CanSubmit.ShouldBeFalse());
+        _harness.Ui.Run(() => composer.CanSubmit).ShouldBeFalse();
         _harness.Ui.Post(() => composer.Text = "x");
-        _harness.Ui.Post(() => composer.CanSubmit.ShouldBeTrue());
+        _harness.Ui.Run(() => composer.CanSubmit).ShouldBeTrue();
     }
 
     [Fact]
@@ -78,9 +78,9 @@ public sealed class ComposerViewModelTests : IDisposable
         ComposerViewModel composer = _harness.Ui.Run(() => Create(ComposerForm.Reply));
         _harness.Ui.Post(() => composer.Text = "hello");
 
-        _harness.Ui.Post(() => composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter)).ShouldBeFalse());
+        _harness.Ui.Run(() => composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter))).ShouldBeFalse();
         _submitted.ShouldBeEmpty();
-        _harness.Ui.Post(() => composer.HandleKey(ComposerViewModel.Enter).ShouldBeTrue());
+        _harness.Ui.Run(() => composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
 
         _submitted.ShouldBe(["hello"]);
     }
@@ -91,9 +91,9 @@ public sealed class ComposerViewModelTests : IDisposable
         ComposerViewModel composer = _harness.Ui.Run(() => Create(ComposerForm.NewThread));
         _harness.Ui.Post(() => composer.Text = "hello");
 
-        _harness.Ui.Post(() => composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter)).ShouldBeFalse());
+        _harness.Ui.Run(() => composer.HandleKey(new KeyChord(KeyModifiers.Shift, KeyNames.Enter))).ShouldBeFalse();
         _submitted.ShouldBeEmpty();
-        _harness.Ui.Post(() => composer.HandleKey(ComposerViewModel.Enter).ShouldBeTrue());
+        _harness.Ui.Run(() => composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
 
         _submitted.ShouldBe(["hello"]);
     }
@@ -106,7 +106,7 @@ public sealed class ComposerViewModelTests : IDisposable
         ComposerViewModel composer = _harness.Ui.Run(() => Create(form));
         _harness.Ui.Post(() => composer.Text = "hello");
 
-        _harness.Ui.Post(() => composer.HandleKey(ComposerViewModel.PrimaryEnter).ShouldBeTrue());
+        _harness.Ui.Run(() => composer.HandleKey(ComposerViewModel.PrimaryEnter)).ShouldBeTrue();
 
         _submitted.ShouldBe(["hello"]);
     }
@@ -134,8 +134,8 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.None, [chip])));
 
-        _harness.Ui.Post(() => composer.Chips.ShouldBe([new ComposerChipView("model", "sonnet", IsLiteral: true, HasMenu: true)]));
-        _harness.Ui.Post(() => composer.Chips[0].IsStatic.ShouldBeFalse());
+        _harness.Ui.Run(() => composer.Chips.ToList()).ShouldBe([new ComposerChipView("model", "sonnet", IsLiteral: true, HasMenu: true)]);
+        _harness.Ui.Run(() => composer.Chips[0].IsStatic).ShouldBeFalse();
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.None, [new ComposerChip("agent", "assistant", IsLiteral: false, HasMenu: false), new ComposerChip("model", "sonnet", IsLiteral: true, HasMenu: false)])));
 
-        _harness.Ui.Post(() => composer.Chips.Select(chip => (chip.Label, chip.IsStatic, chip.DesignId)).ShouldBe([("Single agent", true, "span:Single agent"), ("sonnet", true, "span:sonnet")]));
+        _harness.Ui.Run(() => composer.Chips.Select(chip => (chip.Label, chip.IsStatic, chip.DesignId)).ToList()).ShouldBe([("Single agent", true, "span:Single agent"), ("sonnet", true, "span:sonnet")]);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.None, [new ComposerChip("permissions", "ask-before-commands", IsLiteral: false, HasMenu: false)])));
 
-        _harness.Ui.Post(() => composer.Chips.ShouldHaveSingleItem().Label.ShouldBe("Ask before commands"));
+        _harness.Ui.Run(() => composer.Chips.ToList()).ShouldHaveSingleItem().Label.ShouldBe("Ask before commands");
     }
 
     [Fact]
@@ -167,9 +167,9 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.CredentialMissing, [])));
 
-        _harness.Ui.Post(() => (composer.ShowsFirstRunCard, composer.IsComposerEnabled, composer.HasBlockSentence).ShouldBe((true, false, false)));
-        _harness.Ui.Post(() => composer.FirstRunTitle.ShouldBe("Connect Claude to start"));
-        _harness.Ui.Post(() => composer.FirstRunSentence.ShouldBe("Saffron runs Claude Code with your Claude token. Add it on Providers."));
+        _harness.Ui.Run(() => (composer.ShowsFirstRunCard, composer.IsComposerEnabled, composer.HasBlockSentence)).ShouldBe((true, false, false));
+        _harness.Ui.Run(() => composer.FirstRunTitle).ShouldBe("Connect Claude to start");
+        _harness.Ui.Run(() => composer.FirstRunSentence).ShouldBe("Saffron runs Claude Code with your Claude token. Add it on Providers.");
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.CredentialMissing, [])));
 
-        _harness.Ui.Post(() => (composer.ShowsFirstRunCard, composer.IsComposerEnabled, composer.HasBlockSentence).ShouldBe((false, true, true)));
+        _harness.Ui.Run(() => (composer.ShowsFirstRunCard, composer.IsComposerEnabled, composer.HasBlockSentence)).ShouldBe((false, true, true));
     }
 
     [Fact]
@@ -191,9 +191,9 @@ public sealed class ComposerViewModelTests : IDisposable
 
         _harness.Ui.Post(() => composer.ShowProgress(PlaceSentences.MakingWorktreeName));
 
-        _harness.Ui.Post(() => (composer.IsInputLocked, composer.ShowsSpinner, composer.SubmitLabel, composer.CanSubmit).ShouldBe((true, true, "Making a worktree", false)));
+        _harness.Ui.Run(() => (composer.IsInputLocked, composer.ShowsSpinner, composer.SubmitLabel, composer.CanSubmit)).ShouldBe((true, true, "Making a worktree", false));
         _harness.Ui.Post(() => composer.ShowProgress(null));
-        _harness.Ui.Post(() => (composer.IsInputLocked, composer.ShowsSpinner, composer.SubmitLabel, composer.CanSubmit).ShouldBe((false, false, "Start thread", true)));
+        _harness.Ui.Run(() => (composer.IsInputLocked, composer.ShowsSpinner, composer.SubmitLabel, composer.CanSubmit)).ShouldBe((false, false, "Start thread", true));
     }
 }
 
@@ -219,9 +219,9 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.Ui.Post(() => form.Composer.Text = "half written, then more");
         _harness.Ui.Post(() => form.Apply(State(draft: "half written", others: 1)));
 
-        _harness.Ui.Post(() => form.Composer.Text.ShouldBe("half written, then more"));
-        _harness.Ui.Post(() => form.RunsLine.ShouldBe("Runs now. One other thread is working."));
-        _harness.Ui.Post(() => form.LocationLabel.ShouldBe("Scratchpad"));
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe("half written, then more");
+        _harness.Ui.Run(() => form.RunsLine).ShouldBe("Runs now. One other thread is working.");
+        _harness.Ui.Run(() => form.LocationLabel).ShouldBe("Scratchpad");
     }
 
     [Fact]
@@ -302,8 +302,8 @@ public sealed class NewThreadViewModelTests : IDisposable
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Block == reason);
 
-        _harness.Ui.Post(() => form.Composer.Text.ShouldBe("keep me"));
-        _harness.Ui.Post(() => form.Composer.HasBlockSentence.ShouldBeTrue());
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe("keep me");
+        _harness.Ui.Run(() => form.Composer.HasBlockSentence).ShouldBeTrue();
         _harness.World.Workspace.Selections.ShouldBeEmpty();
     }
 
@@ -317,6 +317,6 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.World.Workspace.SetNewThread(State(block: SendBlock.CredentialMissing));
         await _harness.Ui.Until(() => form.Composer.Block == SendBlock.CredentialMissing);
 
-        _harness.Ui.Post(() => form.Composer.CanSubmit.ShouldBeFalse());
+        _harness.Ui.Run(() => form.Composer.CanSubmit).ShouldBeFalse();
     }
 }

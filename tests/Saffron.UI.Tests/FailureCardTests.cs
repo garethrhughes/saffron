@@ -39,9 +39,9 @@ public sealed class FailureCardTests : IDisposable
     {
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
-        _harness.Ui.Post(() => thread.Rows[^1].ShouldBeOfType<FailureCardRow>());
-        _harness.Ui.Post(() => thread.Rows[^2].ShouldBeOfType<RunErrorRow>());
-        _harness.Ui.Post(() => CardRow(thread).Title.ShouldBe("The run stopped"));
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeOfType<FailureCardRow>();
+        _harness.Ui.Run(() => thread.Rows[^2]).ShouldBeOfType<RunErrorRow>();
+        _harness.Ui.Run(() => CardRow(thread).Title).ShouldBe("The run stopped");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class FailureCardTests : IDisposable
         _harness.Ui.Post(() => thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Failed, [new UserMessageItem(1, "Tidy my notes")], 1, HasOlder: false, Free, card)))));
         FailureCardRow row = _harness.Ui.Run(() => CardRow(thread));
 
-        _harness.Ui.Post(() => row.ButtonLabels.ShouldBe(["Retry", "Open the agent", "Stop the thread"]));
+        _harness.Ui.Run(() => row.ButtonLabels.ToList()).ShouldBe(["Retry", "Open the agent", "Stop the thread"]);
         _harness.Ui.Post(() => row.OpenAgentCommand.Execute(null));
 
         opened.ShouldBe([developer]);
@@ -67,7 +67,7 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = new(_harness.Services, Id) { OpenAgent = _ => { } };
         _harness.Ui.Post(() => thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Failed, [new UserMessageItem(1, "Tidy my notes")], 1, HasOlder: false, Free, Card())))));
 
-        _harness.Ui.Post(() => CardRow(thread).OffersAgent.ShouldBeFalse());
+        _harness.Ui.Run(() => CardRow(thread).OffersAgent).ShouldBeFalse();
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(RunErrorKind.ClosedWhileWaiting, finished: 3))));
 
-        _harness.Ui.Post(() => card.Body.ShouldBe("Saffron was closed while the agent was waiting for you. Retry asks again."));
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Retry", "Stop the thread"]));
+        _harness.Ui.Run(() => card.Body).ShouldBe("Saffron was closed while the agent was waiting for you. Retry asks again.");
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Retry", "Stop the thread"]);
     }
 
     [Fact]
@@ -109,11 +109,11 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card())));
 
-        _harness.Ui.Post(() => card.OffersRetry.ShouldBeTrue());
-        _harness.Ui.Post(() => card.IsRetryEnabled.ShouldBeTrue());
-        _harness.Ui.Post(() => card.OffersProviders.ShouldBeFalse());
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Retry", "Stop the thread"]));
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldNotContain("Switch provider"));
+        _harness.Ui.Run(() => card.OffersRetry).ShouldBeTrue();
+        _harness.Ui.Run(() => card.IsRetryEnabled).ShouldBeTrue();
+        _harness.Ui.Run(() => card.OffersProviders).ShouldBeFalse();
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Retry", "Stop the thread"]);
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldNotContain("Switch provider");
     }
 
     [Theory]
@@ -126,10 +126,10 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(kind, canRetry: false))));
 
-        _harness.Ui.Post(() => card.OffersRetry.ShouldBeFalse());
-        _harness.Ui.Post(() => card.OffersProviders.ShouldBeTrue());
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Open Providers", "Stop the thread"]));
-        _harness.Ui.Post(() => card.Body.ShouldNotContain("Retry"));
+        _harness.Ui.Run(() => card.OffersRetry).ShouldBeFalse();
+        _harness.Ui.Run(() => card.OffersProviders).ShouldBeTrue();
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Open Providers", "Stop the thread"]);
+        _harness.Ui.Run(() => card.Body).ShouldNotContain("Retry");
     }
 
     /// <summary>
@@ -142,10 +142,10 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(RunErrorKind.FolderUnsafe, canRetry: false, finished: 0))));
 
-        _harness.Ui.Post(() => card.OffersRetry.ShouldBeFalse());
-        _harness.Ui.Post(() => card.OffersProviders.ShouldBeFalse());
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Stop the thread"]));
-        _harness.Ui.Post(() => card.Body.ShouldStartWith("This thread's folder holds a file Saffron won't run"));
+        _harness.Ui.Run(() => card.OffersRetry).ShouldBeFalse();
+        _harness.Ui.Run(() => card.OffersProviders).ShouldBeFalse();
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Stop the thread"]);
+        _harness.Ui.Run(() => card.Body).ShouldStartWith("This thread's folder holds a file Saffron won't run");
     }
 
     /// <summary>X2b-I6: commands cannot run on this machine; the card points at the setup notes and offers Stop the thread only.</summary>
@@ -154,9 +154,9 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(RunErrorKind.SandboxUnavailable, canRetry: false, finished: 0))));
 
-        _harness.Ui.Post(() => (card.OffersRetry, card.OffersProviders).ShouldBe((false, false)));
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Stop the thread"]));
-        _harness.Ui.Post(() => card.Body.ShouldBe("The agent runtime's sandbox couldn't run commands on this machine. Commands now run in Saffron's own sandbox: send a new message to carry on."));
+        _harness.Ui.Run(() => (card.OffersRetry, card.OffersProviders)).ShouldBe((false, false));
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Stop the thread"]);
+        _harness.Ui.Run(() => card.Body).ShouldBe("The agent runtime's sandbox couldn't run commands on this machine. Commands now run in Saffron's own sandbox: send a new message to carry on.");
     }
 
     /// <summary>Feature 0004, Z-3: commands never start in the user's own checkout with this CLI; the card points to New worktree and offers Stop only.</summary>
@@ -165,9 +165,9 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(RunErrorKind.SandboxCheckoutGit, canRetry: false, finished: 0))));
 
-        _harness.Ui.Post(() => (card.OffersRetry, card.OffersProviders).ShouldBe((false, false)));
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Stop the thread"]));
-        _harness.Ui.Post(() => card.Body.ShouldBe("The agent runtime can't run commands in your own checkout with this version. Start a New worktree thread to run commands."));
+        _harness.Ui.Run(() => (card.OffersRetry, card.OffersProviders)).ShouldBe((false, false));
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Stop the thread"]);
+        _harness.Ui.Run(() => card.Body).ShouldBe("The agent runtime can't run commands in your own checkout with this version. Start a New worktree thread to run commands.");
     }
 
     [Fact]
@@ -188,13 +188,13 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card(RunErrorKind.UsageLimit, retryAfter: resets, finished: 2)));
         FailureCardRow card = _harness.Ui.Run(() => CardRow(thread));
 
-        _harness.Ui.Post(() => card.OffersRetry.ShouldBeTrue());
-        _harness.Ui.Post(() => card.IsRetryEnabled.ShouldBeTrue());
-        _harness.Ui.Post(() => card.RetryCommand.CanExecute(null).ShouldBeTrue());
+        _harness.Ui.Run(() => card.OffersRetry).ShouldBeTrue();
+        _harness.Ui.Run(() => card.IsRetryEnabled).ShouldBeTrue();
+        _harness.Ui.Run(() => card.RetryCommand.CanExecute(null)).ShouldBeTrue();
         _harness.Ui.Post(() => thread.Composer.Text = "Go on");
-        _harness.Ui.Post(() => thread.Composer.CanSubmit.ShouldBeTrue());
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeTrue();
         string at = TimeZoneInfo.ConvertTime(resets, _harness.Time.LocalTimeZone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        _harness.Ui.Post(() => card.Body.ShouldBe($"You've reached your plan's usage limit. It resets at {at}."));
+        _harness.Ui.Run(() => card.Body).ShouldBe($"You've reached your plan's usage limit. It resets at {at}.");
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed class FailureCardTests : IDisposable
     {
         FailureCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(RunErrorKind.UsageLimit, retryAfter: _harness.Time.GetUtcNow().AddMinutes(-1)))));
 
-        _harness.Ui.Post(() => card.IsRetryEnabled.ShouldBeTrue());
+        _harness.Ui.Run(() => card.IsRetryEnabled).ShouldBeTrue();
     }
 
     [Fact]
@@ -232,13 +232,13 @@ public sealed class FailureCardTests : IDisposable
     {
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
-        _harness.Ui.Post(() => thread.Composer.Placeholder.ShouldBe("Add a note for when it resumes"));
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Add a note for when it resumes");
         _harness.Ui.Post(() => thread.Composer.Text = "Skip the archive folder");
         await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         _harness.World.Threads.Retries.ShouldBe([(Id, (string?)"Skip the archive folder")]);
         _harness.World.Threads.Sends.ShouldBeEmpty();
-        _harness.Ui.Post(() => thread.Composer.Text.ShouldBe(string.Empty));
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class FailureCardTests : IDisposable
     {
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card(RunErrorKind.ModelUnavailable, canRetry: false)));
 
-        _harness.Ui.Post(() => thread.Composer.Placeholder.ShouldBe("Reply to the agent"));
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Reply to the agent");
         _harness.Ui.Post(() => thread.Composer.Text = "Use another model");
         await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
@@ -262,8 +262,8 @@ public sealed class FailureCardTests : IDisposable
 
         await _harness.Ui.RunAsync(() => CardRow(thread).RetryCommand.ExecuteAsync(null));
 
-        _harness.Ui.Post(() => thread.Composer.Block.ShouldBe(SendBlock.RuntimeNotTrusted));
-        _harness.Ui.Post(() => thread.Composer.OffersProviders.ShouldBeTrue());
+        _harness.Ui.Run(() => thread.Composer.Block).ShouldBe(SendBlock.RuntimeNotTrusted);
+        _harness.Ui.Run(() => thread.Composer.OffersProviders).ShouldBeTrue();
     }
 
     [Fact]
@@ -272,12 +272,12 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(null));
 
         _harness.Ui.Post(() => thread.Apply(Batch(new FailureChanged(Card()))));
-        _harness.Ui.Post(() => thread.Rows[^1].ShouldBeOfType<FailureCardRow>());
-        _harness.Ui.Post(() => thread.Composer.Placeholder.ShouldBe("Add a note for when it resumes"));
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeOfType<FailureCardRow>();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Add a note for when it resumes");
 
         _harness.Ui.Post(() => thread.Apply(Batch(new FailureChanged(null))));
-        _harness.Ui.Post(() => thread.Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty());
-        _harness.Ui.Post(() => thread.Composer.Placeholder.ShouldBe("Reply to the agent"));
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<FailureCardRow>().ToList()).ShouldBeEmpty();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Reply to the agent");
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class FailureCardTests : IDisposable
 
         _harness.Ui.Post(() => thread.Apply(Batch(new FailureChanged(Card(finished: 3)))));
 
-        _harness.Ui.Post(() => thread.Rows.Rows.OfType<FailureCardRow>().Single().Body.ShouldContain("Everything up to the last tool call is saved."));
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<FailureCardRow>().Single().Body).ShouldContain("Everything up to the last tool call is saved.");
     }
 
     [Fact]
@@ -296,12 +296,12 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
         _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new UserMessageItem(4, "Continue from where you stopped.", IsRetry: true)]), new FailureChanged(null))));
-        _harness.Ui.Post(() => thread.Rows[^1].ShouldBeOfType<RetriedRow>());
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeOfType<RetriedRow>();
 
         _harness.Ui.Post(() => thread.Apply(Batch(new FailureChanged(Card()))));
         _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new ToolCallItem(5, "Read", ToolKind.File, "notes.md", ToolCallStatus.Running, null)]))));
-        _harness.Ui.Post(() => thread.Rows[^1].ShouldBeOfType<FailureCardRow>());
-        _harness.Ui.Post(() => thread.Rows[^2].ShouldBeOfType<ToolCallRow>());
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeOfType<FailureCardRow>();
+        _harness.Ui.Run(() => thread.Rows[^2]).ShouldBeOfType<ToolCallRow>();
     }
 
     [Fact]
@@ -311,13 +311,13 @@ public sealed class FailureCardTests : IDisposable
         ThreadViewModel thread = new(_harness.Services, Id);
         _harness.Ui.Post(() => thread.Activate());
         await _harness.Ui.Until(() => thread.Rows.Count > 0);
-        _harness.Ui.Post(() => CardRow(thread).ShouldNotBeNull());
+        _harness.Ui.Run(() => CardRow(thread)).ShouldNotBeNull();
 
         await _harness.Ui.RunAsync(() => CardRow(thread).StopCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => thread.State == ThreadState.Stopped);
 
-        _harness.Ui.Post(() => thread.Rows.Rows.OfType<FailureCardRow>().ShouldBeEmpty());
-        _harness.Ui.Post(() => thread.Rows.Rows.OfType<RunErrorRow>().Count().ShouldBe(1));
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<FailureCardRow>().ToList()).ShouldBeEmpty();
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<RunErrorRow>().Count()).ShouldBe(1);
         _harness.Ui.Post(() => thread.Dispose());
     }
 

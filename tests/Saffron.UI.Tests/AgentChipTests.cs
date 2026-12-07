@@ -46,21 +46,21 @@ public sealed class AgentChipTests : IDisposable
     public async Task The_chip_opens_a_list_of_the_built_in_then_the_files_with_a_problem_row_disabled()
     {
         using NewThreadViewModel form = Create();
-        _harness.Ui.Post(() => form.Composer.Chips[0].AccessibleName.ShouldBe("Agent, assistant"));
+        _harness.Ui.Run(() => form.Composer.Chips[0].AccessibleName).ShouldBe("Agent, assistant");
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Post(() => form.Menu.Title.ShouldBe("Agents"));
-        _harness.Ui.Post(() => form.Menu.Shown.Select(item => (item.Kind, item.Label, item.IsCurrent, item.IsEnabled)).ShouldBe(
+        _harness.Ui.Run(() => form.Menu.Title).ShouldBe("Agents");
+        _harness.Ui.Run(() => form.Menu.Shown.Select(item => (item.Kind, item.Label, item.IsCurrent, item.IsEnabled)).ToList()).ShouldBe(
         [
             (PopoverItemKind.Option, "assistant", true, true),
             (PopoverItemKind.Section, "Every project", false, true),
             (PopoverItemKind.Option, "reviewer", false, true),
             (PopoverItemKind.Option, "broken", false, false),
-        ]));
-        _harness.Ui.Post(() => form.Menu.Shown[2].Detail.ShouldBe("Reviews a change"));
-        _harness.Ui.Post(() => form.Menu.Shown[3].AccessibleName.ShouldBe("broken, unavailable. agents/broken.md, line 3: tools: Fetch is not a tool Saffron knows"));
-        _harness.Ui.Post(() => form.Menu.Shown[3].DetailIsWarning.ShouldBeTrue());
+        ]);
+        _harness.Ui.Run(() => form.Menu.Shown[2].Detail).ShouldBe("Reviews a change");
+        _harness.Ui.Run(() => form.Menu.Shown[3].AccessibleName).ShouldBe("broken, unavailable. agents/broken.md, line 3: tools: Fetch is not a tool Saffron knows");
+        _harness.Ui.Run(() => form.Menu.Shown[3].DetailIsWarning).ShouldBeTrue();
     }
 
     [Fact]
@@ -71,8 +71,8 @@ public sealed class AgentChipTests : IDisposable
 
         _harness.Ui.Post(() => form.Menu.Shown[2].Command!.Execute(null));
 
-        _harness.Ui.Post(() => form.IsMenuOpen.ShouldBeFalse());
-        _harness.Ui.Post(() => form.Composer.Chips.Select(chip => chip.Label).ShouldBe(["reviewer", "opus"]));
+        _harness.Ui.Run(() => form.IsMenuOpen).ShouldBeFalse();
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => chip.Label).ToList()).ShouldBe(["reviewer", "opus"]);
         _harness.Ui.Post(() => form.Composer.Text = "Review the change");
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
@@ -101,8 +101,8 @@ public sealed class AgentChipTests : IDisposable
 
         _harness.Ui.Post(() => form.ChooseAgent(Broken));
 
-        _harness.Ui.Post(() => form.ChosenAgent.ShouldBeNull());
-        _harness.Ui.Post(() => form.Composer.Chips[0].Label.ShouldBe("assistant"));
+        _harness.Ui.Run(() => form.ChosenAgent).ShouldBeNull();
+        _harness.Ui.Run(() => form.Composer.Chips[0].Label).ShouldBe("assistant");
     }
 
     [Fact]
@@ -129,11 +129,11 @@ public sealed class AgentChipTests : IDisposable
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.AgentProblem is not null);
 
-        _harness.Ui.Post(() => form.Composer.Text.ShouldBe("keep me"));
-        _harness.Ui.Post(() => form.StatusLine.ShouldBe("The agent could not be started: agents/reviewer.md: The skill notes is not in either .saffron/skills/"));
-        _harness.Ui.Post(() => form.StatusIsDanger.ShouldBeTrue());
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe("keep me");
+        _harness.Ui.Run(() => form.StatusLine).ShouldBe("The agent could not be started: agents/reviewer.md: The skill notes is not in either .saffron/skills/");
+        _harness.Ui.Run(() => form.StatusIsDanger).ShouldBeTrue();
         _harness.Ui.Post(() => form.ChooseAgent(Reviewer));
-        _harness.Ui.Post(() => form.AgentProblem.ShouldBeNull());
+        _harness.Ui.Run(() => form.AgentProblem).ShouldBeNull();
     }
 
     [Fact]

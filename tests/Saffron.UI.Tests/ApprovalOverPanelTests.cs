@@ -47,7 +47,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.Apply(Batch(new ApprovalChanged(Card()))));
 
-        harness.Ui.Post(() => (thread.IsPanelOpen, told.Contains(ChangesClosed)).ShouldBe((false, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, told.Contains(ChangesClosed))).ShouldBe((false, true));
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.Apply(Batch(new ApprovalChanged(Card()))));
 
-        harness.Ui.Post(() => (thread.IsPanelOpen, told.Contains(EventsClosed)).ShouldBe((false, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, told.Contains(EventsClosed))).ShouldBe((false, true));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.Apply(Batch(new ApprovalChanged(Card()))));
 
-        harness.Ui.Post(() => (thread.IsChangesOpen, told.Contains(ChangesClosed)).ShouldBe((true, false)));
+        harness.Ui.Run(() => (thread.IsChangesOpen, told.Contains(ChangesClosed))).ShouldBe((true, false));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
 
-        harness.Ui.Post(() => (thread.IsPanelOpen, told.Count(text => text == ChangesClosed)).ShouldBe((false, 1)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, told.Count(text => text == ChangesClosed))).ShouldBe((false, 1));
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.MoreMenu.Single(item => item.Text == "Events").Command.Execute(null));
 
-        harness.Ui.Post(() => (thread.IsPanelOpen, told.Contains(EventsClosed)).ShouldBe((false, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, told.Contains(EventsClosed))).ShouldBe((false, true));
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.PanelOverlays = true);
 
-        harness.Ui.Post(() => (thread.IsPanelOpen, told.Contains(ChangesClosed)).ShouldBe((false, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, told.Contains(ChangesClosed))).ShouldBe((false, true));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.Apply(Batch(new ApprovalChanged(null))));
 
-        harness.Ui.Post(() => thread.IsPanelOpen.ShouldBeFalse());
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class ApprovalOverPanelTests
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
 
-        harness.Ui.Post(() => thread.IsChangesOpen.ShouldBeTrue());
+        harness.Ui.Run(() => thread.IsChangesOpen).ShouldBeTrue();
     }
 
     [Fact]

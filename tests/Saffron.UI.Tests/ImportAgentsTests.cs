@@ -234,7 +234,7 @@ public sealed class ImportAgentsTests
         harness.World.Threads.ImportPreview = Preview;
         last.Command!.Execute(null);
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
-        harness.Ui.Post(() => form.OpenMenu.ShouldBe(ChipMenu.None));
+        harness.Ui.Run(() => form.OpenMenu).ShouldBe(ChipMenu.None);
         harness.World.Threads.ImportPreviews.ShouldBe([(new ScratchpadSource(), "/home/someone/code/saffron")]);
 
         harness.Dialogs.IsChecked.ShouldBeTrue();

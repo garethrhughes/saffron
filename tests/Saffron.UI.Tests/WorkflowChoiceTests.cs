@@ -70,7 +70,7 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Post(() => form.Menu.Shown.Select(item => (item.Kind, item.Label)).ShouldBe(
+        _harness.Ui.Run(() => form.Menu.Shown.Select(item => (item.Kind, item.Label)).ToList()).ShouldBe(
         [
             (PopoverItemKind.Option, "assistant"),
             (PopoverItemKind.Section, "Every project"),
@@ -79,9 +79,9 @@ public sealed class WorkflowChoiceTests : IDisposable
             (PopoverItemKind.Option, "Feature cycle"),
             (PopoverItemKind.Option, "Review loop"),
             (PopoverItemKind.Option, "Release"),
-        ]));
-        _harness.Ui.Post(() => Row(form, "Feature cycle").Detail.ShouldBe("Plan, build, review"));
-        _harness.Ui.Post(() => Row(form, "Feature cycle").AccessibleName.ShouldBe("Feature cycle. Plan, build, review"));
+        ]);
+        _harness.Ui.Run(() => Row(form, "Feature cycle").Detail).ShouldBe("Plan, build, review");
+        _harness.Ui.Run(() => Row(form, "Feature cycle").AccessibleName).ShouldBe("Feature cycle. Plan, build, review");
     }
 
     [Fact]
@@ -103,8 +103,8 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         _harness.Ui.Post(() => form.ChooseAgent(NotYet));
 
-        _harness.Ui.Post(() => form.ChosenAgent.ShouldBeNull());
-        _harness.Ui.Post(() => form.Composer.Chips.Select(chip => chip.Label).ShouldBe(["assistant", "sonnet"]));
+        _harness.Ui.Run(() => form.ChosenAgent).ShouldBeNull();
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => chip.Label).ToList()).ShouldBe(["assistant", "sonnet"]);
     }
 
     [Fact]
@@ -115,9 +115,9 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         _harness.Ui.Post(() => Row(form, "Feature cycle").Command!.Execute(null));
 
-        _harness.Ui.Post(() => form.IsMenuOpen.ShouldBeFalse());
-        _harness.Ui.Post(() => form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu, chip.IsLiteral)).ShouldBe([("Feature cycle", true, false), ("per step", false, false)]));
-        _harness.Ui.Post(() => form.Composer.Chips.Select(chip => chip.AccessibleName).ShouldBe(["Agent, Feature cycle", "Model, per step"]));
+        _harness.Ui.Run(() => form.IsMenuOpen).ShouldBeFalse();
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu, chip.IsLiteral)).ToList()).ShouldBe([("Feature cycle", true, false), ("per step", false, false)]);
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => chip.AccessibleName).ToList()).ShouldBe(["Agent, Feature cycle", "Model, per step"]);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Post(() => form.Menu.Shown.Where(item => item.IsCurrent).Select(item => item.Label).ShouldBe(["Release"]));
+        _harness.Ui.Run(() => form.Menu.Shown.Where(item => item.IsCurrent).Select(item => item.Label).ToList()).ShouldBe(["Release"]);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         _harness.Ui.Post(() => Row(form, "assistant").Command!.Execute(null));
 
-        _harness.Ui.Post(() => form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu)).ShouldBe([("assistant", true), ("sonnet", true)]));
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu)).ToList()).ShouldBe([("assistant", true), ("sonnet", true)]);
     }
 }
 
@@ -213,7 +213,7 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Post(() => (form.ChosenAgent, form.Composer.Chips[0].Label, form.Menu.Shown.Single(item => item.IsCurrent).Label).ShouldBe((renamed, "Feature cycle 2", "Feature cycle 2")));
+        _harness.Ui.Run(() => (form.ChosenAgent, form.Composer.Chips[0].Label, form.Menu.Shown.Single(item => item.IsCurrent).Label)).ShouldBe((renamed, "Feature cycle 2", "Feature cycle 2"));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Post(() => (form.ChosenAgent, form.StatusLine, form.StatusIsDanger, form.Composer.Chips[1].Label).ShouldBe((null, "Feature cycle is no longer in this list.", true, "sonnet")));
+        _harness.Ui.Run(() => (form.ChosenAgent, form.StatusLine, form.StatusIsDanger, form.Composer.Chips[1].Label)).ShouldBe((null, "Feature cycle is no longer in this list.", true, "sonnet"));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
 
         await _harness.Ui.RunAsync(() => OpenAsync(form));
 
-        _harness.Ui.Post(() => (form.ChosenAgent, form.StatusLine).ShouldBe((null, "The workflow could not be started: feature.yml, line 3: steps: is missing")));
+        _harness.Ui.Run(() => (form.ChosenAgent, form.StatusLine)).ShouldBe((null, "The workflow could not be started: feature.yml, line 3: steps: is missing"));
     }
 
     [Fact]
@@ -252,6 +252,6 @@ public sealed class ChosenWorkflowRefreshTests : IDisposable
         await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
         await _harness.Ui.Until(() => form.AgentProblem is not null);
 
-        _harness.Ui.Post(() => (form.Composer.Text, form.StatusLine).ShouldBe(("keep me", "The workflow could not be started: The workflow could not be loaded.")));
+        _harness.Ui.Run(() => (form.Composer.Text, form.StatusLine)).ShouldBe(("keep me", "The workflow could not be started: The workflow could not be loaded."));
     }
 }

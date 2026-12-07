@@ -51,9 +51,9 @@ public sealed class SkillsManagerDestinationTests : IDisposable
     {
         await ShowAsync();
 
-        _harness.Ui.Post(() => (Agents.HasOrigin, Agents.OriginText, Agents.CanImportAgain).ShouldBe((true, "[WHERE IT WAS IMPORTED FROM]", true)));
-        _harness.Ui.Post(() => (Agents.AsksBeforeScripts, Agents.ScriptsSentence).ShouldBe((true, "An imported skill can carry code. This one has none.")));
-        _harness.Ui.Post(() => Agents.CarrierChips.Select(chip => (chip.Name, chip.IsAdd)).ShouldBe([("developer", false), ("reviewer", false), ("Add", true)]));
+        _harness.Ui.Run(() => (Agents.HasOrigin, Agents.OriginText, Agents.CanImportAgain)).ShouldBe((true, "[WHERE IT WAS IMPORTED FROM]", true));
+        _harness.Ui.Run(() => (Agents.AsksBeforeScripts, Agents.ScriptsSentence)).ShouldBe((true, "An imported skill can carry code. This one has none."));
+        _harness.Ui.Run(() => Agents.CarrierChips.Select(chip => (chip.Name, chip.IsAdd)).ToList()).ShouldBe([("developer", false), ("reviewer", false), ("Add", true)]);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { Origin = null };
         await ShowAsync();
 
-        _harness.Ui.Post(() => (Agents.HasOrigin, Agents.ShowsNotImported, Agents.CanImportAgain).ShouldBe((false, true, false)));
+        _harness.Ui.Run(() => (Agents.HasOrigin, Agents.ShowsNotImported, Agents.CanImportAgain)).ShouldBe((false, true, false));
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         Threads.SkillFolders[Caveman] = Threads.SkillFolders[Caveman] with { Scripts = null, ScriptsUnknown = true };
         await ShowAsync();
 
-        _harness.Ui.Post(() => Agents.ScriptsSentence.ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether this one has any."));
+        _harness.Ui.Run(() => Agents.ScriptsSentence).ShouldBe("An imported skill can carry code. Saffron couldn't read all of this one's files, so it can't say whether this one has any.");
     }
 
     /// <summary>Review 0001, 3e step 2 m-4: a second click while Duplicate is on its way does not make a second copy.</summary>
@@ -120,7 +120,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
 
         Threads.ScriptsSettings.ShouldBe([(Caveman, false)]);
         await _harness.Ui.Until(() => !Agents.AsksBeforeScripts);
-        _harness.Ui.Post(() => Agents.ScriptsSwitchState.ShouldBe("Off"));
+        _harness.Ui.Run(() => Agents.ScriptsSwitchState).ShouldBe("Off");
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class SkillsManagerDestinationTests : IDisposable
 
         await _harness.Ui.Until(() => Agents.CarriedBy.Contains("architect"));
         Threads.Carries.ShouldBe([(Caveman, "architect")]);
-        _harness.Ui.Post(() => Agents.IsCarrierMenuOpen.ShouldBeFalse());
+        _harness.Ui.Run(() => Agents.IsCarrierMenuOpen).ShouldBeFalse();
     }
 
     [Fact]
@@ -259,15 +259,15 @@ public sealed class SkillsManagerDestinationTests : IDisposable
         await ShowAsync();
 
         _harness.Ui.Post(() => Agents.ShowGitAddressCommand.Execute(null));
-        _harness.Ui.Post(() => Agents.IsEnteringGitAddress.ShouldBeTrue());
-        _harness.Ui.Post(() => Agents.ConfirmGitImportCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Run(() => Agents.IsEnteringGitAddress).ShouldBeTrue();
+        _harness.Ui.Run(() => Agents.ConfirmGitImportCommand.CanExecute(null)).ShouldBeFalse();
         _harness.Ui.Post(() => Agents.GitAddress = " https://github.com/someone/skills ");
         _harness.Ui.Post(() => Agents.GitFolder = "skills/caveman");
         Task importing = _harness.Ui.RunAsync(() => Agents.ConfirmGitImportCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
 
         Threads.GitPreviews.ShouldBe([(Place, "https://github.com/someone/skills", "skills/caveman")]);
-        _harness.Ui.Post(() => Agents.IsEnteringGitAddress.ShouldBeFalse());
+        _harness.Ui.Run(() => Agents.IsEnteringGitAddress).ShouldBeFalse();
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await importing;
     }

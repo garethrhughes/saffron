@@ -35,9 +35,9 @@ public sealed class ThreadPanelTests
 
         harness.Ui.Post(() => thread.ToggleEventsCommand.Execute(null));
 
-        harness.Ui.Post(() => (thread.IsPanelOpen, thread.IsEventsOpen, thread.IsChangesOpen).ShouldBe((true, true, false)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.IsEventsOpen, thread.IsChangesOpen)).ShouldBe((true, true, false));
         harness.Ui.Post(() => thread.ToggleEventsCommand.Execute(null));
-        harness.Ui.Post(() => (thread.IsPanelOpen, thread.IsEventsOpen).ShouldBe((false, false)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.IsEventsOpen)).ShouldBe((false, false));
     }
 
     [Fact]
@@ -48,10 +48,10 @@ public sealed class ThreadPanelTests
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
 
         harness.Ui.Post(() => thread.ToggleEventsCommand.Execute(null));
-        harness.Ui.Post(() => (thread.IsPanelOpen, thread.IsEventsOpen, thread.IsChangesOpen).ShouldBe((true, true, false)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.IsEventsOpen, thread.IsChangesOpen)).ShouldBe((true, true, false));
 
         harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
-        harness.Ui.Post(() => (thread.IsPanelOpen, thread.IsEventsOpen, thread.IsChangesOpen).ShouldBe((true, false, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.IsEventsOpen, thread.IsChangesOpen)).ShouldBe((true, false, true));
     }
 
     [Fact]
@@ -63,10 +63,10 @@ public sealed class ThreadPanelTests
 
         harness.Ui.Post(() => thread.ShowEventsViewCommand.Execute(null));
         harness.Ui.Post(() => thread.ShowEventsViewCommand.Execute(null));
-        harness.Ui.Post(() => (thread.IsPanelOpen, thread.IsEventsOpen).ShouldBe((true, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.IsEventsOpen)).ShouldBe((true, true));
 
         harness.Ui.Post(() => thread.ShowChangesViewCommand.Execute(null));
-        harness.Ui.Post(() => (thread.IsPanelOpen, thread.IsChangesOpen).ShouldBe((true, true)));
+        harness.Ui.Run(() => (thread.IsPanelOpen, thread.IsChangesOpen)).ShouldBe((true, true));
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class ThreadPanelTests
 
         harness.Ui.Post(() => thread.LeavePanel());
 
-        harness.Ui.Post(() => thread.IsPanelOpen.ShouldBeFalse());
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class ThreadPanelTests
 
         harness.Ui.Post(() => thread.LeavePanel());
 
-        harness.Ui.Post(() => thread.IsEventsOpen.ShouldBeTrue());
+        harness.Ui.Run(() => thread.IsEventsOpen).ShouldBeTrue();
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class ThreadPanelTests
 
         harness.Ui.Post(() => thread.ClosePanelCommand.Execute(null));
 
-        harness.Ui.Post(() => thread.IsPanelOpen.ShouldBeFalse());
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class ThreadPanelTests
         harness.Ui.Post(() => thread.ToggleEventsCommand.Execute(null));
 
         harness.World.Changes.Observed.ShouldBeEmpty();
-        harness.Ui.Post(() => thread.Changes.IsLoaded.ShouldBeFalse());
+        harness.Ui.Run(() => thread.Changes.IsLoaded).ShouldBeFalse();
     }
 
     [Fact]
@@ -138,9 +138,9 @@ public sealed class ThreadPanelTests
         ThreadViewModel thread = harness.Ui.Run(() => Shown(harness));
 
         harness.Ui.Run(() => harness.Keyboard.Press(EventsChord)).ShouldBeTrue();
-        harness.Ui.Post(() => thread.IsEventsOpen.ShouldBeTrue());
+        harness.Ui.Run(() => thread.IsEventsOpen).ShouldBeTrue();
         harness.Ui.Run(() => harness.Keyboard.Press(EventsChord)).ShouldBeTrue();
-        harness.Ui.Post(() => thread.IsPanelOpen.ShouldBeFalse());
+        harness.Ui.Run(() => thread.IsPanelOpen).ShouldBeFalse();
 
         harness.Ui.Post(() => thread.Dispose());
         harness.Keyboard.Listening(EventsChord).ShouldBe(0);
@@ -158,7 +158,7 @@ public sealed class ThreadPanelTests
 
         using ThreadViewModel next = Shown(harness, panel);
 
-        harness.Ui.Post(() => next.IsEventsOpen.ShouldBeTrue());
+        harness.Ui.Run(() => next.IsEventsOpen).ShouldBeTrue();
     }
 
     [Fact]
@@ -169,13 +169,13 @@ public sealed class ThreadPanelTests
         harness.Ui.Post(() => log.Apply(new EventLogBatch(true, [Row(41, "message"), Row(42, "state_changed"), Row(43, "message")], HasOlder: false)));
 
         harness.Ui.Post(() => log.FilterText = "STATE");
-        harness.Ui.Post(() => log.Rows.Rows.Select(row => row.Seq).ShouldBe([42L]));
+        harness.Ui.Run(() => log.Rows.Rows.Select(row => row.Seq).ToList()).ShouldBe([42L]);
 
         harness.Ui.Post(() => log.Apply(new EventLogBatch(false, [Row(44, "state_changed"), Row(45, "retry")], HasOlder: false)));
-        harness.Ui.Post(() => log.Rows.Rows.Select(row => row.Seq).ShouldBe([42L, 44L]));
+        harness.Ui.Run(() => log.Rows.Rows.Select(row => row.Seq).ToList()).ShouldBe([42L, 44L]);
 
         harness.Ui.Post(() => log.FilterText = string.Empty);
-        harness.Ui.Post(() => log.Rows.Rows.Select(row => row.Seq).ShouldBe([41L, 42L, 43L, 44L, 45L]));
+        harness.Ui.Run(() => log.Rows.Rows.Select(row => row.Seq).ToList()).ShouldBe([41L, 42L, 43L, 44L, 45L]);
     }
 
     [Fact]
@@ -184,12 +184,12 @@ public sealed class ThreadPanelTests
         using Harness harness = new();
         using EventLogViewModel log = new(harness.World.Threads, harness.Ui, Fixtures.MainThread);
         harness.Ui.Post(() => log.Apply(new EventLogBatch(true, [Row(1, "message")], HasOlder: false)));
-        harness.Ui.Post(() => log.CountText.ShouldBe("1 event"));
+        harness.Ui.Run(() => log.CountText).ShouldBe("1 event");
 
         harness.Ui.Post(() => log.Apply(new EventLogBatch(false, [Row(2, "message"), Row(3, "retry")], HasOlder: false)));
         harness.Ui.Post(() => log.FilterText = "retry");
 
-        harness.Ui.Post(() => log.CountText.ShouldBe("3 events"));
+        harness.Ui.Run(() => log.CountText).ShouldBe("3 events");
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class ThreadPanelTests
 
         harness.Ui.Post(() => log.Apply(new EventLogBatch(true, [Row(255, "message"), Row(256, "retry")], HasOlder: true)));
 
-        harness.Ui.Post(() => log.CountText.ShouldBe("256 events"));
+        harness.Ui.Run(() => log.CountText).ShouldBe("256 events");
     }
 
     [Fact]
@@ -225,10 +225,10 @@ public sealed class ThreadMoreMenuTests
 
         harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
 
-        harness.Ui.Post(() => thread.IsMoreMenuOpen.ShouldBeTrue());
-        harness.Ui.Post(() => thread.MoreMenu.Select(item => (item.Text, item.IsDanger)).ShouldBe([("Events", false), ("Delete thread…", true)]));
+        harness.Ui.Run(() => thread.IsMoreMenuOpen).ShouldBeTrue();
+        harness.Ui.Run(() => thread.MoreMenu.Select(item => (item.Text, item.IsDanger)).ToList()).ShouldBe([("Events", false), ("Delete thread…", true)]);
         harness.Ui.Run(() => harness.Keyboard.Press(Escape)).ShouldBeTrue();
-        harness.Ui.Post(() => thread.IsMoreMenuOpen.ShouldBeFalse());
+        harness.Ui.Run(() => thread.IsMoreMenuOpen).ShouldBeFalse();
         harness.Keyboard.Listening(Escape).ShouldBe(0);
     }
 
@@ -241,9 +241,9 @@ public sealed class ThreadMoreMenuTests
 
         harness.Ui.Post(() => thread.MoreMenu[^1].Command.Execute(null));
 
-        harness.Ui.Post(() => thread.IsMoreMenuOpen.ShouldBeFalse());
+        harness.Ui.Run(() => thread.IsMoreMenuOpen).ShouldBeFalse();
         await harness.Ui.Until(() => harness.Dialogs.Current is not null);
-        harness.Ui.Post(() => harness.Dialogs.Current!.Title.ShouldBe("Delete this thread?"));
+        harness.Ui.Run(() => harness.Dialogs.Current!.Title).ShouldBe("Delete this thread?");
         harness.World.Threads.Deletes.ShouldBeEmpty();
     }
 }
@@ -276,6 +276,6 @@ public sealed class SidePanelDeleteTests
         using Saffron.UI.Workspace.WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
         harness.Ui.Post(() => workspace.Apply(new Saffron.Contracts.Workspace.WorkspaceDeltaBatch([new Saffron.Contracts.Workspace.WorkspaceReset(harness.World.Workspace.Snapshot)])));
 
-        harness.Ui.Post(() => workspace.Entries.Where(entry => entry.Thread is null).ShouldAllBe(entry => entry.DeleteCommand == null));
+        harness.Ui.Run(() => workspace.Entries.Where(entry => entry.Thread is null).ToList()).ShouldAllBe(entry => entry.DeleteCommand == null);
     }
 }

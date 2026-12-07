@@ -242,7 +242,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         _harness.Ui.Post(() => agents.Text += "Edited in a.\n");
         place = new ProjectSource("b");
         await _harness.Ui.RunAsync(() => agents.RefreshAsync());
-        _harness.Ui.Post(() => agents.Place.ShouldBe(new ProjectSource("a")));
+        _harness.Ui.Run(() => agents.Place).ShouldBe(new ProjectSource("a"));
         return (agents, import, imported);
     }
 
@@ -254,9 +254,9 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         DefinitionRowViewModel developer = _harness.Ui.Run(() => Agents.Agents.Single(row => row.Ref == Developer));
         DefinitionRowViewModel architect = _harness.Ui.Run(() => Agents.Agents.Single(row => row.Ref == Architect));
 
-        _harness.Ui.Post(() => (developer.Description, architect.Description).ShouldBe(("developer, selected", "architect")));
+        _harness.Ui.Run(() => (developer.Description, architect.Description)).ShouldBe(("developer, selected", "architect"));
         _harness.Ui.Post(() => Agents.Text += "\nMore.\n");
-        _harness.Ui.Post(() => developer.Description.ShouldBe("developer, selected. Unsaved changes"));
+        _harness.Ui.Run(() => developer.Description).ShouldBe("developer, selected. Unsaved changes");
     }
 
     /// <summary>m6: the View switch says which view is pressed.</summary>

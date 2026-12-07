@@ -58,11 +58,11 @@ public sealed class ApprovalCardTests : IDisposable
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
         ApprovalCardRow card = _harness.Ui.Run(() => thread.Rows[^1].ShouldBeOfType<ApprovalCardRow>());
-        _harness.Ui.Post(() => card.Title.ShouldBe("The agent wants to run a command"));
-        _harness.Ui.Post(() => card.Command.ShouldBe(Install));
-        _harness.Ui.Post(() => card.Body.ShouldBe(Reason));
-        _harness.Ui.Post(() => card.HasBody.ShouldBeTrue());
-        _harness.Ui.Post(() => card.RuleSentence.ShouldBe(Rule));
+        _harness.Ui.Run(() => card.Title).ShouldBe("The agent wants to run a command");
+        _harness.Ui.Run(() => card.Command).ShouldBe(Install);
+        _harness.Ui.Run(() => card.Body).ShouldBe(Reason);
+        _harness.Ui.Run(() => card.HasBody).ShouldBeTrue();
+        _harness.Ui.Run(() => card.RuleSentence).ShouldBe(Rule);
     }
 
     [Fact]
@@ -70,8 +70,8 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(reason: null))));
 
-        _harness.Ui.Post(() => card.HasBody.ShouldBeFalse());
-        _harness.Ui.Post(() => card.RuleSentence.ShouldBe(Rule));
+        _harness.Ui.Run(() => card.HasBody).ShouldBeFalse();
+        _harness.Ui.Run(() => card.RuleSentence).ShouldBe(Rule);
     }
 
     [Fact]
@@ -87,8 +87,8 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card())));
 
-        _harness.Ui.Post(() => card.AccessibleName.ShouldBe("The agent wants to run a command"));
-        _harness.Ui.Post(() => card.CommandName.ShouldBe($"Command: {Install}"));
+        _harness.Ui.Run(() => card.AccessibleName).ShouldBe("The agent wants to run a command");
+        _harness.Ui.Run(() => card.CommandName).ShouldBe($"Command: {Install}");
     }
 
     [Fact]
@@ -97,9 +97,9 @@ public sealed class ApprovalCardTests : IDisposable
         // DQ-37/47: the button reads "Always allow this exact command".
         ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card())));
 
-        _harness.Ui.Post(() => card.OffersAlwaysAllow.ShouldBeTrue());
-        _harness.Ui.Post(() => card.AlwaysAllowLabel.ShouldBe("Always allow this exact command"));
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Allow once", "Always allow this exact command", "Deny"]));
+        _harness.Ui.Run(() => card.OffersAlwaysAllow).ShouldBeTrue();
+        _harness.Ui.Run(() => card.AlwaysAllowLabel).ShouldBe("Always allow this exact command");
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Allow once", "Always allow this exact command", "Deny"]);
     }
 
     [Fact]
@@ -107,9 +107,9 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card(offer: ApprovalOfferKind.None))));
 
-        _harness.Ui.Post(() => card.OffersAlwaysAllow.ShouldBeFalse());
-        _harness.Ui.Post(() => card.ButtonLabels.ShouldBe(["Allow once", "Deny"]));
-        _harness.Ui.Post(() => card.AlwaysAllowCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Run(() => card.OffersAlwaysAllow).ShouldBeFalse();
+        _harness.Ui.Run(() => card.ButtonLabels.ToList()).ShouldBe(["Allow once", "Deny"]);
+        _harness.Ui.Run(() => card.AlwaysAllowCommand.CanExecute(null)).ShouldBeFalse();
     }
 
     [Theory]
@@ -130,7 +130,7 @@ public sealed class ApprovalCardTests : IDisposable
     {
         // DQ-46: the pressed button shows a spinner before its label until the card goes.
         ApprovalCardRow card = _harness.Ui.Run(() => CardRow(Shown(Card())));
-        _harness.Ui.Post(() => card.Pressed.ShouldBeNull());
+        _harness.Ui.Run(() => card.Pressed).ShouldBeNull();
 
         await (answer switch
         {
@@ -139,7 +139,7 @@ public sealed class ApprovalCardTests : IDisposable
             _ => card.DenyCommand,
         }).ExecuteAsync(null);
 
-        _harness.Ui.Post(() => card.Pressed.ShouldBe(answer));
+        _harness.Ui.Run(() => card.Pressed).ShouldBe(answer);
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class ApprovalCardTests : IDisposable
 
         await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
-        _harness.Ui.Post(() => CardRow(thread).Pressed.ShouldBe(ApprovalAnswer.Deny));
+        _harness.Ui.Run(() => CardRow(thread).Pressed).ShouldBe(ApprovalAnswer.Deny);
     }
 
     [Theory]
@@ -165,7 +165,7 @@ public sealed class ApprovalCardTests : IDisposable
         await _harness.Ui.RunAsync(() => (answer == ApprovalAnswer.AllowOnce ? card.AllowOnceCommand : card.AlwaysAllowCommand).ExecuteAsync(null));
 
         Answers.ShouldBe([new AnswerCall(Id, 5, answer, null)]);
-        _harness.Ui.Post(() => thread.Composer.Text.ShouldBe("half a thought"));
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("half a thought");
     }
 
     [Fact]
@@ -187,7 +187,7 @@ public sealed class ApprovalCardTests : IDisposable
         await _harness.Ui.RunAsync(() => CardRow(thread).DenyCommand.ExecuteAsync(null));
 
         Answers.ShouldBe([new AnswerCall(Id, 5, ApprovalAnswer.Deny, "Use a fake timer instead")]);
-        _harness.Ui.Post(() => thread.Composer.Text.ShouldBe(string.Empty));
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -196,12 +196,12 @@ public sealed class ApprovalCardTests : IDisposable
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
         _harness.Ui.Post(() => thread.Composer.Text = "Write the fake by hand");
 
-        _harness.Ui.Post(() => thread.Composer.CanSubmit.ShouldBeTrue());
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeTrue();
         await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
 
         Answers.ShouldBe([new AnswerCall(Id, 5, ApprovalAnswer.Deny, "Write the fake by hand")]);
         _harness.World.Threads.Sends.ShouldBeEmpty();
-        _harness.Ui.Post(() => thread.Composer.Text.ShouldBe(string.Empty));
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -209,8 +209,8 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
-        _harness.Ui.Post(() => thread.Composer.CanSubmit.ShouldBeFalse());
-        _harness.Ui.Post(() => thread.Composer.SubmitCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeFalse();
+        _harness.Ui.Run(() => thread.Composer.SubmitCommand.CanExecute(null)).ShouldBeFalse();
     }
 
     [Fact]
@@ -218,9 +218,9 @@ public sealed class ApprovalCardTests : IDisposable
     {
         ThreadViewModel thread = _harness.Ui.Run(() => Shown(Card()));
 
-        _harness.Ui.Post(() => thread.Composer.Placeholder.ShouldBe("Or tell the agent to do it another way"));
-        _harness.Ui.Post(() => thread.Composer.HasBlockSentence.ShouldBeFalse());
-        _harness.Ui.Post(() => thread.Composer.OffersProviders.ShouldBeFalse());
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Or tell the agent to do it another way");
+        _harness.Ui.Run(() => thread.Composer.HasBlockSentence).ShouldBeFalse();
+        _harness.Ui.Run(() => thread.Composer.OffersProviders).ShouldBeFalse();
     }
 
     [Fact]
@@ -230,10 +230,10 @@ public sealed class ApprovalCardTests : IDisposable
 
         await _harness.Ui.RunAsync(() => card.AllowOnceCommand.ExecuteAsync(null));
 
-        _harness.Ui.Post(() => card.IsPending.ShouldBeFalse());
-        _harness.Ui.Post(() => card.AllowOnceCommand.CanExecute(null).ShouldBeFalse());
-        _harness.Ui.Post(() => card.AlwaysAllowCommand.CanExecute(null).ShouldBeFalse());
-        _harness.Ui.Post(() => card.DenyCommand.CanExecute(null).ShouldBeFalse());
+        _harness.Ui.Run(() => card.IsPending).ShouldBeFalse();
+        _harness.Ui.Run(() => card.AllowOnceCommand.CanExecute(null)).ShouldBeFalse();
+        _harness.Ui.Run(() => card.AlwaysAllowCommand.CanExecute(null)).ShouldBeFalse();
+        _harness.Ui.Run(() => card.DenyCommand.CanExecute(null)).ShouldBeFalse();
     }
 
     [Fact]
@@ -260,8 +260,8 @@ public sealed class ApprovalCardTests : IDisposable
 
         _harness.Ui.Post(() => thread.Apply(Batch(new ApprovalChanged(null), new ComposerChanged(new ComposerState(SendBlock.ThreadBusy, [])))));
 
-        _harness.Ui.Post(() => thread.Rows.Rows.OfType<ApprovalCardRow>().ShouldBeEmpty());
-        _harness.Ui.Post(() => thread.Composer.Placeholder.ShouldBe("Reply to the agent"));
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<ApprovalCardRow>().ToList()).ShouldBeEmpty();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe("Reply to the agent");
     }
 
     [Fact]
@@ -273,9 +273,9 @@ public sealed class ApprovalCardTests : IDisposable
         _harness.Ui.Post(() => thread.Apply(Batch(new ApprovalChanged(Card(requestSeq: 7)))));
 
         ApprovalCardRow next = _harness.Ui.Run(() => CardRow(thread));
-        _harness.Ui.Post(() => next.Card.RequestSeq.ShouldBe(7));
-        _harness.Ui.Post(() => next.IsPending.ShouldBeTrue());
-        _harness.Ui.Post(() => thread.Rows[^1].ShouldBeSameAs(next));
+        _harness.Ui.Run(() => next.Card.RequestSeq).ShouldBe(7);
+        _harness.Ui.Run(() => next.IsPending).ShouldBeTrue();
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeSameAs(next);
     }
 
     [Fact]
@@ -285,8 +285,8 @@ public sealed class ApprovalCardTests : IDisposable
 
         _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new ToolCallItem(6, "Bash", ToolKind.Command, "echo b", ToolCallStatus.WaitingForYou, null)]))));
 
-        _harness.Ui.Post(() => thread.Rows[^1].ShouldBeOfType<ApprovalCardRow>());
-        _harness.Ui.Post(() => thread.Rows[^2].ShouldBeOfType<ToolCallRow>().Seq.ShouldBe(6));
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeOfType<ApprovalCardRow>();
+        _harness.Ui.Run(() => thread.Rows[^2]).ShouldBeOfType<ToolCallRow>().Seq.ShouldBe(6);
     }
 
     [Fact]
@@ -316,13 +316,13 @@ public sealed class ApprovalCardTests : IDisposable
         await harness.Ui.Until(() => thread.Rows.Rows.OfType<ApprovalCardRow>().Any());
         ApprovalCardRow card = harness.Ui.Run(() => thread.Rows.Rows.OfType<ApprovalCardRow>().Single());
         ToolCallRow waiting = harness.Ui.Run(() => thread.Rows.Rows.OfType<ToolCallRow>().Single(row => row.Seq == card.Card.CallSeq));
-        harness.Ui.Post(() => waiting.StatusText.ShouldBe("waiting for you"));
+        harness.Ui.Run(() => waiting.StatusText).ShouldBe("waiting for you");
 
         await harness.Ui.RunAsync(() => card.AllowOnceCommand.ExecuteAsync(null));
         await harness.Ui.Until(() => !thread.Rows.Rows.OfType<ApprovalCardRow>().Any());
 
-        harness.Ui.Post(() => waiting.Status.ShouldBe(ToolCallStatus.Running));
-        harness.Ui.Post(() => thread.State.ShouldBe(ThreadState.Working));
+        harness.Ui.Run(() => waiting.Status).ShouldBe(ToolCallStatus.Running);
+        harness.Ui.Run(() => thread.State).ShouldBe(ThreadState.Working);
         harness.Ui.Post(() => thread.Dispose());
     }
 }

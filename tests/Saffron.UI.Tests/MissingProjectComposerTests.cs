@@ -21,15 +21,14 @@ public sealed class MissingProjectComposerTests
         harness.Ui.Post(() => form.Activate());
         await harness.Ui.Until(() => form.Composer.IsProjectMissing);
 
-        harness.Ui.Post(() => form.Composer.ShowsInput.ShouldBeFalse());
-        harness.Ui.Post(() => form.Composer.HasBlockSentence.ShouldBeFalse());
-        harness.Ui.Post(() => (form.Composer.ProjectMissingLead, form.Composer.ProjectMissingPath, form.Composer.ProjectMissingTail)
-            .ShouldBe(("This project's folder isn't at ", "~/Documents/fragile", " any more. Put it back, or remove the project.")));
-        harness.Ui.Post(() => form.Composer.OffersRemoveProject.ShouldBeTrue());
+        harness.Ui.Run(() => form.Composer.ShowsInput).ShouldBeFalse();
+        harness.Ui.Run(() => form.Composer.HasBlockSentence).ShouldBeFalse();
+        harness.Ui.Run(() => (form.Composer.ProjectMissingLead, form.Composer.ProjectMissingPath, form.Composer.ProjectMissingTail)).ShouldBe(("This project's folder isn't at ", "~/Documents/fragile", " any more. Put it back, or remove the project."));
+        harness.Ui.Run(() => form.Composer.OffersRemoveProject).ShouldBeTrue();
 
         TaskCompletionSource removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.World.Workspace.OnRemoveProject = _ => removed.TrySetResult();
-        harness.Ui.Post(() => form.Composer.RemoveProjectCommand.ShouldNotBeNull().Execute(null));
+        harness.Ui.Run(() => form.Composer.RemoveProjectCommand).ShouldNotBeNull().Execute(null);
 
         // The removal goes to the service off the UI thread and posts nothing back: wait for the call itself.
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -48,7 +47,7 @@ public sealed class MissingProjectComposerTests
         harness.Ui.Post(() => form.Activate());
         await harness.Ui.Until(() => form.Composer.IsProjectMissing);
 
-        harness.Ui.Post(() => form.HasStatusLine.ShouldBeFalse());
+        harness.Ui.Run(() => form.HasStatusLine).ShouldBeFalse();
     }
 
     [Fact]
@@ -60,8 +59,7 @@ public sealed class MissingProjectComposerTests
         harness.Ui.Post(() => composer.ProjectPath = "~/code/old-site");
         harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.ProjectMissing, [])));
 
-        harness.Ui.Post(() => (composer.ProjectMissingLead, composer.ProjectMissingPath, composer.ProjectMissingTail)
-            .ShouldBe(("This project's folder isn't at ", "~/code/old-site", " any more. Put it back to carry on, or delete this thread.")));
+        harness.Ui.Run(() => (composer.ProjectMissingLead, composer.ProjectMissingPath, composer.ProjectMissingTail)).ShouldBe(("This project's folder isn't at ", "~/code/old-site", " any more. Put it back to carry on, or delete this thread."));
     }
 
     [Fact]
@@ -77,7 +75,7 @@ public sealed class MissingProjectComposerTests
         harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.ProjectMissing, [])));
         harness.Ui.Post(() => composer.DeleteThreadCommand.Execute(null));
 
-        harness.Ui.Post(() => (composer.OffersDeleteThread, composer.OffersRemoveProject, composer.DeleteThreadText, deletes).ShouldBe((true, false, "Delete this thread…", 1)));
+        harness.Ui.Run(() => (composer.OffersDeleteThread, composer.OffersRemoveProject, composer.DeleteThreadText, deletes)).ShouldBe((true, false, "Delete this thread…", 1));
     }
 
     [Fact]
@@ -88,7 +86,7 @@ public sealed class MissingProjectComposerTests
 
         harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.ProjectMissing, [])));
 
-        harness.Ui.Post(() => composer.OffersDeleteThread.ShouldBeFalse());
+        harness.Ui.Run(() => composer.OffersDeleteThread).ShouldBeFalse();
     }
 
     [Fact]
@@ -99,6 +97,6 @@ public sealed class MissingProjectComposerTests
 
         harness.Ui.Post(() => composer.Apply(new ComposerState(SendBlock.None, [])));
 
-        harness.Ui.Post(() => (composer.IsProjectMissing, composer.ShowsInput).ShouldBe((false, true)));
+        harness.Ui.Run(() => (composer.IsProjectMissing, composer.ShowsInput)).ShouldBe((false, true));
     }
 }

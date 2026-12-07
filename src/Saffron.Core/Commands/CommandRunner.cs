@@ -64,8 +64,15 @@ public sealed partial class CommandRunner
     private Task<string?>? _check;
 
     /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
-    /// <param name="signals">Where a caller that waits for a folder says so, for tests (feature 0014); none: nobody is told.</param>
-    public CommandRunner(ICommandSandbox? sandbox, ILogger logger, Hosting.EngineSignals? signals = null)
+    public CommandRunner(ICommandSandbox? sandbox, ILogger logger)
+        : this(sandbox, logger, signals: null)
+    {
+    }
+
+    /// <summary>As the engine makes it, with its test signals (feature 0014); internal, so no other assembly can pass them.</summary>
+    /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
+    /// <param name="signals">Where a caller that waits for a folder says so, for tests; none: nobody is told.</param>
+    internal CommandRunner(ICommandSandbox? sandbox, ILogger logger, Hosting.EngineSignals? signals)
     {
         ArgumentNullException.ThrowIfNull(logger);
         _sandbox = sandbox;

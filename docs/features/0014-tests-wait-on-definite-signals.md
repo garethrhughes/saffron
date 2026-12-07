@@ -56,9 +56,11 @@ really guarantees.
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing derived. |
 
 **Result:** No PIA: the change is to how tests wait, plus signal hooks that carry no data. The hooks (`EngineSignals`) are public so that
-the test projects can set them; no access modifier or `InternalsVisibleTo` limits them. What keeps them for tests is
-`EngineSignalsPlacementTests` (tests/Saffron.Architecture.Tests): no `src/` project but `Saffron.Core` may name `EngineSignals` or
-touch a `Signals` property, so the heads leave every hook unset (infosec L-1, decided on record).
+the test projects can set them; no access modifier or `InternalsVisibleTo` limits them (`CommandRunner`'s constructor that takes
+them is internal). `EngineSignalsPlacementTests` (tests/Saffron.Architecture.Tests) keeps compiled references to them out of the
+heads and every other `src/` project but `Saffron.Core`: it searches their source, and reads their built assemblies' metadata
+for any reference to `EngineSignals`, its members or a `Signals` property (which catches a target-typed `new()` the source search
+misses). Reflection by a string is not caught: nothing static can see it (infosec L-1, decided on record).
 
 ## Open Questions
 
