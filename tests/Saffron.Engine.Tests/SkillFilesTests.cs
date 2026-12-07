@@ -23,7 +23,7 @@ public sealed class SkillFilesTests : IAsyncDisposable
         Write("skills/caveman/SKILL.md", SkillText);
         Write("skills/caveman/SOURCE.md", "Where it came from.\n");
         Write("skills/caveman/references/levels.md", "Lite, full, ultra.\n");
-        Write("agents/developer.md", "---\nname: developer\ndescription: Builds it.\nskills: [caveman]\n---\n\nBuild it.\n");
+        Write("agents/developer.md", "---\nname: developer\ndescription: Builds it.\ntools: [Read]\nskills: [caveman]\n---\n\nBuild it.\n");
         Write("agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews it.\n---\n\nReview it.\n");
     }
 

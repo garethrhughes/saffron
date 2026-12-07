@@ -83,7 +83,7 @@ it. Safety's "Ask before running its scripts" is stored in the skill's own `SKIL
    `DefinitionSaveLeaseTests.A_project_skill_is_exported_only_after_the_command_running_in_the_project_ends`
 8. Duplicate makes `<name>-copy` (then `-copy-2`…) with its `name:` line rewritten and every file; a name over 64 characters is
    refused. — `SkillManagerTests.Duplicate_…`
-9. Add on "Agents that carry it" lists the place's ready agents that can carry it and don't; choosing one adds the skill to its
+9. Add on "Agents that carry it" lists the place's ready agents that can carry it and don't (an agent that does not list `Read` cannot: review 0001, 3a m-1); choosing one adds the skill to its
    `skills:` list (flow, block or absent) through the agent save path, never over a change on disk.
    — `FrontMatterLinesTests`, `SkillManagerTests.The_Add_chip_offers…`, `…already_carries_it_is_refused`, `SkillsManagerDestinationTests`
 10. The page shows where the skill came from (a folder, a file, a Git address with its folder and commit), or "Not imported:
@@ -216,7 +216,7 @@ its way the button is off, so a double click makes one copy (review 0001, 3e ste
 
 ## 7. Agents that carry it
 
-Add opens the place's agents that load, can carry it, and do not (a project's skill: the project's agents; every project's
+Add opens the place's agents that load, list `Read` (review 0001, 3a m-1), can carry it, and do not (a project's skill: the project's agents; every project's
 skill: every project's agents, and a project's agent when the project has no skill of that name). "No skill of that name" means
 no `skills/<name>` in the project's `.saffron/` at all, whether or not one of its agents carries it, and a link there counts as
 one (review 0001, 3e step 2 M-2); adding refuses the same agents the chip leaves out. Choosing one rewrites only

@@ -27,6 +27,7 @@ public sealed class FakeThreadService : IThreadService
     private readonly List<ThreadId> _deletes = [];
     private readonly List<Placement> _placements = [];
     private readonly List<string?> _agentStarts = [];
+    private readonly List<AgentOrigin> _agentOrigins = [];
     private readonly List<(ThreadId Thread, WorkspaceRemoval Removal)> _removals = [];
     private readonly Dictionary<ThreadId, DeletionPrompt> _deletionPrompts = [];
     private int _nextId;
@@ -56,6 +57,9 @@ public sealed class FakeThreadService : IThreadService
 
     /// <summary>The agent named by each start that named one (feature 0007), in order.</summary>
     public IReadOnlyList<string?> AgentStarts => Snapshot(_agentStarts);
+
+    /// <summary>The folder each start that named one chose its agent in (review 0001, 3a m-2), in order.</summary>
+    public IReadOnlyList<AgentOrigin> AgentOrigins => Snapshot(_agentOrigins);
 
     /// <summary>What <see cref="ListAgentsAsync"/> returns: by default the built-in assistant only.</summary>
     public IReadOnlyList<AgentChoice> Agents { get; set; } = [new AgentChoice("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null)];
@@ -225,6 +229,16 @@ public sealed class FakeThreadService : IThreadService
         return agent is not null && RefuseAgentsWith is string reason
             ? Task.FromResult<StartThreadResult>(new AgentRefused(reason))
             : placement is null ? StartAsync(source, text, cancellationToken) : StartAsync(source, text, placement, cancellationToken);
+    }
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string agent, AgentOrigin origin, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _agentOrigins.Add(origin);
+        }
+
+        return StartAsync(source, text, placement, (string?)agent, cancellationToken);
     }
 
     public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(Agents);

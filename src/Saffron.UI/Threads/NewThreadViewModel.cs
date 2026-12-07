@@ -668,10 +668,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             BeginMakingWorktree(cancel);
         }
 
-        string? agent = ChosenAgent?.Name;
+        // Review 0001, 3a m-2: the agent is started from the folder it was chosen in, not whichever has the name first.
+        AgentChoice? agent = ChosenAgent;
         AgentProblem = null;
         Task<StartThreadResult> call = Task.Run(() => agent is not null
-            ? _services.Threads.StartAsync(Source, text, placement, agent, placement is null ? CancellationToken.None : cancel.Token)
+            ? _services.Threads.StartAsync(Source, text, placement, agent.Name, agent.Origin, placement is null ? CancellationToken.None : cancel.Token)
             : placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)
             : _services.Threads.StartAsync(Source, text, placement, cancel.Token));

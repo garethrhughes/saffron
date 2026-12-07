@@ -98,6 +98,101 @@ public sealed class DefinitionStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_missing_skill_is_a_problem_on_its_own_line()
+    {
+        // Review 0001, 3a m-4.
+        WriteSkill(_project, "here");
+        Write(_project, "agents/developer.md", "---\nname: developer\ndescription: d\ntools: [Read]\nskills:\n  - here\n  - nowhere\n---\nInstructions.\n");
+
+        DefinitionProblem problem = (await _store.LoadAgentAsync(Both, "developer", TestContext.Current.CancellationToken)).Problem!;
+
+        (problem.File, problem.Line).ShouldBe((".saffron/agents/developer.md", 7));
+        problem.Reason.ShouldContain("The skill nowhere is not");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("tools: [Grep, Glob]\n")]
+    public async Task An_agent_with_skills_it_cannot_read_is_a_problem_on_its_skills_line(string tools)
+    {
+        // Review 0001, 3a m-1: without Read the agent is told to read a SKILL.md it cannot reach.
+        WriteSkill(_home, "notes");
+        Write(_home, "agents/reader.md", $"---\nname: reader\ndescription: d\n{tools}skills: [notes]\n---\nInstructions.\n");
+
+        AgentLoad load = await _store.LoadAgentAsync([_home], "reader", TestContext.Current.CancellationToken);
+
+        load.Agent.ShouldBeNull();
+        load.Problem!.Line.ShouldBe(tools.Length == 0 ? 4 : 5);
+        load.Problem.Reason.ShouldBe("skills needs Read in tools: the agent reads a skill with it.");
+    }
+
+    [Fact]
+    public async Task An_agent_with_skills_and_Read_loads()
+    {
+        WriteSkill(_home, "notes");
+        WriteAgent(_home, "reader", "d", skills: "[notes]");
+
+        (await _store.LoadAgentAsync([_home], "reader", TestContext.Current.CancellationToken)).Agent.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_model_the_provider_does_not_list_is_a_problem_on_its_line()
+    {
+        // Feature 0007, section 1.2; infosec review of 3a, L-1.
+        DefinitionStore store = new(new YamlDotNetReader(), models: _ => Task.FromResult<IReadOnlyCollection<string>>(["sonnet", "haiku"]));
+        Write(_home, "agents/known.md", "---\nname: known\ndescription: d\nmodel: haiku\n---\nInstructions.\n");
+        Write(_home, "agents/unknown.md", "---\nname: unknown\ndescription: d\nmodel: gpt-9\n---\nInstructions.\n");
+
+        IReadOnlyList<AgentListing> listed = await store.ListAgentsAsync([_home], TestContext.Current.CancellationToken);
+        AgentLoad load = await store.LoadAgentAsync([_home], "unknown", TestContext.Current.CancellationToken);
+
+        listed.Select(agent => (agent.Name, agent.State)).ShouldBe([("known", AgentListingState.Ready), ("unknown", AgentListingState.Problem)]);
+        (load.Problem!.File, load.Problem.Line, load.Problem.Reason).ShouldBe((".saffron/agents/unknown.md", 4, "The model gpt-9 is not one this provider offers."));
+    }
+
+    [Fact]
+    public async Task An_agent_is_loaded_from_the_root_it_was_chosen_from()
+    {
+        // Review 0001, 3a m-2: the home agent chosen in the menu runs, even if the project gains one of the same name.
+        WriteAgent(_project, "developer", "From the project");
+        WriteAgent(_home, "developer", "From home");
+
+        AgentLoad home = await _store.LoadAgentAsync(Both, "developer", DefinitionRootKind.Home, TestContext.Current.CancellationToken);
+        AgentLoad project = await _store.LoadAgentAsync(Both, "developer", DefinitionRootKind.Project, TestContext.Current.CancellationToken);
+        AgentLoad gone = await _store.LoadAgentAsync(Both, "writer", DefinitionRootKind.Home, TestContext.Current.CancellationToken);
+
+        home.Agent!.Agent.Description.ShouldBe("From home");
+        project.Agent!.Agent.Description.ShouldBe("From the project");
+        gone.Problem!.Reason.ShouldBe("No agent of this name.");
+    }
+
+    [Fact]
+    public async Task A_project_agent_chosen_by_root_still_finds_every_projects_skills()
+    {
+        WriteAgent(_project, "developer", "d", skills: "[rules]");
+        WriteSkill(_home, "rules");
+
+        LoadedAgent agent = (await _store.LoadAgentAsync(Both, "developer", DefinitionRootKind.Project, TestContext.Current.CancellationToken)).Agent!;
+
+        agent.Skills.Single().Root.ShouldBe(DefinitionRootKind.Home);
+    }
+
+    [Fact]
+    public async Task A_hundred_agent_files_are_all_listed()
+    {
+        // Feature 0007, D-7: no watcher, so the roots are read each time the menu opens; this holds the count, the live check the time.
+        for (int index = 0; index < 100; index++)
+        {
+            WriteAgent(_home, $"agent-{index:D3}", "d");
+        }
+
+        IReadOnlyList<AgentListing> listed = await _store.ListAgentsAsync([_home], TestContext.Current.CancellationToken);
+
+        listed.Count.ShouldBe(100);
+        listed.ShouldAllBe(agent => agent.State == AgentListingState.Ready);
+    }
+
+    [Fact]
     public async Task A_bad_skill_names_the_skill_file()
     {
         WriteAgent(_project, "developer", "d", skills: "[ci-local]");
@@ -356,8 +451,9 @@ public sealed class DefinitionStoreTests : IDisposable
         };
     }
 
+    /// <summary>An agent with <paramref name="skills"/> can read them (review 0001, 3a m-1): it lists Read, on line 4, and its skills on line 5.</summary>
     private static void WriteAgent(DefinitionRoot root, string name, string description, string? skills = null) =>
-        Write(root, $"agents/{name}.md", $"---\nname: {name}\ndescription: {description}\n" + (skills is null ? string.Empty : $"skills: {skills}\n") + "---\nInstructions.\n");
+        Write(root, $"agents/{name}.md", $"---\nname: {name}\ndescription: {description}\n" + (skills is null ? string.Empty : $"tools: [Read]\nskills: {skills}\n") + "---\nInstructions.\n");
 
     private static void WriteSkill(DefinitionRoot root, string name) =>
         Write(root, $"skills/{name}/SKILL.md", $"---\nname: {name}\ndescription: The {name} skill\n---\nSkill body.\n");

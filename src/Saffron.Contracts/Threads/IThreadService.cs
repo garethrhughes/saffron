@@ -47,6 +47,14 @@ public interface IThreadService
     /// </summary>
     Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// As <see cref="StartAsync(ThreadSource, string, Placement, string, CancellationToken)"/>, running the agent
+    /// <paramref name="agent"/> from the folder the user chose it in: <see cref="AgentOrigin.Project"/> or
+    /// <see cref="AgentOrigin.EveryProject"/>. An agent of the same name in the other folder never runs instead; if the
+    /// chosen one is gone, <see cref="AgentRefused"/> (review 0001, 3a m-2).
+    /// </summary>
+    Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string agent, AgentOrigin origin, CancellationToken cancellationToken);
+
     /// <summary>The agent chip's menu for a new thread in <paramref name="source"/>: the built-in first, then the project's, then every project's (AC-1, AC-8).</summary>
     Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken);
 

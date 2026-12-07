@@ -70,13 +70,13 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// The place's agents that load and could carry the skill but do not (section 7): a project's skill, the project's agents;
+    /// The place's agents that load, list Read (review 0001, 3a m-1) and could carry the skill but do not (section 7): a project's skill, the project's agents;
     /// a home skill, the home agents, and the project's when the project has no skill of that name (its own would win).
     /// </summary>
     private static List<string> CanCarry(DefinitionRef skill, IReadOnlyList<AgentListing> agents, bool projectHasIt)
     {
         return [.. agents
-            .Where(agent => agent.State == AgentListingState.Ready && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
+            .Where(agent => agent.State == AgentListingState.Ready && agent.ReadsSkills && !(agent.Skills ?? []).Any(use => use.Name == skill.Name))
             .Where(agent => skill.Origin == AgentOrigin.Project
                 ? agent.Root == DefinitionRootKind.Project
                 : agent.Root == DefinitionRootKind.Home || !projectHasIt)

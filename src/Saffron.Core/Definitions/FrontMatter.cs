@@ -144,6 +144,9 @@ internal sealed partial class FrontMatter
         };
     }
 
+    /// <summary>The file's line of <paramref name="key"/>'s value, or null when the key is missing (review 0001, 3a m-3).</summary>
+    public int? LineOf(string key) => _mapping.Find(key) is YamlNode node ? FileLine(node) : null;
+
     /// <summary>The value of <paramref name="key"/> as read, or null; for another tool's format (feature 0009).</summary>
     public YamlNode? Value(string key) => Node(key);
 

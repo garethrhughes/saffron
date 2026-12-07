@@ -38,9 +38,26 @@ internal sealed partial class ThreadEngine
 
     private DefinitionStore? _definitions;
 
-    private DefinitionStore Definitions => _definitions ??= new DefinitionStore(yaml, projects.RegularFileCheck);
+    /// <summary>The store, which checks an agent's model against the provider's list (feature 0007, section 1.2; infosec review of 3a, L-1).</summary>
+    private DefinitionStore Definitions => _definitions ??= new DefinitionStore(
+        yaml, projects.RegularFileCheck, async cancellationToken => [.. (await provider.ModelsAsync(cancellationToken).ConfigureAwait(false)).Select(model => model.Alias)]);
 
-    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken)
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string? agent, CancellationToken cancellationToken) =>
+        StartWithAgentAsync(source, text, placement, agent, from: null, cancellationToken);
+
+    public Task<StartThreadResult> StartAsync(ThreadSource source, string text, Placement? placement, string agent, AgentOrigin origin, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        if (origin is not (AgentOrigin.Project or AgentOrigin.EveryProject))
+        {
+            throw new ArgumentOutOfRangeException(nameof(origin), origin, "The built-in assistant is started without an agent.");
+        }
+
+        return StartWithAgentAsync(source, text, placement, agent, origin, cancellationToken);
+    }
+
+    /// <param name="from">Where the user chose the agent; null takes the first root that has it (the harness's <c>--agent</c>).</param>
+    private Task<StartThreadResult> StartWithAgentAsync(ThreadSource source, string text, Placement? placement, string? agent, AgentOrigin? from, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(source);
@@ -53,7 +70,13 @@ internal sealed partial class ThreadEngine
         return Task.Run(
             async () =>
             {
-                AgentLoad load = await Definitions.LoadAgentAsync(Roots(source), agent, cancellationToken).ConfigureAwait(false);
+                AgentLoad load = from switch
+                {
+                    null => await Definitions.LoadAgentAsync(Roots(source), agent, cancellationToken).ConfigureAwait(false),
+                    AgentOrigin.Project => await Definitions.LoadAgentAsync(Roots(source), agent, DefinitionRootKind.Project, cancellationToken).ConfigureAwait(false),
+                    AgentOrigin.EveryProject => await Definitions.LoadAgentAsync(Roots(source), agent, DefinitionRootKind.Home, cancellationToken).ConfigureAwait(false),
+                    _ => throw new ArgumentOutOfRangeException(nameof(from), from, "The built-in assistant is started without an agent."),
+                };
                 if (load.Agent is not LoadedAgent loaded)
                 {
                     AgentRefusedLog(logger);

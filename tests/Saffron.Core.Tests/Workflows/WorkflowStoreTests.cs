@@ -49,7 +49,7 @@ public sealed class WorkflowStoreTests : IDisposable
     public async Task A_loaded_workflow_carries_each_agent_it_names_once_with_its_skills()
     {
         Write(_project, "skills/rules/SKILL.md", "---\nname: rules\ndescription: Rules\n---\nBody\n");
-        WriteAgent(_project, "developer", "skills: [rules]\n");
+        WriteAgent(_project, "developer", "tools: [Read]\nskills: [rules]\n");
         WriteAgent(_project, "reviewer");
         WriteWorkflow(_project, "loop", "Loop", "developer", "reviewer", "developer");
 

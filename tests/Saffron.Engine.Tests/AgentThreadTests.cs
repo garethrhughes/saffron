@@ -63,21 +63,21 @@ public sealed class AgentThreadTests : IAsyncDisposable
     public async Task A_thread_runs_with_the_agents_instructions_model_tools_and_skills()
     {
         await _fixture.StartAsync();
-        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read, Grep]", model: "fake-other", skills: "[notes]");
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read, Grep]", model: "fake-large", skills: "[notes]");
         WriteSkill(HomeRoot, "notes", "How to keep notes");
         _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Done."));
 
         ThreadId thread = await RunAsync("Read the notes", "reader");
 
         TurnRequest request = _fixture.Provider.Requests.Single();
-        request.ModelAlias.ShouldBe("fake-other");
+        request.ModelAlias.ShouldBe("fake-large");
         request.GrantedTools.ShouldBe(["Read", "Grep"]);
         string instructions = await File.ReadAllTextAsync(request.InstructionsFile!, Token);
         instructions.ShouldStartWith(Marker);
         instructions.ShouldContain("- notes: How to keep notes (" + Path.Combine(request.SkillsDirectory!, "notes", "SKILL.md") + ")");
         File.Exists(Path.Combine(request.SkillsDirectory!, "notes", "scripts", "tidy.sh")).ShouldBeTrue();
         request.InstructionsFile.ShouldStartWith(_fixture.Paths.RunDirectory(thread.Value));
-        StepStarted().ShouldBe(("reader", "fake-other", true));
+        StepStarted().ShouldBe(("reader", "fake-large", true));
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed class AgentThreadTests : IAsyncDisposable
     public async Task An_agent_with_a_problem_is_refused_and_nothing_is_made()
     {
         await _fixture.StartAsync();
-        WriteAgent(HomeRoot, "broken", "Broken", skills: "[missing]");
+        WriteAgent(HomeRoot, "broken", "Broken", tools: "[Read]", skills: "[missing]");
 
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), "Hello", Scratchpad, "broken", Token);
 
@@ -263,10 +263,109 @@ public sealed class AgentThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_runs_the_agent_from_the_folder_it_was_chosen_in()
+    {
+        // Review 0001, 3a m-2: the home agent was chosen; a project agent of the same name that appears after does not run instead.
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WriteAgent(HomeRoot, "developer", "Home's", body: "HOME-COPY");
+        WriteAgent(Path.Combine(project, AppIdentity.ProjectFolderName), "developer", "Project's", body: "PROJECT-COPY");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Ok."));
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), "Go", new Placement(WorkspaceKind.Checkout, null), "developer", AgentOrigin.EveryProject, Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests.Single().InstructionsFile!, Token)).ShouldStartWith("HOME-COPY");
+        _fixture.Column("SELECT root FROM thread_definition WHERE kind = 'agent'").ShouldBe(["home"]);
+    }
+
+    [Fact]
+    public async Task A_project_agent_chosen_and_then_removed_is_refused_not_replaced_by_the_home_one()
+    {
+        await _fixture.StartAsync();
+        await AddProjectAsync();
+        WriteAgent(HomeRoot, "developer", "Home's");
+
+        StartThreadResult result = await Threads.StartAsync(new ProjectSource(_projectId), "Go", new Placement(WorkspaceKind.Checkout, null), "developer", AgentOrigin.Project, Token);
+
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("No agent of this name.");
+        _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task An_agent_on_a_model_the_provider_does_not_list_cannot_be_chosen_or_started()
+    {
+        // Feature 0007, section 1.2; infosec review of 3a, L-1.
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "dreamer", "Dreams", model: "fake-unknown");
+
+        IReadOnlyList<AgentChoice> listed = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+        StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), "Hello", Scratchpad, "dreamer", Token);
+
+        listed.Single(choice => choice.Name == "dreamer").Unavailable!.ShouldContain("The model fake-unknown is not one this provider offers.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldContain("agents/dreamer.md, line 4");
+        _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_tool_left_out_of_the_agents_list_is_denied_not_asked_while_its_tools_still_run()
+    {
+        // AC-4 with a grant that is not empty: Read is offered, a command is not.
+        await _fixture.StartAsync();
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read, Grep]");
+        PermissionDecision? decision = null;
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>
+        {
+            decision = await host.RequestPermissionAsync(FakeAsk.Command("call-1", "ls").Request, cancellationToken);
+        }).Emit(new OutputReturned(Summary)).Emit(new TurnCompleted()));
+
+        await RunAsync("List the files", "reader");
+
+        _fixture.Provider.Requests.Single().GrantedTools.ShouldBe(["Read", "Grep"]);
+        decision.ShouldNotBeNull().ShouldNotBeOfType<PermissionAllowed>();
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'request'").ShouldBe(["0"]);
+        _fixture.Column("SELECT payload_json FROM event WHERE kind = 'decision'").Single().ShouldContain(PermissionRules.NotGranted);
+    }
+
+    [Fact]
+    public async Task Deleting_one_of_two_threads_that_share_a_skill_keeps_the_shared_content()
+    {
+        // AC-9: content another thread still uses stays; the deleted thread's own goes.
+        await _fixture.StartAsync();
+        WriteSkill(HomeRoot, "notes", "How to keep notes");
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]", skills: "[notes]", body: "FIRST-COPY");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "One."));
+        ThreadId first = await RunAsync("Hello", "reader");
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]", skills: "[notes]", body: "SECOND-COPY");
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Two."));
+        ThreadId second = await RunAsync("Hello", "reader");
+        string firstAgent = AgentHashOf(first);
+        string secondAgent = AgentHashOf(second);
+        List<string> skillFiles = _fixture.Column($"SELECT hash FROM thread_definition_file WHERE thread_id = '{second.Value}'");
+
+        await Threads.DeleteAsync(first, Token);
+
+        List<string> kept = _fixture.Column("SELECT hash FROM definition_content");
+        kept.ShouldNotContain(firstAgent);
+        kept.ShouldContain(secondAgent);
+        skillFiles.ShouldNotBeEmpty();
+        skillFiles.ShouldAllBe(hash => kept.Contains(hash));
+        Directory.Exists(_fixture.Paths.RunDirectory(first.Value)).ShouldBeFalse();
+        Directory.Exists(_fixture.Paths.RunDirectory(second.Value)).ShouldBeTrue();
+    }
+
+    private string AgentHashOf(ThreadId thread) =>
+        _fixture.Column($"SELECT hash FROM thread_definition WHERE kind = 'agent' AND thread_id = '{thread.Value}'").Single();
+
+    [Fact]
     public async Task Deleting_the_thread_deletes_its_copy_and_run_folder()
     {
         await _fixture.StartAsync();
-        WriteAgent(HomeRoot, "reader", "Reads", skills: "[notes]");
+        WriteAgent(HomeRoot, "reader", "Reads", tools: "[Read]", skills: "[notes]");
         WriteSkill(HomeRoot, "notes", "How to keep notes");
         _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "Ok."));
         ThreadId thread = await RunAsync("Hello", "reader");

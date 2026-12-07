@@ -80,6 +80,21 @@ public sealed class AgentChipTests : IDisposable
     }
 
     [Fact]
+    public async Task The_start_names_the_folder_the_agent_was_chosen_in()
+    {
+        // Review 0001, 3a m-2: a project agent of the same name that appears after the choice does not run instead.
+        using NewThreadViewModel form = Create();
+        await OpenAsync(form);
+        form.Menu.Shown[2].Command!.Execute(null);
+        form.Composer.Text = "Review the change";
+
+        await form.Composer.SubmitAsync();
+        await _harness.Ui.Until(() => form.Composer.Text.Length == 0);
+
+        _harness.World.Threads.AgentOrigins.ShouldBe([AgentOrigin.EveryProject]);
+    }
+
+    [Fact]
     public void A_disabled_row_chooses_nothing()
     {
         using NewThreadViewModel form = Create();

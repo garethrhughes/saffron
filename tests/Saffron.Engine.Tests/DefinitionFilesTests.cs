@@ -13,7 +13,7 @@ namespace Saffron.Engine.Tests;
 /// </summary>
 public sealed class DefinitionFilesTests : IAsyncDisposable
 {
-    private const string Developer = "---\nname: developer\ndescription: Builds it.\nmodel: sonnet\ntools: [Read, Edit]\n---\n\nBuild it.\n";
+    private const string Developer = "---\nname: developer\ndescription: Builds it.\nmodel: fake-large\ntools: [Read, Edit]\n---\n\nBuild it.\n";
 
     private readonly EngineFixture _fixture = new();
 
@@ -55,7 +55,7 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
         DefinitionCatalog catalog = await Threads.ListDefinitionsAsync(Place, Token);
 
         catalog.ProjectName.ShouldBeNull();
-        catalog.Agents.Select(row => (row.Ref.Name, row.Model, row.Problem is null)).ShouldBe([("broken", null, false), ("developer", "sonnet", true)]);
+        catalog.Agents.Select(row => (row.Ref.Name, row.Model, row.Problem is null)).ShouldBe([("broken", null, false), ("developer", "fake-large", true)]);
         catalog.Skills.ShouldHaveSingleItem().Ref.ShouldBe(new DefinitionRef(DefinitionKind.Skill, "ci-local", AgentOrigin.EveryProject));
     }
 

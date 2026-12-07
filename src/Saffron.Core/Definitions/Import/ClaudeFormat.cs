@@ -117,7 +117,7 @@ internal static partial class ClaudeFormat
         ArgumentNullException.ThrowIfNull(models);
         FrontMatter front = FrontMatter.Parse(new LooseFrontMatterReader(yaml), text);
         string name = front.RequiredText("name", 64);
-        AgentParser.CheckName(name, Path.GetFileNameWithoutExtension(fileName), "file");
+        AgentParser.CheckName(name, front.LineOf("name"), Path.GetFileNameWithoutExtension(fileName), "file");
         List<ImportNotice> notices = [];
         string description = Description(front, name, notices);
 
@@ -240,7 +240,7 @@ internal static partial class ClaudeFormat
     {
         FrontMatter front = FrontMatter.Parse(new LooseFrontMatterReader(yaml), text);
         string name = front.RequiredText("name", 64);
-        AgentParser.CheckName(name, folderName, "folder");
+        AgentParser.CheckName(name, front.LineOf("name"), folderName, "folder");
         string description = Description(front, name, []);
         return SkillFile(name, description, note ? InSaffronNote + "\n\n" + RewriteRange(front.Body) : front.Body);
     }

@@ -136,6 +136,8 @@ public sealed class AgentParserTests
     [InlineData("---\ndescription: d\n---\nBody", 1, "has no name")]
     [InlineData("---\nname: b\ndescription: d\n---\nBody", 2, "not the file's name, a")]
     [InlineData("---\nname: A\ndescription: d\n---\nBody", 2, "not lower-case")]
+    [InlineData("---\ndescription: d\n\nname: b\n---\nBody", 4, "not the file's name, a")]
+    [InlineData("---\ndescription: d\nname: A\n---\nBody", 3, "not lower-case")]
     [InlineData("---\nname: a\n---\nBody", 1, "has no description")]
     [InlineData("---\nname: a\ndescription: d\ntools: [Read, Bash, Fetch]\n---\nBody", 4, "tools names Fetch")]
     [InlineData("---\nname: a\ndescription: d\ntools:\n  - Read\n  - Read\n---\nBody", 6, "names Read twice")]
@@ -164,5 +166,13 @@ public sealed class AgentParserTests
         SkillParser.Parse(Yaml, "ci-local", "---\nname: ci-local\ndescription: d\n---\nSkill").Body.ShouldBe("Skill");
         Should.Throw<DefinitionFormatException>(() => SkillParser.Parse(Yaml, "other", "---\nname: ci-local\ndescription: d\n---\n"))
             .Message.ShouldContain("not the folder's name");
+    }
+
+    [Fact]
+    public void A_skill_name_problem_names_the_name_line()
+    {
+        // Review 0001, 3a m-3: the line is the name's, not always line 2.
+        Should.Throw<DefinitionFormatException>(() => SkillParser.Parse(Yaml, "other", "---\ndescription: d\nname: ci-local\n---\n"))
+            .Line.ShouldBe(3);
     }
 }

@@ -113,11 +113,15 @@ The instructions, in Markdown.
 - `description` (required): one line, at most 1,024 characters; "When to use it" in the frame. The limit was 500
   until 2026-12-07, when it changed to 1,024 to match the Agent Skills standard (ADR 0049); a skill's `description`
   has the same limit.
-- `model` (optional): a model alias the thread's provider lists (`ModelsAsync`). Unknown: a load error. Model names in
-  an agent file are user data; no model id appears in Core.
+- `model` (optional): a model alias the thread's provider lists (`ModelsAsync`). Unknown: a load error on its line,
+  "The model <name> is not one this provider offers." (placeholder; enforced since review 0001, closing infosec L-1).
+  Model names in an agent file are user data; no model id appears in Core.
 - `tools` (optional): Saffron's tool names, `Read`, `Grep`, `Glob`, `Edit`, `Write`, `Bash` (as the frame and Core name it; it runs in Saffron's sandbox through the bridge's `run`). **Missing means none**
   (D-4, the owner's, 2026-12-06). The importer (3c) writes an explicit list.
-- `skills` (optional): skill names, each found in the same root or the other.
+- `skills` (optional): skill names, each found in the same root or the other; a missing one is a load error on its own
+  line. An agent with skills lists `Read` in `tools`, which it reads them with; otherwise a load error on the `skills`
+  line, "skills needs Read in tools: the agent reads a skill with it." (placeholder; review 0001, 3a m-1). The skills
+  manager's Add offers only agents that list `Read`.
 - `returns` (optional): field name (`^[a-z][a-z0-9_]{0,63}$`) to `{ type, shows?, values?, fields? }`. Types: `text`,
   `number`, `boolean`, `one_of` (with `values`), `path`, `paths`, `list` (of `text`), `objects` (a list of objects with
   `fields`, one level, for `findings[]`). Converted to a JSON Schema with every field required and no other fields.
@@ -219,6 +223,9 @@ As built: a skill's files are rows of `thread_definition_file`, not a `manifest_
   second line, and a problem or "hidden by the project's" in place of the description where there is one; those rows
   are disabled. DQ-8 (what a chevron chip opens) is still open; this follows the existing chip list.
 - The agent is chosen before the first message only; after that the chip shows the name without a menu.
+- The start names the folder the agent was chosen in (this project or every project), and only that folder is read: an
+  agent of the same name that appears in the other folder meanwhile never runs instead, and a chosen agent that is gone
+  is refused (review 0001, 3a m-2).
 - Choosing an agent with a `model:` sets the model chip. As built the model chip still has no menu (DQ-20), so the
   model cannot be changed before sending; that comes with the model chip's own list.
 - Keyboard: the chip opens with Enter or Space, rows move with the arrow keys, Escape closes; each row has a semantic
@@ -309,8 +316,8 @@ D-6 the limits; D-7 no watcher.
 - **Infosec review, 2026-12-06: BLOCK, then PASS WITH COMMENTS on the re-check** (commit 4e0a5e3; N-1 from the
   re-check, a linked project `.saffron` stopping home agents, fixed after it). **Three Medium findings fixed** (M-1 links on the way, M-2 home agents' skills,
   M-3 YAML aliases; with L-2 the run folder's paths and the agent name). Still open, Low:
-  - L-1: an agent's `model:` is not checked against the provider's models (section 1.2 says it is); control
-    characters are refused.
+  - L-1: an agent's `model:` was not checked against the provider's models (section 1.2 says it is); control
+    characters are refused. **Fixed in review 0001's round**: an unknown model is a load error on its line.
   - L-3: no cap on the number of agents listed, and each agent reads its skills again when the list opens.
   - L-4: the `Edit(//…)` deny is written for a Unix path; a Windows path needs the CLI's `//c/...` form before the
     Windows job returns (the folder policy still refuses the write).

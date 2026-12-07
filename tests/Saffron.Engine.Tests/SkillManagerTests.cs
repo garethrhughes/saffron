@@ -27,8 +27,8 @@ public sealed class SkillManagerTests : IAsyncDisposable
         Directory.CreateDirectory(_fixture.HomeDirectory);
         Write("skills/caveman/SKILL.md", SkillText);
         Write("skills/caveman/references/levels.md", "Lite, full, ultra.\n");
-        Write("agents/developer.md", "---\nname: developer\ndescription: Builds it.\nskills: [caveman]\n---\n\nBuild it.\n");
-        Write("agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews it.\n---\n\nReview it.\n");
+        Write("agents/developer.md", "---\nname: developer\ndescription: Builds it.\ntools: [Read]\nskills: [caveman]\n---\n\nBuild it.\n");
+        Write("agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews it.\ntools: [Read]\n---\n\nReview it.\n");
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -240,10 +240,24 @@ public sealed class SkillManagerTests : IAsyncDisposable
 
         (await Threads.AddSkillToAgentAsync(Place, Caveman, "reviewer", Token)).ShouldBeOfType<DefinitionSaved>();
 
-        Read("agents/reviewer.md").ShouldBe("---\nname: reviewer\ndescription: Reviews it.\nskills: [caveman]\n---\n\nReview it.\n");
+        Read("agents/reviewer.md").ShouldBe("---\nname: reviewer\ndescription: Reviews it.\ntools: [Read]\nskills: [caveman]\n---\n\nReview it.\n");
         SkillFolder page = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
         page.CarriedBy.ShouldBe(["developer", "reviewer"]);
         page.CanCarry.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_Add_chip_does_not_offer_an_agent_that_cannot_read_a_skill()
+    {
+        // Review 0001, 3a m-1: an agent with skills and no Read does not load, so Add never makes one.
+        Write("agents/talker.md", "---\nname: talker\ndescription: Talks.\n---\n\nTalk.\n");
+        await _fixture.StartAsync();
+
+        (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull().CanCarry.ShouldBe(["reviewer"]);
+        DefinitionNotSaved refused = (await Threads.AddSkillToAgentAsync(Place, Caveman, "talker", Token)).ShouldBeOfType<DefinitionNotSaved>();
+
+        refused.Detail.ShouldBe("That agent can't carry this skill here.");
+        Read("agents/talker.md").ShouldNotContain("skills");
     }
 
     [Fact]
@@ -333,7 +347,7 @@ public sealed class SkillManagerTests : IAsyncDisposable
     [Fact]
     public async Task A_command_that_names_a_carried_skill_that_asks_raises_the_card_with_no_always_allow()
     {
-        Write("agents/runner.md", "---\nname: runner\ndescription: Runs it.\ntools: [Bash]\nskills: [caveman]\n---\n\nRun it.\n");
+        Write("agents/runner.md", "---\nname: runner\ndescription: Runs it.\ntools: [Read, Bash]\nskills: [caveman]\n---\n\nRun it.\n");
         Write("skills/caveman/scripts/tidy.sh", "#!/bin/sh\n");
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, cancellationToken) =>

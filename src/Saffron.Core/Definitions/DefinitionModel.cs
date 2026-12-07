@@ -28,7 +28,17 @@ public sealed record AgentDefinition(
     IReadOnlyList<string> Skills,
     ReturnsDeclaration Returns,
     string Instructions,
-    IReadOnlyList<string> ReservedKeys);
+    IReadOnlyList<string> ReservedKeys)
+{
+    /// <summary>The line of <c>model:</c>, for a problem with it; null when there is none.</summary>
+    public int? ModelLine { get; init; }
+
+    /// <summary>The line of <c>skills:</c>'s value, for a problem with the list as a whole; null when there is none.</summary>
+    public int? SkillsLine { get; init; }
+
+    /// <summary>Each of <see cref="Skills"/>' own lines, in order (review 0001, 3a m-4); empty for an agent made in code.</summary>
+    public IReadOnlyList<int> SkillLines { get; init; } = [];
+}
 
 /// <summary>A skill's <c>SKILL.md</c> as parsed (section 1.3).</summary>
 /// <param name="AsksBeforeScripts">Safety's "Ask before running its scripts" (feature 0012, section 8): true for <c>scripts: ask</c> or no line, false for <c>scripts: run</c>.</param>
@@ -81,7 +91,11 @@ public enum AgentListingState
 /// <param name="Skills">The skills a ready agent carries, each with the root it is found in (feature 0011: "Agents that carry it"); null when none.</param>
 public sealed record AgentListing(
     string Name, DefinitionRootKind Root, string? Description, AgentListingState State, DefinitionProblem? Problem, string? Model = null,
-    IReadOnlyList<SkillUse>? Skills = null);
+    IReadOnlyList<SkillUse>? Skills = null)
+{
+    /// <summary>A ready agent lists Read, so it can carry a skill (review 0001, 3a m-1).</summary>
+    public bool ReadsSkills { get; init; }
+}
 
 /// <summary>A skill an agent carries, and the root it was found in (a project's agent finds the project's first).</summary>
 public sealed record SkillUse(string Name, DefinitionRootKind Root);

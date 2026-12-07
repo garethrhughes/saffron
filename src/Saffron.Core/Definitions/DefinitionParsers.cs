@@ -20,7 +20,7 @@ public static class AgentParser
         ArgumentNullException.ThrowIfNull(fileName);
         FrontMatter front = FrontMatter.Parse(reader, text);
         string name = front.RequiredText("name", 64);
-        CheckName(name, Path.GetFileNameWithoutExtension(fileName), "file");
+        CheckName(name, front.LineOf("name"), Path.GetFileNameWithoutExtension(fileName), "file");
         string description = front.RequiredText("description", MaxDescriptionLength);
         string? model = front.OptionalText("model", 64);
         IReadOnlyList<string> tools = front.OptionalNames("tools", KnownTools.Count, tool =>
@@ -37,19 +37,25 @@ public static class AgentParser
             throw new DefinitionFormatException(null, "The file has no instructions after the front matter.");
         }
 
-        return new AgentDefinition(name, description, model, tools, skills, declaration, front.Body, reserved);
+        return new AgentDefinition(name, description, model, tools, skills, declaration, front.Body, reserved)
+        {
+            ModelLine = front.LineOf("model"),
+            SkillsLine = front.LineOf("skills"),
+            SkillLines = front.Value("skills") is YamlList listed ? [.. listed.Items.Select(FrontMatter.FileLine)] : [],
+        };
     }
 
-    internal static void CheckName(string name, string expected, string what)
+    /// <param name="line">The name's line in the file (review 0001, 3a m-3).</param>
+    internal static void CheckName(string name, int? line, string expected, string what)
     {
         if (!FrontMatter.NamePattern().IsMatch(name))
         {
-            throw new DefinitionFormatException(2, $"The name {name} is not lower-case letters, digits and hyphens.");
+            throw new DefinitionFormatException(line, $"The name {name} is not lower-case letters, digits and hyphens.");
         }
 
         if (!string.Equals(name, expected, StringComparison.Ordinal))
         {
-            throw new DefinitionFormatException(2, $"The name {name} is not the {what}'s name, {expected}.");
+            throw new DefinitionFormatException(line, $"The name {name} is not the {what}'s name, {expected}.");
         }
     }
 }
@@ -71,7 +77,7 @@ public static class SkillParser
     {
         FrontMatter front = FrontMatter.Parse(reader, text);
         string name = front.RequiredText("name", 64);
-        AgentParser.CheckName(name, folderName, "folder");
+        AgentParser.CheckName(name, front.LineOf("name"), folderName, "folder");
         string description = front.RequiredText("description", AgentParser.MaxDescriptionLength);
         bool asks = true;
         if (front.Value(ScriptsKey) is { } scripts)

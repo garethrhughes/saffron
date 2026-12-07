@@ -10,7 +10,11 @@ namespace Saffron.Core.Definitions;
 /// nothing is watched (D-7). A symlink is never followed (section 1.4). Never logs a file's content.
 /// </summary>
 /// <param name="isRegularFile">Whether a path is a regular file; a pipe or device in a definitions folder is then a problem, never opened (infosec 3d, L-3).</param>
-public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegularFile = null) : IDefinitionStore
+/// <param name="models">
+/// The model aliases the thread's provider lists; an agent's <c>model:</c> that is not one is a problem (feature 0007,
+/// section 1.2; infosec review of 3a, L-1). Null checks nothing.
+/// </param>
+public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegularFile = null, Func<CancellationToken, Task<IReadOnlyCollection<string>>>? models = null) : IDefinitionStore
 {
     public const string AgentsFolder = "agents";
     public const string SkillsFolder = "skills";
@@ -21,6 +25,9 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
     /// <summary>The most folder levels in a skill (infosec review of 3a, L-5).</summary>
     public const int MaxSkillDepth = 8;
+
+    /// <summary>The tool an agent reads its skills with (review 0001, 3a m-1).</summary>
+    private const string ReadTool = "Read";
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -45,6 +52,9 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 listings.Add(load.Agent is { } agent
                     ? new AgentListing(name, root.Kind, agent.Agent.Description, AgentListingState.Ready, null, agent.Agent.Model,
                         agent.Skills.Count == 0 ? null : [.. agent.Skills.Select(skill => new SkillUse(skill.Skill.Name, skill.Root))])
+                    {
+                        ReadsSkills = agent.Agent.Tools.Contains(ReadTool, StringComparer.Ordinal),
+                    }
                     : new AgentListing(name, root.Kind, load.Description, AgentListingState.Problem, load.Problem));
             }
         }
@@ -53,7 +63,14 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     }
 
     /// <inheritdoc/>
-    public async Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken)
+    public Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken) =>
+        LoadAgentFromAsync(roots, name, from: null, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, DefinitionRootKind from, CancellationToken cancellationToken) =>
+        LoadAgentFromAsync(roots, name, from, cancellationToken);
+
+    private async Task<AgentLoad> LoadAgentFromAsync(IReadOnlyList<DefinitionRoot> roots, string name, DefinitionRootKind? from, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(name);
@@ -63,7 +80,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
         }
 
-        foreach (DefinitionRoot root in roots)
+        foreach (DefinitionRoot root in roots.Where(root => from is null || root.Kind == from))
         {
             // A root whose own folders are linked offers nothing, as in the list (infosec re-check, N-1): the next root is
             // tried, so a repository's linked .saffron cannot stop the user's own agents. A linked file is its problem.
@@ -255,15 +272,29 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile, inside: agents).ConfigureAwait(false);
             AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             description = agent.Description;
+            if (agent.Model is string model && models is not null && !(await models(cancellationToken).ConfigureAwait(false)).Contains(model, StringComparer.Ordinal))
+            {
+                // Feature 0007, section 1.2 (infosec review of 3a, L-1). Placeholder, designer question DQ-A2.
+                throw new DefinitionFormatException(agent.ModelLine, $"The model {model} is not one this provider offers.");
+            }
+
+            if (agent.Skills.Count > 0 && !agent.Tools.Contains(ReadTool, StringComparer.Ordinal))
+            {
+                // Review 0001, 3a m-1: a skill is read through Read; without it the agent is told of a SKILL.md it cannot reach.
+                // Placeholder, designer question DQ-A1.
+                throw new DefinitionFormatException(agent.SkillsLine, "skills needs Read in tools: the agent reads a skill with it.");
+            }
 
             // Infosec review of 3a, M-2: an agent from every project's folder carries only every project's skills, so a
             // repository cannot change what the user's own agent reads. A project's agent finds the project's first.
             IReadOnlyList<DefinitionRoot> skillRoots = root.Kind == DefinitionRootKind.Home ? [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home)] : roots;
             List<LoadedSkill> skills = [];
-            foreach (string skill in agent.Skills)
+            for (int index = 0; index < agent.Skills.Count; index++)
             {
+                string skill = agent.Skills[index];
                 LoadedSkill? loaded = await LoadSkillAsync(skillRoots, skill, cancellationToken).ConfigureAwait(false);
-                skills.Add(loaded ?? throw new DefinitionFormatException(null, $"The skill {skill} is not in this project's or every project's skills."));
+                int? line = index < agent.SkillLines.Count ? agent.SkillLines[index] : agent.SkillsLine;
+                skills.Add(loaded ?? throw new DefinitionFormatException(line, $"The skill {skill} is not in this project's or every project's skills."));
             }
 
             return new AgentLoad(new LoadedAgent(agent, root.Kind, bytes, Hash(bytes), skills), description, null);
@@ -519,6 +550,12 @@ public interface IDefinitionStore
 
     /// <summary>The agent <paramref name="name"/> from the first root that has it, with its skills, or its problem.</summary>
     Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The agent <paramref name="name"/> from the root of kind <paramref name="from"/> only, as the user chose it (review
+    /// 0001, 3a m-2); its skills are found as for <see cref="LoadAgentAsync(IReadOnlyList{DefinitionRoot}, string, CancellationToken)"/>.
+    /// </summary>
+    Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, DefinitionRootKind from, CancellationToken cancellationToken);
 
     /// <summary>Every workflow in the roots (feature 0013, AC-1 to AC-3): ready, hidden by the project's, not run yet, or with its problem.</summary>
     Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken);
