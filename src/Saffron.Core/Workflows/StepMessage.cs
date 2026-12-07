@@ -37,6 +37,8 @@ public static class StepMessage
     private const string ItemIndent = "  ";
     private const string PartBreak = "\n\n";
     private const char Backtick = '`';
+    private const char Tilde = '~';
+    private const int MaxFenceIndent = 3;
     private const int ShortestFence = 3;
     private const string JsonInfo = "json";
 
@@ -81,7 +83,52 @@ public static class StepMessage
     private static StringBuilder Opening(string task, bool given)
     {
         StringBuilder message = new(task);
-        return given ? message.Append(PartBreak).Append(Heading).Append(PartBreak).Append(DataNote) : message;
+        if (!given)
+        {
+            return message;
+        }
+
+        if (OpenFence(task) is string open)
+        {
+            // Infosec N-2: a fence the task leaves open would hold the heading, and the first value's fence would close it.
+            message.Append('\n').Append(open);
+        }
+
+        return message.Append(PartBreak).Append(Heading).Append(PartBreak).Append(DataNote);
+    }
+
+    /// <summary>
+    /// The fence <paramref name="text"/> leaves open, as CommonMark reads a fence at the top level: a line of three or more
+    /// backticks or tildes, indented at most three spaces (a backtick fence's info has no backtick), closed by a line of
+    /// the same character at least as long with nothing after it but spaces. Null when every fence is closed.
+    /// </summary>
+    private static string? OpenFence(string text)
+    {
+        string? open = null;
+        foreach (string line in text.Split('\n'))
+        {
+            string trimmed = line.TrimEnd('\r');
+            int indent = trimmed.Length - trimmed.TrimStart(' ').Length;
+            if (indent > MaxFenceIndent)
+            {
+                continue;
+            }
+
+            string rest = trimmed[indent..];
+            char mark = rest.Length > 0 ? rest[0] : '\0';
+            int run = mark is Backtick or Tilde ? rest.Length - rest.TrimStart(mark).Length : 0;
+            if (open is null)
+            {
+                bool fence = run >= ShortestFence && (mark == Tilde || !rest[run..].Contains(Backtick, StringComparison.Ordinal));
+                open = fence ? rest[..run] : null;
+            }
+            else if (mark == open[0] && run >= open.Length && string.IsNullOrWhiteSpace(rest[run..]))
+            {
+                open = null;
+            }
+        }
+
+        return open;
     }
 
     /// <summary>

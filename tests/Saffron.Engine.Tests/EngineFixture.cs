@@ -97,6 +97,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Lets a test stand between the engine and the store, to see what the engine queues.</summary>
     public Func<Saffron.Core.Storage.IThreadStore, Saffron.Core.Storage.IThreadStore>? WrapStore { get; init; }
 
+    /// <summary>Lets a test stand between the engine and the YAML reader, to give it text no check foresaw.</summary>
+    public Func<Saffron.Core.Definitions.IYamlReader, Saffron.Core.Definitions.IYamlReader>? WrapYaml { get; init; }
+
     public string LogDirectory => SaffronFileLogging.LogDirectory(new LoggingOptions(), Paths);
 
     /// <summary>Builds an engine on the fixture's folder without starting it.</summary>
@@ -109,7 +112,7 @@ public sealed class EngineFixture : IAsyncDisposable
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
             AcquireLock = paths => _lock = DataFolderLock.TryAcquire(paths.DataDirectory),
             HomeDirectory = NoHomeDirectory ? null : HomeDirectory,
-            Yaml = new Saffron.Yaml.YamlDotNetReader(),
+            Yaml = WrapYaml?.Invoke(new Saffron.Yaml.YamlDotNetReader()) ?? new Saffron.Yaml.YamlDotNetReader(),
             Git = RealGit?.Invoke(loggers) ?? Git,
             Files = RealFiles ?? Files,
             RuntimeFolders = [RuntimeFolder],

@@ -554,9 +554,11 @@ internal sealed partial class ThreadEngine(
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
         ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text);
-        if (workflowCopy is not null && workflow is null)
+        if (made.Workflow is not null && workflow is null)
         {
             // Infosec, review of 4a, I-6: the start already read this copy; what was made for the thread goes all the same.
+            // A workflow with no copy (two agents' skills of one name) would otherwise start as the assistant. Neither is
+            // reachable through StartAsync, whose CopyProblem refuses the same copy first; kept so this method never fails open.
             await undo().ConfigureAwait(false);
             throw new InvalidOperationException("The workflow's copy could not be read as it was made.");
         }
@@ -910,7 +912,7 @@ internal sealed partial class ThreadEngine(
                     }
 
                     EndOfTurn ending = (EndOfTurn)after;
-                    await FinishAsync(entry, turn, executionId, ending.End, run.Characters, ending.Between).ConfigureAwait(false);
+                    await FinishAsync(entry, turn, executionId, ending.End, run.Characters, ending.Between, ending.Carried).ConfigureAwait(false);
                     return;
                 }
 
@@ -1555,9 +1557,11 @@ internal sealed partial class ThreadEngine(
     /// For a workflow step that completed and hands off, but whose next step is not begun (feature 0013, review of 4a, item 6,
     /// and infosec I-3): the reason the thread stops with, between the two steps. Null otherwise.
     /// </param>
-    private async Task FinishAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null)
+    /// <param name="carried">Writes a refused handoff made that this end must still make (infosec N-5); they go first.</param>
+    private async Task FinishAsync(
+        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null, IReadOnlyList<WriteOp>? carried = null)
     {
-        List<WriteOp> ops = [];
+        List<WriteOp> ops = [.. carried ?? []];
         ThreadRow row;
         ValueTask written;
         using (entry.Enter())
@@ -1719,6 +1723,7 @@ internal sealed partial class ThreadEngine(
 
             // Every seq given out so far: a tool call can follow the streaming message's reserved seq (section 4.5).
             watermark = entry.NextSeq - 1;
+            subscription.Watermark = watermark;
             entry.Subscribers.Add(subscription);
         }
 

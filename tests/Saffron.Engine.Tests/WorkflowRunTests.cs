@@ -45,12 +45,19 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     private readonly string _home;
     private readonly ConcurrentQueue<WriteCommand> _writes = new();
 
+    /// <summary>Text the YAML reader throws on from now on, as a copy no check foresaw would; null for none.</summary>
+    private string? _yamlThrowsOn;
+
     /// <summary>The engine's store as the latest start made it.</summary>
     private InterceptingStore? _store;
 
     public WorkflowRunTests()
     {
-        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) { BeforeWrite = _writes.Enqueue } };
+        _fixture = new EngineFixture
+        {
+            WrapStore = store => _store = new InterceptingStore(store) { BeforeWrite = _writes.Enqueue },
+            WrapYaml = yaml => new ThrowingYaml(yaml, text => _yamlThrowsOn is string marker && text.Contains(marker, StringComparison.Ordinal)),
+        };
         _home = Path.Combine(_fixture.Root, "home");
         _fixture.HomeDirectory = _home;
         WorkflowFiles.Agent(HomeRoot, "developer", DeveloperReturns, body: DeveloperBody);
@@ -750,17 +757,18 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         _fixture.Provider.Enqueue(EndsAfter(Built, async () => _ = Threads.PauseAsync(await started.Task, CancellationToken.None)));
         ThreadId thread = await StartAsync();
         started.SetResult(thread);
-        await using (ThreadView view = _fixture.Observe(thread))
-        {
-            await view.WaitForStateAsync(ThreadState.Stopped);
-            view.Header!.Reason.ShouldBe(ThreadStateReason.Paused);
-            view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.HandedOff)]);
-        }
+        await WaitForAsync(thread, ThreadState.Stopped);
 
+        // Review of 4a's re-review, Major 1: read back from the store, the step handed off though the next has not begun.
+        (await HeadersReadBackAsync(thread)).ShouldBe([("developer", StepOutcome.HandedOff)]);
         _fixture.Provider.Requests.Count.ShouldBe(1);
         _fixture.Column("SELECT kind FROM event WHERE kind IN ('step_started', 'step_finished', 'handoff', 'state_changed') ORDER BY seq").ShouldBe(
             ["state_changed", "step_started", "step_finished", "handoff", "state_changed"]);
+        _fixture.Column("SELECT json_extract(payload_json, '$.reason') FROM event WHERE kind = 'state_changed' ORDER BY seq DESC LIMIT 1").ShouldBe(["paused"]);
         _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
+
+        await _fixture.RestartAsync();
+        (await HeadersReadBackAsync(thread)).ShouldBe([("developer", StepOutcome.HandedOff)]);
         await SendAndRunTheReviewerAsync(thread);
     }
 
@@ -773,11 +781,13 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             .Host((_, _) => _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None))
             .Emit(new TurnCompleted()));
         ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.Stopped);
         await using (ThreadView view = _fixture.Observe(thread))
         {
-            await view.WaitForStateAsync(ThreadState.Stopped);
+            await view.WaitForAsync(rested => rested.Header is not null);
             view.Composer!.Block.ShouldBe(SendBlock.CredentialMissing);
             view.Failure.ShouldBeNull();
+            view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.HandedOff)]);
         }
 
         _fixture.Provider.Requests.Count.ShouldBe(1);
@@ -785,6 +795,9 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             ["state_changed", "step_started", "step_finished", "handoff", "state_changed"]);
         _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[1]}"""]);
         (await Threads.SendAsync(thread, "Carry on", Token)).ShouldBe(SendBlock.CredentialMissing);
+
+        await _fixture.RestartAsync();
+        (await HeadersReadBackAsync(thread)).ShouldBe([("developer", StepOutcome.HandedOff)]);
 
         _fixture.Secrets.Put(_fixture.Provider.CredentialKind.Key, EngineFixture.SeededToken);
         await SendAndRunTheReviewerAsync(thread);
@@ -814,27 +827,188 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         // Review of 4a, item 5: memory goes back to what the store holds, the cursor on the step that finished.
         await _fixture.StartAsync();
         _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff);
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
-        (ThreadId thread, ThreadView view) = await RunAsync(ThreadState.Failed);
-        await using (view)
+        TurnGate gate = new();
+        _fixture.Provider.Enqueue(GatedReturning(gate, Built));
+        ThreadId thread = await StartAsync();
+        await gate.Reached;
+        await using (ThreadView view = _fixture.Observe(thread))
         {
+            // Open before the handoff, so it is told of it live (infosec N-1).
+            await view.WaitForAsync(open => open.Items.OfType<StepHeaderItem>().Any());
+            gate.Release();
+            await view.WaitForStateAsync(ThreadState.Failed);
             view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.StorageFailed);
-            view.Items.OfType<StepHeaderItem>().First().Outcome.ShouldBe(StepOutcome.Failed);
+            view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.Failed)]);
+            view.Items.OfType<ReturnedItem>().ShouldBeEmpty();
+
+            _fixture.Provider.Requests.Count.ShouldBe(1);
+            _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[0]}"""]);
+            TurnGate again = new();
+            _fixture.Provider.Enqueue(GatedReturning(again, Built));
+            _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+            (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+            await again.Reached;
+            await view.WaitForAsync(retrying => retrying.Items.OfType<StepHeaderItem>().Last().Outcome == StepOutcome.None);
+            view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.None)]);
+            again.Release();
+            await view.WaitForStateAsync(ThreadState.Done);
         }
-
-        _fixture.Provider.Requests.Count.ShouldBe(1);
-        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[0]}"""]);
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
-        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
-
-        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
-        await WaitForAsync(thread, ThreadState.Done);
 
         _fixture.Provider.Requests.Count.ShouldBe(3);
         _fixture.Provider.Requests[1].OutputSchema!.ShouldContain("\"files\"");
         _fixture.Provider.Requests[1].Session.ShouldBe(new ResumeSession(SessionOf(_fixture.Provider.Requests[0])));
         _fixture.Provider.Requests[2].UserMessage.ShouldBe(ReviewerMessage);
     }
+
+    [Fact]
+    public async Task A_handoff_the_store_refuses_still_stores_the_message_it_closed()
+    {
+        // Infosec N-5: the step's message, still streaming when the step completed, is closed by the handoff; refused, it is
+        // written with the step's failure rather than lost.
+        await _fixture.StartAsync();
+        _store!.FailWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("Built it.")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+
+        (ThreadId _, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await view.DisposeAsync();
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.text') FROM event WHERE kind = 'message' AND json_extract(payload_json, '$.role') = 'agent'").ShouldBe(["Built it."]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_handoff_whose_write_throws_as_the_store_closes_fails_the_finishing_step_as_a_refused_one(bool channelClosed)
+    {
+        // Infosec N-4: the handoff catches what the turn's end catches, not only a refused write.
+        await _fixture.StartAsync();
+        Exception closing = channelClosed ? new System.Threading.Channels.ChannelClosedException() : new InvalidOperationException("The store is closing.");
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            return System.Threading.Tasks.Task.FromException(closing);
+        };
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+
+        (ThreadId _, ThreadView view) = await RunAsync(ThreadState.Failed);
+        await using (view)
+        {
+            view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.StorageFailed);
+            view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.Failed)]);
+        }
+
+        _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[0]}"""]);
+    }
+
+    [Fact]
+    public async Task A_view_opened_as_the_handoff_is_written_shows_its_rows_once()
+    {
+        // Infosec N-1's fix: the rows are posted once the handoff is stored, and only to a view whose snapshot came before
+        // them. This view subscribes while the handoff's write is on its way, so its snapshot reads the rows from the store.
+        await _fixture.StartAsync();
+        ThreadView? late = null;
+        _store!.HoldWrite = command =>
+        {
+            if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Handoff))
+            {
+                return null;
+            }
+
+            _store.HoldWrite = null;
+            TaskCompletionSource hold = new();
+            _store.BeforeFlush = () =>
+            {
+                // The view has subscribed; the write goes on, and reaches the store before the view's flush does.
+                hold.SetResult();
+                return System.Threading.Tasks.Task.CompletedTask;
+            };
+            late = _fixture.Observe(new ThreadId(command.Ops.OfType<AppendEvent>().First().Event.ThreadId));
+            return hold.Task;
+        };
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (ThreadId _, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        await using ThreadView opened = late.ShouldNotBeNull();
+        await opened.WaitForStateAsync(ThreadState.Done);
+        opened.Items.OfType<StepHeaderItem>().Select(header => header.Step).ShouldBe(["developer", "reviewer"]);
+        opened.Items.OfType<ReturnedItem>().Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task The_next_step_runs_on_the_approval_its_handoff_check_made()
+    {
+        // Review of 4a's re-review, Major 2: the first step runs an untested version the user allowed; during it the runtime
+        // is resolved again to a tested one, which clears the allowance and blocks nothing. The next step runs the new pin.
+        RuntimePin untested = FakeProvider.Pin(version: "9.9.9");
+        RuntimePin tested = FakeProvider.Pin(inode: 5151);
+        _fixture.Provider.Resolution = FakeProvider.Resolved(untested);
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowUntestedRuntimeAsync(_fixture.Provider.Id, Token);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built))
+            .Host(async (_, _) =>
+            {
+                _fixture.Provider.Resolution = FakeProvider.Resolved(tested);
+                await _fixture.Engine.Providers.ResolveRuntimeAsync(_fixture.Provider.Id, CancellationToken.None);
+            })
+            .Emit(new TurnCompleted()));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+
+        (ThreadId _, ThreadView view) = await RunAsync(ThreadState.Done);
+        await view.DisposeAsync();
+
+        _fixture.Provider.Requests.Select(request => (request.Runtime, request.RuntimeUntestedAllowed)).ShouldBe([(untested, true), (tested, false)]);
+    }
+
+    [Fact]
+    public async Task A_workflow_thread_whose_copy_throws_as_it_is_read_fails_closed_and_the_other_threads_load()
+    {
+        // Review of 4a's re-review, suggestion: a copy that throws something the checks did not foresee marks that thread
+        // unreadable; the load goes on, and every other thread loads as it was.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "marked.yml"), "name: Marked\nsteps:\n  - agent: developer\n");
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        (ThreadId healthy, ThreadView first) = await RunAsync(ThreadState.Done);
+        await first.DisposeAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId marked = (await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:marked", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForAsync(marked, ThreadState.Done);
+        await _fixture.Engine.StopAsync(Token);
+
+        _yamlThrowsOn = "name: Marked";
+        await _fixture.StartAsync();
+
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Approved, "Ran."));
+        await using (ThreadView view = _fixture.Observe(marked))
+        {
+            (await Threads.SendAsync(marked, "Again", Token)).ShouldBe(SendBlock.None);
+            await view.WaitForTurnAsync(userMessages: 2, ThreadState.Failed);
+            view.Failure.ShouldNotBeNull().Kind.ShouldBe(RunErrorKind.WorkflowCopyUnreadable);
+        }
+
+        _fixture.Provider.Requests.Count.ShouldBe(3);
+        await using (ThreadView view = _fixture.Observe(healthy))
+        {
+            (await Threads.SendAsync(healthy, "One more look", Token)).ShouldBe(SendBlock.None);
+            await view.WaitForTurnAsync(userMessages: 2, ThreadState.Done);
+        }
+
+        _fixture.Provider.Requests.Count.ShouldBe(4);
+        (await File.ReadAllTextAsync(_fixture.Provider.Requests[3].InstructionsFile!, Token)).ShouldStartWith(ReviewerBody);
+    }
+
+    /// <summary>A first step that waits at <paramref name="gate"/>, then replies and returns <paramref name="returned"/>.</summary>
+    private static FakeTurn GatedReturning(TurnGate gate, string returned) =>
+        new FakeTurn().Session().Wait(gate).Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(returned)).Emit(new TurnCompleted());
 
     /// <summary>
     /// A first step whose reply returns <paramref name="returned"/>; as it ends, <paramref name="act"/> stops the turn, and the
@@ -845,13 +1019,12 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             .Host(async (_, cancellationToken) =>
             {
                 await act();
-                try
+
+                // Stopped: the end below is read all the same.
+                TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using (cancellationToken.Register(() => stopped.TrySetResult()))
                 {
-                    await System.Threading.Tasks.Task.Delay(Timeout.Infinite, cancellationToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    // Stopped: the end below is read all the same.
+                    await stopped.Task;
                 }
             })
             .EmitEvenIfStopped(new TurnCompleted());
@@ -878,6 +1051,14 @@ public sealed class WorkflowRunTests : IAsyncDisposable
             ["developer:1:" + Task.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
              "reviewer:1:" + (ReviewerMessage + "\n\nCarry on").Length.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"path":[2],"last":[1]}"""]);
+    }
+
+    /// <summary>The step headers of a thread at rest, as a view opened now reads them from the store.</summary>
+    private async Task<IReadOnlyList<(string Step, StepOutcome Outcome)>> HeadersReadBackAsync(ThreadId thread)
+    {
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Header is not null);
+        return [.. view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome))];
     }
 
     private void ReviewerCarriesASkill()
@@ -947,5 +1128,12 @@ public sealed class WorkflowRunTests : IAsyncDisposable
         _fixture.Provider.Requests.Count.ShouldBe(2);
         _fixture.Column("SELECT json_extract(payload_json, '$.kind') || ':' || json_extract(payload_json, '$.code') FROM event WHERE kind = 'error'")
             .ShouldBe(["workflow_copy_unreadable:workflow_copy_unreadable"]);
+    }
+
+    /// <summary>A YAML reader that throws, for text <paramref name="throws"/> picks, an exception no parser check catches.</summary>
+    private sealed class ThrowingYaml(Saffron.Core.Definitions.IYamlReader inner, Func<string, bool> throws) : Saffron.Core.Definitions.IYamlReader
+    {
+        public Saffron.Core.Definitions.YamlNode Read(string yaml) =>
+            throws(yaml) ? throw new InvalidCastException("A copy no check foresaw.") : inner.Read(yaml);
     }
 }

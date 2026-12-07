@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -161,7 +162,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The thread's workflow from its copy (sections 3 and 4.5), or null when any part of it is missing or no longer parses,
-    /// it uses a block this build does not run, or its cursor is damaged. The caller fails the thread closed.
+    /// it uses a block this build does not run, or its cursor is damaged. The caller fails the thread closed. Anything else
+    /// the copy throws as it is read is null too (review of 4a's re-review): one thread's copy fails that thread closed, and
+    /// never the load of every other.
     /// </summary>
     private ThreadWorkflow? WorkflowFrom(WorkflowCopyRecord copy, string task, IReadOnlyDictionary<string, string>? sessions = null)
     {
@@ -214,9 +217,11 @@ internal sealed partial class ThreadEngine
                 workflow.Sessions[step] = handle;
             }
 
+            // What PrepareStep reads, read here: a copy it would throw on is refused with the rest.
+            _ = workflow.Agents[workflow.Owner.Agent];
             return workflow;
         }
-        catch (Exception failure) when (failure is DefinitionFormatException or InvalidOperationException or ArgumentException)
+        catch (Exception failure) when (failure is not OperationCanceledException)
         {
             return null;
         }
@@ -361,7 +366,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// A step header with its outcome, read from the events after it up to the next step's header (section 6): the step's
-    /// last end decides; a run of it started after that end shows nothing.
+    /// last end decides; a run of it started after that end shows nothing. A completed end is Handed off when a
+    /// <c>handoff</c> from the step follows it, whether or not the next step has begun (a pause, a quit or a block can stop
+    /// the thread between the two), and Done when none does.
     /// </summary>
     private async Task<StepHeaderItem?> HeaderAsync(string threadId, StoredEvent started, CancellationToken cancellationToken)
     {
@@ -371,11 +378,13 @@ internal sealed partial class ThreadEngine
         }
 
         string? last = null;
+        bool handedOff = false;
         bool another = false;
         long after = started.Seq;
         while (!another)
         {
-            IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(threadId, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished], cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<StoredEvent> page = await store.ReadEventsAfterAsync(
+                threadId, after, WorkflowEventPage, [EventKinds.StepStarted, EventKinds.StepFinished, EventKinds.Handoff], cancellationToken).ConfigureAwait(false);
             foreach (StoredEvent stored in page)
             {
                 if (stored.Kind == EventKinds.StepStarted)
@@ -387,11 +396,18 @@ internal sealed partial class ThreadEngine
                         break;
                     }
 
-                    last = payload?.Step == header.Step ? null : last;
+                    if (payload?.Step == header.Step)
+                    {
+                        (last, handedOff) = (null, false);
+                    }
+                }
+                else if (stored.Kind == EventKinds.Handoff)
+                {
+                    handedOff = last == StepOutcomes.Completed && ReadPayload(stored.PayloadJson, EventJson.Default.HandoffPayload)?.From == header.Step;
                 }
                 else if (ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished && finished.Step == header.Step)
                 {
-                    last = finished.Outcome;
+                    (last, handedOff) = (finished.Outcome, false);
                 }
             }
 
@@ -407,7 +423,7 @@ internal sealed partial class ThreadEngine
         {
             Outcome = last switch
             {
-                StepOutcomes.Completed => another ? StepOutcome.HandedOff : StepOutcome.Done,
+                StepOutcomes.Completed => handedOff ? StepOutcome.HandedOff : StepOutcome.Done,
                 StepOutcomes.Failed => StepOutcome.Failed,
                 _ => StepOutcome.None,
             },
@@ -450,14 +466,19 @@ internal sealed partial class ThreadEngine
     private sealed record NextStepBegun(string StepExecutionId, RunId RunId, string Text) : AfterStep;
 
     /// <summary>The turn ends with <paramref name="End"/>; with <paramref name="Between"/>, stopped between the steps after the handoff.</summary>
-    private sealed record EndOfTurn(TurnEnd End, ThreadStateReason? Between) : AfterStep;
+    /// <param name="Carried">
+    /// Writes a refused handoff had made and the turn's end must still make (infosec N-5): the step's message and its open
+    /// calls, closed in memory by the handoff. Null for none.
+    /// </param>
+    private sealed record EndOfTurn(TurnEnd End, ThreadStateReason? Between, IReadOnlyList<WriteOp>? Carried = null) : AfterStep;
 
     /// <summary>
     /// The step that ran completed with its declared output and the workflow has another (section 4.2): in one command, the
     /// step's end, the handoff, the cursor and the next step's start. The thread stays Working, with no <c>state_changed</c>.
     /// The next step begins only when it would be sent now: a turn stopped as the step ended (a pause or a quit), or a block
     /// found by <paramref name="block"/>'s check, stops the thread between the steps instead (review of 4a, item 6; infosec
-    /// I-3). A thread being deleted, or one whose store refused a write, ends as it is.
+    /// I-3). A thread being deleted, or one whose store refused a write, ends as it is. The step's returned block and the
+    /// next step's header are shown, and the handoff logged, only once the store holds them (infosec N-1, N-3).
     /// </summary>
     /// <param name="approval">The check made for the next step: it runs on this approval.</param>
     private async Task<AfterStep> HandOffAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, JsonElement returned, RuntimeApproval approval, SendBlock block)
@@ -468,6 +489,9 @@ internal sealed partial class ThreadEngine
         string text;
         ValueTask written;
         HandOffUndo undo;
+        List<WriteOp> closes = [];
+        List<ThreadItem> shown = [];
+        long firstSeq;
         using (entry.Enter())
         {
             if (entry.Deleted || turn.Reason == StopReason.StorageFailed)
@@ -481,20 +505,21 @@ internal sealed partial class ThreadEngine
             }
 
             ThreadWorkflow workflow = entry.Workflow!;
-            List<WriteOp> ops = [];
             if (entry.Live is not null)
             {
-                ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
+                closes.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
             }
 
-            CloseOpenCalls(entry, stepExecutionId, ops);
+            CloseOpenCalls(entry, stepExecutionId, closes);
+            List<WriteOp> ops = [.. closes];
             undo = new HandOffUndo(workflow, entry, turn);
             StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedJson.TypesOf(entry.Agent!.Returns)));
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
-            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)
+            firstSeq = stepEnd.Seq;
+            if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem returnedItem)
             {
-                Post(entry, new ItemsAppended([shown]));
+                shown.Add(returnedItem);
             }
 
             WriteHandOff(entry, workflow, returned, stepExecutionId, ops);
@@ -508,9 +533,7 @@ internal sealed partial class ThreadEngine
             StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: text.Length), nextStep);
             ops.Add(new AppendEvent(started));
             workflow.Header = NewHeader(started);
-            Post(entry, new ItemsAppended([workflow.Header!]));
-            Post(entry, new ComposerChanged(Composer(entry)));
-            HandedOff(logger, workflow.Cursor + 1, workflow.Steps.Count);
+            shown.Add(workflow.Header!);
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
@@ -518,17 +541,31 @@ internal sealed partial class ThreadEngine
         {
             await written.ConfigureAwait(false);
         }
-        catch (StoreWriteException)
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
         {
             // Review of 4a, item 5: nothing of the handoff is stored, so memory goes back to the finishing step, which fails
-            // there and is run again by Retry. The next step's header row stays in a view that is open until it is reopened.
+            // there and is run again by Retry. No view was shown the next step. The step's message and calls, closed in
+            // memory, are written with its failure (infosec N-5).
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
             using (entry.Enter())
             {
                 undo.Apply();
                 PrepareStep(entry, begins: false, ops: null);
             }
 
-            return new EndOfTurn(new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode), Between: null);
+            return new EndOfTurn(new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode), Between: null, closes);
+        }
+
+        using (entry.Enter())
+        {
+            // An observer that subscribed after the handoff's seqs were given out read them from the store: it is not told twice.
+            foreach (ThreadSubscription subscriber in entry.Subscribers.Where(subscriber => subscriber.Watermark < firstSeq))
+            {
+                subscriber.Post(new ItemsAppended(shown));
+            }
+
+            Post(entry, new ComposerChanged(Composer(entry)));
+            HandedOff(logger, entry.Workflow!.Cursor + 1, entry.Workflow.Steps.Count);
         }
 
         return new NextStepBegun(nextStep, runId, text);
@@ -586,6 +623,9 @@ internal sealed partial class ThreadEngine
             _workflow.Cursor = _cursor;
             _workflow.Header = _header;
             _entry.FinishedCalls = _finishedCalls;
+
+            // Not observable today: a refused handoff ends the turn as storage_failed, whose end reads no approval (only a
+            // completed or credential-rejected end does). Put back so memory never holds the next step's check for this one.
             _turn.Approval = _approval;
             if (_output is JsonElement output)
             {

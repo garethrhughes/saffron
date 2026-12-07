@@ -12,6 +12,9 @@ internal sealed class ThreadSubscription(TimeProvider time)
     private TaskCompletionSource? _signal;
     private bool _completed;
 
+    /// <summary>The newest seq given out when this observer subscribed: its snapshot is read from the store up to it. Set under the thread's lock.</summary>
+    public long Watermark { get; set; }
+
     public void Post(ThreadDelta delta) => Post([delta]);
 
     /// <summary>Changes that belong together: a batch holds all of them or none.</summary>
