@@ -184,12 +184,6 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// Re-review of 1b0a3ac, item 6: a wait on the composer after a turn must not run to the patience limit when the block
-    /// never comes. The engine hands the turn's result to the provider settings, which post the composer, before it starts
-    /// the turn's after-turn snapshot; a snapshot that fails shows a "changes not recorded" row. Once that row is shown with
-    /// another block, the block waited for cannot come.
-    /// </summary>
-    /// <summary>
     /// Starts a worktree thread whose turn is rejected and waits until its composer says so. The turn waits at a gate until
     /// its baseline is taken; its after-turn snapshot is then made to fail (a git failure is not tried again, so one queued
     /// failure is that snapshot's), so a wait that cannot succeed is refuted at once.
@@ -209,6 +203,12 @@ public sealed class ProviderSettingsTests : IAsyncDisposable
         await shown;
     }
 
+    /// <summary>
+    /// Re-review of 1b0a3ac, item 6: a wait on the composer after a turn must not run to the patience limit when the block
+    /// never comes. The engine hands the turn's result to the provider settings, which post the composer, before it starts
+    /// the turn's after-turn snapshot; a snapshot that fails shows a "changes not recorded" row. Once that row is shown with
+    /// another block, the block waited for cannot come.
+    /// </summary>
     private static Func<ThreadView, string?> TailOverWithout(SendBlock expected) => view =>
         view.Items.OfType<ChangesNotRecordedItem>().Any() && view.Composer?.Block != expected
             ? $"The turn's tail is over (its changes-not-recorded row is shown) and the composer says {view.Composer?.Block}, not {expected}."

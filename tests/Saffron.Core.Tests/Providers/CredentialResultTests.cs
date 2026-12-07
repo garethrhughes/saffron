@@ -249,6 +249,75 @@ public sealed class CredentialResultTests : IAsyncLifetime
         (await ApprovedCredentialAsync()).ShouldBe(before + 1);
     }
 
+    /// <summary>
+    /// Infosec L-1: a look asked before a save is about the keychain before the save. Its "absent", let go after the save
+    /// and before the save's own look answers, must not stand: the save's "present" would then count the saved token a
+    /// second time, as one put back outside Saffron.
+    /// </summary>
+    [Fact]
+    public async Task A_look_asked_before_a_save_does_not_count_the_saved_token_again()
+    {
+        _secrets.DeleteAsync(_provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None).IsCompleted.ShouldBeTrue();
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        long before = await ApprovedCredentialAsync();
+        HeldLook[] looks = HoldLooks(2);
+        Task stale = _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        await looks[0].Asked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Task<CredentialSaveResult> saving = _settings.SaveCredentialAsync(_provider.Id, _provider.CredentialKind.Id, new SecretText("token-b"), TestContext.Current.CancellationToken);
+        await looks[1].Asked.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        looks[0].Release.SetResult();
+        await stale;
+        looks[1].Release.SetResult();
+        (await saving).ShouldBe(new CredentialSaveResult(CredentialSaveOutcome.Saved));
+
+        (await ApprovedCredentialAsync(), _log.Lines.Any(line => line.Id == 1026)).ShouldBe((before + 1, false));
+    }
+
+    /// <summary>
+    /// Review of d126f50, Minor: Unlock's look waits for the user's password, and a recheck made meanwhile answers "locked"
+    /// first. Unlock's "present" comes after it; it is a known answer and the "locked" one knew nothing, so it stands and the
+    /// card leaves Locked.
+    /// </summary>
+    [Fact]
+    public async Task An_unlocks_answer_that_comes_after_a_locked_recheck_is_shown()
+    {
+        _secrets.Problem = SecretStoreProblem.Locked;
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        HeldLook[] looks = HoldLooks(1);
+        _secrets.Problem = SecretStoreProblem.None;
+        Task unlocking = _settings.RefreshAsync(_provider.Id, mayPrompt: true, TestContext.Current.CancellationToken);
+        await looks[0].Asked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        _secrets.Problem = SecretStoreProblem.Locked;
+        await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+
+        looks[0].Release.SetResult();
+        await unlocking;
+
+        (await ConnectionAsync()).ShouldBe(ProviderConnection.Connected);
+    }
+
+    /// <summary>
+    /// The disconnect twin of infosec L-1, with the exception to the Unlock rule above: the disconnect's own look answers
+    /// "locked", then a "present" asked before the disconnect comes. It is about the token that has gone, so it may not
+    /// replace even an answer that knew nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_look_asked_before_a_disconnect_does_not_show_the_token_as_stored()
+    {
+        await _settings.InitializeAsync(TestContext.Current.CancellationToken);
+        HeldLook[] looks = HoldLooks(1);
+        Task stale = _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
+        await looks[0].Asked.Task.WaitAsync(TestContext.Current.CancellationToken);
+        _secrets.AfterDelete = () => _secrets.Problem = SecretStoreProblem.Locked;
+        (await _settings.DisconnectAsync(_provider.Id, TestContext.Current.CancellationToken)).ShouldBe(SecretStoreProblem.None);
+
+        looks[0].Release.SetResult();
+        await stale;
+
+        (await CardAsync()).Credential.IsStored.ShouldBeFalse();
+    }
+
     /// <summary>Infosec C-7: a token seen back in the keychain and counted as new is logged once, by its event id alone.</summary>
     [Fact]
     public async Task A_token_seen_back_in_the_keychain_is_logged_once()
@@ -428,14 +497,40 @@ public sealed class CredentialResultTests : IAsyncLifetime
         await _settings.RefreshAsync(_provider.Id, mayPrompt: false, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>
+    /// Holds the next <paramref name="count"/> looks at the keychain, each answer worked out when it is asked: a test waits
+    /// on <see cref="HeldLook.Asked"/> and lets each go with <see cref="HeldLook.Release"/>, in the order it chooses.
+    /// Looks after those are answered at once.
+    /// </summary>
+    private HeldLook[] HoldLooks(int count)
+    {
+        HeldLook[] looks = [.. Enumerable.Range(0, count).Select(_ => new HeldLook())];
+        int next = 0;
+        _secrets.HoldExists = () =>
+        {
+            // Called under the store's lock, so looks are numbered in the order the store answered them.
+            if (next == count)
+            {
+                return null;
+            }
+
+            HeldLook look = looks[next++];
+            look.Asked.SetResult();
+            return look.Release.Task;
+        };
+        return looks;
+    }
+
     private Task PutAsync(string key, string json) =>
         _sqlite.WriteAsync(new WriteCommand([new SetSetting(key, json, DateTimeOffset.UnixEpoch)], Flush: true), TestContext.Current.CancellationToken).AsTask();
 
-    private async Task<ProviderConnection> ConnectionAsync()
+    private async Task<ProviderConnection> ConnectionAsync() => (await CardAsync()).Connection;
+
+    private async Task<ProviderCard> CardAsync()
     {
         await using IAsyncEnumerator<IReadOnlyList<ProviderCard>> cards = _settings.ObserveAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
         (await cards.MoveNextAsync()).ShouldBeTrue();
-        return cards.Current.ShouldHaveSingleItem().Connection;
+        return cards.Current.ShouldHaveSingleItem();
     }
 
     /// <summary>What the next start would read: everything queued so far, committed.</summary>
@@ -453,6 +548,13 @@ public sealed class CredentialResultTests : IAsyncLifetime
 
     private static bool IsAuth(WriteCommand command, string status) =>
         command.Ops.OfType<SetSetting>().Any(setting => setting.Key == AuthKey && setting.ValueJson?.Contains(status, StringComparison.Ordinal) == true);
+
+    private sealed class HeldLook
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class RecordingLogger : ILogger<ProviderSettingsService>
     {

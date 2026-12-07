@@ -71,9 +71,15 @@ internal sealed partial class ProviderSettingsService(
     private bool _seenAbsent;
 
     // Looks at the keychain, numbered as they are asked; and the newest whose answer has been taken. Answers can come back
-    // in another order than they were asked in: one older than the answer already taken is out of date (re-review of 1b0a3ac, 4).
+    // in another order than they were asked in: one older than the answer already taken is out of date (re-review of 1b0a3ac, 4),
+    // unless the one taken could not see into the keychain and this one could (_takenUnknown; review of d126f50, Minor).
     private long _looksAsked;
     private long _lookTaken;
+    private bool _takenUnknown;
+
+    // The first look asked after the last save or removal: every look below it saw the keychain before that change and is
+    // dropped whatever the answer taken since (infosec L-1). Kept apart from _lookTaken, which a later "locked" moves on.
+    private long _lookFloor;
 
     // Which credential is stored: one more each time one is saved or removed, or one is seen back in the keychain after it
     // was seen gone. A turn records it when it is approved.
@@ -808,13 +814,23 @@ internal sealed partial class ProviderSettingsService(
         long? returned = null;
         lock (_gate)
         {
-            if (look < _lookTaken)
+            if (look < _lookFloor)
             {
-                // A later look has been answered already: this answer is about the keychain as it was before that one.
+                // Asked before a save or removal: this answer is about the credential as it was before that change.
                 return;
             }
 
-            _lookTaken = look;
+            if (look < _lookTaken && !(_takenUnknown && presence is not SecretPresenceUnknown))
+            {
+                // A later look has been answered already: this answer is about the keychain as it was before that one. An
+                // answer that sees into the keychain still replaces one that could not: Unlock's look waits on the user's
+                // password, and a recheck made meanwhile answers "locked" first. Accepted: such an answer may be older
+                // than a change made outside Saffron since; the next look puts that right.
+                return;
+            }
+
+            _lookTaken = Math.Max(_lookTaken, look);
+            _takenUnknown = presence is SecretPresenceUnknown;
             ProviderCard before = Card();
             _stored = presence is SecretPresent;
             _storeProblem = presence is SecretPresenceUnknown unknown ? unknown.Problem : SecretStoreProblem.None;
@@ -854,6 +870,11 @@ internal sealed partial class ProviderSettingsService(
             // This change is counted here, so the look that follows it does not count it again as a credential put back
             // outside Saffron (re-review of 1b0a3ac, 5; infosec C-6).
             _seenAbsent = false;
+
+            // Every look asked so far saw the keychain before this change (infosec L-1): its answer is dropped. A look is
+            // dropped when it is below _lookFloor, so the floor is one past the last look asked; the look that follows the
+            // change is that one, and is taken.
+            _lookFloor = Interlocked.Read(ref _looksAsked) + 1;
             return ++_credentialGeneration;
         }
     }
