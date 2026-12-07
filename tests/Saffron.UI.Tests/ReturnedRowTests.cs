@@ -2,6 +2,8 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Design.Generated;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -145,6 +147,53 @@ public sealed class ReturnedRowTests : IDisposable
         row.ToggleJsonCommand.Execute(null);
         row.ShowsJson.ShouldBeFalse();
         Labels(view).Where(label => label.IsVisible && IsShown(label)).Select(label => label.Text).ShouldContain("Both findings fixed.");
+    }
+
+    [Fact]
+    public void The_json_toggle_on_has_the_open_look_an_accent_border_and_title_ink()
+    {
+        ReturnedRow row = new(Returned);
+        ContentView host = new() { Content = Bound(row) };
+        Themes.Apply(host.Resources, SaffronPalette.Dark);
+        ContentButton toggle = Toggle(host);
+
+        row.ToggleJsonCommand.Execute(null);
+
+        Look(toggle).ShouldBe((SaffronPalette.Dark.Accent, SaffronPalette.Dark.TitleInk));
+        row.ToggleJsonCommand.Execute(null);
+        Look(toggle).ShouldBe((SaffronPalette.Dark.BorderColor, SaffronPalette.Dark.TextSecondary));
+    }
+
+    [Fact]
+    public void The_json_toggle_says_whether_it_is_pressed()
+    {
+        ReturnedRow row = new(Returned);
+        string off = row.ToggleName;
+
+        row.ToggleJsonCommand.Execute(null);
+
+        (off, row.ToggleName).ShouldBe(("Returned JSON", "Returned JSON, selected"));
+    }
+
+    [Fact]
+    public void The_json_is_padded_10_by_14_with_12_at_the_foot_and_breaks_anywhere_it_must()
+    {
+        ReturnedRow row = new(Returned with { Json = "{\n  \"summary\": \"Both findings fixed.\"\n}" });
+        View view = Bound(row);
+        row.ToggleJsonCommand.Execute(null);
+
+        SelectableLabel json = ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<SelectableLabel>().Single(label => label.Text.StartsWith('{'));
+
+        (((ContentView)json.Parent).Padding, json.LineBreakMode).ShouldBe((new Thickness(14, 10, 14, 12), LineBreakMode.CharacterWrap));
+    }
+
+    private static ContentButton Toggle(View view) =>
+        ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>().Single(button => DesignId.GetId(button) == TranscriptRowTemplate.JsonToggleId);
+
+    private static (Microsoft.Maui.Graphics.Color Border, Microsoft.Maui.Graphics.Color Ink) Look(ContentButton toggle)
+    {
+        Border face = (Border)toggle.Content;
+        return (((SolidColorBrush)face.Stroke!).Color, ((Label)face.Content!).TextColor);
     }
 
     [Fact]

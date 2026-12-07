@@ -33,6 +33,12 @@ public enum ButtonKind
 
     /// <summary>The Linux window buttons: white at .20 and .28 over their resting .12, the bar-focus ring.</summary>
     WindowControl,
+
+    /// <summary>
+    /// A link (DQ-101): no wash; its face draws link, then link-hover and a 2 px underline when hovered or pressed
+    /// (<see cref="Controls.LinkFace"/>); the focus ring.
+    /// </summary>
+    Link,
 }
 
 /// <summary>A text-only button's look: a stock button with a stylesheet class (spike S6).</summary>
@@ -106,6 +112,8 @@ public static class ButtonStates
         new(ButtonVariant.FileRow, "file-row", Metrics.DiffPanel.FileRowRadius, ButtonKind.Transparent),
         new(ButtonVariant.TopBarPill, "top-bar-pill", Metrics.FullyRounded, ButtonKind.Bar),
         new(ButtonVariant.MenuRow, "menu-row", Metrics.PopupMenu.RowRadius, ButtonKind.Transparent),
+        new(ButtonVariant.Link, "link", Metrics.Link.FocusRadius, ButtonKind.Link),
+        new(ButtonVariant.SmallToggle, "small-toggle", Metrics.ReturnedBlock.ToggleRadius, ButtonKind.Transparent),
     ];
 
     /// <summary>The stylesheet class of each text-only button kind. None may repeat a name in <see cref="Shapes"/>.</summary>
@@ -140,6 +148,7 @@ public static class ButtonStates
         ButtonKind.Bar => new(null, palette.BarHover, palette.BarPress, palette.BarFocus),
         ButtonKind.RailAction => new(palette.RailAction, palette.RailActionHover, palette.RailActionPress, palette.BarFocus),
         ButtonKind.WindowControl => new(null, palette.TopBarControlHover, palette.TopBarControlPress, palette.BarFocus),
+        ButtonKind.Link => new(palette.Link, palette.LinkHover, palette.LinkHover, palette.FocusRing),
         _ => new(null, palette.HoverWash, palette.PressWash, palette.FocusRing),
     };
 

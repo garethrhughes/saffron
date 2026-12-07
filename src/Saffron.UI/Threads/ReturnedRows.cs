@@ -16,8 +16,8 @@ public static class ReturnedSentences
     public const string JsonToggle = "{ } JSON";
 
     /// <summary>The toggle's accessible names, by what pressing it shows.</summary>
-    public const string ShowJson = "Show the returned JSON";
-    public const string ShowFields = "Show the returned fields";
+    /// <summary>The toggle's accessible name; ", selected" while it is on, as the scope group's say (DQ-100: aria-pressed).</summary>
+    public const string JsonName = "Returned JSON";
 
     /// <summary>An empty list.</summary>
     public const string None = "None";
@@ -106,7 +106,7 @@ public sealed partial class ReturnedRow : TranscriptRow
     public partial bool ShowsJson { get; private set; }
 
     /// <summary>The toggle's accessible name: what pressing it shows.</summary>
-    public string ToggleName => ShowsJson ? ReturnedSentences.ShowFields : ReturnedSentences.ShowJson;
+    public string ToggleName => Changes.ChangesSentences.ScopeName(ReturnedSentences.JsonName, ShowsJson);
 
     public IRelayCommand ToggleJsonCommand { get; }
 

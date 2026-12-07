@@ -51,6 +51,12 @@ public enum ButtonVariant
     TopBarPill,
     /// <summary>A row of a small menu drawn in the window: the thread's ⋯ menu (docs/design/Dialogs.dc.html).</summary>
     MenuRow,
+
+    /// <summary>A button drawn as a link, its face a <see cref="LinkFace"/>: Why on the not-recorded row (DQ-101, Details).</summary>
+    Link,
+
+    /// <summary>A small bordered toggle on a block's header row: the returned block's { } JSON (DQ-100, Details).</summary>
+    SmallToggle,
 }
 
 /// <summary>

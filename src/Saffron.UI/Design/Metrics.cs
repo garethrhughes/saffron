@@ -690,6 +690,21 @@ public static class Metrics
         public static readonly Thickness HeaderPadding = new(14, 8, 10, 8);
         public static readonly Thickness TogglePadding = new(8, 2);
         public static readonly Thickness FieldPadding = new(FieldPaddingHorizontal, FieldPaddingVertical);
+
+        /// <summary>DQ-100 (Details): the JSON view's padding, 10 by 14 and 12 at the foot, so its first character sits where the names did.</summary>
+        public static readonly Thickness JsonPadding = new(FieldPaddingHorizontal, 10, FieldPaddingHorizontal, 12);
+    }
+
+    /// <summary>
+    /// DQ-101 (Details): every link. Underlined at rest; hovered or pressed, a 2 px underline; the focus ring 2 px out at
+    /// radius 3. The underline is drawn under the words, <see cref="UnderlineLift"/> above the foot of their line box.
+    /// </summary>
+    public static class Link
+    {
+        public const double FocusRadius = 3;
+        public const double UnderlineRest = 1;
+        public const double UnderlineHover = 2;
+        public const double UnderlineLift = 2;
     }
 
     /// <summary>
