@@ -179,8 +179,53 @@ public sealed class AgentsDestinationReviewTests : IDisposable
         imported.ShouldBe([new ProjectSource("b")]);
     }
 
+    /// <summary>
+    /// Review of the 0001 fixes, item 5: the leave dialog's Discard lets a held move go as the toolbar's does, and From a file
+    /// and From a Git address import into the Workspace's place.
+    /// </summary>
+    [Fact]
+    public async Task Import_from_a_file_or_Git_after_the_leave_dialogs_Discard_imports_into_the_Workspaces_place()
+    {
+        RecordingSources sources = new();
+        (AgentsViewModel agents, _, _) = await HeldMoveAsync(sources);
+
+        agents.LeaveThen(() => { });
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Choose(1);
+        await _harness.Ui.Until(() => !agents.IsDirty);
+        await agents.ImportFromFileCommand.ExecuteAsync(null);
+        agents.ShowGitAddressCommand.Execute(null);
+        agents.GitAddress = "https://example.com/skills.git";
+        await agents.ConfirmGitImportCommand.ExecuteAsync(null);
+
+        sources.Places.ShouldBe([new ProjectSource("b"), new ProjectSource("b")]);
+        await _harness.Ui.Until(() => Equals(agents.Place, new ProjectSource("b")));
+    }
+
+    /// <summary>The Workspace's skill flows, recording where each import was asked for.</summary>
+    private sealed class RecordingSources : ISkillSources
+    {
+        public List<ThreadSource> Places { get; } = [];
+
+        public Task<bool> ImportFromFileAsync(ThreadSource into)
+        {
+            Places.Add(into);
+            return Task.FromResult(false);
+        }
+
+        public Task<bool> ImportFromGitAsync(ThreadSource into, string address, string? folder)
+        {
+            Places.Add(into);
+            return Task.FromResult(false);
+        }
+
+        public Task<bool> ImportAgainAsync(ThreadSource place, DefinitionRef skill) => Task.FromResult(false);
+
+        public Task<string?> PickExportFileAsync(string suggestedName) => Task.FromResult<string?>(null);
+    }
+
     /// <summary>A file of project a is open with changes when the Workspace moves to project b: the destination stays on a.</summary>
-    private async Task<(AgentsViewModel Agents, Func<ThreadSource, Task<bool>> Import, List<ThreadSource> Imported)> HeldMoveAsync()
+    private async Task<(AgentsViewModel Agents, Func<ThreadSource, Task<bool>> Import, List<ThreadSource> Imported)> HeldMoveAsync(ISkillSources? sources = null)
     {
         ThreadSource place = new ProjectSource("a");
         Threads.Definitions = new DefinitionCatalog("a", [new DefinitionRow(Developer, "sonnet", null)], []);
@@ -191,7 +236,7 @@ public sealed class AgentsDestinationReviewTests : IDisposable
             imported.Add(into);
             return Task.FromResult(false);
         };
-        AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, import);
+        AgentsViewModel agents = new(_harness.Services, () => place, (_, _) => Task.CompletedTask, import, sources);
         await agents.ShowAsync();
         await _harness.Ui.Until(() => agents.Document is not null);
         agents.Text += "Edited in a.\n";

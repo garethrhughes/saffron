@@ -282,7 +282,7 @@ public sealed partial class AgentsViewModel
     [RelayCommand]
     private async Task ImportFromFileAsync()
     {
-        if (_sources is not null && await _sources.ImportFromFileAsync(Place).ConfigureAwait(false))
+        if (_sources is not null && await _sources.ImportFromFileAsync(ActingPlace).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
         }
@@ -313,7 +313,7 @@ public sealed partial class AgentsViewModel
         string address = GitAddress.Trim();
         string? folder = string.IsNullOrWhiteSpace(GitFolder) ? null : GitFolder.Trim();
         IsEnteringGitAddress = false;
-        if (await _sources.ImportFromGitAsync(Place, address, folder).ConfigureAwait(false))
+        if (await _sources.ImportFromGitAsync(ActingPlace, address, folder).ConfigureAwait(false))
         {
             await RefreshAsync(keep: Opened).ConfigureAwait(false);
         }

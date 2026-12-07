@@ -1058,8 +1058,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Where New agent, New skill and the import act: the place the list shows while a file has unsaved changes there, else
-    /// where the Workspace is, so a move held back until a Discard is not acted on in the old place (review 0001, 3d m5).
+    /// Where New agent, New skill and the imports (from a folder, a file, a Git address) act: the place the list shows
+    /// while a file has unsaved changes there, else where the Workspace is, so a move held back until a Discard is not
+    /// acted on in the old place (review 0001, 3d m5; review of the 0001 fixes, item 5).
     /// </summary>
     private ThreadSource ActingPlace => IsDirty ? Place : _place();
 
@@ -1154,6 +1155,14 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
                 }
 
                 PutSavedTextBack();
+
+                // As the toolbar's Discard: nothing unsaved holds the destination on its place now, so a move of the
+                // Workspace held back shows (review of the 0001 fixes, item 5).
+                if (!Equals(_place(), Place))
+                {
+                    _ = RefreshAsync(Opened);
+                }
+
                 leave();
             });
         }
