@@ -205,13 +205,16 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <param name="place">Where the Workspace is: the project of its open thread or form, or the Scratchpad.</param>
     /// <param name="tryInThread">Opens the Workspace on a new thread of the place with the agent named chosen.</param>
     /// <param name="import">3c's import flow into the place; true when something was imported.</param>
-    public AgentsViewModel(ThreadServices services, Func<ThreadSource> place, Func<ThreadSource, string, Task> tryInThread, Func<ThreadSource, Task<bool>> import)
+    /// <param name="sources">The skills manager's flows: From a file, From a Git address, Import again and Export's chooser (feature 0012).</param>
+    public AgentsViewModel(
+        ThreadServices services, Func<ThreadSource> place, Func<ThreadSource, string, Task> tryInThread, Func<ThreadSource, Task<bool>> import, ISkillSources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
         _place = place;
         _tryInThread = tryInThread;
         _import = import;
+        _sources = sources;
         _select = new RelayCommand<DefinitionRowViewModel>(row => _ = SelectAsync(row!));
         _selectFile = new RelayCommand<SkillFileRowViewModel>(row => SelectFile(row!));
         SaveKeyCap = services.Keyboard.Describe(SaveChord);
@@ -578,6 +581,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(ShownPath));
         OnPropertyChanged(nameof(ShowsNoCarrier));
+        FillManager(folder);
         MarkFiles();
     }
 

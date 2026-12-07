@@ -16,7 +16,7 @@ namespace Saffron.Platform.Linux.Files;
 /// </para>
 /// The real dialog needs a person: the owner checks it by hand (<c>owner-run-2c.sh --dialog</c>).
 /// </summary>
-public sealed partial class Gtk4FolderPicker(ILogger<Gtk4FolderPicker> logger) : IFolderPicker
+public sealed partial class Gtk4FolderPicker(ILogger<Gtk4FolderPicker> logger) : IFolderPicker, IFileChooser
 {
     private const string PortalRoot = "/run/user/";
     private const string PortalDocuments = "/doc/";
@@ -31,18 +31,32 @@ public sealed partial class Gtk4FolderPicker(ILogger<Gtk4FolderPicker> logger) :
         _dispatcher = dispatcher;
     }
 
-    public async Task<string?> PickFolderAsync(CancellationToken cancellationToken)
+    public Task<string?> PickFolderAsync(CancellationToken cancellationToken) => PickAsync(dialog => dialog.SelectFolderAsync(_window!), cancellationToken);
+
+    /// <summary>A skill's package to import (feature 0012): <c>Gtk.FileDialog</c>'s <c>open</c>, by the same rules as a folder.</summary>
+    public Task<string?> PickFileAsync(CancellationToken cancellationToken) => PickAsync(dialog => dialog.OpenAsync(_window!), cancellationToken);
+
+    /// <summary>Where Export writes (feature 0012): <c>Gtk.FileDialog</c>'s <c>save</c>, starting from <paramref name="suggestedName"/>.</summary>
+    public Task<string?> PickSaveFileAsync(string suggestedName, CancellationToken cancellationToken) => PickAsync(
+        dialog =>
+        {
+            dialog.SetInitialName(suggestedName);
+            return dialog.SaveAsync(_window!);
+        },
+        cancellationToken);
+
+    private async Task<string?> PickAsync(Func<Gtk.FileDialog, Task<Gio.File?>> show, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_window is not { } window || _dispatcher is not { } dispatcher)
+        if (_window is null || _dispatcher is not { } dispatcher)
         {
             NoWindow(logger);
             return null;
         }
 
         string? path = dispatcher.IsDispatchRequired
-            ? await dispatcher.DispatchAsync(() => ShowAsync(window)).ConfigureAwait(false)
-            : await ShowAsync(window).ConfigureAwait(false);
+            ? await dispatcher.DispatchAsync(() => ShowAsync(show)).ConfigureAwait(false)
+            : await ShowAsync(show).ConfigureAwait(false);
         string? accepted = Accept(path);
         Picked(logger, path is null ? "cancelled" : accepted is null ? "refused" : "chosen");
         return accepted;
@@ -61,14 +75,14 @@ public sealed partial class Gtk4FolderPicker(ILogger<Gtk4FolderPicker> logger) :
         return portal ? null : path;
     }
 
-    private async Task<string?> ShowAsync(Gtk.Window window)
+    private async Task<string?> ShowAsync(Func<Gtk.FileDialog, Task<Gio.File?>> show)
     {
         Gtk.FileDialog dialog = Gtk.FileDialog.New();
         dialog.SetModal(true);
         try
         {
-            Gio.File? folder = await dialog.SelectFolderAsync(window).ConfigureAwait(true);
-            return folder?.GetPath();
+            Gio.File? chosen = await show(dialog).ConfigureAwait(true);
+            return chosen?.GetPath();
         }
         catch (GLib.GException)
         {

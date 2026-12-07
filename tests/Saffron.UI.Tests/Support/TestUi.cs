@@ -294,11 +294,20 @@ public sealed class Harness : IDisposable
 }
 
 /// <summary>The OS folder chooser with the user's answer set in advance. Null is Cancel.</summary>
-public sealed class TestFolderPicker : Saffron.Contracts.Workspace.IFolderPicker
+public sealed class TestFolderPicker : Saffron.Contracts.Workspace.IFolderPicker, Saffron.Contracts.Workspace.IFileChooser
 {
     private int _opened;
 
     public string? Answer { get; set; }
+
+    /// <summary>What a file pick answers (feature 0012).</summary>
+    public string? FileAnswer { get; set; }
+
+    /// <summary>What a save pick answers.</summary>
+    public string? SaveAnswer { get; set; }
+
+    /// <summary>Every name a save pick suggested.</summary>
+    public List<string> Suggested { get; } = [];
 
     public int Opened => Volatile.Read(ref _opened);
 
@@ -306,5 +315,18 @@ public sealed class TestFolderPicker : Saffron.Contracts.Workspace.IFolderPicker
     {
         Interlocked.Increment(ref _opened);
         return Task.FromResult(Answer);
+    }
+
+    public Task<string?> PickFileAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _opened);
+        return Task.FromResult(FileAnswer);
+    }
+
+    public Task<string?> PickSaveFileAsync(string suggestedName, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _opened);
+        Suggested.Add(suggestedName);
+        return Task.FromResult(SaveAnswer);
     }
 }

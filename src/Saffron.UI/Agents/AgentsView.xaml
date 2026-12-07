@@ -26,7 +26,32 @@
             </HorizontalStackLayout>
 
             <!-- View: Form (slice 8, not available) and Markdown (pressed); every segment is weight 500 (DQ-93). -->
-            <!-- A skill's header has its name and folder only: Duplicate and Export are a later slice (feature 0011). -->
+            <!-- A skill's header (feature 0012): Duplicate and Export, the frame's raised buttons, where an agent has View and Try. -->
+            <HorizontalStackLayout Grid.Column="1" Grid.ColumnSpan="2" Spacing="{x:Static d:Metrics+Skills.HeaderButtonGap}" VerticalOptions="Center"
+                                   IsVisible="{Binding IsSkill}">
+            <c:ContentButton Variant="Raised" d:DesignId.Id="button:Duplicate" VerticalOptions="Center"
+                             Command="{Binding DuplicateCommand}" SemanticProperties.Description="{x:Static a:AgentsViewModel.DuplicateButton}">
+                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                        Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{x:Static a:AgentsViewModel.DuplicateButton}" Style="{StaticResource Text.BodyMedium}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </c:ContentButton>
+            <c:ContentButton Variant="Raised" d:DesignId.Id="button:Export" VerticalOptions="Center"
+                             Command="{Binding ExportCommand}" SemanticProperties.Description="{x:Static a:AgentsViewModel.ExportButton}">
+                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                        Padding="{x:Static d:Metrics+ApprovalCard.RaisedPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{x:Static a:AgentsViewModel.ExportButton}" Style="{StaticResource Text.BodyMedium}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                </Border>
+            </c:ContentButton>
+            </HorizontalStackLayout>
             <Border Grid.Column="1" d:DesignId.Id="div:View" StrokeThickness="0" VerticalOptions="Center" IsVisible="{Binding IsAgent}"
                     Padding="{x:Static d:Metrics+Agents.ViewGroupPadding}"
                     BackgroundColor="{DynamicResource Color.SurfaceRaised}"
@@ -88,29 +113,57 @@
             <!-- The label's row is whole, so the editor sits on a whole pixel (Metrics.Agents.FieldLabelHeight). -->
             <Grid Grid.Column="0" Padding="{x:Static d:Metrics+Agents.BodyPadding}" RowSpacing="{x:Static d:Metrics+Agents.FieldGap}">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="{x:Static d:Metrics+Agents.FieldLabelRow}" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Label Grid.Row="0" Text="{Binding EditorLabel}" Style="{StaticResource Text.CaptionMedium}"
+                <Label Grid.Row="0" Text="{Binding EditorLabel}" Style="{StaticResource Text.CaptionMedium}" HeightRequest="{x:Static d:Metrics+Agents.FieldLabelHeight}"
                        TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" IsVisible="{Binding IsAgent}" />
                 <!-- A skill (Skills frame, feature 0011): "Agents that carry it" and their chips; its files are in the box. -->
-                <VerticalStackLayout Grid.Row="0" Spacing="{x:Static d:Metrics+Skills.CarriedGap}" IsVisible="{Binding IsSkill}"
+                <VerticalStackLayout x:Name="CarriedBlock" Grid.Row="0" Spacing="{x:Static d:Metrics+Skills.CarriedGap}" IsVisible="{Binding IsSkill}"
                                      Margin="{x:Static d:Metrics+Skills.CarriedMargin}">
                     <Label Text="{x:Static a:AgentsViewModel.CarriedByLabel}" Style="{StaticResource Text.CaptionMedium}"
                            TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" SemanticProperties.HeadingLevel="Level2" />
-                    <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding CarriedBy}">
-                        <BindableLayout.ItemTemplate>
-                            <DataTemplate x:DataType="x:String">
-                                <Border StrokeThickness="{x:Static d:Metrics+Skills.ChipBorder}" Stroke="{DynamicResource Color.BorderColor}"
-                                        Padding="{x:Static d:Metrics+Skills.ChipPadding}" Margin="{x:Static d:Metrics+Skills.ChipMargin}">
-                                    <Border.StrokeShape>
-                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.ChipRadius}" />
-                                    </Border.StrokeShape>
-                                    <Label Text="{Binding .}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
-                                </Border>
-                            </DataTemplate>
-                        </BindableLayout.ItemTemplate>
+                    <!-- The chips, then the dashed Add chip (feature 0012, section 7), which opens the list of agents that could carry it. -->
+                    <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding CarrierChips}">
+                        <BindableLayout.ItemTemplateSelector>
+                            <a:CarrierChipTemplates>
+                                <a:CarrierChipTemplates.Agent>
+                                    <!-- The 6 after and under each chip is the item's padding: the GTK backend's FlexLayout counts an
+                                         item's margin twice, which put the chips 12 apart. -->
+                                    <DataTemplate x:DataType="a:CarrierChip">
+                                        <ContentView Padding="{x:Static d:Metrics+Skills.ChipMargin}">
+                                        <Border StrokeThickness="{x:Static d:Metrics+Skills.ChipBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                                Padding="{x:Static d:Metrics+Skills.ChipPadding}">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.ChipRadius}" />
+                                            </Border.StrokeShape>
+                                            <Label Text="{Binding Name}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
+                                        </Border>
+                                        </ContentView>
+                                    </DataTemplate>
+                                </a:CarrierChipTemplates.Agent>
+                                <a:CarrierChipTemplates.Add>
+                                    <DataTemplate x:DataType="a:CarrierChip">
+                                        <ContentView Padding="{x:Static d:Metrics+Skills.ChipMargin}">
+                                        <c:ContentButton Variant="SmallToggle" d:DesignId.Id="button:Add"
+                                                         Command="{Binding Command}"
+                                                         SemanticProperties.Description="{x:Static a:AgentsViewModel.AddCarrierTitle}">
+                                            <Border StrokeThickness="{x:Static d:Metrics+Skills.ChipBorder}" Stroke="{DynamicResource Color.TextSecondary}"
+                                                    StrokeDashArray="{x:Static d:Metrics+Skills.AddChipDashes}"
+                                                    Padding="{x:Static d:Metrics+Skills.ChipPadding}">
+                                                <Border.StrokeShape>
+                                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.ChipRadius}" />
+                                                </Border.StrokeShape>
+                                                <Label Text="{x:Static a:AgentsViewModel.AddCarrierButton}" Style="{StaticResource Text.Caption}"
+                                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                                            </Border>
+                                        </c:ContentButton>
+                                        </ContentView>
+                                    </DataTemplate>
+                                </a:CarrierChipTemplates.Add>
+                            </a:CarrierChipTemplates>
+                        </BindableLayout.ItemTemplateSelector>
                     </FlexLayout>
                     <Label Text="{x:Static a:AgentsViewModel.NotCarried}" Style="{StaticResource Text.Caption}"
                            TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsNoCarrier}" />
@@ -274,13 +327,14 @@
                 </Grid>
             </Grid>
 
-            <!-- A skill's right column (Skills frame, feature 0011): Import a skill, From a folder and the frame's sentence.
-                 From a file, From a Git address, Where this one came from and Safety are later slices. -->
+            <!-- A skill's right column (Skills frame; features 0011 and 0012): Import a skill with its three sources and the
+                 frame's sentence, Where this one came from with Import again, and Safety's switch. -->
             <Grid Grid.Column="1" d:DesignId.Id="aside:Import and origin" WidthRequest="{x:Static d:Metrics+Skills.AsideWidth}"
                   IsVisible="{Binding IsSkill}">
                 <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="Start"
                          Color="{DynamicResource Color.BorderColor}" />
-                <VerticalStackLayout Padding="{x:Static d:Metrics+Agents.AsidePadding}" Spacing="{x:Static d:Metrics+Skills.ImportGap}">
+                <VerticalStackLayout Padding="{x:Static d:Metrics+Agents.AsidePadding}" Spacing="{x:Static d:Metrics+Agents.AsideGap}">
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.ImportGap}">
                     <Label d:DesignId.Id="h2:Import a skill" Text="{x:Static a:AgentsViewModel.ImportSkillLabel}"
                            Style="{StaticResource Text.SectionLabel}"
                            TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
@@ -306,8 +360,156 @@
                             </Grid>
                         </Border>
                     </c:ContentButton>
+                    <c:ContentButton Variant="Raised" d:DesignId.Id="button:From a file" Command="{Binding ImportFromFileCommand}"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.FromFileTitle}"
+                                     SemanticProperties.Hint="{x:Static a:AgentsViewModel.FromFileDetail}">
+                        <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+Skills.OptionPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.OptionRadius}" />
+                            </Border.StrokeShape>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Skills.OptionGap}">
+                                <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Skills.OptionTextGap}">
+                                    <Label Text="{x:Static a:AgentsViewModel.FromFileTitle}" Style="{StaticResource Text.BodyMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{x:Static a:AgentsViewModel.FromFileDetail}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <Path Grid.Column="1" c:Icon.Data="{x:Static c:IconPaths.ChevronRight}"
+                                      c:Icon.Size="{x:Static d:Metrics+Skills.ChevronSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Skills.ChevronStroke}"
+                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+                    </c:ContentButton>
+                    <c:ContentButton Variant="Raised" d:DesignId.Id="button:From a Git address" Command="{Binding ShowGitAddressCommand}"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.FromGitTitle}"
+                                     SemanticProperties.Hint="{x:Static a:AgentsViewModel.FromGitDetail}">
+                        <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+Skills.OptionPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.OptionRadius}" />
+                            </Border.StrokeShape>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Skills.OptionGap}">
+                                <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Skills.OptionTextGap}">
+                                    <Label Text="{x:Static a:AgentsViewModel.FromGitTitle}" Style="{StaticResource Text.BodyMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{x:Static a:AgentsViewModel.FromGitDetail}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <Path Grid.Column="1" c:Icon.Data="{x:Static c:IconPaths.ChevronRight}"
+                                      c:Icon.Size="{x:Static d:Metrics+Skills.ChevronSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Skills.ChevronStroke}"
+                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+                    </c:ContentButton>
+                    <!-- The address and the folder inside it, typed under the option (DQ-116): Enter in either imports. -->
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.GitBoxGap}" IsVisible="{Binding IsEnteringGitAddress}">
+                        <Entry Text="{Binding GitAddress, Mode=TwoWay}" Style="{StaticResource Control.FilterField}"
+                               c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
+                               Placeholder="{x:Static a:AgentsViewModel.GitAddressPlaceholder}"
+                               SemanticProperties.Description="{x:Static a:AgentsViewModel.GitAddressLabel}"
+                               ReturnCommand="{Binding ConfirmGitImportCommand}" />
+                        <Entry Text="{Binding GitFolder, Mode=TwoWay}" Style="{StaticResource Control.FilterField}"
+                               c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
+                               Placeholder="{x:Static a:AgentsViewModel.GitFolderPlaceholder}"
+                               SemanticProperties.Description="{x:Static a:AgentsViewModel.GitFolderLabel}"
+                               ReturnCommand="{Binding ConfirmGitImportCommand}" />
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.SaveLineGap}">
+                            <Button Text="{x:Static a:AgentsViewModel.GitImportButton}" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                    Command="{Binding ConfirmGitImportCommand}"
+                                    SemanticProperties.Description="{x:Static a:AgentsViewModel.GitImportButton}" />
+                            <Button Text="{x:Static a:AgentsViewModel.CancelButton}" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
+                                    Command="{Binding CancelGitAddressCommand}"
+                                    SemanticProperties.Description="{x:Static a:AgentsViewModel.CancelButton}" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
                     <Label Text="{Binding ImportSkillNote}" Style="{StaticResource Text.CaptionLoose}"
                            TextColor="{DynamicResource Color.TextSecondary}" />
+                </VerticalStackLayout>
+
+                <!-- Where this one came from (feature 0012, section 4): the source as the user knows it, or "Not imported". -->
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="0">
+                    <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                             Color="{DynamicResource Color.BorderColor}" VerticalOptions="Start" />
+                    <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+Agents.AsideSectionPadding}"
+                                         Spacing="{x:Static d:Metrics+Agents.AsideSectionGap}">
+                        <Label d:DesignId.Id="h2:Where this one came from" Text="{x:Static a:AgentsViewModel.OriginLabel}" HeightRequest="{x:Static d:Metrics+Skills.SectionLabelHeight}"
+                               Style="{StaticResource Text.SectionLabel}"
+                               TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                        <Label Text="{Binding OriginText}" Style="{StaticResource Text.Mono12}" TextColor="{DynamicResource Color.TitleInk}"
+                               LineBreakMode="TailTruncation" MaxLines="1" IsVisible="{Binding HasOrigin}" />
+                        <Label Text="{x:Static a:AgentsViewModel.NotImported}" Style="{StaticResource Text.Caption}"
+                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsNotImported}" />
+                        <HorizontalStackLayout IsVisible="{Binding CanImportAgain}">
+                            <c:ContentButton Variant="Raised" d:DesignId.Id="button:Import again to update" Command="{Binding ImportAgainCommand}"
+                                             SemanticProperties.Description="{x:Static a:AgentsViewModel.ImportAgainButton}">
+                                <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                        Padding="{x:Static d:Metrics+Agents.SmallButtonPadding}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                                    </Border.StrokeShape>
+                                    <Label Text="{x:Static a:AgentsViewModel.ImportAgainButton}" Style="{StaticResource Text.CaptionMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" />
+                                </Border>
+                            </c:ContentButton>
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </Grid>
+
+                <!-- Safety (feature 0012, section 8): Ask before running its scripts, the sentence about its code, the switch. -->
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="0">
+                    <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}"
+                             Color="{DynamicResource Color.BorderColor}" VerticalOptions="Start" />
+                    <VerticalStackLayout Grid.Row="1" Padding="{x:Static d:Metrics+Agents.AsideSectionPadding}"
+                                         Spacing="{x:Static d:Metrics+Agents.AsideDiskGap}">
+                        <Label d:DesignId.Id="h2:Safety" Text="{x:Static a:AgentsViewModel.SafetyLabel}" HeightRequest="{x:Static d:Metrics+Skills.SectionLabelHeight}"
+                               Style="{StaticResource Text.SectionLabel}"
+                               TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Skills.SafetyRowGap}">
+                            <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Skills.SafetyTextGap}">
+                                <Label Text="{x:Static a:AgentsViewModel.AskScriptsLabel}" Style="{StaticResource Text.BodyMedium}"
+                                       TextColor="{DynamicResource Color.TitleInk}" />
+                                <Label Text="{Binding ScriptsSentence}" Style="{StaticResource Text.CaptionWrap}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                            </VerticalStackLayout>
+                            <!-- The frame's switch: primary with the thumb right when on; surface-raised with it left when off (DQ-121). -->
+                            <c:ContentButton Grid.Column="1" Variant="SmallToggle" d:DesignId.Id="button:switch" VerticalOptions="Start"
+                                             Command="{Binding ToggleScriptsCommand}"
+                                             SemanticProperties.Description="{x:Static a:AgentsViewModel.AskScriptsLabel}"
+                                             SemanticProperties.Hint="{Binding ScriptsSwitchState}">
+                                <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Skills.SwitchWidth}"
+                                        HeightRequest="{x:Static d:Metrics+Skills.SwitchHeight}"
+                                        Padding="{x:Static d:Metrics+Skills.SwitchPadding}"
+                                        BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.SwitchRadius}" />
+                                    </Border.StrokeShape>
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding AsksBeforeScripts}" Value="True">
+                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Primary}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Skills.SwitchThumb}"
+                                            HeightRequest="{x:Static d:Metrics+Skills.SwitchThumb}" HorizontalOptions="Start"
+                                            BackgroundColor="{DynamicResource Color.SwitchThumb}">
+                                        <Border.StrokeShape>
+                                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.SwitchThumbRadius}" />
+                                        </Border.StrokeShape>
+                                        <Border.Triggers>
+                                            <DataTrigger TargetType="Border" Binding="{Binding AsksBeforeScripts}" Value="True">
+                                                <Setter Property="HorizontalOptions" Value="End" />
+                                            </DataTrigger>
+                                        </Border.Triggers>
+                                    </Border>
+                                </Border>
+                            </c:ContentButton>
+                        </Grid>
+                    </VerticalStackLayout>
+                </Grid>
                 </VerticalStackLayout>
             </Grid>
 
@@ -354,5 +556,9 @@
             </VerticalStackLayout>
             </Grid>
         </Grid>
+
+        <!-- The Add chip's list of agents (feature 0012, section 7), over the page under the agents that carry it. -->
+        <c:Popover Grid.Row="0" Grid.RowSpan="3" Side="Below" Anchor="{x:Reference CarriedBlock}"
+                   List="{Binding CarrierMenu}" IsOpen="{Binding IsCarrierMenuOpen}" DismissCommand="{Binding CloseCarrierMenuCommand}" />
     </Grid>
 </ContentView>
