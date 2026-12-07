@@ -149,6 +149,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public const string NothingOpen = "Choose an agent or a skill.";
 
+    /// <summary>A chosen file that does not open, when its row gives no reason of its own.</summary>
+    public const string FileCannotBeRead = "The file is gone, or cannot be read.";
+
     public const string DiscardTitle = "Discard changes?";
 
     public const string DiscardButton = "Discard";
@@ -283,7 +286,18 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public bool HasDocument => Document is not null;
 
-    public bool ShowsNothingOpen => Document is null;
+    /// <summary>"Choose an agent or a skill.": nothing is open, and no row was chosen whose file does not open.</summary>
+    public bool ShowsNothingOpen => Document is null && !ShowsUnreadable;
+
+    /// <summary>
+    /// Why the chosen row's file does not open (over 256 KiB, not UTF-8, a link, gone): its row's own problem, else the
+    /// destination's sentence for a file that cannot be read; shown in place of a document. Empty otherwise (review 0001, 3d M2).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsUnreadable), nameof(ShowsNothingOpen))]
+    public partial string Unreadable { get; private set; } = string.Empty;
+
+    public bool ShowsUnreadable => Unreadable.Length > 0;
 
     public bool IsAgent => Document?.Ref.Kind == DefinitionKind.Agent;
 
@@ -697,7 +711,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         foreach (DefinitionRowViewModel row in All())
         {
-            row.IsSelected = Equals(row.Ref, Document?.Ref);
+            row.IsSelected = Equals(row.Ref, Document?.Ref ?? _unreadableRef);
         }
 
         MarkChanges();
@@ -718,9 +732,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     private Task OpenAsync(DefinitionRowViewModel row) => OpenAsync(row.Ref, row.Row.Problem, Place, hidden: row.Row.Hidden);
 
     /// <summary>The definition open, or being opened: what a refresh keeps.</summary>
-    public DefinitionRef? Opened => _opening ?? Document?.Ref;
+    public DefinitionRef? Opened => _opening ?? Document?.Ref ?? _unreadableRef;
 
     private DefinitionRef? _opening;
+
+    /// <summary>The row chosen whose file does not open: it stays selected, and <see cref="Unreadable"/> says why (review 0001, 3d M2).</summary>
+    private DefinitionRef? _unreadableRef;
 
     /// <summary>The place the open document was read from: Save, Reload and Try act there, whatever the list shows (infosec 3d, M-1).</summary>
     private ThreadSource? _documentPlace;
@@ -757,8 +774,12 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
             if (document is null)
             {
+                // The row stays chosen and says why, without a document (review 0001, 3d M2).
                 Close();
-                Status = "The file is gone, or cannot be read.";
+                _unreadableRef = definition;
+                // A hiding, or the problem of a skill whose other file this is, does not say why this file does not open.
+                Unreadable = hidden || file is not null ? FileCannotBeRead : rowProblem ?? FileCannotBeRead;
+                Mark();
                 return;
             }
 
@@ -782,6 +803,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     private void Load(DefinitionDocument document, string? rowProblem)
     {
+        _unreadableRef = null;
+        Unreadable = string.Empty;
         _documentProblem = document.Problem;
         _documentProblemLine = document.Problem is null ? null : document.ProblemLine;
         _savedText = document.Text;
@@ -816,6 +839,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         Interlocked.Increment(ref _loads);
         _opening = null;
         _documentPlace = null;
+        _unreadableRef = null;
+        Unreadable = string.Empty;
         _rowProblem = null;
         _rowHidden = false;
         _savedText = string.Empty;

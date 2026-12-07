@@ -108,6 +108,11 @@
                TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" VerticalOptions="Center"
                IsVisible="{Binding ShowsNothingOpen}" />
 
+        <!-- A chosen row whose file does not open: why, in the same place (review 0001, 3d M2). -->
+        <Label Grid.Row="2" Text="{Binding Unreadable}" Style="{StaticResource Text.BodyWrap}" Padding="{x:Static d:Metrics+Agents.BodyPadding}"
+               TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" VerticalOptions="Center"
+               HorizontalTextAlignment="Center" IsVisible="{Binding ShowsUnreadable}" />
+
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="0" IsVisible="{Binding HasDocument}">
             <!-- The Markdown view: the whole file in the frame's instructions box, filling the column. -->
             <!-- The label's row is whole, so the editor sits on a whole pixel (Metrics.Agents.FieldLabelHeight). -->

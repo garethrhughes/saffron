@@ -469,6 +469,52 @@ public sealed class AgentsDestinationTests : IDisposable
         (agents.Status, agents.CanTry).ShouldBe((string.Empty, true));
     }
 
+    /// <summary>Review 0001, 3d M2: an agent listed but not readable (over 256 KiB, not UTF-8, a link) opened to nothing.</summary>
+    [Fact]
+    public async Task A_listed_agent_that_cannot_be_read_stays_chosen_and_says_why_without_a_file()
+    {
+        DefinitionRef big = new(DefinitionKind.Agent, "big", AgentOrigin.Project);
+        const string why = "big.md: The file could not be read.";
+        Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(big, null, why)] };
+        await ShowAsync();
+        DefinitionRowViewModel row = Agents.Agents.Single(entry => entry.Ref == big);
+
+        row.SelectCommand.Execute(row);
+        await _harness.Ui.Until(() => Agents.Document is null);
+
+        (row.IsSelected, Agents.ShowsNothingOpen, Agents.ShowsUnreadable, Agents.Unreadable).ShouldBe((true, false, true, why));
+    }
+
+    /// <summary>Review 0001, 3d M2: a file gone since the list was read says the destination's own sentence for it.</summary>
+    [Fact]
+    public async Task A_listed_agent_gone_since_the_list_was_read_says_so()
+    {
+        DefinitionRef gone = new(DefinitionKind.Agent, "gone", AgentOrigin.Project);
+        Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(gone, null, null)] };
+        await ShowAsync();
+        DefinitionRowViewModel row = Agents.Agents.Single(entry => entry.Ref == gone);
+
+        row.SelectCommand.Execute(row);
+        await _harness.Ui.Until(() => Agents.Document is null);
+
+        (row.IsSelected, Agents.ShowsUnreadable, Agents.Unreadable).ShouldBe((true, true, "The file is gone, or cannot be read."));
+    }
+
+    /// <summary>Review 0001, 3d M2: a hiding is not why a file does not open, so it is not said as the reason.</summary>
+    [Fact]
+    public async Task A_hidden_agent_whose_file_cannot_be_read_says_the_file_cannot_be_read()
+    {
+        DefinitionRef hidden = new(DefinitionKind.Agent, "developer", AgentOrigin.EveryProject);
+        Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(hidden, null, "Hidden by this project's agent of the same name.", Hidden: true)] };
+        await ShowAsync();
+        DefinitionRowViewModel row = Agents.Agents.Single(entry => entry.Ref == hidden);
+
+        row.SelectCommand.Execute(row);
+        await _harness.Ui.Until(() => Agents.Document is null);
+
+        Agents.Unreadable.ShouldBe(AgentsViewModel.FileCannotBeRead);
+    }
+
     [Theory]
     [InlineData(DefinitionSaveRefusal.NameTaken, "already there")]
     [InlineData(DefinitionSaveRefusal.Gone, "no longer there")]
