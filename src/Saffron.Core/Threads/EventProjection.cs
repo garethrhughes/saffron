@@ -21,11 +21,14 @@ public static class EventProjection
     /// <summary>The most items of one returned list the thread draws.</summary>
     public const int MaxShownLines = 50;
 
-    /// <summary>The most lines of a reply's JSON the returned block's { } JSON view draws (as L-3: a long reply cannot hold up the window).</summary>
+    /// <summary>
+    /// The most lines of the returned JSON (the declared output the agent returned, written again indented; not the reply's
+    /// own text) the returned block's { } JSON view draws (as L-3: a long one cannot hold up the window).
+    /// </summary>
     public const int MaxJsonLines = 400;
 
     /// <summary>
-    /// The most characters of a reply's JSON the { } JSON view draws, 64 KiB: a reply of few but very long lines cannot
+    /// The most characters of the returned JSON the { } JSON view draws, 64 KiB: returned JSON of few but very long lines cannot
     /// hold up the window either (infosec review of the third round, I-2).
     /// </summary>
     public const int MaxJsonCharacters = 64 * 1024;
@@ -196,7 +199,7 @@ public static class EventProjection
                 Shown(Scalar(property.Value)),
                 types.TryGetValue(parent + NestedSeparator + property.Name, out string? nested) && ValueKindOf(nested) is ReturnedValueKind.Value or ReturnedValueKind.Paths))];
 
-    /// <summary>The reply indented two spaces; past <see cref="MaxJsonLines"/>, cut with a line that counts the rest.</summary>
+    /// <summary>The returned JSON indented two spaces; past <see cref="MaxJsonLines"/>, cut with a line that counts the rest.</summary>
     private static string IndentedOf(JsonElement output)
     {
         using MemoryStream buffer = new();

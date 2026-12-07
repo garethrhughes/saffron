@@ -18,6 +18,9 @@ public sealed partial class GitTool
     /// <summary>The pairs of snapshots (store, scope and the two commits) whose rename search ran out of time: listed without one.</summary>
     private readonly ConcurrentDictionary<string, bool> _listedWithoutRenames = new(StringComparer.Ordinal);
 
+    /// <summary>The pairs listed with a rename search: they keep that form (review 0001, design answers n-1).</summary>
+    private readonly ConcurrentDictionary<string, bool> _listedWithRenames = new(StringComparer.Ordinal);
+
     public async Task<ChangeList> ListChangesAsync(SnapshotPlace place, string fromCommit, string toCommit, int mostFiles, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
@@ -29,12 +32,17 @@ public sealed partial class GitTool
         string pair = string.Join('\0', place.StoreDirectory, place.Scope, fromCommit, toCommit);
         bool findRenames = !_listedWithoutRenames.ContainsKey(pair);
         GitRun listed = await ListAsync(git, store, fromCommit, toCommit, findRenames, cancellationToken).ConfigureAwait(false);
-        if (findRenames && listed.TimedOut)
+        if (findRenames && listed.TimedOut && !_listedWithRenames.ContainsKey(pair))
         {
             // Infosec M-1: looking for renames ran past the budget. The pair is listed without it, now and from now on, so
-            // the entries keep their places (a file's id is its place in the list).
+            // the entries keep their places (a file's id is its place in the list). A pair already listed with renames is
+            // not switched: the same place would be another file, and the search running out of time is the list's failure.
             _listedWithoutRenames.TryAdd(pair, true);
             listed = await ListAsync(git, store, fromCommit, toCommit, findRenames: false, cancellationToken).ConfigureAwait(false);
+        }
+        else if (findRenames && listed.Succeeded)
+        {
+            _listedWithRenames.TryAdd(pair, true);
         }
 
         if (listed is { OutputTooLarge: true, TimedOut: false })
@@ -97,8 +105,8 @@ public sealed partial class GitTool
 
         try
         {
-            // Infosec L-1: a literal path also matches a folder of that name. A patch with more sections than its own file has
-            // (two for a change of type, Z2d-7) holds another file's lines, and is not shown as this file's.
+            // Infosec L-1: a literal path also matches a folder of that name. Sections past the file's own (two for a change
+            // of type, Z2d-7) hold another file's lines, and are not read as this file's (review 0001, design answers m-2).
             int mostSections = entry.Change == RawChange.TypeChanged ? 2 : 1;
             ParsedPatch parsed = PatchParser.Parse(patch.Output, limits.MostLines, cut, mostSections);
             return new FilePatch(parsed.Binary, oldBytes, newBytes, TooLarge: false, parsed.Binary ? [] : parsed.Lines, parsed.Binary ? 0 : parsed.TotalLines, TotalIsAtLeast: cut);

@@ -1,3 +1,4 @@
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Controls;
 using Saffron.UI.Controls;
 using Shouldly;
@@ -27,5 +28,20 @@ public sealed class VirtualListSidewaysTests
 
         down.ScrollSideways(57.6).ShouldBeFalse();
         down.IsCutAtRight.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_fade_shows_while_rows_reach_past_the_right_edge_and_not_when_they_fit()
+    {
+        // DQ-70 (review 0001, design answers gaps): the 24 px fade follows IsCutAtRight. Where it draws is a visual check.
+        VirtualList wide = new() { ScrollsSideways = true, ContentWidth = 900 };
+        VirtualList fits = new() { ScrollsSideways = true, ContentWidth = 300 };
+        int changes = 0;
+        wide.CutAtRightChanged += () => changes++;
+
+        ((IView)wide).Arrange(new Rect(0, 0, 400, 300));
+        ((IView)fits).Arrange(new Rect(0, 0, 400, 300));
+
+        (wide.IsCutAtRight, fits.IsCutAtRight, changes).ShouldBe((true, false, 1));
     }
 }

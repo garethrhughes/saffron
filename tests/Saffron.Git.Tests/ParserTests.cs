@@ -142,14 +142,17 @@ public sealed class ParserTests
     }
 
     [Fact]
-    public void A_patch_with_more_sections_than_its_file_has_is_refused()
+    public void A_patch_with_more_sections_than_its_file_has_keeps_its_own_and_none_of_the_rest()
     {
-        // Infosec L-1: the file "docs" deleted and "docs/run.sh" added, both matched by the path "docs".
+        // Infosec L-1: the file "docs" deleted and "docs/run.sh" added, both matched by the path "docs". Git writes the
+        // file's own section first (a file sorts before a folder of its name), so the file shows its own lines and
+        // none of another file's (review 0001, design answers m-2: it was "can no longer be read").
         string patch = "diff --git a/docs b/docs\ndeleted file mode 100644\n--- a/docs\n+++ /dev/null\n@@ -1 +0,0 @@\n-a file\n"
             + "diff --git a/docs/run.sh b/docs/run.sh\nnew file mode 100755\n--- /dev/null\n+++ b/docs/run.sh\n@@ -0,0 +1 @@\n+#!/bin/sh\n";
 
-        Should.Throw<FormatException>(() => PatchParser.Parse(Bytes(patch), 100, cut: false));
-        Should.Throw<FormatException>(() => PatchParser.Parse(Bytes(patch + patch), 100, cut: false, mostSections: 2));
+        PatchParser.Parse(Bytes(patch), 100, cut: false).ShouldBe(
+            new ParsedPatch(false, [new PatchLine(PatchMarkers.Hunk, "@@ -1 +0,0 @@", 1, 0), new PatchLine(PatchMarkers.Removed, "a file", 1, null)], 2), Same);
+        PatchParser.Parse(Bytes(patch + patch), 100, cut: false, mostSections: 2).TotalLines.ShouldBe(4);
     }
 
     [Fact]

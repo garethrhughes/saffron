@@ -472,6 +472,42 @@ public sealed class DiffTests : IDisposable
     }
 
     /// <summary>
+    /// Review 0001, design answers n-1: a pair once listed with renames keeps that form. A file's id is its place in the
+    /// list, and an id outlives its list (the file is found by listing the pair again), so a later search that runs out of
+    /// time fails rather than listing the pair in the other form, where the same place is another file.
+    /// </summary>
+    [Fact]
+    public async Task A_pair_listed_with_renames_is_never_listed_again_without_them()
+    {
+        string slow = _sandbox.Combine("slow-renames");
+        string real = ExecutableSearch.Find("git", _sandbox.PathValue)!;
+        string script = _sandbox.Combine("bin", "git");
+        Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+        GitSandbox.WriteExecutable(script, $$"""
+            #!/bin/sh
+            case " $* " in
+              *" -M "*) if [ -e '{{slow}}' ]; then sleep 3; fi;;
+            esac
+            exec '{{real}}' "$@"
+
+            """);
+        (GitTool tool, SnapshotPlace place, string from, string to, _) = await AroundAsync(
+            repository => File.WriteAllText(Path.Combine(repository, "moved.txt"), "moved, not edited\n"),
+            repository => File.Move(Path.Combine(repository, "moved.txt"), Path.Combine(repository, "renamed.txt")),
+            options => options with
+            {
+                DiffTimeout = TimeSpan.FromSeconds(1),
+                FindExecutable = (_, _) => script,
+                ReadFirstBytes = _ => [0x7F, (byte)'E', (byte)'L', (byte)'F'],
+            });
+        (await tool.ListChangesAsync(place, from, to, 2000, Token)).Entries.Select(entry => entry.Change).ShouldBe([RawChange.Renamed]);
+
+        await File.WriteAllTextAsync(slow, string.Empty, Token);
+
+        await Should.ThrowAsync<GitOperationException>(() => tool.ListChangesAsync(place, from, to, 2000, Token));
+    }
+
+    /// <summary>
     /// Infosec L-1: a literal pathspec also matches a folder of that name, so a rename of the file <c>docs</c> with a
     /// new folder <c>docs/</c> would bring that folder's files into the rename's patch. The patch is the two blobs'.
     /// </summary>
@@ -497,9 +533,12 @@ public sealed class DiffTests : IDisposable
             [new PatchLine(PatchMarkers.Hunk, "@@ -10,3 +10,4 @@ line 9", 10, 10), new PatchLine(PatchMarkers.Added, "line 13", null, 13)]);
     }
 
-    /// <summary>Infosec L-1, the same guard on a plain patch: a deleted file <c>docs</c> whose name is now a folder's is not shown with the folder's lines.</summary>
+    /// <summary>
+    /// Infosec L-1, the same guard on a plain patch: a deleted file <c>docs</c> whose name is now a folder's is shown with
+    /// its own lines and none of the folder's (review 0001, design answers m-2: it was "can no longer be read").
+    /// </summary>
     [Fact]
-    public async Task A_patch_that_names_more_files_than_its_own_cannot_be_read()
+    public async Task A_file_turned_into_a_folder_shows_its_own_lines_and_none_of_the_folders()
     {
         (GitTool tool, SnapshotPlace place, string from, string to, _) = await AroundAsync(
             repository => File.WriteAllText(Path.Combine(repository, "docs"), "a file called docs\n"),
@@ -512,8 +551,33 @@ public sealed class DiffTests : IDisposable
 
         ChangeList list = await tool.ListChangesAsync(place, from, to, 2000, Token);
         ChangedEntry deleted = list.Entries.Single(entry => entry.Change == RawChange.Deleted);
+        FilePatch patch = await tool.ReadPatchAsync(place, from, to, deleted, Roomy, Token);
 
-        (await Should.ThrowAsync<GitOperationException>(() => tool.ReadPatchAsync(place, from, to, deleted, Roomy, Token))).Code.ShouldBe(SnapshotCodes.GitFailed);
+        patch.Lines.ShouldBe([new PatchLine(PatchMarkers.Hunk, "@@ -1 +0,0 @@", 1, 0), new PatchLine(PatchMarkers.Removed, "a file called docs", 1, null)]);
+        patch.TotalLines.ShouldBe(2);
+    }
+
+    /// <summary>The other way round: a folder turned into a file of its name shows the file's lines and none of the folder's.</summary>
+    [Fact]
+    public async Task A_folder_turned_into_a_file_shows_the_files_lines_and_none_of_the_folders()
+    {
+        (GitTool tool, SnapshotPlace place, string from, string to, _) = await AroundAsync(
+            repository =>
+            {
+                Directory.CreateDirectory(Path.Combine(repository, "docs"));
+                File.WriteAllText(Path.Combine(repository, "docs", "run.sh"), "#!/bin/sh\n");
+            },
+            repository =>
+            {
+                Directory.Delete(Path.Combine(repository, "docs"), recursive: true);
+                File.WriteAllText(Path.Combine(repository, "docs"), "a file called docs\n");
+            });
+
+        ChangeList list = await tool.ListChangesAsync(place, from, to, 2000, Token);
+        ChangedEntry added = list.Entries.Single(entry => entry.Change == RawChange.Added);
+        FilePatch patch = await tool.ReadPatchAsync(place, from, to, added, Roomy, Token);
+
+        patch.Lines.ShouldBe([new PatchLine(PatchMarkers.Hunk, "@@ -0,0 +1 @@", 0, 1), new PatchLine(PatchMarkers.Added, "a file called docs", null, 1)]);
     }
 
     /// <summary>Files whose lines differ from every other file's, about 40 bytes a line.</summary>

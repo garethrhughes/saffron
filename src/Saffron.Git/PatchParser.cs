@@ -14,7 +14,9 @@ internal sealed record ParsedPatch(bool Binary, IReadOnlyList<PatchLine> Lines, 
 /// lines before a hunk) is never parsed: it holds the path, quoted by git's own rules, and what it says is known from
 /// the raw entry. A hunk's header gives the number of lines on each side, and exactly that many are read as content,
 /// so nothing a file contains can be taken for a header: a removed line reading <c>-- a/x</c> is a removed line. A type
-/// change is two sections for one path (Z2d-7): the second section's header is skipped like the first.
+/// change is two sections for one path (Z2d-7): the second section's header is skipped like the first. A literal path
+/// also matches a folder of that name (a file turned into a folder, or back): git writes the file's own sections first,
+/// and the parse stops at the next.
 /// </summary>
 internal static class PatchParser
 {
@@ -23,8 +25,8 @@ internal static class PatchParser
     private static readonly byte[] SectionStart = "diff --git "u8.ToArray();
 
     /// <param name="cut">The output reached its bound: a last line with no newline is half a line, and is dropped.</param>
-    /// <param name="mostSections">How many files' sections the patch may hold (infosec L-1): one, or two for a change of type.</param>
-    /// <exception cref="FormatException">A hunk header that is not <c>@@ -a[,b] +c[,d] @@</c>, or more sections than <paramref name="mostSections"/>.</exception>
+    /// <param name="mostSections">How many sections are the file's own (infosec L-1): one, or two for a change of type. Any after them are another file's and are not read.</param>
+    /// <exception cref="FormatException">A hunk header that is not <c>@@ -a[,b] +c[,d] @@</c>.</exception>
     public static ParsedPatch Parse(ReadOnlySpan<byte> output, int mostLines, bool cut, int mostSections = 1)
     {
         int sections = 0;
@@ -92,12 +94,15 @@ internal static class PatchParser
             }
             else
             {
-                inHeader = true;
-                binary |= line.StartsWith(BinaryStart);
                 if (line.StartsWith(SectionStart) && ++sections > mostSections)
                 {
-                    throw new FormatException();
+                    // Another file's section (infosec L-1): git writes a file's own first, as a file sorts before a folder
+                    // of its name, so the rest is never read (review 0001, design answers m-2).
+                    break;
                 }
+
+                inHeader = true;
+                binary |= line.StartsWith(BinaryStart);
             }
         }
 

@@ -55,6 +55,25 @@ public sealed class SnapshotWriteFailureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_round_counts_a_turn_whose_end_could_not_be_recorded()
+    {
+        // Review 0001, design answers m-1 (DQ-82): the round is the turns ended, not the turn ends recorded.
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            SnapshotWorld.Write(folder, "notes.txt", "one\n");
+            _store.FailWrite = command => command.Ops.OfType<InsertSnapshot>().Any();
+        }));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        await _world.AttemptsAsync(thread, 2);
+
+        await _world.SendAsync(thread, turn: 2);
+        await _world.RowsAsync(thread, attempts: 4);
+
+        (await _world.ListAsync(thread, ChangesScope.ThisRound)).Round.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task A_turn_whose_end_could_not_be_written_takes_no_snapshot_of_it()
     {
         await _world.StartAsync();

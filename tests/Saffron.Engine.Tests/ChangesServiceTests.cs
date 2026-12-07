@@ -123,6 +123,31 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         whole.Notes.OutsideChanges.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task While_a_turn_runs_the_whole_thread_is_at_the_round_before_it()
+    {
+        // Review 0001, design answers m-1: the marker before a running turn brackets a turn that has not ended (DQ-82).
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "a.txt", "one\n")));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Checkout);
+        await _world.AttemptsAsync(thread, 2);
+        SnapshotWorld.Write(_world.Folder, "by-hand.txt", "the user's, between the thread's turns\n");
+        TurnGate hold = new();
+        Fixture.Provider.Enqueue(_world.Acting(_ => { }).Wait(hold).Emit(new TurnCompleted()));
+        try
+        {
+            (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
+            await hold.Reached;
+            await _world.AttemptsAsync(thread, 3);
+
+            (await _world.ListAsync(thread, ChangesScope.WholeThread)).Round.ShouldBe(1);
+        }
+        finally
+        {
+            hold.Release();
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -188,7 +188,13 @@ internal sealed partial class ChangesService(
             RoundOf(scope, look.Rows), MostListed: tooMany ? more : 0);
     }
 
-    /// <summary>DQ-82: the round a scope's list ends at, as the turns that have ended up to its newer snapshot.</summary>
+    /// <summary>
+    /// DQ-82: the round a scope's list ends at, as the turns that have ended up to its newer snapshot. A turn's end that
+    /// could not be recorded has no row (review 0001, design answers m-1), so the turns are also counted by the ones the
+    /// snapshots up to it bracket: the baseline and a before-turn marker carry their turn too. A newer snapshot that is
+    /// not a turn's end (the whole thread's, while a turn runs) brackets a turn that has not ended, which is left out.
+    /// Each count can only miss a turn, never add one, so the larger is taken.
+    /// </summary>
     private static int RoundOf(ChangesScope scope, SnapshotRecord[] rows)
     {
         if (SnapshotPairs.For(scope, rows) is not SnapshotPair pair)
@@ -196,7 +202,11 @@ internal sealed partial class ChangesService(
             return 0;
         }
 
-        return rows.Count(row => row.Kind == SnapshotKinds.AfterTurn && row.N <= pair.To.N);
+        SnapshotRecord[] upTo = [.. rows.Where(row => row.N <= pair.To.N)];
+        int ends = upTo.Count(row => row.Kind == SnapshotKinds.AfterTurn);
+        string? running = pair.To.Kind == SnapshotKinds.AfterTurn ? null : pair.To.StepExecutionId;
+        int turns = upTo.Select(row => row.StepExecutionId).OfType<string>().Where(turn => turn != running).Distinct(StringComparer.Ordinal).Count();
+        return Math.Max(ends, turns);
     }
 
     // More: files beyond those listed; for too many to list, the bound passed (DQ-95), 0 when the listing passed its size bound.
