@@ -265,6 +265,27 @@ public static class ImportSentences
                 fromFolder ? Title : SkillTitle,
                 [new DialogRun(fromFolder ? Reason(reason, detail, into) : SourceReason(reason, detail, into))], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
 
+    /// <summary>The most names of what was written the part-way sentence lists before it counts the rest.</summary>
+    private const int MaxPartialNames = 5;
+
+    /// <summary>An import that stopped part way (review 0001, 3c m-2): what was written, and Close.</summary>
+    public static DialogRequest PartialDialog(ImportPartial partial, ImportTarget into, bool fromFolder = true)
+    {
+        ArgumentNullException.ThrowIfNull(partial);
+        string[] written = [.. partial.Agents.Concat(partial.Skills).Select(name => Clean(name))];
+        string names = written.Length <= MaxPartialNames
+            ? string.Join(", ", written)
+            : string.Join(", ", written.Take(MaxPartialNames)) + string.Create(CultureInfo.InvariantCulture, $" and {written.Length - MaxPartialNames} more");
+
+        // DQ-B1 (placeholder for the designer): the import stopped part way, and what it wrote.
+        string sentence = $"A file couldn't be written to {Folder(into)}, so the import stopped part way. Imported: {names}.";
+        return new(fromFolder ? Title : SkillTitle, [new DialogRun(sentence)], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
+    }
+
+    /// <summary>The target folder as the sentences write it.</summary>
+    private static string Folder(ImportTarget into) =>
+        into == ImportTarget.Project ? AppIdentity.ProjectFolderName + "/" : "~/" + AppIdentity.GlobalFolderName + "/";
+
     /// <summary>Why a skill from a package, a Git address or Import again was not previewed or imported: the engine's sentence when it has one.</summary>
     public static string SourceReason(ImportRefusal reason, string? detail, ImportTarget into) => reason switch
     {
@@ -281,7 +302,7 @@ public static class ImportSentences
     {
         ImportRefusal.NothingToImport => "This folder has no agents or skills to import.",
         ImportRefusal.FolderUnreadable => "The folder could not be read" + (detail is null ? "." : $": {detail}"),
-        ImportRefusal.TargetUnwritable => $"Saffron could not write to {(into == ImportTarget.Project ? AppIdentity.ProjectFolderName + "/" : "~/" + AppIdentity.GlobalFolderName + "/")}: it, or its agents or skills folder, is a link or cannot be written." + (detail is null ? string.Empty : $" {detail}"),
+        ImportRefusal.TargetUnwritable => $"Saffron could not write to {Folder(into)}: it, or its agents or skills folder, is a link or cannot be written." + (detail is null ? string.Empty : $" {detail}"),
         ImportRefusal.SourceChanged => "The folder, or what was already imported, changed after the preview. Nothing was imported; try again.",
         ImportRefusal.AlreadySaffron => $"This is a {AppIdentity.ProjectFolderName} folder: its agents are already Saffron's. Open its project instead.",
         ImportRefusal.PreviewExpired => "The preview was more than ten minutes old. Nothing was imported; try again.",

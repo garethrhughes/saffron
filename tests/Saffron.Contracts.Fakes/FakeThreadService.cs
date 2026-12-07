@@ -266,6 +266,15 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(ImportResult);
     }
 
+    /// <summary>Every preview let go without importing, in order.</summary>
+    public List<string> DiscardedImports { get; } = [];
+
+    public Task DiscardImportAsync(string previewId, CancellationToken cancellationToken)
+    {
+        DiscardedImports.Add(previewId);
+        return Task.CompletedTask;
+    }
+
     /// <summary>What <see cref="ListDefinitionsAsync"/> returns, for every place.</summary>
     public DefinitionCatalog Definitions { get; set; } = new(null, [], []);
 

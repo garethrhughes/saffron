@@ -158,6 +158,53 @@ public sealed class DefinitionImportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Each_origin_keeps_the_sources_hash_the_written_hash_and_the_time()
+    {
+        // AC-8: the source file and its hash, the written file's hash, and the time, for each file written.
+        await _fixture.StartAsync();
+        long before = _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds();
+
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: true, Token);
+
+        string target = Path.Combine(HomeRoot, "agents", "release.md");
+        string source = Path.Combine(_source, "agents", "release.md");
+        string row = _fixture.Column($"SELECT source_hash || ' ' || written_hash || ' ' || rewritten || ' ' || imported_at FROM definition_import WHERE target = '{target}'").ShouldHaveSingleItem();
+        string[] columns = row.Split(' ');
+        columns[0].ShouldBe(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(source, Token))));
+        columns[1].ShouldBe(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(target, Token))));
+        columns[2].ShouldBe("1");
+        long.Parse(columns[3], System.Globalization.CultureInfo.InvariantCulture).ShouldBeInRange(before, _fixture.Time.GetUtcNow().ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public async Task An_import_never_writes_in_the_folder_it_reads()
+    {
+        await _fixture.StartAsync();
+        Dictionary<string, string> before = Directory.EnumerateFiles(_source, "*", SearchOption.AllDirectories).ToDictionary(file => file, File.ReadAllText);
+
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: true, Token);
+
+        Directory.EnumerateFiles(_source, "*", SearchOption.AllDirectories).ToDictionary(file => file, File.ReadAllText).ShouldBe(before, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task The_origin_of_a_file_gone_from_its_root_is_forgotten_at_the_next_import()
+    {
+        // Data inventory, "Import origins": the row goes when the next import into that root finds its target gone.
+        await _fixture.StartAsync();
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: false, Token);
+        File.Delete(Path.Combine(HomeRoot, "agents", "release.md"));
+        File.Delete(Path.Combine(_source, "agents", "release.md"));
+        Write("agents/developer.md", "---\nname: developer\ndescription: Builds it, newer.\n---\n\nNewer.\n");
+
+        await Threads.ImportAsync((await PreviewAsync()).Id, rewrite: false, Token);
+
+        _fixture.Column("SELECT target FROM definition_import ORDER BY target")
+            .Select(target => Path.GetRelativePath(HomeRoot, target).Replace(Path.DirectorySeparatorChar, '/'))
+            .ShouldBe(["agents/developer.md", "skills/engineering-rules"]);
+    }
+
+    [Fact]
     public async Task Importing_again_updates_an_unchanged_file_and_keeps_a_changed_or_foreign_one()
     {
         await _fixture.StartAsync();

@@ -297,4 +297,70 @@ public sealed class ImportAgentsTests
         harness.Folders.Opened.ShouldBe(2);
         harness.World.Threads.Imports.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task Cancel_lets_go_of_the_preview()
+    {
+        // Review 0001, 3c m-1: a preview the dialog does not import is not held for its ten minutes.
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Folders.Answer = "/home/someone/code/saffron";
+        harness.World.Threads.ImportPreview = Preview;
+
+        Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+        harness.Dialogs.Choose(0);
+
+        (await flow).ShouldBeFalse();
+        harness.World.Threads.DiscardedImports.ShouldBe(["p1"]);
+    }
+
+    [Fact]
+    public async Task Picking_another_folder_lets_go_of_the_preview_before_it()
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Folders.Answer = "/home/someone/code/saffron";
+        harness.World.Threads.ImportPreview = Preview with { Agents = [], Skills = [] };
+
+        Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+        harness.World.Threads.ImportPreview = Preview with { Id = "p2" };
+        harness.Dialogs.Choose(0);
+        await harness.Ui.Until(() => harness.Dialogs.Current?.Title == "Import agents");
+        harness.World.Threads.DiscardedImports.ShouldBe(["p1"]);
+        harness.Dialogs.Choose(0);
+
+        (await flow).ShouldBeFalse();
+        harness.World.Threads.DiscardedImports.ShouldBe(["p1", "p2"]);
+    }
+
+    [Fact]
+    public async Task An_import_that_stopped_part_way_names_what_was_written_and_counts_as_imported()
+    {
+        // Review 0001, 3c m-2: what was written is said, and the caller refreshes its list (the flow returns true).
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Folders.Answer = "/home/someone/code/saffron";
+        harness.World.Threads.ImportPreview = Preview;
+        harness.World.Threads.ImportResult = new ImportPartial(["developer"], ["engineering-rules"]);
+
+        Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+        harness.Dialogs.Choose(1);
+        await harness.Ui.Until(() => harness.Dialogs.Current?.Buttons.Count == 1);
+        Text(harness.Dialogs.Current!.Body).ShouldBe("A file couldn't be written to ~/" + AppIdentity.GlobalFolderName + "/, so the import stopped part way. Imported: developer, engineering-rules.");
+        harness.Dialogs.Choose(0);
+
+        (await flow).ShouldBeTrue();
+        harness.World.Threads.DiscardedImports.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_long_list_of_what_was_written_is_cut_with_a_count_of_the_rest()
+    {
+        DialogRequest dialog = ImportSentences.PartialDialog(new ImportPartial(["a", "b", "c", "d", "e", "f", "g"], []), ImportTarget.Project);
+
+        Text(dialog.Body).ShouldBe("A file couldn't be written to " + AppIdentity.ProjectFolderName + "/, so the import stopped part way. Imported: a, b, c, d, e and 2 more.");
+    }
 }

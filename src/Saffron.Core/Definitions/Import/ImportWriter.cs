@@ -148,22 +148,43 @@ internal static class ImportWriter
             {
                 found = null;
             }
+            catch (Exception)
+            {
+                // Review 0001, 3c n-5: under its temporary name the old copy would be swept by the next import. It goes back.
+                PutBack(old, target, temporary);
+                throw;
+            }
 
             if (found != replacing)
             {
-                Directory.Move(old, target);
-                Directory.Delete(temporary, recursive: true);
+                PutBack(old, target, temporary);
                 throw new IOException("The skill folder changed after it was looked at.");
             }
         }
 
-        Directory.Move(temporary, target);
+        try
+        {
+            Directory.Move(temporary, target);
+        }
+        catch (Exception) when (old is not null)
+        {
+            PutBack(old, target, temporary);
+            throw;
+        }
+
         if (old is not null)
         {
             Directory.Delete(old, recursive: true);
         }
 
         return DefinitionStore.ManifestHash(written.OrderBy(file => file.Path, StringComparer.Ordinal));
+    }
+
+    /// <summary>The skill's old folder, moved aside, back in its place; the new one written beside it removed.</summary>
+    private static void PutBack(string old, string target, string temporary)
+    {
+        Directory.Move(old, target);
+        Directory.Delete(temporary, recursive: true);
     }
 
     /// <summary>Removes what an import that stopped part way left behind: temporary files and folders, never followed.</summary>

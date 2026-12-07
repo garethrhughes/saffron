@@ -108,6 +108,19 @@ internal sealed partial class ThreadEngine
             CancellationToken.None);
     }
 
+    public Task DiscardImportAsync(string previewId, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentException.ThrowIfNullOrWhiteSpace(previewId);
+        if (_imports.TryRemove(previewId, out HeldImport? held))
+        {
+            // A package's or a clone's folder in Saffron's data folder goes with its preview (review 0001, 3c m-1).
+            DropScratch(held.Source);
+        }
+
+        return Task.CompletedTask;
+    }
+
     private async Task<ImportResult> ImportHeldAsync(HeldImport held, bool rewrite, CancellationToken cancellationToken)
     {
         if (time.GetUtcNow() - held.At > PreviewLifetime)
@@ -253,7 +266,11 @@ internal sealed partial class ThreadEngine
             // What was written keeps its origin, so a later import can update it.
             await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
             ImportStopped(logger, agents.Count, skills.Count);
-            return new ImportFailed(ImportRefusal.TargetUnwritable, "A file could not be written.");
+
+            // Nothing written is the refusal it always was; something written is said as such (review 0001, 3c m-2).
+            return agents.Count + skills.Count == 0
+                ? new ImportFailed(ImportRefusal.TargetUnwritable, "A file could not be written.")
+                : new ImportPartial([.. agents.Select(Shown)], [.. skills.Select(Shown)]);
         }
 
         await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);

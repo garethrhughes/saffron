@@ -123,6 +123,25 @@ public sealed class ClaudeFormatTests
         alone.Notices.ShouldBe([new ImportNotice(ImportNoticeKind.LinksNotBrought, "developer", "4")]);
     }
 
+    [Theory]
+    [InlineData("[a sibling](release.md)", "[a sibling](release.md)", 1)]
+    [InlineData("[down](notes/plan.md)", "[down](notes/plan.md)", 1)]
+    [InlineData("[here](./plan.md)", "[here](./plan.md)", 1)]
+    [InlineData("[titled](../profiles/dotnet.md \"The profile\")", "[titled](../profiles/dotnet.md \"The profile\")", 1)]
+    [InlineData("[rules](../RULES.md \"The rules\")", "[rules](engineering-rules/RULES.md \"The rules\")", 0)]
+    [InlineData("[web](https://example.com/a.md)", "[web](https://example.com/a.md)", 0)]
+    [InlineData("[mail](mailto:someone@example.com)", "[mail](mailto:someone@example.com)", 0)]
+    [InlineData("[section](#testing)", "[section](#testing)", 0)]
+    [InlineData("[root](/etc/hosts)", "[root](/etc/hosts)", 0)]
+    public void Every_relative_link_to_a_file_not_brought_is_kept_and_counted_titled_or_not(string link, string written, int counted)
+    {
+        // AC-4 (review 0001, 3c n-2): a relative link to anything but the shared files is kept and counted, whether it
+        // starts ../, ./ or neither, and a link with a title is read like one without.
+        (string text, int notBrought) = ClaudeFormat.RewriteLinks("See " + link + ".", sharedSkill: true);
+
+        (text, notBrought).ShouldBe(("See " + written + ".", counted));
+    }
+
     [Fact]
     public void Conflicting_lines_are_counted_and_the_rewrite_adds_the_note_and_changes_only_the_range()
     {

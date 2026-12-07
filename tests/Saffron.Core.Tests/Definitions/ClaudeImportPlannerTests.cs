@@ -197,4 +197,68 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         File.ReadAllText(Path.Combine(target, "skills", "ci-local", "SKILL.md")).ShouldBe("mine");
         Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Length.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task Shared_files_that_would_be_too_deep_in_the_skill_are_a_problem_not_a_skill_that_cannot_load()
+    {
+        // Review 0001, 3c n-3: rules/ eight folders deep is nine inside engineering-rules, which Saffron could not load,
+        // and every later import would keep it as changed.
+        Write("agents/developer.md", Agent("developer"));
+        Write("rules/1/2/3/4/5/6/7/8/deep.md", "# Deep\n");
+
+        ImportPlan plan = await PlanAsync();
+
+        plan.Skills.ShouldBeEmpty();
+        plan.Notices.ShouldContain(new ImportNotice(
+            ImportNoticeKind.Problem, ClaudeFormat.SharedSkill, $"RULES.md, rules/, templates/: The skill has folders more than {DefinitionStore.MaxSkillDepth} deep."));
+    }
+
+    [Fact]
+    public async Task Shared_files_at_the_deepest_a_skill_allows_are_planned()
+    {
+        Write("agents/developer.md", Agent("developer"));
+        Write("rules/1/2/3/4/5/6/7/deep.md", "# Deep\n");
+
+        (await PlanAsync()).Skills.ShouldHaveSingleItem().Files.Select(file => file.Path).ShouldContain("rules/1/2/3/4/5/6/7/deep.md");
+    }
+
+    [Fact]
+    public async Task The_fingerprint_changes_when_the_providers_models_do()
+    {
+        // Review 0001, 3c n-4: the model list decides what an agent's model: becomes, so a change to it between the
+        // preview and the import is a change to what would be written.
+        Write("agents/developer.md", "---\nname: developer\ndescription: The developer.\nmodel: opus\n---\n\nDo the work.\n");
+        string before = (await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet"], Token)).Fingerprint;
+
+        (await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet", "opus"], Token)).Fingerprint.ShouldNotBe(before);
+        (await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["opus", "sonnet"], Token)).Fingerprint
+            .ShouldBe((await ClaudeImportPlanner.PlanAsync(Yaml, _root, ["sonnet", "opus"], Token)).Fingerprint);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task A_skill_being_replaced_that_cannot_be_read_once_moved_aside_is_put_back()
+    {
+        // Review 0001, 3c n-5: the old copy, moved aside under a temporary name, would have been swept by the next import.
+        string target = Path.Combine(_root, "target");
+        string skill = Path.Combine(target, "skills", "ci-local");
+        Write("target/skills/ci-local/SKILL.md", "mine");
+        string locked = Write("target/skills/ci-local/notes.md", "mine too");
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            await Should.ThrowAsync<UnauthorizedAccessException>(
+                () => ImportWriter.WriteSkillAsync(target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "its-hash", Token));
+
+            File.ReadAllText(Path.Combine(skill, "SKILL.md")).ShouldBe("mine");
+            Directory.GetFileSystemEntries(Path.Combine(target, "skills")).Select(Path.GetFileName).ShouldBe(["ci-local"]);
+        }
+        finally
+        {
+            foreach (string file in Directory.EnumerateFiles(target, "notes.md", SearchOption.AllDirectories))
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+        }
+    }
 }

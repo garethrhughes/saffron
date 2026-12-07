@@ -11,7 +11,10 @@ internal sealed record PlannedAgent(string Name, string Source, string SourceHas
 
 internal sealed record PlannedSkill(string Name, string Source, string SourceHash, IReadOnlyList<PlannedFile> Files);
 
-/// <summary>What an import would write, before the target is looked at. <see cref="Fingerprint"/> hashes every source file read.</summary>
+/// <summary>
+/// What an import would write, before the target is looked at. <see cref="Fingerprint"/> hashes every source file read and,
+/// for a folder of agents, the provider's models.
+/// </summary>
 internal sealed record ImportPlan(
     string From, IReadOnlyList<PlannedAgent> Agents, IReadOnlyList<PlannedSkill> Skills, IReadOnlyList<ImportNotice> Notices, int ConflictLines,
     string Fingerprint);
@@ -130,6 +133,8 @@ internal static class ClaudeImportPlanner
             throw new ImportFolderException(ImportRefusal.FolderUnreadable, $"The agents and skills come to more than {MaxHeldBytes / (1024 * 1024)} MiB.");
         }
 
+        // The provider's models decide what an agent's model: becomes (review 0001, 3c n-4): a change to them is a change to what is written.
+        fingerprint.AddRange(models.Select(model => $"model:{model}"));
         fingerprint.Sort(StringComparer.Ordinal);
         return new ImportPlan(from, agents, skills, notices, conflicts, DefinitionStore.Hash(Encoding.UTF8.GetBytes(string.Join('\n', fingerprint))));
     }
@@ -242,7 +247,15 @@ internal static class ClaudeImportPlanner
 
                 foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false))
                 {
-                    files.Add(file with { Path = $"{folder}/{file.Path}" });
+                    // In the skill the folder is one more level down (review 0001, 3c n-3): too deep there, the skill could not
+                    // be loaded, and every later import would keep it as changed.
+                    string inSkill = $"{folder}/{file.Path}";
+                    if (inSkill.Count(character => character == '/') > DefinitionStore.MaxSkillDepth)
+                    {
+                        throw new DefinitionFormatException(null, $"The skill has folders more than {DefinitionStore.MaxSkillDepth} deep.");
+                    }
+
+                    files.Add(file with { Path = inSkill });
                 }
             }
 

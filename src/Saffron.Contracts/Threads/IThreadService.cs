@@ -67,6 +67,12 @@ public interface IThreadService
     /// <summary>Does the import previewed as <paramref name="previewId"/>, as written or with Saffron's rewrite (section 5).</summary>
     Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Lets go of the preview <paramref name="previewId"/> without importing: the dialog was cancelled or another folder
+    /// picked (review 0001, 3c m-1). A package's or a clone's folder goes with it. An id no longer held is ignored.
+    /// </summary>
+    Task DiscardImportAsync(string previewId, CancellationToken cancellationToken);
+
     /// <summary>The agents and skills of <paramref name="place"/>: the project's, then the home ones (feature 0010, AC-2).</summary>
     Task<DefinitionCatalog> ListDefinitionsAsync(ThreadSource place, CancellationToken cancellationToken);
 

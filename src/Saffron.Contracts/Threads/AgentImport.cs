@@ -67,7 +67,10 @@ public sealed record ImportPreview(
 /// <summary>Why an import cannot be previewed or done.</summary>
 public enum ImportRefusal
 {
-    /// <summary>The folder has no agent and no skill to import; <see cref="ImportRefused.Detail"/> is the folder's own name.</summary>
+    /// <summary>
+    /// The folder has no agent and no skill to import; <see cref="ImportRefused.Detail"/> is where Saffron looked: the picked
+    /// folder's whole path with the home folder as <c>~</c> (DQ-106), or the package or address a skill came from.
+    /// </summary>
     NothingToImport,
 
     /// <summary>The folder cannot be read (gone, not a folder, a link, over a limit); <see cref="ImportRefused.Detail"/> says which.</summary>
@@ -93,3 +96,9 @@ public abstract record ImportResult;
 public sealed record ImportDone(IReadOnlyList<string> Agents, IReadOnlyList<string> Skills) : ImportResult;
 
 public sealed record ImportFailed(ImportRefusal Reason, string? Detail = null) : ImportResult;
+
+/// <summary>
+/// The import stopped part way: a file could not be written (review 0001, 3c m-2). <see cref="Agents"/> and
+/// <see cref="Skills"/> are what was written, and kept; the rest was not.
+/// </summary>
+public sealed record ImportPartial(IReadOnlyList<string> Agents, IReadOnlyList<string> Skills) : ImportResult;

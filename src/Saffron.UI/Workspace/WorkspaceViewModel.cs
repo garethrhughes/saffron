@@ -406,9 +406,16 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target, fromFolder);
                 preview = result as ImportPreview;
                 choice = ImportSentences.Answer(dialog, await Dialogs.AskFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
+                if (preview is not null && choice is not (ImportChoice.AsWritten or ImportChoice.Rewrite))
+                {
+                    // Cancelled, closed or another folder picked: the engine lets go of the preview now (review 0001, 3c m-1).
+                    string discarded = preview.Id;
+                    preview = null;
+                    await Task.Run(() => _services.Threads.DiscardImportAsync(discarded, CancellationToken.None)).ConfigureAwait(false);
+                }
             }
 
-            if (preview is null || choice is not (ImportChoice.AsWritten or ImportChoice.Rewrite))
+            if (preview is null)
             {
                 return false;
             }
@@ -416,13 +423,18 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
             bool rewrite = choice == ImportChoice.Rewrite;
             string previewId = preview.Id;
             ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(previewId, rewrite, CancellationToken.None)).ConfigureAwait(false);
-            if (done is ImportFailed failed)
+            switch (done)
             {
-                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target, fromFolder)).ConfigureAwait(false);
-                return false;
+                case ImportFailed failed:
+                    await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target, fromFolder)).ConfigureAwait(false);
+                    return false;
+                case ImportPartial partial:
+                    // What was written is in the place now: the caller's list is refreshed (review 0001, 3c m-2).
+                    await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.PartialDialog(partial, target, fromFolder)).ConfigureAwait(false);
+                    return true;
+                default:
+                    return true;
             }
-
-            return true;
         }
 #pragma warning disable CA1031 // The last line of the flow: any failure becomes the generic reason in a dialog, its message never shown.
         catch (Exception)

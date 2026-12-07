@@ -276,7 +276,9 @@ internal static partial class ClaudeFormat
     public static string RewriteRange(string text) => text.Replace(BaseRange, "HEAD", StringComparison.Ordinal);
 
     /// <summary>
-    /// Links to the shared files rewritten to the skill (section 4, G15); the count of other relative links, which are kept.
+    /// Links to the shared files rewritten to the skill (section 4, G15); the count of other relative links, which are kept
+    /// (AC-4). A link with a title (<c>[a](b.md "c")</c>) is read like one without, its title kept. Relative is any target
+    /// that is not an address with a scheme (<c>https:</c>, <c>mailto:</c>), an anchor in the same file, or an absolute path.
     /// </summary>
     public static (string Text, int NotBrought) RewriteLinks(string body, bool sharedSkill)
     {
@@ -285,12 +287,13 @@ internal static partial class ClaudeFormat
         string rewritten = LinkPattern().Replace(body, match =>
         {
             string target = match.Groups["target"].Value;
+            string title = match.Groups["title"].Value;
             if (sharedSkill && IsShared(target))
             {
-                return $"]({SharedSkill}/{target[3..]})";
+                return $"]({SharedSkill}/{target[3..]}{title})";
             }
 
-            if (target.StartsWith("../", StringComparison.Ordinal) || target.StartsWith("./", StringComparison.Ordinal))
+            if (IsRelative(target))
             {
                 notBrought++;
             }
@@ -299,6 +302,9 @@ internal static partial class ClaudeFormat
         });
         return (rewritten, notBrought);
     }
+
+    private static bool IsRelative(string target) =>
+        !target.StartsWith('#') && !target.StartsWith('/') && !target.StartsWith('~') && !LinkScheme().IsMatch(target);
 
     private static bool IsShared(string target)
     {
@@ -378,8 +384,12 @@ internal static partial class ClaudeFormat
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex WhitespaceRun();
 
-    [GeneratedRegex(@"\]\((?<target>[^)\s]+)\)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\]\((?<target>[^)\s]+)(?<title>\s+""[^""]*"")?\)", RegexOptions.CultureInvariant)]
     private static partial Regex LinkPattern();
+
+    /// <summary>An address's scheme, as <c>https:</c> or <c>mailto:</c>: a link with one is not to a file beside the agent.</summary>
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*:", RegexOptions.CultureInvariant)]
+    private static partial Regex LinkScheme();
 
     /// <summary>Section 5's list. Narrow on purpose: it matches what instructs an agent to branch, commit, push or open a pull request.</summary>
     [GeneratedRegex(
