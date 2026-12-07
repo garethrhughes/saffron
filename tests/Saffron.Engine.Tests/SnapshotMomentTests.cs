@@ -37,7 +37,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "notes.txt", "written by the agent\n")));
 
         ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("capture"), "the baseline's capture");
+        await _world.Git.CalledAsync("capture").WaitAsync(Patience, Token);
 
         // The turn waits for its baseline (O-9): the provider has not been given the folder.
         Fixture.Provider.Requests.ShouldBeEmpty();
@@ -403,8 +403,9 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         await _world.StartAsync();
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
         await _world.AttemptsAsync(thread, 2);
-        _world.Git.CaptureDelay = TimeSpan.FromMinutes(5);
-        Fixture.Provider.Enqueue(_world.Editing(_ => _world.Git.CaptureDelay = TimeSpan.Zero));
+        // A capture that never answers: only the budget's own timer, the thing under test, ends it.
+        _world.Git.CaptureWaitsFor = new TaskCompletionSource().Task;
+        Fixture.Provider.Enqueue(_world.Editing(_ => { }));
 
         await _world.SendAsync(thread, turn: 2);
         List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 4);
@@ -509,7 +510,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         {
             Fixture.Provider.Enqueue(_world.Editing(_ => _world.Git.CaptureWaitsFor = hold.Task));
             ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
-            await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Count(call => call == "capture") == 2, "the capture of the turn's end");
+            await _world.Git.CalledAsync("capture", 2).WaitAsync(Patience, Token);
             await using ThreadView view = Fixture.Observe(thread);
 
             // A Send during the snapshot is accepted at once and the thread shows Working (section 6.3).
@@ -542,7 +543,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         _world.Git.CaptureWaitsFor = new TaskCompletionSource().Task;
         ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
         await using ThreadView view = Fixture.Observe(thread);
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("capture"), "the baseline's capture");
+        await _world.Git.CalledAsync("capture").WaitAsync(Patience, Token);
 
         await _world.Threads.PauseAsync(thread, Token);
         await view.WaitForStateAsync(ThreadState.Stopped);
@@ -695,7 +696,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
             _world.Git.CaptureWaitsFor = new TaskCompletionSource().Task;
         }));
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Count(call => call == "capture") == 2, "the capture of the turn's end");
+        await _world.Git.CalledAsync("capture", 2).WaitAsync(Patience, Token);
 
         await Fixture.Engine.StopAsync(Token);
 

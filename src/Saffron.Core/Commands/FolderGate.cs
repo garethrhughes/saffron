@@ -7,7 +7,8 @@ namespace Saffron.Core.Commands;
 /// F-3). A command can write only its working folder, so while it holds the folder no other command can swap a protected
 /// path there for a link between the sandbox's check and bwrap's mount.
 /// </summary>
-internal sealed class FolderGate
+/// <param name="signals">Told when a caller finds the folder held and waits, for tests (feature 0014).</param>
+internal sealed class FolderGate(Hosting.EngineSignals? signals = null)
 {
     private readonly Lock _lock = new();
     private readonly List<string> _busy = [];
@@ -30,6 +31,7 @@ internal sealed class FolderGate
                 changed = _changed.Task;
             }
 
+            signals?.FolderQueued?.Invoke();
             await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }

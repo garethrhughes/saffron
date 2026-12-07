@@ -55,14 +55,12 @@ internal static class SecretsCommand
                 break;
             case "get-twice":
                 // One process, two reads, with a wait between them for the script to lock or unlock the keyring:
-                // the second read must tell what the keyring is now, not what the first read saw.
+                // the second read must tell what the keyring is now, not what the first read saw. The last two
+                // arguments are named pipes the script made (feature 0014): this says on the first that the first read
+                // is done, then reads the second, which waits until the script has changed the keyring and writes to it.
                 string first = Described(await store.GetAsync(key, prompt, CancellationToken.None));
-                string signal = arguments[^1];
-                while (!File.Exists(signal))
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(50));
-                }
-
+                await File.WriteAllTextAsync(arguments[^2], "read\n");
+                await File.ReadAllTextAsync(arguments[^1]);
                 outcome = first + " then " + Described(await store.GetAsync(key, prompt, CancellationToken.None));
                 break;
             case "set":

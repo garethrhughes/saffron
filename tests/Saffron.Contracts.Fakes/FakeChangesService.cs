@@ -38,6 +38,9 @@ public sealed class FakeChangesService : IChangesService
     /// <summary>Every subscription to a list, in order.</summary>
     public IReadOnlyList<ObserveChangesCall> Observed => Locked(() => (IReadOnlyList<ObserveChangesCall>)[.. _observed]);
 
+    /// <summary>Called with each file opened, once it is recorded and has taken <see cref="OpenWaitsFor"/>: the definite moment a test waits on (feature 0014).</summary>
+    public Action<OpenFileCall>? OnOpen { get; set; }
+
     /// <summary>Every file opened, in order.</summary>
     public IReadOnlyList<OpenFileCall> Opened => Locked(() => (IReadOnlyList<OpenFileCall>)[.. _opened]);
 
@@ -116,13 +119,16 @@ public sealed class FakeChangesService : IChangesService
     {
         FileDiff? file;
         Task? held;
+        OpenFileCall call = new(thread, scope, fileId);
         lock (_gate)
         {
-            _opened.Add(new OpenFileCall(thread, scope, fileId));
+            _opened.Add(call);
             _files.TryGetValue(fileId, out file);
             held = OpenWaitsFor;
             OpenWaitsFor = null;
         }
+
+        OnOpen?.Invoke(call);
 
         if (held is not null)
         {

@@ -32,6 +32,9 @@ internal sealed partial class ThreadEngine(
 {
     public const string ScratchpadLabel = "Scratchpad";
 
+    /// <summary>Where a turn says it has begun to wait, for tests (feature 0014).</summary>
+    public Hosting.EngineSignals Signals { get; init; } = new();
+
     private const string AgentName = "assistant";
     private const string AgentChipId = "agent";
     private const string ModelChipId = "model";

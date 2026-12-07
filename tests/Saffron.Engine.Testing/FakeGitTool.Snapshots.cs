@@ -34,14 +34,11 @@ public sealed partial class FakeGitTool
     private int _dying;
     private string? _listFailure;
 
-    /// <summary>How long every capture takes before it answers. Cancelling ends the wait, as killing git does.</summary>
-    public TimeSpan CaptureDelay { get; set; }
-
     /// <summary>When set, the next capture waits for it before it answers; then it is cleared.</summary>
     public Task? CaptureWaitsFor { get; set; }
 
-    /// <summary>How long a cancelled patch takes to end, as a git that is slow to die.</summary>
-    public TimeSpan PatchStopDelay { get; set; }
+    /// <summary>When set, a cancelled patch ends only once this completes, as a git that is slow to die (feature 0014: a held end, not a delay).</summary>
+    public Task? PatchDiesWhen { get; set; }
 
     /// <summary>Snapshot or diff calls that were cancelled and have not ended yet. Nothing may remove the store while one is.</summary>
     public int Dying => Volatile.Read(ref _dying);
@@ -121,22 +118,19 @@ public sealed partial class FakeGitTool
     public async Task<TreeCapture> CaptureTreeAsync(SnapshotPlace place, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        RecordSnapshotCall("capture");
+        RecordSnapshotCall("capture", notify: false);
         lock (_gate)
         {
             _places.Add(place);
         }
 
+        Task? held = CaptureWaitsFor;
+        CaptureWaitsFor = null;
+        NotifyCalled();
         try
         {
-            if (CaptureDelay > TimeSpan.Zero)
+            if (held is not null)
             {
-                await Task.Delay(CaptureDelay, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (CaptureWaitsFor is Task held)
-            {
-                CaptureWaitsFor = null;
                 await held.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -295,10 +289,21 @@ public sealed partial class FakeGitTool
         ArgumentNullException.ThrowIfNull(place);
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(limits);
-        RecordSnapshotCall("patch");
-        if (PatchWaitsFor is Task held)
+        RecordSnapshotCall("patch", notify: false);
+        Task? held = PatchWaitsFor;
+        PatchWaitsFor = null;
+        NotifyCalled();
+        if (held is not null)
         {
-            PatchWaitsFor = null;
+            // A real git does not die the moment it is told to: from the cancel, the call is still in the store until the
+            // test lets it end. It is counted as dying in the cancel itself, so whoever cancelled sees it so at once.
+            Task? dies = PatchDiesWhen;
+            int marked = 0;
+            CancellationTokenRegistration dyingFrom = dies is null ? default : cancellationToken.Register(() =>
+            {
+                Volatile.Write(ref marked, 1);
+                Interlocked.Increment(ref _dying);
+            });
             try
             {
                 await held.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -306,15 +311,20 @@ public sealed partial class FakeGitTool
             catch (OperationCanceledException)
             {
                 Interlocked.Increment(ref _patchesCancelled);
-                if (PatchStopDelay > TimeSpan.Zero)
+                if (dies is not null)
                 {
-                    // A real git does not die the moment it is told to: the call is still in the store meanwhile.
-                    Interlocked.Increment(ref _dying);
-                    await Task.Delay(PatchStopDelay, CancellationToken.None).ConfigureAwait(false);
-                    Interlocked.Decrement(ref _dying);
+                    await dies.ConfigureAwait(false);
                 }
 
                 throw;
+            }
+            finally
+            {
+                await dyingFrom.DisposeAsync().ConfigureAwait(false);
+                if (Volatile.Read(ref marked) == 1)
+                {
+                    Interlocked.Decrement(ref _dying);
+                }
             }
         }
 
@@ -494,12 +504,18 @@ public sealed partial class FakeGitTool
         return ((endsOpen ? text : text[..^1]).Split('\n'), endsOpen);
     }
 
-    private void RecordSnapshotCall(string verb)
+    /// <param name="notify">False for a call that tells <see cref="CalledAsync"/> itself, once it has taken its hold.</param>
+    private void RecordSnapshotCall(string verb, bool notify = true)
     {
         lock (_gate)
         {
             _calls.Add(verb);
             _callThreads.Add(Environment.CurrentManagedThreadId);
+        }
+
+        if (notify)
+        {
+            NotifyCalled();
         }
     }
 

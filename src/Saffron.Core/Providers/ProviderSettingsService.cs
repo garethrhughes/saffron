@@ -52,6 +52,9 @@ internal sealed partial class ProviderSettingsService(
     // read or write to git's answer, one at a time, so a stale resolve or a second press cannot undo a later one.
     private readonly SemaphoreSlim _gitGate = new(1, 1);
 
+    /// <summary>Where a caller says it has begun to wait, for tests (feature 0014).</summary>
+    public Hosting.EngineSignals Signals { get; init; } = new();
+
     // Resolves finished under _gitGate: a press made before the last of them was made on an answer that is gone.
     private long _gitResolves;
     // SetRejectedAsync, one change at a time: the store is told before anything shows it, and a change made while
@@ -442,7 +445,12 @@ internal sealed partial class ProviderSettingsService(
     // Runs one git step under _gitGate.
     private async Task<T> InGitGateAsync<T>(Func<Task<T>> step, CancellationToken cancellationToken)
     {
-        await _gitGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!_gitGate.Wait(0, cancellationToken))
+        {
+            Signals.GitStepQueued?.Invoke();
+            await _gitGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
             return await step().ConfigureAwait(false);
@@ -630,6 +638,8 @@ internal sealed partial class ProviderSettingsService(
         {
             if (_preflight is Task<PreflightResult> running && pin.Equals(_preflightPin))
             {
+                // Under the lock, so the run cannot end between the test being told and the caller being given it.
+                Signals.PreflightShared?.Invoke();
                 return running;
             }
 

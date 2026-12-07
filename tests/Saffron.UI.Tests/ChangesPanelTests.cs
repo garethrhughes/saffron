@@ -48,17 +48,6 @@ public sealed class ChangesPanelTests : IDisposable
         return (harness, panel);
     }
 
-    // For what a fake records off the dispatcher, where no post can be waited on.
-    private static async Task WaitAsync(Func<bool> condition)
-    {
-        using CancellationTokenSource patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        patience.CancelAfter(TimeSpan.FromSeconds(10));
-        while (!condition())
-        {
-            await Task.Delay(1, patience.Token);
-        }
-    }
-
     private static string[] Texts(ChangesViewModel panel) => [.. panel.Lines.Rows.Select(line => line.Text)];
 
     private static ChangedFile File(int ordinal, ChangeKind kind, string path) => new($"a:b:{ordinal}", kind, path);
@@ -78,6 +67,7 @@ public sealed class ChangesPanelTests : IDisposable
 
     private static async IAsyncEnumerable<T> NeverAsync<T>([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        // Waits for its cancellation only: a stream that never answers, no time waited out (feature 0014).
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         yield break;
     }
@@ -155,6 +145,8 @@ public sealed class ChangesPanelTests : IDisposable
         static async IAsyncEnumerable<ChangesBatch> ListThenWaitAsync(ChangesBatch first, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             yield return first;
+
+            // Waits for its cancellation only: no time is waited out (feature 0014).
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
     }
@@ -294,12 +286,16 @@ public sealed class ChangesPanelTests : IDisposable
     {
         (Harness harness, ChangesViewModel panel) = Create(Fixtures.ThreadWithChanges);
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource firstOpened = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.World.Changes.OpenWaitsFor = hold.Task;
+        harness.World.Changes.OnOpen = _ => firstOpened.TrySetResult();
         panel.Open();
         await harness.Ui.Until(() => panel.IsLoaded);
 
-        // The first file must have been asked for, and so be the one that is held, before the second is chosen.
-        await WaitAsync(() => harness.World.Changes.Opened.Count == 1);
+        // The first file must have been asked for, and so be the one that is held, before the second is chosen. The
+        // fake records it off the dispatcher, where no post can be waited on: it says so itself.
+        await firstOpened.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        harness.World.Changes.Opened.Count.ShouldBe(1);
         panel.Select(panel.Files[1]);
         await harness.Ui.Until(() => !panel.IsFileLoading);
         hold.SetResult();

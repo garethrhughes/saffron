@@ -314,6 +314,53 @@ public sealed partial class FakeGitTool : IGitTool
         {
             _calls.Add(verb);
         }
+
+        NotifyCalled();
+    }
+
+    private readonly List<(string Verb, int Times, TaskCompletionSource Done)> _callWaiters = [];
+
+    /// <summary>
+    /// Completes once <paramref name="verb"/> has been called <paramref name="times"/> times in all (feature 0014): a
+    /// definite moment, for git the engine runs on its own. A <c>capture</c> or a <c>patch</c> counts once it has taken the
+    /// hold set for it (<see cref="CaptureWaitsFor"/>, <see cref="PatchWaitsFor"/>), so a test that cancels next cancels the wait.
+    /// </summary>
+    public Task CalledAsync(string verb, int times = 1)
+    {
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_calls.Count(call => call == verb) >= times)
+            {
+                return Task.CompletedTask;
+            }
+
+            _callWaiters.Add((verb, times, done));
+        }
+
+        return done.Task;
+    }
+
+    private void NotifyCalled()
+    {
+        List<TaskCompletionSource> met = [];
+        lock (_gate)
+        {
+            for (int index = _callWaiters.Count - 1; index >= 0; index--)
+            {
+                (string verb, int times, TaskCompletionSource done) = _callWaiters[index];
+                if (_calls.Count(call => call == verb) >= times)
+                {
+                    met.Add(done);
+                    _callWaiters.RemoveAt(index);
+                }
+            }
+        }
+
+        foreach (TaskCompletionSource done in met)
+        {
+            done.TrySetResult();
+        }
     }
 
     private T Locked<T>(Func<T> read)

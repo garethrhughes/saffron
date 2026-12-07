@@ -342,7 +342,7 @@ public sealed class PermissionTests : IAsyncDisposable
         await fixture.StartAsync();
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeAsk read = new(new PermissionRequest("r1", "Read", ToolEffect.Reads, "a.txt", "{\"file_path\":\"a.txt\"}", ToolVerdict.Allowed, null, null, PermissionFlags.None));
-        TaskCompletionSource blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> awaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Provider.Enqueue(new FakeTurn().Session()
             .Host((_, _) =>
             {
@@ -352,7 +352,9 @@ public sealed class PermissionTests : IAsyncDisposable
                     {
                         intercepting.BeforeWrite = null;
                         intercepting.BeforeFlushBlocking = release.Task;
-                        blocked.TrySetResult();
+
+                        // The moment the engine awaits the held flush, on its own flow: was the answer already given?
+                        intercepting.HeldFlushAwaited = () => awaited.TrySetResult(read.Decided.IsCompleted);
                     }
                 };
                 return Task.CompletedTask;
@@ -360,9 +362,12 @@ public sealed class PermissionTests : IAsyncDisposable
             .Ask(read).Emit(new TurnCompleted()));
 
         ThreadId thread = await fixture.StartThreadAsync("Read it");
-        await blocked.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        await Task.Delay(200, Token);
-        read.Decided.IsCompleted.ShouldBeFalse();
+
+        // Either the engine waits for the flush before it answers, or it answers first; both are definite. One that never
+        // waits answers while the flush is still held.
+        Task first = await Task.WhenAny(awaited.Task, read.Decided).WaitAsync(Patience.Limit, Token);
+        first.ShouldBe(awaited.Task, "the answer was given before the engine waited for the flush");
+        (await awaited.Task).ShouldBeFalse("the answer was given before the engine waited for the flush");
 
         release.SetResult();
         (await read.Decided.WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBeOfType<PermissionAllowed>();

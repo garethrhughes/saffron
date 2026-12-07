@@ -57,8 +57,12 @@ public sealed partial class FakeGitTool
     /// <summary>When set, a clone writes its folder, then waits for this or for its cancellation, as a long fetch would.</summary>
     public Task? CloneHold { get; set; }
 
-    private static async Task<string> HeldAsync(Task hold, string commit, CancellationToken cancellationToken)
+    /// <summary>Completed when a held clone has written its folder and begins to wait for <see cref="CloneHold"/> (feature 0014).</summary>
+    public TaskCompletionSource CloneHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private async Task<string> HeldAsync(Task hold, string commit, CancellationToken cancellationToken)
     {
+        CloneHeld.TrySetResult();
         await hold.WaitAsync(cancellationToken).ConfigureAwait(false);
         return commit;
     }

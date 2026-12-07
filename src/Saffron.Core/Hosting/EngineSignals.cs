@@ -1,0 +1,25 @@
+namespace Saffron.Core.Hosting;
+
+/// <summary>
+/// Moments at which the engine starts to wait for something a test cannot otherwise see it wait for (feature 0014). A test
+/// waits on one of these, or on the thing that would happen if the engine did not wait, and so never sleeps to give a
+/// broken engine time to go ahead. Each is called synchronously, on the engine's own flow, just before it waits; none
+/// carries any data. The heads set none.
+/// </summary>
+public sealed class EngineSignals
+{
+    /// <summary>A step of the Git line (Check again, Use this git anyway, Stop using it) found another under way and waits for it (L-1).</summary>
+    public Action? GitStepQueued { get; set; }
+
+    /// <summary>A caller found a folder held by a running command and waits for it to end (feature 0006, section 3.4; infosec 3e, M-1).</summary>
+    public Action? FolderQueued { get; set; }
+
+    /// <summary>A turn found the snapshot of the turn before still owed and waits for it before it is given the folder (feature 0005, section 6.3).</summary>
+    public Action? OwedSnapshotAwaited { get; set; }
+
+    /// <summary>A deletion found a snapshot or a diff of the thread still holding its gate and waits for it, up to its bound (feature 0005, section 11.1).</summary>
+    public Action? DeletionGateAwaited { get; set; }
+
+    /// <summary>A caller found the preflight for its pin already running and shares that run rather than starting another.</summary>
+    public Action? PreflightShared { get; set; }
+}

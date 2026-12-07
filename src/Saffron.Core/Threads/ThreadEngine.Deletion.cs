@@ -235,7 +235,13 @@ internal sealed partial class ThreadEngine
         // Infosec F-2: the wait has a bound. Whatever still holds the gate past it (a git that will not end) may be in
         // the store, so the folders are not touched now: the rows go, and the record written with them carries the
         // folders to the next start, when nothing of the old process is left.
-        bool held = await entry.SnapshotGate.WaitAsync(changes.DeletionGateWait).ConfigureAwait(false);
+        bool held = entry.SnapshotGate.Wait(0);
+        if (!held)
+        {
+            Signals.DeletionGateAwaited?.Invoke();
+            held = await entry.SnapshotGate.WaitAsync(changes.DeletionGateWait).ConfigureAwait(false);
+        }
+
         try
         {
             await DeleteRowsAndFilesAsync(entry, removal, removeFiles: held).ConfigureAwait(false);

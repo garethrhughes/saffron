@@ -185,11 +185,10 @@ public sealed class SkillSourceImportTests : IAsyncDisposable
         using CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
         Task<ImportPreviewResult> preview = Threads.PreviewSkillGitImportAsync(Place, Address, null, cancel.Token);
-        while (!Directory.Exists(Imports) || !Directory.EnumerateFileSystemEntries(Imports, "*", SearchOption.AllDirectories).Any(entry => entry.EndsWith("SKILL.md", StringComparison.Ordinal)))
-        {
-            await Task.Delay(10, Token);
-        }
 
+        // The clone has written its folder and is fetching on: a folder is there to be left behind.
+        await _fixture.Git.CloneHeld.Task.WaitAsync(Patience.Limit, Token);
+        Directory.EnumerateFileSystemEntries(Imports, "*", SearchOption.AllDirectories).ShouldContain(entry => entry.EndsWith("SKILL.md", StringComparison.Ordinal));
         await cancel.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(() => preview);

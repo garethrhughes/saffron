@@ -60,15 +60,17 @@ public sealed partial class CommandRunner
     private readonly ICommandSandbox? _sandbox;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
-    private readonly FolderGate _folders = new();
+    private readonly FolderGate _folders;
     private Task<string?>? _check;
 
     /// <param name="sandbox">Null on a platform with none: every command is refused (<see cref="SandboxReasons.UnsupportedPlatform"/>).</param>
-    public CommandRunner(ICommandSandbox? sandbox, ILogger logger)
+    /// <param name="signals">Where a caller that waits for a folder says so, for tests (feature 0014); none: nobody is told.</param>
+    public CommandRunner(ICommandSandbox? sandbox, ILogger logger, Hosting.EngineSignals? signals = null)
     {
         ArgumentNullException.ThrowIfNull(logger);
         _sandbox = sandbox;
         _logger = logger;
+        _folders = new FolderGate(signals);
     }
 
     /// <summary>

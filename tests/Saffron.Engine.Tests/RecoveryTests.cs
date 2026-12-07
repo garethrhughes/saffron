@@ -48,7 +48,7 @@ public sealed class RecoveryTests : IAsyncDisposable
         await never.Reached;
         long secondSentAt = _time.GetTimestamp();
         _time.Advance(TimeSpan.FromMilliseconds(50));
-        await CommittedAsync(() => InFlightText() == "first,");
+        await _fixture.CommittedAsync(() => InFlightText() == "first,", "the first checkpoint committed");
         _time.Advance(TimeSpan.FromMilliseconds(149));
         _checkpoints.Count.ShouldBe(1);
         _time.Advance(TimeSpan.FromMilliseconds(1));
@@ -58,7 +58,7 @@ public sealed class RecoveryTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromMilliseconds(49));
         InFlightText().ShouldBe("first,");
         _time.Advance(TimeSpan.FromMilliseconds(1));
-        await CommittedAsync(() => InFlightText() == "first,second");
+        await _fixture.CommittedAsync(() => InFlightText() == "first,second", "the second checkpoint committed");
         _time.GetElapsedTime(secondSentAt).ShouldBe(TimeSpan.FromMilliseconds(250));
 
         await _fixture.StartAfterAKillAsync();
@@ -117,23 +117,6 @@ public sealed class RecoveryTests : IAsyncDisposable
     }
 
     private string InFlightText() => _fixture.Column("SELECT text FROM message_in_flight").SingleOrDefault() ?? "<no row>";
-
-    /// <summary>Waits for the writer to commit until <paramref name="met"/> holds. The writer commits on its own task, a moment after the clock is moved.</summary>
-    private async Task CommittedAsync(Func<bool> met)
-    {
-        using CancellationTokenSource limit = new(Limit);
-        while (true)
-        {
-            TaskCompletionSource committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _fixture.Store.BatchCommitted = _ => committed.TrySetResult();
-            if (met())
-            {
-                return;
-            }
-
-            await committed.Task.WaitAsync(limit.Token);
-        }
-    }
 
     /// <summary>Counts the checkpoints the engine queues, so the test knows one has been queued before it moves the clock on.</summary>
     private sealed class CheckpointCounter(IThreadStore inner) : IThreadStore

@@ -254,7 +254,7 @@ public sealed class DeclaredOutputTests : IAsyncDisposable
         }
 
         const string AfterTurn = "SELECT step_execution_id FROM event WHERE kind = 'snapshot' AND json_extract(payload_json, '$.kind') = 'after_turn'";
-        await SnapshotWorld.EventuallyAsync(() => _fixture.Column(AfterTurn).Count == 1, "the snapshot after the turn");
+        await _fixture.CommittedAsync(() => _fixture.Column(AfterTurn).Count == 1, "the snapshot after the turn");
         _fixture.Column(AfterTurn).Single().ShouldBe(
             _fixture.Column("SELECT step_execution_id FROM event WHERE kind = 'step_finished' ORDER BY seq DESC LIMIT 1").Single());
     }
@@ -272,6 +272,7 @@ public sealed class DeclaredOutputTests : IAsyncDisposable
                 _ = Threads.PauseAsync(await started.Task, CancellationToken.None);
                 try
                 {
+                    // Waits for its cancellation only: no time is waited out (feature 0014).
                     await Task.Delay(Timeout.Infinite, cancellationToken);
                 }
                 catch (OperationCanceledException)

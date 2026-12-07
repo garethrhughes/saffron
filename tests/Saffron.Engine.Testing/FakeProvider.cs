@@ -571,6 +571,8 @@ public sealed class FakeProvider : IProvider
             // for it. A fake that ended at once hid a turn being reported as over while that was still going on.
             if (cancellationToken.IsCancellationRequested && StopDelay > TimeSpan.Zero)
             {
+                // Scripted behaviour, not a wait of a test's (feature 0014): an adapter that takes this long to stop. The
+                // engine waits for the turn to end however long it takes, so no length of it can fail a sound engine.
                 await Task.Delay(StopDelay, CancellationToken.None).ConfigureAwait(false);
             }
 

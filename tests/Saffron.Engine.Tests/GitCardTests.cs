@@ -169,9 +169,17 @@ public sealed class GitCardTests : IAsyncDisposable
     }
 
     // L-1 (infosec review of the third round): Check again, Use this git anyway and Stop using it take one gate. These
-    // tests hold one resolve open and give a later press a bounded moment to overtake it: without the gate it does, and
-    // the say-so comes back; with it the later press waits, so the result never depends on the moment.
-    private static readonly TimeSpan Overtake = TimeSpan.FromMilliseconds(300);
+    // tests hold one resolve open and press again: without the gate the later press overtakes it, and the say-so comes
+    // back; with it the later press waits. Either is a definite moment (the press ends, or the engine says it queues), so
+    // no press is given a window to overtake in (feature 0014).
+    private Task<GitCard> QueuedOrDone(Func<Task<GitCard>> press, out Task queuedOrDone)
+    {
+        TaskCompletionSource queued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Signals.GitStepQueued = () => queued.TrySetResult();
+        Task<GitCard> pressed = press();
+        queuedOrDone = Task.WhenAny(pressed, queued.Task).WaitAsync(Patience.Limit, Token);
+        return pressed;
+    }
 
     private (TaskCompletionSource Started, TaskCompletionSource Release) HoldNextResolve()
     {
@@ -192,8 +200,8 @@ public sealed class GitCardTests : IAsyncDisposable
         Task<GitCard> check = _fixture.Engine.Providers.CheckGitAsync(findAgain: true, Token);
         await started.Task.WaitAsync(Token);
 
-        Task<GitCard> stop = _fixture.Engine.Providers.WithdrawGitAsync(Token);
-        await Task.WhenAny(stop, Task.Delay(Overtake, Token));
+        Task<GitCard> stop = QueuedOrDone(() => _fixture.Engine.Providers.WithdrawGitAsync(Token), out Task queued);
+        await queued;
         release.SetResult();
         await Task.WhenAll(check, stop);
 
@@ -208,11 +216,11 @@ public sealed class GitCardTests : IAsyncDisposable
         (TaskCompletionSource started, TaskCompletionSource release) = HoldNextResolve();
         Task<GitCard> first = _fixture.Engine.Providers.AllowGitAsync(Token);
         await started.Task.WaitAsync(Token);
-        Task<GitCard> second = _fixture.Engine.Providers.AllowGitAsync(Token);
-        await Task.WhenAny(second, Task.Delay(Overtake, Token));
+        Task<GitCard> second = QueuedOrDone(() => _fixture.Engine.Providers.AllowGitAsync(Token), out Task secondQueued);
+        await secondQueued;
 
-        Task<GitCard> stop = _fixture.Engine.Providers.WithdrawGitAsync(Token);
-        await Task.WhenAny(stop, Task.Delay(Overtake, Token));
+        Task<GitCard> stop = QueuedOrDone(() => _fixture.Engine.Providers.WithdrawGitAsync(Token), out Task stopQueued);
+        await stopQueued;
         release.SetResult();
         await Task.WhenAll(first, second, stop);
 
@@ -227,8 +235,8 @@ public sealed class GitCardTests : IAsyncDisposable
         (TaskCompletionSource started, TaskCompletionSource release) = HoldNextResolve();
         Task<GitCard> first = _fixture.Engine.Providers.AllowGitAsync(Token);
         await started.Task.WaitAsync(Token);
-        Task<GitCard> stop = _fixture.Engine.Providers.WithdrawGitAsync(Token);
-        await Task.WhenAny(stop, Task.Delay(Overtake, Token));
+        Task<GitCard> stop = QueuedOrDone(() => _fixture.Engine.Providers.WithdrawGitAsync(Token), out Task queued);
+        await queued;
 
         Task<GitCard> second = _fixture.Engine.Providers.AllowGitAsync(Token);
         release.SetResult();

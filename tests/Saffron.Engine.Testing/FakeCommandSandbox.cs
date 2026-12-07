@@ -21,6 +21,13 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public int SelfTests { get; private set; }
 
+    /// <summary>
+    /// When set, completed with the next program the engine starts, the self-test aside, as soon as it runs; then cleared
+    /// (feature 0014). Its value is the program's exit code, completed once it has ended and been reaped: a definite moment
+    /// for a test that waits for a command to start, or to be gone.
+    /// </summary>
+    public TaskCompletionSource<Task<int>>? NextProgram { get; set; }
+
     /// <summary>Every policy a program was started with, the self-test's included.</summary>
     public IReadOnlyList<SandboxPolicy> Started
     {
@@ -40,10 +47,11 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     public ISandboxProcess Start(SandboxPolicy policy, string program, IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        bool selfTest = arguments.Count > 2 && arguments[2] == "saffron-check";
         lock (_gate)
         {
             _started.Add(policy);
-            if (arguments.Count > 2 && arguments[2] == "saffron-check")
+            if (selfTest)
             {
                 SelfTests++;
             }
@@ -70,13 +78,29 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
         Process process = Process.Start(info)!;
         process.StandardInput.Close();
-        return new Running(process);
+        Running running = new(process);
+        if (!selfTest && NextProgram is { } next)
+        {
+            NextProgram = null;
+            next.TrySetResult(running.Exited);
+        }
+
+        return running;
     }
 
     public string? ReasonFor(string controlText) => null;
 
     private sealed class Running(Process process) : ISandboxProcess
     {
+        /// <summary>The exit code once the process has ended and been reaped.</summary>
+        public Task<int> Exited { get; } = ExitOf(process);
+
+        private static async Task<int> ExitOf(Process process)
+        {
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            return process.ExitCode;
+        }
+
         public Stream Output => process.StandardOutput.BaseStream;
 
         public Stream Control => process.StandardError.BaseStream;
@@ -99,11 +123,13 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             }
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
             Kill();
+
+            // As a sandbox that is gone is gone: the process is reaped before it is let go of, so nothing of it outlives the call.
+            await Exited.ConfigureAwait(false);
             process.Dispose();
-            return ValueTask.CompletedTask;
         }
     }
 }

@@ -20,6 +20,8 @@ public sealed class EngineFixture : IAsyncDisposable
     public const string SeededToken = "seeded-token-7f3a9c41d2e84b6f";
 
     private readonly List<(SaffronEngine Engine, ILoggerFactory Loggers)> _engines = [];
+    private readonly Lock _commitGate = new();
+    private readonly List<(Func<bool> Met, TaskCompletionSource Done)> _commitWaiters = [];
     private DataFolderLock? _lock;
 
     public EngineFixture(TimeProvider? time = null)
@@ -58,6 +60,9 @@ public sealed class EngineFixture : IAsyncDisposable
     public FakeGitTool Git { get; } = new() { MakesFolders = true };
 
     public FakeFileIdentityReader Files { get; } = new();
+
+    /// <summary>Where the engine says it has begun to wait (feature 0014); kept across restarts, so a test sets each once.</summary>
+    public EngineSignals Signals { get; } = new();
 
     /// <summary>Saffron's real git in place of <see cref="Git"/>, for the integrated tests (feature 0005, section 14.1). Made with the engine's own log files.</summary>
     public Func<ILoggerFactory, Saffron.Core.Git.IGitTool>? RealGit { get; init; }
@@ -106,7 +111,10 @@ public sealed class EngineFixture : IAsyncDisposable
     public SaffronEngine Create()
     {
         ILoggerFactory loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Debug }, Paths));
-        Store = new SqliteThreadStore(new SqliteStoreOptions { DatabaseFile = Paths.DatabaseFile, Scripts = TestScripts.All }, Time, loggers.CreateLogger<SqliteThreadStore>());
+        Store = new SqliteThreadStore(new SqliteStoreOptions { DatabaseFile = Paths.DatabaseFile, Scripts = TestScripts.All }, Time, loggers.CreateLogger<SqliteThreadStore>())
+        {
+            BatchCommitted = _ => Committed(),
+        };
         EngineOptions options = new(Paths, LogDirectory)
         {
             // The real lock, kept hold of here so that a test can let go of it the way a killed process does.
@@ -123,6 +131,7 @@ public sealed class EngineFixture : IAsyncDisposable
             CommandSandbox = CommandSandbox,
             AppArmorRestrictsUserNamespaces = () => AppArmorRestricts,
             AppArmorProfileFile = ProfileFile,
+            Signals = Signals,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));
@@ -211,6 +220,73 @@ public sealed class EngineFixture : IAsyncDisposable
         }
 
         return values;
+    }
+
+    /// <summary>
+    /// Completes once <paramref name="met"/> holds of what the database holds: looked at now, then again each time the store
+    /// commits a batch, never on a timer (feature 0014). For what the engine writes on its own, after the moment a test can
+    /// wait on: a snapshot taken after a turn's end, rows a deletion removes. Fails after <see cref="Patience.Limit"/>,
+    /// saying <paramref name="what"/> was waited for.
+    /// </summary>
+    public async Task CommittedAsync(Func<bool> met, string what)
+    {
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (Func<bool>, TaskCompletionSource) waiter = (met, done);
+        lock (_commitGate)
+        {
+            _commitWaiters.Add(waiter);
+        }
+
+        // Looked at only once the waiter is listed, so a batch committed in between is not missed.
+        try
+        {
+            if (met())
+            {
+                return;
+            }
+
+            TimeSpan limit = Patience.Limit;
+            try
+            {
+                await done.Task.WaitAsync(limit);
+            }
+            catch (TimeoutException)
+            {
+                throw Patience.RanOut(what, limit);
+            }
+        }
+        finally
+        {
+            lock (_commitGate)
+            {
+                _commitWaiters.Remove(waiter);
+            }
+        }
+    }
+
+    /// <summary>On the store's writer, after each commit: every waiter whose condition now holds is let go.</summary>
+    private void Committed()
+    {
+        List<(Func<bool> Met, TaskCompletionSource Done)> waiters;
+        lock (_commitGate)
+        {
+            waiters = [.. _commitWaiters];
+        }
+
+        foreach ((Func<bool> met, TaskCompletionSource done) in waiters)
+        {
+            try
+            {
+                if (met())
+                {
+                    done.TrySetResult();
+                }
+            }
+            catch (Exception failure) when (failure is SqliteException or InvalidOperationException)
+            {
+                done.TrySetException(failure);
+            }
+        }
     }
 
     /// <summary>Changes the database behind the engine's back, as a test's own statement, while no engine has it open.</summary>

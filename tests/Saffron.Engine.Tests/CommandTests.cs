@@ -287,26 +287,22 @@ public sealed class CommandTests : IAsyncDisposable
                 throw;
             }
         });
+        TaskCompletionSource<Task<int>> program = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.CommandSandbox.NextProgram = program;
         (ThreadId thread, ThreadView view) = await StartAsync(turn);
         await using (view)
         {
             await AllowAsync(thread, view);
-            Stopwatch waited = Stopwatch.StartNew();
-            while (Tagged(tag) == 0 && waited.Elapsed < TimeSpan.FromSeconds(10))
-            {
-                await Task.Delay(50, Token);
-            }
 
-            Tagged(tag).ShouldBe(1);
+            // The command's process is running (the sandbox has started it) and, a 300 s sleep, has not ended by itself.
+            Task<int> exit = await program.Task.WaitAsync(Patience.Limit, Token);
+            exit.IsCompleted.ShouldBeFalse();
             await _fixture.Engine.Threads.PauseAsync(thread, Token);
             await view.WaitForStateAsync(ThreadState.Stopped);
-            await Should.ThrowAsync<OperationCanceledException>(reply.Task);
-            Stopwatch gone = Stopwatch.StartNew();
-            while (Tagged(tag) > 0 && gone.Elapsed < TimeSpan.FromSeconds(10))
-            {
-                await Task.Delay(50, Token);
-            }
+            await Should.ThrowAsync<OperationCanceledException>(reply.Task.WaitAsync(Patience.Limit, Token));
 
+            // Killed, not ended: SIGKILL's 128 + 9. Reaped, so nothing of it or of what it forked is left under its tag.
+            (await exit.WaitAsync(Patience.Limit, Token)).ShouldBe(137);
             Tagged(tag).ShouldBe(0);
         }
     }

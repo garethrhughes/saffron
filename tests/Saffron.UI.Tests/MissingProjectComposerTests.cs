@@ -27,12 +27,12 @@ public sealed class MissingProjectComposerTests
             .ShouldBe(("This project's folder isn't at ", "~/Documents/fragile", " any more. Put it back, or remove the project."));
         form.Composer.OffersRemoveProject.ShouldBeTrue();
 
+        TaskCompletionSource removed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Workspace.OnRemoveProject = _ => removed.TrySetResult();
         form.Composer.RemoveProjectCommand.ShouldNotBeNull().Execute(null);
+
         // The removal goes to the service off the UI thread and posts nothing back: wait for the call itself.
-        for (int attempt = 0; attempt < 500 && harness.World.Workspace.RemovedProjects.Count == 0; attempt++)
-        {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        await removed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         harness.World.Workspace.RemovedProjects.ShouldBe(["fragile"]);
     }

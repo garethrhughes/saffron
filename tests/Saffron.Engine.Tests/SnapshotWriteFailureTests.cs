@@ -13,7 +13,6 @@ namespace Saffron.Engine.Tests;
 public sealed class SnapshotWriteFailureTests : IAsyncDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan Window = TimeSpan.FromMilliseconds(300);
 
     private readonly SnapshotWorld _world;
     private InterceptingStore _store = null!;
@@ -115,13 +114,14 @@ public sealed class SnapshotWriteFailureTests : IAsyncDisposable
             await using ThreadView view = Fixture.Observe(thread);
             await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done && _store.BeforeFlushBlocking is null);
 
+            TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Fixture.Signals.OwedSnapshotAwaited = () => waits.TrySetResult();
             (await _world.Threads.SendAsync(thread, "More", Token)).ShouldBe(SendBlock.None);
 
-            // The window in which a turn that did not wait would be given the folder. It cannot be an assertion on order
-            // alone: once the write is let go, a turn that did not wait and the owed snapshot race for the gate, and
-            // either may win. A slow machine can only make a broken engine pass here, never a sound one fail.
-            await Task.WhenAny(second.Reached, Task.Delay(Window, Token));
-            bool givenTheFolderEarly = second.Reached.IsCompleted;
+            // Either the turn begins to wait for the snapshot owed, or it is given the folder without waiting: both are
+            // definite moments, so the test needs no window in which a broken engine might show itself (feature 0014).
+            await Task.WhenAny(waits.Task, second.Reached).WaitAsync(Patience, Token);
+            second.Reached.IsCompleted.ShouldBeFalse("the next turn was given the folder before the snapshot of the turn before");
             int capturesWhileHeld = _world.Git.Calls.Count(call => call == "capture");
 
             hold.SetResult();
@@ -129,8 +129,6 @@ public sealed class SnapshotWriteFailureTests : IAsyncDisposable
             second.Release();
             await view.WaitForTurnAsync(2, ThreadState.Done);
             List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 3);
-
-            givenTheFolderEarly.ShouldBeFalse("the next turn was given the folder before the snapshot of the turn before");
 
             // Recorded order. While the write was held nothing but the baseline had been captured: the next turn had not
             // taken its own snapshot ahead of the one owed. When the provider was handed the second turn, the snapshot of

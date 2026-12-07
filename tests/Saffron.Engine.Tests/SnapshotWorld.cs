@@ -115,7 +115,7 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
     /// <summary>Every <c>snapshot</c> event of the thread, in order, once there are at least <paramref name="attempts"/> and they are committed.</summary>
     public async Task<List<SnapshotPayload>> AttemptsAsync(ThreadId thread, int attempts)
     {
-        await EventuallyAsync(() => SnapshotEvents(thread).Count >= attempts, $"{attempts} snapshot events");
+        await Fixture.CommittedAsync(() => SnapshotEvents(thread).Count >= attempts, $"{attempts} snapshot events");
         List<string> events = SnapshotEvents(thread);
         events.Count.ShouldBe(attempts, string.Join('\n', events));
         return [.. events.Select(json => JsonSerializer.Deserialize(json, EventJson.Default.SnapshotPayload)!)];
@@ -171,21 +171,5 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
         }
 
         return batches;
-    }
-
-    /// <summary>Waits, looking again every few milliseconds, for something another thread is about to make true.</summary>
-    public static async Task EventuallyAsync(Func<bool> met, string what)
-    {
-        long started = Environment.TickCount64;
-        TimeSpan limit = Patience.Limit;
-        while (!met())
-        {
-            if (Environment.TickCount64 - started > limit.TotalMilliseconds)
-            {
-                throw Patience.RanOut(what, limit);
-            }
-
-            await Task.Delay(5, Token);
-        }
     }
 }

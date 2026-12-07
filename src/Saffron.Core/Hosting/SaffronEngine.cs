@@ -69,6 +69,9 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>Reads agent and skill files' front matter (feature 0007, section 2). The heads give <c>Saffron.Yaml</c>'s reader.</summary>
     public Definitions.IYamlReader? Yaml { get; init; }
+
+    /// <summary>Where the engine says it has begun to wait, for tests (feature 0014). The heads give none.</summary>
+    public EngineSignals Signals { get; init; } = new();
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -168,7 +171,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         ISecretStore logged = new LoggingSecretStore(secrets, loggers.CreateLogger<LoggingSecretStore>());
         ThreadCatalog catalog = new();
         _git = options.Git ?? new Git.UnavailableGitTool();
-        _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, _git, loggers.CreateLogger<ProviderSettingsService>());
+        _settings = new ProviderSettingsService(provider, logged, store, _lifecycle, time, options.HomeDirectory, _git, loggers.CreateLogger<ProviderSettingsService>())
+        {
+            Signals = options.Signals,
+        };
         BlobStore blobs = new(options.Paths, loggers.CreateLogger<BlobStore>());
         _projects = new Projects.ProjectService(
             store, options.Paths, options.Files ?? new NoFileIdentityReader(), _git, catalog, options.HomeDirectory, options.RuntimeFolders, time, loggers.CreateLogger<Projects.ProjectService>());
@@ -178,8 +184,11 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
-            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>()), options.HomeDirectory, _notices,
-            options.Yaml ?? new NoYamlReader(), loggers.CreateLogger<ThreadEngine>());
+            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals), options.HomeDirectory, _notices,
+            options.Yaml ?? new NoYamlReader(), loggers.CreateLogger<ThreadEngine>())
+        {
+            Signals = options.Signals,
+        };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }

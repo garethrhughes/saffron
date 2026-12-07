@@ -59,19 +59,23 @@ expect "still locked"                  'true'                                   
 
 # One process that reads, waits while the keyring is unlocked from outside, and reads again: the store must
 # tell what the keyring is now, not what it saw the first time. Then the same the other way round.
-timeout 60 "$H" secrets get-twice dummy-kind locked "$S/go-1" > "$S/twice-1" 2>&1 &
+# Named pipes, not a sleep: the harness says on the first when its first read is done, and reads the second until the
+# keyring has been changed (feature 0014). Each end waits for the other, so neither side guesses at a moment.
+mkfifo "$S/read-1" "$S/go-1"
+timeout 60 "$H" secrets get-twice dummy-kind locked "$S/read-1" "$S/go-1" > "$S/twice-1" 2>&1 &
 TWICE=$!
-sleep 1
+timeout 60 cat "$S/read-1" > /dev/null
 python3 -I "$here/unlock-private-keyring.py" throwaway-keyring-password
 expect "unlocked again"                'false'                                  "$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked)"
-touch "$S/go-1"; wait "$TWICE"
+timeout 60 sh -c 'echo go > "$1"' sh "$S/go-1"; wait "$TWICE"
 expect "one process: locked, then unlocked" '^get-twice: Unavailable\(Locked\) then Found length=17 in [0-9]+ ms$' "$(tail -1 "$S/twice-1")"
 
-timeout 60 "$H" secrets get-twice dummy-kind locked "$S/go-2" > "$S/twice-2" 2>&1 &
+mkfifo "$S/read-2" "$S/go-2"
+timeout 60 "$H" secrets get-twice dummy-kind locked "$S/read-2" "$S/go-2" > "$S/twice-2" 2>&1 &
 TWICE=$!
-sleep 1
+timeout 60 cat "$S/read-2" > /dev/null
 secret-tool lock --collection=login
-touch "$S/go-2"; wait "$TWICE"
+timeout 60 sh -c 'echo go > "$1"' sh "$S/go-2"; wait "$TWICE"
 expect "one process: unlocked, then locked" '^get-twice: Found length=17 then Unavailable\(Locked\) in [0-9]+ ms$' "$(tail -1 "$S/twice-2")"
 
 # Unlocked again: the item is still there, and can be removed.

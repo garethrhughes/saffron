@@ -402,11 +402,17 @@ public sealed class SettingsAndSessionTests
         (AppSession session, ShellViewModel shell, _) = Create(harness);
         await session.StartAsync(TestContext.Current.CancellationToken);
 
-        shell.OpenProviders();
-        for (int attempt = 0; attempt < 500 && harness.World.Providers.Refreshes.Count == 0; attempt++)
+        TaskCompletionSource refreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action<RefreshCall>? before = harness.World.Providers.OnRefresh;
+        harness.World.Providers.OnRefresh = call =>
         {
-            await Task.Delay(1, TestContext.Current.CancellationToken);
-        }
+            before?.Invoke(call);
+            refreshed.TrySetResult();
+        };
+        shell.OpenProviders();
+
+        // The refresh goes to the service off the UI thread: wait for the call itself (feature 0014).
+        await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         shell.ShowsSettings.ShouldBeTrue();
         harness.World.Providers.Refreshes.ShouldBe([new RefreshCall(Fixtures.Provider, MayPrompt: false)]);

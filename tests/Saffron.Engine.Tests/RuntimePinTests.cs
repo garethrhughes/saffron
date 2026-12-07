@@ -258,8 +258,20 @@ public sealed class RuntimePinTests : IAsyncDisposable
 
         Task<StartThreadResult> first = _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "One", Token);
         await preflight.Reached.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        TaskCompletionSource shared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Signals.PreflightShared = () => shared.TrySetResult();
         Task<StartThreadResult> second = _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), "Two", Token);
-        await Task.Delay(TimeSpan.FromMilliseconds(100), Token);
+
+        // The second start either shares the run that is held, as the engine says, or goes on without it: both definite.
+        try
+        {
+            await Task.WhenAny(shared.Task, second).WaitAsync(Patience.Limit, Token);
+        }
+        catch (TimeoutException)
+        {
+            throw Patience.RanOut("the second start to share the preflight that was running", Patience.Limit);
+        }
+
         second.IsCompleted.ShouldBeFalse();
         preflight.Release();
 
@@ -289,10 +301,7 @@ public sealed class RuntimePinTests : IAsyncDisposable
         Provider.PreflightGate = secondPreflight;
         Provider.Resolution = FakeProvider.Resolved(replaced);
         Task resolving = _fixture.Engine.Providers.ResolveRuntimeAsync(Fake, Token);
-        while (StoredSetting().Pin != replaced)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), Token);
-        }
+        await _fixture.CommittedAsync(() => StoredSetting().Pin == replaced, "the new pin stored");
 
         firstPreflight.Release();
 

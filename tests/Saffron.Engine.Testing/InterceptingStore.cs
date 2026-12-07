@@ -1,3 +1,4 @@
+using System.Threading.Tasks.Sources;
 using Saffron.Core.Storage;
 
 namespace Saffron.Engine.Testing;
@@ -26,6 +27,19 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// </summary>
     public Func<WriteCommand, Task?>? HoldWrite { get; set; }
 
+    private Action? _heldFlushAwaited;
+
+    /// <summary>
+    /// When set with <see cref="BeforeFlushBlocking"/>, called once, on the engine's flow, at the moment the engine awaits that
+    /// held write; then cleared (feature 0014). It is the definite moment at which the engine has chosen to wait for the
+    /// commit: a test lets the write go then, where it once gave a broken engine a few hundred milliseconds to answer early.
+    /// </summary>
+    public Action? HeldFlushAwaited
+    {
+        get => _heldFlushAwaited;
+        set => _heldFlushAwaited = value;
+    }
+
     /// <summary>When set, a command it picks fails as a write the database refused would; then it is cleared.</summary>
     public Func<WriteCommand, bool>? FailWrite { get; set; }
 
@@ -46,7 +60,8 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
         if (command.Flush && BeforeFlushBlocking is Task blocking)
         {
             BeforeFlushBlocking = null;
-            return HeldAsync(blocking, command, cancellationToken);
+            Task flushed = HeldAsync(blocking, command, cancellationToken).AsTask();
+            return Interlocked.Exchange(ref _heldFlushAwaited, null) is Action awaited ? new ValueTask(new AwaitWatch(flushed, awaited), 0) : new ValueTask(flushed);
         }
 
         return inner.WriteAsync(command, cancellationToken);
@@ -115,4 +130,30 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     public Task<IReadOnlyList<ImportOriginRecord>> ReadImportOriginsAsync(string root, CancellationToken cancellationToken) => inner.ReadImportOriginsAsync(root, cancellationToken);
 
     public ValueTask DisposeAsync() => inner.DisposeAsync();
+
+    /// <summary>A held write as the engine sees it, which says when it is first awaited.</summary>
+    private sealed class AwaitWatch(Task held, Action awaited) : IValueTaskSource
+    {
+        private int _told;
+
+        public ValueTaskSourceStatus GetStatus(short token) => held.Status switch
+        {
+            TaskStatus.RanToCompletion => ValueTaskSourceStatus.Succeeded,
+            TaskStatus.Faulted => ValueTaskSourceStatus.Faulted,
+            TaskStatus.Canceled => ValueTaskSourceStatus.Canceled,
+            _ => ValueTaskSourceStatus.Pending,
+        };
+
+        public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+        {
+            if (Interlocked.Exchange(ref _told, 1) == 0)
+            {
+                awaited();
+            }
+
+            held.ContinueWith(_ => continuation(state), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        public void GetResult(short token) => held.GetAwaiter().GetResult();
+    }
 }

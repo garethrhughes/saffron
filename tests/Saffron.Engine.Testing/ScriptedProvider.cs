@@ -41,6 +41,8 @@ public sealed class ScriptedProvider : IProvider
 
     // About fifty seconds of stream: long enough for a script that reads the window over AT-SPI to pause it.
     private const int LongReplyRepeats = 40;
+    // Scripted pacing, not a wait of a test's (feature 0014): the fidelity head shows this provider streaming as a person
+    // would see it, a token at a time. No test waits on the interval; each waits for the turn's own events.
     private static readonly TimeSpan TokenInterval = TimeSpan.FromMilliseconds(10);
     private static readonly TimeSpan LimitResetsIn = TimeSpan.FromHours(1);
 

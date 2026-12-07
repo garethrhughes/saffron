@@ -154,7 +154,8 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
         Fixture.Provider.Requests.Count.ShouldBe(1);
         attempts.Select(attempt => (attempt.Kind, attempt.Outcome)).ShouldBe(
             [(SnapshotKinds.Baseline, SnapshotOutcomes.Written), (SnapshotKinds.AfterTurn, SnapshotOutcomes.Written), (SnapshotKinds.AfterTurn, SnapshotOutcomes.Written)]);
-        await SnapshotWorld.EventuallyAsync(() => !Directory.Exists($"/proc/{waiting}"), "the waiting git to be gone");
+        // Saffron's git runner waits for a git it killed to be reaped before the call ends, and the call ended before this.
+        Directory.Exists($"/proc/{waiting}").ShouldBeFalse("the waiting git is gone");
     }
 
     [Fact]
@@ -180,7 +181,8 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
         (attempts[3].Kind, attempts[3].Outcome).ShouldBe((SnapshotKinds.AfterTurn, SnapshotOutcomes.Written));
         (Environment.TickCount64 - started).ShouldBeLessThan(20_000);
         int waiting = int.Parse(File.ReadAllText(Path.Combine(_flags, "slow-pid")).Trim(), System.Globalization.CultureInfo.InvariantCulture);
-        await SnapshotWorld.EventuallyAsync(() => !Directory.Exists($"/proc/{waiting}"), "the waiting git to be gone");
+        // Saffron's git runner waits for a git it killed to be reaped before the call ends, and the call ended before this.
+        Directory.Exists($"/proc/{waiting}").ShouldBeFalse("the waiting git is gone");
         (await World.ListAsync(thread, ChangesScope.ThisRound)).Files.Select(file => file.Path).ShouldBe(["README.md"]);
     }
 
@@ -331,6 +333,11 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
     /// </summary>
     private void WriteScript(string comment)
     {
+        if (!File.Exists(Path.Combine(_flags, ReachedPipe)))
+        {
+            NamedPipe.Make(Path.Combine(_flags, ReachedPipe));
+        }
+
         string real = ExecutableSearch.Find("git", Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin")!;
         Directory.CreateDirectory(Path.GetDirectoryName(Script)!);
         StandInExecutable.Write(Script, $$"""
@@ -349,6 +356,7 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
               *" diff-files "*)
                 if [ -e '{{_flags}}/slow' ]; then
                   echo $$ > '{{_flags}}/slow-pid'
+                  echo $$ > '{{_flags}}/{{ReachedPipe}}'
                   sleep 60
                 fi;;
             esac
@@ -361,12 +369,18 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
 
     private List<string> Flags() => [.. Directory.GetFiles(_flags, "die-*").Select(file => Path.GetFileName(file)!).Order(StringComparer.Ordinal)];
 
+    /// <summary>
+    /// A named pipe a slow <c>diff-files</c> writes its process id to (feature 0014): the write waits until the test reads
+    /// it, so reading it is the definite moment git has reached its wait. A test that never reads leaves git waiting there
+    /// until it is killed, as it would be in its <c>sleep</c>.
+    /// </summary>
+    private const string ReachedPipe = "slow-reached";
+
     /// <summary>The process id of the git that is waiting at <c>diff-files</c>, once it is.</summary>
     private async Task<int> WaitingGitAsync()
     {
-        string file = Path.Combine(_flags, "slow-pid");
-        await SnapshotWorld.EventuallyAsync(() => File.Exists(file) && File.ReadAllText(file).Trim().Length > 0, "git to reach its wait");
-        return int.Parse(File.ReadAllText(file).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        string said = await NamedPipe.ReadAsync(Path.Combine(_flags, ReachedPipe), Token);
+        return int.Parse(said.Trim(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private async Task<ThreadSnapshot> ThreadSnapshotAsync(ThreadId thread)

@@ -618,7 +618,7 @@ public sealed class ChangesServiceTests : IAsyncDisposable
                 _world.Git.CaptureWaitsFor = hold.Task;
             }));
             await _world.SendAsync(thread, turn: 2);
-            await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Count(call => call == "capture") == 4, "the capture of the second turn's end");
+            await _world.Git.CalledAsync("capture", 4).WaitAsync(Patience.Limit, Token);
 
             IAsyncEnumerator<ChangesBatch> batches = _world.Changes.ObserveAsync(thread, ChangesScope.ThisRound, stop.Token).GetAsyncEnumerator(stop.Token);
             (await batches.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBeTrue();
@@ -689,11 +689,11 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         IAsyncEnumerator<FileDiffBatch> batches = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, stop.Token).GetAsyncEnumerator(stop.Token);
         ValueTask<bool> next = batches.MoveNextAsync();
-        await SnapshotWorld.EventuallyAsync(() => _world.Git.Calls.Contains("patch"), "the patch being read");
+        await _world.Git.CalledAsync("patch").WaitAsync(Patience.Limit, Token);
 
         // Selecting another file, switching scope or closing the panel cancels the subscription (section 8.4, point 4).
         await stop.CancelAsync();
-        await Should.ThrowAsync<OperationCanceledException>(async () => await next);
+        await Should.ThrowAsync<OperationCanceledException>(next.AsTask().WaitAsync(Patience.Limit, Token));
         await batches.DisposeAsync();
 
         _world.Git.PatchesCancelled.ShouldBe(1);

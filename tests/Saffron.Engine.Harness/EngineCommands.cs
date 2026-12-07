@@ -456,18 +456,35 @@ internal static class EngineCommands
             return "none (the Scratchpad has no repository)";
         }
 
+        // The event log as it grows, batch by batch: each new event is looked at as it is written, never on a timer (feature 0014).
         long started = watch.ElapsedMilliseconds;
-        while (watch.ElapsedMilliseconds - started < 120_000)
+        using CancellationTokenSource limit = new(TimeSpan.FromSeconds(120));
+        EventLogRow? end = null;
+        try
         {
-            EventLogBatch log = await FirstAsync(engine.Threads.ObserveEventLogAsync(thread, 40, CancellationToken.None), batch => batch);
-            EventLogRow? end = log.Rows.LastOrDefault(row => row.Kind == "step_finished");
-            EventLogRow? taken = log.Rows.LastOrDefault(row => row.Kind == "snapshot");
-            if (end is not null && taken is not null && taken.Seq > end.Seq)
+            await foreach (EventLogBatch log in engine.Threads.ObserveEventLogAsync(thread, 40, limit.Token))
             {
-                return $"{string.Join(' ', taken.Fields.Select(field => field.Name + "=" + field.Value))}, {watch.ElapsedMilliseconds - started} ms after the turn's end was seen";
-            }
+                if (log.IsReset)
+                {
+                    end = null;
+                }
 
-            await Task.Delay(50);
+                foreach (EventLogRow row in log.Rows)
+                {
+                    if (row.Kind == "step_finished")
+                    {
+                        end = row;
+                    }
+                    else if (row.Kind == "snapshot" && end is not null && row.Seq > end.Seq)
+                    {
+                        return $"{string.Join(' ', row.Fields.Select(field => field.Name + "=" + field.Value))}, {watch.ElapsedMilliseconds - started} ms after the turn's end was seen";
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            // Not seen within the limit: said below.
         }
 
         return "NOT SEEN within 120 s";
@@ -591,6 +608,9 @@ internal static class EngineCommands
         if (int.TryParse(next.AsSpan(verb.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds))
         {
             Console.WriteLine($"  (waiting {seconds} s first)");
+
+            // Pacing for the person running the harness, not a wait for the engine (feature 0014): the time to look at
+            // the process tree while the request waits.
             await Task.Delay(TimeSpan.FromSeconds(seconds));
         }
 

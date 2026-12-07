@@ -91,9 +91,8 @@ public sealed class SingleEngineTests : IAsyncDisposable
 
         Directory.CreateDirectory(_fixture.Paths.DataDirectory);
         string lockFile = Path.Combine(_fixture.Paths.DataDirectory, DataFolderLock.FileName);
-        string ready = Path.Combine(_fixture.Root, "holder-ready");
-        ProcessStartInfo start = new("/usr/bin/flock") { UseShellExecute = false };
-        foreach (string argument in (string[])["--exclusive", "--nonblock", "--close", lockFile, "/bin/sh", "-c", "touch \"$0\"; exec sleep 300", ready])
+        ProcessStartInfo start = new("/usr/bin/flock") { UseShellExecute = false, RedirectStandardOutput = true };
+        foreach (string argument in (string[])["--exclusive", "--nonblock", "--close", lockFile, "/bin/sh", "-c", "echo ready; exec sleep 300"])
         {
             start.ArgumentList.Add(argument);
         }
@@ -101,11 +100,9 @@ public sealed class SingleEngineTests : IAsyncDisposable
         using Process holder = Process.Start(start)!;
         try
         {
-            using CancellationTokenSource limit = new(TimeSpan.FromSeconds(20));
-            while (!File.Exists(ready))
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token);
-            }
+            // flock runs the command only once it holds the lock: the command's first line is the definite moment.
+            (await holder.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken))
+                .ShouldBe("ready");
 
             (await Another().StartAsync(TestContext.Current.CancellationToken)).Outcome.ShouldBe(EngineStartOutcome.AlreadyRunning);
 

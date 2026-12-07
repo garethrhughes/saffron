@@ -83,6 +83,9 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         }
     }
 
+    /// <summary>Called with each project id passed to <see cref="RemoveProjectAsync"/>, once it is recorded: the definite moment a test waits on (feature 0014).</summary>
+    public Action<string>? OnRemoveProject { get; set; }
+
     /// <summary>Every project id passed to <see cref="RemoveProjectAsync"/>, in order.</summary>
     public IReadOnlyList<string> RemovedProjects
     {
@@ -156,6 +159,8 @@ public sealed class FakeWorkspaceService : IWorkspaceService
             _removedProjects.Add(projectId);
             project = _snapshot.Projects.FirstOrDefault(row => row.Id == projectId);
         }
+
+        OnRemoveProject?.Invoke(projectId);
 
         if (project is null)
         {
