@@ -26,7 +26,7 @@ public sealed class MigrationTests : IAsyncDisposable
         StoreOpenOutcome outcome = await _fixture.Create().OpenAsync(TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(StoreOpenOutcome.Ready);
-        Tables().ShouldBe(["definition_content", "definition_import", "draft", "event", "git_snapshot", "live_process", "message_in_flight", "permission_rule", "project", "schema_version", "setting", "thread", "thread_definition", "thread_definition_file", "thread_workspace"]);
+        Tables().ShouldBe(["definition_content", "definition_import", "draft", "event", "git_snapshot", "live_process", "message_in_flight", "permission_rule", "project", "schema_version", "setting", "thread", "thread_definition", "thread_definition_file", "thread_step_session", "thread_workflow", "thread_workspace"]);
         _fixture.Count("schema_version", "version = 1 AND script_sha256 = '" + MigrationScripts.Embedded[0].Sha256 + "'").ShouldBe(1);
         File.Exists(_fixture.Options().PreMigrationCopy).ShouldBeFalse();
     }

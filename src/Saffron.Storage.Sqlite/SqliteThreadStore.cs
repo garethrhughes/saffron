@@ -317,34 +317,104 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 }
             }
 
-            if (agent is not { } found)
+            if (agent is not { } found || IsWorkflowThread(connection, threadId))
             {
                 return null;
             }
 
-            using SqliteCommand files = connection.CreateCommand();
-            files.CommandText = "SELECT f.skill, f.path, f.hash, c.bytes FROM thread_definition_file f JOIN definition_content c ON c.hash = f.hash WHERE f.thread_id = $thread ORDER BY f.skill, f.path";
-            files.Parameters.AddWithValue("$thread", threadId);
-            Dictionary<string, List<DefinitionFileCopy>> bySkill = new(StringComparer.Ordinal);
-            using (SqliteDataReader reader = files.ExecuteReader())
-            {
-                while (reader.Read())
-                {
-                    string skill = reader.GetString(0);
-                    if (!bySkill.TryGetValue(skill, out List<DefinitionFileCopy>? list))
-                    {
-                        bySkill[skill] = list = [];
-                    }
-
-                    list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3)));
-                }
-            }
-
+            Dictionary<string, List<DefinitionFileCopy>> bySkill = ReadSkillFiles(connection, threadId);
             return (ThreadCopyRecord?)new ThreadCopyRecord(
                 threadId, found.Name, found.Root, found.File,
                 [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))]);
         },
         cancellationToken);
+
+    public Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken) => Read(
+        connection =>
+        {
+            using SqliteCommand workflow = connection.CreateCommand();
+            workflow.CommandText = "SELECT w.name, w.root, w.hash, c.bytes, w.cursor FROM thread_workflow w JOIN definition_content c ON c.hash = w.hash WHERE w.thread_id = $thread";
+            workflow.Parameters.AddWithValue("$thread", threadId);
+            string name, root, hash, cursor;
+            byte[] bytes;
+            using (SqliteDataReader reader = workflow.ExecuteReader())
+            {
+                if (!reader.Read())
+                {
+                    return null;
+                }
+
+                (name, root, hash, bytes, cursor) = (reader.GetString(0), reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3), reader.GetString(4));
+            }
+
+            using SqliteCommand definitions = connection.CreateCommand();
+            definitions.CommandText = "SELECT d.kind, d.name, d.root, d.hash, c.bytes FROM thread_definition d LEFT JOIN definition_content c ON c.hash = d.hash WHERE d.thread_id = $thread ORDER BY d.kind, d.position";
+            definitions.Parameters.AddWithValue("$thread", threadId);
+            List<AgentCopyRecord> agents = [];
+            List<(string Name, string Root, string Hash)> skills = [];
+            using (SqliteDataReader reader = definitions.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    if (reader.GetString(0) == "agent")
+                    {
+                        agents.Add(new AgentCopyRecord(reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), (byte[])reader.GetValue(4))));
+                    }
+                    else
+                    {
+                        skills.Add((reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+                    }
+                }
+            }
+
+            Dictionary<string, List<DefinitionFileCopy>> bySkill = ReadSkillFiles(connection, threadId);
+            using SqliteCommand sessions = connection.CreateCommand();
+            sessions.CommandText = "SELECT step_id, handle FROM thread_step_session WHERE thread_id = $thread";
+            sessions.Parameters.AddWithValue("$thread", threadId);
+            Dictionary<string, string> handles = new(StringComparer.Ordinal);
+            using (SqliteDataReader reader = sessions.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    handles[reader.GetString(0)] = reader.GetString(1);
+                }
+            }
+
+            WorkflowCopyRecord copy = new(
+                threadId, name, root, new DefinitionFileCopy(name + ".yml", hash, bytes), agents,
+                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], cursor);
+            return (WorkflowThreadRecord?)new WorkflowThreadRecord(copy, handles);
+        },
+        cancellationToken);
+
+    private static bool IsWorkflowThread(SqliteConnection connection, string threadId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM thread_workflow WHERE thread_id = $thread";
+        command.Parameters.AddWithValue("$thread", threadId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static Dictionary<string, List<DefinitionFileCopy>> ReadSkillFiles(SqliteConnection connection, string threadId)
+    {
+        using SqliteCommand files = connection.CreateCommand();
+        files.CommandText = "SELECT f.skill, f.path, f.hash, c.bytes FROM thread_definition_file f JOIN definition_content c ON c.hash = f.hash WHERE f.thread_id = $thread ORDER BY f.skill, f.path";
+        files.Parameters.AddWithValue("$thread", threadId);
+        Dictionary<string, List<DefinitionFileCopy>> bySkill = new(StringComparer.Ordinal);
+        using SqliteDataReader reader = files.ExecuteReader();
+        while (reader.Read())
+        {
+            string skill = reader.GetString(0);
+            if (!bySkill.TryGetValue(skill, out List<DefinitionFileCopy>? list))
+            {
+                bySkill[skill] = list = [];
+            }
+
+            list.Add(new DefinitionFileCopy(reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3)));
+        }
+
+        return bySkill;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -691,6 +761,24 @@ public sealed partial class SqliteThreadStore : IThreadStore
         }
     }
 
+    private void InsertSkills(SqliteTransaction transaction, string threadId, IReadOnlyList<SkillCopyRecord> skills)
+    {
+        for (int index = 0; index < skills.Count; index++)
+        {
+            SkillCopyRecord skill = skills[index];
+            Execute(
+                transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'skill', $b, $c, $d, $e)",
+                threadId, skill.Name, skill.Root, skill.ManifestHash, index);
+            foreach (DefinitionFileCopy file in skill.Files)
+            {
+                InsertContent(transaction, file);
+                Execute(
+                    transaction, "INSERT INTO thread_definition_file (thread_id, skill, path, hash) VALUES ($a, $b, $c, $d)",
+                    threadId, skill.Name, file.Path, file.Hash);
+            }
+        }
+    }
+
     private void Apply(WriteOp op, SqliteTransaction transaction)
     {
         switch (op)
@@ -735,28 +823,42 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 // Feature 0007, AC-9: content no remaining thread copied goes with the last thread that did.
                 Execute(
                     transaction,
-                    "DELETE FROM definition_content WHERE hash NOT IN (SELECT hash FROM thread_definition WHERE kind = 'agent' UNION SELECT hash FROM thread_definition_file)");
+                    "DELETE FROM definition_content WHERE hash NOT IN (SELECT hash FROM thread_definition WHERE kind = 'agent' UNION SELECT hash FROM thread_definition_file UNION SELECT hash FROM thread_workflow)");
                 break;
             case InsertThreadCopy { Copy: var copy }:
                 InsertContent(transaction, copy.AgentFile);
                 Execute(
                     transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'agent', $b, $c, $d, 0)",
                     copy.ThreadId, copy.AgentName, copy.AgentRoot, copy.AgentFile.Hash);
-                for (int index = 0; index < copy.Skills.Count; index++)
+                InsertSkills(transaction, copy.ThreadId, copy.Skills);
+                break;
+            case InsertWorkflowCopy { Copy: var workflow }:
+                InsertContent(transaction, workflow.File);
+                Execute(
+                    transaction, "INSERT INTO thread_workflow (thread_id, name, root, hash, cursor) VALUES ($a, $b, $c, $d, $e)",
+                    workflow.ThreadId, workflow.Name, workflow.Root, workflow.File.Hash, workflow.CursorJson);
+                for (int index = 0; index < workflow.Agents.Count; index++)
                 {
-                    SkillCopyRecord skill = copy.Skills[index];
+                    AgentCopyRecord agent = workflow.Agents[index];
+                    InsertContent(transaction, agent.File);
                     Execute(
-                        transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'skill', $b, $c, $d, $e)",
-                        copy.ThreadId, skill.Name, skill.Root, skill.ManifestHash, index);
-                    foreach (DefinitionFileCopy file in skill.Files)
-                    {
-                        InsertContent(transaction, file);
-                        Execute(
-                            transaction, "INSERT INTO thread_definition_file (thread_id, skill, path, hash) VALUES ($a, $b, $c, $d)",
-                            copy.ThreadId, skill.Name, file.Path, file.Hash);
-                    }
+                        transaction, "INSERT INTO thread_definition (thread_id, kind, name, root, hash, position) VALUES ($a, 'agent', $b, $c, $d, $e)",
+                        workflow.ThreadId, agent.Name, agent.Root, agent.File.Hash, index);
                 }
 
+                InsertSkills(transaction, workflow.ThreadId, workflow.Skills);
+                break;
+            case SetWorkflowCursor cursor:
+                Execute(transaction, "UPDATE thread_workflow SET cursor = $a WHERE thread_id = $b", cursor.CursorJson, cursor.ThreadId);
+                break;
+            case SetStepSession { Session: null } forget:
+                Execute(transaction, "DELETE FROM thread_step_session WHERE thread_id = $a AND step_id = $b", forget.ThreadId, forget.StepId);
+                break;
+            case SetStepSession session:
+                Execute(
+                    transaction,
+                    "INSERT INTO thread_step_session (thread_id, step_id, handle) VALUES ($a, $b, $c) ON CONFLICT (thread_id, step_id) DO UPDATE SET handle = excluded.handle",
+                    session.ThreadId, session.StepId, session.Session);
                 break;
             case SetSetting { ValueJson: null } setting:
                 Execute(transaction, "DELETE FROM setting WHERE key = $a", setting.Key);

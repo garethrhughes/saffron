@@ -120,6 +120,30 @@ public sealed record SkillCopyRecord(string Name, string Root, string ManifestHa
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>. A content hash already stored is not written again.</summary>
 public sealed record InsertThreadCopy(ThreadCopyRecord Copy) : WriteOp;
 
+/// <summary>An agent a workflow thread copied (feature 0013, section 3); its <c>File.Path</c> is the file name.</summary>
+public sealed record AgentCopyRecord(string Name, string Root, DefinitionFileCopy File);
+
+/// <summary>
+/// A workflow thread's copy (feature 0013, section 3): the workflow file, each agent it names once, and each skill those
+/// agents carry once. Written with the thread and never changed. Internal data: never logged. Goes with its thread.
+/// </summary>
+/// <param name="Name">The workflow's file name, without <c>.yml</c>.</param>
+/// <param name="CursorJson">Where the run is (section 4.1), as written with the copy.</param>
+public sealed record WorkflowCopyRecord(
+    string ThreadId, string Name, string Root, DefinitionFileCopy File, IReadOnlyList<AgentCopyRecord> Agents, IReadOnlyList<SkillCopyRecord> Skills, string CursorJson);
+
+/// <summary>Written in the same command as the thread's <see cref="InsertThread"/>, in place of <see cref="InsertThreadCopy"/>.</summary>
+public sealed record InsertWorkflowCopy(WorkflowCopyRecord Copy) : WriteOp;
+
+/// <summary>Moves a workflow thread's cursor (section 4.2), in the same command as the step's end.</summary>
+public sealed record SetWorkflowCursor(string ThreadId, string CursorJson) : WriteOp;
+
+/// <summary>A step's provider session (section 4.1); null forgets it.</summary>
+public sealed record SetStepSession(string ThreadId, string StepId, string? Session) : WriteOp;
+
+/// <summary>A workflow thread as stored: its copy, with the cursor as last written, and the session of each step that has one.</summary>
+public sealed record WorkflowThreadRecord(WorkflowCopyRecord Copy, IReadOnlyDictionary<string, string> Sessions);
+
 /// <summary>
 /// Where an imported agent file or skill folder came from (feature 0009, section 6). Paths are absolute and name the
 /// user's folders: internal, never logged.
@@ -243,8 +267,11 @@ public interface IThreadStore : IAsyncDisposable
     /// <summary>A thread's snapshots, in <c>n</c> order (feature 0005, section 7.1). Empty for a thread with none.</summary>
     Task<IReadOnlyList<SnapshotRecord>> ReadSnapshotsAsync(string threadId, CancellationToken cancellationToken);
 
-    /// <summary>The thread's copy of its agent and skills, or null for a thread with no agent (feature 0007, section 3).</summary>
+    /// <summary>The thread's copy of its agent and skills, or null for a thread with no agent or with a workflow (feature 0007, section 3).</summary>
     Task<ThreadCopyRecord?> ReadThreadCopyAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>A workflow thread's copy, cursor and step sessions, or null for a thread without a workflow (feature 0013, section 4.5).</summary>
+    Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>Every import origin whose target is under <paramref name="root"/> (feature 0009, section 6).</summary>
     Task<IReadOnlyList<ImportOriginRecord>> ReadImportOriginsAsync(string root, CancellationToken cancellationToken);

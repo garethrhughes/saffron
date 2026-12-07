@@ -140,30 +140,34 @@ It is tokenised by hand into a tree: `Compare(Ref, Op, Literal)`, `In(Ref, Liter
 
 ## 3. The thread's copy
 
-Migration `0009_workflow_copy.sql` rebuilds `thread_definition` so that `kind` allows `'workflow'` (a SQLite CHECK
-cannot be altered, so the table is copied). A workflow thread has one `workflow` row, one `agent` row per distinct agent
-named, and one `skill` row per distinct skill, by name. `thread_definition_file` keys its rows by `skill`; it gains the
-column `owner_kind` (`'skill'` today) so that later kinds can carry files.
+Migration `0009_workflow_copy.sql` adds two tables:
 
-In Core, `ThreadCopyRecord` keeps its shape for a one-agent thread. A workflow thread's copy is
-`WorkflowCopyRecord(ThreadId, WorkflowFile, Agents[], Skills[])`, where each agent is the `AgentCopy` 3a writes. A skill
-carried by two agents is copied once.
+- `thread_workflow(thread_id, name, root, hash, cursor)` holds the workflow file, by hash in `definition_content`, and the
+  cursor (§4.1).
+- `thread_step_session(thread_id, step_id, handle)` holds the session for each step.
+
+The agents and skills are rows of `thread_definition` and `thread_definition_file`, as a one-agent thread's are. That
+table's key `(thread_id, kind, name)` already holds several agents. A skill carried by two agents is one row. Deleting a
+thread keeps content that another thread's workflow still uses.
+
+In Core, `ThreadCopyRecord` keeps its shape for a one-agent thread. It reads as null for a workflow thread. A workflow
+thread's copy is `WorkflowCopyRecord(ThreadId, Name, Root, File, Agents[], Skills[], CursorJson)`, written by
+`InsertWorkflowCopy` in the thread's command and read with its step sessions by `ReadWorkflowThreadAsync`.
 
 At start, Core loads the workflow, then each agent it names, through the existing `LoadAgentAsync`, with the same roots
-(project first). Any problem refuses the start with `AgentRefused(reason)`, and nothing is created. A workflow from home
-looks up its agents with the same roots as a thread in that place.
+(project first). Any problem refuses the start with `AgentRefused(reason)`, and nothing is created. A workflow from
+every project's folder uses only every project's agents. This follows the rule for an agent's skills (infosec review of
+3a, M-2): a repository's agent of the same name cannot stand in for one the user's own workflow runs.
 
 ## 4. The runner
 
 ### 4.1 State
 
 `ThreadEntry.Workflow` holds the parsed copy and a cursor. The **cursor** is the index into the top-level `steps` of the
-step to run next. Only agent steps run in 4a, so a flat index is enough. 4b turns it into a path. It is stored on the
-thread row in a new column, `workflow_cursor` (TEXT, JSON `{ "path": [i], "rounds": [] }`, written in the same command as
-each step's `step_finished`).
+step to run next. Only agent steps run in 4a, so a flat index is enough. 4b turns it into a path. It is stored in
+`thread_workflow.cursor` as JSON, `{ "path": [i] }`, written in the same command as each step's `step_finished`.
 
-**Sessions** are per step id: `thread_step_session(thread_id, step_id, handle)`, written as the thread's session is
-written today. The thread's own `Session` column is not used by a workflow thread.
+**Sessions** are per step id, in `thread_step_session`, written as the thread's session is written today. The thread's own `Session` column is not used by a workflow thread.
 
 **Outputs** are rebuilt at load from the thread's `step_finished` events that carry a `step`. The latest completed one
 per id wins. They are kept in memory as `Dictionary<string, JsonElement>`.
