@@ -160,7 +160,7 @@ thread's copy is `WorkflowCopyRecord(ThreadId, Name, Root, File, Agents[], Skill
 provider starts. 4a replaces that marking with the runner, and must keep the two properties under it: a thread with a
 `thread_workflow` row is never loaded as the assistant (never `Agent` and `UnreadableCopy` both null, so never the full
 tool set), and a copy whose workflow, agent or skill file content row is gone (`WorkflowCopyRecord.FileMissing`, read
-through a `LEFT JOIN`) fails closed the same way rather than throwing or reading as no workflow.
+through a `LEFT JOIN`) fails closed the same way rather than throwing or reading as no workflow. The marking's log line (1095, "agent copy unreadable") and its card sentence (DQ-127, "this thread's copy of its agent") are about agent threads; 4a replaces them for workflow threads, and its runner reads `FileMissing` itself.
 
 At start, Core loads the workflow, then each agent it names, through the existing `LoadAgentAsync`, with the same roots
 (project first). Any problem refuses the start with `AgentRefused(reason)`, and nothing is created. A workflow from

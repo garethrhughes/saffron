@@ -87,8 +87,10 @@ ADR 0042's on-record scope. No schema change was needed, so Import again filters
 - **Risks:** the sentences for DQ-125 to DQ-127 may change when the designer answers. AC-10 stays partly unverified
   until the Agents screen has expected boxes at the minimum size.
 - **Follow-ups:** the review's verdicts were reviewer PASS WITH COMMENTS and infosec APPROVED. Infosec raised one
-  Medium, in 4a's workflow-loading code, which nothing can reach yet, and three Lows. These are being fixed in a
-  follow-up round.
+  Medium, in 4a's workflow-loading code, which nothing can reach yet, and three Lows. All are fixed in a follow-up
+  round (92a364b, bc35694, ae2771b, f8f361a, 0b62b4d, 53b8c7a), which the reviewer passed with comments and infosec
+  approved on re-check; review 0001's last section lists each. A workflow thread is marked unreadable until 4a's
+  runner replaces that marking (feature 0013, "What 4a must keep").
 
 ## Related Decisions
 

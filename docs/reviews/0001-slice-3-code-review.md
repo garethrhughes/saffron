@@ -91,4 +91,16 @@ n-3 SkillPackage const Directory hides System.IO.Directory.
 
 ## The Majors' fixes (2026-12-07)
 
-Every Major above is fixed through the `developer` agent, test first (cfb38e7 to 8cd2362), recorded in [ADR 0053](../decisions/0053-fixing-slice-3s-code-review-the-majors.md). The `reviewer` passed the fixes with comments (no Blocker or Major); `infosec` approved them with one Medium (a workflow thread, in 4a code nothing calls yet, would load as the assistant) and three Lows. Those, and the reviewer's same-class Minors (a nested `disallowedTools` entry still dropped, Discard while a save waits, three untested guards), are fixed in a follow-up round. The Minors and nits above are left for a later pass.
+Every Major above is fixed through the `developer` agent, test first (cfb38e7 to 8cd2362), recorded in [ADR 0053](../decisions/0053-fixing-slice-3s-code-review-the-majors.md). The `reviewer` passed the fixes with comments (no Blocker or Major); `infosec` approved them with one Medium and three Lows.
+
+Follow-up round, from those reviews (each test first; reviewer PASS WITH COMMENTS, infosec APPROVED on re-check):
+
+- A nested `disallowedTools` entry (a list or map) refuses the agent instead of widening it (reviewer minor 1, infosec L-1): **fixed in 92a364b**, which also corrects feature 0009's sentence on mixed lines (reviewer minor 5).
+- A thread with a workflow copy never loads as the assistant, and a missing workflow or agent content row reads as missing, not an exception (infosec M-1, reviewer minor 4): **fixed in bc35694**; feature 0013 says what 4a must keep.
+- A skill file whose content row is gone marks the copy unreadable (infosec L-2, reviewer minor 4): **fixed in ae2771b**.
+- Discard does nothing once a save has started under its dialog (reviewer minor 2): **fixed in f8f361a**.
+- Tests for Check again giving Script or NoVersion, `GrantedFor` with an unreadable copy, and U+2028, U+2029 and U+0085 in the JSON view (reviewer minors 3 and 7, infosec L-3): **0b62b4d**.
+- Semgrep could not parse `SqliteThreadStore.cs` after bc35694, so its SQL went unscanned (re-review minor): **fixed in 53b8c7a**; corrections log row 40.
+- Reviewer minor 6 (mark each finding with its commit): done in 257a9bd and here.
+
+The Minors and nits in the parts above are left for a later pass.
