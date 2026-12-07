@@ -5,6 +5,10 @@ namespace Saffron.Core.Hosting;
 /// waits on one of these, or on the thing that would happen if the engine did not wait, and so never sleeps to give a
 /// broken engine time to go ahead. Each is called synchronously, on the engine's own flow, just before it waits; none
 /// carries any data. The heads set none.
+/// <para>
+/// A hook must return at once and must not throw: it runs on the engine's flow, and <see cref="PreflightShared"/> runs
+/// under the provider settings' lock. A test's hook only completes a <see cref="TaskCompletionSource"/>.
+/// </para>
 /// </summary>
 public sealed class EngineSignals
 {
@@ -16,6 +20,12 @@ public sealed class EngineSignals
 
     /// <summary>A turn found the snapshot of the turn before still owed and waits for it before it is given the folder (feature 0005, section 6.3).</summary>
     public Action? OwedSnapshotAwaited { get; set; }
+
+    /// <summary>
+    /// A turn's snapshot of the folder before it is given to the provider is still being taken, and the turn awaits it
+    /// (feature 0005, section 6.1, O-9). Called only when the await really suspends.
+    /// </summary>
+    public Action? BeforeTurnSnapshotAwaited { get; set; }
 
     /// <summary>A deletion found a snapshot or a diff of the thread still holding its gate and waits for it, up to its bound (feature 0005, section 11.1).</summary>
     public Action? DeletionGateAwaited { get; set; }

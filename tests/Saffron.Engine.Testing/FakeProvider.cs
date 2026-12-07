@@ -278,8 +278,15 @@ public sealed class FakeProvider : IProvider
     /// <summary>Set to make deletion of the runtime's files do nothing, to prove a test notices.</summary>
     public bool SkipsDeletion { get; set; }
 
-    /// <summary>How long a cancelled turn takes to stop, on the real clock, as an adapter stopping its process does. <see cref="RunningTurns"/> counts the turn until then.</summary>
-    public TimeSpan StopDelay { get; set; }
+    /// <summary>
+    /// When set, a cancelled turn does not end until this completes, as an adapter stopping its process waits for it
+    /// (feature 0014: held by the test, not a length of time). <see cref="RunningTurns"/> counts the turn until then, and
+    /// <see cref="StopReached"/> completes when the stop has started waiting.
+    /// </summary>
+    public Task? StopHold { get; set; }
+
+    /// <summary>Completes when a cancelled turn has reached <see cref="StopHold"/> and waits there.</summary>
+    public TaskCompletionSource StopReached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>What a cancelled turn ends with in place of the cancellation, as the adapter does after a breach seen while it stopped.</summary>
     public Exception? StopException { get; set; }
@@ -569,11 +576,10 @@ public sealed class FakeProvider : IProvider
         {
             // A real adapter does not end the moment it is cancelled: it asks its process to stop and waits
             // for it. A fake that ended at once hid a turn being reported as over while that was still going on.
-            if (cancellationToken.IsCancellationRequested && StopDelay > TimeSpan.Zero)
+            if (cancellationToken.IsCancellationRequested && StopHold is { } stopping)
             {
-                // Scripted behaviour, not a wait of a test's (feature 0014): an adapter that takes this long to stop. The
-                // engine waits for the turn to end however long it takes, so no length of it can fail a sound engine.
-                await Task.Delay(StopDelay, CancellationToken.None).ConfigureAwait(false);
+                StopReached.TrySetResult();
+                await stopping.ConfigureAwait(false);
             }
 
             Interlocked.Decrement(ref _running);

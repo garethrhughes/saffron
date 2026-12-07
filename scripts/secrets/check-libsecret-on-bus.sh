@@ -19,7 +19,9 @@ python3 -I "$here/dismissing-prompter.py" "$S/prompter.log" & PROMPTER=$!
 unlock_keyring; KEYRING=$!
 cleanup() { kill "$KEYRING" "$PROMPTER" 2>/dev/null; wait 2>/dev/null; }
 trap cleanup EXIT
-for _ in $(seq 20); do busctl --user status org.freedesktop.secrets >/dev/null 2>&1 && break; sleep 0.5; done
+# Waits for the keyring to own its name on the bus: gdbus is told when the owner appears (NameOwnerChanged), so nothing
+# is asked again on a timer (feature 0014). The timeout is a hang guard only.
+gdbus wait --session --timeout 30 org.freedesktop.secrets
 expect "provider is gnome-keyring" 'gnome-keyring' "$(busctl --user status org.freedesktop.secrets 2>/dev/null | grep -E '^Comm=')"
 
 # Unlocked: the round trip.

@@ -178,7 +178,7 @@ internal sealed partial class ThreadEngine
         }
 
         await Owed(tail).WaitAsync(turn.Token).ConfigureAwait(false);
-        await SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token).ConfigureAwait(false);
+        await new Hosting.SignalledAwait(SnapshotAsync(entry, place, SnapshotMoment.BeforeTurn, stepExecutionId, turn.Token), Signals.BeforeTurnSnapshotAwaited);
     }
 
     /// <summary>The snapshot a turn waits for; when it is still owed, tests are told the turn waits (feature 0014).</summary>

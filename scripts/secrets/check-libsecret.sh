@@ -6,7 +6,7 @@
 # Everything runs on a PRIVATE D-Bus session with a private HOME and no display, as spike S5 did. The user's
 # own session bus and keyring are never used: the bus address, DISPLAY and WAYLAND_DISPLAY are removed, HOME
 # and the XDG folders point at a scratch folder, and the harness refuses to run its secrets command anywhere
-# else. Every value stored is a dummy. Needs: dbus-run-session, gnome-keyring-daemon, secret-tool, busctl,
+# else. Every value stored is a dummy. Needs: dbus-run-session, gnome-keyring-daemon, secret-tool, busctl, gdbus,
 # python3 with dbus and gi. Build the harness first:
 #   dotnet build tests/Saffron.Engine.Harness/Saffron.Engine.Harness.csproj
 set -u
@@ -14,7 +14,7 @@ here="$(dirname "$(readlink -f "$0")")"
 root="$(readlink -f "$here/../..")"
 H="$root/tests/Saffron.Engine.Harness/bin/${1:-Debug}/net11.0/saffron-harness"
 [ -x "$H" ] || { echo "build the harness first: dotnet build $root/tests/Saffron.Engine.Harness/Saffron.Engine.Harness.csproj"; exit 2; }
-for tool in dotnet dbus-run-session gnome-keyring-daemon secret-tool busctl python3; do
+for tool in dotnet dbus-run-session gnome-keyring-daemon secret-tool busctl gdbus python3; do
   command -v "$tool" >/dev/null || { echo "missing: $tool"; exit 2; }
 done
 # The harness finds its runtime through DOTNET_ROOT: under a private HOME a per-user install is not found otherwise.

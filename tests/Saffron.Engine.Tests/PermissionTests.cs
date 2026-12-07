@@ -343,6 +343,7 @@ public sealed class PermissionTests : IAsyncDisposable
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeAsk read = new(new PermissionRequest("r1", "Read", ToolEffect.Reads, "a.txt", "{\"file_path\":\"a.txt\"}", ToolVerdict.Allowed, null, null, PermissionFlags.None));
         TaskCompletionSource<bool> awaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Provider.Enqueue(new FakeTurn().Session()
             .Host((_, _) =>
             {
@@ -355,6 +356,9 @@ public sealed class PermissionTests : IAsyncDisposable
 
                         // The moment the engine awaits the held flush, on its own flow: was the answer already given?
                         intercepting.HeldFlushAwaited = () => awaited.TrySetResult(read.Decided.IsCompleted);
+
+                        // And at the commit itself: an engine that let the write go without waiting has answered by then.
+                        intercepting.HeldFlushCommitted = () => committed.TrySetResult(read.Decided.IsCompleted);
                     }
                 };
                 return Task.CompletedTask;
@@ -370,6 +374,7 @@ public sealed class PermissionTests : IAsyncDisposable
         (await awaited.Task).ShouldBeFalse("the answer was given before the engine waited for the flush");
 
         release.SetResult();
+        (await committed.Task.WaitAsync(Patience.Limit, Token)).ShouldBeFalse("the answer was given before the decision was committed");
         (await read.Decided.WaitAsync(TimeSpan.FromSeconds(10), Token)).ShouldBeOfType<PermissionAllowed>();
         fixture.Column("SELECT kind FROM event WHERE kind IN ('tool_call', 'decision') ORDER BY seq").ShouldBe(["tool_call", "decision"]);
         await using ThreadView view = fixture.Observe(thread);

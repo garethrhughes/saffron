@@ -91,6 +91,7 @@ public sealed class SingleEngineTests : IAsyncDisposable
 
         Directory.CreateDirectory(_fixture.Paths.DataDirectory);
         string lockFile = Path.Combine(_fixture.Paths.DataDirectory, DataFolderLock.FileName);
+        // The child holds the lock until this test kills it: `sleep 300` is how it stays alive, not a wait of the test's.
         ProcessStartInfo start = new("/usr/bin/flock") { UseShellExecute = false, RedirectStandardOutput = true };
         foreach (string argument in (string[])["--exclusive", "--nonblock", "--close", lockFile, "/bin/sh", "-c", "echo ready; exec sleep 300"])
         {

@@ -36,12 +36,25 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         _world.Git.HeadCommit = FakeGitTool.CommitOf("main");
         Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "notes.txt", "written by the agent\n")));
 
-        ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
-        await _world.Git.CalledAsync("capture").WaitAsync(Patience, Token);
+        TaskCompletionSource awaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.BeforeTurnSnapshotAwaited = () => awaited.TrySetResult();
+        Task requested = Fixture.Provider.RequestedAsync(1);
 
-        // The turn waits for its baseline (O-9): the provider has not been given the folder.
-        Fixture.Provider.Requests.ShouldBeEmpty();
-        hold.SetResult();
+        ThreadId thread = await _world.BeginAsync(SnapshotWorld.Worktree);
+
+        // The turn waits for its baseline (O-9). The capture is held until this test releases it, so a turn that went
+        // ahead would reach the provider while the engine never says it waits; one that waits says so and stops there.
+        try
+        {
+            await Task.WhenAny(awaited.Task, requested).WaitAsync(Patience, Token);
+            requested.IsCompleted.ShouldBeFalse("the provider was given the folder before its baseline was taken");
+            awaited.Task.IsCompleted.ShouldBeTrue();
+        }
+        finally
+        {
+            hold.TrySetResult();
+        }
+
         IReadOnlyList<SnapshotRecord> rows = await _world.RowsAsync(thread, attempts: 2);
 
         rows.Select(row => (row.N, row.Kind)).ShouldBe([(0, SnapshotKinds.Baseline), (1, SnapshotKinds.AfterTurn)]);
@@ -688,6 +701,8 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
     [Fact]
     public async Task A_snapshot_running_at_quit_is_given_a_moment_then_killed_and_caught_up_at_the_next_start()
     {
+        // The grace a quit gives a running snapshot is the thing under test (feature 0014): the capture is held for ever, so
+        // no length of it lets the snapshot finish, and a short one only keeps the test quick.
         Fixture.Changes = new ChangesOptions { QuitGrace = TimeSpan.FromMilliseconds(50) };
         await _world.StartAsync();
         Fixture.Provider.Enqueue(_world.Editing(folder =>

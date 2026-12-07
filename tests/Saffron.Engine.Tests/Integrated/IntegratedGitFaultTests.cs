@@ -154,7 +154,8 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
         Fixture.Provider.Requests.Count.ShouldBe(1);
         attempts.Select(attempt => (attempt.Kind, attempt.Outcome)).ShouldBe(
             [(SnapshotKinds.Baseline, SnapshotOutcomes.Written), (SnapshotKinds.AfterTurn, SnapshotOutcomes.Written), (SnapshotKinds.AfterTurn, SnapshotOutcomes.Written)]);
-        // Saffron's git runner waits for a git it killed to be reaped before the call ends, and the call ended before this.
+        // The git that waited is not left running once the stop is recorded. (That Saffron's git runner reaps a git it
+        // killed before the call returns is what makes this check need no wait; this test does not prove that order.)
         Directory.Exists($"/proc/{waiting}").ShouldBeFalse("the waiting git is gone");
     }
 
@@ -162,7 +163,8 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
     public async Task A_capture_that_outlasts_its_budget_is_killed_recorded_as_timed_out_and_the_turn_starts()
     {
         // Assumption 11: the engine's budget for the moment (here 300 ms) ends a command long before git's own timeout for
-        // it (60 s for a listing), and is recorded as `timed_out` all the same.
+        // it (60 s for a listing), and is recorded as `timed_out` all the same. The budget is the thing under test, on the
+        // real clock: on a slow machine it may run out before git reaches diff-files, and that is a timed-out capture too.
         await StartAsync(new ChangesOptions { BeforeTurnBudget = TimeSpan.FromMilliseconds(300) });
         ThreadId thread = await World.RunAsync(SnapshotWorld.Worktree);
         await World.RowsAsync(thread, attempts: 2);
@@ -180,9 +182,18 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
         attempts[2].ShouldBe(new SnapshotPayload(SnapshotKinds.BeforeTurn, SnapshotOutcomes.Failed, Code: SnapshotCodes.TimedOut));
         (attempts[3].Kind, attempts[3].Outcome).ShouldBe((SnapshotKinds.AfterTurn, SnapshotOutcomes.Written));
         (Environment.TickCount64 - started).ShouldBeLessThan(20_000);
-        int waiting = int.Parse(File.ReadAllText(Path.Combine(_flags, "slow-pid")).Trim(), System.Globalization.CultureInfo.InvariantCulture);
-        // Saffron's git runner waits for a git it killed to be reaped before the call ends, and the call ended before this.
-        Directory.Exists($"/proc/{waiting}").ShouldBeFalse("the waiting git is gone");
+
+        // Feature 0014: whether git got as far as diff-files is read, not assumed. The attempt is over and its git was killed,
+        // so the file is as it will stay: no id (the budget ran out first) or the id of the git that waited there.
+        string pidFile = Path.Combine(_flags, "slow-pid");
+        string said = File.Exists(pidFile) ? File.ReadAllText(pidFile).Trim() : string.Empty;
+        if (said.Length > 0)
+        {
+            int waiting = int.Parse(said, System.Globalization.CultureInfo.InvariantCulture);
+
+            // As above: the git that waited is not left running; the reap's order is not what this test proves.
+            Directory.Exists($"/proc/{waiting}").ShouldBeFalse("the waiting git is gone");
+        }
         (await World.ListAsync(thread, ChangesScope.ThisRound)).Files.Select(file => file.Path).ShouldBe(["README.md"]);
     }
 
@@ -357,6 +368,7 @@ public sealed class IntegratedGitFaultTests : IAsyncDisposable
                 if [ -e '{{_flags}}/slow' ]; then
                   echo $$ > '{{_flags}}/slow-pid'
                   echo $$ > '{{_flags}}/{{ReachedPipe}}'
+                  # The git that waits until it is killed: the thing under test, not a wait of the test's.
                   sleep 60
                 fi;;
             esac

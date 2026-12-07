@@ -33,12 +33,24 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// When set with <see cref="BeforeFlushBlocking"/>, called once, on the engine's flow, at the moment the engine awaits that
     /// held write; then cleared (feature 0014). It is the definite moment at which the engine has chosen to wait for the
     /// commit: a test lets the write go then, where it once gave a broken engine a few hundred milliseconds to answer early.
+    /// <para>
+    /// Its limit: it is told when anything waits on the write, and <c>written.AsTask()</c> left unawaited waits on it too, so
+    /// an engine that turns the write into a task it then drops is not told apart here. A test pairs it with
+    /// <see cref="HeldFlushCommitted"/>, which sees the order at the commit itself.
+    /// </para>
     /// </summary>
     public Action? HeldFlushAwaited
     {
         get => _heldFlushAwaited;
         set => _heldFlushAwaited = value;
     }
+
+    /// <summary>
+    /// When set with <see cref="BeforeFlushBlocking"/>, called once, after that held write has committed in the store and
+    /// before the engine's await of it can end; then cleared (feature 0014). What a test reads here is how things stood at
+    /// the commit.
+    /// </summary>
+    public Action? HeldFlushCommitted { get; set; }
 
     /// <summary>When set, a command it picks fails as a write the database refused would; then it is cleared.</summary>
     public Func<WriteCommand, bool>? FailWrite { get; set; }
@@ -60,7 +72,9 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
         if (command.Flush && BeforeFlushBlocking is Task blocking)
         {
             BeforeFlushBlocking = null;
-            Task flushed = HeldAsync(blocking, command, cancellationToken).AsTask();
+            Action? committed = HeldFlushCommitted;
+            HeldFlushCommitted = null;
+            Task flushed = HeldThenToldAsync(blocking, command, committed, cancellationToken);
             return Interlocked.Exchange(ref _heldFlushAwaited, null) is Action awaited ? new ValueTask(new AwaitWatch(flushed, awaited), 0) : new ValueTask(flushed);
         }
 
@@ -71,6 +85,12 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     {
         await blocking.ConfigureAwait(false);
         await inner.WriteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task HeldThenToldAsync(Task blocking, WriteCommand command, Action? committed, CancellationToken cancellationToken)
+    {
+        await HeldAsync(blocking, command, cancellationToken).ConfigureAwait(false);
+        committed?.Invoke();
     }
 
     public Task<StoreOpenOutcome> OpenAsync(CancellationToken cancellationToken) => inner.OpenAsync(cancellationToken);

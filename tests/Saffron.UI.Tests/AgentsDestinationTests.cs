@@ -79,7 +79,10 @@ public sealed class AgentsDestinationTests : IDisposable
         Threads.DefinitionSaves.ShouldHaveSingleItem().Version.ShouldBe("fixture");
 
         Threads.SaveResult = new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
-        Agents.Text += "Again.\n";
+
+        // The save read the list again, and that read's post may still be on its way: the typing is done on the UI thread,
+        // through the dispatcher, as the editor does it, so it is never at the same time as that post (feature 0014).
+        _harness.Ui.Post(() => Agents.Text += "Again.\n");
         await Agents.SaveCommand.ExecuteAsync(null);
         await _harness.Ui.Until(() => Agents.HasStatus);
         Agents.Status.ShouldBe(AgentsViewModel.ChangedOnDisk);

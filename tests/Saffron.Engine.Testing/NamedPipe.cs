@@ -7,6 +7,11 @@ namespace Saffron.Engine.Testing;
 /// opened, so a process that writes to it is known to have reached that line once the test has read it, and a process
 /// that reads from it waits there until the test writes: a definite moment both ways, with no file to look for again
 /// and no sleep in the script.
+/// <para>
+/// Its limit: the open is a blocking call on a pool thread, and the hang guard ends the test's wait, not that call. When
+/// the other end never comes (a test already failing), the thread stays in <c>open()</c> until the process that would
+/// have opened it ends, or the test run does; the run's own teardown kills such processes. Nothing passes because of it.
+/// </para>
 /// </summary>
 public static class NamedPipe
 {

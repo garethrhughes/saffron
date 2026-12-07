@@ -9,14 +9,16 @@ namespace Saffron.Engine.Tests;
 /// <summary>
 /// Pause, delete and quit while text is arriving, against a provider that takes time to stop as the real
 /// adapter does (it interrupts its process and waits for it). Each must return only when the provider has
-/// finished stopping, and a stop is never recorded as a failure (AC-12; decision A-11).
+/// finished stopping, and a stop is never recorded as a failure (AC-12; decision A-11). The provider's stop is held
+/// until the test releases it (feature 0014): each call is seen not to have returned while the stop waits.
 /// </summary>
 public sealed class StoppingMidStreamTests : IAsyncDisposable
 {
-    private static readonly TimeSpan StopTakes = TimeSpan.FromMilliseconds(400);
-
     private readonly EngineFixture _fixture = new();
     private readonly TurnGate _afterText = new();
+    private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
 
@@ -25,7 +27,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     {
         ThreadId thread = await StreamingThreadAsync();
 
-        await _fixture.Engine.Threads.PauseAsync(thread, TestContext.Current.CancellationToken);
+        await WhileTheProviderStopsAsync(_fixture.Engine.Threads.PauseAsync(thread, Token));
 
         _fixture.Provider.RunningTurns.ShouldBe(0);
         _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["stopped/paused"]);
@@ -47,7 +49,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         ThreadId thread = await StreamingThreadAsync();
         string state = _fixture.Paths.ProviderStateDirectory("fake", thread.Value);
 
-        await _fixture.Engine.Threads.DeleteAsync(thread, TestContext.Current.CancellationToken);
+        await WhileTheProviderStopsAsync(_fixture.Engine.Threads.DeleteAsync(thread, Token));
 
         // The fake records how many turns were still stopping when it was asked to delete the thread's files.
         _fixture.Provider.TurnsRunningAtDeletion.ShouldBe([0]);
@@ -61,7 +63,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     {
         await StreamingThreadAsync();
 
-        await _fixture.Engine.StopAsync(TestContext.Current.CancellationToken);
+        await WhileTheProviderStopsAsync(_fixture.Engine.StopAsync(Token));
 
         _fixture.Provider.RunningTurns.ShouldBe(0);
         _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["stopped/paused"]);
@@ -76,7 +78,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     public async Task Pause_during_an_open_tool_call_closes_it_as_interrupted()
     {
         await _fixture.StartAsync();
-        _fixture.Provider.StopDelay = StopTakes;
+        _fixture.Provider.StopHold = _stop.Task;
         TurnGate inCall = new();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(ToolEventTests.Write("c1")).Wait(inCall).Emit(ToolEventTests.Done("c1")).Emit(new TurnCompleted()));
         ThreadId thread = await _fixture.StartThreadAsync();
@@ -84,7 +86,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         await inCall.Reached.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
 
-        await _fixture.Engine.Threads.PauseAsync(thread, TestContext.Current.CancellationToken);
+        await WhileTheProviderStopsAsync(_fixture.Engine.Threads.PauseAsync(thread, Token));
 
         _fixture.Provider.RunningTurns.ShouldBe(0);
         _fixture.Column("SELECT state || '/' || state_reason FROM thread").ShouldBe(["stopped/paused"]);
@@ -105,7 +107,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
     public async Task A_breach_seen_while_the_provider_stopped_fails_the_thread_and_forgets_its_session()
     {
         await _fixture.StartAsync();
-        _fixture.Provider.StopDelay = StopTakes;
+        _fixture.Provider.StopHold = _stop.Task;
         _fixture.Provider.StopException = new TurnBreachedException("policy_breach");
         TurnGate inCall = new();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(ToolEventTests.Write("c1")).Wait(inCall).Emit(ToolEventTests.Done("c1")).Emit(new TurnCompleted()));
@@ -114,7 +116,7 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         await inCall.Reached.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         await view.WaitForAsync(seen => seen.ToolCalls.Count == 1);
 
-        await _fixture.Engine.Threads.PauseAsync(thread, TestContext.Current.CancellationToken);
+        await WhileTheProviderStopsAsync(_fixture.Engine.Threads.PauseAsync(thread, Token));
 
         _fixture.Provider.RunningTurns.ShouldBe(0);
         _fixture.Column("SELECT state FROM thread").ShouldBe(["failed"]);
@@ -126,11 +128,30 @@ public sealed class StoppingMidStreamTests : IAsyncDisposable
         view.Failure!.CanRetry.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// The call has asked the provider to stop and the provider waits in its stop: the call must not have returned. Then
+    /// the stop is let go and the call is seen to its end.
+    /// </summary>
+    private async Task WhileTheProviderStopsAsync(Task ending)
+    {
+        try
+        {
+            await _fixture.Provider.StopReached.Task.WaitAsync(Patience.Limit, Token);
+            ending.IsCompleted.ShouldBeFalse("the call returned while the provider was still stopping");
+        }
+        finally
+        {
+            _stop.TrySetResult();
+        }
+
+        await ending.WaitAsync(Patience.Limit, Token);
+    }
+
     /// <summary>A thread whose turn has just received text (so a checkpoint is owed) and is waiting for more.</summary>
     private async Task<ThreadId> StreamingThreadAsync()
     {
         await _fixture.StartAsync();
-        _fixture.Provider.StopDelay = StopTakes;
+        _fixture.Provider.StopHold = _stop.Task;
         _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("Some text, and then")).Wait(_afterText).Emit(new TurnCompleted()));
         ThreadId thread = await _fixture.StartThreadAsync();
         await _afterText.Reached;
