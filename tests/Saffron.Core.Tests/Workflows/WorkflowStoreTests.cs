@@ -1,0 +1,160 @@
+using Saffron.Core.Definitions;
+using Saffron.Core.Workflows;
+using Saffron.Yaml;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Workflows;
+
+/// <summary>Feature 0013, sections 3 and 5 (AC-1 to AC-3): workflows listed from two roots, their agents loaded, and the problems.</summary>
+public sealed class WorkflowStoreTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("saffron-workflows-").FullName;
+    private readonly DefinitionStore _store = new(new YamlDotNetReader());
+    private readonly DefinitionRoot _project;
+    private readonly DefinitionRoot _home;
+
+    public WorkflowStoreTests()
+    {
+        _project = new DefinitionRoot(DefinitionRootKind.Project, Path.Combine(_folder, "project", ".saffron"));
+        _home = new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(_folder, "home", ".saffron"));
+    }
+
+    private IReadOnlyList<DefinitionRoot> Both => [_project, _home];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public async Task Workflows_from_both_roots_are_listed_by_name_and_the_project_wins_a_file()
+    {
+        WriteAgent(_project, "developer");
+        WriteAgent(_home, "reviewer");
+        WriteWorkflow(_project, "build", "Build it", "developer");
+        WriteWorkflow(_home, "build", "Home build", "reviewer");
+        WriteWorkflow(_home, "review", "Review only", "reviewer");
+
+        IReadOnlyList<WorkflowListing> listed = await _store.ListWorkflowsAsync(Both, Token);
+
+        listed.ShouldBe(
+        [
+            new WorkflowListing("build", DefinitionRootKind.Project, "Build it", null, WorkflowListingState.Ready, null),
+            new WorkflowListing("build", DefinitionRootKind.Home, null, null, WorkflowListingState.Hidden, null),
+            new WorkflowListing("review", DefinitionRootKind.Home, "Review only", null, WorkflowListingState.Ready, null),
+        ]);
+    }
+
+    [Fact]
+    public async Task A_loaded_workflow_carries_each_agent_it_names_once_with_its_skills()
+    {
+        Write(_project, "skills/rules/SKILL.md", "---\nname: rules\ndescription: Rules\n---\nBody\n");
+        WriteAgent(_project, "developer", "skills: [rules]\n");
+        WriteAgent(_project, "reviewer");
+        WriteWorkflow(_project, "loop", "Loop", "developer", "reviewer", "developer");
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "loop", Token);
+
+        LoadedWorkflow workflow = load.Workflow.ShouldNotBeNull();
+        workflow.Root.ShouldBe(DefinitionRootKind.Project);
+        workflow.Hash.ShouldBe(DefinitionStore.Hash(workflow.Bytes));
+        workflow.Agents.Select(agent => agent.Agent.Name).ShouldBe(["developer", "reviewer"]);
+        workflow.Agents[0].Skills.Single().Skill.Name.ShouldBe("rules");
+        workflow.Workflow.Steps.Cast<AgentBlock>().Select(step => step.StepId).ShouldBe(["developer", "reviewer", "developer-2"]);
+    }
+
+    [Fact]
+    public async Task A_missing_agent_is_the_workflows_problem_on_its_steps_line()
+    {
+        WriteWorkflow(_project, "build", "Build", "ghost");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        listing.State.ShouldBe(WorkflowListingState.Problem);
+        listing.Title.ShouldBe("Build");
+        listing.Problem!.File.ShouldBe(".saffron/workflows/build.yml");
+        listing.Problem.Line.ShouldBe(3);
+        listing.Problem.Reason.ShouldBe("The agent ghost cannot be used: ghost: No agent of this name.");
+    }
+
+    [Fact]
+    public async Task A_workflow_with_a_block_not_run_yet_is_listed_not_yet_with_its_line()
+    {
+        WriteAgent(_project, "developer");
+        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - id: ok\n    gate: { show: [developer.summary] }\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+        WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "gated", Token);
+
+        listing.State.ShouldBe(WorkflowListingState.NotYet);
+        listing.Problem!.Line.ShouldBe(4);
+        listing.Problem.Reason.ShouldBe("Uses a gate block, which Saffron runs from slice 4b.");
+        load.Workflow.ShouldBeNull();
+        load.NotYet.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_parse_problem_is_listed_with_the_file_and_line()
+    {
+        Write(_project, "workflows/bad.yml", "name: Bad\nsteps:\n  - agent: developer\n    colour: red\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        listing.State.ShouldBe(WorkflowListingState.Problem);
+        listing.Problem.ShouldBe(new DefinitionProblem(".saffron/workflows/bad.yml", 4, "Unknown key colour."));
+    }
+
+    /// <summary>As an agent's skills (infosec review of 3a, M-2): a repository's agent of the same name cannot stand in for the one the user's own workflow runs.</summary>
+    [Fact]
+    public async Task A_home_workflow_uses_only_home_agents()
+    {
+        WriteAgent(_project, "developer", description: "From the repository");
+        WriteAgent(_home, "developer", description: "Mine");
+        WriteWorkflow(_home, "mine", "Mine", "developer");
+
+        WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "mine", Token);
+
+        load.Workflow!.Agents.Single().Agent.Description.ShouldBe("Mine");
+        load.Workflow.Agents.Single().Root.ShouldBe(DefinitionRootKind.Home);
+    }
+
+    [Fact]
+    public async Task A_linked_workflows_folder_or_file_is_never_read()
+    {
+        WriteAgent(_home, "developer");
+        string elsewhere = Path.Combine(_folder, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        File.WriteAllText(Path.Combine(elsewhere, "x.yml"), "name: X\nsteps:\n  - agent: developer\n");
+        Directory.CreateDirectory(_project.Path);
+        Directory.CreateSymbolicLink(Path.Combine(_project.Path, "workflows"), elsewhere);
+        Directory.CreateDirectory(Path.Combine(_home.Path, "workflows"));
+        File.CreateSymbolicLink(Path.Combine(_home.Path, "workflows", "y.yml"), Path.Combine(elsewhere, "x.yml"));
+
+        IReadOnlyList<WorkflowListing> listed = await _store.ListWorkflowsAsync(Both, Token);
+
+        listed.Single().State.ShouldBe(WorkflowListingState.Problem);
+        listed.Single().Problem!.Reason.ShouldContain("symlink");
+        (await _store.LoadWorkflowAsync(Both, "x", Token)).Workflow.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("../x")]
+    [InlineData("X")]
+    public async Task A_name_that_is_not_a_file_name_is_refused(string name)
+    {
+        (await _store.LoadWorkflowAsync(Both, name, Token)).Problem!.Reason.ShouldBe("No workflow of this name.");
+    }
+
+    private static void WriteAgent(DefinitionRoot root, string name, string extra = "", string description = "Does it") =>
+        Write(root, $"agents/{name}.md", $"---\nname: {name}\ndescription: {description}\n{extra}---\nInstructions.\n");
+
+    private static void WriteWorkflow(DefinitionRoot root, string file, string name, params string[] agents) =>
+        Write(root, $"workflows/{file}.yml", $"name: {name}\nsteps:\n" + string.Concat(agents.Select(agent => $"  - agent: {agent}\n")));
+
+    private static void Write(DefinitionRoot root, string relative, string text)
+    {
+        string path = Path.Combine(root.Path, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+}

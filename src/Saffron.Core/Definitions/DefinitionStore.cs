@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Definitions;
 
@@ -13,6 +14,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 {
     public const string AgentsFolder = "agents";
     public const string SkillsFolder = "skills";
+    public const string WorkflowsFolder = "workflows";
     public const int MaxAgentBytes = 256 * 1024;
     public const int MaxSkillFiles = 200;
     public const int MaxSkillBytes = 4 * 1024 * 1024;
@@ -80,6 +82,61 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        List<WorkflowListing> listings = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (DefinitionRoot root in roots)
+        {
+            foreach (string file in WorkflowFiles(root))
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                if (!seen.Add(name))
+                {
+                    listings.Add(new WorkflowListing(name, root.Kind, null, null, WorkflowListingState.Hidden, null));
+                    continue;
+                }
+
+                WorkflowLoad load = await LoadWorkflowFileAsync(roots, root, file, cancellationToken).ConfigureAwait(false);
+                WorkflowListingState state = load.Workflow is not null ? WorkflowListingState.Ready
+                    : load.NotYet ? WorkflowListingState.NotYet
+                    : WorkflowListingState.Problem;
+                listings.Add(new WorkflowListing(name, root.Kind, load.Title, load.Description, state, load.Problem));
+            }
+        }
+
+        return listings;
+    }
+
+    /// <inheritdoc/>
+    public async Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(file);
+        if (!FrontMatter.NamePattern().IsMatch(file))
+        {
+            return WorkflowLoad.Refused(new DefinitionProblem(file, null, "No workflow of this name."));
+        }
+
+        foreach (DefinitionRoot root in roots)
+        {
+            string path = Path.Combine(root.Path, WorkflowsFolder, file + WorkflowParser.Extension);
+            if (HasLinkFrom(root.Path, Path.Combine(root.Path, WorkflowsFolder)))
+            {
+                continue;
+            }
+
+            if (File.Exists(path) || IsLink(path))
+            {
+                return await LoadWorkflowFileAsync(roots, root, path, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return WorkflowLoad.Refused(new DefinitionProblem(file, null, "No workflow of this name."));
+    }
+
     /// <summary>The lower-case hex SHA-256 of <paramref name="bytes"/>.</summary>
     public static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
@@ -107,6 +164,74 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         return Directory.EnumerateFileSystemEntries(folder, "*.md", SearchOption.TopDirectoryOnly)
             .Order(StringComparer.Ordinal)
             .ToList();
+    }
+
+    private static List<string> WorkflowFiles(DefinitionRoot root)
+    {
+        string folder = Path.Combine(root.Path, WorkflowsFolder);
+        if (!Directory.Exists(folder) || HasLinkFrom(root.Path, folder))
+        {
+            return [];
+        }
+
+        return Directory.EnumerateFileSystemEntries(folder, "*" + WorkflowParser.Extension, SearchOption.TopDirectoryOnly)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// A workflow file and every agent it names (feature 0013, section 3). A workflow from every project's folder uses only
+    /// every project's agents, so a repository cannot change what the user's own workflow runs (as an agent's skills,
+    /// infosec review of 3a, M-2); a project's workflow finds the project's agents first.
+    /// </summary>
+    private async Task<WorkflowLoad> LoadWorkflowFileAsync(IReadOnlyList<DefinitionRoot> roots, DefinitionRoot root, string file, CancellationToken cancellationToken)
+    {
+        string shown = Shown(root, file);
+        WorkflowDefinition? workflow = null;
+        try
+        {
+            string folder = Path.Combine(root.Path, WorkflowsFolder);
+            string? real = FolderPaths.Resolved(folder);
+            if (HasLinkFrom(root.Path, file) || real is null || !IsWhereExpected(root.Path, folder, real))
+            {
+                throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
+            }
+
+            byte[] bytes = await ReadFileAsync(file, WorkflowParser.MaxBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
+            workflow = WorkflowParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
+            if (WorkflowSupport.FirstNotRun(workflow) is { } notRun)
+            {
+                return new WorkflowLoad(null, workflow.Name, workflow.Description, new DefinitionProblem(shown, notRun.Line, WorkflowSupport.Reason(notRun)), NotYet: true);
+            }
+
+            IReadOnlyList<DefinitionRoot> agentRoots = root.Kind == DefinitionRootKind.Home ? [.. roots.Where(candidate => candidate.Kind == DefinitionRootKind.Home)] : roots;
+            List<LoadedAgent> agents = [];
+            foreach (string name in workflow.AgentNames())
+            {
+                AgentLoad agent = await LoadAgentAsync(agentRoots, name, cancellationToken).ConfigureAwait(false);
+                if (agent.Agent is null)
+                {
+                    int line = workflow.AllBlocks().OfType<AgentBlock>().First(step => step.Agent == name).Line;
+                    throw new DefinitionFormatException(line, $"The agent {name} cannot be used: {agent.Problem}");
+                }
+
+                agents.Add(agent.Agent);
+            }
+
+            return new WorkflowLoad(new LoadedWorkflow(workflow, root.Kind, bytes, Hash(bytes), agents), workflow.Name, workflow.Description, null);
+        }
+        catch (DefinitionFormatException exception)
+        {
+            return new WorkflowLoad(null, workflow?.Name, workflow?.Description, new DefinitionProblem(shown, exception.Line, exception.Message));
+        }
+        catch (IOException)
+        {
+            return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
+        }
     }
 
     private async Task<AgentLoad> LoadFileAsync(IReadOnlyList<DefinitionRoot> roots, DefinitionRoot root, string file, CancellationToken cancellationToken)
@@ -394,7 +519,20 @@ public interface IDefinitionStore
 
     /// <summary>The agent <paramref name="name"/> from the first root that has it, with its skills, or its problem.</summary>
     Task<AgentLoad> LoadAgentAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken);
+
+    /// <summary>Every workflow in the roots (feature 0013, AC-1 to AC-3): ready, hidden by the project's, not run yet, or with its problem.</summary>
+    Task<IReadOnlyList<WorkflowListing>> ListWorkflowsAsync(IReadOnlyList<DefinitionRoot> roots, CancellationToken cancellationToken);
+
+    /// <summary>The workflow file <paramref name="file"/> (without <c>.yml</c>) from the first root that has it, with every agent it names, or its problem.</summary>
+    Task<WorkflowLoad> LoadWorkflowAsync(IReadOnlyList<DefinitionRoot> roots, string file, CancellationToken cancellationToken);
 }
 
 /// <summary>An agent loaded, or why it could not be. <see cref="Description"/> is set when the file was read that far.</summary>
 public sealed record AgentLoad(LoadedAgent? Agent, string? Description, DefinitionProblem? Problem);
+
+/// <summary>A workflow loaded, or why it could not be. <see cref="Title"/> and <see cref="Description"/> are set when the file parsed.</summary>
+/// <param name="NotYet">The file is valid and uses a block this build does not run yet (feature 0013, AC-3).</param>
+public sealed record WorkflowLoad(LoadedWorkflow? Workflow, string? Title, string? Description, DefinitionProblem? Problem, bool NotYet = false)
+{
+    public static WorkflowLoad Refused(DefinitionProblem problem) => new(null, null, null, problem);
+}

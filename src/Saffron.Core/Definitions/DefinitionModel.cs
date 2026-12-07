@@ -43,6 +43,27 @@ public sealed record LoadedSkill(SkillDefinition Skill, DefinitionRootKind Root,
 /// <summary>An agent ready to copy into a thread: the file's bytes and hash, read in the same pass as what was parsed.</summary>
 public sealed record LoadedAgent(AgentDefinition Agent, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedSkill> Skills);
 
+/// <summary>A workflow ready to copy into a thread (feature 0013, section 3): the file's bytes and hash, and each agent it names, loaded.</summary>
+public sealed record LoadedWorkflow(Workflows.WorkflowDefinition Workflow, DefinitionRootKind Root, byte[] Bytes, string Hash, IReadOnlyList<LoadedAgent> Agents);
+
+/// <summary>Whether a workflow in the list can be chosen.</summary>
+public enum WorkflowListingState
+{
+    Ready,
+
+    /// <summary>The same file name is in the project's root, which wins.</summary>
+    Hidden,
+
+    /// <summary>Valid, and uses a block this build does not run yet (AC-3).</summary>
+    NotYet,
+
+    /// <summary>The file, or an agent it names, has a problem (AC-2).</summary>
+    Problem,
+}
+
+/// <summary>A workflow as the chip's menu lists it. <see cref="File"/> is its file name without <c>.yml</c>; <see cref="Title"/> its <c>name:</c>, null when it did not parse.</summary>
+public sealed record WorkflowListing(string File, DefinitionRootKind Root, string? Title, string? Description, WorkflowListingState State, DefinitionProblem? Problem);
+
 /// <summary>Whether an agent in the list can be chosen.</summary>
 public enum AgentListingState
 {
