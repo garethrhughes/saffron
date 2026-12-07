@@ -246,13 +246,13 @@ Each is run against the real CLI and written into section 9 of this document bef
 
 | AC | Tests |
 |---|---|
-| AC-1, AC-8 | `DefinitionStoreTests`: two roots on a temp folder; Scratchpad sees one; same name in both |
-| AC-7 | `AgentParserTests`, `SkillParserTests`: one test per problem, each asserting the reason and line; a bad file does not stop the others; a symlink anywhere is refused |
-| `returns:` | `ReturnsDeclarationTests`: each type to JSON Schema, golden files; unknown type and bad names refused |
-| AC-2, AC-3, AC-4 | Engine against a real SQLite file and the fake provider: the request's instructions, model and tools; a `not_granted` denial |
+| AC-1, AC-8 | `DefinitionStoreTests`: two roots on a temp folder; Scratchpad sees one; same name in both; loaded from the root it was chosen in. D-7: `A_hundred_agent_files_are_all_listed` holds the count (the time is the live check's) |
+| AC-7 | `AgentParserTests`: one test per problem, each asserting the reason and line, a `SKILL.md`'s own (name, folder, description) included; `SkillScriptsTests` for its `scripts:` line; `DefinitionStoreTests`: a bad file does not stop the others, a symlink anywhere is refused, a missing skill, skills without `Read` and an unknown model each on their line. There is no separate `SkillParserTests` |
+| `returns:` | `ReturnsDeclarationTests`: each type to JSON Schema, the expected schema written inline in the test (no golden files); unknown type and bad names refused |
+| AC-2, AC-3, AC-4 | Engine against a real SQLite file and the fake provider: the request's instructions, model and tools; a `not_granted` denial with no tools and with some (`AgentThreadTests`) |
 | AC-6 | Engine: start, edit and delete the files, restart the engine on the same database, send again: same instructions and skills, run folder rebuilt. Unreadable copy (`AgentThreadTests`): a copy this build's parser refuses, and one whose agent content row is gone, each fail the next turn with `agent_copy_unreadable` and no provider request, cannot be retried, and still name the agent |
 | UI | `RunSentencesTests`: the unreadable copy's sentence (DQ-127); its card does not lead to Providers |
-| AC-9 | Engine: delete one of two threads that share a skill; the shared content stays, the other's goes; run folder gone |
+| AC-9 | Engine: delete one of two threads that share a skill; the shared content stays, the other's goes; run folder gone (`AgentThreadTests.Deleting_one_of_two_threads_that_share_a_skill_keeps_the_shared_content`, and the single-thread case) |
 | AC-10 | Existing engine tests run unchanged |
 | AC-11 | Log canary: an agent body with a marker string; the marker is in no log file |
 | Contract 10 | `SpawnContractTests` (argument golden files with and without instructions, a tool subset); `GitArgumentsTests` and `SandboxPlacementTests` unchanged |
