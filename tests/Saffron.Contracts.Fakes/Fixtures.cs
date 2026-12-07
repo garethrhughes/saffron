@@ -22,6 +22,13 @@ public static partial class Fixtures
 
     /// <summary>AgentsMarkdown.dc.html (DQ-88): developer open in the Markdown view with its third line edited and not saved.</summary>
     public const string AgentsMarkdown = "AgentsMarkdown";
+
+    /// <summary>
+    /// No frame: developer open on a file longer than the editor, whose third line (a description over the limit) wraps
+    /// over several rows and is the line its load problem names, as the owner's long SKILL.md was (2026-12-07). The live
+    /// check of the editor's selection, scrolling and colouring runs on it.
+    /// </summary>
+    public const string AgentsLongFile = "agents-long-file";
     public const string FirstRun = "first-run";
     public const string KeychainUnavailable = "keychain-unavailable";
     public const string KeychainLocked = "keychain-locked";
@@ -85,7 +92,7 @@ public static partial class Fixtures
 
     public static IReadOnlyList<string> Names { get; } =
     [
-        WsNew, Main, Providers, Agents, AgentsMarkdown, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
+        WsNew, Main, Providers, Agents, AgentsMarkdown, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
@@ -106,6 +113,7 @@ public static partial class Fixtures
             Providers => Connected(time, FixtureScreen.Providers),
             Agents => AgentsAndSkills(time),
             AgentsMarkdown => AgentsAndSkills(time, MarkdownDeveloper(SavedDescription)),
+            AgentsLongFile => LongFile(time),
             FirstRun => NotConnected(time, ProviderConnection.NotConnected, SecretStoreProblem.None, SendBlock.CredentialMissing, isStored: false),
             KeychainUnavailable => NotConnected(time, ProviderConnection.SecretStoreUnavailable, SecretStoreProblem.NoProvider, SendBlock.SecretStoreUnavailable, isStored: false),
             KeychainLocked => Locked(time),
@@ -307,6 +315,30 @@ public static partial class Fixtures
         "- Keep each change small. Run the tests after each step.\n" +
         "- Don't commit or push: Saffron does that after the user approves.\n" +
         "- When you finish, say what changed and why, and fill in every field you return.\n";
+
+    private static FakeWorld LongFile(TimeProvider? time)
+    {
+        FakeWorld world = AgentsAndSkills(time);
+        const string sentence = "Use it whenever the notes are named, searched, written or tidied into collections and tags. ";
+        System.Text.StringBuilder text = new();
+        text.Append("---\nname: developer\ndescription: ");
+        text.Append(string.Concat(Enumerable.Repeat(sentence, 13)).TrimEnd());
+        text.Append("\nmodel: sonnet\nreturns:\n  summary: text\n  tests: one_of [passed, failed, not_run]\n---\n\n# Notes\n");
+        for (int section = 1; section <= 12; section++)
+        {
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n## Part {section}\n\n");
+            text.Append(string.Concat(Enumerable.Repeat(sentence, section % 3 + 1)).TrimEnd()).Append('\n');
+            text.Append("\n- A short point.\n- Another short point, a little longer than the first one.\n");
+        }
+
+        world.Threads.DefinitionFiles[OpenDefinition] = world.Threads.DefinitionFiles[OpenDefinition] with
+        {
+            Text = text.ToString(),
+            Problem = "developer.md, line 3: description is longer than 1,024 characters.",
+            ProblemLine = 3,
+        };
+        return world;
+    }
 
     private static FakeWorld AgentsAndSkills(TimeProvider? time, string? developerText = null)
     {
