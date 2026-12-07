@@ -49,42 +49,44 @@ it. Safety's "Ask before running its scripts" is stored in the skill's own `SKIL
 
 1. A `.zip` or `.skill` holding one skill (its `SKILL.md` at the top or in one top folder) previews as that skill and imports
    into the place's `skills/` with its subfolders; the record names the file.
-   — `SkillPackageImportTests.A_package_previews_as_its_skill…`, `…imports_and_its_origin_names_the_file`
+   — `SkillSourceImportTests.A_package_previews_from_its_file_and_imports_its_one_top_folder`
 2. A package is refused, with the reason, when an entry is a link, a device or a pipe, encrypted, rooted, has a `..`, an empty
    or `.` part, a backslash, a drive, a hidden character or a reserved character, is more than 8 folders deep, or appears twice;
    when it has more than 200 files or 1,000 entries, a file over 4 MiB, more than 4 MiB in all, an entry that inflates more
    than 100 times, or an entry longer than it says; when the archive is over 16 MiB, not a zip, or a link. `.git`, Saffron's
    reserved names and `__MACOSX` are left out.
-   — `SkillPackageTests` (one test per rule)
+   — `SkillPackageTests` (one test per rule), `SkillSourceImportTests.A_package_with_a_path_that_leaves_it…`, `…git_folder_is_left_out…`
 3. A Git address is accepted only as `https://host/path` with no user, password, query or fragment, no space or control
    character, at most 2,048 characters; `ssh`, `git@`, `file://`, `ext::`, `http://`, a local path and anything else are
    refused before git runs.
-   — `GitAddressTests`
+   — `GitAddressTests`, `SkillSourceImportTests.An_address_that_is_not_public_https_is_refused_before_any_clone`
 4. The clone is shallow (depth 1, one branch, no tags, no submodules, no checkout of links, no template, no hooks), with only
    `https` allowed, no credential helper, no global or system config, no terminal prompt, a 60 s timeout and a 64 MiB cap on
    the folder; its arguments appear only in `src/Saffron.Git`.
-   — `GitArgumentsTests.The_clone…`, `GitCloneTests` (Saffron.Git.Tests), `SkillGitImportTests` (engine, fake git)
+   — `GitArgumentsTests`, `GitCloneTests` (Saffron.Git.Tests, against a local https-less remote and the argument list)
 5. A clone lands in Saffron's data folder, its `.git` is removed before it is read, an optional folder inside it is checked as a
    skill file path is, and it imports as a folder does; the record names the address, the folder and the commit.
-   — `SkillGitImportTests`
+   — `SkillSourceImportTests.A_Git_address_is_cloned…`, `…folder_inside_the_repository_that_leaves_it…`, `…no_SKILL_md…`,
+     `…wants_a_credential…`, `Nothing_of_the_address_reaches_a_log`
 6. Every temporary folder of a file or Git import is removed when its preview is imported, dropped, replaced or expired, and
-   at start. — `SkillPackageImportTests.The_extracted_folder_goes…`, `SkillGitImportTests.The_clone_goes…`
+   at start (`LoadAsync`). — `SkillSourceImportTests.A_dropped_preview_takes_its_folder_with_it`, `…left_by_a_stopped_app_is_removed_at_start`
 7. Export writes a `.zip` with the skill's folder as its one top folder, every file of the skill and nothing left out of a skill
    (`.git`, reserved names, links); it never writes through a link, and `.zip` is added to a name without it.
-   — `SkillExportTests`
+   A skill holding a link is refused, as loading it would be. — `SkillManagerTests.Export_…` (four tests)
 8. Duplicate makes `<name>-copy` (then `-copy-2`…) with its `name:` line rewritten and every file; a name over 64 characters is
-   refused. — `SkillDuplicateTests`
+   refused. — `SkillManagerTests.Duplicate_…`
 9. Add on "Agents that carry it" lists the place's ready agents that can carry it and don't; choosing one adds the skill to its
    `skills:` list (flow, block or absent) through the agent save path, never over a change on disk.
-   — `FrontMatterLinesTests`, `SkillCarryTests`
+   — `FrontMatterLinesTests`, `SkillManagerTests.The_Add_chip_offers…`, `…already_carries_it_is_refused`, `SkillsManagerDestinationTests`
 10. The page shows where the skill came from (a folder, a file, a Git address with its folder and commit), or "Not imported:
     made here."; Import again previews from the same source and updates only a skill unchanged since it was imported.
-    — `SkillOriginTests`, `SkillsManagerDestinationTests`
+    — `SkillSourceImportTests.Import_again_…`, `…made_here_has_no_origin…`, `SkillsManagerDestinationTests`
 11. "Ask before running its scripts" is on unless the skill's `SKILL.md` says `scripts: run`; the switch writes that line
     through the `SKILL.md` save path; the sentence counts the skill's scripts.
-    — `SkillParserScriptsTests`, `SkillScriptsTests`, `SkillSafetyTests`
+    — `SkillScriptsTests`, `SkillManagerTests.A_skill_asks_before_its_scripts…`, `SkillsManagerDestinationTests.The_switch_…`
 12. A command that names the folder of a carried skill that asks is asked about every time, with no Always allow, whatever the
-    thread's rules. — `PermissionEngineTests.A_command_naming_a_skill_that_asks…`
+    thread's rules. — `SkillScriptsPermissionTests`, `SkillManagerTests.A_command_that_names_a_carried_skill_that_asks…`
+    (see section 8: a command cannot read the run's skill copies yet, so the check has nothing to guard in practice)
 13. The drawn parts of the Skills frame are within 1 px in three themes. — `check-geometry.sh`, frame Skills
 
 ## 1. The engine
@@ -173,10 +175,11 @@ section 6).
 
 ## 5. Export
 
-The save dialog (`IFilePicker.PickSaveFileAsync`, GTK's `FileDialog.save` on Linux) suggests `<name>.zip`; `.zip` is added when
+The save dialog (`IFileChooser.PickSaveFileAsync`, in `Saffron.Contracts`, GTK's `FileDialog.save` on Linux) suggests `<name>.zip`; `.zip` is added when
 the name has no extension. The skill's files are read as an agent is given them (`ReadSkillFilesAsync`: no link entered, `.git`
 and reserved names left out, 3a's limits) and written as `<name>/<path>` entries to a temporary file beside the target, then
-moved over it. A target that is a link, or whose folder is, is refused. Nothing is written into the skill.
+moved over it. A target that is a link, or whose folder is, is refused. A skill holding a link is refused ("The skill has a
+symlink, `<path>`."), as loading it for an agent is. Nothing is written into the skill.
 
 ## 6. Duplicate
 
@@ -226,7 +229,8 @@ border, SAFETY with the switch (34 by 20, the thumb 16) and its sentence.
 
 **From a Git address (placeholder, DQ-116)**: the frame draws the item only. It opens two boxes under it, the address
 (placeholder `https://github.com/owner/repo`) and the folder inside it (placeholder `skills/caveman`, optional), with Import
-and Cancel; Enter imports. A refusal is one sentence under the boxes, as Add a file's.
+and Cancel; Enter imports. The boxes close and the import's preview opens; a refusal is the import's dialog with its reason
+("Import a skill"), as a refused file is.
 
 **Export's result (DQ-117)**: the line under the editor would mislead (it is about the file); a short dialog "Exported"
 naming the file, with Close. A refusal says why in the same dialog.
@@ -235,7 +239,8 @@ naming the file, with Close. A refusal says why in the same dialog.
 
 `tests/fidelity/Skills.slice3e.json` adds: Duplicate, Export, the Add chip, From a file, From a Git address, the origin's
 heading and Import again, Safety's heading and the switch. The frame's description field is still not built, so the editor's
-y and h, and the chips' y, are not compared.
+y and h, and the chips' y, are not compared. On GTK the FlexLayout counts an item's margin twice, so the chips' 6 px gap
+is each item's padding instead.
 
 ## Privacy screening
 
