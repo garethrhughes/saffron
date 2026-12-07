@@ -23,6 +23,12 @@ public static class EventProjection
     /// <summary>The most lines of a reply's JSON the returned block's { } JSON view draws (as L-3: a long reply cannot hold up the window).</summary>
     public const int MaxJsonLines = 400;
 
+    /// <summary>
+    /// The most characters of a reply's JSON the { } JSON view draws, 64 KiB: a reply of few but very long lines cannot
+    /// hold up the window either (infosec review of the third round, I-2).
+    /// </summary>
+    public const int MaxJsonCharacters = 64 * 1024;
+
     /// <summary>A nested field's type is kept under <c>parent.child</c>; a field name never holds a dot.</summary>
     public const char NestedSeparator = '.';
 
@@ -192,10 +198,17 @@ public static class EventProjection
             output.WriteTo(writer);
         }
 
-        string[] lines = Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n").Split('\n');
-        return lines.Length <= MaxJsonLines
-            ? string.Join('\n', lines)
-            : string.Join('\n', lines.Take(MaxJsonLines)) + $"\nAnd {lines.Length - MaxJsonLines} more lines.";
+        string full = Encoding.UTF8.GetString(buffer.ToArray()).ReplaceLineEndings("\n");
+        string[] lines = full.Split('\n');
+        string shown = lines.Length <= MaxJsonLines ? full : string.Join('\n', lines.Take(MaxJsonLines));
+        if (shown.Length > MaxJsonCharacters)
+        {
+            // Never half a surrogate pair at the cut (I-2).
+            int cut = char.IsHighSurrogate(shown[MaxJsonCharacters - 1]) ? MaxJsonCharacters - 1 : MaxJsonCharacters;
+            return shown[..cut] + string.Create(CultureInfo.InvariantCulture, $"\nAnd {full.Length - cut} more characters.");
+        }
+
+        return lines.Length <= MaxJsonLines ? shown : shown + $"\nAnd {lines.Length - MaxJsonLines} more lines.";
     }
 
     private static string ObjectLine(JsonElement item) =>

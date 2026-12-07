@@ -168,6 +168,75 @@ public sealed class GitCardTests : IAsyncDisposable
         _fixture.Git.Calls.Count(call => call == "resolve").ShouldBe(resolves);
     }
 
+    // L-1 (infosec review of the third round): Check again, Use this git anyway and Stop using it take one gate. These
+    // tests hold one resolve open and give a later press a bounded moment to overtake it: without the gate it does, and
+    // the say-so comes back; with it the later press waits, so the result never depends on the moment.
+    private static readonly TimeSpan Overtake = TimeSpan.FromMilliseconds(300);
+
+    private (TaskCompletionSource Started, TaskCompletionSource Release) HoldNextResolve()
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Git.ResolveStarted = started;
+        _fixture.Git.ResolveWaitsFor = release.Task;
+        return (started, release);
+    }
+
+    [Fact]
+    public async Task A_slow_check_again_does_not_bring_the_say_so_back_after_stop_using_it()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+        await _fixture.Engine.Providers.AllowGitAsync(Token);
+        (TaskCompletionSource started, TaskCompletionSource release) = HoldNextResolve();
+        Task<GitCard> check = _fixture.Engine.Providers.CheckGitAsync(findAgain: true, Token);
+        await started.Task.WaitAsync(Token);
+
+        Task<GitCard> stop = _fixture.Engine.Providers.WithdrawGitAsync(Token);
+        await Task.WhenAny(stop, Task.Delay(Overtake, Token));
+        release.SetResult();
+        await Task.WhenAll(check, stop);
+
+        (await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token)).ShouldBe(new GitCard(GitState.Unconfirmed, "2.34.1", OldGit));
+    }
+
+    [Fact]
+    public async Task A_second_press_of_use_this_git_anyway_does_not_bring_the_say_so_back_after_stop_using_it()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+        (TaskCompletionSource started, TaskCompletionSource release) = HoldNextResolve();
+        Task<GitCard> first = _fixture.Engine.Providers.AllowGitAsync(Token);
+        await started.Task.WaitAsync(Token);
+        Task<GitCard> second = _fixture.Engine.Providers.AllowGitAsync(Token);
+        await Task.WhenAny(second, Task.Delay(Overtake, Token));
+
+        Task<GitCard> stop = _fixture.Engine.Providers.WithdrawGitAsync(Token);
+        await Task.WhenAny(stop, Task.Delay(Overtake, Token));
+        release.SetResult();
+        await Task.WhenAll(first, second, stop);
+
+        (await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token)).ShouldBe(new GitCard(GitState.Unconfirmed, "2.34.1", OldGit));
+    }
+
+    [Fact]
+    public async Task A_press_made_before_the_last_answer_came_is_not_acted_on_after_it()
+    {
+        _fixture.Git.Found = Older;
+        await _fixture.StartAsync();
+        (TaskCompletionSource started, TaskCompletionSource release) = HoldNextResolve();
+        Task<GitCard> first = _fixture.Engine.Providers.AllowGitAsync(Token);
+        await started.Task.WaitAsync(Token);
+        Task<GitCard> stop = _fixture.Engine.Providers.WithdrawGitAsync(Token);
+        await Task.WhenAny(stop, Task.Delay(Overtake, Token));
+
+        Task<GitCard> second = _fixture.Engine.Providers.AllowGitAsync(Token);
+        release.SetResult();
+        await Task.WhenAll(first, stop, second);
+
+        (await _fixture.Engine.Providers.CheckGitAsync(findAgain: false, Token)).State.ShouldBe(GitState.Unconfirmed);
+    }
+
     [Fact]
     public async Task Use_this_git_anyway_does_nothing_for_a_git_that_does_not_need_it()
     {

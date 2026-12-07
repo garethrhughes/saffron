@@ -152,6 +152,43 @@ public sealed class GitPinTests : IDisposable
     }
 
     /// <summary>A script that answers <c>--version</c> like git; ELF is faked by the options where a test needs it to pass.</summary>
+    /// <summary>
+    /// Infosec review of the third round, L-1: a resolve that started earlier and finishes last (a slow Check again behind a
+    /// Stop using it) does not bring its answer back; the latest-started resolve's answer stands.
+    /// </summary>
+    [Fact]
+    public async Task An_earlier_resolve_that_finishes_last_does_not_replace_the_latest_ones_answer()
+    {
+        string fake = FakeGit("2.34.1");
+        GitConsent consent = new(fake, "2.34.1", ExecutableSearch.Sha256(fake)!);
+        using SemaphoreSlim slowHashing = new(0);
+        using ManualResetEventSlim release = new();
+        int hashes = 0;
+        GitTool tool = await _sandbox.ToolAsync(change: options => options with
+        {
+            FindExecutable = (_, _) => fake,
+            ReadFirstBytes = _ => Elf,
+            HashFile = file =>
+            {
+                if (Interlocked.Increment(ref hashes) == 2)
+                {
+                    slowHashing.Release();
+                    release.Wait(Token);
+                }
+
+                return ExecutableSearch.Sha256(file);
+            },
+        });
+        Task<GitAvailability> slow = Task.Run(() => tool.ResolveAsync(consent, Token), Token);
+        await slowHashing.WaitAsync(Token);
+
+        await tool.ResolveAsync(consent: null, Token);
+        release.Set();
+        await slow;
+
+        tool.Availability.Status.ShouldBe(GitStatus.Unconfirmed);
+    }
+
     private string FakeGit(string version)
     {
         string folder = _sandbox.Combine("fakebin");

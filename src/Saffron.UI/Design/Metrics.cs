@@ -349,6 +349,12 @@ public static class Metrics
         public const double ShadowOffsetY = 6;
         public const double ShadowBlur = 18;
 
+        /// <summary>
+        /// The widest a tooltip is drawn; a longer name wraps (infosec review of the third round, L-3). Not in the frame: a
+        /// design question for the designer, recorded in ADR 0049.
+        /// </summary>
+        public const double MaxWidth = 360;
+
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
     }
 

@@ -32,6 +32,7 @@ public sealed partial class GitLineViewModel(IProviderSettings settings, IUiDisp
         "Older git can be made to run another account's commands from a repository it owns. Some systems patch this (Ubuntu 22.04's 2.34.1 is patched). Use it only if yours is.";
 
     private ITimer? _checking;
+    private bool _pressing;
 
     public string Name { get; } = "Git";
 
@@ -125,19 +126,41 @@ public sealed partial class GitLineViewModel(IProviderSettings settings, IUiDisp
 
     /// <summary>"Check again": git is found and checked afresh, off the UI thread; the answer is applied on it.</summary>
     [RelayCommand]
-    public Task CheckAgainAsync() => AskAsync(() => settings.CheckGitAsync(findAgain: true, CancellationToken.None));
+    public Task CheckAgainAsync() => PressAsync(() => settings.CheckGitAsync(findAgain: true, CancellationToken.None));
 
     /// <summary>"Use this git anyway": the say-so is kept for this git, off the UI thread; the engine's answer is applied on it.</summary>
     [RelayCommand]
-    public Task UseAnywayAsync() => AskAsync(() => settings.AllowGitAsync(CancellationToken.None));
+    public Task UseAnywayAsync() => PressAsync(() => settings.AllowGitAsync(CancellationToken.None));
 
     /// <summary>"Stop using it" (DQ-105): the say-so is withdrawn, off the UI thread; the row returns to the warning.</summary>
     [RelayCommand]
-    public Task StopUsingAsync() => AskAsync(() => settings.WithdrawGitAsync(CancellationToken.None));
+    public Task StopUsingAsync() => PressAsync(() => settings.WithdrawGitAsync(CancellationToken.None));
 
     partial void OnStatusChanged(GitCard? value) => OnPropertyChanged(string.Empty);
 
     partial void OnIsCheckingChanged(bool value) => OnPropertyChanged(string.Empty);
+
+    /// <summary>
+    /// A press of Check again, Use this git anyway or Stop using it. A second press while one runs is ignored: a double
+    /// click asks the engine once (infosec review of the third round, L-1). Called on the UI thread.
+    /// </summary>
+    private async Task PressAsync(Func<Task<GitCard>> ask)
+    {
+        if (_pressing)
+        {
+            return;
+        }
+
+        _pressing = true;
+        try
+        {
+            await AskAsync(ask).ConfigureAwait(false);
+        }
+        finally
+        {
+            ui.Post(() => _pressing = false);
+        }
+    }
 
     private async Task AskAsync(Func<Task<GitCard>> ask)
     {

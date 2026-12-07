@@ -139,6 +139,34 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         view.Header!.Location.ShouldBe(new ThreadLocation(ThreadLocationKind.Project, "saffron-project", WorkspaceKind.Worktree, Saffron.Core.Git.WorktreeBranches.Prefix + "hello-" + thread.Value[^6..], "main", _folder));
     }
 
+    /// <summary>
+    /// Infosec review of the third round, L-3: the chip's tooltip shows the base and the folder, which a repository or a
+    /// folder name chose; a character that draws as nothing or turns the text around is drawn as U+FFFD.
+    /// </summary>
+    [Fact]
+    public async Task The_headers_base_branch_has_its_hidden_characters_replaced()
+    {
+        await StartWithRepositoryAsync(extraBase: "dev\u202Eelop\u200B");
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, "dev\u202Eelop\u200B"));
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(current => current.Header is not null);
+
+        view.Header!.Location.BaseBranch.ShouldBe("dev\uFFFDelop\uFFFD");
+    }
+
+    [Fact]
+    public async Task The_headers_folder_has_its_hidden_characters_replaced()
+    {
+        await StartWithRepositoryAsync(folderName: "saffron\u202Eproject");
+        ThreadId thread = await RunAsync("Hello", new Placement(WorkspaceKind.Worktree, null));
+
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(current => current.Header is not null);
+
+        view.Header!.Location.DisplayPath!.ShouldEndWith("saffron\uFFFDproject");
+    }
+
     [Fact]
     public async Task A_project_thread_with_no_placement_takes_the_default()
     {
@@ -497,14 +525,18 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
     }
 
     /// <summary>The engine, and a project whose folder is a repository in the fake git with bases main, develop and origin/main.</summary>
-    private async Task StartWithRepositoryAsync(string relativeFolder = "", string? hooksInsideTree = null)
+    private async Task StartWithRepositoryAsync(string relativeFolder = "", string? hooksInsideTree = null, string folderName = "saffron-project", string? extraBase = null)
     {
         await _fixture.StartAsync();
-        _folder = Path.Combine(_fixture.Root, "projects", "saffron-project");
+        _folder = Path.Combine(_fixture.Root, "projects", folderName);
         Directory.CreateDirectory(_folder);
-        _fixture.Git.AddRepository(
-            _folder, new RepositoryFacts(_folder, Common, Common, relativeFolder, "main", hooksInsideTree),
-            [new BaseBranch("main", false), new BaseBranch("develop", false), new BaseBranch("origin/main", true)]);
+        List<BaseBranch> bases = [new BaseBranch("main", false), new BaseBranch("develop", false), new BaseBranch("origin/main", true)];
+        if (extraBase is not null)
+        {
+            bases.Add(new BaseBranch(extraBase, false));
+        }
+
+        _fixture.Git.AddRepository(_folder, new RepositoryFacts(_folder, Common, Common, relativeFolder, "main", hooksInsideTree), bases);
         _projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(_folder, Token)).ProjectId;
     }
 

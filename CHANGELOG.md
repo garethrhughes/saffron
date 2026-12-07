@@ -46,6 +46,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A waiting request is never hidden.** In a narrow window the panel over the thread closes while the agent waits for your answer, and says so. Stop using it can't be undone by a double click or a slow Check again. Tooltips no longer linger, and a long one wraps.
 - **Safer skill files.** A project's agent or skill is saved only while no command runs in the project, never through a folder swapped for a link. A save keeps the file's permissions. A skill's git folder and Saffron's temporary files are never imported or given to an agent.
 - **Two freezes and a crash.** Opening a second agent in Agents and skills, or discarding changes, no longer freezes the window, and starting a thread in a new worktree can no longer close the app if the thread opens at once.
 - **No crash with a screen reader running.** On Linux, answering a request while a screen reader (or another accessibility tool) was reading the window could close Saffron. A label or hint that clears is now emptied, not reset.

@@ -24,7 +24,120 @@ public sealed class TooltipTests
         ContentButton anchor = new();
         Tooltip.SetText(anchor, text);
         Tooltip.SetKeyShortcuts(anchor, keys);
+        _ = new Grid { Children = { anchor } };
         return (presenter, anchor, harness);
+    }
+
+    // Infosec review of the third round, L-2: a show queued by the hover timer runs only if that hover is still current,
+    // and only for an anchor that is still in the window and shown.
+    [Fact]
+    public void A_show_queued_before_the_pointer_left_shows_nothing()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            using (harness.Ui.Hold())
+            {
+                harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+                presenter.PointerOver(anchor, false);
+            }
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void A_show_queued_before_a_click_shows_nothing()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            using (harness.Ui.Hold())
+            {
+                harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+                presenter.Dismiss();
+            }
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void A_hover_over_a_control_hidden_meanwhile_shows_nothing()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.PointerOver(anchor, true);
+            ((Grid)anchor.Parent).IsVisible = false;
+
+            harness.Time.Advance(TimeSpan.FromMilliseconds(TooltipPresenter.HoverDelayMilliseconds));
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void A_control_taken_out_of_the_window_takes_its_tooltip_with_it()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+
+            ((Grid)anchor.Parent).Children.Remove(anchor);
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public void A_control_hidden_while_its_tooltip_shows_takes_the_tooltip_with_it()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            presenter.KeyboardFocus(anchor, true);
+
+            anchor.IsVisible = false;
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
+    // L-3: the drawn tooltip is at most 360 wide; a longer name (a folder's path, a base a repository named) wraps.
+    [Fact]
+    public void A_name_wider_than_the_tooltip_allows_wraps_at_its_width()
+    {
+        double inside = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border);
+
+        TooltipLayer.NameWidth(natural: 900, keys: 0).ShouldBe(inside);
+    }
+
+    [Fact]
+    public void The_keys_take_their_room_from_the_name_and_not_the_maximum()
+    {
+        double inside = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border);
+
+        TooltipLayer.NameWidth(natural: 900, keys: 60).ShouldBe(inside - 60 - Metrics.Tooltip.KeysGap);
+    }
+
+    [Fact]
+    public void A_name_that_fits_keeps_its_own_width()
+    {
+        TooltipLayer.NameWidth(natural: 80, keys: 60).ShouldBe(-1);
+    }
+
+    [Fact]
+    public void The_drawn_tooltip_has_no_place_for_a_control_that_is_not_drawn()
+    {
+        Grid host = [];
+        ContentButton anchor = new();
+        host.Children.Add(anchor);
+
+        TooltipLayer.AnchorBox(anchor, host).ShouldBeNull();
     }
 
     [Fact]
@@ -167,6 +280,7 @@ public sealed class TooltipTests
         {
             ContentButton second = new();
             Tooltip.SetText(second, "More");
+            ((Grid)first.Parent).Children.Add(second);
             presenter.KeyboardFocus(first, true);
 
             presenter.KeyboardFocus(second, true);

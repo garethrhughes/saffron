@@ -40,6 +40,7 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
     private readonly Lock _gate = new();
     private GitPin? _pin;
     private GitAvailability _availability = GitAvailability.NotResolved;
+    private long _resolvesStarted;
 
     public GitAvailability Availability
     {
@@ -52,11 +53,26 @@ internal sealed partial class GitRuntime(GitOptions options, IFileIdentityReader
         }
     }
 
+    /// <summary>
+    /// Finds git again. Only the latest-started resolve's answer is kept: one that started earlier and finishes later
+    /// (a slow Check again behind Stop using it) answers what the latest kept, never its own (infosec review, L-1).
+    /// </summary>
     public async Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken)
     {
+        long started;
+        lock (_gate)
+        {
+            started = ++_resolvesStarted;
+        }
+
         (GitPin? pin, GitAvailability availability) = await FindAsync(consent, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
+            if (started != _resolvesStarted)
+            {
+                return _availability;
+            }
+
             _pin = pin;
             _availability = availability;
         }

@@ -20,7 +20,8 @@ public sealed class TooltipLayer : Grid
     {
         InputTransparent = true;
         CascadeInputTransparent = true;
-        _name = new Label { VerticalOptions = LayoutOptions.Center };
+        // A long name (a path has no spaces) breaks at any character once it reaches the tooltip's width (L-3).
+        _name = new Label { VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.CharacterWrap };
         _name.SetDynamicResource(StyleProperty, TextStyles.Tooltip);
         _name.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         _keys = new Label { VerticalOptions = LayoutOptions.Center };
@@ -92,15 +93,48 @@ public sealed class TooltipLayer : Grid
         _name.Text = showing.Text;
         _keys.Text = showing.Keys;
         _keys.IsVisible = showing.HasKeys;
+        _name.WidthRequest = -1;
         Surface.IsVisible = true;
+        if (Handler is not null)
+        {
+            double natural = ((IView)_name).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
+            double keys = showing.HasKeys ? ((IView)_keys).Measure(double.PositiveInfinity, double.PositiveInfinity).Width : 0;
+            _name.WidthRequest = NameWidth(natural, keys);
+        }
+
         Place();
     }
 
+    /// <summary>
+    /// The name's width: its own while the tooltip fits <see cref="Metrics.Tooltip.MaxWidth"/> (-1), else what is left of
+    /// that width beside the keys, where it wraps (infosec review of the third round, L-3).
+    /// </summary>
+    public static double NameWidth(double natural, double keys)
+    {
+        double room = Metrics.Tooltip.MaxWidth - (2 * Metrics.Tooltip.PaddingHorizontal) - (2 * Metrics.Tooltip.Border)
+            - (keys > 0 ? keys + Metrics.Tooltip.KeysGap : 0);
+        return natural > room ? room : -1;
+    }
+
+    /// <summary>
+    /// Where <paramref name="anchor"/> is drawn in <paramref name="host"/>; null when it is not drawn there: it has no
+    /// handler, is hidden or taken away, or is not under the host (infosec review of the third round, L-2).
+    /// </summary>
+    public static Rect? AnchorBox(VisualElement anchor, Element host) =>
+        anchor.Handler is null || !TooltipPresenter.IsShown(anchor) ? null : PopoverPosition.BoxIn(anchor, host);
+
     private void Place()
     {
-        if (_presenter?.Showing is not { } showing || Parent is not Element host
-            || PopoverPosition.BoxIn(showing.Anchor, host) is not { } anchor)
+        if (_presenter?.Showing is not { } showing || Parent is not Element host)
         {
+            return;
+        }
+
+        if (AnchorBox(showing.Anchor, host) is not { } anchor)
+        {
+            // Never left where the last control was: the surface goes, and the presenter with it (L-2).
+            Surface.IsVisible = false;
+            _presenter.AnchorLost(showing.Anchor);
             return;
         }
 

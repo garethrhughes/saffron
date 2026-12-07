@@ -144,6 +144,32 @@ public sealed class EventProjectionTests
         lines[^1].ShouldBe("And 14 more lines.");
     }
 
+    /// <summary>
+    /// Infosec review of the third round, I-2: the { } JSON view never draws a character that turns text around or draws
+    /// as nothing; Utf8JsonWriter's default encoder writes them as escapes. Pinned, so a change of encoder is seen.
+    /// </summary>
+    [Fact]
+    public void The_json_view_writes_hidden_characters_as_escapes()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"a\\u202Eb\\u200Bc\"},\"types\":{\"summary\":\"text\"}}";
+
+        string json = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json;
+
+        json.ShouldBe("{\n  \"summary\": \"a\\u202Eb\\u200Bc\"\n}");
+    }
+
+    /// <summary>I-2: a reply of few lines but many characters is cut too, and says how many characters are left.</summary>
+    [Fact]
+    public void A_reply_with_more_characters_than_the_json_view_draws_is_cut_and_says_how_many_are_left()
+    {
+        string payload = "{\"outcome\":\"completed\",\"output\":{\"summary\":\"" + new string('x', 100_000) + "\"},\"types\":{\"summary\":\"text\"}}";
+        string full = "{\n  \"summary\": \"" + new string('x', 100_000) + "\"\n}";
+
+        string json = EventProjection.ToItem(Event(EventKinds.StepFinished, payload)).ShouldBeOfType<ReturnedItem>().Json;
+
+        json.ShouldBe(full[..EventProjection.MaxJsonCharacters] + $"\nAnd {full.Length - EventProjection.MaxJsonCharacters} more characters.");
+    }
+
     [Fact]
     public void Asked_again_carries_the_time_it_was_asked()
     {

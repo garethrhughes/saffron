@@ -194,19 +194,33 @@ public sealed class FakeProviderSettings : IProviderSettings
     public int GitAllowances { get; private set; }
 
     /// <summary>"Use this git anyway": an unconfirmed git becomes ready, chosen anyway, as the engine answers it.</summary>
-    public Task<GitCard> AllowGitAsync(CancellationToken cancellationToken)
+    public async Task<GitCard> AllowGitAsync(CancellationToken cancellationToken)
     {
+        Task? held;
         lock (_gate)
         {
             GitAllowances++;
+            held = GitAllowHeld;
+        }
+
+        if (held is not null)
+        {
+            await held.ConfigureAwait(false);
+        }
+
+        lock (_gate)
+        {
             if (Git.State == GitState.Unconfirmed)
             {
                 Git = Git with { State = GitState.Ready, ChosenAnyway = true };
             }
 
-            return Task.FromResult(Git);
+            return Git;
         }
     }
+
+    /// <summary>When set, every "Use this git anyway" waits for it before answering (infosec review of the third round, L-1).</summary>
+    public Task? GitAllowHeld { get; set; }
 
     /// <summary>How many times "Stop using it" was asked for.</summary>
     public int GitWithdrawals { get; private set; }

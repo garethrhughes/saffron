@@ -7,6 +7,7 @@ using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
@@ -47,9 +48,13 @@ internal sealed partial class ThreadEngine
             return new ThreadLocation(ThreadLocationKind.Scratchpad, ScratchpadLabel);
         }
 
+        // The base a repository named and the folder's path are shown in the chip's tooltip: a character that draws as
+        // nothing or turns the text around is drawn as U+FFFD (infosec review of the third round, L-3).
         WorkspaceRecord? workspace = entry.Workspace;
+        string? baseRef = workspace?.BaseRef is { } named ? HiddenCharacters.Replace(named) : null;
         return new ThreadLocation(
-            ThreadLocationKind.Project, project.Name, workspace?.Kind ?? WorkspaceKind.Checkout, workspace?.Branch, workspace?.BaseRef, projects.DisplayPath(project.Path));
+            ThreadLocationKind.Project, project.Name, workspace?.Kind ?? WorkspaceKind.Checkout, workspace?.Branch, baseRef,
+            HiddenCharacters.Replace(projects.DisplayPath(project.Path)));
     }
 
     /// <summary>Section 2.5: a My checkout thread of a project that moved or vanished cannot be sent to.</summary>

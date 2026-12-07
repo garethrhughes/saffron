@@ -88,10 +88,32 @@ public sealed partial class FakeGitTool : IGitTool
     /// An unconfirmed git given the say-so for it is found, chosen anyway, as the real tool answers; resolved again without
     /// one (DQ-105, Stop using it), it is the unconfirmed git it was.
     /// </summary>
-    public Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken)
+    public async Task<GitAvailability> ResolveAsync(GitConsent? consent, CancellationToken cancellationToken)
     {
         Record("resolve");
         LastConsent = consent;
+        TaskCompletionSource? started = ResolveStarted;
+        Task? waitFor = ResolveWaitsFor;
+        ResolveStarted = null;
+        ResolveWaitsFor = null;
+        started?.TrySetResult();
+        if (waitFor is not null)
+        {
+            // A slow resolve: the answer is worked out once the test lets it go on, from what the fake holds then.
+            await waitFor.ConfigureAwait(false);
+        }
+
+        return Answer(consent);
+    }
+
+    /// <summary>When set, the next resolve completes it as it begins (infosec review of the third round, L-1).</summary>
+    public TaskCompletionSource? ResolveStarted { get; set; }
+
+    /// <summary>When set, the next resolve answers only once this completes: a slow <c>--version</c> and hash.</summary>
+    public Task? ResolveWaitsFor { get; set; }
+
+    private GitAvailability Answer(GitConsent? consent)
+    {
         GitAvailability now = Availability;
         if (now is { Status: GitStatus.Unconfirmed, FoundPath: { } found, Sha256: { } digest } && consent == new GitConsent(found, now.Version, digest))
         {
@@ -103,7 +125,7 @@ public sealed partial class FakeGitTool : IGitTool
             Found = waiting;
         }
 
-        return Task.FromResult(Availability);
+        return Availability;
     }
 
     private GitAvailability? _waitingForSaySo;

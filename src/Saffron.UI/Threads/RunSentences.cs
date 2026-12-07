@@ -200,6 +200,12 @@ public static class RunSentences
     /// <summary>What a screen reader is told once when the card appears (section 6.3).</summary>
     public const string AgentWaiting = "The agent is waiting for you";
 
+    /// <summary>
+    /// What a screen reader is told when the panel over the thread closes, or will not open, so it hides none of a
+    /// waiting approval card (infosec review of the third round, M-1). <paramref name="view"/> is the panel's view name.
+    /// </summary>
+    public static string PanelClosedForRequest(string view) => $"{view} closed so you can see the request";
+
     /// <summary>The composer's placeholder while a request waits: sending is a Deny with the text as its note.</summary>
     public const string ApprovalNotePlaceholder = "Or tell the agent to do it another way";
 
