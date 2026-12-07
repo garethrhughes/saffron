@@ -63,23 +63,40 @@ internal static class ImportWriter
 
     /// <summary>
     /// Writes the agent file; returns its SHA-256. Without <paramref name="replace"/> a file that appeared since the target
-    /// was looked at is never overwritten: the move fails (infosec 3c, L-3).
+    /// was looked at is never overwritten: the move fails (infosec 3c, L-3). With <paramref name="inside"/>, the agents
+    /// folder's real path when its links were checked, the temporary file as opened must be in it, and the file moved into
+    /// place must be too, or nothing is left (infosec 3e, M-1 (b)).
     /// </summary>
-    public static string WriteAgent(string root, string name, byte[] bytes, bool replace)
+    public static string WriteAgent(string root, string name, byte[] bytes, bool replace, string? inside = null)
     {
         string folder = Path.Combine(root, DefinitionStore.AgentsFolder);
         Directory.CreateDirectory(folder);
         string target = AgentTarget(root, name);
         string temporary = Path.Combine(folder, $"{TemporaryPrefix}{Guid.NewGuid():N}");
-        File.WriteAllBytes(temporary, bytes);
         try
         {
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                if (inside is not null && !SkillFileWriter.OpenedInside(stream.SafeFileHandle, temporary, inside))
+                {
+                    throw new OutsideFolderException();
+                }
+
+                stream.Write(bytes);
+            }
+
             File.Move(temporary, target, overwrite: replace);
         }
         catch (IOException)
         {
             File.Delete(temporary);
             throw;
+        }
+
+        if (inside is not null && !SkillFileWriter.LandedInside(target, inside))
+        {
+            File.Delete(target);
+            throw new OutsideFolderException();
         }
 
         return DefinitionStore.Hash(bytes);

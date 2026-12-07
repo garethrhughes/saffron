@@ -13,14 +13,48 @@ internal static class SkillFolderFiles
     /// <summary>The prefixes Saffron writes its own temporary files under (a save's, an import's): never a skill's file.</summary>
     private static readonly string[] ReservedPrefixes = [".save-", ".import-"];
 
+    /// <summary>A git folder, or the file that points git at one: never part of a skill (infosec 3e, M-2).</summary>
+    private const string GitFolder = ".git";
+
+    /// <summary>The most bytes a name may have on the file systems Saffron runs on.</summary>
+    private const int MostNameBytes = 255;
+
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>How the file system compares names: by case on Linux, without it on Windows and macOS's usual volumes.</summary>
+    private static StringComparison NameComparison => OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>
+    /// Whether an entry of a skill's folder is never part of the skill (infosec 3e, L-1 and M-2): Saffron's own temporary
+    /// files (a reserved prefix) and a git folder. The page does not list it, no agent is given it, and no import brings it.
+    /// </summary>
+    public static bool IsLeftOut(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return IsGitFolder(name) || ReservedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
+    /// <summary>Whether <paramref name="name"/> is a git folder's name, in any case (a case-insensitive file system reads <c>.GIT</c> as <c>.git</c>).</summary>
+    public static bool IsGitFolder(string name) => string.Equals(name, GitFolder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether <paramref name="full"/> is the skill's own <c>SKILL.md</c>, by full path and as the file system compares names
+    /// (infosec 3e, info): on Windows or macOS <c>skill.md</c> reaches <c>SKILL.md</c>, so it is checked as one.
+    /// </summary>
+    public static bool IsSkillFile(string folder, string full)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(full);
+        return string.Equals(Path.GetFullPath(full), Path.Combine(Path.GetFullPath(folder), SkillParser.FileName), NameComparison);
+    }
 
     /// <summary>
     /// The full path of <paramref name="relative"/> inside <paramref name="folder"/>, or null when it could leave the folder
     /// or is not a name Saffron reads or writes: empty, rooted, a backslash, an empty, <c>.</c> or <c>..</c> part, a
-    /// hidden character (by Core's <see cref="HiddenCharacters"/> rule), a reserved prefix, or more than
-    /// <see cref="DefinitionStore.MaxSkillDepth"/> folders deep. Links are the caller's to check, with
-    /// <see cref="DefinitionStore.HasLinkFrom"/>.
+    /// hidden character (by Core's <see cref="HiddenCharacters"/> rule), a reserved prefix, a git folder, a part of more
+    /// than 255 UTF-8 bytes, a part that ends in a dot or a space or has a colon (Windows reads <c>SKILL.md.</c> and
+    /// <c>SKILL.md:x</c> as <c>SKILL.md</c>), or more than <see cref="DefinitionStore.MaxSkillDepth"/> folders deep.
+    /// Links are the caller's to check, with <see cref="DefinitionStore.HasLinkFrom"/>.
     /// </summary>
     public static string? Resolve(string folder, string relative)
     {
@@ -39,8 +73,8 @@ internal static class SkillFolderFiles
 
         foreach (string part in parts)
         {
-            if (part.Length == 0 || part is "." or ".." || part.Length > 255 || !string.Equals(HiddenCharacters.Replace(part), part, StringComparison.Ordinal)
-                || ReservedPrefixes.Any(prefix => part.StartsWith(prefix, StringComparison.Ordinal)))
+            if (part.Length == 0 || part is "." or ".." || Encoding.UTF8.GetByteCount(part) > MostNameBytes || !string.Equals(HiddenCharacters.Replace(part), part, StringComparison.Ordinal)
+                || IsLeftOut(part) || part.EndsWith('.') || part.EndsWith(' ') || part.Contains(':', StringComparison.Ordinal))
             {
                 return null;
             }
@@ -64,7 +98,7 @@ internal static class SkillFolderFiles
             foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal))
             {
                 string name = Path.GetFileName(entry);
-                if (ReservedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+                if (IsLeftOut(name))
                 {
                     continue;
                 }

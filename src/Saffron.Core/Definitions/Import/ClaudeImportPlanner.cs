@@ -142,9 +142,10 @@ internal static class ClaudeImportPlanner
     private static async Task<ImportPlan> SingleSkillAsync(IYamlReader yaml, string root, string from, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
         List<SkillFile> files;
+        List<string> leftOut = [];
         try
         {
-            files = await DefinitionStore.ReadSkillFilesAsync(root, cancellationToken, isRegularFile).ConfigureAwait(false);
+            files = await DefinitionStore.ReadSkillFilesAsync(root, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false);
         }
         catch (DefinitionFormatException problem)
         {
@@ -178,6 +179,7 @@ internal static class ClaudeImportPlanner
         ];
         PlannedSkill skill = new(name, root, DefinitionStore.ManifestHash(files), planned);
         List<ImportNotice> notices = [];
+        GitFolderLeftOut(name, leftOut, notices);
         int conflicts = Flagged(name, SkillConflicts(skill), notices);
         string fingerprint = DefinitionStore.Hash(Encoding.UTF8.GetBytes(string.Join('\n', files.Select(file => $"skill/{file.Path}:{file.Hash}").Order(StringComparer.Ordinal))));
         return new ImportPlan(from, [], [skill], notices, conflicts, fingerprint);
@@ -196,6 +198,7 @@ internal static class ClaudeImportPlanner
         try
         {
             List<SkillFile> files = [];
+            List<string> leftOut = [];
             if (File.Exists(rules))
             {
                 byte[] bytes = await DefinitionStore.ReadFileAsync(rules, DefinitionStore.MaxSkillBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
@@ -215,7 +218,7 @@ internal static class ClaudeImportPlanner
                     throw new DefinitionFormatException(null, $"{folder} is a symlink.");
                 }
 
-                foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken, isRegularFile).ConfigureAwait(false))
+                foreach (SkillFile file in await DefinitionStore.ReadSkillFilesAsync(path, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false))
                 {
                     files.Add(file with { Path = $"{folder}/{file.Path}" });
                 }
@@ -238,6 +241,7 @@ internal static class ClaudeImportPlanner
                 new PlannedFile(SkillParser.FileName, Encoding.UTF8.GetBytes(ClaudeFormat.SharedSkillFile(note: false)), Encoding.UTF8.GetBytes(ClaudeFormat.SharedSkillFile(flagged))),
                 .. files.Select(file => new PlannedFile(file.Path, file.Bytes, RewrittenBytes(file.Bytes))),
             ];
+            GitFolderLeftOut(ClaudeFormat.SharedSkill, leftOut, notices);
             return new PlannedSkill(ClaudeFormat.SharedSkill, source, DefinitionStore.ManifestHash(files), planned);
         }
         catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
@@ -264,7 +268,8 @@ internal static class ClaudeImportPlanner
                     throw new DefinitionFormatException(null, $"The skill has the name Saffron gives the shared files, {ClaudeFormat.SharedSkill}.");
                 }
 
-                List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, isRegularFile).ConfigureAwait(false);
+                List<string> leftOut = [];
+                List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, isRegularFile, leftOut).ConfigureAwait(false);
                 SkillFile skillFile = files.FirstOrDefault(file => file.Path == SkillParser.FileName)
                     ?? throw new DefinitionFormatException(null, "The skill has no SKILL.md.");
                 string text = DefinitionStore.Decode(skillFile.Bytes);
@@ -280,6 +285,7 @@ internal static class ClaudeImportPlanner
                     .. files.Where(file => file.Path != SkillParser.FileName).Select(file => new PlannedFile(file.Path, file.Bytes, RewrittenBytes(file.Bytes))),
                 ];
                 skills.Add(new PlannedSkill(name, folder, DefinitionStore.ManifestHash(files), planned));
+                GitFolderLeftOut(name, leftOut, notices);
             }
             catch (DefinitionFormatException problem)
             {
@@ -317,6 +323,18 @@ internal static class ClaudeImportPlanner
 
         entries.Sort(StringComparer.Ordinal);
         return entries;
+    }
+
+    /// <summary>
+    /// Says that a skill's git folder was left out (infosec 3e, M-2): a <c>.git/config</c> can make any git run in the
+    /// folder start a program, so a cloned skill comes in without it.
+    /// </summary>
+    private static void GitFolderLeftOut(string name, List<string> leftOut, List<ImportNotice> notices)
+    {
+        if (leftOut.Any(path => SkillFolderFiles.IsGitFolder(path[(path.LastIndexOf('/') + 1)..])))
+        {
+            notices.Add(new ImportNotice(ImportNoticeKind.GitFolderLeftOut, name));
+        }
     }
 
     /// <summary>Names an agent or skill with conflicting lines, so the preview can list them (DQ-87); returns the count.</summary>

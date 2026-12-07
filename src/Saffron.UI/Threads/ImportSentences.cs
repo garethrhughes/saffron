@@ -192,6 +192,8 @@ public static class ImportSentences
 
         ImportNotice[] orchestrators = Of(ImportNoticeKind.Orchestrator);
         Row(DialogFindingMark.Left, orchestrators.Length, "not imported: it drives other agents, which workflows do here", "not imported: they drive other agents, which workflows do here", Names(orchestrators));
+        ImportNotice[] git = Of(ImportNoticeKind.GitFolderLeftOut);
+        Row(DialogFindingMark.Left, git.Length, "left out: its git folder", "left out: their git folders", Names(git));
         ImportNotice[] problems = Of(ImportNoticeKind.Problem);
         Row(DialogFindingMark.Left, problems.Length, "file Saffron can't read: not text, or not UTF-8", "files Saffron can't read: not text, or not UTF-8",
             problems.Select(notice => notice.Detail is { } detail ? $"{Clean(notice.Name)} ({Clean(detail, int.MaxValue)})" : Clean(notice.Name)));

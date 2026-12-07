@@ -4,6 +4,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Definitions.Import;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Threads;
 
@@ -123,11 +124,17 @@ internal sealed partial class ThreadEngine
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(place);
         return Task.Run(
-            () =>
+            async () =>
             {
-                if (ImportRoot(place) is not (string root, ImportTarget target, _) || !ImportWriter.IsWritable(root))
+                if (ImportRoot(place) is not (string root, ImportTarget target, _))
                 {
                     return (DefinitionSaveResult)new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+                }
+
+                using IDisposable? lease = await HoldProjectAsync(target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, root, cancellationToken).ConfigureAwait(false);
+                if (!ImportWriter.IsWritable(root))
+                {
+                    return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
                 }
 
                 string name = NewAgentName;
@@ -185,7 +192,10 @@ internal sealed partial class ThreadEngine
             return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, problem.Message, problem.Line);
         }
 
-        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, file))
+        // No command runs in the project from the link check to the move: 3d's save shares 3e's race (infosec 3e, M-1 (a)).
+        using IDisposable? lease = await HoldProjectAsync(definition.Origin, root, cancellationToken).ConfigureAwait(false);
+        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, file)
+            || FolderPaths.Resolved(Path.Combine(root, DefinitionStore.AgentsFolder)) is not string agents)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
@@ -197,7 +207,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            byte[] current = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: agents).ConfigureAwait(false);
             if (DefinitionStore.Hash(current) != version)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
@@ -210,7 +220,7 @@ internal sealed partial class ThreadEngine
                 return new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
             }
 
-            string saved = ImportWriter.WriteAgent(root, name, bytes, replace: name == definition.Name);
+            string saved = ImportWriter.WriteAgent(root, name, bytes, replace: name == definition.Name, inside: agents);
             if (name != definition.Name)
             {
                 // The old file goes only if it is still what was opened; a failure to remove it does not undo the save (infosec 3d, L-4).

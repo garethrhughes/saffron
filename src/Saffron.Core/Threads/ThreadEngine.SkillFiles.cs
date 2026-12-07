@@ -3,6 +3,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Definitions.Import;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Threads;
 
@@ -33,9 +34,15 @@ internal sealed partial class ThreadEngine
         return Task.Run(
             async () =>
             {
-                if (ImportRoot(place) is not (string root, ImportTarget target, _) || !ImportWriter.IsWritable(root))
+                if (ImportRoot(place) is not (string root, ImportTarget target, _))
                 {
                     return (DefinitionSaveResult)new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+                }
+
+                using IDisposable? lease = await HoldProjectAsync(target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, root, cancellationToken).ConfigureAwait(false);
+                if (!ImportWriter.IsWritable(root))
+                {
+                    return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
                 }
 
                 string name = NewSkillName;
@@ -100,20 +107,22 @@ internal sealed partial class ThreadEngine
         return Task.Run(
             async () =>
             {
-                if (SkillFileOf(place, skill, file) is not (string root, string full) || DefinitionStore.HasLinkFrom(root, full) || !File.Exists(full))
+                if (SkillFolderOf(place, skill) is not (string root, string folder) || SkillFolderFiles.Resolve(folder, file) is not string full
+                    || DefinitionStore.HasLinkFrom(root, full) || !File.Exists(full) || FolderPaths.Resolved(folder) is not string real)
                 {
                     return null;
                 }
 
                 try
                 {
-                    byte[] bytes = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+                    // Read where the skill's folder was when it was checked: a folder swapped for a link since shows nothing (infosec 3e, M-1).
+                    byte[] bytes = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: real).ConfigureAwait(false);
                     if (SkillFolderFiles.Text(bytes) is not string text)
                     {
                         return null;
                     }
 
-                    string? problem = file == SkillParser.FileName ? ProblemOf(skill, text) : null;
+                    string? problem = SkillFolderFiles.IsSkillFile(folder, full) ? ProblemOf(skill, text) : null;
                     return new DefinitionDocument(skill, ShownFolder(skill) + file, text, DefinitionStore.Hash(bytes), problem, file);
                 }
                 catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
@@ -202,12 +211,15 @@ internal sealed partial class ThreadEngine
             return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"The file is larger than {DefinitionStore.MaxAgentBytes / 1024} KiB.");
         }
 
-        if (file == SkillParser.FileName && RefusalOf(skill, text) is DefinitionFormatException problem)
+        // By full path, as the file system compares names: skill.md on Windows is SKILL.md, and is parsed as it (infosec 3e, info).
+        if (SkillFolderFiles.IsSkillFile(folder, full) && RefusalOf(skill, text) is DefinitionFormatException problem)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, problem.Message, problem.Line);
         }
 
-        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, full))
+        // No command runs in the project from the link check to the move (infosec 3e, M-1 (a)).
+        using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
+        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, full) || FolderPaths.Resolved(folder) is not string real)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
@@ -217,10 +229,9 @@ internal sealed partial class ThreadEngine
             return new DefinitionNotSaved(DefinitionSaveRefusal.Gone);
         }
 
-        string temporary = Path.Combine(Path.GetDirectoryName(full)!, $".save-{Guid.NewGuid():N}");
         try
         {
-            byte[] current = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+            byte[] current = await DefinitionStore.ReadFileAsync(full, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: real).ConfigureAwait(false);
             if (DefinitionStore.Hash(current) != version)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
@@ -234,8 +245,8 @@ internal sealed partial class ThreadEngine
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"The skill would be larger than {DefinitionStore.MaxSkillBytes / (1024 * 1024)} MiB.");
             }
 
-            await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, full, overwrite: true);
+            // Written where the folder really was when it was checked, with the file's own mode (infosec 3e, M-1 (b) and L-2).
+            await SkillFileWriter.ReplaceAsync(real, Path.Combine(real, Path.GetRelativePath(folder, full)), bytes, logger, cancellationToken).ConfigureAwait(false);
             return new DefinitionSaved(skill, DefinitionStore.Hash(bytes));
         }
         catch (DefinitionFormatException refused)
@@ -245,14 +256,6 @@ internal sealed partial class ThreadEngine
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
-        }
-        finally
-        {
-            // A failed save leaves nothing in the skill, which an agent would otherwise be given (infosec 3d, L-1).
-            if (File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
         }
     }
 
@@ -268,12 +271,13 @@ internal sealed partial class ThreadEngine
             return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, NotInTheSkill);
         }
 
-        if (!ImportWriter.IsWritable(root))
+        // No command runs in the project from the link check to the move (infosec 3e, M-1 (a)).
+        using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
+        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, folder) || FolderPaths.Resolved(folder) is not string real)
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
 
-        string temporary = string.Empty;
         try
         {
             List<SkillFile> files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
@@ -282,35 +286,14 @@ internal sealed partial class ThreadEngine
                 return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"A skill has at most {DefinitionStore.MaxSkillFiles} files.");
             }
 
-            // Each folder on the way is made one at a time, and none may be a link (feature 0007, section 1.4).
-            string current = folder;
-            string[] parts = file.Split('/');
-            foreach (string part in parts[..^1])
-            {
-                current = Path.Combine(current, part);
-                if (DefinitionStore.IsLink(current) || File.Exists(current))
-                {
-                    return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
-                }
-
-                Directory.CreateDirectory(current);
-            }
-
-            if (DefinitionStore.HasLinkFrom(root, full))
-            {
-                return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
-            }
-
             if (File.Exists(full) || Directory.Exists(full) || DefinitionStore.IsLink(full))
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
             }
 
-            temporary = Path.Combine(current, $".save-{Guid.NewGuid():N}");
-            await File.WriteAllBytesAsync(temporary, [], cancellationToken).ConfigureAwait(false);
-
-            // Never over a file that appeared since it was looked at (infosec 3c, L-3).
-            File.Move(temporary, full, overwrite: false);
+            // Each folder on the way is made one at a time, none a link, and taken away again if the add is refused; the file
+            // is written where the folder really was when it was checked (feature 0007, section 1.4; infosec 3e, M-1 (b)).
+            await SkillFileWriter.AddEmptyAsync(real, file, logger, cancellationToken).ConfigureAwait(false);
             return new DefinitionSaved(skill, DefinitionStore.Hash([]));
         }
         catch (DefinitionFormatException refused)
@@ -319,16 +302,17 @@ internal sealed partial class ThreadEngine
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return new DefinitionNotSaved(File.Exists(full) ? DefinitionSaveRefusal.NameTaken : DefinitionSaveRefusal.Unwritable);
-        }
-        finally
-        {
-            if (temporary.Length > 0 && File.Exists(temporary))
-            {
-                File.Delete(temporary);
-            }
+            return new DefinitionNotSaved(failure is not OutsideFolderException && File.Exists(full) ? DefinitionSaveRefusal.NameTaken : DefinitionSaveRefusal.Unwritable);
         }
     }
+
+    /// <summary>
+    /// The project's folder held as a running command holds it, for a project's own agent or skill (infosec 3e, M-1 (a)): a
+    /// project's <c>.saffron/</c> is inside a My-checkout thread's working folder, which its commands can write. Nothing is
+    /// held for every project's (<c>~/.saffron/</c>), which no command can write.
+    /// </summary>
+    private async Task<IDisposable?> HoldProjectAsync(AgentOrigin origin, string root, CancellationToken cancellationToken) =>
+        origin == AgentOrigin.Project ? await commands.HoldFolderAsync(root, cancellationToken).ConfigureAwait(false) : null;
 
     /// <summary>The root and the folder of a skill in a place, when it is there and no link is on its way; null otherwise.</summary>
     private (string Root, string Folder)? SkillFolderOf(ThreadSource place, DefinitionRef skill)
@@ -347,10 +331,6 @@ internal sealed partial class ThreadEngine
         string folder = ImportWriter.SkillTarget(found.Path, skill.Name);
         return Directory.Exists(folder) && !DefinitionStore.HasLinkFrom(found.Path, folder) ? (found.Path, folder) : null;
     }
-
-    /// <summary>The root and the full path of a skill's file, when the path stays inside the skill's folder; null otherwise.</summary>
-    private (string Root, string File)? SkillFileOf(ThreadSource place, DefinitionRef skill, string file) =>
-        SkillFolderOf(place, skill) is (string root, string folder) && SkillFolderFiles.Resolve(folder, file) is string full ? (root, full) : null;
 
     /// <summary>The skill's folder as the header shows it: <c>.saffron/skills/caveman/</c>, or <c>~/.saffron/...</c>.</summary>
     private static string ShownFolder(DefinitionRef skill)

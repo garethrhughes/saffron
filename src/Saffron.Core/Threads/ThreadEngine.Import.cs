@@ -37,7 +37,8 @@ internal sealed partial class ThreadEngine
                 }
                 catch (ImportFolderException refused)
                 {
-                    return new ImportRefused(refused.Reason, refused.Detail);
+                    // A detail can carry a file's name or a name: from the folder: drawn by the shared rule (infosec 3e, L-3).
+                    return new ImportRefused(refused.Reason, refused.Detail is null ? null : Shown(refused.Detail));
                 }
 
                 if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
@@ -89,6 +90,9 @@ internal sealed partial class ThreadEngine
                     return new ImportFailed(ImportRefusal.PreviewExpired);
                 }
 
+                // No command runs in the project from the target's checks to its writes (infosec 3e, M-1 (a)).
+                using IDisposable? lease = await HoldProjectAsync(
+                    held.Planned.Target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, held.Planned.Root, cancellationToken).ConfigureAwait(false);
                 Planned again;
                 try
                 {
@@ -96,7 +100,7 @@ internal sealed partial class ThreadEngine
                 }
                 catch (ImportFolderException refused)
                 {
-                    return new ImportFailed(refused.Reason, refused.Detail);
+                    return new ImportFailed(refused.Reason, refused.Detail is null ? null : Shown(refused.Detail));
                 }
 
                 // The folder, or what the target holds, changed since the preview: nothing is written that the user did not see.

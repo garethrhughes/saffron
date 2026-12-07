@@ -21,6 +21,12 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
 
     public bool IsSupported => true;
 
+    /// <summary>
+    /// Called with each path before it is looked up: a test can change the folders in the window between a check of
+    /// Saffron's and its write, as a running command could (infosec 3e, M-1).
+    /// </summary>
+    public Action<string>? Looking { get; set; }
+
     public uint CurrentUserId => UserId;
 
     /// <summary>Makes <paramref name="path"/> owned by someone else.</summary>
@@ -54,6 +60,7 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
 
     public FileLookup Lookup(string path)
     {
+        Looking?.Invoke(path);
         FileInfo info = new(path);
         bool link = info.Exists || Directory.Exists(path) ? info.LinkTarget is not null : info.LinkTarget is not null;
         bool folder = !link && Directory.Exists(path);

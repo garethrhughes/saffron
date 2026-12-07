@@ -42,6 +42,9 @@ public enum ImportNoticeKind
 
     /// <summary>An agent or skill with lines that conflict with Saffron (section 5); <see cref="ImportNotice.Detail"/> is the count.</summary>
     ConflictingLines,
+
+    /// <summary>A skill's git folder, left out: Saffron never imports or copies one (infosec 3e, M-2).</summary>
+    GitFolderLeftOut,
 }
 
 /// <param name="Name">The agent or skill the notice is about.</param>

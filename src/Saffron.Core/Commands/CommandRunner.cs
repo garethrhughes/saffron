@@ -71,6 +71,13 @@ public sealed partial class CommandRunner
         _logger = logger;
     }
 
+    /// <summary>
+    /// Holds <paramref name="folder"/> as a running command does: until the lease is disposed, no command runs in it or in
+    /// a folder inside or around it, so none can swap a folder there for a link while Saffron checks and writes a project's
+    /// own files (infosec 3e, M-1 (a)). Waits for a command running there to end.
+    /// </summary>
+    public Task<IDisposable> HoldFolderAsync(string folder, CancellationToken cancellationToken) => _folders.EnterAsync(folder, cancellationToken);
+
     /// <summary>The timeout a call asked for, in milliseconds: the default when absent or not positive, at most <see cref="LongestTimeout"/>.</summary>
     public static TimeSpan TimeoutFrom(double? milliseconds) =>
         milliseconds is double asked && asked >= 1 && !double.IsNaN(asked)
