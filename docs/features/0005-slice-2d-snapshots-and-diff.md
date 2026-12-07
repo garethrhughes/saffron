@@ -355,9 +355,9 @@ git). `--literal-pathspecs` on every call that takes a path ("no globbing, no pa
 | 11 | The ref | `--git-dir=S update-ref --no-deref refs/saffron/threads/<thread>/<n> <commit> ""` | | 5 s | The empty old value: "You can specify 40 "0" or an empty string as <old-oid> to make sure that the ref you are creating does not exist" (git docs, git-update-ref) |
 | 12 | The store's refs | `--git-dir=S for-each-ref --format=%(refname)%00%(objectname) refs/saffron/threads/<thread>/` | | 5 s | To prune a ref with no row (section 6.3) |
 | 13 | Delete refs | `--git-dir=S update-ref --stdin -z` with `delete SP <ref> NUL <old-oid> NUL` per ref | | 5 s | The format is git docs, git-update-ref; each deletion names the value it expects |
-| 14 | Files changed | `--literal-pathspecs --git-dir=S diff-tree -r -z --raw --no-abbrev --no-renames --no-ext-diff --no-textconv <from> <to> [-- X]` | | 10 s | Section 8. 32 MiB |
+| 14 | Files changed | `--literal-pathspecs --git-dir=S diff-tree -r -z --raw --no-abbrev --no-renames --no-ext-diff --no-textconv <from> <to> [-- X]` | | 10 s | Section 8. 32 MiB. **Amended by [ADR 0049](../decisions/0049-applying-the-2026-12-07-design-answers.md):** `-M -l100` in place of `--no-renames`; `--no-renames` only for a pair whose rename search ran out of time |
 | 15 | A blob's size | `--git-dir=S cat-file -s <object id>` | | 5 s | Before a patch is asked for |
-| 16 | One file's patch | `--literal-pathspecs --git-dir=S diff-tree -r -p -U3 --no-renames --no-ext-diff --no-textconv --no-color --full-index --diff-algorithm=myers <from> <to> -- <path>` | | 10 s | Section 8. 8 MiB |
+| 16 | One file's patch | `--literal-pathspecs --git-dir=S diff-tree -r -p -U3 --no-renames --no-ext-diff --no-textconv --no-color --full-index --diff-algorithm=myers <from> <to> -- <path>` | | 10 s | Section 8. 8 MiB. **Amended by ADR 0049:** a rename's patch is the two blobs' (`git diff <old> <new>`, no path) |
 
 The runner (`src/Saffron.Git/GitRunner.cs:28`) gains three things: bytes for standard input (written, then closed),
 an output cap per call (today one option for all, `GitOptions.MostOutputBytes`), and the extra variables above. It
@@ -806,7 +806,7 @@ worktree paths are.
 | `T` | M | "change in the type of the file (regular file, symbolic link or submodule)" |
 | Anything else (`U`, `X`) | M | Cannot arise between two trees; drawn, not trusted |
 
-Rename detection is off (`--no-renames`, O-10): a rename is a D and an A. The frame draws only A, M and D, and
+**Amended by [ADR 0049](../decisions/0049-applying-the-2026-12-07-design-answers.md) (DQ-65): renames are detected, a rename is one R entry with both paths; what follows is as first built.** Rename detection is off (`--no-renames`, O-10): a rename is a D and an A. The frame draws only A, M and D, and
 detection costs time that grows with the square of the files involved ("this exhaustive check is O(N^2)", git
 docs, git-diff-tree).
 
@@ -2548,7 +2548,7 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-12 | `IProvider.TidyAsync`: the engine asks the adapter to run a cut-short turn's leftover tidy-up before a catch-up snapshot (section 6.2) | The runtime's placeholders must not show as changes | Feature 0004, X2c-B4 ("before the thread's next turn"), moved earlier |
 | D-13 | `git_snapshot` in migration `0005_git_snapshots.sql`, keyed by thread and `n`, with kind, commit and tree ids, `head_commit`, the step, the event, `gap` and the skip counts (section 7.1) | Typed, cascaded, what sections 5 and 6 need | The plan's column names `seq` and `commit_sha` |
 | D-14 | The `snapshot` event: kind, outcome, number, commit, code, counts; not an item; no path (section 7.2) | AC-2; the event log is the audit trail | Nothing |
-| D-15 | The diff is plumbing against the store: `diff-tree --raw -z` for the list, `diff-tree -p` per opened file, `--no-ext-diff --no-textconv --no-renames`, no tree attributes, text or binary by content (O-10, section 8.1) | AC-5; the frame's three marks | Nothing |
+| D-15 | The diff is plumbing against the store: `diff-tree --raw -z` for the list, `diff-tree -p` per opened file, `--no-ext-diff --no-textconv --no-renames`, no tree attributes, text or binary by content (O-10, section 8.1). Amended by ADR 0049: renames detected (DQ-65) | AC-5; the frame's three marks | Nothing |
 | D-16 | The bounds of section 8.3, in typed options (O-8) | AC-6 | The plan's "a file over 5,000 changed lines starts collapsed" (not built: one file is open at a time) |
 | D-17 | Diff text and paths are made safe to draw in Core: controls, direction and zero-width characters shown as a mark, tabs expanded, long lines cut (section 8.2) | The diff is where an agent's work is judged (R-050) | Nothing |
 | D-18 | A separate `IChangesService` in Contracts with two streams; a file is named by an opaque id; lines arrive in batches of at most 2,000, at most 30 a second (sections 8.4 and 9.1) | Nothing but applying batches on the UI thread; the UI never sends a path | Nothing |

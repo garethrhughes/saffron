@@ -1,7 +1,7 @@
 # 0008 — Slice 3b: declared output
 
 **Date:** 2026-12-07
-**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86). Infosec review: PASS WITH COMMENTS (2026-12-07), its Medium and Lows fixed (section 10). The returned block in the app is checked live by `check-live.sh` scenario S3-B (passed 2026-12-07, [feature 0010](0010-slice-3d-agents-screen.md), section 9). Owed: the CI Semgrep job's run.
+**Status:** Built on `main` (2026-12-07): Core and engine, the adapter (spawn contract 11, checked live on 2.1.337), and the thread view's placeholder rows (DQ-86; amended by [ADR 0049](../decisions/0049-applying-the-2026-12-07-design-answers.md): the designer's returned block replaced them). Infosec review: PASS WITH COMMENTS (2026-12-07), its Medium and Lows fixed (section 10). The returned block in the app is checked live by `check-live.sh` scenario S3-B (passed 2026-12-07, [feature 0010](0010-slice-3d-agents-screen.md), section 9). Owed: the CI Semgrep job's run.
 **Source:** Manual: Gareth Hughes, 2026-12-07, "continue with next part of the slice", after 3a
 ([feature 0007](0007-slice-3a-agent-and-skill-files.md)) and the four-part split
 ([ADR 0048](../decisions/0048-slice-3-in-four-parts.md)). Decisions below are taken on his behalf and accepted on record
@@ -40,7 +40,7 @@ how well the CLI holds to a schema decides whether slice 4 can rely on it.
 - The Claude Code adapter, **spawn contract 11**: `--json-schema` on every turn with a schema; the CLI's own
   `StructuredOutput` tool expected in `init`, allowed by the policy, and not treated as a tool call; the result's
   `structured_output` becomes `OutputReturned`.
-- UI: the returned fields under the agent's message (a placeholder without a frame, section 6); the event log shows the
+- UI: the returned fields under the agent's message (a placeholder without a frame, section 6; amended by ADR 0049: drawn as ThreadReturned, DQ-86); the event log shows the
   outcome and the output's size, not its content.
 
 **Out of scope**
@@ -153,6 +153,7 @@ Checked on CLI 2.1.337 (section 9):
 - A miss that is asked again shows one line in `text-secondary`: "Asked again: the reply did not match the declared
   fields." A second miss is the failure card, with the code's sentence: "The agent did not return the fields it
   declares."
+- **Amended by ADR 0049:** the frame ThreadReturned now draws this (DQ-86); what follows is the placeholder as first built.
 - **No frame draws this.** It follows WsDone's step card (status mark, summary line, path) and is a placeholder until
   the designer answers DQ-86 (added to the plan's design gaps).
 
