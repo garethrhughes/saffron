@@ -47,6 +47,12 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 
     public bool HasNext => Cursor + 1 < Steps.Count;
 
+    /// <summary>
+    /// The running step has begun: its header is the latest. False for a step handed off to while the thread stopped, which
+    /// the next turn begins (review of 4a, item 6); true after the end.
+    /// </summary>
+    public bool RunningBegun => Running is not AgentBlock running || Header?.Step == running.StepId;
+
     /// <summary>The cursor as stored (section 4.1): <c>{"path":[i]}</c>, and once ended the last step that ran.</summary>
     public string CursorJson() => JsonSerializer.Serialize(
         new WorkflowCursor([Cursor], Running is null ? [Steps.Count - 1] : null), EventJson.Default.WorkflowCursor);
@@ -78,6 +84,9 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
 internal sealed partial class ThreadEngine
 {
     private const string WorkflowCopyUnreadableCode = "workflow_copy_unreadable";
+
+    /// <summary>The error event's code when the store refused a write a run depends on (section 3.3).</summary>
+    private const string StoreWriteFailedCode = "store_write_failed";
 
     /// <summary>The most events read in one page while a workflow thread is rebuilt or a header's outcome found.</summary>
     private const int WorkflowEventPage = 200;
@@ -322,10 +331,11 @@ internal sealed partial class ThreadEngine
     /// <summary>A <c>step_started</c>'s payload: the workflow step's id and place when one runs, and on its first start the size it was sent.</summary>
     private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null)
     {
-        AgentBlock? step = entry.Workflow?.Running;
+        ThreadWorkflow? workflow = entry.Workflow is { Running: not null } running ? running : null;
+        AgentBlock? step = workflow?.Running;
         StepStartedPayload payload = new(
             AgentNameOf(entry), entry.ModelAlias, runId.Value, entry.Agent?.Hash ?? entry.UnreadableCopy?.AgentFile.Hash, attempt, step?.StepId,
-            step is null ? null : [entry.Workflow!.Cursor], step is not null && given is not null ? true : null, step is null ? null : given);
+            workflow is null ? null : [workflow.Cursor], step is not null && given is not null ? true : null, step is null ? null : given);
         return JsonSerializer.Serialize(payload, EventJson.Default.StepStartedPayload);
     }
 
@@ -433,21 +443,44 @@ internal sealed partial class ThreadEngine
         return headers;
     }
 
+    /// <summary>What follows a workflow step that completed with another after it.</summary>
+    private abstract record AfterStep;
+
+    /// <summary>The next step began: its ids and what it is sent.</summary>
+    private sealed record NextStepBegun(string StepExecutionId, RunId RunId, string Text) : AfterStep;
+
+    /// <summary>The turn ends with <paramref name="End"/>; with <paramref name="Between"/>, stopped between the steps after the handoff.</summary>
+    private sealed record EndOfTurn(TurnEnd End, ThreadStateReason? Between) : AfterStep;
+
     /// <summary>
     /// The step that ran completed with its declared output and the workflow has another (section 4.2): in one command, the
     /// step's end, the handoff, the cursor and the next step's start. The thread stays Working, with no <c>state_changed</c>.
+    /// The next step begins only when it would be sent now: a turn stopped as the step ended (a pause or a quit), or a block
+    /// found by <paramref name="block"/>'s check, stops the thread between the steps instead (review of 4a, item 6; infosec
+    /// I-3). A thread being deleted, or one whose store refused a write, ends as it is.
     /// </summary>
-    /// <returns>The next step's ids and what it is sent.</returns>
-    private async Task<(string StepExecutionId, RunId RunId, string Text)> HandOffAsync(ThreadEntry entry, string stepExecutionId, JsonElement returned)
+    /// <param name="approval">The check made for the next step: it runs on this approval.</param>
+    private async Task<AfterStep> HandOffAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, JsonElement returned, RuntimeApproval approval, SendBlock block)
     {
         string nextStep = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
+        Completed completed = new(Returned: returned);
         string text;
         ValueTask written;
+        HandOffUndo undo;
         using (entry.Enter())
         {
+            if (entry.Deleted || turn.Reason == StopReason.StorageFailed)
+            {
+                return new EndOfTurn(completed, Between: null);
+            }
+
+            if (turn.Token.IsCancellationRequested || block != SendBlock.None)
+            {
+                return new EndOfTurn(completed, turn.Token.IsCancellationRequested ? ThreadStateReason.Paused : ThreadStateReason.None);
+            }
+
             ThreadWorkflow workflow = entry.Workflow!;
-            AgentBlock from = workflow.Running!;
             List<WriteOp> ops = [];
             if (entry.Live is not null)
             {
@@ -455,7 +488,8 @@ internal sealed partial class ThreadEngine
             }
 
             CloseOpenCalls(entry, stepExecutionId, ops);
-            StepFinishedPayload finished = new(StepOutcomes.Completed, returned, ReturnedJson.TypesOf(entry.Agent!.Returns), Step: from.StepId);
+            undo = new HandOffUndo(workflow, entry, turn);
+            StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedJson.TypesOf(entry.Agent!.Returns)));
             StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
             ops.Add(new AppendEvent(stepEnd));
             if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)
@@ -463,13 +497,8 @@ internal sealed partial class ThreadEngine
                 Post(entry, new ItemsAppended([shown]));
             }
 
-            workflow.Outputs[from.StepId] = returned.Clone();
-            MarkHeader(entry, StepOutcome.HandedOff);
-            workflow.Cursor++;
-            AgentBlock to = workflow.Running!;
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.StepId, to.StepId), EventJson.Default.HandoffPayload), stepExecutionId)));
-            ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-            PrepareStep(entry, begins: true, ops);
+            WriteHandOff(entry, workflow, returned, stepExecutionId, ops);
+            turn.Approval = approval;
             entry.FinishedCalls = 0;
             entry.ReplyStarted = false;
             entry.CommandDirectory = null;
@@ -485,8 +514,93 @@ internal sealed partial class ThreadEngine
             written = Queue(new WriteCommand(ops, Flush: true));
         }
 
-        await written.ConfigureAwait(false);
-        return (nextStep, runId, text);
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (StoreWriteException)
+        {
+            // Review of 4a, item 5: nothing of the handoff is stored, so memory goes back to the finishing step, which fails
+            // there and is run again by Retry. The next step's header row stays in a view that is open until it is reopened.
+            using (entry.Enter())
+            {
+                undo.Apply();
+                PrepareStep(entry, begins: false, ops: null);
+            }
+
+            return new EndOfTurn(new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode), Between: null);
+        }
+
+        return new NextStepBegun(nextStep, runId, text);
+    }
+
+    /// <summary>
+    /// The handoff from the running step, which completed with <paramref name="returned"/>, to the next (section 4.2): its
+    /// output kept, its header handed off, the <c>handoff</c> event and the cursor, and the thread pointed at the next step,
+    /// whose context is applied as it begins. Under the thread's lock.
+    /// </summary>
+    private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, JsonElement returned, string stepExecutionId, List<WriteOp> ops)
+    {
+        AgentBlock from = workflow.Running!;
+        workflow.Outputs[from.StepId] = returned.Clone();
+        MarkHeader(entry, StepOutcome.HandedOff);
+        workflow.Cursor++;
+        AgentBlock to = workflow.Running!;
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.StepId, to.StepId), EventJson.Default.HandoffPayload), stepExecutionId)));
+        ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+        PrepareStep(entry, begins: true, ops);
+    }
+
+    /// <summary>What a handoff changes in memory, as it was before, to put back when the store refuses it (review of 4a, item 5).</summary>
+    private sealed class HandOffUndo
+    {
+        private readonly ThreadWorkflow _workflow;
+        private readonly ThreadEntry _entry;
+        private readonly ActiveTurn _turn;
+        private readonly RuntimeApproval? _approval;
+        private readonly int _cursor;
+        private readonly StepHeaderItem? _header;
+        private readonly int _finishedCalls;
+        private readonly string _step;
+        private readonly JsonElement? _output;
+        private readonly string _nextStep;
+        private readonly string? _nextSession;
+
+        public HandOffUndo(ThreadWorkflow workflow, ThreadEntry entry, ActiveTurn turn)
+        {
+            _workflow = workflow;
+            _entry = entry;
+            _turn = turn;
+            _approval = turn.Approval;
+            _cursor = workflow.Cursor;
+            _header = workflow.Header;
+            _finishedCalls = entry.FinishedCalls;
+            _step = workflow.Running!.StepId;
+            _output = workflow.Outputs.TryGetValue(_step, out JsonElement output) ? output : null;
+            _nextStep = workflow.Steps[workflow.Cursor + 1].StepId;
+            _nextSession = workflow.Sessions.GetValueOrDefault(_nextStep);
+        }
+
+        public void Apply()
+        {
+            _workflow.Cursor = _cursor;
+            _workflow.Header = _header;
+            _entry.FinishedCalls = _finishedCalls;
+            _turn.Approval = _approval;
+            if (_output is JsonElement output)
+            {
+                _workflow.Outputs[_step] = output;
+            }
+            else
+            {
+                _workflow.Outputs.Remove(_step);
+            }
+
+            if (_nextSession is string handle)
+            {
+                _workflow.Sessions[_nextStep] = handle;
+            }
+        }
     }
 
     [LoggerMessage(EventId = 1103, Level = LogLevel.Warning, Message = "Thread {ThreadId}: its copy of its workflow can no longer be read; its turns fail and it is given no tools")]

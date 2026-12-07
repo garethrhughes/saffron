@@ -426,6 +426,11 @@ public interface IProvider
     IAsyncEnumerable<ProviderEvent> StreamAsync(TurnRequest request, ITurnHost host, CancellationToken cancellationToken);
 
     /// <summary>Removes every file the adapter's runtime wrote for a thread, inside and outside the state directory.</summary>
+    /// <remarks>
+    /// <see cref="SessionDataRef.SessionHandle"/> names one session at most, but a workflow thread has a session per step
+    /// (feature 0013, section 4.1). An adapter deletes by <see cref="SessionDataRef.ThreadKey"/> and the thread's own
+    /// folders, never by the handle alone, so no step's session is left behind.
+    /// </remarks>
     Task DeleteSessionDataAsync(SessionDataRef data, CancellationToken cancellationToken);
 
     /// <summary>

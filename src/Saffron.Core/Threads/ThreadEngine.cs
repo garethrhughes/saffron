@@ -553,8 +553,14 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0013, section 3: a workflow runs from its copy, read here as it will be read after a restart.
         WorkflowCopyRecord? workflowCopy = made.Workflow is Definitions.LoadedWorkflow loadedWorkflow ? WorkflowCopyOf(id, loadedWorkflow) : null;
-        ThreadWorkflow? workflow = workflowCopy is null ? null
-            : WorkflowFrom(workflowCopy, text) ?? throw new InvalidOperationException("The workflow's copy could not be read as it was made.");
+        ThreadWorkflow? workflow = workflowCopy is null ? null : WorkflowFrom(workflowCopy, text);
+        if (workflowCopy is not null && workflow is null)
+        {
+            // Infosec, review of 4a, I-6: the start already read this copy; what was made for the thread goes all the same.
+            await undo().ConfigureAwait(false);
+            throw new InvalidOperationException("The workflow's copy could not be read as it was made.");
+        }
+
         ThreadEntry entry = new(id, TitleOf(text), now)
         {
             Workflow = workflow,
@@ -756,14 +762,7 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> ContinueAsync(
         ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text, string? Sent)> decide, string? origin, string? note, CancellationToken cancellationToken)
     {
-        RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
-        SendBlock block = approval.Block != SendBlock.None ? approval.Block : WorkspaceBlock(entry);
-        if (block == SendBlock.None && entry.Workspace is { Kind: WorkspaceKind.Worktree })
-        {
-            // Feature 0004, section 7.4: a worktree turn waits for a preflight whose canary ran in a worktree.
-            block = await settings.WorktreeIsolationBlockAsync(approval, cancellationToken).ConfigureAwait(false);
-        }
-
+        (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
         string text;
         string? sent;
         ActiveTurn turn;
@@ -802,15 +801,23 @@ internal sealed partial class ThreadEngine(
             entry.Reason = ThreadStateReason.None;
             ClearFailure(entry);
             long userSeq = entry.NextSeq;
-            (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note);
+
+            // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
+            bool begins = entry.Workflow is { RunningBegun: false };
+            (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null);
             ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-            if (entry.Workflow?.Running is not null)
+            if (entry.Workflow?.Running is not null && !begins)
             {
                 // Section 6: the step runs again; its header shows nothing until it ends.
                 MarkHeader(entry, StepOutcome.None);
             }
 
             Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
+            if (begins && entry.Workflow?.Header is StepHeaderItem header)
+            {
+                Post(entry, new ItemsAppended([header]));
+            }
+
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
@@ -860,7 +867,7 @@ internal sealed partial class ThreadEngine(
         ops.Add(new AppendEvent(started));
         if (given is not null && entry.Workflow is ThreadWorkflow workflow)
         {
-            // The thread is not shared yet: its observers read the header from the store.
+            // A new thread's observers read the header from the store; a thread that is shared is posted it by the caller.
             workflow.Header = NewHeader(started);
         }
 
@@ -873,7 +880,7 @@ internal sealed partial class ThreadEngine(
     /// </summary>
     private async Task RunTurnAsync(ThreadEntry entry, ActiveTurn turn, string text, string stepExecutionId, RunId runId)
     {
-        string step = stepExecutionId;
+        string executionId = stepExecutionId;
         List<IDisposable?> scopes = [];
         try
         {
@@ -882,31 +889,32 @@ internal sealed partial class ThreadEngine(
                 // Log scopes are opened here, not in the step's own method: a scope begun there would not outlive it.
                 scopes.Add(Scope(entry.Id, runId, stepExecutionId));
                 StepRun run = await RunStepAsync(entry, turn, text, stepExecutionId, runId).ConfigureAwait(false);
-                step = run.Step;
-                if (step != stepExecutionId)
+                executionId = run.Step;
+                if (executionId != stepExecutionId)
                 {
                     // Review 0001, 3b m2: a reply asked for again ends, and fails, under its own step and run.
-                    scopes.Add(Scope(entry.Id, run.RunId, step));
+                    scopes.Add(Scope(entry.Id, run.RunId, executionId));
                 }
 
-                if (run.End is Completed { Returned: JsonElement returned } && CanHandOff(entry, turn))
+                if (run.End is Completed { Returned: JsonElement returned } && HasNextStep(entry))
                 {
-                    try
+                    // Infosec, review of 4a, I-3: the next step is checked as a turn's start is, before it begins.
+                    (RuntimeApproval approval, SendBlock block) = await TurnBlockAsync(entry, CancellationToken.None).ConfigureAwait(false);
+                    AfterStep after = await HandOffAsync(entry, turn, executionId, returned, approval, block).ConfigureAwait(false);
+                    if (after is NextStepBegun next)
                     {
-                        (stepExecutionId, runId, text) = await HandOffAsync(entry, step, returned).ConfigureAwait(false);
-                    }
-                    catch (StoreWriteException)
-                    {
-                        // The next step starts stopped and ends as failed: the store refused what it depends on.
-                        turn.Stop(StopReason.StorageFailed);
+                        (stepExecutionId, runId, text) = (next.StepExecutionId, next.RunId, next.Text);
+                        TurnEnded(logger, StepOutcomes.Completed, run.Characters);
+                        DisposeAll(scopes);
+                        continue;
                     }
 
-                    TurnEnded(logger, StepOutcomes.Completed, run.Characters);
-                    DisposeAll(scopes);
-                    continue;
+                    EndOfTurn ending = (EndOfTurn)after;
+                    await FinishAsync(entry, turn, executionId, ending.End, run.Characters, ending.Between).ConfigureAwait(false);
+                    return;
                 }
 
-                await FinishAsync(entry, turn, step, run.End, run.Characters).ConfigureAwait(false);
+                await FinishAsync(entry, turn, executionId, run.End, run.Characters).ConfigureAwait(false);
                 return;
             }
         }
@@ -917,17 +925,31 @@ internal sealed partial class ThreadEngine(
 
             // Feature 0005, section 6.3: after the turn's end is committed, and never part of the turn. Tagged with the
             // step that finished last, as the catch-up after a restart tags it (review 0001, 3b m2).
-            StartAfterTurnSnapshot(entry, turn, step);
+            StartAfterTurnSnapshot(entry, turn, executionId);
             DisposeAll(scopes);
         }
     }
 
-    /// <summary>A workflow step that completed hands off when another step follows and the thread is still there (section 4.2).</summary>
-    private static bool CanHandOff(ThreadEntry entry, ActiveTurn turn)
+    /// <summary>What a turn's start checks, and a workflow's next step at the handoff (infosec I-3): the provider's approval, the folder, a worktree's isolation.</summary>
+    private async Task<(RuntimeApproval Approval, SendBlock Block)> TurnBlockAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    {
+        RuntimeApproval approval = await settings.RecheckAsync(cancellationToken).ConfigureAwait(false);
+        SendBlock block = approval.Block != SendBlock.None ? approval.Block : WorkspaceBlock(entry);
+        if (block == SendBlock.None && entry.Workspace is { Kind: WorkspaceKind.Worktree })
+        {
+            // Feature 0004, section 7.4: a worktree turn waits for a preflight whose canary ran in a worktree.
+            block = await settings.WorktreeIsolationBlockAsync(approval, cancellationToken).ConfigureAwait(false);
+        }
+
+        return (approval, block);
+    }
+
+    /// <summary>A workflow step is running and another follows it (section 4.2).</summary>
+    private static bool HasNextStep(ThreadEntry entry)
     {
         lock (entry.Gate)
         {
-            return !entry.Deleted && turn.Reason != StopReason.StorageFailed && entry.Workflow is { Running: not null, HasNext: true };
+            return entry.Workflow is { Running: not null, HasNext: true };
         }
     }
 
@@ -1062,7 +1084,7 @@ internal sealed partial class ThreadEngine(
         }
         catch (StoreWriteException)
         {
-            end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, "store_write_failed");
+            end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
         }
 #pragma warning disable CA1031 // The provider's contract is that a failure is an event, never an exception. One that breaks it must still end the turn as failed, not leave the thread working for ever.
         catch (Exception failure)
@@ -1074,14 +1096,13 @@ internal sealed partial class ThreadEngine(
 
         if (turn.Reason == StopReason.StorageFailed)
         {
-            end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, "store_write_failed");
+            end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
         }
 
         // Every failure above is caught, so the attempt's scope is let go of here.
         attemptScope?.Dispose();
         return new StepRun(end, step, characters, runId);
     }
-
 
     private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, ITurnHost host, string stepExecutionId)
     {
@@ -1530,7 +1551,11 @@ internal sealed partial class ThreadEngine(
         await written.ConfigureAwait(false);
     }
 
-    private async Task FinishAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters)
+    /// <param name="between">
+    /// For a workflow step that completed and hands off, but whose next step is not begun (feature 0013, review of 4a, item 6,
+    /// and infosec I-3): the reason the thread stops with, between the two steps. Null otherwise.
+    /// </param>
+    private async Task FinishAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null)
     {
         List<WriteOp> ops = [];
         ThreadRow row;
@@ -1543,6 +1568,13 @@ internal sealed partial class ThreadEngine(
                 end = new Failed(RunErrorKind.ClosedWhileWaiting, Retryable: true, RetryAfter: null, "app_exited");
             }
 
+            if (end is Completed && between is null && entry.Workflow is { Running: not null, HasNext: true })
+            {
+                // Review of 4a, item 4: a step that completed but did not hand off (its store write failed, or its thread is
+                // going) is never the workflow's end. The cursor stays on it, and Retry runs it again.
+                end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
+            }
+
             entry.DeniedTails.Clear();
             if (entry.Live is not null)
             {
@@ -1553,6 +1585,7 @@ internal sealed partial class ThreadEngine(
             ThreadState from = entry.State;
             (string outcome, ThreadState to, ThreadStateReason reason) = end switch
             {
+                Completed when between is ThreadStateReason stopped => (StepOutcomes.Completed, ThreadState.Stopped, stopped),
                 Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
                 Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),
                 _ => (StepOutcomes.Interrupted, ThreadState.Stopped, ThreadStateReason.Paused),
@@ -1589,13 +1622,21 @@ internal sealed partial class ThreadEngine(
             if (entry.Workflow is { Running: AgentBlock running } workflow)
             {
                 // Feature 0013, section 4.2: the last step's end moves the cursor past the end, in the same command; a step
-                // that did not complete leaves it where it is.
-                MarkHeader(entry, end switch { Completed => StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
-                if (end is Completed { Returned: JsonElement output })
+                // that did not complete leaves it where it is. One that hands off with the thread stopping moves it on to
+                // the next step, which a message begins.
+                if (end is Completed { Returned: JsonElement handed } && between is not null)
                 {
-                    workflow.Outputs[running.StepId] = output.Clone();
-                    workflow.Cursor = workflow.Steps.Count;
-                    ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                    WriteHandOff(entry, workflow, handed, stepExecutionId, ops);
+                }
+                else
+                {
+                    MarkHeader(entry, end switch { Completed => StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
+                    if (end is Completed { Returned: JsonElement output })
+                    {
+                        workflow.Outputs[running.StepId] = output.Clone();
+                        workflow.Cursor = workflow.Steps.Count;
+                        ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                    }
                 }
             }
 

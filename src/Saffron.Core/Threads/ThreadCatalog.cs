@@ -80,8 +80,11 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
 
     public CancellationToken Token { get; } = stop.Token;
 
-    /// <summary>What the send check approved for this turn: the pin it runs (infosec F9).</summary>
-    public RuntimeApproval? Approval { get; init; }
+    /// <summary>
+    /// What the send check approved for this turn: the pin it runs (infosec F9). A workflow's next step is checked again at
+    /// the handoff and runs on that check's approval (feature 0013, infosec I-3); set then under the thread's lock.
+    /// </summary>
+    public RuntimeApproval? Approval { get; set; }
 
     /// <summary>The sandbox policy of the turn's commands (feature 0006, section 3.3), set once its folder is known; null before, and for a turn that never started.</summary>
     public Commands.SandboxPolicy? CommandPolicy { get; set; }
