@@ -217,16 +217,27 @@ public static class ImportSentences
     };
 
     /// <summary>
-    /// A string from the imported folder as the dialog shows it: control and format characters (bidi marks among them)
-    /// become U+FFFD, and it is cut to <paramref name="max"/> characters (infosec 3c, I-1).
+    /// A string from the imported folder as the dialog shows it, cut to <paramref name="max"/> code points (infosec 3c,
+    /// I-1). The engine has already drawn each hidden character as U+FFFD by the shared rule (infosec L-5 of the 2026-12-07
+    /// answers); this walks code points too, so a control, format character or separator outside the basic plane is
+    /// caught here as well, and the cut never leaves half of a surrogate pair.
     /// </summary>
     public static string Clean(string text, int max = 64)
     {
         ArgumentNullException.ThrowIfNull(text);
         System.Text.StringBuilder shown = new(Math.Min(text.Length, max));
-        foreach (char character in text.AsSpan(0, Math.Min(text.Length, max)))
+        int count = 0;
+        foreach (System.Text.Rune rune in text.EnumerateRunes())
         {
-            shown.Append(char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format ? '�' : character);
+            if (count++ == max)
+            {
+                break;
+            }
+
+            shown.Append(System.Text.Rune.GetUnicodeCategory(rune)
+                is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+                ? System.Text.Rune.ReplacementChar.ToString()
+                : rune.ToString());
         }
 
         return shown.ToString();

@@ -5,6 +5,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Definitions.Import;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
@@ -41,7 +42,7 @@ internal sealed partial class ThreadEngine
 
                 if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
                 {
-                    return new ImportRefused(ImportRefusal.NothingToImport, planned.Plan.From);
+                    return new ImportRefused(ImportRefusal.NothingToImport, Shown(planned.Plan.From));
                 }
 
                 DateTimeOffset now = time.GetUtcNow();
@@ -68,8 +69,9 @@ internal sealed partial class ThreadEngine
                 List<string> skills = [.. planned.Writes(skill: true)];
                 ImportPreviewed(logger, agents.Count, skills.Count, planned.Notices.Count, planned.Plan.ConflictLines);
                 return (ImportPreviewResult)new ImportPreview(
-                    previewId, planned.Plan.From, planned.Target, planned.ProjectName, agents, skills, planned.Notices, planned.Plan.ConflictLines,
-                    skills.Contains(ClaudeFormat.SharedSkill, StringComparer.Ordinal) ? ClaudeFormat.SharedSkill : null);
+                    previewId, Shown(planned.Plan.From), planned.Target, planned.ProjectName, [.. agents.Select(Shown)], [.. skills.Select(Shown)],
+                    [.. planned.Notices.Select(notice => notice with { Name = Shown(notice.Name), Detail = notice.Detail is null ? null : Shown(notice.Detail) })],
+                    planned.Plan.ConflictLines, skills.Contains(ClaudeFormat.SharedSkill, StringComparer.Ordinal) ? ClaudeFormat.SharedSkill : null);
             },
             CancellationToken.None);
     }
@@ -214,8 +216,14 @@ internal sealed partial class ThreadEngine
 
         await store.WriteAsync(new WriteCommand(ops, Flush: true), cancellationToken).ConfigureAwait(false);
         Imported(logger, agents.Count, skills.Count, rewrite);
-        return new ImportDone(agents, skills);
+        return new ImportDone([.. agents.Select(Shown)], [.. skills.Select(Shown)]);
     }
+
+    /// <summary>
+    /// Infosec L-5 (2026-12-07 answers): a name or detail from the imported folder, with each hidden character as U+FFFD by
+    /// the shared rule, walking code points, before it enters the contract. The dialog only cuts it.
+    /// </summary>
+    private static string Shown(string text) => HiddenCharacters.Replace(text);
 
     /// <summary>The project's <c>.saffron/</c> for a project, the home one from the Scratchpad (section 6); null when there is none.</summary>
     private (string Root, ImportTarget Target, string? ProjectName)? ImportRoot(ThreadSource into)

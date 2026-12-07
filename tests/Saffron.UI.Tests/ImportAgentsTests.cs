@@ -148,6 +148,15 @@ public sealed class ImportAgentsTests
         dialog.FindingRows[0].Names.ShouldBe(["evil\uFFFDname"]);
     }
 
+    [Fact]
+    public void A_name_is_cleaned_and_cut_by_code_point()
+    {
+        // Infosec L-5 (2026-12-07 answers): a tag character outside the basic plane and the line and paragraph separators
+        // are hidden too, and the cut never leaves half of a surrogate pair.
+        ImportSentences.Clean("a\U000E0041b\u2028c\u2029d").ShouldBe("a\uFFFDb\uFFFDc\uFFFDd");
+        ImportSentences.Clean(new string('a', 63) + "\U0001F600b").ShouldBe(new string('a', 63) + "\U0001F600");
+    }
+
     [Theory]
     [InlineData(ImportRefusal.SourceChanged, "Nothing was imported; try again.")]
     [InlineData(ImportRefusal.PreviewExpired, "more than ten minutes old")]

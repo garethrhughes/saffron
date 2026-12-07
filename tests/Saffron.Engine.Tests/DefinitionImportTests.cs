@@ -67,6 +67,23 @@ public sealed class DefinitionImportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_previews_names_are_cleaned_of_hidden_characters_before_they_leave_the_engine()
+    {
+        // Infosec L-5: a tag character (outside the BMP), a line separator and a bidi isolate in the folder's name and a
+        // tool's name are drawn as U+FFFD, by the rule the diff and the permission card share.
+        await _fixture.StartAsync();
+        string folder = Path.Combine(_fixture.Root, "sou\U000E0041rce\u2028x");
+        string agent = Path.Combine(folder, ".claude", "agents", "builder.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(agent)!);
+        await File.WriteAllTextAsync(agent, "---\nname: builder\ndescription: Builds it.\ntools: Read, Web\u2066Fetch\n---\n\nBuild.\n", Token);
+
+        ImportPreview preview = (await Threads.PreviewImportAsync(new ScratchpadSource(), folder, Token)).ShouldBeOfType<ImportPreview>();
+
+        preview.From.ShouldBe("sou\uFFFDrce\uFFFDx");
+        preview.Notices.Single(notice => notice.Kind == ImportNoticeKind.ToolsLeftOut).Detail.ShouldBe("Web\uFFFDFetch");
+    }
+
+    [Fact]
     public async Task The_preview_names_the_shared_skill_and_each_file_with_conflicting_lines()
     {
         await _fixture.StartAsync();
