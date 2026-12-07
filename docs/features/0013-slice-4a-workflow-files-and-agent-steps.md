@@ -371,7 +371,7 @@ A step header row (`StepHeaderItem`) is drawn before each workflow step's first 
 
 A header with no outcome in a thread that is not working (paused, stopped, waiting for an approval, or failed before the
 step's `step_finished` was written) shows nothing after its rule: the thread's own status and card say why it is not
-working (decided on record, review of 91a7195, item 1; ADR 0015). When a step's outcome becomes Handed off, Done or Failed,
+working (decided on record, review of 1e03c80, item 1; ADR 0015). When a step's outcome becomes Handed off, Done or Failed,
 the thread announces "Step N, agent, outcome" to a screen reader. The header row is a level-2 heading.
 
 These values are read from Main.dc.html. A retry's second `step_started` (attempt 2) draws no second header. The returned
@@ -411,7 +411,7 @@ fake provider. Guards: `tests/Saffron.Core.Tests/Threads/GrantedToolsTests`.
 | AC-5 | `WorkflowRunTests.Two_steps_run_top_to_bottom_each_as_its_own_agent_and_the_thread_ends_done`, `A_step_whose_reply_is_invalid_twice_fails_the_thread_and_its_header_and_retry_asks_again` |
 | AC-6 | `StepMessageTests` (every rendering, the cuts, the task last: `Values_are_cut_before_the_task_which_is_sent_whole_after_them`, `A_task_too_long_to_send_with_its_values_is_sent_without_them_and_the_note_after_it`, `A_task_that_fits_alone_but_not_with_its_values_is_sent_whole_without_them_and_the_note_after_it`); `WorkflowRunTests.The_second_step_is_sent_the_task_and_each_with_value_and_the_message_is_never_stored`, `A_first_step_given_values_is_sent_them_and_only_the_task_is_stored_as_the_users_message` |
 | AC-7 | `WorkflowRunTests.A_step_that_begins_resumes_its_last_session_only_with_context_continue` (default, fresh, continue, `fresh_each_round` true and false) |
-| AC-8 | `WorkflowRunTests.Between_two_steps_one_command_writes_the_end_the_handoff_the_cursor_and_the_next_start_with_no_state_change`, `Each_step_has_a_header_with_its_number_agent_model_and_outcome_live_and_read_back` |
+| AC-8 | `WorkflowRunTests.Between_two_steps_one_command_writes_the_end_the_handoff_the_cursor_and_the_next_start_with_no_state_change`, `Each_step_has_a_header_with_its_number_agent_model_and_outcome_live_and_read_back`, `A_step_that_runs_again_shows_no_outcome_on_its_header_until_it_ends_live_and_read_back`, `A_view_open_before_the_handoff_is_told_of_it_in_one_batch`, `A_view_open_before_a_pause_lands_at_the_handoff_is_shown_the_step_handed_off`, `A_view_open_before_a_block_found_at_the_handoff_is_shown_the_step_handed_off` |
 | AC-9 | `WorkflowRunTests.A_failed_step_is_retried_in_its_session_and_a_finished_step_never_runs_again`, `A_failed_step_with_no_session_is_sent_its_message_again_and_the_retry_stores_none_of_it`, `A_paused_step_resumes_in_its_session_and_the_cursor_did_not_move`, `A_stopped_step_continues_with_its_message_when_it_has_no_session`, `After_a_kill_mid_step_the_thread_is_failed_and_retry_runs_the_step_at_the_cursor_from_the_rebuilt_outputs`, `A_quit_mid_step_pauses_it_and_after_a_restart_a_message_continues_that_step` |
 | AC-10 | `WorkflowRunTests.A_message_after_the_end_goes_to_the_last_steps_agent_in_its_session_and_the_workflow_does_not_run_again` (in memory and after a restart) |
 | AC-11 | `WorkflowRunTests.Nothing_of_the_task_a_with_value_or_a_returned_value_is_logged_and_the_event_log_shows_a_handoff_as_its_two_ids` |
@@ -454,7 +454,7 @@ test saw Handed off, the one-batch test found it in a batch of its own), and the
 observable through a view: the composer posted apart from the rows (the coalescer joins posts made under one lock), so
 the one-batch test holds the rows and the header. The step
 session's removal from memory (`SessionOp`) is not observable in 4a (a step's session is read from memory only when the
-step begins, once per thread); its stored row's removal is tested. In the third re-review, both new handoff tests failed on 0ece245 ("should be [(developer, HandedOff)] but was
+step begins, once per thread); its stored row's removal is tested. In the third re-review, both new handoff tests failed on 77123a1 ("should be [(developer, HandedOff)] but was
 [(developer, None)]"), and the four I-B cases failed with `$` (each name was accepted). Not observable, and so untested:
 the quit's `Stop` of a turn whose task has ended (its provider stream has already ended, and nothing the engine shows reads
 an ended turn's token; commented), and `ReturnsDeclaration`'s field-name pattern ending at `\z` (`FrontMatter.Text` refuses
@@ -506,7 +506,13 @@ Where: the header's grid in `src/Saffron.UI/Threads/TranscriptRowTemplate.Steps.
 row once and arranges it again without measuring it when its outcome changes in place (a `PropertyChanged`, not a new row).
 The grid then placed the outcome by the sizes it measured while the outcome was hidden: its Auto column at the column's
 right edge with no width, the words drawn past it. Fix: the row measures itself afresh at the width it is arranged at
-(`StepHeaderRowView.ArrangeOverride`). Not yet re-run live.
+(`StepHeaderRowView.ArrangeOverride`).
+
+Re-run live after the fix: on 71dee38 (22:11) and again on the final code, 7f27c8c (23:04, after the step message
+put the task last): `PHASES=workflows`, CLI 2.1.337, Haiku, each 7 of 8 passed, none failed, 1 skipped (M-A5); S4-A, S4-B,
+the logs, M-D3 and HERE passed at the first attempt. The screenshot shows both header rows ending at the returned blocks'
+right edge, "Handed off" and "Done" whole with their checks. On 7f27c8c reaper's `step_started` records 231 characters
+given (the new layout's "Your task" heading); estimated cost $0.006 over 2 turns, 31 s.
 
 ## Privacy screening
 

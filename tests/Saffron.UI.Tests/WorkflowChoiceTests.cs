@@ -160,7 +160,7 @@ public sealed class WorkflowChoiceTests : IDisposable
     }
 }
 
-/// <summary>Review of 91a7195, item 2: a chosen workflow is matched again each time the list is read, and a refused start says so.</summary>
+/// <summary>Review of 1e03c80, item 2: a chosen workflow is matched again each time the list is read, and a refused start says so.</summary>
 public sealed class ChosenWorkflowRefreshTests : IDisposable
 {
     private static readonly ScratchpadSource Source = new();

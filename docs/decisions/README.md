@@ -56,5 +56,6 @@
 | [0052](0052-review-before-commit-and-shipped-defaults.md) | Changes pass a named reviewer before Saffron commits them; Saffron ships a developer, a reviewer and a workflow | Accepted (owner) | 2026-12-07 |
 | [0053](0053-fixing-slice-3s-code-review-the-majors.md) | Fixing slice 3's code review: the Majors | Accepted on record (ADR 0042) | 2026-12-07 |
 | [0054](0054-fixing-slice-3s-code-review-the-minors-and-nits.md) | Fixing slice 3's code review: the Minors and nits | Accepted on record (ADR 0042) | 2026-12-07 |
+| [0055](0055-slice-4as-decisions.md) | Slice 4a's decisions: agent steps, what a step is sent, the handoff, failing closed | Accepted on record (ADR 0042); R-063 by the owner | 2026-12-07 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).

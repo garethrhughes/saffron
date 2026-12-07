@@ -550,7 +550,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Takes a list just read, and matches the chosen agent or workflow in it again by kind, key and folder (review of 91a7195,
+    /// Takes a list just read, and matches the chosen agent or workflow in it again by kind, key and folder (review of 1e03c80,
     /// item 2): the fresh row is kept; one that is gone or can no longer be chosen is let go, and the line under the chips says why.
     /// </summary>
     private void TakeList(IReadOnlyList<AgentChoice> agents)

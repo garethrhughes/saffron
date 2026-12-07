@@ -832,7 +832,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         // A step's outcome changes its header in place (feature 0013, section 6); the row's height does not change.
         if (item is StepHeaderItem step && Rows[last] is StepHeaderRow header)
         {
-            // Review of 91a7195, item 4: a step's end is said, as the approval card is.
+            // Review of 1e03c80, item 4: a step's end is said, as the approval card is.
             if (header.Update(step) && step.Outcome != StepOutcome.None)
             {
                 Announced?.Invoke(header.Announcement);

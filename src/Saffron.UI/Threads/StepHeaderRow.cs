@@ -48,7 +48,7 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     public string AccessibleName =>
         string.Join(", ", new[] { StepText, Agent, Model, ShowsWorking ? RunSentences.Working : OutcomeText }.Where(part => part.Length > 0));
 
-    /// <summary>What is announced when the step ends: "Step 1, architect, Handed off" (review of 91a7195, item 4).</summary>
+    /// <summary>What is announced when the step ends: "Step 1, architect, Handed off" (review of 1e03c80, item 4).</summary>
     public string Announcement => string.Join(", ", StepText, Agent, OutcomeText);
 
     /// <summary>Takes the step's new outcome. True when it changed.</summary>
