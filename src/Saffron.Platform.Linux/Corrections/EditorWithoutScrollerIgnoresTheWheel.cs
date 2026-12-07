@@ -38,11 +38,13 @@ public static class EditorWithoutScrollerIgnoresTheWheel
             }
 
             Gtk.EventControllerScroll controller = Gtk.EventControllerScroll.New(Gtk.EventControllerScrollFlags.Vertical);
-            controller.OnScroll += (_, args) => Scroll(view, controller, args.Dy);
+            // The part of a pixel not yet scrolled, per text view, so a touchpad's small deltas add up (review 0001, 3e m5).
+            double carried = 0;
+            controller.OnScroll += (_, args) => Scroll(view, controller, args.Dy, ref carried);
             view.AddController(controller);
         });
 
-    private static bool Scroll(Gtk.TextView view, Gtk.EventControllerScroll controller, double delta)
+    private static bool Scroll(Gtk.TextView view, Gtk.EventControllerScroll controller, double delta, ref double carried)
     {
         if (HasScroller(view) || view.GetVadjustment() is not { } adjustment)
         {
@@ -50,9 +52,10 @@ public static class EditorWithoutScrollerIgnoresTheWheel
         }
 
         EditorScrollUnit unit = controller.GetUnit() == Gdk.ScrollUnit.Surface ? EditorScrollUnit.Surface : EditorScrollUnit.Wheel;
-        double next = EditorWheel.NextValue(
-            adjustment.GetValue(), delta, unit, new EditorScrollRange(adjustment.GetLower(), adjustment.GetUpper(), adjustment.GetPageSize()));
-        adjustment.SetValue(next);
+        EditorScrollStep step = EditorWheel.Next(
+            adjustment.GetValue(), delta, unit, new EditorScrollRange(adjustment.GetLower(), adjustment.GetUpper(), adjustment.GetPageSize()), carried);
+        carried = step.Carried;
+        adjustment.SetValue(step.Value);
         return true;
     }
 
@@ -71,6 +74,9 @@ public static class EditorWithoutScrollerIgnoresTheWheel
     }
 }
 
+/// <summary>Where a scroll event leaves the text view, and the part of a pixel it did not yet move, for the next event.</summary>
+public readonly record struct EditorScrollStep(double Value, double Carried);
+
 /// <summary>GTK's scrolled window's arithmetic for a scroll event, kept to whole pixels.</summary>
 public static class EditorWheel
 {
@@ -78,13 +84,23 @@ public static class EditorWheel
     private const double NotchExponent = 2.0 / 3.0;
     private const double SurfaceFactor = 2.5;
 
-    public static double NextValue(double value, double delta, EditorScrollUnit unit, EditorScrollRange range)
+    public static double NextValue(double value, double delta, EditorScrollUnit unit, EditorScrollRange range) =>
+        Next(value, delta, unit, range, carried: 0).Value;
+
+    /// <summary>
+    /// The next whole-pixel value, with what rounding left over carried to the next event (review 0001, 3e m5): a
+    /// touchpad's deltas under half a pixel would otherwise each round to nothing. Nothing is carried past either end.
+    /// </summary>
+    public static EditorScrollStep Next(double value, double delta, EditorScrollUnit unit, EditorScrollRange range, double carried)
     {
         double step = unit == EditorScrollUnit.Wheel ? Math.Pow(range.PageSize, NotchExponent) : SurfaceFactor;
         double last = Math.Max(range.Lower, range.Upper - range.PageSize);
 
         // A whole pixel: a fractional scroll offset puts the text at a fractional y, which GTK 4.22 repaints too little.
-        double next = Math.Round(value + (delta * step), MidpointRounding.AwayFromZero);
-        return Math.Clamp(next, range.Lower, last);
+        double wanted = value + carried + (delta * step);
+        double next = Math.Round(wanted, MidpointRounding.AwayFromZero);
+        double clamped = Math.Clamp(next, range.Lower, last);
+        bool atAnEnd = wanted < range.Lower || wanted > last;
+        return new EditorScrollStep(clamped, atAnEnd ? 0 : wanted - clamped);
     }
 }

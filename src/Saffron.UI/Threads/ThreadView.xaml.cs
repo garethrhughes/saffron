@@ -100,7 +100,8 @@ public sealed partial class ThreadView : ContentView
         panel.WidthRequest = placement.Overlays ? placement.Width : -1;
     }
 
-    private static Shadow OverlayShadow()
+    /// <summary>The panel over the thread: a shadow on its left edge only, -12 0 32 in pop-shadow (DQ-91).</summary>
+    public static Shadow OverlayShadow()
     {
         Shadow shadow = new()
         {

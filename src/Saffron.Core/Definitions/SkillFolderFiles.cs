@@ -87,15 +87,29 @@ internal static class SkillFolderFiles
 
     /// <summary>
     /// Every file in the skill, <c>SKILL.md</c> first, then by path, at most <see cref="DefinitionStore.MaxSkillFiles"/>
-    /// and <see cref="DefinitionStore.MaxSkillDepth"/> folders deep. A link is listed as unreadable and never entered.
+    /// and <see cref="DefinitionStore.MaxSkillDepth"/> folders deep. A link, a name <see cref="Resolve"/> refuses and a
+    /// subfolder that cannot be read are listed as unreadable and never entered (review 0001, 3e m1 and m2). Throws only
+    /// when the skill's own folder cannot be read.
     /// </summary>
     public static async Task<List<SkillFileRow>> ListAsync(string folder, Func<string, bool>? isRegularFile, CancellationToken cancellationToken)
     {
-        List<(string Relative, string Full, bool Link)> found = [];
+        List<(string Relative, string Full, bool Unreadable)> found = [];
         Stack<(string Folder, int Depth)> pending = new([(folder, 0)]);
         while (pending.TryPop(out (string Folder, int Depth) next) && found.Count < DefinitionStore.MaxSkillFiles)
         {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal))
+            List<string> entries;
+            try
+            {
+                entries = [.. Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal)];
+            }
+            catch (Exception failure) when (next.Depth > 0 && failure is IOException or UnauthorizedAccessException)
+            {
+                // One subfolder that cannot be read is one unreadable row, not a skill that cannot be shown (review 0001, 3e m2).
+                found.Add((Path.GetRelativePath(folder, next.Folder).Replace(Path.DirectorySeparatorChar, '/'), next.Folder, true));
+                continue;
+            }
+
+            foreach (string entry in entries)
             {
                 string name = Path.GetFileName(entry);
                 if (IsLeftOut(name))
@@ -115,15 +129,16 @@ internal static class SkillFolderFiles
                     continue;
                 }
 
-                found.Add((relative, entry, link));
+                // A name Resolve refuses never opens, so it is listed as such (review 0001, 3e m1); that takes in a hidden character.
+                found.Add((relative, entry, link || Resolve(folder, relative) is null));
             }
         }
 
         List<SkillFileRow> rows = [];
-        foreach ((string relative, string full, bool link) in found.Take(DefinitionStore.MaxSkillFiles))
+        foreach ((string relative, string full, bool unreadable) in found.Take(DefinitionStore.MaxSkillFiles))
         {
             string shown = HiddenCharacters.Replace(relative);
-            SkillFileKind kind = link || !string.Equals(shown, relative, StringComparison.Ordinal) ? SkillFileKind.Unreadable : await KindAsync(full, isRegularFile, cancellationToken).ConfigureAwait(false);
+            SkillFileKind kind = unreadable ? SkillFileKind.Unreadable : await KindAsync(full, isRegularFile, cancellationToken).ConfigureAwait(false);
             rows.Add(new SkillFileRow(shown, kind));
         }
 

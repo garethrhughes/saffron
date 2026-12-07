@@ -43,7 +43,7 @@ public enum SkillFileKind
     /// <summary>Larger than the editor's limit (256 KiB).</summary>
     TooLarge,
 
-    /// <summary>A link, not a regular file, a name with a hidden character, or a file that cannot be read: never opened.</summary>
+    /// <summary>A link, not a regular file, a name Saffron never opens (a hidden character, a colon, a dot or space at the end), a file that cannot be read, or a subfolder that cannot be read: never opened.</summary>
     Unreadable,
 }
 

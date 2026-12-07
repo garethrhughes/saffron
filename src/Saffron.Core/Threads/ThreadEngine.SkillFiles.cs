@@ -291,6 +291,12 @@ internal sealed partial class ThreadEngine
                 return new DefinitionNotSaved(DefinitionSaveRefusal.NameTaken);
             }
 
+            if (FileOnTheWay(folder, file) is string onTheWay)
+            {
+                // DQ-D3: placeholder wording for the designer (review 0001, 3e n7).
+                return new DefinitionNotSaved(DefinitionSaveRefusal.Problem, $"{onTheWay} is a file, not a folder.");
+            }
+
             // Each folder on the way is made one at a time, none a link, and taken away again if the add is refused; the file
             // is written where the folder really was when it was checked (feature 0007, section 1.4; infosec 3e, M-1 (b)).
             await SkillFileWriter.AddEmptyAsync(real, file, logger, cancellationToken).ConfigureAwait(false);
@@ -304,6 +310,26 @@ internal sealed partial class ThreadEngine
         {
             return new DefinitionNotSaved(failure is not OutsideFolderException && File.Exists(full) ? DefinitionSaveRefusal.NameTaken : DefinitionSaveRefusal.Unwritable);
         }
+    }
+
+    /// <summary>
+    /// The first folder on the way to <paramref name="relative"/> (a path <see cref="SkillFolderFiles.Resolve"/> took) that is
+    /// a regular file, as typed; null when there is none. A link on the way is left to the link check.
+    /// </summary>
+    private static string? FileOnTheWay(string folder, string relative)
+    {
+        string[] parts = relative.Split('/');
+        for (int count = 1; count < parts.Length; count++)
+        {
+            string prefix = string.Join('/', parts, 0, count);
+            string candidate = Path.Combine(folder, prefix.Replace('/', Path.DirectorySeparatorChar));
+            if (!DefinitionStore.IsLink(candidate) && File.Exists(candidate))
+            {
+                return prefix;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

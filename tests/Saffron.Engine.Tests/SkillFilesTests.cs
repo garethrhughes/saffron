@@ -87,6 +87,52 @@ public sealed class SkillFilesTests : IAsyncDisposable
         (await Threads.ReadSkillFileAsync(Place, Caveman, "linked.md", Token)).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("notes.")]
+    [InlineData("notes ")]
+    [InlineData("a:b.md")]
+    [InlineData("refs./levels.md")]
+    public async Task A_file_whose_name_Saffron_never_opens_is_listed_as_unreadable_review_0001_3e_m1(string relative)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows cannot make these names.");
+        Write("skills/caveman/" + relative, "Text.\n");
+        await _fixture.StartAsync();
+
+        SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+        folder.Files.ShouldContain(new SkillFileRow(relative, SkillFileKind.Unreadable));
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public async Task A_subfolder_that_cannot_be_read_is_listed_as_unreadable_and_the_rest_of_the_skill_still_shows_review_0001_3e_m2()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are Unix only.");
+        string locked = Path.Combine(SkillFolder, "locked");
+        Directory.CreateDirectory(locked);
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            await _fixture.StartAsync();
+
+            SkillFolder folder = (await Threads.ReadSkillAsync(Place, Caveman, Token)).ShouldNotBeNull();
+
+            folder.Files.ShouldBe([
+                new SkillFileRow("SKILL.md", SkillFileKind.Text),
+                new SkillFileRow("SOURCE.md", SkillFileKind.Text),
+                new SkillFileRow("locked", SkillFileKind.Unreadable),
+                new SkillFileRow("references/levels.md", SkillFileKind.Text)]);
+
+            // The developer names it, but cannot be given a skill with a folder Saffron cannot read: its own row has the
+            // problem, so it is not listed as carrying it (an agent is never given part of a skill).
+            folder.CarriedBy.ShouldBeEmpty();
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     [Fact]
     public async Task A_file_in_a_subfolder_opens_as_its_text_with_its_path()
     {
@@ -204,6 +250,18 @@ public sealed class SkillFilesTests : IAsyncDisposable
         (await Threads.ReadSkillAsync(Place, Caveman, Token))!.Files.ShouldContain(new SkillFileRow("scripts/run.sh", SkillFileKind.Text));
         (await Threads.AddSkillFileAsync(Place, Caveman, "SOURCE.md", Token)).ShouldBeOfType<DefinitionNotSaved>().Reason.ShouldBe(DefinitionSaveRefusal.NameTaken);
         Read("skills/caveman/SOURCE.md").ShouldBe("Where it came from.\n");
+    }
+
+    [Theory]
+    [InlineData("SKILL.md/notes.md", "SKILL.md")]
+    [InlineData("references/levels.md/more/notes.md", "references/levels.md")]
+    public async Task A_file_added_under_a_file_says_that_part_is_a_file_not_a_folder_review_0001_3e_n7(string path, string file)
+    {
+        await _fixture.StartAsync();
+
+        DefinitionNotSaved refused = (await Threads.AddSkillFileAsync(Place, Caveman, path, Token)).ShouldBeOfType<DefinitionNotSaved>();
+
+        (refused.Reason, refused.Detail).ShouldBe((DefinitionSaveRefusal.Problem, $"{file} is a file, not a folder."));
     }
 
     [Fact]

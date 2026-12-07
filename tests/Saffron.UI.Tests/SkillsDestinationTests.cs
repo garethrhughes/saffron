@@ -102,7 +102,7 @@ public sealed class SkillsDestinationTests : IDisposable
     [Theory]
     [InlineData(SkillFileKind.Binary, "Not text: Saffron opens text files only.")]
     [InlineData(SkillFileKind.TooLarge, "Larger than 256 KiB: too large to open here.")]
-    [InlineData(SkillFileKind.Unreadable, "Saffron can't open this file: it's a link, not a regular file, or its name has a hidden character.")]
+    [InlineData(SkillFileKind.Unreadable, "Saffron can't open this file: it's a link, a folder it can't read, not a regular file, or its name has a hidden character or a colon, or ends in a dot or a space.")]
     public async Task A_file_that_is_not_text_says_so_and_does_not_open(SkillFileKind kind, string sentence)
     {
         AddFile("scripts/logo.png", kind);

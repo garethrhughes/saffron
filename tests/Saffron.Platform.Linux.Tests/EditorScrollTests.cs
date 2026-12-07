@@ -49,6 +49,25 @@ public sealed class EditorScrollTests
         EditorWheel.NextValue(100, 0.3, EditorScrollUnit.Surface, Range).ShouldBe(101);
     }
 
+    /// <summary>Review 0001, 3e m5: a touchpad's small deltas, each under half a pixel, add up instead of being lost.</summary>
+    [Fact]
+    public void Small_touchpad_moves_add_up_to_whole_pixels()
+    {
+        EditorScrollStep step = new(100, 0);
+        for (int move = 0; move < 4; move++)
+        {
+            step = EditorWheel.Next(step.Value, 0.1, EditorScrollUnit.Surface, Range, step.Carried);
+        }
+
+        step.Value.ShouldBe(101);
+    }
+
+    [Fact]
+    public void What_is_carried_is_dropped_at_either_end()
+    {
+        EditorWheel.Next(0.0, -0.1, EditorScrollUnit.Surface, Range, carried: 0).ShouldBe(new EditorScrollStep(0, 0));
+    }
+
     [Fact]
     public void Text_that_fits_does_not_move()
     {

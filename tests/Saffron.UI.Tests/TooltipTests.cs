@@ -107,6 +107,23 @@ public sealed class TooltipTests
         }
     }
 
+    // Review 0001, 3e n6: hiding a panel the control is in, while its tooltip shows, takes the tooltip too.
+    [Fact]
+    public void A_control_whose_panel_is_hidden_while_its_tooltip_shows_takes_the_tooltip_with_it()
+    {
+        (TooltipPresenter presenter, ContentButton anchor, Harness harness) = Built();
+        using (harness)
+        {
+            Grid panel = (Grid)anchor.Parent;
+            _ = new Grid { Children = { panel } };
+            presenter.KeyboardFocus(anchor, true);
+
+            panel.IsVisible = false;
+
+            presenter.Showing.ShouldBeNull();
+        }
+    }
+
     // L-3: the drawn tooltip is at most 360 wide; a longer name (a folder's path, a base a repository named) wraps.
     [Fact]
     public void A_name_wider_than_the_tooltip_allows_wraps_at_its_width()

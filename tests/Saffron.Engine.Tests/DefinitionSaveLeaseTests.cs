@@ -74,6 +74,29 @@ public sealed class DefinitionSaveLeaseTests : IAsyncDisposable
         (await WaitsForTheCommandAsync(save, command)).ShouldBeOfType<DefinitionSaved>();
     }
 
+    /// <summary>Review 0001, 3e m3: Add a file holds the project as a save does.</summary>
+    [Fact]
+    public async Task A_file_is_added_to_a_project_skill_only_after_the_command_running_in_the_project_ends()
+    {
+        (ProjectSource place, Task command) = await RunCommandInProjectAsync();
+        DefinitionRef skill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
+
+        Task<DefinitionSaveResult> add = Threads.AddSkillFileAsync(place, skill, "references/notes.md", Token);
+
+        (await WaitsForTheCommandAsync(add, command)).ShouldBeOfType<DefinitionSaved>();
+    }
+
+    /// <summary>Review 0001, 3e m3: New skill holds the project as a save does.</summary>
+    [Fact]
+    public async Task A_new_project_skill_is_made_only_after_the_command_running_in_the_project_ends()
+    {
+        (ProjectSource place, Task command) = await RunCommandInProjectAsync();
+
+        Task<DefinitionSaveResult> made = Threads.NewSkillAsync(place, Token);
+
+        (await WaitsForTheCommandAsync(made, command)).ShouldBeOfType<DefinitionSaved>();
+    }
+
     /// <summary>Infosec 3e step 2, M-2: a project's skill is read for Export only while no command runs in the project, as Duplicate reads it.</summary>
     [Fact]
     public async Task A_project_skill_is_exported_only_after_the_command_running_in_the_project_ends()

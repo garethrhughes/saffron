@@ -72,7 +72,8 @@ public sealed partial class SkillFileRowViewModel(SkillFileRow row, IRelayComman
     {
         SkillFileKind.Binary => "Not text: Saffron opens text files only.",
         SkillFileKind.TooLarge => "Larger than 256 KiB: too large to open here.",
-        SkillFileKind.Unreadable => "Saffron can't open this file: it's a link, not a regular file, or its name has a hidden character.",
+        // DQ-D1: placeholder wording for the designer; names Saffron never opens and unreadable folders are listed too (review 0001, 3e m1 and m2).
+        SkillFileKind.Unreadable => "Saffron can't open this file: it's a link, a folder it can't read, not a regular file, or its name has a hidden character or a colon, or ends in a dot or a space.",
         _ => string.Empty,
     };
 

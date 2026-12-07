@@ -24,6 +24,7 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
 
     private ITimer? _pending;
     private VisualElement? _watched;
+    private readonly List<Element> _chain = [];
     private IDisposable? _escape;
     private bool _byKeyboard;
 
@@ -188,32 +189,39 @@ public sealed class TooltipPresenter(TimeProvider time, IUiDispatcher ui, IKeybo
         Changed?.Invoke();
     }
 
-    // While it shows, the anchor's own visibility and parent are followed: hidden or taken away, the tooltip goes.
+    // While it shows, the visibility and parent of the anchor and of every element above it are followed: the anchor or a
+    // panel it is in hidden, or taken away, the tooltip goes (review 0001, 3e n6).
     private void WatchAnchor(VisualElement? anchor)
     {
-        if (ReferenceEquals(_watched, anchor))
+        foreach (Element element in _chain)
+        {
+            element.PropertyChanged -= OnChainChanged;
+        }
+
+        _chain.Clear();
+        _watched = anchor;
+        for (Element? current = anchor; current is not null; current = current.Parent)
+        {
+            current.PropertyChanged += OnChainChanged;
+            _chain.Add(current);
+        }
+    }
+
+    private void OnChainChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (nameof(VisualElement.IsVisible) or nameof(Element.Parent) or nameof(VisualElement.Window)) || _watched is not { } anchor)
         {
             return;
         }
 
-        if (_watched is not null)
-        {
-            _watched.PropertyChanged -= OnAnchorChanged;
-        }
-
-        _watched = anchor;
-        if (anchor is not null)
-        {
-            anchor.PropertyChanged += OnAnchorChanged;
-        }
-    }
-
-    private void OnAnchorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName is nameof(VisualElement.IsVisible) or nameof(Element.Parent) or nameof(VisualElement.Window)
-            && sender is VisualElement anchor && !IsShown(anchor))
+        if (!IsShown(anchor))
         {
             AnchorLost(anchor);
+        }
+        else if (args.PropertyName == nameof(Element.Parent))
+        {
+            // Moved to another parent and still shown: follow the new chain.
+            WatchAnchor(anchor);
         }
     }
 

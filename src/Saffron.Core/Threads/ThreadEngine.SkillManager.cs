@@ -37,9 +37,10 @@ internal sealed partial class ThreadEngine
                 asks = SkillParser.Parse(yaml, page.Ref.Name, DefinitionStore.Decode(main.Bytes)).AsksBeforeScripts;
             }
         }
-        catch (DefinitionFormatException)
+        catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
         {
-            // A skill Saffron cannot load asks, and its code is not listed: the page says what its files are.
+            // A skill Saffron cannot load asks, and its code is not listed: the page says what its files are, a subfolder that
+            // cannot be read among them (review 0001, 3e m2).
         }
 
         return page with
