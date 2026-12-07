@@ -270,7 +270,10 @@ public sealed class SkillFilesTests : IAsyncDisposable
         DefinitionSaveResult result = await Threads.SaveSkillFileAsync(Place, Caveman, "d/f.md", "Overwritten.\n", document.Version, Token);
 
         swapped.ShouldBeTrue();
-        result.ShouldBeOfType<DefinitionNotSaved>().Reason.ShouldBe(DefinitionSaveRefusal.Unwritable);
+
+        // Since infosec 3e step 2, M-2, the skill's budget read opens each file inside the real folder, so the swap is caught
+        // there, before the write's own check (SkillFileWriterTests holds that one).
+        result.ShouldBeOfType<DefinitionNotSaved>().Reason.ShouldBe(DefinitionSaveRefusal.Problem);
         File.ReadAllText(Path.Combine(outside, "f.md")).ShouldBe("Mine.\n");
         Directory.EnumerateFileSystemEntries(outside).Select(Path.GetFileName).ShouldBe(["f.md"]);
     }

@@ -107,6 +107,103 @@ public sealed class SkillManagerTests : IAsyncDisposable
         File.ReadAllText(outside).ShouldBe("keep\n");
     }
 
+    /// <summary>
+    /// Infosec 3e step 2, M-2: a skill's folder swapped for a link to the user's files after Saffron looked at it, and before
+    /// it opened the file in it (here, at the last look before the open), is refused: the user's file never reaches the zip.
+    /// </summary>
+    [Fact]
+    public async Task Export_refuses_a_file_reached_through_a_folder_swapped_for_a_link_after_the_check()
+    {
+        string outside = Path.Combine(_fixture.Root, "ssh");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "levels.md"), "PRIVATE KEY\n");
+        string references = Path.Combine(HomeRoot, "skills", "caveman", "references");
+        string levels = Path.Combine(references, "levels.md");
+        bool swapped = false;
+        await _fixture.StartAsync();
+        _fixture.Files.Looking = path =>
+        {
+            if (!swapped && path == levels)
+            {
+                swapped = true;
+                Directory.Move(references, Path.Combine(_fixture.Root, "references-old"));
+                Directory.CreateSymbolicLink(references, outside);
+            }
+        };
+        string file = Path.Combine(_fixture.HomeDirectory, "caveman.zip");
+
+        SkillExportResult result = await Threads.ExportSkillAsync(Place, Caveman, file, Token);
+
+        swapped.ShouldBeTrue();
+        result.ShouldBe(new SkillExportResult(false, null, "The file is not inside its folder."));
+        File.Exists(file).ShouldBeFalse();
+    }
+
+    /// <summary>Infosec 3e step 2, L-4 (a): the chooser confirmed the name typed, not the one with <c>.zip</c> added; that file is never replaced unasked.</summary>
+    [Fact]
+    public async Task Export_refuses_to_replace_a_file_the_added_zip_names_and_keeps_it()
+    {
+        string existing = Path.Combine(_fixture.HomeDirectory, "caveman.zip");
+        File.WriteAllText(existing, "keep\n");
+        await _fixture.StartAsync();
+
+        SkillExportResult result = await Threads.ExportSkillAsync(Place, Caveman, Path.Combine(_fixture.HomeDirectory, "caveman"), Token);
+
+        result.ShouldBe(new SkillExportResult(false, null, "There's already a caveman.zip there. Choose it by its full name to replace it, or choose another name."));
+        File.ReadAllText(existing).ShouldBe("keep\n");
+    }
+
+    /// <summary>Infosec 3e step 2, L-4 (b), feature 0012 section 5: a target whose folder is a link is refused.</summary>
+    [Fact]
+    public async Task Export_refuses_a_target_whose_folder_is_a_link()
+    {
+        string real = Path.Combine(_fixture.Root, "elsewhere");
+        Directory.CreateDirectory(real);
+        string linked = Path.Combine(_fixture.HomeDirectory, "exports");
+        Directory.CreateSymbolicLink(linked, real);
+        await _fixture.StartAsync();
+
+        SkillExportResult result = await Threads.ExportSkillAsync(Place, Caveman, Path.Combine(linked, "caveman.zip"), Token);
+
+        result.ShouldBe(new SkillExportResult(false, null, "Saffron doesn't write into a folder that's a link. Choose another folder."));
+        Directory.EnumerateFileSystemEntries(real).ShouldBeEmpty();
+    }
+
+    /// <summary>Infosec 3e step 2, L-4 (c): an export stopped while it writes leaves no temporary file behind.</summary>
+    [Fact]
+    public async Task An_export_cancelled_while_it_writes_leaves_no_temporary_file()
+    {
+        HookedTime time = new();
+        await using EngineFixture fixture = new(time) { HomeDirectory = _fixture.HomeDirectory };
+        await fixture.StartAsync();
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        time.Now = () =>
+        {
+            if (Environment.StackTrace.Contains("ExportCoreAsync", StringComparison.Ordinal))
+            {
+                stop.Cancel();
+            }
+        };
+        string target = Path.Combine(_fixture.Root, "out");
+        Directory.CreateDirectory(target);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => fixture.Engine.Threads.ExportSkillAsync(Place, Caveman, Path.Combine(target, "caveman.zip"), stop.Token));
+
+        Directory.EnumerateFileSystemEntries(target).ShouldBeEmpty();
+    }
+
+    /// <summary>A clock that calls <see cref="Now"/> each time it is read.</summary>
+    private sealed class HookedTime : TimeProvider
+    {
+        public Action? Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Now?.Invoke();
+            return base.GetUtcNow();
+        }
+    }
+
     [Fact]
     public async Task Duplicate_copies_the_skill_as_name_copy_with_its_name_rewritten()
     {

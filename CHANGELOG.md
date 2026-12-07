@@ -47,6 +47,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Safer skill import and export.** A Git import never reads your git config or .netrc and needs git 2.32 or newer; a repository over 10,000 files is refused. Export never reads through a swapped link, never replaces a file unasked, and leaves no temporary file.
 - **A waiting request is never hidden.** In a narrow window the panel over the thread closes while the agent waits for your answer, and says so. Stop using it can't be undone by a double click or a slow Check again. Tooltips no longer linger, and a long one wraps.
 - **Safer skill files.** A project's agent or skill is saved only while no command runs in the project, never through a folder swapped for a link. A save keeps the file's permissions. A skill's git folder and Saffron's temporary files are never imported or given to an agent.
 - **Two freezes and a crash.** Opening a second agent in Agents and skills, or discarding changes, no longer freezes the window, and starting a thread in a new worktree can no longer close the app if the thread opens at once.

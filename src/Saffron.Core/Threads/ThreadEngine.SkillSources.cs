@@ -71,7 +71,7 @@ internal sealed partial class ThreadEngine
         ExtractedPackage package;
         try
         {
-            package = await SkillPackage.ExtractAsync(full, Path.Combine(scratch, PackageFolder), cancellationToken).ConfigureAwait(false);
+            package = await SkillPackage.ExtractAsync(full, Path.Combine(scratch, PackageFolder), cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
         }
         catch (ImportFolderException refused)
         {
@@ -160,6 +160,8 @@ internal sealed partial class ThreadEngine
         CloneCodes.NotHttps or CloneCodes.NeedsCredentials => HttpsOnly,
         CloneCodes.TimedOut => "The repository took longer than a minute to fetch.",
         CloneCodes.TooLarge => "The repository is larger than 64 MiB. Clone it yourself and import the skill's folder.",
+        CloneCodes.TooManyEntries => "The repository has more than 10,000 files and folders. Clone it yourself and import the skill's folder.",
+        CloneCodes.GitTooOld => "Saffron needs git 2.32 or newer to fetch a repository. Update git, or clone it yourself and import the folder.",
         CloneCodes.Unavailable => "Saffron can't run git, so it can't fetch the repository.",
         _ => "The repository could not be fetched. Check the address, or clone it yourself and import the folder.",
     };

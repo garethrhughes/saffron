@@ -1,7 +1,8 @@
 # 0012 — Slice 3e step 2: the skills manager
 
 **Date:** 2026-12-07
-**Status:** Built (2026-12-07); infosec review pending.
+**Status:** Built (2026-12-07); infosec review BLOCK (M-1, M-2, L-1 to L-6), fixed 2026-12-07, re-check pending; R-061 is for
+the owner.
 **Source:** [ADR 0050](../decisions/0050-the-skills-manager-comes-forward.md) step 2 (accepted by Gareth Hughes, 2026-12-07:
 "might as well do it now then", "Accept") and the frame `docs/design/Skills.dc.html`. Decisions below are accepted on record
 under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md): each follows the frame, 3a's limits, ADR 0028's rules for git,
@@ -61,9 +62,12 @@ it. Safety's "Ask before running its scripts" is stored in the skill's own `SKIL
    refused before git runs.
    — `GitAddressTests`, `SkillSourceImportTests.An_address_that_is_not_public_https_is_refused_before_any_clone`
 4. The clone is shallow (depth 1, one branch, no tags, no submodules, no checkout of links, no template, no hooks), with only
-   `https` allowed, no credential helper, no global or system config, no terminal prompt, a 60 s timeout and a 64 MiB cap on
-   the folder; its arguments appear only in `src/Saffron.Git`.
-   — `GitArgumentsTests`, `GitCloneTests` (Saffron.Git.Tests, against a local https-less remote and the argument list)
+   `https` allowed, no credential helper, no global or system config, `HOME` and `XDG_CONFIG_HOME` an empty folder of
+   Saffron's own, no terminal prompt, a 60 s timeout, a 64 MiB cap and a 10,000-entry cap on the folder; a git older than 2.32
+   never clones; its arguments appear only in `src/Saffron.Git`.
+   — `GitArgumentsTests`, `GitCloneTests` (Saffron.Git.Tests: the argument list and environment, the version refusal, and real
+   clones of a local repository through the test-only `AllowLocalClone` seam for the commit, a link checked out as a plain file
+   and both caps)
 5. A clone lands in Saffron's data folder, its `.git` is removed before it is read, an optional folder inside it is checked as a
    skill file path is, and it imports as a folder does; the record names the address, the folder and the commit.
    — `SkillSourceImportTests.A_Git_address_is_cloned…`, `…folder_inside_the_repository_that_leaves_it…`, `…no_SKILL_md…`,
@@ -72,7 +76,11 @@ it. Safety's "Ask before running its scripts" is stored in the skill's own `SKIL
    at start (`LoadAsync`). — `SkillSourceImportTests.A_dropped_preview_takes_its_folder_with_it`, `…left_by_a_stopped_app_is_removed_at_start`
 7. Export writes a `.zip` with the skill's folder as its one top folder, every file of the skill and nothing left out of a skill
    (`.git`, reserved names, links); it never writes through a link, and `.zip` is added to a name without it.
-   A skill holding a link is refused, as loading it would be. — `SkillManagerTests.Export_…` (four tests)
+   A skill holding a link is refused, as loading it would be; a project's skill is read while no command runs in the project,
+   each file opened only inside the skill's real folder; a `.zip` added over an existing file, and a target whose folder is a
+   link, are refused; no temporary file is left, cancelled or not. — `SkillManagerTests.Export_…` (seven tests),
+   `SkillManagerTests.An_export_cancelled_while_it_writes_leaves_no_temporary_file`,
+   `DefinitionSaveLeaseTests.A_project_skill_is_exported_only_after_the_command_running_in_the_project_ends`
 8. Duplicate makes `<name>-copy` (then `-copy-2`…) with its `name:` line rewritten and every file; a name over 64 characters is
    refused. — `SkillManagerTests.Duplicate_…`
 9. Add on "Agents that carry it" lists the place's ready agents that can carry it and don't; choosing one adds the skill to its
@@ -156,12 +164,21 @@ git -c protocol.allow=never -c protocol.https.allow=always -c core.symlinks=fals
 ```
 
 with the environment built from nothing (`GitEnvironment`) plus `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`,
-`GIT_TERMINAL_PROMPT=0`, `GIT_LFS_SKIP_SMUDGE=1` and `GIT_PROTOCOL_FROM_USER=0`. No LFS filter is configured anywhere, so no
+`GIT_TERMINAL_PROMPT=0`, `GIT_LFS_SKIP_SMUDGE=1` and `GIT_PROTOCOL_FROM_USER=0`, and `HOME` and `XDG_CONFIG_HOME` set to
+an empty folder of Saffron's own beside the clone (`<data>/imports/<id>/git-home`, mode 0700, removed whatever comes of the
+clone), so curl never reads the user's `~/.netrc` and no git reads `~/.gitconfig` (infosec 3e step 2, M-1). A git older than
+2.32 ignores `GIT_CONFIG_GLOBAL` and would read `~/.gitconfig` (its `insteadOf`, `http.extraHeader`, `http.proxy`,
+`http.cookieFile`), so the clone is refused on it (`git_too_old`: "Saffron needs git 2.32 or newer to fetch a repository.
+Update git, or clone it yourself and import the folder."), even when the user chose to use that git anyway elsewhere. No LFS filter is configured anywhere, so no
 smudge runs; `--template=` makes no hooks folder and `core.hooksPath` points nowhere; `core.symlinks=false` checks a link out
-as a plain file. A 60 s timeout; the folder's size is watched while git runs and the clone is stopped past 64 MiB. Then
+as a plain file. A 60 s timeout; the folder is looked at every 200 ms while git runs, and once more when it ends, and the
+clone is stopped past 64 MiB or 10,000 files and folders (`too_many_entries`: "The repository has more than 10,000 files and
+folders. Clone it yourself and import the skill's folder."); a look that fails keeps the last look's numbers. The clone runs
+outside the command sandbox (R-061). Then
 `git rev-parse --verify HEAD^{commit}` reads the commit (the repository's config is the one clone wrote), the `.git` folder is
 removed, and the folder (or the folder inside it) is planned as a picked folder. Git's own words never leave `Saffron.Git`;
-a failure is a fixed code (`clone_failed`, `needs_credentials`, `timed_out`, `too_large`, `git_unavailable`).
+a failure is a fixed code (`clone_failed`, `needs_credentials`, `timed_out`, `too_large`, `too_many_entries`, `git_too_old`,
+`git_unavailable`).
 
 ## 4. Where this one came from, and Import again
 
@@ -178,8 +195,14 @@ section 6).
 The save dialog (`IFileChooser.PickSaveFileAsync`, in `Saffron.Contracts`, GTK's `FileDialog.save` on Linux) suggests `<name>.zip`; `.zip` is added when
 the name has no extension. The skill's files are read as an agent is given them (`ReadSkillFilesAsync`: no link entered, `.git`
 and reserved names left out, 3a's limits) and written as `<name>/<path>` entries to a temporary file beside the target, then
-moved over it. A target that is a link, or whose folder is, is refused. A skill holding a link is refused ("The skill has a
-symlink, `<path>`."), as loading it for an agent is. Nothing is written into the skill.
+moved over it; the temporary file is removed whatever stops the write, cancellation included. A target that is a link, or
+whose folder is ("Saffron doesn't write into a folder that's a link. Choose another folder."), is refused. When `.zip` is added
+and a file of that name is there, the export is refused ("There's already a `<name>.zip` there. Choose it by its full name to
+replace it, or choose another name."): the dialog confirmed the name typed, not this one. A skill holding a link is refused
+("The skill has a symlink, `<path>`."), as loading it for an agent is. A project's skill is read under the project's lease, as
+Duplicate reads it, and every file is opened only inside the skill's real folder (`ReadSkillFilesAsync` checks the open file
+through `/proc/self/fd`), so a file or folder a command swaps for a link is refused, never read (infosec 3e step 2, M-2; the
+same check now covers the agent file and the skills read when a thread starts). Nothing is written into the skill.
 
 ## 6. Duplicate
 
@@ -268,10 +291,12 @@ is each item's padding instead.
 
 ## Risks
 
-- **R-059** The scripts check is by the folder's text in the command; an agent can write a script's text into the working
-  folder and run that. Today no command sees a skill's files (section 8), so the risk waits on the owner's decision.
+- **R-059** The scripts check is advisory: it matches the folder's text in the command, so `cd` and a relative path, quoting,
+  a variable or glob, a planted link, or a script's text written into the working folder evade it. Today no command sees a
+  skill's files (section 8); if the owner opens them to commands, the control must be at the mount level.
 - **R-060** A Git import reaches the network: the host learns the user's IP and the repository; a hostile host can make a clone
-  use its 60 s and 64 MiB. No credential is ever sent.
+  use its 60 s, 64 MiB and 10,000 entries. No credential is ever sent, and nothing of the user's home is read.
+- **R-061** The clone runs outside the command sandbox, on content from the internet (for the owner).
 
 ## Open Questions
 
@@ -284,5 +309,8 @@ is each item's padding instead.
 - **DQ-120** (designer) Safety's sentence when the skill has code: built as "This one has one: `<path>`." or "This one has N:
   `<path>` and N-1 more."
 - **DQ-121** (designer) The switch's off look (frame draws on only): built as surface-raised with the thumb at the left.
+- **DQ-123** (designer) Import again's preview says only the skill's name, as any import's does: it does not say what changed
+  since the last import ("N files changed", and any code file that is new). Saying so needs a new preview line and its words
+  and place (infosec 3e step 2, info); not built.
 - **For the owner** (security, ADR 0042): whether a thread's commands may run its skills' files (bind `<run>/skills/` read-only
   into the sandbox). Until then the setting has nothing to stop.

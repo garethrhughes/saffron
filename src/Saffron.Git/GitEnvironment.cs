@@ -81,11 +81,12 @@ public static class GitEnvironment
     /// <param name="readOnly">True for a command that only reads: git takes no optional lock (no index refresh).</param>
     /// <param name="localFilterDrivers">Drivers found in the repository's local or worktree configuration; for a store call, in any scope.</param>
     /// <param name="store">Set for a call on a thread's snapshot store: its pairs and variables are added (feature 0005, section 3.2).</param>
-    /// <param name="isolated">
-    /// A clone of a skill's repository (feature 0012, section 3): neither the user's global config nor the system's is read
-    /// (no stored credential helper, <c>insteadOf</c>, proxy or header), no LFS smudge, and no protocol a user rule allows.
+    /// <param name="isolatedHome">
+    /// Set for a clone of a skill's repository (feature 0012, section 3): an empty folder of Saffron's own that is the home and
+    /// the config home, so neither the user's global config nor the system's is read (no stored credential helper,
+    /// <c>insteadOf</c>, proxy or header), nor <c>~/.netrc</c>; no LFS smudge, and no protocol a user rule allows.
     /// </param>
-    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, bool isolated = false)
+    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -108,8 +109,12 @@ public static class GitEnvironment
         }
 
         List<KeyValuePair<string, string>> pairs = [.. FixedPairs];
-        if (isolated)
+        if (isolatedHome is not null)
         {
+            // Infosec 3e step 2, M-1: neither git nor curl finds the user's files through the home folder: no ~/.netrc,
+            // no ~/.gitconfig (which a git before 2.32 reads whatever GIT_CONFIG_GLOBAL says), no XDG git config.
+            environment[HomeVariable] = isolatedHome;
+            environment[ConfigHomeVariable] = isolatedHome;
             environment[GlobalConfigVariable] = NoFile;
             environment[NoSystemConfigVariable] = "1";
             environment["GIT_LFS_SKIP_SMUDGE"] = "1";

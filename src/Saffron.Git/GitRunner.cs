@@ -21,7 +21,7 @@ internal sealed record GitRun(int ExitCode, byte[] Output, string ErrorText, boo
 /// <param name="Input">Bytes for standard input, written and then closed: NUL-separated paths cannot go on a command line.</param>
 /// <param name="MostOutputBytes">This call's own cap on standard output; null: <see cref="GitOptions.MostOutputBytes"/>.</param>
 /// <param name="Isolated">A clone of a skill's repository: no global or system config (feature 0012, section 3).</param>
-internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, bool Isolated = false);
+internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, int? MostOutputBytes = null, string? IsolatedHome = null);
 
 /// <summary>
 /// Starts git (feature 0004, section 3.3): the pinned target, an argument list (no shell), the environment of section
@@ -62,7 +62,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.Isolated ?? false))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome))
         {
             start.Environment[name] = value;
         }

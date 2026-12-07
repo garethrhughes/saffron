@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Saffron.Core.Diagnostics;
 
 namespace Saffron.Core.Definitions;
 
@@ -119,7 +120,9 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 throw new DefinitionFormatException(null, "The file, or a folder on its way, is a symlink.");
             }
 
-            byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
+            // Infosec 3e step 2, M-2: the file as opened must be in the real agents folder (a swap for a link after the look is refused).
+            string agents = FolderPaths.Resolved(Path.Combine(root.Path, AgentsFolder)) ?? throw new DefinitionFormatException(null, "The agents folder cannot be read.");
+            byte[] bytes = await ReadFileAsync(file, MaxAgentBytes, cancellationToken, isRegularFile, inside: agents).ConfigureAwait(false);
             AgentDefinition agent = AgentParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             description = agent.Description;
 
@@ -231,11 +234,14 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             }
         }
 
+        // Infosec 3e step 2, M-2: each file as opened must be in the skill's real folder, so a file a command swaps for a link
+        // after the walk (or after the look just before the open) is refused, never read through.
+        string real = FolderPaths.Resolved(folder) ?? throw new DefinitionFormatException(null, "The skill's folder cannot be read.");
         foreach (string entry in found.Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
 
-            byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken, isRegularFile).ConfigureAwait(false);
+            byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
             total += bytes.Length;
             if (total > MaxSkillBytes)
             {

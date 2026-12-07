@@ -19,6 +19,15 @@ store calls alone, with the user's `core.excludesFile` handed over as a pair so 
 not lost. Every filter driver in any scope is still emptied and every conversion off. Point 8's
 runner gains standard input, a cap per call and the private index. Calls on the user's own
 repository are unchanged; pending review)
+**Amended by:** feature [0012](../features/0012-slice-3e-skills-manager.md), section 3 (the Git import of a skill, 2026-12-07;
+infosec review of 3e step 2, M-1 and L-2). That clone is the one place Saffron's git reaches the network, and "no transport"
+below does not hold for it alone. Its hardening: Core's check passes only a public `https://` address (no user or password);
+git is told `protocol.allow=never` with only `https` allowed, no redirect, no credential helper, no hook, fsmonitor, submodule,
+LFS smudge or template, `core.symlinks=false` and `transfer.fsckObjects=true`; shallow, one branch, no tags; neither the
+global nor the system config is read, and `HOME` and `XDG_CONFIG_HOME` are an empty folder of Saffron's own beside the clone,
+so neither `~/.gitconfig` nor curl's `~/.netrc` is found; a git older than 2.32 (which reads `~/.gitconfig` whatever
+`GIT_CONFIG_GLOBAL` says) never clones, whatever the user's "Use this git anyway"; 60 s, 64 MiB and 10,000 files and folders;
+the `.git` folder removed before anything reads the clone. The clone runs outside the command sandbox (R-061, for the owner).
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) (git's output is never logged; no
 transport, so nothing leaves the machine) · **Risks:** R-032 raised (with its review-fix residuals),
 R-037 touched; all pending the owner

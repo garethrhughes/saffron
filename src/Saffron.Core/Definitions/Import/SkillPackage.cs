@@ -38,7 +38,8 @@ internal static class SkillPackage
     private const string Damaged = "The package is damaged, or not a zip file.";
 
     /// <summary>Extracts <paramref name="archive"/> into <paramref name="destination"/>, which must not exist. Throws <see cref="ImportFolderException"/>.</summary>
-    public static async Task<ExtractedPackage> ExtractAsync(string archive, string destination, CancellationToken cancellationToken)
+    /// <param name="isRegularFile">Whether the path is a regular file, not followed through a link: a pipe is refused before it is opened, as an open would wait for good (infosec 3e step 2, L-5).</param>
+    public static async Task<ExtractedPackage> ExtractAsync(string archive, string destination, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null)
     {
         ArgumentNullException.ThrowIfNull(archive);
         ArgumentNullException.ThrowIfNull(destination);
@@ -46,6 +47,11 @@ internal static class SkillPackage
         if (!info.Exists || info.LinkTarget is not null || info.Length > MostArchiveBytes)
         {
             throw Refused("The package is gone, is a link, or is larger than 16 MiB.");
+        }
+
+        if (isRegularFile is not null && !isRegularFile(archive))
+        {
+            throw Refused("The package isn't a plain file.");
         }
 
         if (System.IO.Directory.Exists(destination) || File.Exists(destination))

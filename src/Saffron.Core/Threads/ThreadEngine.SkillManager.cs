@@ -84,7 +84,7 @@ internal sealed partial class ThreadEngine
 
     private async Task<SkillExportResult> ExportCoreAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken)
     {
-        if (SkillFolderOf(place, skill) is not (_, string folder))
+        if (SkillFolderOf(place, skill) is not (string root, string folder))
         {
             return new SkillExportResult(false, null, "The skill is no longer there.");
         }
@@ -93,6 +93,12 @@ internal sealed partial class ThreadEngine
         if (Path.GetExtension(target).Length == 0)
         {
             target += ZipExtension;
+
+            // The chooser asked about the name as typed, not this one (infosec 3e step 2, L-4 (a)).
+            if (File.Exists(target) || Directory.Exists(target) || DefinitionStore.IsLink(target))
+            {
+                return new SkillExportResult(false, null, $"There's already a {Shown(Path.GetFileName(target))} there. Choose it by its full name to replace it, or choose another name.");
+            }
         }
 
         if (DefinitionStore.IsLink(target) || Directory.Exists(target) || Path.GetDirectoryName(target) is not string directory || !Directory.Exists(directory))
@@ -100,10 +106,18 @@ internal sealed partial class ThreadEngine
             return new SkillExportResult(false, null, "Saffron doesn't write over a link or a folder. Choose another file.");
         }
 
+        // Feature 0012, section 5 (infosec 3e step 2, L-4 (b)): a target whose folder is a link is refused.
+        if (DefinitionStore.IsLink(directory))
+        {
+            return new SkillExportResult(false, null, "Saffron doesn't write into a folder that's a link. Choose another folder.");
+        }
+
         List<SkillFile> files;
         try
         {
-            // The skill as an agent is given it: no link, no reserved name, no git folder, within its limits.
+            // No command runs in the project while its skill is read (infosec 3e step 2, M-2), as for Duplicate; and the
+            // skill as an agent is given it: no link, no reserved name, no git folder, each file opened inside its folder.
+            using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
             files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
         }
         catch (DefinitionFormatException problem)
@@ -116,6 +130,7 @@ internal sealed partial class ThreadEngine
         }
 
         string temporary = Path.Combine(directory, $".{skill.Name}.{Guid.CreateVersion7(time.GetUtcNow()):N}.tmp");
+        bool moved = false;
         try
         {
             await using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -130,12 +145,32 @@ internal sealed partial class ThreadEngine
             }
 
             File.Move(temporary, target, overwrite: true);
+            moved = true;
             return new SkillExportResult(true, Shown(PickedPath(target)), null);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            File.Delete(temporary);
             return new SkillExportResult(false, null, "The file could not be written.");
+        }
+        finally
+        {
+            // Whatever stopped the write, cancellation included (infosec 3e step 2, L-4 (c)).
+            if (!moved)
+            {
+                DeleteTemporary(temporary);
+            }
+        }
+    }
+
+    private static void DeleteTemporary(string temporary)
+    {
+        try
+        {
+            File.Delete(temporary);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Left beside the target; it is named as Saffron's own and holds only the skill's files.
         }
     }
 
