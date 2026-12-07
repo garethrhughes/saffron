@@ -215,10 +215,26 @@ public static class ImportSentences
     }
 
     /// <summary>The dialog for an import that could not be previewed or done: its reason and Close.</summary>
-    public static DialogRequest RefusedDialog(ImportRefusal reason, string? detail, ImportTarget into) =>
-        reason == ImportRefusal.NothingToImport
+    /// <param name="fromFolder">False for a package, a Git address or Import again (feature 0012): the dialog is the skill's and
+    /// a source that cannot be read says only why.</param>
+    public static DialogRequest RefusedDialog(ImportRefusal reason, string? detail, ImportTarget into, bool fromFolder = true) =>
+        reason == ImportRefusal.NothingToImport && fromFolder
             ? NothingDialog(detail)
-            : new(Title, [new DialogRun(Reason(reason, detail, into))], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
+            : new(
+                fromFolder ? Title : SkillTitle,
+                [new DialogRun(fromFolder ? Reason(reason, detail, into) : SourceReason(reason, detail, into))], [], [new DialogButton(Close, DialogButtonKind.Ghost)], 0, 0);
+
+    /// <summary>Why a skill from a package, a Git address or Import again was not previewed or imported: the engine's sentence when it has one.</summary>
+    public static string SourceReason(ImportRefusal reason, string? detail, ImportTarget into) => reason switch
+    {
+        ImportRefusal.FolderUnreadable when detail is not null => Clean(detail, MaxSourceReason),
+        ImportRefusal.FolderUnreadable or ImportRefusal.NothingToImport => "The skill could not be read.",
+        ImportRefusal.SourceChanged => "The skill, or what was already imported, changed after the preview. Nothing was imported; try again.",
+        _ => Reason(reason, detail, into),
+    };
+
+    /// <summary>The longest engine sentence a refusal shows, in code points.</summary>
+    private const int MaxSourceReason = 240;
 
     public static string Reason(ImportRefusal reason, string? detail, ImportTarget into) => reason switch
     {

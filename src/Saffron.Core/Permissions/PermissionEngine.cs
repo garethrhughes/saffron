@@ -52,6 +52,18 @@ public static class PermissionRules
     public static string SentenceFor(ApprovalOfferKind offer) => offer == ApprovalOfferKind.None ? NotPlainSentence : EveryCommandSentence;
 
     /// <summary>
+    /// A command naming the folder of a carried skill that asks before its scripts run (feature 0012, section 8): asked about
+    /// every time, before the thread's rules, with no Always allow.
+    /// </summary>
+    public const string SkillScripts = "ask:skill_scripts";
+
+    /// <summary>The card's rule line for <see cref="SkillScripts"/>.</summary>
+    public const string SkillScriptsSentence = "This runs a file of a skill that asks before its scripts run.";
+
+    /// <summary>The card's rule line for an ask by <paramref name="rule"/>.</summary>
+    public static string SentenceFor(string rule, ApprovalOfferKind offer) => rule == SkillScripts ? SkillScriptsSentence : SentenceFor(offer);
+
+    /// <summary>
     /// The row's last line for a refusal (DQ-58): Saffron's own sentence for the git guard's commit or push, never what the
     /// agent is told (delta 2026-12-07, Transcript); otherwise what the agent was told.
     /// </summary>
@@ -109,7 +121,9 @@ public sealed record PermissionEvaluation(PermissionOutcome Outcome, string? By,
 public static class PermissionEngine
 {
     /// <param name="commandsUnavailable">What the agent is told when no command can run on this machine (the sandbox is missing or failed its self-test); null when commands can run.</param>
-    public static PermissionEvaluation Evaluate(PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null)
+    /// <param name="askFolders">The folders of the thread's copies of the skills that ask before their scripts run (feature 0012, section 8).</param>
+    public static PermissionEvaluation Evaluate(
+        PermissionRequest request, IReadOnlyCollection<string> granted, IReadOnlyList<CommandRule> threadRules, string? commandsUnavailable = null, IReadOnlyList<string>? askFolders = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(granted);
@@ -169,6 +183,12 @@ public static class PermissionEngine
                 return PermissionEvaluation.Deny(PermissionRules.GitUnsure, PermissionMessages.GitUnsure);
         }
 
+        // Feature 0012, section 8: a carried skill that asks before its scripts run is asked about every time.
+        if (askFolders is not null && askFolders.Any(folder => Names(command, folder)))
+        {
+            return new PermissionEvaluation(PermissionOutcome.Ask, null, PermissionRules.SkillScripts, null, new CommandOffer(ApprovalOfferKind.None, null));
+        }
+
         foreach (CommandRule rule in threadRules)
         {
             if (CommandRules.Matches(rule, request.Tool, command))
@@ -178,5 +198,21 @@ public static class PermissionEngine
         }
 
         return PermissionEvaluation.Ask(CommandRules.Offer(command));
+    }
+
+    /// <summary>Whether <paramref name="command"/> holds <paramref name="folder"/> as a path: followed by its end, a separator or a character no name has.</summary>
+    private static bool Names(string command, string folder)
+    {
+        string trimmed = folder.TrimEnd('/');
+        for (int at = command.IndexOf(trimmed, StringComparison.Ordinal); at >= 0; at = command.IndexOf(trimmed, at + 1, StringComparison.Ordinal))
+        {
+            int after = at + trimmed.Length;
+            if (after == command.Length || !(char.IsLetterOrDigit(command[after]) || command[after] is '-' or '_' or '.'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

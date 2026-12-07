@@ -370,6 +370,88 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(skill, "0"));
     }
 
+    /// <summary>Each package preview (place, file), Git preview (place, address, folder) and Import again (place, skill) asked for.</summary>
+    public List<(ThreadSource Into, string File)> PackagePreviews { get; } = [];
+
+    public List<(ThreadSource Into, string Address, string? Folder)> GitPreviews { get; } = [];
+
+    public List<(ThreadSource Place, DefinitionRef Skill)> ImportAgainPreviews { get; } = [];
+
+    public Task<ImportPreviewResult> PreviewSkillPackageImportAsync(ThreadSource into, string file, CancellationToken cancellationToken)
+    {
+        PackagePreviews.Add((into, file));
+        return Task.FromResult(ImportPreview);
+    }
+
+    public Task<ImportPreviewResult> PreviewSkillGitImportAsync(ThreadSource into, string address, string? folder, CancellationToken cancellationToken)
+    {
+        GitPreviews.Add((into, address, folder));
+        return Task.FromResult(ImportPreview);
+    }
+
+    public Task<ImportPreviewResult> PreviewImportAgainAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)
+    {
+        ImportAgainPreviews.Add((place, skill));
+        return Task.FromResult(ImportPreview);
+    }
+
+    /// <summary>Each export asked for, and what it returns.</summary>
+    public List<(ThreadSource Place, DefinitionRef Skill, string File)> Exports { get; } = [];
+
+    public SkillExportResult ExportResult { get; set; } = new(true, "~/caveman.zip", null);
+
+    public Task<SkillExportResult> ExportSkillAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken)
+    {
+        Exports.Add((place, skill, file));
+        return Task.FromResult(ExportResult);
+    }
+
+    /// <summary>Each duplicate asked for, and what it returns.</summary>
+    public List<DefinitionRef> Duplicates { get; } = [];
+
+    public DefinitionSaveResult DuplicateResult { get; set; } = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
+
+    public Task<DefinitionSaveResult> DuplicateSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken)
+    {
+        Duplicates.Add(skill);
+        return Task.FromResult(DuplicateResult);
+    }
+
+    /// <summary>Each agent a skill was added to; the skill's page then lists it as carrying it, unless <see cref="CarryResult"/> is set.</summary>
+    public List<(DefinitionRef Skill, string Agent)> Carries { get; } = [];
+
+    public DefinitionSaveResult? CarryResult { get; set; }
+
+    public Task<DefinitionSaveResult> AddSkillToAgentAsync(ThreadSource place, DefinitionRef skill, string agent, CancellationToken cancellationToken)
+    {
+        Carries.Add((skill, agent));
+        if (CarryResult is { } result)
+        {
+            return Task.FromResult(result);
+        }
+
+        if (SkillFolders.TryGetValue(skill, out SkillFolder? folder))
+        {
+            SkillFolders[skill] = folder with { CarriedBy = [.. folder.CarriedBy, agent], CanCarry = [.. (folder.CanCarry ?? []).Where(name => name != agent)] };
+        }
+
+        return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(new DefinitionRef(DefinitionKind.Agent, agent, skill.Origin), "1"));
+    }
+
+    /// <summary>Each Safety switch asked for; the page then reads the new value.</summary>
+    public List<(DefinitionRef Skill, bool Ask)> ScriptsSettings { get; } = [];
+
+    public Task<DefinitionSaveResult> SetSkillScriptsAskAsync(ThreadSource place, DefinitionRef skill, bool ask, CancellationToken cancellationToken)
+    {
+        ScriptsSettings.Add((skill, ask));
+        if (SkillFolders.TryGetValue(skill, out SkillFolder? folder))
+        {
+            SkillFolders[skill] = folder with { AsksBeforeScripts = ask };
+        }
+
+        return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(skill, "2"));
+    }
+
     public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
     {
         ThreadHeader header;

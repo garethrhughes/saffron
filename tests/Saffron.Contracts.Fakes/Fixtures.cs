@@ -337,7 +337,11 @@ public static partial class Fixtures
         world.Threads.SkillFolders[caveman] = new SkillFolder(
             caveman, ".saffron/skills/caveman/",
             [new SkillFileRow("SKILL.md", SkillFileKind.Text), new SkillFileRow("SOURCE.md", SkillFileKind.Text)],
-            ["developer", "reviewer"]);
+            ["developer", "reviewer"],
+            new SkillOrigin(SkillSourceKind.Folder, "[WHERE IT WAS IMPORTED FROM]", null, null, CanImportAgain: true),
+            AsksBeforeScripts: true,
+            Scripts: null,
+            CanCarry: ["architect"]);
         world.Threads.SkillFiles[(caveman, "SOURCE.md")] = new DefinitionDocument(
             caveman, ".saffron/skills/caveman/SOURCE.md", "Imported from a folder.\n", "fixture", null, "SOURCE.md");
         return world;

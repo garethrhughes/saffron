@@ -27,55 +27,68 @@ internal sealed partial class ThreadEngine
         lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(into);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
-        return Task.Run(
-            async () =>
+        return Task.Run(() => PreviewFromAsync(into, folder, source: null, cancellationToken), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The preview of <paramref name="folder"/>, a picked folder or (with <paramref name="source"/>) a package's or a clone's
+    /// folder in Saffron's own data folder, which the held preview then owns.
+    /// </summary>
+    private async Task<ImportPreviewResult> PreviewFromAsync(ThreadSource into, string folder, ImportSourceNote? source, CancellationToken cancellationToken)
+    {
+        Planned planned;
+        try
+        {
+            planned = WithSource(await PlanImportAsync(into, folder, cancellationToken).ConfigureAwait(false), source);
+        }
+        catch (ImportFolderException refused)
+        {
+            DropScratch(source);
+            // A detail can carry a file's name or a name: from the folder: drawn by the shared rule (infosec 3e, L-3).
+            return new ImportRefused(refused.Reason, refused.Detail is null ? null : Shown(refused.Detail));
+        }
+
+        if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
+        {
+            DropScratch(source);
+            // The folder the person picked, as their path, the home folder as ~ (DQ-106).
+            return new ImportRefused(ImportRefusal.NothingToImport, Shown(source?.ShownFrom ?? PickedPath(folder)));
+        }
+
+        if (source?.OnlySkill is string only && (planned.Plan.Agents.Count != 0 || planned.Plan.Skills.Count != 1 || planned.Plan.Skills[0].Name != only))
+        {
+            // Import again: the source must still be that one skill (section 4).
+            DropScratch(source);
+            return new ImportRefused(ImportRefusal.FolderUnreadable, $"The source no longer holds the skill {only}.");
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        foreach ((string id, HeldImport held) in _imports)
+        {
+            if (now - held.At > PreviewLifetime && _imports.TryRemove(id, out _))
             {
-                Planned planned;
-                try
-                {
-                    planned = await PlanImportAsync(into, folder, cancellationToken).ConfigureAwait(false);
-                }
-                catch (ImportFolderException refused)
-                {
-                    // A detail can carry a file's name or a name: from the folder: drawn by the shared rule (infosec 3e, L-3).
-                    return new ImportRefused(refused.Reason, refused.Detail is null ? null : Shown(refused.Detail));
-                }
+                DropScratch(held.Source);
+            }
+        }
 
-                if (planned.Plan.Agents.Count == 0 && planned.Plan.Skills.Count == 0)
-                {
-                    // The folder the person picked, as their path, the home folder as ~ (DQ-106).
-                    return new ImportRefused(ImportRefusal.NothingToImport, Shown(PickedPath(folder)));
-                }
+        // One held preview per place (infosec 3c, L-4): a new preview drops the one before it.
+        foreach ((string id, HeldImport held) in _imports)
+        {
+            if (held.Into == into && _imports.TryRemove(id, out _))
+            {
+                DropScratch(held.Source);
+            }
+        }
 
-                DateTimeOffset now = time.GetUtcNow();
-                foreach ((string id, HeldImport held) in _imports)
-                {
-                    if (now - held.At > PreviewLifetime)
-                    {
-                        _imports.TryRemove(id, out _);
-                    }
-                }
-
-                // One held preview per place (infosec 3c, L-4): a new preview drops the one before it.
-                foreach ((string id, HeldImport held) in _imports)
-                {
-                    if (held.Into == into)
-                    {
-                        _imports.TryRemove(id, out _);
-                    }
-                }
-
-                string previewId = Guid.CreateVersion7(now).ToString("N");
-                _imports[previewId] = new HeldImport(into, folder, planned, now);
-                List<string> agents = [.. planned.Writes(skill: false)];
-                List<string> skills = [.. planned.Writes(skill: true)];
-                ImportPreviewed(logger, agents.Count, skills.Count, planned.Notices.Count, planned.Plan.ConflictLines);
-                return (ImportPreviewResult)new ImportPreview(
-                    previewId, Shown(planned.Plan.From), planned.Target, planned.ProjectName, [.. agents.Select(Shown)], [.. skills.Select(Shown)],
-                    [.. planned.Notices.Select(notice => notice with { Name = Shown(notice.Name), Detail = notice.Detail is null ? null : Shown(notice.Detail) })],
-                    planned.Plan.ConflictLines, skills.Contains(ClaudeFormat.SharedSkill, StringComparer.Ordinal) ? ClaudeFormat.SharedSkill : null);
-            },
-            CancellationToken.None);
+        string previewId = Guid.CreateVersion7(now).ToString("N");
+        _imports[previewId] = new HeldImport(into, folder, planned, now, source);
+        List<string> agents = [.. planned.Writes(skill: false)];
+        List<string> skills = [.. planned.Writes(skill: true)];
+        ImportPreviewed(logger, agents.Count, skills.Count, planned.Notices.Count, planned.Plan.ConflictLines);
+        return (ImportPreviewResult)new ImportPreview(
+            previewId, Shown(planned.Plan.From), planned.Target, planned.ProjectName, [.. agents.Select(Shown)], [.. skills.Select(Shown)],
+            [.. planned.Notices.Select(notice => notice with { Name = Shown(notice.Name), Detail = notice.Detail is null ? null : Shown(notice.Detail) })],
+            planned.Plan.ConflictLines, skills.Contains(ClaudeFormat.SharedSkill, StringComparer.Ordinal) ? ClaudeFormat.SharedSkill : null);
     }
 
     public Task<ImportResult> ImportAsync(string previewId, bool rewrite, CancellationToken cancellationToken)
@@ -85,34 +98,51 @@ internal sealed partial class ThreadEngine
         return Task.Run(
             async () =>
             {
-                if (!_imports.TryRemove(previewId, out HeldImport? held) || time.GetUtcNow() - held.At > PreviewLifetime)
+                if (!_imports.TryRemove(previewId, out HeldImport? held))
                 {
                     return new ImportFailed(ImportRefusal.PreviewExpired);
                 }
 
-                // No command runs in the project from the target's checks to its writes (infosec 3e, M-1 (a)).
-                using IDisposable? lease = await HoldProjectAsync(
-                    held.Planned.Target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, held.Planned.Root, cancellationToken).ConfigureAwait(false);
-                Planned again;
                 try
                 {
-                    again = await PlanImportAsync(held.Into, held.Folder, cancellationToken).ConfigureAwait(false);
+                    return await ImportHeldAsync(held, rewrite, cancellationToken).ConfigureAwait(false);
                 }
-                catch (ImportFolderException refused)
+                finally
                 {
-                    return new ImportFailed(refused.Reason, refused.Detail is null ? null : Shown(refused.Detail));
+                    DropScratch(held.Source);
                 }
-
-                // The folder, or what the target holds, changed since the preview: nothing is written that the user did not see.
-                if (again.Plan.Fingerprint != held.Planned.Plan.Fingerprint || !again.Actions.SequenceEqual(held.Planned.Actions)
-                    || again.Root != held.Planned.Root)
-                {
-                    return new ImportFailed(ImportRefusal.SourceChanged);
-                }
-
-                return (ImportResult)await WriteImportAsync(again, rewrite, cancellationToken).ConfigureAwait(false);
             },
             CancellationToken.None);
+    }
+
+    private async Task<ImportResult> ImportHeldAsync(HeldImport held, bool rewrite, CancellationToken cancellationToken)
+    {
+        if (time.GetUtcNow() - held.At > PreviewLifetime)
+        {
+            return new ImportFailed(ImportRefusal.PreviewExpired);
+        }
+
+        // No command runs in the project from the target's checks to its writes (infosec 3e, M-1 (a)).
+        using IDisposable? lease = await HoldProjectAsync(
+            held.Planned.Target == ImportTarget.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, held.Planned.Root, cancellationToken).ConfigureAwait(false);
+        Planned again;
+        try
+        {
+            again = WithSource(await PlanImportAsync(held.Into, held.Folder, cancellationToken).ConfigureAwait(false), held.Source);
+        }
+        catch (ImportFolderException refused)
+        {
+            return new ImportFailed(refused.Reason, refused.Detail is null ? null : Shown(refused.Detail));
+        }
+
+        // The folder, or what the target holds, changed since the preview: nothing is written that the user did not see.
+        if (again.Plan.Fingerprint != held.Planned.Plan.Fingerprint || !again.Actions.SequenceEqual(held.Planned.Actions)
+            || again.Root != held.Planned.Root)
+        {
+            return new ImportFailed(ImportRefusal.SourceChanged);
+        }
+
+        return await WriteImportAsync(again, rewrite, held.Source, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Plans the import and decides, for each planned agent and skill, what the writer does with the target's file.</summary>
@@ -164,7 +194,7 @@ internal sealed partial class ThreadEngine
         return new Planned(plan, root, target, projectName, actions, notices);
     }
 
-    private async Task<ImportResult> WriteImportAsync(Planned planned, bool rewrite, CancellationToken cancellationToken)
+    private async Task<ImportResult> WriteImportAsync(Planned planned, bool rewrite, ImportSourceNote? source, CancellationToken cancellationToken)
     {
         string root = planned.Root;
         List<WriteOp> ops = [];
@@ -195,7 +225,10 @@ internal sealed partial class ThreadEngine
                 string? replacing = planned.IsUpdate(skill.Name, skill: true) ? writtenHashes.GetValueOrDefault(ImportWriter.SkillTarget(root, skill.Name)) : null;
                 string hash = await ImportWriter.WriteSkillAsync(
                     root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing, cancellationToken).ConfigureAwait(false);
-                ops.Add(new SetImportOrigin(new ImportOriginRecord(ImportWriter.SkillTarget(root, skill.Name), OriginSkill, skill.Source, skill.SourceHash, hash, rewrite, now)));
+                ops.Add(new SetImportOrigin(source is null
+                    ? new ImportOriginRecord(ImportWriter.SkillTarget(root, skill.Name), OriginSkill, skill.Source, skill.SourceHash, hash, rewrite, now)
+                    : new ImportOriginRecord(
+                        ImportWriter.SkillTarget(root, skill.Name), OriginSkill, source.Recorded, skill.SourceHash, hash, rewrite, now, source.Kind, source.Commit, source.Folder)));
                 skills.Add(skill.Name);
             }
 
@@ -282,5 +315,5 @@ internal sealed partial class ThreadEngine
             Actions.Any(action => action.Name == name && action.Skill == skill && action.Action is ImportAction.Update);
     }
 
-    private sealed record HeldImport(ThreadSource Into, string Folder, Planned Planned, DateTimeOffset At);
+    private sealed record HeldImport(ThreadSource Into, string Folder, Planned Planned, DateTimeOffset At, ImportSourceNote? Source);
 }

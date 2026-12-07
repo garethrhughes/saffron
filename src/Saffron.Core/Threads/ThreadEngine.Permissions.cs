@@ -156,7 +156,7 @@ internal sealed partial class ThreadEngine
 
             List<WriteOp> ops = [];
             OpenToolCall call = entry.OpenCalls.TryGetValue(request.CallId, out OpenToolCall? open) ? open : OpenCallFromRequest(entry, stepExecutionId, request, blob, ops);
-            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable);
+            evaluation = PermissionEngine.Evaluate(request, granted, entry.Rules ?? [], commandsUnavailable, AskFolders(entry));
             if (evaluation.Outcome == PermissionOutcome.Ask)
             {
                 StoredEvent asked = NewEvent(
@@ -167,7 +167,7 @@ internal sealed partial class ThreadEngine
                     stepExecutionId, refSeq: call.Seq);
                 ops.Add(new AppendEvent(asked));
                 ApprovalCard card = new(
-                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Offer!.Kind),
+                    asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), request.Reason, PermissionRules.SentenceFor(evaluation.Rule, evaluation.Offer!.Kind),
                     evaluation.Offer.Kind, OfferLabel: null, MoreWaiting: 0);
                 pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), NotificationPrefix + entry.Id + "-" + asked.Seq);
                 entry.Pending.Add(pending);

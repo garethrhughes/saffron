@@ -98,7 +98,7 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 /// The Workspace destination: the side panel's lists and footer, and the one thing the main region shows
 /// (a new thread, or an open one). Everything comes from <see cref="IWorkspaceService"/> as batches.
 /// </summary>
-public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
+public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, Agents.ISkillSources
 {
     public const string NewThreadRowText = "New thread";
     private const string NotConnectedText = "Not connected";
@@ -112,6 +112,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     private readonly IWorkspaceService _workspace;
     private readonly ThreadServices _services;
     private readonly IFolderPicker _folders;
+    private readonly IFileChooser? _files;
     private readonly RelayCommand<SidePanelEntry> _select;
     private Subscription? _subscription;
     private IDisposable? _openFolderKey;
@@ -121,12 +122,14 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     private bool _hasSnapshot;
     private MachineNoticeKind? _noticeShowing;
 
-    public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders)
+    /// <param name="files">The file chooser for a skill's package and Export (feature 0012); the folder chooser's own when it is one too.</param>
+    public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders, IFileChooser? files = null)
     {
         _workspace = workspace;
         _services = services;
-        Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync);
         _folders = folders;
+        _files = files ?? folders as IFileChooser;
+        Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync, this);
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         OpenFolderKeyCap = services.Keyboard.Describe(OpenFolderChord);
         services.Providers.Changed += OnProvidersChanged;
@@ -313,9 +316,72 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
     /// The import's flow for any caller (the agent list, the Agents and skills destination): true when something was
     /// imported. Whatever goes wrong is said in a dialog with its reason, never an exception's message (infosec 3c, L-1).
     /// </summary>
-    public async Task<bool> ImportFromFolderAsync(ThreadSource into)
+    public Task<bool> ImportFromFolderAsync(ThreadSource into)
     {
         ArgumentNullException.ThrowIfNull(into);
+        return RunImportAsync(
+            into,
+            async () => await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false) is string folder
+                ? await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false)
+                : null,
+            fromFolder: true);
+    }
+
+    /// <summary>A skill from a <c>.zip</c> or <c>.skill</c> package (feature 0012, section 2): the file chooser, then the same preview and import.</summary>
+    public Task<bool> ImportFromFileAsync(ThreadSource into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        return RunImportAsync(
+            into,
+            async () => _files is not null && await _files.PickFileAsync(CancellationToken.None).ConfigureAwait(false) is string file
+                ? await Task.Run(() => _services.Threads.PreviewSkillPackageImportAsync(into, file, CancellationToken.None)).ConfigureAwait(false)
+                : null,
+            fromFolder: false);
+    }
+
+    /// <summary>A skill from a public https Git address, in a folder inside it or at its top (feature 0012, section 3).</summary>
+    public Task<bool> ImportFromGitAsync(ThreadSource into, string address, string? folder)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        ArgumentNullException.ThrowIfNull(address);
+        return RunImportAsync(into, Once(() => _services.Threads.PreviewSkillGitImportAsync(into, address, folder, CancellationToken.None)), fromFolder: false);
+    }
+
+    /// <summary>Import again to update (feature 0012, section 4): the same source, the same preview and import.</summary>
+    public Task<bool> ImportAgainAsync(ThreadSource place, DefinitionRef skill)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(skill);
+        ThreadSource into = skill.Origin == AgentOrigin.EveryProject ? new ScratchpadSource() : place;
+        return RunImportAsync(into, Once(() => _services.Threads.PreviewImportAgainAsync(place, skill, CancellationToken.None)), fromFolder: false);
+    }
+
+    /// <summary>Where Export writes: the file chooser's save, starting from <paramref name="suggestedName"/>; null when cancelled.</summary>
+    public async Task<string?> PickExportFileAsync(string suggestedName) =>
+        _files is null ? null : await _files.PickSaveFileAsync(suggestedName, CancellationToken.None).ConfigureAwait(false);
+
+    /// <summary>A preview asked for once: Pick another, from a source that has no chooser, ends the flow.</summary>
+    private static Func<Task<ImportPreviewResult?>> Once(Func<Task<ImportPreviewResult>> preview)
+    {
+        bool asked = false;
+        return async () =>
+        {
+            if (asked)
+            {
+                return null;
+            }
+
+            asked = true;
+            return await Task.Run(preview).ConfigureAwait(false);
+        };
+    }
+
+    /// <summary>
+    /// The preview, its dialog and the import as the user answers, for any source; <paramref name="next"/> chooses and
+    /// previews again for "Pick another…", null when the user cancelled the chooser.
+    /// </summary>
+    private async Task<bool> RunImportAsync(ThreadSource into, Func<Task<ImportPreviewResult?>> next, bool fromFolder)
+    {
         if (Interlocked.Exchange(ref _picking, 1) == 1)
         {
             return false;
@@ -330,16 +396,14 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
             // "Pick another folder…" (DQ-87) opens the picker again; any other answer ends the loop.
             while (choice == ImportChoice.PickAnother)
             {
-                string? folder = await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(false);
-                if (folder is null)
+                if (await next().ConfigureAwait(false) is not ImportPreviewResult result)
                 {
                     return false;
                 }
 
-                ImportPreviewResult result = await Task.Run(() => _services.Threads.PreviewImportAsync(into, folder, CancellationToken.None)).ConfigureAwait(false);
                 DialogRequest dialog = result is ImportPreview previewed
                     ? ImportSentences.PreviewDialog(previewed)
-                    : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target);
+                    : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target, fromFolder);
                 preview = result as ImportPreview;
                 choice = ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
             }
@@ -354,7 +418,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
             ImportResult done = await Task.Run(() => _services.Threads.ImportAsync(previewId, rewrite, CancellationToken.None)).ConfigureAwait(false);
             if (done is ImportFailed failed)
             {
-                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target)).ConfigureAwait(false);
+                await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(failed.Reason, failed.Detail, target, fromFolder)).ConfigureAwait(false);
                 return false;
             }
 
@@ -364,7 +428,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable
         catch (Exception)
 #pragma warning restore CA1031
         {
-            await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(ImportRefusal.FolderUnreadable, null, target)).ConfigureAwait(false);
+            await Dialogs.ShowFromAnyThreadAsync(_services.Ui, ImportSentences.RefusedDialog(ImportRefusal.FolderUnreadable, null, target, fromFolder)).ConfigureAwait(false);
             return false;
         }
         finally

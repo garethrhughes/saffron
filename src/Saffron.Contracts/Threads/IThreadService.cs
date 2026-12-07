@@ -92,6 +92,30 @@ public interface IThreadService
     /// <summary>Makes the empty file <paramref name="file"/> inside the skill's folder, with its folders (feature 0011).</summary>
     Task<DefinitionSaveResult> AddSkillFileAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken);
 
+    /// <summary>What importing the one skill in the <c>.zip</c> or <c>.skill</c> package <paramref name="file"/> would do (feature 0012, section 2). Writes nothing in the place.</summary>
+    Task<ImportPreviewResult> PreviewSkillPackageImportAsync(ThreadSource into, string file, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What importing the skill at the public https <paramref name="address"/>, in <paramref name="folder"/> inside the
+    /// repository (null for its top), would do (feature 0012, section 3). Clones; writes nothing in the place.
+    /// </summary>
+    Task<ImportPreviewResult> PreviewSkillGitImportAsync(ThreadSource into, string address, string? folder, CancellationToken cancellationToken);
+
+    /// <summary>Previews importing <paramref name="skill"/> again from the source its import record names (feature 0012, section 4).</summary>
+    Task<ImportPreviewResult> PreviewImportAgainAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken);
+
+    /// <summary>Writes the skill's folder to the <c>.zip</c> <paramref name="file"/> (feature 0012, section 5).</summary>
+    Task<SkillExportResult> ExportSkillAsync(ThreadSource place, DefinitionRef skill, string file, CancellationToken cancellationToken);
+
+    /// <summary>Copies the skill as <c>&lt;name&gt;-copy</c> (then <c>-copy-2</c>…) with its <c>name:</c> rewritten (feature 0012, section 6).</summary>
+    Task<DefinitionSaveResult> DuplicateSkillAsync(ThreadSource place, DefinitionRef skill, CancellationToken cancellationToken);
+
+    /// <summary>Adds the skill to the agent <paramref name="agent"/>'s <c>skills:</c> through the agent save path (feature 0012, section 7).</summary>
+    Task<DefinitionSaveResult> AddSkillToAgentAsync(ThreadSource place, DefinitionRef skill, string agent, CancellationToken cancellationToken);
+
+    /// <summary>Writes Safety's <c>scripts:</c> line into the skill's <c>SKILL.md</c> (feature 0012, section 8).</summary>
+    Task<DefinitionSaveResult> SetSkillScriptsAskAsync(ThreadSource place, DefinitionRef skill, bool ask, CancellationToken cancellationToken);
+
     /// <summary>Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working.</summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 

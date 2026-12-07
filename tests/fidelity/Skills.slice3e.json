@@ -91,6 +91,41 @@
     {
       "id": "button:From a folder",
       "reference": "button:From a folderAny folder with a SKILL.md in it"
+    },
+    {
+      "id": "button:Duplicate"
+    },
+    {
+      "id": "button:Export"
+    },
+    {
+      "id": "button:Add",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "button:From a file",
+      "reference": "button:From a fileA .zip or .skill package"
+    },
+    {
+      "id": "button:From a Git address",
+      "reference": "button:From a Git addressA repository, or a folder insi"
+    },
+    {
+      "id": "h2:Where this one came from"
+    },
+    {
+      "id": "button:Import again to update"
+    },
+    {
+      "id": "h2:Safety"
+    },
+    {
+      "id": "button:switch",
+      "reference": "button:"
     }
   ]
 }

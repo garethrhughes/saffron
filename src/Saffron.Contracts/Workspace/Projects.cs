@@ -41,3 +41,16 @@ public interface IFolderPicker
     /// <summary>The chosen folder's absolute path, or null when cancelled or unavailable.</summary>
     Task<string?> PickFolderAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// The OS file chooser (feature 0012): a file to open, and a file to save under a suggested name. Implemented by the platform;
+/// the UI passes the path on and never reads or writes it.
+/// </summary>
+public interface IFileChooser
+{
+    /// <summary>The chosen file's absolute path, or null when cancelled or unavailable.</summary>
+    Task<string?> PickFileAsync(CancellationToken cancellationToken);
+
+    /// <summary>The absolute path to save to, starting from <paramref name="suggestedName"/>, or null when cancelled or unavailable.</summary>
+    Task<string?> PickSaveFileAsync(string suggestedName, CancellationToken cancellationToken);
+}

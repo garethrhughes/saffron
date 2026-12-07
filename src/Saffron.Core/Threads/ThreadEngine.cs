@@ -73,6 +73,8 @@ internal sealed partial class ThreadEngine(
     /// <summary>Loads the threads, and ends as failed and retryable whatever was running when the app last died (section 3.3).</summary>
     public async Task LoadAsync(WorkspaceSelection selection, CancellationToken cancellationToken)
     {
+        // A preview of a package or a clone held when the app last stopped is gone with it (feature 0012, section 1).
+        DropEveryScratch();
         IReadOnlyList<ThreadRecord> records = await store.ReadThreadsAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<InFlightMessage> inFlight = await store.ReadInFlightAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<string, long> highest = await store.ReadHighestSeqAsync(cancellationToken).ConfigureAwait(false);

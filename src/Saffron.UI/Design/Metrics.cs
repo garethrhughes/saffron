@@ -1050,6 +1050,36 @@ public static class Metrics
         public static readonly Thickness FileRowPadding = new(FileRowPaddingHorizontal, FileRowPaddingVertical);
         public static readonly Thickness AddFileMargin = new(0, AddFileMarginTop, 0, 0);
         public static readonly Thickness OptionPadding = new(OptionPaddingHorizontal, OptionPaddingVertical);
+
+        /// <summary>The Add chip (feature 0012): the carried chips' shape with a dashed text-secondary border.</summary>
+        public const double AddChipDash = 3;
+
+        /// <summary>Safety's row (Skills.dc.html line 132): the words, 12 to the switch; the title and sentence 2 apart.</summary>
+        public const double SafetyRowGap = 12;
+        public const double SafetyTextGap = 2;
+
+        /// <summary>The switch: 34 by 20, a 16 px thumb inside 2 px of padding, both round.</summary>
+        public const double SwitchWidth = 34;
+        public const double SwitchHeight = 20;
+        public const double SwitchThumb = 16;
+        public const double SwitchInset = 2;
+        public const double SwitchRadius = SwitchHeight / 2;
+        public const double SwitchThumbRadius = SwitchThumb / 2;
+
+        /// <summary>The Git address boxes under From a Git address (DQ-116): 8 apart, as the import's options.</summary>
+        public const double GitBoxGap = ImportGap;
+
+        /// <summary>The aside's 11 px section labels are 16 tall in the frame (normal line height); GTK draws the line 15.</summary>
+        public const double SectionLabelHeight = 16;
+
+        /// <summary>
+        /// Duplicate to Export: the frame's 12, less the pixel GTK adds by rounding each button's width up to a whole pixel
+        /// (84.x and 66.x in the frame), so the pair keeps the frame's left edge.
+        /// </summary>
+        public const double HeaderButtonGap = Agents.HeaderGap - 1;
+
+        public static readonly Thickness SwitchPadding = new(SwitchInset);
+        public static readonly Microsoft.Maui.Controls.DoubleCollection AddChipDashes = [AddChipDash, AddChipDash];
     }
 
     public static class Providers

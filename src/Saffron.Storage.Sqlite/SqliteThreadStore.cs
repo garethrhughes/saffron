@@ -19,6 +19,9 @@ namespace Saffron.Storage.Sqlite;
 public sealed partial class SqliteThreadStore : IThreadStore
 {
     private const int SqliteError = 1;
+    private const string ImportSourceFolder = "folder";
+    private const string ImportSourceFile = "file";
+    private const string ImportSourceGit = "git";
     private const string MatchPrefix = "prefix";
     private const string MatchExact = "exact";
     private const string KindWorktree = "worktree";
@@ -274,7 +277,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         {
             using SqliteCommand command = connection.CreateCommand();
             // A prefix match by substr, not LIKE: a path may hold % or _.
-            command.CommandText = "SELECT target, kind, source, source_hash, written_hash, rewritten, imported_at FROM definition_import WHERE substr(target, 1, length($root)) = $root ORDER BY target";
+            command.CommandText = "SELECT target, kind, source, source_hash, written_hash, rewritten, imported_at, source_kind, source_commit, source_folder FROM definition_import WHERE substr(target, 1, length($root)) = $root ORDER BY target";
             command.Parameters.AddWithValue("$root", root);
             using SqliteDataReader reader = command.ExecuteReader();
             List<ImportOriginRecord> origins = [];
@@ -282,7 +285,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
             {
                 origins.Add(new ImportOriginRecord(
                     reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetInt64(5) == 1,
-                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))));
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
+                    reader.GetString(7) switch { ImportSourceFile => ImportSourceKind.File, ImportSourceGit => ImportSourceKind.Git, _ => ImportSourceKind.Folder },
+                    reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9)));
             }
 
             return (IReadOnlyList<ImportOriginRecord>)origins;
@@ -810,8 +815,10 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case SetImportOrigin { Origin: var origin }:
                 Execute(
                     transaction,
-                    "INSERT INTO definition_import (target, kind, source, source_hash, written_hash, rewritten, imported_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (target) DO UPDATE SET kind = excluded.kind, source = excluded.source, source_hash = excluded.source_hash, written_hash = excluded.written_hash, rewritten = excluded.rewritten, imported_at = excluded.imported_at",
-                    origin.Target, origin.Kind, origin.Source, origin.SourceHash, origin.WrittenHash, origin.Rewritten ? 1 : 0, origin.ImportedAt.ToUnixTimeMilliseconds());
+                    "INSERT INTO definition_import (target, kind, source, source_hash, written_hash, rewritten, imported_at, source_kind, source_commit, source_folder) VALUES ($a, $b, $c, $d, $e, $f, $g, $h, $i, $j) ON CONFLICT (target) DO UPDATE SET kind = excluded.kind, source = excluded.source, source_hash = excluded.source_hash, written_hash = excluded.written_hash, rewritten = excluded.rewritten, imported_at = excluded.imported_at, source_kind = excluded.source_kind, source_commit = excluded.source_commit, source_folder = excluded.source_folder",
+                    origin.Target, origin.Kind, origin.Source, origin.SourceHash, origin.WrittenHash, origin.Rewritten ? 1 : 0, origin.ImportedAt.ToUnixTimeMilliseconds(),
+                    origin.SourceKind switch { ImportSourceKind.File => ImportSourceFile, ImportSourceKind.Git => ImportSourceGit, _ => ImportSourceFolder },
+                    origin.SourceCommit, origin.SourceFolder);
                 break;
             case ForgetImportOrigin forgetOrigin:
                 Execute(transaction, "DELETE FROM definition_import WHERE target = $a", forgetOrigin.Target);

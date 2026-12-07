@@ -81,7 +81,11 @@ public static class GitEnvironment
     /// <param name="readOnly">True for a command that only reads: git takes no optional lock (no index refresh).</param>
     /// <param name="localFilterDrivers">Drivers found in the repository's local or worktree configuration; for a store call, in any scope.</param>
     /// <param name="store">Set for a call on a thread's snapshot store: its pairs and variables are added (feature 0005, section 3.2).</param>
-    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null)
+    /// <param name="isolated">
+    /// A clone of a skill's repository (feature 0012, section 3): neither the user's global config nor the system's is read
+    /// (no stored credential helper, <c>insteadOf</c>, proxy or header), no LFS smudge, and no protocol a user rule allows.
+    /// </param>
+    public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, bool isolated = false)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -104,6 +108,14 @@ public static class GitEnvironment
         }
 
         List<KeyValuePair<string, string>> pairs = [.. FixedPairs];
+        if (isolated)
+        {
+            environment[GlobalConfigVariable] = NoFile;
+            environment[NoSystemConfigVariable] = "1";
+            environment["GIT_LFS_SKIP_SMUDGE"] = "1";
+            environment["GIT_PROTOCOL_FROM_USER"] = "0";
+        }
+
         if (store is not null)
         {
             // Z2d-5: /etc/gitattributes plays no part; core.attributesFile does not cover it.

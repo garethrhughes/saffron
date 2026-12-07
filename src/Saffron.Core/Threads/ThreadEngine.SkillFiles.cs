@@ -88,7 +88,7 @@ internal sealed partial class ThreadEngine
                     List<string> carriedBy = [.. agents
                         .Where(agent => agent.State == AgentListingState.Ready && (agent.Skills ?? []).Contains(new SkillUse(skill.Name, root)))
                         .Select(agent => agent.Name)];
-                    return new SkillFolder(skill, ShownFolder(skill), files, carriedBy);
+                    return await WithManagerAsync(place, new SkillFolder(skill, ShownFolder(skill), files, carriedBy), folder, agents, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
                 {

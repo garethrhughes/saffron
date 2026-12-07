@@ -59,6 +59,13 @@ public static class SkillParser
 {
     public const string FileName = "SKILL.md";
 
+    /// <summary>Safety's line (feature 0012, section 8): <c>scripts: ask</c>, the default, or <c>scripts: run</c>.</summary>
+    public const string ScriptsKey = "scripts";
+
+    public const string ScriptsAsk = "ask";
+
+    public const string ScriptsRun = "run";
+
     /// <summary>Parses the <c>SKILL.md</c> of the folder <paramref name="folderName"/>. Throws <see cref="DefinitionFormatException"/>.</summary>
     public static SkillDefinition Parse(IYamlReader reader, string folderName, string text)
     {
@@ -66,7 +73,18 @@ public static class SkillParser
         string name = front.RequiredText("name", 64);
         AgentParser.CheckName(name, folderName, "folder");
         string description = front.RequiredText("description", AgentParser.MaxDescriptionLength);
+        bool asks = true;
+        if (front.Value(ScriptsKey) is { } scripts)
+        {
+            asks = FrontMatter.Text(scripts, ScriptsKey, 8) switch
+            {
+                ScriptsAsk => true,
+                ScriptsRun => false,
+                _ => throw new DefinitionFormatException(FrontMatter.FileLine(scripts), $"{ScriptsKey} is {ScriptsAsk} or {ScriptsRun}."),
+            };
+        }
+
         front.RefuseUnknownKeys();
-        return new SkillDefinition(name, description, front.Body);
+        return new SkillDefinition(name, description, front.Body, asks);
     }
 }
