@@ -9,6 +9,7 @@ namespace Saffron.UI.Threads;
 public sealed partial class ThreadView : ContentView
 {
     private readonly PanelViewSwitch _changesSwitch = new();
+    private readonly PanelCloseButton _changesClose = new();
     private readonly Dictionary<string, double> _lastWidths = [];
     private ThreadViewModel? _thread;
     private bool _fitQueued;
@@ -17,8 +18,10 @@ public sealed partial class ThreadView : ContentView
     {
         InitializeComponent();
         ChangesPanel.ViewSwitch = _changesSwitch;
-        ChangesPanel.LeaveRequested += () => Composer.FocusInput();
-        EventsPanel.LeaveRequested += () => Composer.FocusInput();
+        ChangesPanel.CloseButton = _changesClose;
+        OverlayShadowBox.Shadow = OverlayShadow();
+        ChangesPanel.LeaveRequested += LeavePanel;
+        EventsPanel.LeaveRequested += LeavePanel;
     }
 
     protected override void OnBindingContextChanged()
@@ -39,6 +42,7 @@ public sealed partial class ThreadView : ContentView
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
         _changesSwitch.BindingContext = _thread;
+        _changesClose.BindingContext = _thread;
         ShowPanel();
         QueueFit();
     }
@@ -65,6 +69,11 @@ public sealed partial class ThreadView : ContentView
         }
 
         RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowWidth(), Metrics.DiffPanel.Width);
+        if (_thread is not null && Width > 0)
+        {
+            _thread.PanelOverlays = placement.Overlays;
+        }
+
         bool open = changes || events;
         double column = open && !placement.Overlays && Width > 0 ? placement.Width : 0;
         if (PanelColumn.Width.Value != column)
@@ -74,16 +83,39 @@ public sealed partial class ThreadView : ContentView
 
         Place(ChangesPanel, placement);
         Place(EventsPanel, placement);
+        OverlayShadowLayer.IsVisible = open && placement.Overlays;
+        OverlayShadowBox.WidthRequest = placement.Width;
         ChangesPanel.IsVisible = changes;
         EventsPanel.IsVisible = events;
     }
 
+    // Over the thread (DQ-91): no scrim, so the thread stays live and a click on it leaves the panel open; a shadow on
+    // the left edge only, beside the 1 px border (OverlayShadowLayer). Widening the window past 1180 docks it again at its width.
     private static void Place(View panel, RightPanelPlacement placement)
     {
         Grid.SetColumn(panel, placement.Overlays ? 0 : 1);
         Grid.SetColumnSpan(panel, placement.Overlays ? 2 : 1);
         panel.HorizontalOptions = placement.Overlays ? LayoutOptions.End : LayoutOptions.Fill;
         panel.WidthRequest = placement.Overlays ? placement.Width : -1;
+    }
+
+    private static Shadow OverlayShadow()
+    {
+        Shadow shadow = new()
+        {
+            Offset = new Microsoft.Maui.Graphics.Point(Metrics.DiffPanel.OverlayShadowOffsetX, 0),
+            Radius = (float)Metrics.DiffPanel.OverlayShadowBlur,
+            Opacity = 1,
+        };
+        shadow.SetDynamicResource(Shadow.BrushProperty, "Color.PopShadow");
+        return shadow;
+    }
+
+    // Escape in the panel: focus goes back to the composer, and the panel over the thread closes (DQ-91).
+    private void LeavePanel()
+    {
+        _thread?.LeavePanel();
+        Composer.FocusInput();
     }
 
     // The window's width: the page's, the outermost element that has one.

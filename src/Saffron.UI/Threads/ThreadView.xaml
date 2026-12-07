@@ -203,6 +203,14 @@
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
         </Grid>
 
+        <!-- DQ-91 (Details): the panel over the thread casts a shadow on its left edge only. It is drawn by a box under
+             the panel, in a layer clipped to the rows under the header (the frame's container clips it there too) that
+             takes no input, so the thread stays live under and beside it. -->
+        <Grid Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="OverlayShadowLayer" IsClippedToBounds="True"
+              InputTransparent="True" IsVisible="False" AutomationProperties.IsInAccessibleTree="False">
+            <Border x:Name="OverlayShadowBox" StrokeThickness="0" HorizontalOptions="End"
+                    BackgroundColor="{DynamicResource Color.Surface}" />
+        </Grid>
         <g:ChangesView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="ChangesPanel"
                        BindingContext="{Binding Changes}" IsVisible="False" />
         <t:EventsView Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />

@@ -1,6 +1,6 @@
 {
   "frame": "Main at the minimum window",
-  "note": "DQ-71 and DQ-81 (DELTA-2026-12-07), on the thread-with-changes fixture at 960 by 640: the thread region keeps the window's width beside the rail and the side panel, and the window being under 1180 wide the Changes panel keeps its 420 and lies over the thread at the right edge, running to the foot; its header row is laid out as at the design size. Compared with tests/fidelity/MainMinimum.reference.json, which is that answer written as boxes (the view switch 17 in from the panel's left edge as Main draws it, the scope group and its buttons at the frame's sizes, anchored 16 from the right edge), not a frame. A regression guard written from the design's own rule, NOT a designer frame: a pass here says the build follows the answer as written, never that the designer drew it. Every box is judged on every edge (review R4 of slice 2d: nothing here is exempt).",
+  "note": "DQ-71 and DQ-81 (DELTA-2026-12-07), on the thread-with-changes fixture at 960 by 640: the thread region keeps the window's width beside the rail and the side panel, and the window being under 1180 wide the Changes panel keeps its 420 and lies over the thread at the right edge, running to the foot; its header row is laid out as at the design size. Compared with tests/fidelity/MainMinimum.reference.json, which is that answer written as boxes (the view switch 17 in from the panel's left edge as Main draws it, the scope group and its buttons at the frame's sizes, anchored 10 before the close button of the panel over the thread, which is 16 from the right edge (DQ-91)), not a frame. A regression guard written from the design's own rule, NOT a designer frame: a pass here says the build follows the answer as written, never that the designer drew it. Every box is judged on every edge (review R4 of slice 2d: nothing here is exempt).",
   "elements": [
     {
       "id": "main",
@@ -20,6 +20,9 @@
     },
     {
       "id": "button:Whole thread"
+    },
+    {
+      "id": "button:Close the panel"
     }
   ]
 }

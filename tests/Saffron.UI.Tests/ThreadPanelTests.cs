@@ -70,6 +70,44 @@ public sealed class ThreadPanelTests
     }
 
     [Fact]
+    public void Escape_inside_the_panel_over_the_thread_closes_it()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        thread.PanelOverlays = true;
+        thread.ToggleChangesCommand.Execute(null);
+
+        thread.LeavePanel();
+
+        thread.IsPanelOpen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Escape_inside_the_docked_panel_leaves_it_open()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        thread.ToggleEventsCommand.Execute(null);
+
+        thread.LeavePanel();
+
+        thread.IsEventsOpen.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_panels_close_button_closes_it_from_either_view()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        thread.PanelOverlays = true;
+        thread.ToggleEventsCommand.Execute(null);
+
+        thread.ClosePanelCommand.Execute(null);
+
+        thread.IsPanelOpen.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task The_changes_view_asks_for_nothing_while_the_events_view_is_shown()
     {
         using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);

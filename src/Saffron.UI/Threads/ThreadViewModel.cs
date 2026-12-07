@@ -390,6 +390,29 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleEvents() => Toggle(ThreadPanelView.Events);
 
+    /// <summary>
+    /// The right-hand panel lies over the thread, in a window under 1180 wide (DQ-71, DQ-91): it has a close button, and
+    /// Escape inside it closes it. The view sets it from the window's width.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool PanelOverlays { get; set; }
+
+    /// <summary>The close button of the panel over the thread (DQ-91; Details).</summary>
+    [RelayCommand]
+    private void ClosePanel() => ChangesPanel.IsOpen = false;
+
+    /// <summary>
+    /// Escape with focus in the panel: focus goes back to the composer (feature 0005, section 10.4), and the panel over
+    /// the thread closes with it (DQ-91). The docked panel stays open.
+    /// </summary>
+    public void LeavePanel()
+    {
+        if (PanelOverlays)
+        {
+            ChangesPanel.IsOpen = false;
+        }
+    }
+
     /// <summary>The segmented control at the panel's top: switches the view, never closes the panel.</summary>
     [RelayCommand]
     private void ShowChangesView() => ChangesPanel.View = ThreadPanelView.Changes;

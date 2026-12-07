@@ -751,6 +751,15 @@ public static class Metrics
         /// <summary>DQ-71, DQ-81: in a window narrower than this the panel overlays the thread instead of squeezing it.</summary>
         public const double OverlayBelowWindowWidth = 1180;
 
+        /// <summary>DQ-91 (Details): over the thread, a shadow on the left edge only, -12 0 32 pop-shadow, beside its border.</summary>
+        public const double OverlayShadowOffsetX = -12;
+        public const double OverlayShadowBlur = 32;
+
+        /// <summary>DQ-91 (Details): over the thread, a close button at the header's right, 26 by 26, radius 6, a 13 cross at 2.2 in text-secondary.</summary>
+        public const double CloseButtonSize = 26;
+        public const double CloseIconSize = 13;
+        public const double CloseIconStroke = 2.2;
+
         public const double HeaderPaddingVertical = 12;
         public const double HeaderPaddingHorizontal = 16;
         public const double HeaderGap = 10;

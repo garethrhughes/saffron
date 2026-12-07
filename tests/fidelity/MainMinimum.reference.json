@@ -1,6 +1,6 @@
 {
  "frame": "Main at the minimum window (no frame: DQ-71 and DQ-81, answered 2026-12-07)",
- "title": "The Changes panel at 960 by 640, from the answer to DQ-71 and DQ-81 (DELTA-2026-12-07): rail 56, side panel 248, thread region 656; the panel keeps its 420 (360 to 640) and, the window being under 1180, overlays the thread at its right edge",
+ "title": "The Changes panel at 960 by 640, from the answer to DQ-71 and DQ-81 (DELTA-2026-12-07): rail 56, side panel 248, thread region 656; the panel keeps its 420 (360 to 640) and, the window being under 1180, overlays the thread at its right edge; over the thread its header row ends in the close button (DQ-91, Details: 26 by 26), 16 from the right edge and 10 after the scope group",
  "viewport": {
   "w": 960,
   "h": 640
@@ -34,7 +34,7 @@
   {
    "tag": "div",
    "label": "Diff scope",
-   "x": 770.5,
+   "x": 734.5,
    "y": 114,
    "w": 173.5,
    "h": 27.5
@@ -42,7 +42,7 @@
   {
    "tag": "button",
    "label": "This round",
-   "x": 772.5,
+   "x": 736.5,
    "y": 116,
    "w": 76.5,
    "h": 23.5
@@ -50,10 +50,18 @@
   {
    "tag": "button",
    "label": "Whole thread",
-   "x": 850.5,
+   "x": 814.5,
    "y": 116,
    "w": 91.5,
    "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Close the panel",
+   "x": 918,
+   "y": 114.75,
+   "w": 26,
+   "h": 26
   }
  ]
 }
