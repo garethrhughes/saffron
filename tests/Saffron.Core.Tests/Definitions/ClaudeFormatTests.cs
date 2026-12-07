@@ -299,6 +299,22 @@ public sealed class ClaudeFormatTests
         Should.Throw<DefinitionFormatException>(() => Convert(Loose("disallowedTools:\n  - Bash\n  Write")));
     }
 
+    [Fact]
+    public void Forbidden_tools_whose_text_comes_before_list_items_are_read_as_one_value_and_refused_review_3c_minor_5()
+    {
+        Should.Throw<DefinitionFormatException>(() => Convert(Loose("disallowedTools:\n  Bash\n  - Write")))
+            .Message.ShouldContain("disallowedTools has an entry that is not a tool name.");
+    }
+
+    [Fact]
+    public void Tools_whose_text_comes_before_list_items_are_read_as_one_value_and_left_out_review_3c_minor_5()
+    {
+        ConvertedAgent converted = Convert(Loose("tools:\n  Read\n  - Write"));
+
+        Parsed(converted.Plain).Tools.ShouldBeEmpty();
+        converted.Notices.ShouldContain(new ImportNotice(ImportNoticeKind.ToolsLeftOut, "developer", "Read - Write"));
+    }
+
     [Theory]
     [InlineData("disallowedTools: Bash - Write")]
     [InlineData("disallowedTools: -Bash")]
@@ -307,6 +323,15 @@ public sealed class ClaudeFormatTests
     {
         Should.Throw<DefinitionFormatException>(() => Convert(Developer.Replace("color: green", line, StringComparison.Ordinal)))
             .Message.ShouldContain("disallowedTools");
+    }
+
+    [Theory]
+    [InlineData("disallowedTools:\n  - [Bash]\n  - {Write: x}")]
+    [InlineData("disallowedTools: [Bash, [Write]]")]
+    public void A_forbidden_tools_entry_that_is_a_list_or_a_map_refuses_the_agent_review_3c_minor_1(string keys)
+    {
+        Should.Throw<DefinitionFormatException>(() => Convert(Developer.Replace("color: green", keys, StringComparison.Ordinal)))
+            .Message.ShouldContain("disallowedTools has an entry that is not a tool name.");
     }
 
     [Theory]

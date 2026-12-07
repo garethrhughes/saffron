@@ -292,7 +292,11 @@ data inventory gains the `definition_import` row with the build.
   `key: value` lines (`LooseFrontMatterReader`), only after YAML fails to parse it and never after one of the reader's
   own refusals (alias, depth, size). Saffron's own files stay strict. The loose reading takes `- item` lines under a
   key with no value as a list (review 0001, 3c M-1: they had been glued into one value, so a block list of
-  `disallowedTools` forbade nothing); a key whose lines mix items and text is refused.
+  `disallowedTools` forbade nothing). A key whose lines mix items and text is refused only when the items come
+  first. When text comes first, later indented `- ` lines are read as more of that text: `disallowedTools` is then
+  refused as not a tool name, and in `tools` the whole run is one name Saffron does not have, left out with a notice.
+  An unindented `- ` line after text refuses the file (review 0001, minor 5). Under `disallowedTools`, an item that
+  is itself a list or a map refuses the agent too (review 0001, minor 1).
 - The vendor-words rule (`VendorWordsTests`) keeps the CLI's name out of Core, so the planner does not name the hidden
   folder: a folder with no `agents/` is read through its one hidden subfolder that has `agents/`.
 - A target root is writable only when its parent exists (a project folder, or the home folder).

@@ -154,6 +154,12 @@ internal static partial class ClaudeFormat
         HashSet<string> forbidden = new(StringComparer.Ordinal);
         if (front.Value("disallowedTools") is YamlNode disallowed)
         {
+            // ToolList keeps only plain items; a nested list or map here would otherwise drop a restriction (review 3c, minor 1).
+            if (disallowed is YamlList { Items: var items } && items.FirstOrDefault(item => item is not YamlScalar) is YamlNode nested)
+            {
+                throw new DefinitionFormatException(FrontMatter.FileLine(nested), "disallowedTools has an entry that is not a tool name.");
+            }
+
             foreach (string entry in ToolList(disallowed))
             {
                 forbidden.Add(ForbiddenTool(entry, disallowed));
