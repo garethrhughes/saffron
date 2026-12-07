@@ -1,6 +1,6 @@
 {
  "frame": "AgentsMarkdown.dc.html",
- "title": "Agents: the Markdown view",
+ "title": "Saffron agents and skills",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -178,25 +178,25 @@
   {
    "tag": "div",
    "label": "View",
-   "x": 1159.5,
+   "x": 1158,
    "y": 63.5,
-   "w": 132,
+   "w": 133.5,
    "h": 29.5
   },
   {
    "tag": "button",
    "label": "Form",
-   "x": 1161.5,
+   "x": 1160,
    "y": 65.5,
-   "w": 48,
+   "w": 48.5,
    "h": 25.5
   },
   {
    "tag": "button",
    "label": "Markdown",
-   "x": 1211.5,
+   "x": 1210.5,
    "y": 65.5,
-   "w": 78,
+   "w": 79,
    "h": 25.5
   },
   {

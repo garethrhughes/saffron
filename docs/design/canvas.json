@@ -358,6 +358,14 @@
       "w": 1440,
       "x": 1520,
       "y": 2320
+    },
+    "Details.dc.html": {
+      "h": 3260,
+      "page": "answers3",
+      "title": "Details: the overlay, tooltips, the JSON view and Git",
+      "w": 1440,
+      "x": 0,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -412,7 +420,9 @@
     "answers-heading",
     "a2-0",
     "a2-1",
-    "answers2-heading"
+    "answers2-heading",
+    "answers3-heading",
+    "a3-0"
   ],
   "notes": {
     "b-agents-0": {
@@ -759,6 +769,23 @@
       "w": 440,
       "x": 3040,
       "y": 360
+    },
+    "answers3-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers3",
+      "text": "Answers to DQ-89 to DQ-107",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a3-0": {
+      "fill": "blue",
+      "page": "answers3",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-07-design-answers-3.md by question number. Its first section lists the seven changes for the build. Small corrections (DQ-93, DQ-89) are made in Dialogs, ThreadHeader, ThreadSingle, Main, ChangesPanel, ThreadReturned, States, Agents and AgentsMarkdown. Where an answer's text and a frame disagree, the frame wins.",
+      "w": 440,
+      "x": 1520,
+      "y": 0
     }
   },
   "order": [
@@ -803,7 +830,8 @@
     "ThreadReturned.dc.html",
     "AgentsMarkdown.dc.html",
     "ChangesPanel.dc.html",
-    "AgentsSheet.dc.html"
+    "AgentsSheet.dc.html",
+    "Details.dc.html"
   ],
   "pages": [
     {
@@ -829,6 +857,10 @@
     {
       "id": "answers2",
       "name": "Answers 2026-12-07"
+    },
+    {
+      "id": "answers3",
+      "name": "Answers 2026-12-07 (third round)"
     }
   ],
   "title": "Saffron: agent workbench"

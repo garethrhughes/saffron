@@ -29,7 +29,7 @@
    "x": 48,
    "y": 129,
    "w": 656,
-   "h": 328.5
+   "h": 372.5
   },
   {
    "tag": "h2",
@@ -41,15 +41,15 @@
   },
   {
    "tag": "div",
-   "label": "Delete thread…Del",
+   "label": "Events⌘ECtrl Shift EDelete thread…Del",
    "x": 69,
    "y": 219,
    "w": 240,
-   "h": 43
+   "h": 87
   },
   {
    "tag": "div",
-   "label": "Delete thread…Del",
+   "label": "Events⌘ECtrl Shift E",
    "x": 74,
    "y": 224,
    "w": 230,
@@ -57,9 +57,17 @@
   },
   {
    "tag": "div",
+   "label": "Delete thread…Del",
+   "x": 74,
+   "y": 268,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
    "label": "Delete this thread?Compare embedding models. Its",
    "x": 69,
-   "y": 282,
+   "y": 326,
    "w": 440,
    "h": 156.5
   },
@@ -67,7 +75,7 @@
    "tag": "h3",
    "label": "Delete this thread?",
    "x": 90,
-   "y": 301,
+   "y": 345,
    "w": 398,
    "h": 22
   },
@@ -75,7 +83,7 @@
    "tag": "button",
    "label": "Cancel",
    "x": 345.5,
-   "y": 386.5,
+   "y": 430.5,
    "w": 68.5,
    "h": 33
   },
@@ -83,7 +91,7 @@
    "tag": "button",
    "label": "Delete",
    "x": 422,
-   "y": 386.5,
+   "y": 430.5,
    "w": 66,
    "h": 33
   },
@@ -147,7 +155,7 @@
    "tag": "section",
    "label": "DQ-24Start-up: data couldn't be updatedA page in",
    "x": 48,
-   "y": 495,
+   "y": 525.5,
    "w": 656,
    "h": 411
   },
@@ -155,7 +163,7 @@
    "tag": "h2",
    "label": "Start-up: data couldn't be updated",
    "x": 91,
-   "y": 495,
+   "y": 525.5,
    "w": 231,
    "h": 20.5
   },
@@ -163,7 +171,7 @@
    "tag": "button",
    "label": "Copy details",
    "x": 295.5,
-   "y": 793.5,
+   "y": 824,
    "w": 101.5,
    "h": 33
   },
@@ -171,7 +179,7 @@
    "tag": "button",
    "label": "Quit",
    "x": 405,
-   "y": 793.5,
+   "y": 824,
    "w": 51.5,
    "h": 33
   },
@@ -179,7 +187,7 @@
    "tag": "section",
    "label": "DQ-24Start-up: data from a newer SaffronDownload",
    "x": 736,
-   "y": 495,
+   "y": 525.5,
    "w": 656,
    "h": 393.5
   },
@@ -187,7 +195,7 @@
    "tag": "h2",
    "label": "Start-up: data from a newer Saffron",
    "x": 779,
-   "y": 495,
+   "y": 525.5,
    "w": 238,
    "h": 20.5
   },
@@ -195,7 +203,7 @@
    "tag": "button",
    "label": "Download",
    "x": 991,
-   "y": 776,
+   "y": 806.5,
    "w": 87,
    "h": 33
   },
@@ -203,7 +211,7 @@
    "tag": "button",
    "label": "Quit",
    "x": 1086,
-   "y": 776,
+   "y": 806.5,
    "w": 51.5,
    "h": 33
   },
@@ -211,7 +219,7 @@
    "tag": "section",
    "label": "Already runningStart-up: Saffron is already open",
    "x": 48,
-   "y": 930,
+   "y": 960.5,
    "w": 656,
    "h": 393.5
   },
@@ -219,7 +227,7 @@
    "tag": "h2",
    "label": "Start-up: Saffron is already open",
    "x": 157,
-   "y": 930,
+   "y": 960.5,
    "w": 218.5,
    "h": 20.5
   },
@@ -227,7 +235,7 @@
    "tag": "button",
    "label": "Quit",
    "x": 350.5,
-   "y": 1211,
+   "y": 1241.5,
    "w": 51.5,
    "h": 33
   },
@@ -235,7 +243,7 @@
    "tag": "section",
    "label": "DQ-25A destination that isn't built yetIts rail ",
    "x": 736,
-   "y": 930,
+   "y": 960.5,
    "w": 656,
    "h": 353.5
   },
@@ -243,7 +251,7 @@
    "tag": "h2",
    "label": "A destination that isn't built yet",
    "x": 779,
-   "y": 930,
+   "y": 960.5,
    "w": 209.5,
    "h": 20.5
   },
@@ -251,7 +259,7 @@
    "tag": "section",
    "label": "DQ-3Update availableA quiet dot on the rail's Se",
    "x": 48,
-   "y": 1348,
+   "y": 1378,
    "w": 1344,
    "h": 367.5
   },
@@ -259,7 +267,7 @@
    "tag": "h2",
    "label": "Update available",
    "x": 84.5,
-   "y": 1348,
+   "y": 1378,
    "w": 112,
    "h": 20.5
   },
@@ -267,7 +275,7 @@
    "tag": "nav",
    "label": "Destinations",
    "x": 78,
-   "y": 1430.5,
+   "y": 1461,
    "w": 40,
    "h": 256
   },
@@ -275,7 +283,7 @@
    "tag": "button",
    "label": "New thread",
    "x": 79,
-   "y": 1430.5,
+   "y": 1461,
    "w": 38,
    "h": 38
   },
@@ -283,7 +291,7 @@
    "tag": "button",
    "label": "Workspace",
    "x": 79,
-   "y": 1480.5,
+   "y": 1511,
    "w": 38,
    "h": 38
   },
@@ -291,7 +299,7 @@
    "tag": "button",
    "label": "Workflows",
    "x": 79,
-   "y": 1522.5,
+   "y": 1553,
    "w": 38,
    "h": 38
   },
@@ -299,7 +307,7 @@
    "tag": "button",
    "label": "Agents and skills",
    "x": 79,
-   "y": 1564.5,
+   "y": 1595,
    "w": 38,
    "h": 38
   },
@@ -307,7 +315,7 @@
    "tag": "button",
    "label": "Run history",
    "x": 79,
-   "y": 1606.5,
+   "y": 1637,
    "w": 38,
    "h": 38
   },
@@ -315,7 +323,7 @@
    "tag": "button",
    "label": "Settings",
    "x": 79,
-   "y": 1648.5,
+   "y": 1679,
    "w": 38,
    "h": 38
   },
@@ -323,7 +331,7 @@
    "tag": "a",
    "label": "Release notes",
    "x": 264.5,
-   "y": 1454.5,
+   "y": 1485,
    "w": 77.5,
    "h": 16
   },
@@ -331,7 +339,7 @@
    "tag": "button",
    "label": "Download",
    "x": 1267,
-   "y": 1436,
+   "y": 1466.5,
    "w": 87,
    "h": 33
   }

@@ -1,0 +1,603 @@
+{
+ "frame": "Details.dc.html",
+ "title": "Details: the overlay, tooltips, the JSON view and Git",
+ "viewport": {
+  "w": 1440,
+  "h": 3260
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Details: the overlay, tooltips, the JSON view an",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Details: the overlay, tooltips, the JSON view an",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-91The right panel over the threadUnder 1180 p",
+   "x": 48,
+   "y": 149.5,
+   "w": 1344,
+   "h": 513.5
+  },
+  {
+   "tag": "h2",
+   "label": "The right panel over the thread",
+   "x": 91,
+   "y": 149.5,
+   "w": 206,
+   "h": 20.5
+  },
+  {
+   "tag": "header",
+   "label": "Add a cancel test for the provider streamChanges",
+   "x": 70,
+   "y": 245,
+   "w": 758,
+   "h": 56
+  },
+  {
+   "tag": "h1",
+   "label": "Add a cancel test for the provider stream",
+   "x": 90,
+   "y": 261.5,
+   "w": 334.5,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 690.5,
+   "y": 257,
+   "w": 75.5,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 778,
+   "y": 257,
+   "w": 30,
+   "h": 31
+  },
+  {
+   "tag": "aside",
+   "label": "Changes panel, over the thread",
+   "x": 468,
+   "y": 245,
+   "w": 360,
+   "h": 398
+  },
+  {
+   "tag": "div",
+   "label": "Panel view",
+   "x": 481,
+   "y": 255,
+   "w": 133.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 483,
+   "y": 257,
+   "w": 69.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Events",
+   "x": 554.5,
+   "y": 257,
+   "w": 58,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Close the panel",
+   "x": 790,
+   "y": 256.5,
+   "w": 26,
+   "h": 26
+  },
+  {
+   "tag": "section",
+   "label": "DQ-92Tooltips that carry a keyThe build's \"Chang",
+   "x": 48,
+   "y": 691,
+   "w": 656,
+   "h": 419
+  },
+  {
+   "tag": "h2",
+   "label": "Tooltips that carry a key",
+   "x": 91,
+   "y": 691,
+   "w": 160.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 109,
+   "y": 763.5,
+   "w": 75.5,
+   "h": 31
+  },
+  {
+   "tag": "span",
+   "label": "ChangesCtrl Shift D",
+   "x": 69,
+   "y": 800.5,
+   "w": 156,
+   "h": 26
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 268,
+   "y": 763.5,
+   "w": 75.5,
+   "h": 31
+  },
+  {
+   "tag": "span",
+   "label": "Changes⌘D",
+   "x": 261,
+   "y": 800.5,
+   "w": 90,
+   "h": 26
+  },
+  {
+   "tag": "button",
+   "label": "Changes, some changes weren't recorded",
+   "x": 515.5,
+   "y": 763.5,
+   "w": 33,
+   "h": 31
+  },
+  {
+   "tag": "span",
+   "label": "Changes. Some weren't recorded.Ctrl Shift D",
+   "x": 386.5,
+   "y": 800.5,
+   "w": 290.5,
+   "h": 26
+  },
+  {
+   "tag": "span",
+   "label": "saffron/add-a-cancel-test-for-the-3fa2c1 · workt",
+   "x": 69,
+   "y": 913,
+   "w": 358.5,
+   "h": 26
+  },
+  {
+   "tag": "section",
+   "label": "DQ-89Events in the ⋯ menuChanges the Dialogs fra",
+   "x": 48,
+   "y": 1138,
+   "w": 656,
+   "h": 307
+  },
+  {
+   "tag": "h2",
+   "label": "Events in the ⋯ menu",
+   "x": 91,
+   "y": 1138,
+   "w": 144.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Events⌘ECtrl Shift EDelete thread…DelDel",
+   "x": 69,
+   "y": 1233,
+   "w": 240,
+   "h": 87
+  },
+  {
+   "tag": "div",
+   "label": "Events⌘ECtrl Shift E",
+   "x": 74,
+   "y": 1238,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Delete thread…DelDel",
+   "x": 74,
+   "y": 1282,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Terminal⌘TCtrl Shift TEvents⌘ECtrl Shift EDelete",
+   "x": 337,
+   "y": 1233,
+   "w": 240,
+   "h": 121
+  },
+  {
+   "tag": "div",
+   "label": "Terminal⌘TCtrl Shift T",
+   "x": 342,
+   "y": 1238,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Events⌘ECtrl Shift E",
+   "x": 342,
+   "y": 1272,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Delete thread…DelDel",
+   "x": 342,
+   "y": 1316,
+   "w": 230,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-101The Why linkOn the not-recorded divider ro",
+   "x": 48,
+   "y": 1473,
+   "w": 656,
+   "h": 284.5
+  },
+  {
+   "tag": "h2",
+   "label": "The Why link",
+   "x": 97.5,
+   "y": 1473,
+   "w": 85.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Why",
+   "x": 341.5,
+   "y": 1565.5,
+   "w": 24,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Why",
+   "x": 341.5,
+   "y": 1617,
+   "w": 24,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Why",
+   "x": 341.5,
+   "y": 1668,
+   "w": 24,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-90The location chip as an iconWhat each kind ",
+   "x": 736,
+   "y": 691,
+   "w": 656,
+   "h": 260.5
+  },
+  {
+   "tag": "h2",
+   "label": "The location chip as an icon",
+   "x": 779,
+   "y": 691,
+   "w": 184.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-100The { } JSON viewThe returned block with t",
+   "x": 736,
+   "y": 979.5,
+   "w": 656,
+   "h": 741
+  },
+  {
+   "tag": "h2",
+   "label": "The { } JSON view",
+   "x": 785.5,
+   "y": 979.5,
+   "w": 119.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "Returned",
+   "x": 757,
+   "y": 1052,
+   "w": 614,
+   "h": 483
+  },
+  {
+   "tag": "button",
+   "label": "{ } JSON",
+   "x": 1298,
+   "y": 1061,
+   "w": 62,
+   "h": 22
+  },
+  {
+   "tag": "pre",
+   "label": "{ \"status\": \"changes_requested\", \"summary\": \"Two",
+   "x": 758,
+   "y": 1092,
+   "w": 612,
+   "h": 442
+  },
+  {
+   "tag": "button",
+   "label": "{ } JSON",
+   "x": 839.5,
+   "y": 1549,
+   "w": 62,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "{ } JSON",
+   "x": 935,
+   "y": 1549,
+   "w": 62,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "{ } JSON",
+   "x": 1045.5,
+   "y": 1549,
+   "w": 62,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "{ } JSON",
+   "x": 1140,
+   "y": 1549,
+   "w": 62,
+   "h": 22
+  },
+  {
+   "tag": "section",
+   "label": "DQ-105 · DQ-102The Tools Saffron runs card, not ",
+   "x": 48,
+   "y": 1785.5,
+   "w": 1344,
+   "h": 911
+  },
+  {
+   "tag": "h2",
+   "label": "The Tools Saffron runs card, not ready",
+   "x": 157,
+   "y": 1785.5,
+   "w": 252.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h2",
+   "label": "Tools Saffron runs",
+   "x": 69,
+   "y": 1858,
+   "w": 639,
+   "h": 16
+  },
+  {
+   "tag": "h3",
+   "label": "Checking",
+   "x": 69,
+   "y": 1888,
+   "w": 639,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "Git /usr/bin/gitChecking",
+   "x": 69,
+   "y": 1913.5,
+   "w": 639,
+   "h": 64
+  },
+  {
+   "tag": "h3",
+   "label": "Not found",
+   "x": 69,
+   "y": 1991.5,
+   "w": 639,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "Git Not on your PATHNot foundSaffron can't find ",
+   "x": 69,
+   "y": 2017,
+   "w": 639,
+   "h": 149
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 86,
+   "y": 2120.5,
+   "w": 102,
+   "h": 33
+  },
+  {
+   "tag": "h3",
+   "label": "A script (DQ-102)",
+   "x": 69,
+   "y": 2180,
+   "w": 639,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "Git /home/gareth/bin/gitNot safe to runThis git ",
+   "x": 69,
+   "y": 2205.5,
+   "w": 639,
+   "h": 131
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 86,
+   "y": 2290.5,
+   "w": 102,
+   "h": 33
+  },
+  {
+   "tag": "h3",
+   "label": "No version (DQ-102)",
+   "x": 69,
+   "y": 2350.5,
+   "w": 639,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "Git /opt/git/bin/gitNot safe to runThis git didn",
+   "x": 69,
+   "y": 2376,
+   "w": 639,
+   "h": 131
+  },
+  {
+   "tag": "button",
+   "label": "Check again",
+   "x": 86,
+   "y": 2461,
+   "w": 102,
+   "h": 33
+  },
+  {
+   "tag": "h3",
+   "label": "Older, chosen by you",
+   "x": 69,
+   "y": 2521,
+   "w": 639,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "Git 2.34.1/usr/bin/gitReadyOlder than 2.35.2, ch",
+   "x": 69,
+   "y": 2546.5,
+   "w": 639,
+   "h": 131
+  },
+  {
+   "tag": "button",
+   "label": "Stop using it",
+   "x": 86,
+   "y": 2631.5,
+   "w": 102.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-107Two more rows in the import previewDescrip",
+   "x": 48,
+   "y": 2724.5,
+   "w": 656,
+   "h": 493
+  },
+  {
+   "tag": "h2",
+   "label": "Two more rows in the import preview",
+   "x": 97.5,
+   "y": 2724.5,
+   "w": 245.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Import agents… the rows drawn in AgentsSheet, th",
+   "x": 69,
+   "y": 2797,
+   "w": 600,
+   "h": 271.5
+  },
+  {
+   "tag": "h3",
+   "label": "Import agents",
+   "x": 90,
+   "y": 2816,
+   "w": 558,
+   "h": 22
+  },
+  {
+   "tag": "section",
+   "label": "DQ-106Nothing to importWhat it says without nami",
+   "x": 736,
+   "y": 2724.5,
+   "w": 656,
+   "h": 341
+  },
+  {
+   "tag": "h2",
+   "label": "Nothing to import",
+   "x": 785.5,
+   "y": 2724.5,
+   "w": 118.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Nothing to import hereSaffron looked in ~/code/b",
+   "x": 757,
+   "y": 2797,
+   "w": 440,
+   "h": 177.5
+  },
+  {
+   "tag": "h3",
+   "label": "Nothing to import here",
+   "x": 778,
+   "y": 2816,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Pick another folder…",
+   "x": 958,
+   "y": 2922.5,
+   "w": 149.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1115.5,
+   "y": 2922.5,
+   "w": 60.5,
+   "h": 33
+  }
+ ]
+}

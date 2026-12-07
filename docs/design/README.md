@@ -1,6 +1,10 @@
 # Saffron design handoff
 
-Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01 and 2026-12-07. Read this file first, then open the frame you are building.
+Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01 and twice on 2026-12-07. Read this file first, then open the frame you are building.
+
+## Answered on 2026-12-07, third round
+
+DQ-89 to DQ-107, raised while building the second round, are answered in `DELTA-2026-12-07-design-answers-3.md`. New frame: `Details`. Small corrections in `Dialogs`, `ThreadHeader`, `ThreadSingle`, `Main`, `ChangesPanel`, `ThreadReturned`, `States`, `Agents` and `AgentsMarkdown` (Events always in ⋯; one branch glyph; ⋯ 30×31; "· worktree" in `text-secondary`; View segments all weight 500).
 
 ## Answered on 2026-12-07
 
@@ -35,7 +39,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Thirty-five frames are exported: the seventeen screens and the eighteen answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Thirty-six frames are exported: the seventeen screens and the nineteen answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 

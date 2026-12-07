@@ -601,16 +601,16 @@
   },
   {
    "tag": "button",
-   "label": "saffron/fix-login-3fa2c1 · worktree",
+   "label": "saffron/fix-login-3fa2c1· worktree",
    "x": 69,
    "y": 1266,
-   "w": 290,
+   "w": 289,
    "h": 27.5
   },
   {
    "tag": "button",
    "label": "my checkout",
-   "x": 369,
+   "x": 368,
    "y": 1266,
    "w": 117,
    "h": 27.5
@@ -618,7 +618,7 @@
   {
    "tag": "button",
    "label": "Scratchpad",
-   "x": 496,
+   "x": 495,
    "y": 1266,
    "w": 102.5,
    "h": 27.5
@@ -636,7 +636,7 @@
    "label": "Ask before commands",
    "x": 366,
    "y": 1329,
-   "w": 161.5,
+   "w": 162,
    "h": 27.5
   },
   {
