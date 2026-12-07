@@ -408,7 +408,7 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
     private void ShowState(ChangesSnapshot snapshot)
     {
-        string sentence = ChangesSentences.ForEmpty(snapshot.Empty, snapshot.Scope, snapshot.Recording, snapshot.MoreFiles);
+        string sentence = ChangesSentences.ForEmpty(snapshot.Empty, snapshot.Scope, snapshot.Recording, snapshot.MostListed);
         bool replaces = sentence.Length > 0 && sentence != EmptyText;
         EmptyText = sentence;
         ShowsOpenProviders = snapshot.Empty == ChangesEmpty.GitUnavailable;

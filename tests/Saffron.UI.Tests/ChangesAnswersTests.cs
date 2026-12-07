@@ -59,11 +59,11 @@ public sealed class ChangesAnswersTests : IDisposable
     [InlineData(ChangesEmpty.Unreadable, ChangesScope.ThisRound, RecordingState.Idle, "These changes can no longer be read.")]
     [InlineData(ChangesEmpty.TooLargeToList, ChangesScope.ThisRound, RecordingState.Idle, "Too many files changed to list.")]
     public void Each_empty_panel_says_the_designers_sentence(ChangesEmpty why, ChangesScope scope, RecordingState recording, string sentence) =>
-        ChangesSentences.ForEmpty(why, scope, recording, filesChanged: 0).ShouldBe(sentence);
+        ChangesSentences.ForEmpty(why, scope, recording, mostListed: 0).ShouldBe(sentence);
 
     [Fact]
-    public void Too_many_files_gives_the_count_when_it_is_known() =>
-        ChangesSentences.ForEmpty(ChangesEmpty.TooLargeToList, ChangesScope.ThisRound, RecordingState.Idle, filesChanged: 12408).ShouldBe("Too many files changed to list: 12,408.");
+    public void Too_many_files_names_the_engines_bound_with_thousands_separators() =>
+        ChangesSentences.ForEmpty(ChangesEmpty.TooLargeToList, ChangesScope.ThisRound, RecordingState.Idle, mostListed: 20_000).ShouldBe("More than 20,000 files changed, too many to list.");
 
     [Fact]
     public async Task Git_missing_offers_open_providers_and_nothing_else_does()

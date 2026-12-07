@@ -33,6 +33,12 @@ public sealed record ChangesOptions
     /// <summary>Files listed; the rest are counted.</summary>
     public int MostFiles { get; init; } = 2000;
 
+    /// <summary>
+    /// More files changed than this is too many to list, and the panel names this bound (DQ-95). 20,000, as a capture's
+    /// most paths (<c>GitOptions.MostSnapshotPaths</c>): one round never passes it, a whole thread can.
+    /// </summary>
+    public int MostListedFiles { get; init; } = 20_000;
+
     /// <summary>A file larger than this on either side is named with its size and not rendered.</summary>
     public long MostBlobBytes { get; init; } = Mebibyte;
 
@@ -64,6 +70,7 @@ public sealed record ChangesOptions
         ArgumentOutOfRangeException.ThrowIfLessThan(QuitGrace, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(DeletionGateWait, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostFiles);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostListedFiles);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostBlobBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostLines);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MostPatchBytes);

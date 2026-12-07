@@ -196,6 +196,44 @@ public sealed class ChangesServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task More_files_than_the_engine_lists_is_too_many_to_list_and_names_the_bound()
+    {
+        Fixture.Changes = new ChangesOptions { MostFiles = 1, MostListedFiles = 2 };
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            for (int index = 0; index < 3; index++)
+            {
+                SnapshotWorld.Write(folder, $"made/{index}.txt", "x\n");
+            }
+        }));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        await _world.AttemptsAsync(thread, 2);
+
+        ChangesSnapshot list = await _world.ListAsync(thread, ChangesScope.WholeThread);
+
+        (list.Empty, list.Files.Count, list.MoreFiles, list.MostListed).ShouldBe((ChangesEmpty.TooLargeToList, 0, 0, 2));
+    }
+
+    [Fact]
+    public async Task As_many_files_as_the_engine_lists_are_listed()
+    {
+        Fixture.Changes = new ChangesOptions { MostFiles = 1, MostListedFiles = 2 };
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Editing(folder =>
+        {
+            SnapshotWorld.Write(folder, "made/0.txt", "x\n");
+            SnapshotWorld.Write(folder, "made/1.txt", "x\n");
+        }));
+        ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
+        await _world.AttemptsAsync(thread, 2);
+
+        ChangesSnapshot list = await _world.ListAsync(thread, ChangesScope.WholeThread);
+
+        (list.Empty, list.Files.Count, list.MoreFiles, list.MostListed).ShouldBe((ChangesEmpty.None, 1, 1, 0));
+    }
+
+    [Fact]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task A_file_that_is_not_text_opens_with_what_it_is_and_no_lines()
     {
@@ -512,7 +550,7 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         Directory.Delete(_world.StoreFolder(thread), recursive: true);
         ChangesSnapshot unreadable = await _world.ListAsync(thread, ChangesScope.WholeThread);
 
-        (tooLarge.Empty, tooLarge.Files.Count, tooLarge.MoreFiles).ShouldBe((ChangesEmpty.TooLargeToList, 0, 0));
+        (tooLarge.Empty, tooLarge.Files.Count, tooLarge.MoreFiles, tooLarge.MostListed).ShouldBe((ChangesEmpty.TooLargeToList, 0, 0, 0));
         unreadable.Empty.ShouldBe(ChangesEmpty.Unreadable);
     }
 

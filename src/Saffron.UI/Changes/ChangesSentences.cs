@@ -54,10 +54,10 @@ public static class ChangesSentences
     public static string ScopeName(string label, bool selected) => selected ? $"{label}, selected" : label;
 
     /// <summary>
-    /// The sentence in place of the list (DQ-67), or empty when there is one. <paramref name="filesChanged"/>: how many
-    /// files changed when there are too many to list, 0 when that is not known.
+    /// The sentence in place of the list (DQ-67), or empty when there is one. <paramref name="mostListed"/>: when there are
+    /// too many files to list, the engine's bound they passed (DQ-95); 0 when the listing passed its size bound first.
     /// </summary>
-    public static string ForEmpty(ChangesEmpty why, ChangesScope scope, RecordingState recording, int filesChanged) => why switch
+    public static string ForEmpty(ChangesEmpty why, ChangesScope scope, RecordingState recording, int mostListed) => why switch
     {
         ChangesEmpty.None => string.Empty,
         ChangesEmpty.Scratchpad => "The Scratchpad has no repository, so changes aren't recorded here.",
@@ -66,7 +66,7 @@ public static class ChangesSentences
         ChangesEmpty.NothingRecorded => recording == RecordingState.Recording ? RecordingStart : "Nothing recorded yet. Changes are recorded at the end of each turn.",
         ChangesEmpty.NoRoundYet => "Changes show when this turn ends.",
         ChangesEmpty.NoChanges => scope == ChangesScope.ThisRound ? "No changes in this round." : "No changes yet.",
-        ChangesEmpty.TooLargeToList => filesChanged > 0 ? string.Create(Invariant, $"Too many files changed to list: {filesChanged:N0}.") : "Too many files changed to list.",
+        ChangesEmpty.TooLargeToList => mostListed > 0 ? string.Create(Invariant, $"More than {mostListed:N0} files changed, too many to list.") : "Too many files changed to list.",
         _ => Unreadable,
     };
 
