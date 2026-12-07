@@ -43,6 +43,8 @@ something new for, so the earlier records they amend stay true.
 ## Consequences
 
 - The contracts change; all changes are additive but the `DiffButton*` names, which are now `ChangesButton*`.
+- A `description` may be 1,024 characters for agents and skills, and the import cuts at 1,024 (was 500), to match the
+  Agent Skills standard (changed 2026-12-07, after the owner's long `SKILL.md` was refused).
 - Not built, and asked of the designer: DQ-77's composer line (a start does not wait for the baseline), the count in
   "Too many files changed to list" (the engine stops reading before it knows one).
 - Fixed after the infosec review of 2026-12-07 (PASS WITH COMMENTS): the rename search is bounded at 10,000 pairs and

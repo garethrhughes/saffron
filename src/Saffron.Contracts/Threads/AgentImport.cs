@@ -31,7 +31,7 @@ public enum ImportNoticeKind
     /// <summary>No role in the table: the agent returns only a summary.</summary>
     SummaryOnly,
 
-    /// <summary>The description was longer than 500 characters and was cut.</summary>
+    /// <summary>The description was longer than 1,024 characters (the Agent Skills standard's limit) and was cut.</summary>
     DescriptionShortened,
 
     /// <summary>Relative links to files the import does not bring; <see cref="ImportNotice.Detail"/> is the count.</summary>

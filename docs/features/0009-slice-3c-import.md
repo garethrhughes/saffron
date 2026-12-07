@@ -94,7 +94,7 @@ most 200 files, 8 levels and 4 MiB, no link followed or entered, strict UTF-8, t
 | Claude front matter | Saffron |
 |---|---|
 | `name` | `name`; must already be a Saffron name and the file's name, otherwise the agent is skipped with the reason |
-| `description` | `description`, whitespace runs made one space; over 500 characters is cut at the last sentence end before it and named |
+| `description` | `description`, whitespace runs made one space; over 1,024 characters is cut at the last sentence end before it and named (500 until 2026-12-07, changed to match the Agent Skills standard) |
 | `tools: A, B` or `[A, B]` | Saffron's `Read`, `Grep`, `Glob`, `Edit`, `Write`, `Bash` in that order; `MultiEdit` is `Edit`; any other (`WebFetch`, `Task`, an `mcp__` tool) is left out and named |
 | no `tools` | `[Read, Grep, Glob, Edit, Write, Bash]` (the plan: "a missing `tools:` becomes an explicit full list") |
 | `model` | kept when the provider's model list has it; `inherit` and an unknown one are left out (the latter named) |

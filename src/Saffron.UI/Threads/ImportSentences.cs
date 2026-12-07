@@ -173,7 +173,7 @@ public static class ImportSentences
         Row(DialogFindingMark.Info, leftOut.Length, "tool or model left out (not on Saffron's list, or not offered by the provider)", "tools and models left out (not on Saffron's list, or not offered by the provider)", leftOut);
 
         ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
-        Row(DialogFindingMark.Info, shortened.Length, "description cut to 500 characters", "descriptions cut to 500 characters", Names(shortened));
+        Row(DialogFindingMark.Info, shortened.Length, "description cut to 1,024 characters", "descriptions cut to 1,024 characters", Names(shortened));
 
         ImportNotice[] links = Of(ImportNoticeKind.LinksNotBrought);
         Row(DialogFindingMark.Info, links.Sum(notice => Number(notice.Detail)), "link to a file outside the folder not brought in", "links to files outside the folder not brought in", Names(links));

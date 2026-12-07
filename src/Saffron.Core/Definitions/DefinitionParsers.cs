@@ -5,7 +5,8 @@ namespace Saffron.Core.Definitions;
 /// <summary>Reads an agent file (feature 0007, section 1.2). Pure: the store reads the bytes.</summary>
 public static class AgentParser
 {
-    public const int MaxDescriptionLength = 500;
+    /// <summary>The Agent Skills standard's limit, for agents and skills (500 until 2026-12-07; ADR 0049).</summary>
+    public const int MaxDescriptionLength = 1024;
 
     /// <summary>Keys a later slice uses (section 1.2): a file that has one loads, and the key is not used yet.</summary>
     public static IReadOnlyList<string> ReservedKeys { get; } = ["allow", "connections", "provider"];
