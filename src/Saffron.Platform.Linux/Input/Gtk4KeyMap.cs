@@ -40,7 +40,7 @@ public static class Gtk4KeyMap
     public const string Down = "Down";
     public const string Left = "Left";
     public const string Right = "Right";
-    public const string Space = "Space";
+    public const string Space = KeyNames.Space;
 
     /// <summary>The return key as a key cap draws it on Linux and Windows, beside the modifier's word.</summary>
     public const string ReturnGlyph = "\u21b5";

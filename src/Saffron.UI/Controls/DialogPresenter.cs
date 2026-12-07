@@ -51,8 +51,19 @@ public enum DialogFindingMark
 /// <summary>
 /// A row of the import dialog (AgentsSheet, DQ-87): a mark, a count in Geist Mono, what it counts, and the names it opens to.
 /// </summary>
-/// <param name="IsOpen">Whether it starts open (the agents to import).</param>
-public sealed record DialogFinding(DialogFindingMark Mark, int Count, string Text, IReadOnlyList<string> Names, bool IsOpen = false);
+/// <param name="IsOpen">Whether it starts open (what will be imported, when it is the only row).</param>
+/// <param name="OnePerLine">Whether its names are lines of a list rather than a run joined by commas ("left out or changed").</param>
+public sealed record DialogFinding(DialogFindingMark Mark, int Count, string Text, IReadOnlyList<string> Names, bool IsOpen = false, bool OnePerLine = false);
+
+/// <summary>
+/// A checkbox under a dialog's findings (AgentsSheet, DQ-87 simplified): a 16 px box, its words in the title ink and a line
+/// under them in the secondary ink. It is a keyboard stop between the findings and the buttons; Space or Enter turns it.
+/// </summary>
+/// <param name="IsChecked">Whether it starts on.</param>
+public sealed record DialogCheck(string Text, string Detail, bool IsChecked = true);
+
+/// <summary>The button chosen, and whether the dialog's checkbox was on when it was (false when there is none).</summary>
+public readonly record struct DialogAnswer(int Button, bool Checked);
 
 /// <summary>
 /// What a dialog shows: a title, a body, warning rows with the warn triangle, and buttons. <paramref name="Buttons"/>
@@ -61,7 +72,7 @@ public sealed record DialogFinding(DialogFindingMark Mark, int Count, string Tex
 /// <param name="FocusedButton">Where keyboard focus starts (Cancel in every frame).</param>
 /// <param name="CancelButton">The answer Escape gives.</param>
 /// <param name="Findings">Rows under the body that open to list names, each a keyboard stop before the buttons (DQ-87).</param>
-/// <param name="Note">A line in the secondary ink under the findings: what an answer does.</param>
+/// <param name="Check">A checkbox under the findings, read with the answer (<see cref="DialogPresenter.AskAsync"/>).</param>
 public sealed record DialogRequest(
     string Title,
     IReadOnlyList<DialogRun> Body,
@@ -71,7 +82,7 @@ public sealed record DialogRequest(
     int CancelButton,
     DialogWidth Width = DialogWidth.Standard,
     IReadOnlyList<DialogFinding>? Findings = null,
-    IReadOnlyList<DialogRun>? Note = null)
+    DialogCheck? Check = null)
 {
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }
@@ -81,8 +92,9 @@ public sealed record DialogRequest(
 /// asks with <see cref="ShowAsync"/> and gets the index of the button chosen; the window's dialog host draws
 /// <see cref="Current"/> and moves keyboard focus to <see cref="FocusIndex"/>. While a dialog shows it owns Escape
 /// (its cancel answer), Tab and Shift+Tab (cycling its buttons, never leaving it) and Enter (the focused button: focus
-/// starts on a button, so Enter never acts on anything behind the dialog). A request's findings are keyboard stops before
-/// its buttons: Enter on one opens or closes it. Used on the UI thread only.
+/// starts on a button, so Enter never acts on anything behind the dialog). A request's findings, then its checkbox, are
+/// keyboard stops before its buttons: Enter on a finding opens or closes it, Enter or Space on the checkbox turns it. Used on
+/// the UI thread only.
 /// </summary>
 public sealed partial class DialogPresenter(IKeyboardService keyboard) : ObservableObject
 {
@@ -90,9 +102,10 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     private static readonly KeyChord Enter = new(KeyModifiers.None, KeyNames.Enter);
     private static readonly KeyChord Tab = new(KeyModifiers.None, KeyNames.Tab);
     private static readonly KeyChord ShiftTab = new(KeyModifiers.Shift, KeyNames.Tab);
+    private static readonly KeyChord Space = new(KeyModifiers.None, KeyNames.Space);
 
     private readonly List<IDisposable> _keys = [];
-    private TaskCompletionSource<int>? _answer;
+    private TaskCompletionSource<DialogAnswer>? _answer;
 
     /// <summary>The dialog on screen, or null.</summary>
     [ObservableProperty]
@@ -105,6 +118,34 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     /// <summary>The finding that has keyboard focus; -1 while a button has it.</summary>
     [ObservableProperty]
     public partial int FocusedFinding { get; private set; } = -1;
+
+    /// <summary>Whether the checkbox has keyboard focus.</summary>
+    [ObservableProperty]
+    public partial bool CheckFocused { get; private set; }
+
+    /// <summary>Whether the dialog's checkbox is on.</summary>
+    [ObservableProperty]
+    public partial bool IsChecked { get; private set; }
+
+    /// <summary>Turns the checkbox on or off.</summary>
+    public void ToggleCheck()
+    {
+        if (Current?.Check is not null)
+        {
+            IsChecked = !IsChecked;
+        }
+    }
+
+    /// <summary>Keyboard focus moved to the checkbox by other means (a click).</summary>
+    public void CheckFocusMoved()
+    {
+        if (Current?.Check is not null)
+        {
+            FocusIndex = -1;
+            FocusedFinding = -1;
+            CheckFocused = true;
+        }
+    }
 
     /// <summary>The findings that are open, by index; replaced whenever one opens or closes.</summary>
     [ObservableProperty]
@@ -136,14 +177,29 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     public Task<int> ShowAsync(DialogRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        Task<DialogAnswer> answer = AskAsync(request);
+        return answer.IsCompleted ? Task.FromResult(answer.Result.Button) : ButtonOfAsync(answer);
+    }
+
+    private static async Task<int> ButtonOfAsync(Task<DialogAnswer> answer) => (await answer.ConfigureAwait(false)).Button;
+
+    /// <summary>
+    /// Shows <paramref name="request"/> and completes with the button chosen and whether its checkbox was on. A dialog asked
+    /// for while another shows is answered with its own cancel button at once, its checkbox off.
+    /// </summary>
+    public Task<DialogAnswer> AskAsync(DialogRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         if (Current is not null)
         {
-            return Task.FromResult(request.CancelButton);
+            return Task.FromResult(new DialogAnswer(request.CancelButton, false));
         }
 
-        _answer = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _answer = new TaskCompletionSource<DialogAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));
         FocusedFinding = -1;
+        CheckFocused = false;
+        IsChecked = request.Check?.IsChecked == true;
         FocusIndex = request.FocusedButton;
         Current = request;
         _keys.Add(keyboard.Register(Escape, () => Take(() => Choose(request.CancelButton))));
@@ -153,11 +209,21 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
             {
                 ToggleFinding(FocusedFinding);
             }
+            else if (CheckFocused)
+            {
+                ToggleCheck();
+            }
             else
             {
                 Choose(FocusIndex);
             }
         })));
+        if (request.Check is not null)
+        {
+            // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
+            _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
+        }
+
         _keys.Add(keyboard.Register(Tab, () => Take(() => MoveFocus(1))));
         _keys.Add(keyboard.Register(ShiftTab, () => Take(() => MoveFocus(-1))));
         return _answer.Task;
@@ -167,16 +233,20 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     /// Shows <paramref name="request"/> from any thread: the dialog is shown on the UI thread through
     /// <paramref name="ui"/>, and the answer completes wherever it is chosen.
     /// </summary>
-    public Task<int> ShowFromAnyThreadAsync(IUiDispatcher ui, DialogRequest request)
+    public async Task<int> ShowFromAnyThreadAsync(IUiDispatcher ui, DialogRequest request) =>
+        (await AskFromAnyThreadAsync(ui, request).ConfigureAwait(false)).Button;
+
+    /// <summary><see cref="AskAsync"/> from any thread, as <see cref="ShowFromAnyThreadAsync"/> is.</summary>
+    public Task<DialogAnswer> AskFromAnyThreadAsync(IUiDispatcher ui, DialogRequest request)
     {
         ArgumentNullException.ThrowIfNull(ui);
-        TaskCompletionSource<int> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<DialogAnswer> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ui.Post(() => _ = RelayAsync(request, answer));
         return answer.Task;
     }
 
-    private async Task RelayAsync(DialogRequest request, TaskCompletionSource<int> answer) =>
-        answer.TrySetResult(await ShowAsync(request).ConfigureAwait(false));
+    private async Task RelayAsync(DialogRequest request, TaskCompletionSource<DialogAnswer> answer) =>
+        answer.TrySetResult(await AskAsync(request).ConfigureAwait(false));
 
     /// <summary>A button was clicked, or Enter or Escape chose one: the dialog closes with that answer.</summary>
     public void Choose(int index)
@@ -193,8 +263,9 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
 
         _keys.Clear();
         _answer = null;
+        bool on = Current.Check is not null && IsChecked;
         Current = null;
-        answer.TrySetResult(index);
+        answer.TrySetResult(new DialogAnswer(index, on));
     }
 
     /// <summary>Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one.</summary>
@@ -203,6 +274,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         if (Current is { } request && index >= 0 && index < request.Buttons.Count)
         {
             FocusedFinding = -1;
+            CheckFocused = false;
             FocusIndex = index;
         }
     }
@@ -213,11 +285,12 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         if (Current is { } request && index >= 0 && index < request.FindingRows.Count)
         {
             FocusIndex = -1;
+            CheckFocused = false;
             FocusedFinding = index;
         }
     }
 
-    // The stops are the findings, then the buttons; Tab goes round them and never leaves the dialog.
+    // The stops are the findings, the checkbox, then the buttons; Tab goes round them and never leaves the dialog.
     private void MoveFocus(int step)
     {
         if (Current is not { } request || request.Buttons.Count == 0)
@@ -226,19 +299,13 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         }
 
         int findings = request.FindingRows.Count;
-        int count = findings + request.Buttons.Count;
-        int stop = FocusedFinding >= 0 ? FocusedFinding : findings + FocusIndex;
+        int checks = request.Check is null ? 0 : 1;
+        int count = findings + checks + request.Buttons.Count;
+        int stop = FocusedFinding >= 0 ? FocusedFinding : CheckFocused ? findings : findings + checks + FocusIndex;
         stop = (((stop + step) % count) + count) % count;
-        if (stop < findings)
-        {
-            FocusIndex = -1;
-            FocusedFinding = stop;
-        }
-        else
-        {
-            FocusedFinding = -1;
-            FocusIndex = stop - findings;
-        }
+        FocusedFinding = stop < findings ? stop : -1;
+        CheckFocused = checks == 1 && stop == findings;
+        FocusIndex = stop >= findings + checks ? stop - findings - checks : -1;
     }
 
     private bool Take(Action action)

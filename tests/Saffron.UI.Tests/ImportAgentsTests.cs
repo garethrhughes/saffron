@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0009, section 7, as the designer drew it (AgentsSheet, DQ-87): the import item, the 600 px preview dialog and its answers.</summary>
+/// <summary>Feature 0009, section 7, as the designer drew it (AgentsSheet, DQ-87, simplified after review): the import item, the 600 px preview dialog, its checkbox and its answers.</summary>
 public sealed class ImportAgentsTests
 {
     private static readonly ImportPreview Preview = new(
@@ -52,69 +52,54 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
-    public void Each_kind_of_finding_is_a_row_with_its_count_in_the_order_of_DQ_107_and_the_flagged_lines_last_in_warn()
+    public void The_findings_are_three_rows_what_comes_in_what_was_left_out_or_changed_and_the_flagged_lines_last_in_warn()
     {
-        // DQ-107: what is imported; what changes on the way in; what is left alone; the flagged lines last, the only warn row.
+        // DQ-87, simplified after the owner's review: three rows, each opening to its list; only the flagged lines in warn.
         DialogRequest dialog = ImportSentences.PreviewDialog(Preview);
 
         dialog.Warnings.ShouldBeEmpty();
         dialog.FindingRows.Select(row => (row.Mark, row.Count, row.Text)).ShouldBe(
         [
-            (DialogFindingMark.Ok, 2, "agents to import"),
-            (DialogFindingMark.Ok, 1, "skill made from the shared files (RULES.md, rules/, templates/)"),
-            (DialogFindingMark.Info, 1, "tool or model left out (not on Saffron's list, or not offered by the provider)"),
-            (DialogFindingMark.Info, 3, "links to files outside the folder not brought in"),
-            (DialogFindingMark.Info, 1, "agent returns only a summary: its role isn't one Saffron knows"),
-            (DialogFindingMark.Info, 1, "file kept as it is: changed since an earlier import"),
-            (DialogFindingMark.Left, 2, "not imported: they drive other agents, which workflows do here"),
-            (DialogFindingMark.Left, 1, "file Saffron can't read: not text, or not UTF-8"),
-            (DialogFindingMark.Warn, 11, "lines tell agents to branch, commit, push or open pull requests"),
+            (DialogFindingMark.Ok, 3, "agents and skills to import"),
+            (DialogFindingMark.Info, 9, "things left out or changed on the way in"),
+            (DialogFindingMark.Warn, 11, "lines tell agents to commit, push or open pull requests"),
         ]);
-        dialog.FindingRows.Select(row => row.IsOpen).ShouldBe([true, false, false, false, false, false, false, false, false]);
+        dialog.FindingRows.Select(row => row.IsOpen).ShouldBe([false, false, false]);
+        dialog.FindingRows.Select(row => row.OnePerLine).ShouldBe([false, true, false]);
     }
 
     [Fact]
-    public void Cut_descriptions_are_an_info_row_naming_the_limit_the_engine_cut_to_before_the_tools_left_out()
+    public void Each_row_opens_to_its_list_and_DQ_107s_kinds_are_lines_of_the_second_in_the_frames_order()
     {
-        // The number is the engine's limit, carried on the notice, never a literal here (the limit can change).
         DialogRequest dialog = ImportSentences.PreviewDialog(Preview with
         {
             Notices = [.. Preview.Notices, new ImportNotice(ImportNoticeKind.DescriptionShortened, "architect", "1024"), new ImportNotice(ImportNoticeKind.DescriptionShortened, "infosec", "1024")],
         });
 
-        DialogFinding row = dialog.FindingRows[2];
-        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Info, 2, "descriptions cut to 1,024 characters"));
-        row.Names.ShouldBe(["architect", "infosec"]);
-    }
-
-    [Fact]
-    public void Each_row_opens_to_its_names()
-    {
-        DialogRequest dialog = ImportSentences.PreviewDialog(Preview);
-
-        dialog.FindingRows.Select(row => string.Join(", ", row.Names)).ShouldBe(
+        dialog.FindingRows[0].Names.ShouldBe(["developer", "reviewer", "engineering-rules (from RULES.md, rules/, templates/)"]);
+        dialog.FindingRows[1].Count.ShouldBe(11);
+        dialog.FindingRows[1].Names.ShouldBe(
         [
-            "developer, reviewer",
-            "engineering-rules",
-            "WebFetch (reviewer, infosec)",
-            "architect, design",
-            "release",
-            "design",
-            "create-feature, jira-feature",
-            "broken (agents/broken.md, line 1: The file does not start with front matter (a line of ---).)",
-            "engineering-rules (4), developer (7)",
+            "2 agents not imported, as they drive other agents and workflows do that here: create-feature, jira-feature",
+            "1 agent returns only a summary, as its role isn't one Saffron knows: release",
+            "1 tool or model left out, not on Saffron's list or not offered by the provider: WebFetch (reviewer, infosec)",
+            "2 descriptions cut to 1,024 characters: architect, infosec",
+            "3 links to files outside the folder not brought in: architect, design",
+            "1 file kept as it is, changed since an earlier import: design",
+            "1 file Saffron can't read, not text or not UTF-8: broken (agents/broken.md, line 1: The file does not start with front matter (a line of ---).)",
         ]);
+        dialog.FindingRows[2].Names.ShouldBe(["engineering-rules (4)", "developer (7)"]);
     }
 
     [Fact]
-    public void A_skills_git_folder_left_out_is_a_left_row_naming_the_skill_infosec_3e_M2()
+    public void A_skills_git_folder_left_out_is_a_line_of_the_second_row_naming_the_skill_infosec_3e_M2()
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(new ImportPreview(
             "p2", "caveman-main", ImportTarget.Project, "app", [], ["caveman"], [new ImportNotice(ImportNoticeKind.GitFolderLeftOut, "caveman")], 0));
 
         DialogFinding row = dialog.FindingRows[^1];
-        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Left, 1, "left out: its git folder"));
-        row.Names.ShouldBe(["caveman"]);
+        (row.Mark, row.Count, row.Text).ShouldBe((DialogFindingMark.Info, 1, "thing left out or changed on the way in"));
+        row.Names.ShouldBe(["1 git folder left out: caveman"]);
     }
 
     [Fact]
@@ -128,27 +113,27 @@ public sealed class ImportAgentsTests
     }
 
     [Fact]
-    public void With_flagged_lines_the_answers_are_Cancel_focused_Import_as_written_and_Import_and_rewrite_filled_under_the_Rewrite_line()
+    public void With_flagged_lines_a_checkbox_on_adds_the_note_and_the_answers_are_Cancel_focused_and_Import_filled()
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(Preview);
 
-        dialog.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe(
-            [("Cancel", DialogButtonKind.Ghost), ("Import as written", DialogButtonKind.Raised), ("Import and rewrite", DialogButtonKind.Filled)]);
+        dialog.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe([("Cancel", DialogButtonKind.Ghost), ("Import", DialogButtonKind.Filled)]);
         (dialog.FocusedButton, dialog.CancelButton).ShouldBe((0, 0));
-        Text(dialog.Note!).ShouldBe("Rewrite adds a short \"In Saffron\" note to each of those files and compares with HEAD where they compare with a base branch. Their own words are left alone.");
-        ImportSentences.Answer(dialog, 0).ShouldBe(ImportChoice.Cancel);
-        ImportSentences.Answer(dialog, 1).ShouldBe(ImportChoice.AsWritten);
-        ImportSentences.Answer(dialog, 2).ShouldBe(ImportChoice.Rewrite);
+        dialog.Check.ShouldBe(new DialogCheck("Add an \"In Saffron\" note to those files", "So agents leave committing to you. Their own words are left alone.", IsChecked: true));
+        ImportSentences.Answer(dialog, new DialogAnswer(0, true)).ShouldBe(ImportChoice.Cancel);
+        ImportSentences.Answer(dialog, new DialogAnswer(1, true)).ShouldBe(ImportChoice.Rewrite);
+        ImportSentences.Answer(dialog, new DialogAnswer(1, false)).ShouldBe(ImportChoice.AsWritten);
     }
 
     [Fact]
-    public void With_no_flagged_line_the_answers_are_Cancel_and_Import_filled_and_there_is_no_Rewrite_line()
+    public void With_no_flagged_line_there_is_no_checkbox_and_Import_imports_as_written()
     {
         DialogRequest plain = ImportSentences.PreviewDialog(Preview with { ConflictLines = 0, Notices = [] });
 
         plain.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe([("Cancel", DialogButtonKind.Ghost), ("Import", DialogButtonKind.Filled)]);
-        plain.Note.ShouldBeNull();
-        ImportSentences.Answer(plain, 1).ShouldBe(ImportChoice.AsWritten);
+        plain.Check.ShouldBeNull();
+        plain.FindingRows.Select(row => (row.Count, row.Text, row.IsOpen)).ShouldBe([(3, "agents and skills to import", true)]);
+        ImportSentences.Answer(plain, new DialogAnswer(1, true)).ShouldBe(ImportChoice.AsWritten);
     }
 
     [Fact]
@@ -162,8 +147,8 @@ public sealed class ImportAgentsTests
         dialog.Body.Where(run => run.Style == DialogRunStyle.Literal).Select(run => run.Text).ShouldBe(["~/code/billing"]);
         dialog.Buttons.Select(button => (button.Text, button.Kind)).ShouldBe([("Pick another folder…", DialogButtonKind.Raised), ("Close", DialogButtonKind.Filled)]);
         (dialog.FocusedButton, dialog.CancelButton).ShouldBe((1, 1));
-        ImportSentences.Answer(dialog, 0).ShouldBe(ImportChoice.PickAnother);
-        ImportSentences.Answer(dialog, 1).ShouldBe(ImportChoice.Cancel);
+        ImportSentences.Answer(dialog, new DialogAnswer(0, false)).ShouldBe(ImportChoice.PickAnother);
+        ImportSentences.Answer(dialog, new DialogAnswer(1, false)).ShouldBe(ImportChoice.Cancel);
     }
 
     [Fact]
@@ -174,7 +159,7 @@ public sealed class ImportAgentsTests
         dialog.Title.ShouldBe("Nothing to import here");
         dialog.Buttons.Select(button => button.Text).ShouldBe(["Pick another folder…", "Close"]);
         dialog.FindingRows.ShouldNotBeEmpty();
-        ImportSentences.Answer(dialog, 1).ShouldBe(ImportChoice.Cancel);
+        ImportSentences.Answer(dialog, new DialogAnswer(1, false)).ShouldBe(ImportChoice.Cancel);
     }
 
     [Fact]
@@ -182,7 +167,7 @@ public sealed class ImportAgentsTests
     {
         DialogRequest dialog = ImportSentences.PreviewDialog(Preview with { Agents = ["evil\u202Ename"] });
 
-        dialog.FindingRows[0].Names.ShouldBe(["evil\uFFFDname"]);
+        dialog.FindingRows[0].Names[0].ShouldBe("evil\uFFFDname");
     }
 
     [Fact]
@@ -226,9 +211,28 @@ public sealed class ImportAgentsTests
         form.OpenMenu.ShouldBe(ChipMenu.None);
         harness.World.Threads.ImportPreviews.ShouldBe([(new ScratchpadSource(), "/home/someone/code/saffron")]);
 
-        harness.Dialogs.Choose(2);
+        harness.Dialogs.IsChecked.ShouldBeTrue();
+        harness.Dialogs.Choose(1);
         await harness.Ui.Until(() => harness.World.Threads.Imports.Count == 1 && form.OpenMenu == ChipMenu.Agent);
         harness.World.Threads.Imports.ShouldBe([("p1", true)]);
+    }
+
+    [Fact]
+    public async Task The_checkbox_turned_off_imports_as_written()
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        harness.Folders.Answer = "/home/someone/code/saffron";
+        harness.World.Threads.ImportPreview = Preview;
+
+        Task<bool> flow = workspace.ImportFromFolderAsync(new ScratchpadSource());
+        await harness.Ui.Until(() => harness.Dialogs.Current is not null);
+        harness.Dialogs.ToggleCheck();
+        harness.Dialogs.IsChecked.ShouldBeFalse();
+        harness.Dialogs.Choose(1);
+
+        (await flow).ShouldBeTrue();
+        harness.World.Threads.Imports.ShouldBe([("p1", false)]);
     }
 
     [Fact]

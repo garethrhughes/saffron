@@ -51,7 +51,18 @@
       "id": "span:Unsaved changes"
     },
     {
-      "id": "button:New agent or skill"
+      "id": "h3:Agents",
+      "reference": "h3:Agents7"
+    },
+    {
+      "id": "button:New agent"
+    },
+    {
+      "id": "h3:Skills",
+      "reference": "h3:Skills2"
+    },
+    {
+      "id": "button:New skill"
     },
     {
       "id": "button:Import from a folder…"

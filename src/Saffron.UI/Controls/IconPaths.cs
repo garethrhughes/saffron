@@ -32,10 +32,10 @@ public static class IconPaths
     /// <summary>docs/design/Main.dc.html: Open folder's plus (line 75), the header chip's branch (line 103), the tick of a current choice (line 81).</summary>
     public const string OpenFolder = "M5 12h14|M12 5v14";
 
-    /// <summary>Agents.dc.html: "New agent or skill" (the plus) and "Import a skill" (the download arrow).</summary>
+    /// <summary>Agents.dc.html: "New agent" and "New skill" (the plus) and "Import from a folder…" (the arrow up out of a tray).</summary>
     public const string NewDefinition = "M5 12h14|M12 5v14";
 
-    public const string ImportDefinition = "M12 4v11|m7 10 5 5 5-5|M4 20h16";
+    public const string ImportDefinition = "M12 15V4|m7 9 5-5 5 5|M5 20h14";
     public const string Branch = "M6 3v12|M18 9a9 9 0 0 1-9 9|M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6|M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6";
     public const string Check = "m4 12 5 5L20 6";
 

@@ -1,6 +1,6 @@
 {
  "frame": "Skills.dc.html",
- "title": "7 Skills: manage and import",
+ "title": "Saffron skills",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -128,18 +128,42 @@
    "h": 856
   },
   {
-   "tag": "button",
-   "label": "New agent or skill",
+   "tag": "h3",
+   "label": "Agents7",
    "x": 64,
-   "y": 444,
+   "y": 91.5,
+   "w": 231,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "New agent",
+   "x": 64,
+   "y": 345.5,
+   "w": 231,
+   "h": 31
+  },
+  {
+   "tag": "h3",
+   "label": "Skills2",
+   "x": 64,
+   "y": 401.5,
+   "w": 231,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "New skill",
+   "x": 64,
+   "y": 491,
    "w": 231,
    "h": 31
   },
   {
    "tag": "button",
-   "label": "Import a skill",
+   "label": "Import from a folder…",
    "x": 64,
-   "y": 477,
+   "y": 547,
    "w": 231,
    "h": 31
   },

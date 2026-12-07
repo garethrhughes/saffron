@@ -24,6 +24,7 @@ public sealed class DialogHost : ContentView
     private readonly VerticalStackLayout _parts;
     private readonly List<Button> _buttons = [];
     private readonly List<FindingRow> _findings = [];
+    private CheckRow? _check;
     private Action? _restoreFocus;
 
     public DialogHost()
@@ -89,13 +90,17 @@ public sealed class DialogHost : ContentView
         {
             Show(Presenter?.Current);
         }
-        else if (args.PropertyName is nameof(DialogPresenter.FocusIndex) or nameof(DialogPresenter.FocusedFinding))
+        else if (args.PropertyName is nameof(DialogPresenter.FocusIndex) or nameof(DialogPresenter.FocusedFinding) or nameof(DialogPresenter.CheckFocused))
         {
             FocusButton();
         }
         else if (args.PropertyName == nameof(DialogPresenter.OpenFindings))
         {
             ShowOpenFindings();
+        }
+        else if (args.PropertyName == nameof(DialogPresenter.IsChecked))
+        {
+            ShowCheck();
         }
     }
 
@@ -109,6 +114,7 @@ public sealed class DialogHost : ContentView
                 _parts.Clear();
                 _buttons.Clear();
                 _findings.Clear();
+                _check = null;
                 Action? restore = _restoreFocus;
                 _restoreFocus = null;
                 restore?.Invoke();
@@ -132,6 +138,7 @@ public sealed class DialogHost : ContentView
         _parts.Clear();
         _buttons.Clear();
         _findings.Clear();
+        _check = null;
         _box.WidthRequest = request.Width switch
         {
             DialogWidth.Wide => Metrics.Dialog.WideWidth,
@@ -152,7 +159,7 @@ public sealed class DialogHost : ContentView
 
         if (request.FindingRows.Count > 0)
         {
-            VerticalStackLayout list = new() { Spacing = 0, Margin = request.Note is null ? default : Metrics.ImportDialog.ListMargin };
+            VerticalStackLayout list = new() { Spacing = 0, Margin = Metrics.ImportDialog.ListMargin };
             for (int index = 0; index < request.FindingRows.Count; index++)
             {
                 FindingRow finding = FindingFor(request.FindingRows[index], index);
@@ -164,13 +171,11 @@ public sealed class DialogHost : ContentView
             ShowOpenFindings();
         }
 
-        if (request.Note is { } note)
+        if (request.Check is { } check)
         {
-            Label line = Paragraph(note);
-            line.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
-            line.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            line.Margin = Metrics.ImportDialog.NoteMargin;
-            _parts.Add(line);
+            _check = CheckFor(check);
+            _parts.Add(_check.Button);
+            ShowCheck();
         }
 
         HorizontalStackLayout row = new()
@@ -215,6 +220,10 @@ public sealed class DialogHost : ContentView
         if (presenter.FocusedFinding >= 0 && presenter.FocusedFinding < _findings.Count)
         {
             _findings[presenter.FocusedFinding].Button.Focus();
+        }
+        else if (presenter.CheckFocused && _check is not null)
+        {
+            _check.Button.Focus();
         }
         else if (presenter.FocusIndex >= 0 && presenter.FocusIndex < _buttons.Count)
         {
@@ -261,7 +270,6 @@ public sealed class DialogHost : ContentView
             Text = finding.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
             HorizontalTextAlignment = TextAlignment.End,
             VerticalOptions = LayoutOptions.Center,
-            MinimumWidthRequest = Metrics.ImportDialog.CountWidth,
         };
         count.SetDynamicResource(StyleProperty, TextStyles.Mono12);
         count.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
@@ -282,7 +290,10 @@ public sealed class DialogHost : ContentView
             ColumnDefinitions =
             [
                 new ColumnDefinition(Metrics.ImportDialog.MarkColumn),
-                new ColumnDefinition(GridLength.Auto),
+
+                // The frame's min-width 22: a fixed column, as GTK does not honour a label's minimum width inside an Auto
+                // one; a count too wide for it (1,000 or more) takes the width it needs.
+                new ColumnDefinition(finding.Count < Metrics.ImportDialog.CountFitsBelow ? new GridLength(Metrics.ImportDialog.CountWidth) : GridLength.Auto),
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto),
             ],
@@ -292,8 +303,9 @@ public sealed class DialogHost : ContentView
         line.Add(words, 2, 0);
         line.Add(chevron, 3, 0);
 
-        Label names = new() { Text = string.Join(", ", finding.Names), Margin = Metrics.ImportDialog.NamesMargin, IsVisible = false };
-        names.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
+        Label names = new() { Text = string.Join(finding.OnePerLine ? "\n" : ", ", finding.Names), Margin = Metrics.ImportDialog.NamesMargin, IsVisible = false };
+        // Names are literal, in Geist Mono; the lines of "left out or changed" are sentences, in Geist (ADR 0015).
+        names.SetDynamicResource(StyleProperty, finding.OnePerLine ? TextStyles.CaptionWrap : TextStyles.Mono12Wrap);
         names.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
 
         BoxView rule = new() { HeightRequest = Metrics.ImportDialog.RuleWidth, VerticalOptions = LayoutOptions.Start };
@@ -314,6 +326,84 @@ public sealed class DialogHost : ContentView
         };
         button.Focused += (_, _) => Presenter?.FindingFocusMoved(index);
         return new FindingRow(button, chevron, names);
+    }
+
+    /// <summary>The checkbox as drawn: the button, its box and its tick.</summary>
+    private sealed record CheckRow(ContentButton Button, Border Box, Microsoft.Maui.Controls.Shapes.Path Tick, string Words);
+
+    private void ShowCheck()
+    {
+        if (_check is null)
+        {
+            return;
+        }
+
+        bool on = Presenter?.IsChecked == true;
+        _check.Tick.IsVisible = on;
+        _check.Box.StrokeThickness = on ? 0 : Metrics.ImportDialog.CheckEdge;
+        if (on)
+        {
+            _check.Box.SetDynamicResource(BackgroundColorProperty, "Color.Primary");
+        }
+        else
+        {
+            _check.Box.SetDynamicResource(BackgroundColorProperty, "Color.PanelBg");
+        }
+
+        SemanticProperties.SetDescription(_check.Button, $"{_check.Words}, {(on ? "on" : "off")}");
+    }
+
+    /// <summary>
+    /// The checkbox under the import's rows (AgentsSheet, DQ-87 simplified): the 16 px box, then its words in the title ink
+    /// at 13 and the line under them in the secondary ink at 12. A click turns it and gives it focus.
+    /// </summary>
+    private CheckRow CheckFor(DialogCheck check)
+    {
+        Microsoft.Maui.Controls.Shapes.Path tick = new() { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+        Icon.SetData(tick, IconPaths.Check);
+        Icon.SetSize(tick, Metrics.ImportDialog.CheckTick);
+        Icon.SetStrokeWidth(tick, Metrics.ImportDialog.CheckTickStroke);
+        tick.SetDynamicResource(Microsoft.Maui.Controls.Shapes.Shape.StrokeProperty, "Color.PrimaryFg");
+        AutomationProperties.SetIsInAccessibleTree(tick, false);
+
+        Border box = new()
+        {
+            WidthRequest = Metrics.ImportDialog.CheckBox,
+            HeightRequest = Metrics.ImportDialog.CheckBox,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.ImportDialog.CheckRadius },
+            VerticalOptions = LayoutOptions.Start,
+            Margin = Metrics.ImportDialog.CheckBoxMargin,
+            Content = tick,
+        };
+        box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+        AutomationProperties.SetIsInAccessibleTree(box, false);
+
+        Label words = new() { Text = check.Text };
+        words.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
+        words.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        Label detail = new() { Text = check.Detail };
+        detail.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+        detail.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+        VerticalStackLayout text = new() { Spacing = Metrics.ImportDialog.CheckLineGap };
+        text.Add(words);
+        text.Add(detail);
+
+        Grid face = new()
+        {
+            ColumnSpacing = Metrics.ImportDialog.CheckGap,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
+        };
+        face.Add(box, 0, 0);
+        face.Add(text, 1, 0);
+
+        ContentButton button = new() { Variant = ButtonVariant.FileRow, Content = face, Margin = Metrics.ImportDialog.CheckMargin };
+        button.Clicked += (_, _) =>
+        {
+            Presenter?.CheckFocusMoved();
+            Presenter?.ToggleCheck();
+        };
+        button.Focused += (_, _) => Presenter?.CheckFocusMoved();
+        return new CheckRow(button, box, tick, check.Text);
     }
 
     private static Grid WarningRow(IReadOnlyList<DialogRun> runs)

@@ -66,33 +66,64 @@
         <ScrollView Grid.Row="1" Orientation="Vertical" VerticalScrollBarVisibility="Never">
             <VerticalStackLayout Padding="{x:Static d:Metrics+SidePanel.ListPadding}"
                                  Spacing="{x:Static d:Metrics+SidePanel.ListGap}">
-                <Label Text="{x:Static a:AgentsViewModel.AgentsLabel}" Style="{StaticResource Text.Eyebrow}"
-                       Margin="{x:Static d:Metrics+SidePanel.FirstSectionLabelMargin}"
-                       TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                <!-- Each section owns its New button; the import sits below both after a divider, since a folder can hold
+                     both (delta 2026-12-07, added after review). -->
+                <HorizontalStackLayout d:DesignId.Id="h3:Agents" Margin="{x:Static d:Metrics+Agents.FirstSectionHeadingMargin}"
+                                       Padding="{x:Static d:Metrics+Agents.SectionHeadingPadding}" Spacing="{x:Static d:Metrics+Agents.SectionHeadingGap}"
+                                       SemanticProperties.HeadingLevel="Level3" SemanticProperties.Description="{Binding AgentsHeading}">
+                    <Label Text="{x:Static a:AgentsViewModel.AgentsLabel}" Style="{StaticResource Text.PanelHeading}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                    <Label Text="{Binding AgentCount}" Style="{StaticResource Text.Mono11}" VerticalOptions="End"
+                           Margin="{x:Static d:Metrics+Agents.SectionCountMargin}"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </HorizontalStackLayout>
                 <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
                                      BindableLayout.ItemsSource="{Binding Agents}"
                                      BindableLayout.ItemTemplate="{StaticResource Row}" />
-                <Label Text="{x:Static a:AgentsViewModel.SkillsLabel}" Style="{StaticResource Text.Eyebrow}"
-                       Margin="{x:Static d:Metrics+SidePanel.SectionLabelMargin}"
-                       TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
-                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
-                                     BindableLayout.ItemsSource="{Binding Skills}"
-                                     BindableLayout.ItemTemplate="{StaticResource Row}" />
-
-                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:New agent or skill"
-                                 SemanticProperties.Description="{x:Static a:AgentsViewModel.NewItem}"
-                                 Command="{Binding NewDefinitionCommand}">
+                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:New agent"
+                                 SemanticProperties.Description="{x:Static a:AgentsViewModel.NewAgentItem}"
+                                 Command="{Binding NewAgentCommand}">
                     <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
                             <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.NewDefinition}"
                                   c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
                                   c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
                                   Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
-                            <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.NewItem}" Style="{StaticResource Text.Body}"
+                            <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.NewAgentItem}" Style="{StaticResource Text.Body}"
                                    TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
                         </Grid>
                     </Border>
                 </c:ContentButton>
+                <BoxView HeightRequest="{x:Static d:Metrics+Agents.SectionDividerHeight}" Margin="{x:Static d:Metrics+Agents.SectionDividerMargin}"
+                         Color="{DynamicResource Color.BorderColor}" />
+                <HorizontalStackLayout d:DesignId.Id="h3:Skills" Margin="{x:Static d:Metrics+Agents.SectionHeadingMargin}"
+                                       Padding="{x:Static d:Metrics+Agents.SectionHeadingPadding}" Spacing="{x:Static d:Metrics+Agents.SectionHeadingGap}"
+                                       SemanticProperties.HeadingLevel="Level3" SemanticProperties.Description="{Binding SkillsHeading}">
+                    <Label Text="{x:Static a:AgentsViewModel.SkillsLabel}" Style="{StaticResource Text.PanelHeading}"
+                           TextColor="{DynamicResource Color.TitleInk}" />
+                    <Label Text="{Binding SkillCount}" Style="{StaticResource Text.Mono11}" VerticalOptions="End"
+                           Margin="{x:Static d:Metrics+Agents.SectionCountMargin}"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </HorizontalStackLayout>
+                <VerticalStackLayout Spacing="{x:Static d:Metrics+SidePanel.ListGap}"
+                                     BindableLayout.ItemsSource="{Binding Skills}"
+                                     BindableLayout.ItemTemplate="{StaticResource Row}" />
+                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:New skill"
+                                 SemanticProperties.Description="{x:Static a:AgentsViewModel.NewSkillItem}"
+                                 Command="{Binding NewSkillCommand}">
+                    <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                            <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.NewDefinition}"
+                                  c:Icon.Size="{x:Static d:Metrics+SidePanel.RowIconSize}"
+                                  c:Icon.StrokeWidth="{x:Static d:Metrics+SidePanel.RowIconStroke}"
+                                  Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{x:Static a:AgentsViewModel.NewSkillItem}" Style="{StaticResource Text.Body}"
+                                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </c:ContentButton>
+                <BoxView HeightRequest="{x:Static d:Metrics+Agents.SectionDividerHeight}" Margin="{x:Static d:Metrics+Agents.SectionDividerMargin}"
+                         Color="{DynamicResource Color.BorderColor}" />
                 <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:Import from a folder…"
                                  SemanticProperties.Description="{x:Static a:AgentsViewModel.ImportItem}"
                                  Command="{Binding ImportCommand}">

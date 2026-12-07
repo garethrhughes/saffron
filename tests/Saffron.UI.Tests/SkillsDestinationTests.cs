@@ -13,7 +13,7 @@ namespace Saffron.UI.Tests;
 
 /// <summary>
 /// Feature 0011 (slice 3e): a skill's page on the Agents and skills destination, against the Skills fixture: its files with
-/// their subfolders, each opening in the same editor and saving into its own file; Add a file; New agent or skill.
+/// their subfolders, each opening in the same editor and saving into its own file; Add a file; New agent and New skill.
 /// </summary>
 // Shares EditorTextReplacementTests' collection: those tests set the static switch the Agents view model reads.
 [Collection(nameof(EditorTextReplacementTests))]
@@ -165,7 +165,7 @@ public sealed class SkillsDestinationTests : IDisposable
     }
 
     [Fact]
-    public async Task New_agent_or_skill_offers_the_choice_and_Skill_makes_a_skill_and_opens_it()
+    public async Task New_skill_makes_a_skill_and_opens_it_without_asking()
     {
         await ShowAsync();
         DefinitionRef made = new(DefinitionKind.Skill, "new-skill", AgentOrigin.Project);
@@ -174,30 +174,24 @@ public sealed class SkillsDestinationTests : IDisposable
         Threads.DefinitionFiles[made] = new DefinitionDocument(made, ".saffron/skills/new-skill/SKILL.md", "---\nname: new-skill\n---\n", "v1", null, "SKILL.md");
         Threads.SkillFolders[made] = new SkillFolder(made, ".saffron/skills/new-skill/", [new SkillFileRow("SKILL.md", SkillFileKind.Text)], []);
 
-        Agents.NewDefinitionCommand.Execute(null);
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        DialogRequest dialog = _harness.Dialogs.Current!;
-        dialog.Title.ShouldBe("New agent or skill");
-        dialog.Buttons.Select(button => button.Text).ShouldBe(["Cancel", "Skill", "Agent"]);
-        _harness.Dialogs.Choose(1);
+        // Each section owns its New button (delta 2026-12-07, added after review): New skill ends the Skills list.
+        Agents.NewSkillCommand.Execute(null);
 
         await _harness.Ui.Until(() => Agents.Name == "new-skill");
+        _harness.Dialogs.Current.ShouldBeNull();
         Threads.NewDefinitions.ShouldBe(["skill"]);
         Agents.IsSkill.ShouldBeTrue();
         Agents.CarriedBy.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task New_agent_or_skill_Cancel_makes_nothing()
+    public async Task The_section_headings_count_their_rows()
     {
         await ShowAsync();
 
-        Agents.NewDefinitionCommand.Execute(null);
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        _harness.Dialogs.Choose(0);
-
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is null);
-        Threads.NewDefinitions.ShouldBeEmpty();
+        Agents.AgentCount.ShouldBe(Agents.Agents.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Agents.SkillCount.ShouldBe(Agents.Skills.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Agents.SkillsHeading.ShouldBe($"Skills, {Agents.Skills.Count}");
     }
 
     [Fact]

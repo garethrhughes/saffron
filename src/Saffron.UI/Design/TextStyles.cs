@@ -64,6 +64,9 @@ public static class TextStyles
     public const string CaptionMedium = "Text.CaptionMedium";
     public const string PanelTitle = "Text.PanelTitle";
     public const string Eyebrow = "Text.Eyebrow";
+
+    /// <summary>A side-panel section heading in sentence case (Agents and skills; delta 2026-12-07, added after review).</summary>
+    public const string PanelHeading = "Text.PanelHeading";
     public const string SectionLabel = "Text.SectionLabel";
 
     /// <summary>A group's label on a settings page (ProvidersCard, "Tools Saffron runs"): 11 px, 600, tracked 0.07 em.</summary>
@@ -186,6 +189,7 @@ public static class TextStyles
         new(CaptionMedium, Fonts.Geist500, 12, InheritedLineHeight),
         new(PanelTitle, Fonts.Geist600, 12, InheritedLineHeight, TrackingEm: 0.07),
         new(Eyebrow, Fonts.Geist700, 10, InheritedLineHeight, TrackingEm: 0.08),
+        new(PanelHeading, Fonts.Geist600, 12.5, InheritedLineHeight),
         new(SectionLabel, Fonts.Geist500, 11, InheritedLineHeight, TrackingEm: 0.07),
         new(GroupLabel, Fonts.Geist600, 11, InheritedLineHeight, TrackingEm: 0.07),
         new(ThreadTitle, Fonts.Geist600, 17, 1.3),

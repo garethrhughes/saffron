@@ -15,11 +15,12 @@ public enum ImportChoice
 }
 
 /// <summary>
-/// The words of "Import agents from a folder" (feature 0009, section 7) as the designer drew them (AgentsSheet, DQ-87): one
-/// 600 px dialog, used from the agent chip's list and from the Agents and skills side panel. The sentence names the folder
-/// and the destination in Geist Mono; one row per kind of finding with its count, each opening to list its names; the
-/// flagged-lines row last and the only one in warn; a line on what Rewrite does; Cancel (focused), Import as written,
-/// Import and rewrite (filled).
+/// The words of "Import agents from a folder" (feature 0009, section 7) as the designer drew them (AgentsSheet, DQ-87,
+/// simplified after review): one 600 px dialog, used from the agent chip's list and from the Agents and skills side panel.
+/// The sentence names the folder and the destination in Geist Mono; then three rows, each with its count and opening to
+/// its list: what will be imported; what was left out or changed on the way in (DQ-107's kinds are lines of its list);
+/// the flagged lines, last and the only one in warn. With flagged lines a checkbox, on: add an "In Saffron" note to those
+/// files. Cancel (focused) and Import (filled).
 /// </summary>
 public static class ImportSentences
 {
@@ -43,9 +44,10 @@ public static class ImportSentences
 
     public const string Import = "Import";
 
-    public const string ImportAsWritten = "Import as written";
+    /// <summary>The checkbox under the rows when lines are flagged; on by default (DQ-87 simplified).</summary>
+    public const string RewriteCheck = "Add an \"In Saffron\" note to those files";
 
-    public const string ImportAndRewrite = "Import and rewrite";
+    public const string RewriteDetail = "So agents leave committing to you. Their own words are left alone.";
 
     public const string PickAnother = "Pick another folder…";
 
@@ -68,16 +70,10 @@ public static class ImportSentences
                 Findings(preview));
         }
 
-        bool flagged = preview.ConflictLines > 0;
-        IReadOnlyList<DialogButton> buttons = flagged
-            ? [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ImportAsWritten, DialogButtonKind.Raised), new DialogButton(ImportAndRewrite, DialogButtonKind.Filled)]
-            : [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Import, DialogButtonKind.Filled)];
-        IReadOnlyList<DialogRun>? note = flagged
-            ? [new DialogRun("Rewrite adds a short \"In Saffron\" note to each of those files and compares with "), new DialogRun("HEAD", DialogRunStyle.Mono),
-               new DialogRun(" where they compare with a base branch. Their own words are left alone.")]
-            : null;
+        DialogCheck? rewrite = preview.ConflictLines > 0 ? new DialogCheck(RewriteCheck, RewriteDetail, IsChecked: true) : null;
+        IReadOnlyList<DialogButton> buttons = [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Import, DialogButtonKind.Filled)];
         string title = preview.Agents.Count == 0 && preview.Skills.Count == 1 && preview.SharedSkill is null ? SkillTitle : Title;
-        return new DialogRequest(title, Body(preview), [], buttons, FocusedButton: 0, CancelButton: 0, DialogWidth.Import, Findings(preview), note);
+        return new DialogRequest(title, Body(preview), [], buttons, FocusedButton: 0, CancelButton: 0, DialogWidth.Import, Findings(preview), rewrite);
     }
 
     /// <summary>
@@ -98,19 +94,19 @@ public static class ImportSentences
 
     private static IReadOnlyList<DialogButton> NothingButtons => [new DialogButton(PickAnother, DialogButtonKind.Raised), new DialogButton(Close, DialogButtonKind.Filled)];
 
-    /// <summary>The answer to a dialog of this flow.</summary>
-    public static ImportChoice Answer(DialogRequest dialog, int answer)
+    /// <summary>The answer to a dialog of this flow: Import rewrites when the dialog has the checkbox and it was on.</summary>
+    public static ImportChoice Answer(DialogRequest dialog, DialogAnswer answer)
     {
         ArgumentNullException.ThrowIfNull(dialog);
-        if (answer < 0 || answer >= dialog.Buttons.Count)
+        if (answer.Button < 0 || answer.Button >= dialog.Buttons.Count)
         {
             return ImportChoice.Cancel;
         }
 
-        return dialog.Buttons[answer].Text switch
+        return dialog.Buttons[answer.Button].Text switch
         {
-            ImportAndRewrite => ImportChoice.Rewrite,
-            ImportAsWritten or Import => ImportChoice.AsWritten,
+            Import when dialog.Check is not null && answer.Checked => ImportChoice.Rewrite,
+            Import => ImportChoice.AsWritten,
             PickAnother => ImportChoice.PickAnother,
             _ => ImportChoice.Cancel,
         };
@@ -148,59 +144,104 @@ public static class ImportSentences
         return runs;
     }
 
-    /// <summary>One row per kind of finding, in the frame's order; the flagged lines last.</summary>
+    /// <summary>
+    /// The three rows (DQ-87 simplified): what will be imported; what was left out or changed on the way in, one line per
+    /// kind; the flagged lines. A row with nothing in it is not shown. The first row starts open when it is the only one.
+    /// </summary>
     public static IReadOnlyList<DialogFinding> Findings(ImportPreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
         List<DialogFinding> rows = [];
-        void Row(DialogFindingMark mark, int count, string one, string many, IEnumerable<string> names, bool open = false)
+
+        // What comes in: the agents, then the skills; the skill made from the shared files says so.
+        string[] skills = [.. preview.Skills.Select(name => name == preview.SharedSkill ? $"{Clean(name)} (from RULES.md, rules/, templates/)" : Clean(name))];
+        string[] incoming = [.. preview.Agents.Select(name => Clean(name)), .. skills];
+        string what = (preview.Agents.Count, preview.Skills.Count) switch
+        {
+            (0, 1) => "skill to import",
+            (0, _) => "skills to import",
+            (1, 0) => "agent to import",
+            (_, 0) => "agents to import",
+            _ => "agents and skills to import",
+        };
+        if (incoming.Length > 0)
+        {
+            rows.Add(new DialogFinding(DialogFindingMark.Ok, incoming.Length, what, incoming));
+        }
+
+        (int count, string[] lines) = Changes(preview);
+        if (count > 0)
+        {
+            rows.Add(new DialogFinding(DialogFindingMark.Info, count, count == 1 ? "thing left out or changed on the way in" : "things left out or changed on the way in", lines, OnePerLine: true));
+        }
+
+        if (preview.ConflictLines > 0)
+        {
+            rows.Add(new DialogFinding(
+                DialogFindingMark.Warn,
+                preview.ConflictLines,
+                preview.ConflictLines == 1 ? "line tells agents to commit, push or open pull requests" : "lines tell agents to commit, push or open pull requests",
+                [.. preview.Notices.Where(notice => notice.Kind == ImportNoticeKind.ConflictingLines)
+                    .Select(notice => $"{Clean(notice.Name)} ({Number(notice.Detail).ToString(CultureInfo.InvariantCulture)})")]));
+        }
+
+        if (rows.Count == 1 && rows[0].Mark == DialogFindingMark.Ok)
+        {
+            rows[0] = rows[0] with { IsOpen = true };
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// What was left out or changed on the way in, one line per kind with its count and names, in the frame's order:
+    /// agents that drive others, summary-only roles, tools and models, cut descriptions, outside links, git folders, files
+    /// kept, files Saffron can't read (DQ-107's two kinds among them).
+    /// </summary>
+    private static (int Count, string[] Lines) Changes(ImportPreview preview)
+    {
+        int total = 0;
+        List<string> lines = [];
+        void Line(int count, string one, string many, IEnumerable<string> names)
         {
             if (count > 0)
             {
-                rows.Add(new DialogFinding(mark, count, count == 1 ? one : many, [.. names], open));
+                total += count;
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? one : many)}: {string.Join(", ", names)}"));
             }
         }
 
         ImportNotice[] Of(ImportNoticeKind kind) => [.. preview.Notices.Where(notice => notice.Kind == kind)];
-        static IEnumerable<string> Names(IEnumerable<ImportNotice> notices) => notices.Select(notice => Clean(notice.Name)).Distinct(StringComparer.Ordinal);
-
-        Row(DialogFindingMark.Ok, preview.Agents.Count, "agent to import", "agents to import", preview.Agents.Select(name => Clean(name)), open: true);
-        string[] shared = preview.SharedSkill is { } skill && preview.Skills.Contains(skill, StringComparer.Ordinal) ? [skill] : [];
-        Row(DialogFindingMark.Ok, shared.Length, "skill made from the shared files (RULES.md, rules/, templates/)", string.Empty, shared.Select(name => Clean(name)));
-        string[] skills = [.. preview.Skills.Except(shared, StringComparer.Ordinal)];
-        Row(DialogFindingMark.Ok, skills.Length, "skill to import", "skills to import", skills.Select(name => Clean(name)));
-
-        // DQ-107: then what changes on the way in (cut descriptions, tools and models left out, links not brought in, and the
-        // summary-only agents), what is left alone (kept, not imported, can't read), and the flagged lines last.
-        ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
-        string limit = shortened.Select(notice => Number(notice.Detail)).DefaultIfEmpty(0).Max().ToString("N0", CultureInfo.InvariantCulture);
-        Row(DialogFindingMark.Info, shortened.Length, $"description cut to {limit} characters", $"descriptions cut to {limit} characters", Names(shortened));
-
-        string[] leftOut = [.. LeftOut(preview)];
-        Row(DialogFindingMark.Info, leftOut.Length, "tool or model left out (not on Saffron's list, or not offered by the provider)", "tools and models left out (not on Saffron's list, or not offered by the provider)", leftOut);
-
-        ImportNotice[] links = Of(ImportNoticeKind.LinksNotBrought);
-        Row(DialogFindingMark.Info, links.Sum(notice => Number(notice.Detail)), "link to a file outside the folder not brought in", "links to files outside the folder not brought in", Names(links));
-
-        ImportNotice[] summaryOnly = Of(ImportNoticeKind.SummaryOnly);
-        Row(DialogFindingMark.Info, summaryOnly.Length, "agent returns only a summary: its role isn't one Saffron knows", "agents return only a summary: their role isn't one Saffron knows", Names(summaryOnly));
-
-        ImportNotice[] changed = Of(ImportNoticeKind.KeptChanged);
-        Row(DialogFindingMark.Info, changed.Length, "file kept as it is: changed since an earlier import", "files kept as they are: changed since an earlier import", Names(changed));
-        ImportNotice[] foreign = Of(ImportNoticeKind.KeptNotImported);
-        Row(DialogFindingMark.Info, foreign.Length, "file kept as it is: not written by an import", "files kept as they are: not written by an import", Names(foreign));
+        static string[] Names(IEnumerable<ImportNotice> notices) => [.. notices.Select(notice => Clean(notice.Name)).Distinct(StringComparer.Ordinal)];
 
         ImportNotice[] orchestrators = Of(ImportNoticeKind.Orchestrator);
-        Row(DialogFindingMark.Left, orchestrators.Length, "not imported: it drives other agents, which workflows do here", "not imported: they drive other agents, which workflows do here", Names(orchestrators));
-        ImportNotice[] git = Of(ImportNoticeKind.GitFolderLeftOut);
-        Row(DialogFindingMark.Left, git.Length, "left out: its git folder", "left out: their git folders", Names(git));
-        ImportNotice[] problems = Of(ImportNoticeKind.Problem);
-        Row(DialogFindingMark.Left, problems.Length, "file Saffron can't read: not text, or not UTF-8", "files Saffron can't read: not text, or not UTF-8",
-            problems.Select(notice => notice.Detail is { } detail ? $"{Clean(notice.Name)} ({Clean(detail, int.MaxValue)})" : Clean(notice.Name)));
+        Line(orchestrators.Length, "agent not imported, as it drives other agents and workflows do that here", "agents not imported, as they drive other agents and workflows do that here", Names(orchestrators));
 
-        Row(DialogFindingMark.Warn, preview.ConflictLines, "line tells agents to branch, commit, push or open pull requests", "lines tell agents to branch, commit, push or open pull requests",
-            Of(ImportNoticeKind.ConflictingLines).Select(notice => $"{Clean(notice.Name)} ({Number(notice.Detail).ToString(CultureInfo.InvariantCulture)})"));
-        return rows;
+        ImportNotice[] summaryOnly = Of(ImportNoticeKind.SummaryOnly);
+        Line(summaryOnly.Length, "agent returns only a summary, as its role isn't one Saffron knows", "agents return only a summary, as their role isn't one Saffron knows", Names(summaryOnly));
+
+        string[] leftOut = [.. LeftOut(preview)];
+        Line(leftOut.Length, "tool or model left out, not on Saffron's list or not offered by the provider", "tools and models left out, not on Saffron's list or not offered by the provider", leftOut);
+
+        ImportNotice[] shortened = Of(ImportNoticeKind.DescriptionShortened);
+        string limit = shortened.Select(notice => Number(notice.Detail)).DefaultIfEmpty(0).Max().ToString("N0", CultureInfo.InvariantCulture);
+        Line(shortened.Length, $"description cut to {limit} characters", $"descriptions cut to {limit} characters", Names(shortened));
+
+        ImportNotice[] links = Of(ImportNoticeKind.LinksNotBrought);
+        Line(links.Sum(notice => Number(notice.Detail)), "link to a file outside the folder not brought in", "links to files outside the folder not brought in", Names(links));
+
+        ImportNotice[] git = Of(ImportNoticeKind.GitFolderLeftOut);
+        Line(git.Length, "git folder left out", "git folders left out", Names(git));
+
+        ImportNotice[] changed = Of(ImportNoticeKind.KeptChanged);
+        Line(changed.Length, "file kept as it is, changed since an earlier import", "files kept as they are, changed since an earlier import", Names(changed));
+        ImportNotice[] foreign = Of(ImportNoticeKind.KeptNotImported);
+        Line(foreign.Length, "file kept as it is, not written by an import", "files kept as they are, not written by an import", Names(foreign));
+
+        ImportNotice[] problems = Of(ImportNoticeKind.Problem);
+        Line(problems.Length, "file Saffron can't read, not text or not UTF-8", "files Saffron can't read, not text or not UTF-8",
+            problems.Select(notice => notice.Detail is { } detail ? $"{Clean(notice.Name)} ({Clean(detail, int.MaxValue)})" : Clean(notice.Name)));
+        return (total, [.. lines]);
     }
 
     /// <summary>Each tool or model left out, with the agents it is left out of: "WebFetch (reviewer, infosec)".</summary>

@@ -13,6 +13,7 @@ public sealed class DialogPresenterTests
     private static readonly KeyChord Enter = new(KeyModifiers.None, KeyNames.Enter);
     private static readonly KeyChord Tab = new(KeyModifiers.None, KeyNames.Tab);
     private static readonly KeyChord ShiftTab = new(KeyModifiers.Shift, KeyNames.Tab);
+    private static readonly KeyChord Space = new(KeyModifiers.None, KeyNames.Space);
 
     private readonly TestKeyboard _keyboard = new();
 
@@ -112,7 +113,7 @@ public sealed class DialogPresenterTests
         Findings =
         [
             new DialogFinding(DialogFindingMark.Ok, 2, "agents to import", ["triage", "release-notes"], IsOpen: true),
-            new DialogFinding(DialogFindingMark.Warn, 3, "lines tell agents to branch, commit, push or open pull requests", ["triage (3)"]),
+            new DialogFinding(DialogFindingMark.Warn, 3, "lines tell agents to commit, push or open pull requests", ["triage (3)"]),
         ],
     };
 
@@ -164,5 +165,52 @@ public sealed class DialogPresenterTests
         _keyboard.Press(Tab);
 
         (dialogs.FocusIndex, dialogs.FocusedFinding).ShouldBe((0, -1));
+    }
+
+    private static DialogRequest WithCheck() => WithFindings() with
+    {
+        Buttons = [new DialogButton("Cancel", DialogButtonKind.Ghost), new DialogButton("Import", DialogButtonKind.Filled)],
+        Check = new DialogCheck("Add an \"In Saffron\" note to those files", "So agents leave committing to you."),
+    };
+
+    [Fact]
+    public void The_checkbox_is_a_stop_between_the_findings_and_the_buttons_and_Space_or_Enter_turns_it()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        _ = dialogs.AskAsync(WithCheck());
+        dialogs.IsChecked.ShouldBeTrue();
+
+        _keyboard.Press(Space).ShouldBeFalse();
+        _keyboard.Press(ShiftTab).ShouldBeTrue();
+        (dialogs.FocusIndex, dialogs.FocusedFinding, dialogs.CheckFocused).ShouldBe((-1, -1, true));
+        _keyboard.Press(Space).ShouldBeTrue();
+        dialogs.IsChecked.ShouldBeFalse();
+        _keyboard.Press(Enter).ShouldBeTrue();
+        dialogs.IsChecked.ShouldBeTrue();
+        dialogs.Current.ShouldNotBeNull();
+
+        _keyboard.Press(ShiftTab);
+        (dialogs.FocusedFinding, dialogs.CheckFocused).ShouldBe((1, false));
+        _keyboard.Press(Tab);
+        _keyboard.Press(Tab);
+        (dialogs.FocusIndex, dialogs.CheckFocused).ShouldBe((0, false));
+    }
+
+    [Fact]
+    public async Task The_answer_carries_the_checkbox_as_it_was_when_a_button_was_chosen()
+    {
+        DialogPresenter dialogs = new(_keyboard);
+        Task<DialogAnswer> on = dialogs.AskAsync(WithCheck());
+        dialogs.Choose(1);
+        (await on).ShouldBe(new DialogAnswer(1, true));
+
+        Task<DialogAnswer> off = dialogs.AskAsync(WithCheck());
+        dialogs.ToggleCheck();
+        dialogs.Choose(1);
+        (await off).ShouldBe(new DialogAnswer(1, false));
+
+        Task<DialogAnswer> none = dialogs.AskAsync(ThreeButtons());
+        dialogs.Choose(2);
+        (await none).ShouldBe(new DialogAnswer(2, false));
     }
 }

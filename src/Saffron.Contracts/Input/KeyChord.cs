@@ -30,6 +30,9 @@ public static class KeyNames
     public const string Escape = "Escape";
     public const string Tab = "Tab";
 
+    /// <summary>The space bar: turns a dialog's checkbox while it has focus (AgentsSheet, DQ-87 simplified).</summary>
+    public const string Space = "Space";
+
     /// <summary>The Delete key (not Backspace): deletes the focused side-panel thread, after asking (DQ-23).</summary>
     public const string Delete = "Delete";
 }

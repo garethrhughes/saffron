@@ -104,3 +104,27 @@ Left:
 - New design questions from the third round go to the designer note: the ⋯ menu's width (Details and Dialogs draw 240,
   ThreadHeader 260; built 240), the overlaid panel's background (Details draws panel-bg, the docked frames surface;
   built surface), and short JSON arrays (Details keeps them on one line; built one value per line).
+
+## Added after review (2026-12-07)
+
+The delta's last section ([design answers 3](DELTA-2026-12-07-design-answers-3.md#added-after-review-the-agents-and-skills-side-panel-and-a-simpler-import))
+is built:
+
+- **The side panel.** Agents and Skills headings in `Text.PanelHeading` (Geist 600, 12.5, title ink) with the count in
+  Geist Mono 11 on the baseline; New agent ends the Agents list and New skill the Skills list, each making its file
+  without asking (the "New agent or skill" choice, DQ-108's placeholder, is gone); a 1 px divider, inset 9 with 10
+  above and below, before Skills and before Import from a folder…, whose arrow now points up out of the tray.
+  `AgentsPanelView`, `Metrics.Agents.Section*`. Agents, AgentsMarkdown and Skills are within 1 px in three themes.
+- **The import dialog.** Three rows (`ImportSentences.Findings`): what comes in (agents, then skills; the shared-files
+  skill says "from RULES.md, rules/, templates/"), "things left out or changed on the way in" with one line per kind
+  in the frame's order (DQ-107's two kinds among them, and a skill's git folder), and the flagged lines in warn. The
+  first row starts open only when it is the only row. With flagged lines, `DialogCheck` "Add an "In Saffron" note to
+  those files", on; Import with it on rewrites (`ImportChoice.Rewrite`), off imports as written. Cancel has focus.
+- **The checkbox** is a new part of `DialogRequest`: a keyboard stop between the findings and the buttons; Enter or
+  Space turns it (`KeyNames.Space`); `DialogPresenter.AskAsync` answers with the button and the box
+  (`DialogAnswer`). The dialog's old `Note` line is gone.
+- Rows pad 9 above and below as the simplified frame draws them (the "Nothing flagged" frame still draws 7: built 9
+  for both, one dialog). A count's 22 px column is fixed, as GTK ignores a label's minimum width in an Auto column.
+- The lines of the second row are sentences, so they are Geist 12, not Geist Mono (ADR 0015); names stay Geist Mono.
+- The dialog has no geometry expectations (the AgentsSheet frame is an answer sheet); it was checked by eye on the
+  Agents fixture, open and closed, checkbox on and off.

@@ -150,7 +150,7 @@ description field and buttons are not built, so the editor's y and h are not com
 
 ## Open Questions
 
-- **DQ-108** (designer) New agent or skill's choice is not drawn: built as a dialog, Cancel, Skill, Agent.
+- **DQ-108** (designer) New agent or skill's choice is not drawn: built as a dialog, Cancel, Skill, Agent. Answered 2026-12-07 (design answers 3, added after review): New agent and New skill end their own sections and ask nothing; the dialog is gone.
 - **DQ-109** (designer) Add a file is drawn as an item only: built as a path box under the files with Add and Cancel.
 - The files column is flat, each row its full path in the skill; the frame shows a flat list too, with no subfolder.
 - DQ-107: the drawn order and the written order differed; the written order (the frame's bullet and the delta's text)

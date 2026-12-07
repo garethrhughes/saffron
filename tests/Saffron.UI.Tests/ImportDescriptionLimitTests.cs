@@ -18,7 +18,7 @@ public sealed class ImportDescriptionLimitTests
             ConflictLines: 0,
             SharedSkill: null);
 
-        ImportSentences.Findings(preview).Single(finding => finding.Mark == DialogFindingMark.Info).Text
-            .ShouldBe("description cut to 1,024 characters");
+        ImportSentences.Findings(preview).Single(finding => finding.Mark == DialogFindingMark.Info).Names
+            .ShouldBe(["1 description cut to 1,024 characters: developer"]);
     }
 }

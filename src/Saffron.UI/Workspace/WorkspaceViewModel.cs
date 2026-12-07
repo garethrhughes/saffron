@@ -405,7 +405,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                     ? ImportSentences.PreviewDialog(previewed)
                     : ImportSentences.RefusedDialog(((ImportRefused)result).Reason, ((ImportRefused)result).Detail, target, fromFolder);
                 preview = result as ImportPreview;
-                choice = ImportSentences.Answer(dialog, await Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
+                choice = ImportSentences.Answer(dialog, await Dialogs.AskFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false));
             }
 
             if (preview is null || choice is not (ImportChoice.AsWritten or ImportChoice.Rewrite))

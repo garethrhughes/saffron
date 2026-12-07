@@ -101,15 +101,19 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
     public const string PanelTitle = "AGENTS AND SKILLS";
 
-    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
-    public const string AgentsLabel = "AGENTS";
+    /// <summary>A section heading in sentence case, its count beside it (delta 2026-12-07, added after review).</summary>
+    public const string AgentsLabel = "Agents";
 
-    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
-    public const string SkillsLabel = "SKILLS";
+    /// <summary>A section heading in sentence case, its count beside it (delta 2026-12-07, added after review).</summary>
+    public const string SkillsLabel = "Skills";
 
-    public const string NewItem = "New agent or skill";
+    /// <summary>Ends the Agents list (delta 2026-12-07, added after review: each section owns its New button).</summary>
+    public const string NewAgentItem = "New agent";
 
-    /// <summary>The side panel's import, in place of "Import a skill": a folder can hold both (DQ-87).</summary>
+    /// <summary>Ends the Skills list.</summary>
+    public const string NewSkillItem = "New skill";
+
+    /// <summary>The side panel's import, below both sections after a divider: a folder can hold both (DQ-87).</summary>
     public const string ImportItem = ImportSentences.PanelChoice;
 
     public const string FormButton = "Form";
@@ -150,15 +154,6 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public const string DiscardButton = "Discard";
 
     public const string CancelButton = "Cancel";
-
-    /// <summary>New agent or skill's choice (feature 0011; placeholder, DQ-108): a dialog, Cancel, Skill, Agent (filled).</summary>
-    public const string NewTitle = "New agent or skill";
-
-    public const string NewBody = "An agent is one file. A skill is a folder: its SKILL.md and any files beside it.";
-
-    public const string NewAgentChoice = "Agent";
-
-    public const string NewSkillChoice = "Skill";
 
     /// <summary>The skill page's label over its chips (Skills frame).</summary>
     public const string CarriedByLabel = "Agents that carry it";
@@ -223,6 +218,18 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     public ObservableCollection<DefinitionRowViewModel> Agents { get; } = [];
 
     public ObservableCollection<DefinitionRowViewModel> Skills { get; } = [];
+
+    /// <summary>The count beside the Agents heading, in Geist Mono.</summary>
+    public string AgentCount => Agents.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The count beside the Skills heading, in Geist Mono.</summary>
+    public string SkillCount => Skills.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The Agents heading as a screen reader says it: "Agents, 7".</summary>
+    public string AgentsHeading => $"{AgentsLabel}, {AgentCount}";
+
+    /// <summary>The Skills heading as a screen reader says it: "Skills, 2".</summary>
+    public string SkillsHeading => $"{SkillsLabel}, {SkillCount}";
 
     /// <summary>The open skill's files, <c>SKILL.md</c> first, then by path with their subfolders (feature 0011).</summary>
     public ObservableCollection<SkillFileRowViewModel> SkillFiles { get; } = [];
@@ -527,6 +534,10 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ImportSkillNote));
             Fill(Agents, catalog.Agents);
             Fill(Skills, catalog.Skills);
+            OnPropertyChanged(nameof(AgentCount));
+            OnPropertyChanged(nameof(SkillCount));
+            OnPropertyChanged(nameof(AgentsHeading));
+            OnPropertyChanged(nameof(SkillsHeading));
             if (!moved && !IsDirty && Document is { } shownDocument && All().FirstOrDefault(row => Equals(row.Ref, shownDocument.Ref)) is { } shownRow)
             {
                 // The row's problem as listed now (a rename onto a name the project has, say), so Try stays off (infosec 3d, L-2).
@@ -905,25 +916,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             : Task.CompletedTask;
     }
 
-    /// <summary>"New agent or skill": asks which (Cancel, Skill, Agent), then makes it from its template and opens it (feature 0011).</summary>
+    /// <summary>"New agent", at the end of the Agents list: makes one from its template and opens it (feature 0011).</summary>
     [RelayCommand]
-    private void NewDefinition() => LeaveThen(() => _ = ChooseNewAsync());
+    private void NewAgent() => LeaveThen(() => _ = NewCoreAsync(skill: false));
 
-    private async Task ChooseNewAsync()
-    {
-        DialogRequest dialog = new(
-            NewTitle,
-            [new DialogRun(NewBody)],
-            [],
-            [new DialogButton(CancelButton, DialogButtonKind.Ghost), new DialogButton(NewSkillChoice, DialogButtonKind.Raised), new DialogButton(NewAgentChoice, DialogButtonKind.Filled)],
-            FocusedButton: 0,
-            CancelButton: 0);
-        int answer = await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false);
-        if (answer is 1 or 2)
-        {
-            await NewCoreAsync(skill: answer == 1).ConfigureAwait(false);
-        }
-    }
+    /// <summary>"New skill", at the end of the Skills list.</summary>
+    [RelayCommand]
+    private void NewSkill() => LeaveThen(() => _ = NewCoreAsync(skill: true));
 
     private async Task NewCoreAsync(bool skill)
     {

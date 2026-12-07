@@ -10,7 +10,7 @@ One PNG per frame per theme, plus one geometry file per frame. Rendered on 2026-
 
 ## Size
 
-Every frame is 1440 CSS pixels wide. The screens are 900 high; the answer sheets are taller (`Details` 3260, `States` 2700, `ChangesPanel` 2200, `ThreadCards` 2200, `Projects` 2140, `AgentsSheet` 2060, `Dialogs` 1840, `ProvidersCard` 1840, `ThreadHeader` 1240, `SettingsKeyboard` 1000). The PNGs are exported at 2x, so a screen is 2880 by 1800. Halve any measurement taken from a PNG.
+Every frame is 1440 CSS pixels wide. The screens are 900 high; the answer sheets are taller (`Details` 3320, `States` 2700, `ChangesPanel` 2200, `ThreadCards` 2200, `Projects` 2140, `AgentsSheet` 2060, `Dialogs` 1840, `ProvidersCard` 1840, `ThreadHeader` 1240, `SettingsKeyboard` 1000). The PNGs are exported at 2x, so a screen is 2880 by 1800. Halve any measurement taken from a PNG.
 
 ## How they were made
 

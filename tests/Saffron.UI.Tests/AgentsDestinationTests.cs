@@ -348,15 +348,13 @@ public sealed class AgentsDestinationTests : IDisposable
         Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(made, null, null)] };
         Threads.DefinitionFiles[made] = new DefinitionDocument(made, ".saffron/agents/new-agent.md", "---\nname: new-agent\n---\n", "v1", null);
 
-        Agents.NewDefinitionCommand.Execute(null);
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        _harness.Dialogs.Choose(2);
+        // Each section owns its New button: New agent asks nothing (delta 2026-12-07, added after review).
+        Agents.NewAgentCommand.Execute(null);
         await _harness.Ui.Until(() => Agents.Name == "new-agent");
+        _harness.Dialogs.Current.ShouldBeNull();
 
         Threads.NewAgentResult = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
-        Agents.NewDefinitionCommand.Execute(null);
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
-        _harness.Dialogs.Choose(2);
+        Agents.NewAgentCommand.Execute(null);
         await _harness.Ui.Until(() => Agents.HasStatus);
         Agents.Status.ShouldContain("link or cannot be written");
     }

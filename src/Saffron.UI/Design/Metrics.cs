@@ -993,6 +993,29 @@ public static class Metrics
         /// <summary>The side-panel row's accent dot while its file has changes (AgentsMarkdown).</summary>
         public const double RowDot = 7;
 
+        /// <summary>
+        /// The side panel's section headings (delta 2026-12-07, added after review): 12.5 at 600 in the title ink, the count
+        /// 6 after in Geist Mono 11, on the heading's baseline: the count's line box sits half a pixel above the heading's
+        /// foot. The first heading 4 below the panel's title, each 4 above its list.
+        /// </summary>
+        public const double SectionHeadingTop = 4;
+        public const double SectionHeadingBottom = 4;
+        public const double SectionHeadingGap = 6;
+        public const double SectionCountBaseline = 0.5;
+
+        /// <summary>A 1 px border-color line between Agents, Skills and the import, inset 9, 10 above and below.</summary>
+        public const double SectionDividerHeight = 1;
+        public const double SectionDividerInset = 9;
+        public const double SectionDividerSpace = 10;
+
+        public static readonly Thickness FirstSectionHeadingMargin = new(0, SectionHeadingTop, 0, SectionHeadingBottom);
+        public static readonly Thickness SectionHeadingMargin = new(0, 0, 0, SectionHeadingBottom);
+
+        /// <summary>The heading's box spans the list's width; its words sit 9 in, as a row's do.</summary>
+        public static readonly Thickness SectionHeadingPadding = new(SidePanel.RowPaddingHorizontal, 0);
+        public static readonly Thickness SectionCountMargin = new(0, 0, 0, SectionCountBaseline);
+        public static readonly Thickness SectionDividerMargin = new(SectionDividerInset, SectionDividerSpace);
+
         public static readonly Thickness SaveLineIconMargin = new(0, SaveLineIconTop, 0, 0);
 
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
@@ -1238,18 +1261,36 @@ public static class Metrics
     {
         public const double Width = 600;
         public const double RuleWidth = 1;
-        public const double RowPaddingVertical = 7;
+        /// <summary>The simplified preview's three rows pad 9 above and below (DQ-87 simplified).</summary>
+        public const double RowPaddingVertical = 9;
         public const double RowGap = 10;
         public const double MarkColumn = 16;
         public const double MarkSize = 14;
         public const double MarkStroke = 2.2;
         public const double CountWidth = 22;
+
+        /// <summary>Counts below this fit in <see cref="CountWidth"/> in Geist Mono 12 (three digits).</summary>
+        public const int CountFitsBelow = 1000;
         public const double ChevronSize = 12;
         public const double ChevronStroke = 2.4;
         public const double NamesTop = 2;
         public const double NamesIndent = 52;
         public const double ListTop = 4;
-        public const double NoteTop = 4;
+
+        /// <summary>
+        /// The checkbox under the rows (DQ-87 simplified): 4 more above it, a 16 px box with radius 4, 1 down, filled with
+        /// primary and an 11 px tick in primary-fg at 3.2 when on, a 1 px border-color edge when off; its words 10 after,
+        /// the line under them 2 below.
+        /// </summary>
+        public const double CheckTop = 4;
+        public const double CheckBox = 16;
+        public const double CheckRadius = 4;
+        public const double CheckBoxTop = 1;
+        public const double CheckEdge = 1;
+        public const double CheckTick = 11;
+        public const double CheckTickStroke = 3.2;
+        public const double CheckGap = 10;
+        public const double CheckLineGap = 2;
 
         /// <summary>A literal in the sentence (a folder, a skill): Geist Mono 12.5 in the title ink.</summary>
         public const double LiteralSize = 12.5;
@@ -1257,7 +1298,8 @@ public static class Metrics
         public static readonly Thickness RowPadding = new(0, RowPaddingVertical);
         public static readonly Thickness NamesMargin = new(NamesIndent, NamesTop, 0, 0);
         public static readonly Thickness ListMargin = new(0, ListTop, 0, 0);
-        public static readonly Thickness NoteMargin = new(0, NoteTop, 0, 0);
+        public static readonly Thickness CheckMargin = new(0, CheckTop, 0, 0);
+        public static readonly Thickness CheckBoxMargin = new(0, CheckBoxTop, 0, 0);
     }
 
     /// <summary>

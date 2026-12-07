@@ -95,3 +95,20 @@ group sits at the same x in both). Their references and geometry files are re-re
   UTF-8" takes the cross. Order: what is imported; what changes on the way in (cut descriptions, tools and models left
   out, links not brought in); what is left alone (kept, not imported, can't read); flagged lines last, the only warn
   row. Frame `Details`.
+
+## Added after review: the Agents and skills side panel, and a simpler import
+
+From the owner's comment on the Agents screen. Frames `Agents`, `AgentsMarkdown`, `Skills`, `AgentsSheet`, `Details`.
+
+- **Each section owns its New button.** **New agent** ends the Agents list and **New skill** ends the Skills list; "New
+  agent or skill" goes. **Import from a folder…** sits below both, after a divider (a folder can hold both).
+- **Headings read as headings.** Section headings are 12.5 px weight 600 `title-ink`, sentence case, with the count in
+  Geist Mono `text-secondary` ("Agents 7"); the panel's own title stays the small uppercase label. A 1 px
+  `border-color` divider, inset 9 px with 10 px above and below, separates Agents, Skills and the import action.
+- **The import dialog is simpler** (replaces DQ-87's row per finding). Three rows, each opening to its list: what will
+  be imported; what was left out or changed on the way in (agents that drive others, summary-only roles, tools and
+  models, cut descriptions, outside links, files kept, files Saffron can't read); and the flagged lines, the only warn
+  row. Rewrite is a checkbox, on by default: "Add an "In Saffron" note to those files" with "So agents leave committing
+  to you. Their own words are left alone." Buttons: Cancel (focused) and **Import**. With no flagged lines there is no
+  checkbox. DQ-107's two kinds are lines in the second row's list.
+- **Nothing to import** in `AgentsSheet` now uses DQ-106's sentence.
