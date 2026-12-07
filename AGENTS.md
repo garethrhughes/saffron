@@ -186,6 +186,10 @@ Full table and reasons: [0014](docs/decisions/0014-tool-choices-and-rule-overrid
 - Only three kinds of decision go to the owner: security exceptions, changes to a settled
   decision, and user-visible behaviour or data leaving the machine. Everything else is decided
   and recorded "accepted on record" ([0042](docs/decisions/0042-what-comes-to-the-owner.md)).
+- Build work goes through the `create-feature` cycle: the `developer` agent implements test first, then the `reviewer` and
+  `infosec` agents review, and `decision-log` records the decisions. The main session plans the part (its ADR and feature
+  brief) and orchestrates; it does not write a part's production code itself (Gareth Hughes, 2026-12-07). Step 6 differs
+  here: commits go straight to `main`, with no branch or pull request (the owner's standing choice).
 - Keep this file small. Detail belongs in `docs/`, with a link from here.
 - Proposals go in `docs/proposals/NNNN-title.md`, feature briefs in `docs/features/`,
   UI design plans in `docs/design/` beside the handoff.

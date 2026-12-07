@@ -128,6 +128,24 @@ public sealed partial class SqliteThreadStore : IThreadStore
             cancellationToken);
     }
 
+    public Task<IReadOnlyList<StoredEvent>> ReadEventsAfterAsync(string threadId, long afterSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+        return Read<IReadOnlyList<StoredEvent>>(
+            connection =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "SELECT " + EventColumns + " FROM event WHERE thread_id = $thread AND seq > $after AND ($kinds IS NULL OR kind IN (SELECT value FROM json_each($kinds))) ORDER BY seq LIMIT $count"; // nosemgrep: csharp-sqli (EventColumns is a constant; every value is a bound parameter)
+                command.Parameters.AddWithValue("$kinds", kinds.Count == 0 ? DBNull.Value : JsonList(kinds));
+                command.Parameters.AddWithValue("$thread", threadId);
+                command.Parameters.AddWithValue("$after", afterSeq);
+                command.Parameters.AddWithValue("$count", count);
+                using SqliteDataReader reader = command.ExecuteReader();
+                return ReadEvents(reader);
+            },
+            cancellationToken);
+    }
+
     public Task<IReadOnlyList<StoredEvent>> ReadByRefAsync(string threadId, long fromRefSeq, long toRefSeq, string kind, CancellationToken cancellationToken) => Read<IReadOnlyList<StoredEvent>>(
         connection =>
         {

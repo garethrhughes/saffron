@@ -235,6 +235,12 @@ public interface IThreadStore : IAsyncDisposable
     Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Up to <paramref name="count"/> events above <paramref name="afterSeq"/>, the oldest ones, oldest first (feature 0013,
+    /// section 6: a step's outcome is after its header). <paramref name="kinds"/> empty means every kind.
+    /// </summary>
+    Task<IReadOnlyList<StoredEvent>> ReadEventsAfterAsync(string threadId, long afterSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Every event of <paramref name="kind"/> whose <c>ref_seq</c> is between <paramref name="fromRefSeq"/> and
     /// <paramref name="toRefSeq"/>, both included, in seq order: the results of the calls on a page (feature 0002, section 4.5).
     /// </summary>

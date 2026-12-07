@@ -37,6 +37,9 @@ public static class EventKinds
     /// </summary>
     public const string Snapshot = "snapshot";
 
+    /// <summary>One workflow step handed over to the next (feature 0013, section 4.2): the two step ids, nothing else.</summary>
+    public const string Handoff = "handoff";
+
     /// <summary>The kinds the thread view draws a row for.</summary>
     public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall];
 }
@@ -140,13 +143,26 @@ public sealed record DecisionPayload(string CallId, long? RequestSeq, string Out
 
 /// <param name="AgentHash">The SHA-256 of the thread's copy of its agent file (feature 0007, AC-11); null for the built-in assistant.</param>
 /// <param name="Attempt">Feature 0008, section 5: 2 for the step that asks an agent again; absent is 1.</param>
-public sealed record StepStartedPayload(string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null);
+/// <param name="Step">Feature 0013, section 4.2: the workflow step's id; null for a one-agent thread and a message after a workflow's end.</param>
+/// <param name="Path">With <paramref name="Step"/>: where the step is in the workflow, an index per level.</param>
+/// <param name="Begins">True when this starts a new execution of <paramref name="Step"/> (the thread's start or a handoff); a retry or resume does not.</param>
+/// <param name="Given">With <paramref name="Begins"/>: the size in characters of the message the step was sent, which the step's blob holds.</param>
+public sealed record StepStartedPayload(
+    string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,
+    int? Given = null);
 
 /// <param name="Output">Feature 0008, section 5: on a completed agent step, the JSON it returned, its fields in declaration order. Confidential: never logged.</param>
 /// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>
 /// <param name="Problems">On <c>output_invalid</c>, and on the failure that follows a second miss: Saffron's reasons, naming fields, never a value.</param>
+/// <param name="Step">Feature 0013: the workflow step's id, as on its <c>step_started</c>; null otherwise.</param>
 public sealed record StepFinishedPayload(
-    string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null);
+    string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null);
+
+/// <summary>A <c>handoff</c> (feature 0013, section 4.2): from one step id to the next.</summary>
+public sealed record HandoffPayload(string From, string To);
+
+/// <summary>A workflow thread's cursor (section 4.1): <see cref="Path"/> the step to run next; <see cref="Last"/> the last step that ran, for a message after the end.</summary>
+public sealed record WorkflowCursor(IReadOnlyList<int> Path, IReadOnlyList<int>? Last = null);
 
 public sealed record UsagePayload(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens, long DurationMs, long ProviderDurationMs);
 
@@ -205,6 +221,8 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(MessagePayload))]
 [JsonSerializable(typeof(StepStartedPayload))]
 [JsonSerializable(typeof(StepFinishedPayload))]
+[JsonSerializable(typeof(HandoffPayload))]
+[JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(UsagePayload))]
 [JsonSerializable(typeof(StateChangedPayload))]
 [JsonSerializable(typeof(ErrorPayload))]
