@@ -26,7 +26,8 @@ agent chosen. The Form view (the frame's main column) is slice 8; its button is 
   the Markdown view, the right column's "Used in workflows" and "On disk" sections.
 - The engine: list the definitions of a place, read one file, save one, make a new agent.
 - Save: Saffron's parser first; a link never followed; a file changed on disk since it was opened is not overwritten.
-- New agent (a file from a template), and the 3c import from "Import a skill" and "Import a copy".
+- New agent (a file from a template), and the 3c import from "Import from a folder…" and "Import a copy" (the labels as
+  amended by the 2026-12-07 design answers, DQ-87; first built as "New agent or skill" and "Import a skill").
 - Checked against `Agents.geometry.json` for what is drawn (section 6).
 
 **Out of scope**
@@ -40,7 +41,8 @@ agent chosen. The Form view (the frame's main column) is slice 8; its button is 
 ## Acceptance Criteria
 
 - **AC-1** Agents and skills in the rail opens the destination; its side panel lists AGENTS (each with its model in
-  Geist Mono, or nothing) and SKILLS, then "New agent or skill" and "Import a skill", and the footer line.
+  Geist Mono, or nothing) ending in "New agent", and SKILLS ending in "New skill", then "Import from a folder…" after a
+  divider, and the footer line (delta 2026-12-07, DQ-87: each section owns its New row).
 - **AC-2** The list is the place the Workspace is on: a project thread or the new-thread form of a project shows the
   project's agents then the home ones; the Scratchpad shows the home ones only. An agent hidden by the project's, or
   with a problem, is listed; opening it shows the reason.
@@ -53,9 +55,9 @@ agent chosen. The Form view (the frame's main column) is slice 8; its button is 
 - **AC-5** Leaving a file with unsaved changes (another row, another destination) asks first: Cancel, Discard.
 - **AC-6** Try in a thread opens the Workspace on a new thread of the same place with the agent chosen; it is not
   available while the file has unsaved changes or a problem.
-- **AC-7** "New agent or skill" makes `new-agent.md` (then `new-agent-2.md`, …) from a template in the place's root
-  and opens it.
-- **AC-8** "Import a skill" and "Import a copy" run 3c's import into the place; the list is read again after it.
+- **AC-7** "New agent" makes `new-agent.md` (then `new-agent-2.md`, …) from a template in the place's root and opens
+  it ("New skill", feature 0011, makes `new-skill/`). When nothing is made, a dialog says why (review 0001, 3d m2).
+- **AC-8** "Import from a folder…" and "Import a copy" run 3c's import into the place; the list is read again after it.
 - **AC-9** No file's content or path is logged; the log counts saves and refusals.
 - **AC-10** The destination's drawn elements are within 1 px of `Agents.geometry.json` at 1440x900 in each theme, and
   it works at the minimum window size. **Partly unverified** (review 0001, 3d M4): the 1440x900 part passes; the
@@ -108,7 +110,7 @@ agent, as choosing it from the list would.
 
 ## 5. Unsaved changes
 
-The dialog (frame Dialogs pattern): title "Discard changes?", body "**developer** has changes that are not saved.",
+The dialog (frame Dialogs pattern): title "Discard changes?", body "**developer** has changes that aren't saved.",
 buttons Cancel (focused) and Discard (danger).
 
 ## 6. Fidelity
@@ -154,7 +156,7 @@ the two example workflow rows above them are not drawn until slice 4 (Import a c
 | Check | Result |
 |---|---|
 | `dotnet build`, warnings as errors | Pass |
-| `dotnet test` (whole solution) | Pass: engine `DefinitionFilesTests` (8, among them the exit: an agent saved through the destination runs with its new instructions), UI `AgentsDestinationTests` (9) |
+| `dotnet test` (whole solution) | Pass: engine `DefinitionFilesTests` (8 at the time, among them the exit: an agent saved through the destination runs with its new instructions), UI `AgentsDestinationTests` (9 at the time). After review 0001's fixes (section 10): `DefinitionFilesTests` 17 cases, `AgentsDestinationTests` 35, `AgentsDestinationReviewTests` 11 |
 | `dotnet format --verify-no-changes` | Pass |
 | Privacy guard | Pass |
 | `check-geometry.sh`, frame Agents | 26 of 26 boxes within 1 px in dark, light and flexoki-dark; 4 of 4 sampled colours equal their role |
@@ -241,6 +243,20 @@ problems here. Each is fixed test first:
 | **M2** A listed agent that cannot be read (over 256 KiB, not UTF-8, a link, gone) opened to nothing: the reason was set on the line under the editor, which is drawn only with a document | The row stays selected and, where "Choose an agent or a skill." would be, says why: its row's own problem, else "The file is gone, or cannot be read." (the existing sentence; a hiding, or a skill's other file, says that sentence too). No new wording | `AgentsDestinationTests.A_listed_agent_that_cannot_be_read_stays_chosen_and_says_why_without_a_file`, `…A_listed_agent_gone_since_the_list_was_read_says_so`, `…A_hidden_agent_whose_file_cannot_be_read_says_the_file_cannot_be_read` |
 | **M3** A save waiting on the command lease (a command running in the project) was applied to whatever file was open when it landed: Discard did not discard, the saved text and version went wrong, and a rename could put one file's name on another's text | The save notes the file it is for and applies its result to that file only. While it waits, nothing opens another file (a row, a skill's file, Add a file, New agent, New skill, Duplicate, Import again and Reload do nothing) and Discard is not available; leaving the destination goes without asking, the file stays open, and the save lands on it. No new wording: there is no "Saving…" state | `AgentsDestinationTests.A_save_that_lands_after_another_file_opened_leaves_that_file_alone`, `…Choosing_another_file_while_a_save_waits_does_nothing_and_the_save_lands_on_its_own_file`, `…Discard_is_not_available_while_a_save_waits`, `…Leaving_the_destination_while_a_save_waits_goes_without_asking_and_the_save_still_lands` |
 | **M4** AC-10's minimum window size had no evidence | Run, recorded below; AC-10 is marked partly unverified | — |
+
+The review's minors and nits (m4, Reload discarding unsaved edits without asking, is the designer's: it touches DQ-88,
+and Reload is unchanged):
+
+| Finding | Fix | Test |
+|---|---|---|
+| **m1** Discard in the leave dialog put the saved text back but left the refusal on the line under the editor and its line tinted | The dialog's Discard does what the Discard button does: the line goes back to the file's own problem, or Saved | `AgentsDestinationReviewTests.Discard_in_the_leave_dialog_clears_the_refusal_with_the_changes` |
+| **m2** New agent that made nothing wrote why on the open file's line, where it stayed and kept Try off | A dialog says why, titled "The agent wasn't made" or "The skill wasn't made" (placeholder wording for the designer), with a Close button; the open file's line is left alone | `…A_new_agent_not_made_says_why_in_a_dialog_and_leaves_the_open_files_line_alone`, `…A_new_skill_not_made_says_why_in_a_dialog`, `AgentsDestinationTests.New_agent_opens_the_file_made_and_a_failure_is_said` |
+| **m3** A list read again (showing the destination again, an import) never read the open file again, so a file changed on disk showed stale text and its save was refused | When the open file has nothing unsaved and no save is on its way, it is read again; the text read replaces it only if it changed on disk and nothing was typed meanwhile | `…A_list_read_again_reads_the_open_file_again_when_it_has_no_changes`, `…A_list_read_again_leaves_a_file_with_changes_as_typed` |
+| **m5** After a move held by unsaved changes, Discard left the destination on the old place, and New agent and the import acted there | Discard shows the Workspace's place at once; New agent, New skill and the import act where the Workspace is unless a file there has unsaved changes | `…Discarding_the_changes_that_held_a_move_shows_the_Workspaces_place`, `…New_agent_after_the_leave_dialogs_Discard_makes_it_in_the_Workspaces_place`, `…Import_after_Discard_lets_a_held_move_go_imports_into_the_Workspaces_place` |
+| **m6** The View switch's pressed button, and a row's chosen and unsaved state, were shown only by sight | A row says "developer, selected" and ". Unsaved changes" while it has them; the View switch says "Markdown, selected" and Form gives its tooltip as its hint (the pattern of the Changes scope buttons, DQ-100) | `…A_row_says_whether_it_is_chosen_and_whether_it_has_unsaved_changes`, `…The_View_switch_says_Markdown_is_pressed_and_Form_is_not` |
+| **m7** This document's labels, the dialog's wording and the test counts were stale | Updated (AC-1, AC-7, AC-8, section 5, section 7) | — |
+| **n1** The Workspace's place was read off the UI thread when a list was read again after an engine call | `RefreshAsync` reads it through a post to the UI thread, whoever calls it | `…The_Workspaces_place_is_read_on_the_UI_thread_only` |
+| **n2** New agent and New skill refusals were not logged (AC-9) | Counted as a refused save is, by the reason code only; no name or path | `DefinitionFilesTests.A_new_agent_or_skill_not_made_is_logged_by_its_reason_without_a_path` |
 
 **AC-10 at the minimum window (2026-12-07, M4).** `scripts/fidelity/check-geometry.sh` (default frames, three themes,
 1 px tolerance) passes at 1440x900: Agents 29 of 29 boxes and AgentsMarkdown 32 of 32 within 1 px in dark, light and
