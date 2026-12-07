@@ -513,9 +513,13 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>Why the file as opened does not load, which Discard shows again.</summary>
     private string? _documentProblem;
 
+    /// <summary>The line <see cref="_documentProblem"/> names, which the editor marks while it is shown.</summary>
+    private int? _documentProblemLine;
+
     private void Load(DefinitionDocument document, string? rowProblem)
     {
         _documentProblem = document.Problem;
+        _documentProblemLine = document.Problem is null ? null : document.ProblemLine;
         _savedText = document.Text;
         _version = document.Version;
         _rowProblem = rowProblem;
@@ -523,7 +527,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         EditorTextReplacement.Replace(Text, document.Text, value => Text = value);
         Status = document.Problem ?? rowProblem ?? string.Empty;
         ShowsReload = false;
-        RefusedLine = null;
+        RefusedLine = _documentProblemLine;
         ClearChangedLines();
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShownPath));
@@ -584,6 +588,10 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             {
                 _savedText = text;
                 _version = saved.Version;
+
+                // Saved text loads (the engine refuses text that does not), so the problem it was opened with is gone.
+                _documentProblem = null;
+                _documentProblemLine = null;
                 Status = _rowProblem ?? string.Empty;
                 ShowsReload = false;
                 RefusedLine = null;
@@ -631,7 +639,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
         EditorTextReplacement.Replace(Text, _savedText, value => Text = value);
         Status = _documentProblem ?? _rowProblem ?? string.Empty;
-        RefusedLine = null;
+        RefusedLine = _documentProblemLine;
         NotifyDirty();
     }
 

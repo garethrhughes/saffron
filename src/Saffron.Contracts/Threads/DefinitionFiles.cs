@@ -23,8 +23,9 @@ public sealed record DefinitionCatalog(string? ProjectName, IReadOnlyList<Defini
 /// One file opened in the Markdown view. <see cref="ShownPath"/> is relative to the root's parent (<c>.saffron/agents/developer.md</c>,
 /// or <c>~/.saffron/...</c>), never the full path; <see cref="Version"/> is the SHA-256 of the bytes read, which a save
 /// must name. <see cref="Problem"/> is why Saffron's parser refuses the text, with its line; null when it loads.
+/// <see cref="ProblemLine"/> is that line (1-based), which the editor marks; null when the problem names none.
 /// </summary>
-public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem);
+public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem, int? ProblemLine = null);
 
 public abstract record DefinitionSaveResult;
 

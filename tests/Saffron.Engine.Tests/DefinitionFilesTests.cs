@@ -75,6 +75,17 @@ public sealed class DefinitionFilesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_file_that_does_not_load_opens_with_the_line_its_problem_names()
+    {
+        Write("skills/long/SKILL.md", "---\nname: long\ndescription: " + new string('d', 1025) + "\n---\n\nBody.\n");
+        await _fixture.StartAsync();
+
+        DefinitionDocument document = (await Threads.ReadDefinitionAsync(Place, new DefinitionRef(DefinitionKind.Skill, "long", AgentOrigin.EveryProject), Token))!;
+
+        (document.Problem is not null, document.ProblemLine).ShouldBe((true, 3));
+    }
+
+    [Fact]
     public async Task Save_writes_only_text_that_loads_and_never_over_a_change_on_disk()
     {
         await _fixture.StartAsync();
