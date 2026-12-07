@@ -15,12 +15,14 @@ namespace Saffron.Platform.Linux;
 /// <param name="EditorKey">Given an editor and a key pressed in it, before the editor handles it; true swallows the key.</param>
 /// <param name="EditorNaturalHeight">Given an editor and the height all its text needs; applies it and returns true when all the text then fits.</param>
 /// <param name="EditorGutter">The line gutter an editor shows (numbers, changed lines, a refused line), or null for none.</param>
+/// <param name="EditorFrontMatter">The colours of an editor's front matter (fences and keys), or null for an editor not coloured.</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
     Func<BindableObject, KeyChord, bool> EditorKey,
     Func<BindableObject, double, bool> EditorNaturalHeight,
-    Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null);
+    Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null,
+    Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -60,6 +62,11 @@ public static class Gtk4Backend
         if (controls.EditorGutter is { } gutter)
         {
             EditorHasNoLineGutter.Register(gutter); // DQ-88: MAUI's Editor has no line gutter
+        }
+
+        if (controls.EditorFrontMatter is { } frontMatter)
+        {
+            EditorHasNoSyntaxColour.Register(frontMatter); // AgentsMarkdown: the front matter's fences and keys are coloured
         }
         return builder;
     }

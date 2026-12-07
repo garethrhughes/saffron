@@ -98,7 +98,8 @@
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.EditorRadius}" />
                     </Border.StrokeShape>
-                    <!-- The line-number gutter, the accent bar beside changed lines and a refused line tinted (DQ-88). -->
+                    <!-- The line-number gutter, the accent bar beside changed lines and a refused line tinted (DQ-88); the front
+                         matter's fences in text-secondary and its keys in accent, as the frame colours them. -->
                     <Editor Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.DefinitionEditor}"
                             TextColor="{DynamicResource Color.TextPrimary}" AutoSize="Disabled"
                             IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
@@ -109,6 +110,9 @@
                             c:EditorGutter.NumberColor="{DynamicResource Color.TextSecondary}"
                             c:EditorGutter.BarColor="{DynamicResource Color.Accent}"
                             c:EditorGutter.MarkedColor="{DynamicResource Color.Danger}"
+                            c:EditorFrontMatter.Colours="True"
+                            c:EditorFrontMatter.FenceColor="{DynamicResource Color.TextSecondary}"
+                            c:EditorFrontMatter.KeyColor="{DynamicResource Color.Accent}"
                             SemanticProperties.Description="{Binding EditorLabel}" />
                 </Border>
                 <!-- Under the editor (AgentsSheet, DQ-88): Saved, Unsaved changes, a refusal or a change on disk; Reload,
