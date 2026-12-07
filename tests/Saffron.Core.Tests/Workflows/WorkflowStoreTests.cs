@@ -94,6 +94,21 @@ public sealed class WorkflowStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_step_given_thread_diff_is_listed_not_yet_with_its_line()
+    {
+        // thread.diff is 4b's (feature 0013, scope): a step given it is not run with "(none)" in its place.
+        WriteAgent(_project, "developer");
+        WriteAgent(_project, "reviewer");
+        Write(_project, "workflows/diffed.yml", "name: Diffed\nsteps:\n  - agent: developer\n  - agent: reviewer\n    with:\n      changes: [thread.task, thread.diff]\n");
+
+        WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
+
+        listing.State.ShouldBe(WorkflowListingState.NotYet);
+        listing.Problem!.Line.ShouldBe(4);
+        listing.Problem.Reason.ShouldBe("Gives a step thread.diff, which Saffron gives from slice 4b.");
+    }
+
+    [Fact]
     public async Task A_parse_problem_is_listed_with_the_file_and_line()
     {
         Write(_project, "workflows/bad.yml", "name: Bad\nsteps:\n  - agent: developer\n    colour: red\n");
