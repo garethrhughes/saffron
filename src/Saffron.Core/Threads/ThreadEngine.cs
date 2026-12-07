@@ -102,6 +102,10 @@ internal sealed partial class ThreadEngine(
             {
                 ApplyCopy(entry, copy);
             }
+            else if (await store.ReadWorkflowThreadAsync(record.Id, cancellationToken).ConfigureAwait(false) is WorkflowThreadRecord workflow)
+            {
+                ApplyWorkflowCopy(entry, workflow.Copy);
+            }
 
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             if (cutOff.Count > 0 || record.State is ThreadState.Working or ThreadState.NeedsYou)

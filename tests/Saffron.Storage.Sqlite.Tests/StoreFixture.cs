@@ -61,6 +61,18 @@ public sealed class StoreFixture : IAsyncDisposable
         return (long)command.ExecuteScalar()!;
     }
 
+    /// <summary>A change made through a connection of the test's own, as a damaged or hand-edited database would be.</summary>
+    public void Execute(string sql)
+    {
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = DatabaseFile, Pooling = false }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+
+        // A test helper: the statement is a literal in a test, run against a database the test made.
+        command.CommandText = sql; // nosemgrep: csharp-sqli
+        command.ExecuteNonQuery();
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach (SqliteThreadStore store in _stores)

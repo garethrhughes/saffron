@@ -134,8 +134,13 @@ public sealed record AgentCopyRecord(string Name, string Root, DefinitionFileCop
 /// </summary>
 /// <param name="Name">The workflow's file name, without <c>.yml</c>.</param>
 /// <param name="CursorJson">Where the run is (section 4.1), as written with the copy.</param>
+/// <param name="FileMissing">
+/// The content the workflow file's or an agent file's hash names is not in the database: that file's bytes are empty
+/// and the copy cannot be read (infosec, review 0001 fixes, M-1).
+/// </param>
 public sealed record WorkflowCopyRecord(
-    string ThreadId, string Name, string Root, DefinitionFileCopy File, IReadOnlyList<AgentCopyRecord> Agents, IReadOnlyList<SkillCopyRecord> Skills, string CursorJson);
+    string ThreadId, string Name, string Root, DefinitionFileCopy File, IReadOnlyList<AgentCopyRecord> Agents, IReadOnlyList<SkillCopyRecord> Skills, string CursorJson,
+    bool FileMissing = false);
 
 /// <summary>Written in the same command as the thread's <see cref="InsertThread"/>, in place of <see cref="InsertThreadCopy"/>.</summary>
 public sealed record InsertWorkflowCopy(WorkflowCopyRecord Copy) : WriteOp;

@@ -170,6 +170,25 @@ public sealed class AgentThreadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_with_a_workflow_copy_is_never_loaded_as_the_assistant_infosec_M1()
+    {
+        // Infosec, review 0001 fixes, M-1: a thread_workflow row makes the thread a workflow thread, whatever else it has.
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Summary, "One."));
+        ThreadId thread = await RunAsync("First", agent: null);
+        await _fixture.Engine.StopAsync(Token);
+        string hash = new('a', 64);
+        _fixture.Execute($"INSERT INTO definition_content (hash, bytes) VALUES ('{hash}', X'6E616D653A204379636C65')");
+        _fixture.Execute($"INSERT INTO thread_workflow (thread_id, name, root, hash, cursor) VALUES ('{thread.Value}', 'cycle', 'home', '{hash}', '{{}}')");
+        await _fixture.StartAsync();
+
+        await SendAndWaitForFailedAsync(thread);
+
+        _fixture.Provider.Requests.Count.ShouldBe(1);
+        _fixture.Column("SELECT json_extract(payload_json, '$.kind') FROM event WHERE kind = 'error'").ShouldBe(["agent_copy_unreadable"]);
+    }
+
+    [Fact]
     public async Task A_thread_whose_copy_cannot_be_read_offers_no_retry()
     {
         ThreadId thread = await RunReaderThenChangeItsCopyAsync(

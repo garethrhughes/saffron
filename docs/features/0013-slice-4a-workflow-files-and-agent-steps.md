@@ -154,6 +154,14 @@ In Core, `ThreadCopyRecord` keeps its shape for a one-agent thread. It reads as 
 thread's copy is `WorkflowCopyRecord(ThreadId, Name, Root, File, Agents[], Skills[], CursorJson)`, written by
 `InsertWorkflowCopy` in the thread's command and read with its step sessions by `ReadWorkflowThreadAsync`.
 
+**What 4a must keep (infosec, review 0001 fixes, M-1).** Before the runner exists, `ThreadEngine.LoadAsync` reads
+`ReadWorkflowThreadAsync` for any thread with no one-agent copy, and a thread it returns is marked by
+`ApplyWorkflowCopy` as a copy that cannot be read: no tools, and every turn fails with `AgentCopyUnreadable` before the
+provider starts. 4a replaces that marking with the runner, and must keep the two properties under it: a thread with a
+`thread_workflow` row is never loaded as the assistant (never `Agent` and `UnreadableCopy` both null, so never the full
+tool set), and a copy whose workflow or agent content row is gone (`WorkflowCopyRecord.FileMissing`, read through a
+`LEFT JOIN`) fails closed the same way rather than throwing or reading as no workflow.
+
 At start, Core loads the workflow, then each agent it names, through the existing `LoadAgentAsync`, with the same roots
 (project first). Any problem refuses the start with `AgentRefused(reason)`, and nothing is created. A workflow from
 every project's folder uses only every project's agents. This follows the rule for an agent's skills (infosec review of

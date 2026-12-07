@@ -354,10 +354,13 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand workflow = connection.CreateCommand();
-            workflow.CommandText = "SELECT w.name, w.root, w.hash, c.bytes, w.cursor FROM thread_workflow w JOIN definition_content c ON c.hash = w.hash WHERE w.thread_id = $thread";
+            // Infosec, review 0001 fixes, M-1: a content row that is gone is a copy that cannot be read, never a thread that reads
+            // as having no workflow (an inner join) or a cast that throws.
+            workflow.CommandText = "SELECT w.name, w.root, w.hash, c.bytes, w.cursor FROM thread_workflow w LEFT JOIN definition_content c ON c.hash = w.hash WHERE w.thread_id = $thread";
             workflow.Parameters.AddWithValue("$thread", threadId);
             string name, root, hash, cursor;
             byte[] bytes;
+            bool missing;
             using (SqliteDataReader reader = workflow.ExecuteReader())
             {
                 if (!reader.Read())
@@ -365,7 +368,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
                     return null;
                 }
 
-                (name, root, hash, bytes, cursor) = (reader.GetString(0), reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3), reader.GetString(4));
+                missing = reader.IsDBNull(3);
+                (name, root, hash, bytes, cursor) = (reader.GetString(0), reader.GetString(1), reader.GetString(2), missing ? [] : (byte[])reader.GetValue(3), reader.GetString(4));
             }
 
             using SqliteCommand definitions = connection.CreateCommand();
@@ -379,7 +383,9 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 {
                     if (reader.GetString(0) == "agent")
                     {
-                        agents.Add(new AgentCopyRecord(reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), (byte[])reader.GetValue(4))));
+                        bool agentMissing = reader.IsDBNull(4);
+                        missing |= agentMissing;
+                        agents.Add(new AgentCopyRecord(reader.GetString(1), reader.GetString(2), new DefinitionFileCopy(reader.GetString(1) + ".md", reader.GetString(3), agentMissing ? [] : (byte[])reader.GetValue(4))));
                     }
                     else
                     {
@@ -403,7 +409,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
             WorkflowCopyRecord copy = new(
                 threadId, name, root, new DefinitionFileCopy(name + ".yml", hash, bytes), agents,
-                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], cursor);
+                [.. skills.Select(skill => new SkillCopyRecord(skill.Name, skill.Root, skill.Hash, bySkill.GetValueOrDefault(skill.Name) ?? []))], cursor, missing);
             return (WorkflowThreadRecord?)new WorkflowThreadRecord(copy, handles);
         },
         cancellationToken);

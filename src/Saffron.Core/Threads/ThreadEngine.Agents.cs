@@ -128,6 +128,17 @@ internal sealed partial class ThreadEngine
         entry.UnreadableCopy = entry.Agent is null ? copy : null;
     }
 
+    /// <summary>
+    /// A thread with a workflow copy is never the assistant (infosec, review 0001 fixes, M-1): until workflows run (feature
+    /// 0013), it is marked as a copy that cannot be read, so its turns fail closed with no tools, under the workflow's name.
+    /// </summary>
+    private void ApplyWorkflowCopy(ThreadEntry entry, WorkflowCopyRecord workflow)
+    {
+        entry.Agent = null;
+        entry.UnreadableCopy = new ThreadCopyRecord(entry.Id, workflow.Name, workflow.Root, workflow.File, [], AgentFileMissing: true);
+        AgentCopyUnreadable(logger, entry.Id);
+    }
+
     /// <summary>The thread's agent from its copy, or null when the copy can no longer be parsed (a later reader refuses it) or is incomplete.</summary>
     private ThreadAgent? AgentFrom(ThreadCopyRecord copy)
     {
