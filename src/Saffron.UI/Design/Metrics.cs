@@ -891,6 +891,14 @@ public static class Metrics
         public const double ViewButtonPaddingHorizontal = 10;
         public const double BodyPadding = 24;
         public const double FieldGap = 6;
+
+        /// <summary>
+        /// The header is the frame's 66 tall and the "Agent file" label's row 17 (the frame's 17.4, whole), so the editor and
+        /// every container above it sit on a whole pixel: GTK 4.22 repaints too little under an offset whose x is whole and
+        /// whose y is not, and a selection left stale bands behind (2026-12-07; src/Saffron.Platform.Linux/README.md, gap 31).
+        /// </summary>
+        public const double HeaderHeight = 66;
+        public const double FieldLabelHeight = 17;
         public const double EditorRadius = 10;
         public const double EditorBorder = 1;
         public const double EditorPaddingVertical = 12;
@@ -941,6 +949,7 @@ public static class Metrics
 
         public static readonly Thickness HeaderPadding = new(HeaderPaddingHorizontal, HeaderPaddingTop, HeaderPaddingHorizontal, HeaderPaddingBottom);
         public static readonly Thickness ViewGroupPadding = new(ViewGroupPaddingAll);
+        public static readonly GridLength FieldLabelRow = new(FieldLabelHeight);
         public static readonly Thickness ViewButtonPadding = new(ViewButtonPaddingHorizontal, ViewButtonPaddingVertical);
         public static readonly Thickness SmallButtonPadding = new(SmallButtonPaddingHorizontal, SmallButtonPaddingVertical);
         /// <summary>The frame's aside is border-box: its 1px left border is inside the 300, so its content starts 21 in.</summary>

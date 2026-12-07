@@ -10,9 +10,9 @@
              x:DataType="a:AgentsViewModel">
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
 
-        <!-- Header: 18/24/14, a bottom border inside it. -->
-        <Grid Grid.Row="0" Grid.RowSpan="2" d:DesignId.Id="header:definition" RowDefinitions="Auto,Auto" RowSpacing="0"
-              IsVisible="{Binding HasDocument}">
+        <!-- Header: 18/24/14, a bottom border inside it, the frame's 66 tall (a whole pixel, Metrics.Agents.HeaderHeight). -->
+        <Grid Grid.Row="0" Grid.RowSpan="2" d:DesignId.Id="header:definition" RowDefinitions="*,Auto" RowSpacing="0"
+              HeightRequest="{x:Static d:Metrics+Agents.HeaderHeight}" IsVisible="{Binding HasDocument}">
         <Grid Grid.Row="0" Padding="{x:Static d:Metrics+Agents.HeaderPadding}"
               ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.HeaderGap}"
               IsVisible="{Binding HasDocument}">
@@ -83,8 +83,13 @@
 
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="0" IsVisible="{Binding HasDocument}">
             <!-- The Markdown view: the whole file in the frame's instructions box, filling the column. -->
-            <Grid Grid.Column="0" Padding="{x:Static d:Metrics+Agents.BodyPadding}"
-                  RowDefinitions="Auto,*,Auto" RowSpacing="{x:Static d:Metrics+Agents.FieldGap}">
+            <!-- The label's row is whole, so the editor sits on a whole pixel (Metrics.Agents.FieldLabelHeight). -->
+            <Grid Grid.Column="0" Padding="{x:Static d:Metrics+Agents.BodyPadding}" RowSpacing="{x:Static d:Metrics+Agents.FieldGap}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="{x:Static d:Metrics+Agents.FieldLabelRow}" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Label Grid.Row="0" Text="{Binding EditorLabel}" Style="{StaticResource Text.CaptionMedium}"
                        TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
                 <Border Grid.Row="1" d:DesignId.Id="textarea:definition"
