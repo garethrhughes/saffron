@@ -136,3 +136,45 @@ is built:
   matching sentence (DQ-105).
 - **DQ-126** (designer) The Claude Code row's sentence when the CLI found didn't answer with its version: built as
   "This Claude Code didn't answer with its version, so Saffron won't run it.", following git's matching sentence (DQ-105).
+
+## Open after the slice 3 code review's Minors and nits
+
+Raised while fixing review 0001's Minors and nits ([ADR 0054](../decisions/0054-fixing-slice-3s-code-review-the-minors-and-nits.md)).
+Each is built as written here, and stays a placeholder until the designer answers.
+
+- **DQ-128** (designer, behaviour) **Reload with unsaved changes.** When the open agent or skill file changed on disk
+  while it has unsaved edits, the line shows the warn triangle, "The file changed on disk since you opened it." and
+  **Reload** only (DQ-88); Save and Discard are hidden, and Reload drops the edits without asking (review 0001, 3d m4).
+  Should Reload ask first ("Discard changes?" as leaving does), or should the line also offer a way to keep the edits
+  (Save over it, or copy them)? Not changed until answered.
+- **DQ-129** An agent with skills but no Read in its tools no longer loads: the problem on its `skills` line, "skills
+  needs Read in tools: the agent reads a skill with it." (agent chip, start refusal, Agents and skills row; 3a m-1).
+- **DQ-130** An agent whose `model:` the provider does not offer: "The model {name} is not one this provider offers."
+  (same places; 3a, infosec L-1 of 3a).
+- **DQ-131** Reasons sent to the agent when its returned JSON holds text that is not valid (a lone surrogate): "{field}
+  is not valid text." and "The reply is not valid text." (3b m1; the agent sees them, and the step's problems keep them).
+- **DQ-132** The failure card's paragraph when the first reply missed its fields and there was no session to ask again
+  in: "The agent didn't return the fields it declares." (3b n6; the card no longer says it was asked twice).
+- **DQ-133** The import dialog, Close only, when an import wrote some files and then failed: "A file couldn't be written
+  to {.saffron/ | ~/.saffron/}, so the import stopped part way. Imported: {names}." Names cut after 5 with "and N
+  more" (3c m-2).
+- **DQ-134** The last line of a transcript tool row refused because Saffron couldn't read what a command does with
+  git: "Saffron couldn't tell what this command does with git, so it didn't run it." (design answers m-3).
+- **DQ-135**, **DQ-136** Dialog titles when New agent or New skill makes nothing: "The agent wasn't made", "The skill
+  wasn't made"; the body is the refusal's existing sentence, Close (3d m2; it no longer writes into the open file's
+  line).
+- **DQ-137** What a screen reader says for an Agents or Skills row: "{name}, selected. Unsaved changes" (3d m6; built
+  from the existing ", selected" and unsaved wording).
+- **DQ-138** The tooltip of a skill file Saffron can't open: "Saffron can't open this file: it's a link, a folder it
+  can't read, not a regular file, or its name has a hidden character or a colon, or ends in a dot or a space." (3e
+  step 1 m1, m2).
+- **DQ-139** Safety on a skill's page when its files could not all be read: "An imported skill can carry code. Saffron
+  couldn't read all of this one's files, so it can't say whether this one has any." (3e step 2 m-3).
+- **DQ-140** Under Add a file's path box when part of the path is a file: "{path} is a file, not a folder." (3e step 1
+  n7).
+- **DQ-141** A line of the import preview's second row: "N agent(s) left without the shared rules, as it has (they
+  have) no Read to read them with: {names}" (an imported agent with no Read is written without `engineering-rules`).
+- **DQ-142** The problem on an agent's `model:` line when the provider's model list can't be read: "Saffron couldn't
+  get this provider's models, so it can't check {model}."
+- **DQ-143** Dialog title when Duplicate makes no copy: "The skill wasn't copied" (body as DQ-135).
+- **DQ-144** A skill's name already taken (Duplicate, New skill): "Not saved: a skill of that name is already there."
