@@ -118,6 +118,14 @@ internal sealed partial class ThreadEngine
             // No command runs in the project while its skill is read (infosec 3e step 2, M-2), as for Duplicate; and the
             // skill as an agent is given it: no link, no reserved name, no git folder, each file opened inside its folder.
             using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
+
+            // Looked at again once the project is held: a command may have swapped the folder for a link while Export waited
+            // (infosec re-check of 3e step 2, M-1).
+            if (DefinitionStore.HasLinkFrom(root, folder) || !Directory.Exists(folder))
+            {
+                return new SkillExportResult(false, null, "The skill is no longer there.");
+            }
+
             files = await DefinitionStore.ReadSkillFilesAsync(folder, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
         }
         catch (DefinitionFormatException problem)
@@ -198,8 +206,9 @@ internal sealed partial class ThreadEngine
 
         // No command runs in the project from the name's check to the move (infosec 3e, M-1 (a)).
         using IDisposable? lease = await HoldProjectAsync(skill.Origin, root, cancellationToken).ConfigureAwait(false);
-        if (!ImportWriter.IsWritable(root))
+        if (!ImportWriter.IsWritable(root) || DefinitionStore.HasLinkFrom(root, folder))
         {
+            // The link looked for again once the project is held (infosec re-check of 3e step 2, M-1), as a save does.
             return new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
         }
 

@@ -74,14 +74,16 @@ internal sealed partial class ThreadEngine
         return Task.Run(
             async () =>
             {
-                if (FileOf(place, definition) is not (string root, string file) || DefinitionStore.HasLinkFrom(root, file) || !File.Exists(file))
+                if (FileOf(place, definition) is not (string root, string file) || DefinitionStore.HasLinkFrom(root, file) || !File.Exists(file)
+                    || Path.GetDirectoryName(file) is not string parent || FolderPaths.Resolved(parent) is not string inside)
                 {
                     return null;
                 }
 
                 try
                 {
-                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
+                    // Opened only inside its real folder, as an agent is loaded for a thread (infosec re-check of 3e step 2, L-2).
+                    byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck, inside: inside).ConfigureAwait(false);
                     string text = DefinitionStore.Decode(bytes);
                     DefinitionFormatException? refused = RefusalOf(definition, text);
                     return new DefinitionDocument(

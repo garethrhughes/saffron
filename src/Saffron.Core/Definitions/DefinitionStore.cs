@@ -195,15 +195,23 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     /// </summary>
     internal static async Task<List<SkillFile>> ReadSkillFilesAsync(string folder, CancellationToken cancellationToken, Func<string, bool>? isRegularFile = null, List<string>? leftOut = null)
     {
+        // The folder itself is never a link, and its real place is fixed before the walk, so every file is opened inside the
+        // folder whose entries were checked (infosec re-check of 3e step 2, M-1 and L-1).
+        if (IsLink(folder))
+        {
+            throw new DefinitionFormatException(null, "The skill's folder is a symlink.");
+        }
+
+        string real = FolderPaths.Resolved(folder) ?? throw new DefinitionFormatException(null, "The skill's folder cannot be read.");
         List<SkillFile> files = [];
         long total = 0;
-        Stack<(string Folder, int Depth)> pending = new([(folder, 0)]);
+        Stack<(string Folder, int Depth)> pending = new([(real, 0)]);
         List<string> found = [];
         while (pending.TryPop(out (string Folder, int Depth) next))
         {
             foreach (string entry in Directory.EnumerateFileSystemEntries(next.Folder, "*", SearchOption.TopDirectoryOnly))
             {
-                string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
+                string relative = Path.GetRelativePath(real, entry).Replace(Path.DirectorySeparatorChar, '/');
                 if (SkillFolderFiles.IsLeftOut(Path.GetFileName(entry)))
                 {
                     leftOut?.Add(relative);
@@ -236,10 +244,9 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
 
         // Infosec 3e step 2, M-2: each file as opened must be in the skill's real folder, so a file a command swaps for a link
         // after the walk (or after the look just before the open) is refused, never read through.
-        string real = FolderPaths.Resolved(folder) ?? throw new DefinitionFormatException(null, "The skill's folder cannot be read.");
         foreach (string entry in found.Order(StringComparer.Ordinal))
         {
-            string relative = Path.GetRelativePath(folder, entry).Replace(Path.DirectorySeparatorChar, '/');
+            string relative = Path.GetRelativePath(real, entry).Replace(Path.DirectorySeparatorChar, '/');
 
             byte[] bytes = await ReadFileAsync(entry, MaxSkillBytes, cancellationToken, isRegularFile, inside: real).ConfigureAwait(false);
             total += bytes.Length;

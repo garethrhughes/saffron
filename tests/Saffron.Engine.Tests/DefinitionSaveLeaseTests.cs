@@ -92,6 +92,57 @@ public sealed class DefinitionSaveLeaseTests : IAsyncDisposable
         waited.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// Infosec re-check of 3e step 2, M-1: a command swaps the skill's whole folder for a link while Export waits for the
+    /// project; once Export holds it, it looks again and refuses, never zipping what the link reaches.
+    /// </summary>
+    [Fact]
+    public async Task Export_refuses_a_skill_folder_swapped_for_a_link_while_it_waited_for_the_project()
+    {
+        (ProjectSource place, Task command) = await RunCommandInProjectAsync();
+        DefinitionRef skill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
+        string file = Path.Combine(_fixture.HomeDirectory, "caveman.zip");
+
+        Task<SkillExportResult> export = Threads.ExportSkillAsync(place, skill, file, Token);
+        await Task.Delay(Held, Token);
+        SwapSkillFolderForALink();
+        await File.WriteAllTextAsync(_stop, string.Empty, Token);
+        await command.WaitAsync(Token);
+
+        SkillExportResult result = await export.WaitAsync(Token);
+        result.Exported.ShouldBeFalse();
+        File.Exists(file).ShouldBeFalse();
+    }
+
+    /// <summary>Infosec re-check of 3e step 2, M-1: Duplicate looks again once it holds the project, as Export does.</summary>
+    [Fact]
+    public async Task Duplicate_refuses_a_skill_folder_swapped_for_a_link_while_it_waited_for_the_project()
+    {
+        (ProjectSource place, Task command) = await RunCommandInProjectAsync();
+        DefinitionRef skill = new(DefinitionKind.Skill, "caveman", AgentOrigin.Project);
+
+        Task<DefinitionSaveResult> duplicate = Threads.DuplicateSkillAsync(place, skill, Token);
+        await Task.Delay(Held, Token);
+        SwapSkillFolderForALink();
+        await File.WriteAllTextAsync(_stop, string.Empty, Token);
+        await command.WaitAsync(Token);
+
+        (await duplicate.WaitAsync(Token)).ShouldBeOfType<DefinitionNotSaved>();
+        Directory.Exists(Path.Combine(_project, AppIdentity.ProjectFolderName, "skills", "caveman-copy")).ShouldBeFalse();
+    }
+
+    /// <summary>The project's caveman folder becomes a link to a folder that holds a secret and a SKILL.md that parses.</summary>
+    private void SwapSkillFolderForALink()
+    {
+        string outside = Path.Combine(_fixture.Root, "secret-home");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "SKILL.md"), SkillText);
+        File.WriteAllText(Path.Combine(outside, "id_ed25519"), "PRIVATE KEY\n");
+        string folder = Path.Combine(_project, AppIdentity.ProjectFolderName, "skills", "caveman");
+        Directory.Move(folder, Path.Combine(_fixture.Root, "caveman-old"));
+        Directory.CreateSymbolicLink(folder, outside);
+    }
+
     /// <summary>The save is still waiting while the command runs, and finishes once it ends.</summary>
     private async Task<DefinitionSaveResult> WaitsForTheCommandAsync(Task<DefinitionSaveResult> save, Task command)
     {
