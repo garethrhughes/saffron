@@ -56,7 +56,13 @@ public enum AgentListingState
 
 /// <summary>An agent as the chip's menu lists it. <see cref="Description"/> is null when the file could not be read that far.</summary>
 /// <param name="Model">The agent's <c>model:</c>, when it is ready and has one.</param>
-public sealed record AgentListing(string Name, DefinitionRootKind Root, string? Description, AgentListingState State, DefinitionProblem? Problem, string? Model = null);
+/// <param name="Skills">The skills a ready agent carries, each with the root it is found in (feature 0011: "Agents that carry it"); null when none.</param>
+public sealed record AgentListing(
+    string Name, DefinitionRootKind Root, string? Description, AgentListingState State, DefinitionProblem? Problem, string? Model = null,
+    IReadOnlyList<SkillUse>? Skills = null);
+
+/// <summary>A skill an agent carries, and the root it was found in (a project's agent finds the project's first).</summary>
+public sealed record SkillUse(string Name, DefinitionRootKind Root);
 
 /// <summary>Thrown by the parsers for a file Saffron cannot use. <see cref="Line"/> is the file's line, 1-based, when known.</summary>
 public sealed class DefinitionFormatException : Exception

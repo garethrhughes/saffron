@@ -317,7 +317,8 @@ internal static partial class ClaudeFormat
             string head = description[..AgentParser.MaxDescriptionLength];
             int end = head.LastIndexOf(". ", StringComparison.Ordinal);
             description = end > 0 ? head[..(end + 1)] : head.TrimEnd();
-            notices.Add(new ImportNotice(ImportNoticeKind.DescriptionShortened, name));
+            // The limit travels with the notice, so the preview names it from the constant (DQ-107).
+            notices.Add(new ImportNotice(ImportNoticeKind.DescriptionShortened, name, AgentParser.MaxDescriptionLength.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         return description;

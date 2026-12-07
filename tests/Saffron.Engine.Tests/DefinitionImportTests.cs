@@ -210,8 +210,9 @@ public sealed class DefinitionImportTests : IAsyncDisposable
         string empty = Path.Combine(_fixture.Root, "empty");
         Directory.CreateDirectory(empty);
 
-        // The folder's own name, so the dialog can say where it looked (DQ-87); never its full path.
-        (await Threads.PreviewImportAsync(new ScratchpadSource(), empty, Token)).ShouldBe(new ImportRefused(ImportRefusal.NothingToImport, "empty"));
+        // The folder the person picked, as their path, so the dialog can say where it looked (DQ-106; it was the folder's
+        // own name under DQ-87). Outside the home folder it is the whole path.
+        (await Threads.PreviewImportAsync(new ScratchpadSource(), empty, Token)).ShouldBe(new ImportRefused(ImportRefusal.NothingToImport, empty));
     }
 
     [Fact]

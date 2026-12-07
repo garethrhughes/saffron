@@ -82,7 +82,9 @@ internal sealed partial class ThreadEngine
                 {
                     byte[] bytes = await DefinitionStore.ReadFileAsync(file, DefinitionStore.MaxAgentBytes, cancellationToken, projects.RegularFileCheck).ConfigureAwait(false);
                     string text = DefinitionStore.Decode(bytes);
-                    return new DefinitionDocument(definition, Shown(definition), text, DefinitionStore.Hash(bytes), ProblemOf(definition, text));
+                    return new DefinitionDocument(
+                        definition, Shown(definition), text, DefinitionStore.Hash(bytes), ProblemOf(definition, text),
+                        definition.Kind == DefinitionKind.Skill ? SkillParser.FileName : null);
                 }
                 catch (Exception failure) when (failure is DefinitionFormatException or IOException or UnauthorizedAccessException)
                 {
@@ -151,6 +153,12 @@ internal sealed partial class ThreadEngine
 
     private async Task<DefinitionSaveResult> SaveCoreAsync(ThreadSource place, DefinitionRef definition, string text, string version, CancellationToken cancellationToken)
     {
+        if (definition.Kind == DefinitionKind.Skill)
+        {
+            // A skill's SKILL.md is one of its files: the same save, within the skill's whole budget (feature 0011).
+            return await SaveSkillFileCoreAsync(place, definition, SkillParser.FileName, text, version, cancellationToken).ConfigureAwait(false);
+        }
+
         if (FileOf(place, definition) is not (string root, string file))
         {
             return new DefinitionNotSaved(DefinitionSaveRefusal.Gone);
@@ -193,27 +201,6 @@ internal sealed partial class ThreadEngine
             if (DefinitionStore.Hash(current) != version)
             {
                 return new DefinitionNotSaved(DefinitionSaveRefusal.ChangedOnDisk);
-            }
-
-            if (definition.Kind == DefinitionKind.Skill)
-            {
-                string folder = Path.GetDirectoryName(file)!;
-                string temporary = Path.Combine(folder, $".save-{Guid.NewGuid():N}");
-                try
-                {
-                    await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
-                    File.Move(temporary, file, overwrite: true);
-                }
-                finally
-                {
-                    // A failed save leaves nothing in the skill, which the agent would otherwise be given (infosec 3d, L-1).
-                    if (File.Exists(temporary))
-                    {
-                        File.Delete(temporary);
-                    }
-                }
-
-                return new DefinitionSaved(definition, DefinitionStore.Hash(bytes));
             }
 
             string name = ParseAgent(definition, text).Name;

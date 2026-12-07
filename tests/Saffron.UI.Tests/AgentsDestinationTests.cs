@@ -241,7 +241,8 @@ public sealed class AgentsDestinationTests : IDisposable
         Agents.Skills.Single(row => row.Name == "ci-local").SelectCommand.Execute(Agents.Skills.Single(row => row.Name == "ci-local"));
         await _harness.Ui.Until(() => Agents.Name == "ci-local");
 
-        (Agents.EditorLabel, Agents.ShownPath, Agents.CanTry).ShouldBe(("SKILL.md", ".saffron/skills/ci-local/SKILL.md", false));
+        // The header names the skill's folder, as the Skills frame does (feature 0011).
+        (Agents.EditorLabel, Agents.ShownPath, Agents.CanTry).ShouldBe(("SKILL.md", ".saffron/skills/ci-local/", false));
     }
 
     [Fact]
@@ -305,11 +306,15 @@ public sealed class AgentsDestinationTests : IDisposable
         Threads.Definitions = Threads.Definitions with { Agents = [.. Threads.Definitions.Agents, new DefinitionRow(made, null, null)] };
         Threads.DefinitionFiles[made] = new DefinitionDocument(made, ".saffron/agents/new-agent.md", "---\nname: new-agent\n---\n", "v1", null);
 
-        Agents.NewAgentCommand.Execute(null);
+        Agents.NewDefinitionCommand.Execute(null);
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Choose(2);
         await _harness.Ui.Until(() => Agents.Name == "new-agent");
 
         Threads.NewAgentResult = new DefinitionNotSaved(DefinitionSaveRefusal.Unwritable);
-        Agents.NewAgentCommand.Execute(null);
+        Agents.NewDefinitionCommand.Execute(null);
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Choose(2);
         await _harness.Ui.Until(() => Agents.HasStatus);
         Agents.Status.ShouldContain("link or cannot be written");
     }

@@ -33,6 +33,48 @@ public sealed partial class DefinitionRowViewModel(DefinitionRow row, IRelayComm
     public partial bool HasChanges { get; set; }
 }
 
+/// <summary>
+/// A file of the open skill (feature 0011): its path inside the skill's folder, subfolders included, in Geist Mono. A file
+/// that is not text says so on its row and does not open.
+/// </summary>
+public sealed partial class SkillFileRowViewModel(SkillFileRow row, IRelayCommand<SkillFileRowViewModel> select) : ObservableObject
+{
+    public SkillFileRow Row { get; } = row;
+
+    public string Path => Row.Path;
+
+    /// <summary>Only a text file opens in the editor.</summary>
+    public bool CanOpen => Row.Kind == SkillFileKind.Text;
+
+    /// <summary>The word at the row's right for a file that does not open; empty for text.</summary>
+    public string Note => Row.Kind switch
+    {
+        SkillFileKind.Binary => "not text",
+        SkillFileKind.TooLarge => "too large",
+        SkillFileKind.Unreadable => "can't open",
+        _ => string.Empty,
+    };
+
+    public bool HasNote => !CanOpen;
+
+    /// <summary>Why the file does not open: the row's tooltip and its semantic description; empty for text.</summary>
+    public string Why => Row.Kind switch
+    {
+        SkillFileKind.Binary => "Not text: Saffron opens text files only.",
+        SkillFileKind.TooLarge => "Larger than 256 KiB: too large to open here.",
+        SkillFileKind.Unreadable => "Saffron can't open this file: it's a link, not a regular file, or its name has a hidden character.",
+        _ => string.Empty,
+    };
+
+    /// <summary>The row as a screen reader says it: the path, and why it does not open when it does not.</summary>
+    public string Description => CanOpen ? Path : $"{Path}. {Why}";
+
+    public IRelayCommand<SkillFileRowViewModel> SelectCommand { get; } = select;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+}
+
 /// <summary>What the line under the editor says (AgentsSheet, DQ-88).</summary>
 public enum SaveLine
 {
@@ -109,6 +151,36 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public const string CancelButton = "Cancel";
 
+    /// <summary>New agent or skill's choice (feature 0011; placeholder, DQ-108): a dialog, Cancel, Skill, Agent (filled).</summary>
+    public const string NewTitle = "New agent or skill";
+
+    public const string NewBody = "An agent is one file. A skill is a folder: its SKILL.md and any files beside it.";
+
+    public const string NewAgentChoice = "Agent";
+
+    public const string NewSkillChoice = "Skill";
+
+    /// <summary>The skill page's label over its chips (Skills frame).</summary>
+    public const string CarriedByLabel = "Agents that carry it";
+
+    public const string NotCarried = "No agent carries it yet.";
+
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string FilesLabel = "FILES";
+
+    public const string AddFileItem = "Add a file";
+
+    public const string AddFileButton = "Add";
+
+    public const string AddFilePlaceholder = "references/notes.md";
+
+    /// <summary>Drawn in capitals, as the frame's text-transform does.</summary>
+    public const string ImportSkillLabel = "IMPORT A SKILL";
+
+    public const string FromFolderTitle = "From a folder";
+
+    public const string FromFolderDetail = "Any folder with a SKILL.md in it";
+
     /// <summary>
     /// How long typing pauses before the changed lines are worked out (infosec L-2 of the 2026-12-07 answers): off the UI
     /// thread, once, for the text as it then is.
@@ -141,12 +213,47 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         _tryInThread = tryInThread;
         _import = import;
         _select = new RelayCommand<DefinitionRowViewModel>(row => _ = SelectAsync(row!));
+        _selectFile = new RelayCommand<SkillFileRowViewModel>(row => SelectFile(row!));
         SaveKeyCap = services.Keyboard.Describe(SaveChord);
     }
 
     public ObservableCollection<DefinitionRowViewModel> Agents { get; } = [];
 
     public ObservableCollection<DefinitionRowViewModel> Skills { get; } = [];
+
+    /// <summary>The open skill's files, <c>SKILL.md</c> first, then by path with their subfolders (feature 0011).</summary>
+    public ObservableCollection<SkillFileRowViewModel> SkillFiles { get; } = [];
+
+    /// <summary>The agents of the place that carry the open skill.</summary>
+    public ObservableCollection<string> CarriedBy { get; } = [];
+
+    public bool ShowsNoCarrier => IsSkill && CarriedBy.Count == 0;
+
+    /// <summary>The import's sentence on a skill's page: where a skill goes, and that the original is left alone (Skills frame).</summary>
+    public string ImportSkillNote =>
+        $"Importing copies it into {(Place is ProjectSource ? AppIdentity.ProjectFolderName : "~/" + AppIdentity.GlobalFolderName)}/skills/. The original is left alone and later changes to it don't follow.";
+
+    /// <summary>Add a file's path box is open under the files.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmAddFileCommand))]
+    [NotifyPropertyChangedFor(nameof(ShowsAddFileItem))]
+    public partial bool IsAddingFile { get; private set; }
+
+    /// <summary>"Add a file" shows while its path box does not.</summary>
+    public bool ShowsAddFileItem => !IsAddingFile;
+
+    /// <summary>The path typed for Add a file, inside the skill's folder.</summary>
+    [ObservableProperty]
+    public partial string NewFilePath { get; set; } = string.Empty;
+
+    /// <summary>Why the file typed was not added; empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAddFileStatus))]
+    public partial string AddFileStatus { get; private set; } = string.Empty;
+
+    public bool HasAddFileStatus => AddFileStatus.Length > 0;
+
+    private readonly RelayCommand<SkillFileRowViewModel> _selectFile;
 
     /// <summary>The key cap shown in Save's tooltip.</summary>
     public string SaveKeyCap { get; }
@@ -161,7 +268,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         : $"Saved under ~/{AppIdentity.GlobalFolderName}/, offered in every project.";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(ShowsNothingOpen), nameof(IsAgent), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry))]
+    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(ShowsNothingOpen), nameof(IsAgent), nameof(IsSkill), nameof(EditorLabel), nameof(OnDiskText), nameof(CanTry), nameof(ShowsNoCarrier))]
     public partial DefinitionDocument? Document { get; private set; }
 
     public bool HasDocument => Document is not null;
@@ -170,11 +277,24 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     public bool IsAgent => Document?.Ref.Kind == DefinitionKind.Agent;
 
+    /// <summary>A skill is open: its page shows its files, the agents that carry it and the import (feature 0011).</summary>
+    public bool IsSkill => Document?.Ref.Kind == DefinitionKind.Skill;
+
     public string Name => Document?.Ref.Name ?? string.Empty;
 
-    public string ShownPath => Document?.ShownPath ?? string.Empty;
+    /// <summary>The agent's file; for a skill, its folder (<c>.saffron/skills/caveman/</c>), as the Skills frame's header.</summary>
+    public string ShownPath => Document is not { } document ? string.Empty
+        : !IsSkill ? document.ShownPath
+        : _skillShownPath ?? (document.ShownPath.EndsWith(OpenFile, StringComparison.Ordinal) ? document.ShownPath[..^OpenFile.Length] : document.ShownPath);
 
-    public string EditorLabel => IsAgent ? "Agent file" : "SKILL.md";
+    private string? _skillShownPath;
+
+    /// <summary>The open skill's file, its path inside the skill's folder; <c>SKILL.md</c> when none is named.</summary>
+    private string OpenFile => Document?.File ?? SkillMainFile;
+
+    private const string SkillMainFile = "SKILL.md";
+
+    public string EditorLabel => IsAgent ? "Agent file" : OpenFile;
 
     public string OnDiskText => Document?.Ref.Origin == AgentOrigin.EveryProject
         ? $"A file in your home {AppIdentity.GlobalFolderName} folder, offered in every project."
@@ -401,6 +521,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
             Place = place;
             OnPropertyChanged(nameof(Footer));
+            OnPropertyChanged(nameof(ImportSkillNote));
             Fill(Agents, catalog.Agents);
             Fill(Skills, catalog.Skills);
             if (!moved && !IsDirty && Document is { } shownDocument && All().FirstOrDefault(row => Equals(row.Ref, shownDocument.Ref)) is { } shownRow)
@@ -436,6 +557,117 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     private IEnumerable<DefinitionRowViewModel> All() => Agents.Concat(Skills);
 
+    /// <summary>The open skill's page: its files and the agents that carry it; nothing for an agent. Call on the UI thread.</summary>
+    private void FillSkill(SkillFolder? folder)
+    {
+        SkillFiles.Clear();
+        CarriedBy.Clear();
+        _skillShownPath = folder?.ShownPath;
+        if (folder is not null)
+        {
+            foreach (SkillFileRow file in folder.Files)
+            {
+                SkillFiles.Add(new SkillFileRowViewModel(file, _selectFile));
+            }
+
+            foreach (string agent in folder.CarriedBy)
+            {
+                CarriedBy.Add(agent);
+            }
+        }
+
+        OnPropertyChanged(nameof(ShownPath));
+        OnPropertyChanged(nameof(ShowsNoCarrier));
+        MarkFiles();
+    }
+
+    private void MarkFiles()
+    {
+        foreach (SkillFileRowViewModel row in SkillFiles)
+        {
+            row.IsSelected = IsSkill && row.Path == OpenFile;
+        }
+    }
+
+    /// <summary>Opens another file of the open skill; a file that is not text does not open (feature 0011).</summary>
+    private void SelectFile(SkillFileRowViewModel row)
+    {
+        if (!row.CanOpen || !IsSkill || row.Path == OpenFile || Document is not { } document || _documentPlace is not { } place)
+        {
+            return;
+        }
+
+        LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, row.Path));
+    }
+
+    [RelayCommand]
+    private void AddFile()
+    {
+        NewFilePath = string.Empty;
+        AddFileStatus = string.Empty;
+        IsAddingFile = true;
+    }
+
+    [RelayCommand]
+    private void CancelAddFile()
+    {
+        IsAddingFile = false;
+        NewFilePath = string.Empty;
+        AddFileStatus = string.Empty;
+    }
+
+    private bool CanConfirmAddFile() => IsAddingFile;
+
+    /// <summary>Makes the file typed inside the open skill's folder, then opens it (asking first when the open file has changes).</summary>
+    [RelayCommand(CanExecute = nameof(CanConfirmAddFile))]
+    private async Task ConfirmAddFileAsync()
+    {
+        string path = NewFilePath.Trim();
+        if (Document is not { Ref.Kind: DefinitionKind.Skill } document || _documentPlace is not { } place)
+        {
+            return;
+        }
+
+        if (path.Length == 0)
+        {
+            AddFileStatus = $"Name the file, with its folders: {AddFilePlaceholder}.";
+            return;
+        }
+
+        DefinitionSaveResult result = await Task.Run(() => _services.Threads.AddSkillFileAsync(place, document.Ref, path, CancellationToken.None)).ConfigureAwait(false);
+        SkillFolder? folder = result is DefinitionSaved ? await Task.Run(() => _services.Threads.ReadSkillAsync(place, document.Ref, CancellationToken.None)).ConfigureAwait(false) : null;
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() =>
+        {
+            if (result is DefinitionNotSaved refused)
+            {
+                AddFileStatus = AddFileSentence(refused);
+            }
+            else if (Equals(Document?.Ref, document.Ref))
+            {
+                CancelAddFile();
+                FillSkill(folder);
+                LeaveThen(() => _ = OpenAsync(document.Ref, _rowProblem, place, path));
+            }
+
+            done.SetResult();
+        });
+        await done.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>Why a file was not added, as the line under its path says it.</summary>
+    public static string AddFileSentence(DefinitionNotSaved refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return refused.Reason switch
+        {
+            DefinitionSaveRefusal.NameTaken => "A file of that name is already there.",
+            DefinitionSaveRefusal.Problem => refused.Detail ?? "That file can't be added.",
+            DefinitionSaveRefusal.Gone => "The skill is no longer there.",
+            _ => "The skill's folder, or a folder on the way, is a link or can't be written.",
+        };
+    }
+
     private void Fill(ObservableCollection<DefinitionRowViewModel> rows, IReadOnlyList<DefinitionRow> listed)
     {
         rows.Clear();
@@ -453,6 +685,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         }
 
         MarkChanges();
+        MarkFiles();
     }
 
     private Task SelectAsync(DefinitionRowViewModel row)
@@ -479,11 +712,21 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     /// <summary>The open row's own problem (hidden by the project's, say), which a save does not clear (infosec 3d, L-2).</summary>
     private string? _rowProblem;
 
-    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place)
+    /// <param name="file">For a skill, the file to open inside its folder; null for its SKILL.md (feature 0011).</param>
+    private async Task OpenAsync(DefinitionRef definition, string? rowProblem, ThreadSource place, string? file = null)
     {
         int load = Interlocked.Increment(ref _loads);
         _opening = definition;
-        DefinitionDocument? document = await Task.Run(() => _services.Threads.ReadDefinitionAsync(place, definition, CancellationToken.None)).ConfigureAwait(false);
+        bool skill = definition.Kind == DefinitionKind.Skill;
+        DefinitionDocument? document = await Task.Run(() => skill && file is not null && file != SkillMainFile
+            ? _services.Threads.ReadSkillFileAsync(place, definition, file, CancellationToken.None)
+            : _services.Threads.ReadDefinitionAsync(place, definition, CancellationToken.None)).ConfigureAwait(false);
+        if (skill && document is not null)
+        {
+            document = document with { File = document.File ?? SkillMainFile };
+        }
+
+        SkillFolder? folder = skill ? await Task.Run(() => _services.Threads.ReadSkillAsync(place, definition, CancellationToken.None)).ConfigureAwait(false) : null;
         _services.Ui.Post(() =>
         {
             if (load != Volatile.Read(ref _loads))
@@ -502,6 +745,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
             _documentPlace = place;
             Load(document, rowProblem);
+            FillSkill(folder);
             if (_typed is { } typed && Equals(typed.Ref, document.Ref))
             {
                 _typed = null;
@@ -557,6 +801,8 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         ShowsReload = false;
         RefusedLine = null;
         ClearChangedLines();
+        CancelAddFile();
+        FillSkill(null);
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShownPath));
         Mark();
@@ -575,7 +821,11 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
         IsSaving = true;
         string text = Text;
         string version = _version;
-        DefinitionSaveResult result = await Task.Run(() => _services.Threads.SaveDefinitionAsync(place, document.Ref, text, version, CancellationToken.None)).ConfigureAwait(false);
+        // A skill's other files save into their own file inside the skill's folder; SKILL.md is the skill's definition (feature 0011).
+        string? file = document.Ref.Kind == DefinitionKind.Skill && document.File is { } named && named != SkillMainFile ? named : null;
+        DefinitionSaveResult result = await Task.Run(() => file is not null
+            ? _services.Threads.SaveSkillFileAsync(place, document.Ref, file, text, version, CancellationToken.None)
+            : _services.Threads.SaveDefinitionAsync(place, document.Ref, text, version, CancellationToken.None)).ConfigureAwait(false);
         TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _services.Ui.Post(() =>
         {
@@ -639,17 +889,36 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     private Task ReloadAsync()
     {
         return Document is { } document && _documentPlace is { } place
-            ? OpenAsync(document.Ref, _rowProblem, place)
+            ? OpenAsync(document.Ref, _rowProblem, place, document.File)
             : Task.CompletedTask;
     }
 
+    /// <summary>"New agent or skill": asks which (Cancel, Skill, Agent), then makes it from its template and opens it (feature 0011).</summary>
     [RelayCommand]
-    private void NewAgent() => LeaveThen(() => _ = NewAgentCoreAsync());
+    private void NewDefinition() => LeaveThen(() => _ = ChooseNewAsync());
 
-    private async Task NewAgentCoreAsync()
+    private async Task ChooseNewAsync()
+    {
+        DialogRequest dialog = new(
+            NewTitle,
+            [new DialogRun(NewBody)],
+            [],
+            [new DialogButton(CancelButton, DialogButtonKind.Ghost), new DialogButton(NewSkillChoice, DialogButtonKind.Raised), new DialogButton(NewAgentChoice, DialogButtonKind.Filled)],
+            FocusedButton: 0,
+            CancelButton: 0);
+        int answer = await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, dialog).ConfigureAwait(false);
+        if (answer is 1 or 2)
+        {
+            await NewCoreAsync(skill: answer == 1).ConfigureAwait(false);
+        }
+    }
+
+    private async Task NewCoreAsync(bool skill)
     {
         ThreadSource place = Place;
-        DefinitionSaveResult result = await Task.Run(() => _services.Threads.NewAgentAsync(place, CancellationToken.None)).ConfigureAwait(false);
+        DefinitionSaveResult result = await Task.Run(() => skill
+            ? _services.Threads.NewSkillAsync(place, CancellationToken.None)
+            : _services.Threads.NewAgentAsync(place, CancellationToken.None)).ConfigureAwait(false);
         if (result is DefinitionSaved saved)
         {
             _services.Ui.Post(() => Close());
@@ -688,7 +957,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
     {
         DialogRequest dialog = new(
             DiscardTitle,
-            [new DialogRun(Name, DialogRunStyle.Strong), new DialogRun(" has changes that aren't saved.")],
+            [new DialogRun(IsSkill ? OpenFile : Name, DialogRunStyle.Strong), new DialogRun(" has changes that aren't saved.")],
             [],
             [new DialogButton(CancelButton, DialogButtonKind.Ghost), new DialogButton(DiscardButton, DialogButtonKind.Danger)],
             FocusedButton: 0,

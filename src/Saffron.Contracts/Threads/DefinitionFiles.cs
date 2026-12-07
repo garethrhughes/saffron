@@ -24,7 +24,37 @@ public sealed record DefinitionCatalog(string? ProjectName, IReadOnlyList<Defini
 /// or <c>~/.saffron/...</c>), never the full path; <see cref="Version"/> is the SHA-256 of the bytes read, which a save
 /// must name. <see cref="Problem"/> is why Saffron's parser refuses the text, with its line; null when it loads.
 /// </summary>
-public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem);
+/// <param name="File">For a skill, the file's path inside the skill's folder, <c>/</c>-separated (<c>SKILL.md</c>,
+/// <c>references/api.md</c>; feature 0011); null for an agent, and read as <c>SKILL.md</c> for a skill.</param>
+public sealed record DefinitionDocument(DefinitionRef Ref, string ShownPath, string Text, string Version, string? Problem, string? File = null);
+
+/// <summary>Whether a file of a skill opens in the editor (feature 0011): text does; anything else says why it doesn't.</summary>
+public enum SkillFileKind
+{
+    /// <summary>UTF-8 text within the editor's limit: it opens.</summary>
+    Text,
+
+    /// <summary>Not text: not UTF-8, or it has a NUL byte.</summary>
+    Binary,
+
+    /// <summary>Larger than the editor's limit (256 KiB).</summary>
+    TooLarge,
+
+    /// <summary>A link, not a regular file, a name with a hidden character, or a file that cannot be read: never opened.</summary>
+    Unreadable,
+}
+
+/// <summary>
+/// One file of a skill. <see cref="Path"/> is <c>/</c>-separated inside the skill's folder, with each hidden character drawn
+/// as U+FFFD (an <see cref="SkillFileKind.Unreadable"/> file's name may then not be its name on disk).
+/// </summary>
+public sealed record SkillFileRow(string Path, SkillFileKind Kind);
+
+/// <summary>
+/// A skill's page (feature 0011): its folder as shown (<c>.saffron/skills/caveman/</c>), its files (<c>SKILL.md</c> first,
+/// then by path, subfolders included) and the agents of the place that carry it.
+/// </summary>
+public sealed record SkillFolder(DefinitionRef Ref, string ShownPath, IReadOnlyList<SkillFileRow> Files, IReadOnlyList<string> CarriedBy);
 
 public abstract record DefinitionSaveResult;
 

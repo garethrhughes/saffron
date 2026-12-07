@@ -11,7 +11,8 @@
 #     regression guard from the design's own rule, not a designer frame, and its lines are labelled so;
 #     for WsFailed tests/fidelity/WsFailed.slice2a.json on the failed-after-tools fixture, against
 #     reference/ThreadCards.geometry.json (a single-agent card is drawn there since delta 2026-12-01, DQ-32); for WsApproval
-#     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture, lists the elements;
+#     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture; for Skills tests/fidelity/Skills.slice3e.json on
+#     the Skills fixture, a skill's page (feature 0011), lists the elements;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
 # Prints one line per run and the table row of every miss; exits non-zero on any miss, except a box listed in
@@ -64,6 +65,7 @@ expectations_of() {
     WsNew) echo "$REPO/tests/fidelity/$1.slice2c.json" ;;
     Main|MainMinimum) echo "$REPO/tests/fidelity/$1.slice2d.json" ;;
     Agents|AgentsMarkdown) echo "$REPO/tests/fidelity/$1.slice3d.json" ;;
+    Skills) echo "$REPO/tests/fidelity/$1.slice3e.json" ;;
     ThreadReturned) echo "$REPO/tests/fidelity/$1.slice3b.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
@@ -89,7 +91,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown ThreadReturned}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

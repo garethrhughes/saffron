@@ -15,6 +15,7 @@
               IsVisible="{Binding HasDocument}">
         <Grid Grid.Row="0" Padding="{x:Static d:Metrics+Agents.HeaderPadding}"
               ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Agents.HeaderGap}"
+              MinimumHeightRequest="{x:Static d:Metrics+Skills.HeaderMinHeight}"
               IsVisible="{Binding HasDocument}">
             <HorizontalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Agents.TitleGap}" VerticalOptions="Center">
                 <Label d:DesignId.Id="h1:definition-name" Text="{Binding Name}" Style="{StaticResource Text.PageTitle}"
@@ -25,7 +26,8 @@
             </HorizontalStackLayout>
 
             <!-- View: Form (slice 8, not available) and Markdown (pressed). -->
-            <Border Grid.Column="1" d:DesignId.Id="div:View" StrokeThickness="0" VerticalOptions="Center"
+            <!-- A skill's header has its name and folder only: Duplicate and Export are a later slice (feature 0011). -->
+            <Border Grid.Column="1" d:DesignId.Id="div:View" StrokeThickness="0" VerticalOptions="Center" IsVisible="{Binding IsAgent}"
                     Padding="{x:Static d:Metrics+Agents.ViewGroupPadding}"
                     BackgroundColor="{DynamicResource Color.SurfaceRaised}"
                     AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="View">
@@ -58,7 +60,7 @@
                 </HorizontalStackLayout>
             </Border>
 
-            <c:ContentButton Grid.Column="2" Variant="Raised" d:DesignId.Id="button:Try in a thread" VerticalOptions="Center"
+            <c:ContentButton Grid.Column="2" Variant="Raised" d:DesignId.Id="button:Try in a thread" VerticalOptions="Center" IsVisible="{Binding IsAgent}"
                              Command="{Binding TryInThreadCommand}" IsEnabled="{Binding CanTry}"
                              SemanticProperties.Description="{x:Static a:AgentsViewModel.TryButton}"
                              ToolTipProperties.Text="{Binding TryTooltip}">
@@ -86,15 +88,119 @@
             <Grid Grid.Column="0" Padding="{x:Static d:Metrics+Agents.BodyPadding}"
                   RowDefinitions="Auto,*,Auto" RowSpacing="{x:Static d:Metrics+Agents.FieldGap}">
                 <Label Grid.Row="0" Text="{Binding EditorLabel}" Style="{StaticResource Text.CaptionMedium}"
-                       TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" />
+                       TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" IsVisible="{Binding IsAgent}" />
+                <!-- A skill (Skills frame, feature 0011): "Agents that carry it" and their chips; its files are in the box. -->
+                <VerticalStackLayout Grid.Row="0" Spacing="{x:Static d:Metrics+Skills.CarriedGap}" IsVisible="{Binding IsSkill}"
+                                     Margin="{x:Static d:Metrics+Skills.CarriedMargin}">
+                    <Label Text="{x:Static a:AgentsViewModel.CarriedByLabel}" Style="{StaticResource Text.CaptionMedium}"
+                           TextColor="{DynamicResource Color.TitleInk}" HorizontalOptions="Start" SemanticProperties.HeadingLevel="Level2" />
+                    <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding CarriedBy}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Border StrokeThickness="{x:Static d:Metrics+Skills.ChipBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                        Padding="{x:Static d:Metrics+Skills.ChipPadding}" Margin="{x:Static d:Metrics+Skills.ChipMargin}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.ChipRadius}" />
+                                    </Border.StrokeShape>
+                                    <Label Text="{Binding .}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                    <Label Text="{x:Static a:AgentsViewModel.NotCarried}" Style="{StaticResource Text.Caption}"
+                           TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding ShowsNoCarrier}" />
+                </VerticalStackLayout>
                 <Border Grid.Row="1" d:DesignId.Id="textarea:definition"
                         StrokeThickness="{x:Static d:Metrics+Agents.EditorBorder}" Stroke="{DynamicResource Color.BorderColor}"
                         BackgroundColor="{DynamicResource Color.TermBg}" MinimumHeightRequest="{x:Static d:Metrics+Agents.EditorMinHeight}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Agents.EditorRadius}" />
                     </Border.StrokeShape>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="0">
+                    <!-- A skill's files (Skills frame, feature 0011): 180 wide with its right border, surface-alt, each path in
+                         Geist Mono 12 with its subfolders; a file that is not text says so and does not open; Add a file. -->
+                    <Grid Grid.Column="0" WidthRequest="{x:Static d:Metrics+Skills.FilesWidth}" IsVisible="{Binding IsSkill}"
+                          BackgroundColor="{DynamicResource Color.SurfaceAlt}">
+                        <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="End"
+                                 Color="{DynamicResource Color.BorderColor}" />
+                        <ScrollView Orientation="Vertical" VerticalScrollBarVisibility="Never">
+                            <VerticalStackLayout Padding="{x:Static d:Metrics+Skills.FilesColumnPadding}" Spacing="{x:Static d:Metrics+Skills.FilesGap}">
+                                <Label Text="{x:Static a:AgentsViewModel.FilesLabel}" Style="{StaticResource Text.Eyebrow}"
+                                       Margin="{x:Static d:Metrics+Skills.FilesLabelMargin}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" />
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.FilesGap}" BindableLayout.ItemsSource="{Binding SkillFiles}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="a:SkillFileRowViewModel">
+                                            <c:ContentButton Variant="SidePanelRow" Command="{Binding SelectCommand}" CommandParameter="{Binding .}"
+                                                             IsEnabled="{Binding CanOpen}" SemanticProperties.Description="{Binding Description}"
+                                                             ToolTipProperties.Text="{Binding Why}">
+                                                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Skills.FileRowPadding}">
+                                                    <Border.StrokeShape>
+                                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.FileRowRadius}" />
+                                                    </Border.StrokeShape>
+                                                    <Border.Triggers>
+                                                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                                                        </DataTrigger>
+                                                    </Border.Triggers>
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
+                                                        <Label Grid.Column="0" Text="{Binding Path}" Style="{StaticResource Text.Mono12}"
+                                                               TextColor="{DynamicResource Color.TextPrimary}" LineBreakMode="MiddleTruncation">
+                                                            <Label.Triggers>
+                                                                <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger TargetType="Label" Binding="{Binding CanOpen}" Value="False">
+                                                                    <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
+                                                                </DataTrigger>
+                                                            </Label.Triggers>
+                                                        </Label>
+                                                        <Label Grid.Column="1" Text="{Binding Note}" Style="{StaticResource Text.Mono11}"
+                                                               TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding HasNote}"
+                                                               VerticalOptions="Center" />
+                                                    </Grid>
+                                                </Border>
+                                            </c:ContentButton>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                                <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:Add a file" Margin="{x:Static d:Metrics+Skills.AddFileMargin}"
+                                                 Command="{Binding AddFileCommand}" IsVisible="{Binding ShowsAddFileItem}"
+                                                 SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileItem}">
+                                    <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Skills.FileRowPadding}">
+                                        <Border.StrokeShape>
+                                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.FileRowRadius}" />
+                                        </Border.StrokeShape>
+                                        <Label Text="{x:Static a:AgentsViewModel.AddFileItem}" Style="{StaticResource Text.Caption}"
+                                               TextColor="{DynamicResource Color.TextSecondary}" />
+                                    </Border>
+                                </c:ContentButton>
+                                <!-- Add a file's path, inside the skill's folder: Enter adds it and opens it (placeholder, DQ-109). -->
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Skills.FilesGap}" Margin="{x:Static d:Metrics+Skills.AddFileMargin}"
+                                                     IsVisible="{Binding IsAddingFile}">
+                                    <Entry Text="{Binding NewFilePath, Mode=TwoWay}" Style="{StaticResource Control.FilterField}"
+                                           c:ControlClasses.Class="{x:Static c:ControlClasses.FilterField}"
+                                           Placeholder="{x:Static a:AgentsViewModel.AddFilePlaceholder}"
+                                           SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileItem}"
+                                           ReturnCommand="{Binding ConfirmAddFileCommand}" />
+                                    <Label Text="{Binding AddFileStatus}" Style="{StaticResource Text.CaptionWrap}"
+                                           TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasAddFileStatus}" />
+                                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Agents.SaveLineGap}">
+                                        <Button Text="{x:Static a:AgentsViewModel.AddFileButton}" Style="{StaticResource Control.TextButton}"
+                                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                                Command="{Binding ConfirmAddFileCommand}"
+                                                SemanticProperties.Description="{x:Static a:AgentsViewModel.AddFileButton}" />
+                                        <Button Text="{x:Static a:AgentsViewModel.CancelButton}" Style="{StaticResource Control.TextButton}"
+                                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}"
+                                                Command="{Binding CancelAddFileCommand}"
+                                                SemanticProperties.Description="{x:Static a:AgentsViewModel.CancelButton}" />
+                                    </HorizontalStackLayout>
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </ScrollView>
+                    </Grid>
                     <!-- The line-number gutter, the accent bar beside changed lines and a refused line tinted (DQ-88). -->
-                    <Editor Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.DefinitionEditor}"
+                    <Editor Grid.Column="1" d:DesignId.Id="textarea:file" Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.DefinitionEditor}"
                             TextColor="{DynamicResource Color.TextPrimary}" AutoSize="Disabled"
                             IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                             c:ControlClasses.Class="{x:Static c:ControlClasses.DefinitionEditor}"
@@ -105,6 +211,7 @@
                             c:EditorGutter.BarColor="{DynamicResource Color.Accent}"
                             c:EditorGutter.MarkedColor="{DynamicResource Color.Danger}"
                             SemanticProperties.Description="{Binding EditorLabel}" />
+                    </Grid>
                 </Border>
                 <!-- Under the editor (AgentsSheet, DQ-88): Saved, Unsaved changes, a refusal or a change on disk; Reload,
                      Discard and Save (filled while there are changes; Ctrl+S anywhere on the screen). -->
@@ -158,8 +265,46 @@
                 </Grid>
             </Grid>
 
+            <!-- A skill's right column (Skills frame, feature 0011): Import a skill, From a folder and the frame's sentence.
+                 From a file, From a Git address, Where this one came from and Safety are later slices. -->
+            <Grid Grid.Column="1" d:DesignId.Id="aside:Import and origin" WidthRequest="{x:Static d:Metrics+Skills.AsideWidth}"
+                  IsVisible="{Binding IsSkill}">
+                <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="Start"
+                         Color="{DynamicResource Color.BorderColor}" />
+                <VerticalStackLayout Padding="{x:Static d:Metrics+Agents.AsidePadding}" Spacing="{x:Static d:Metrics+Skills.ImportGap}">
+                    <Label d:DesignId.Id="h2:Import a skill" Text="{x:Static a:AgentsViewModel.ImportSkillLabel}"
+                           Style="{StaticResource Text.SectionLabel}"
+                           TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
+                    <c:ContentButton Variant="Raised" d:DesignId.Id="button:From a folder" Command="{Binding ImportCommand}"
+                                     SemanticProperties.Description="{x:Static a:AgentsViewModel.FromFolderTitle}"
+                                     SemanticProperties.Hint="{x:Static a:AgentsViewModel.FromFolderDetail}">
+                        <Border StrokeThickness="{x:Static d:Metrics+ApprovalCard.RaisedBorder}" Stroke="{DynamicResource Color.BorderColor}"
+                                BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+Skills.OptionPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Skills.OptionRadius}" />
+                            </Border.StrokeShape>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Skills.OptionGap}">
+                                <VerticalStackLayout Grid.Column="0" Spacing="{x:Static d:Metrics+Skills.OptionTextGap}">
+                                    <Label Text="{x:Static a:AgentsViewModel.FromFolderTitle}" Style="{StaticResource Text.BodyMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{x:Static a:AgentsViewModel.FromFolderDetail}" Style="{StaticResource Text.Caption}"
+                                           TextColor="{DynamicResource Color.TextSecondary}" />
+                                </VerticalStackLayout>
+                                <Path Grid.Column="1" c:Icon.Data="{x:Static c:IconPaths.ChevronRight}"
+                                      c:Icon.Size="{x:Static d:Metrics+Skills.ChevronSize}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Skills.ChevronStroke}"
+                                      Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+                    </c:ContentButton>
+                    <Label Text="{Binding ImportSkillNote}" Style="{StaticResource Text.CaptionLoose}"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </VerticalStackLayout>
+            </Grid>
+
             <!-- The right column: Used in workflows (none until slice 4) and On disk. Safety is not built (feature 0010). -->
-            <Grid Grid.Column="1" d:DesignId.Id="aside:Where this agent is used" WidthRequest="{x:Static d:Metrics+Agents.AsideWidth}">
+            <Grid Grid.Column="1" d:DesignId.Id="aside:Where this agent is used" WidthRequest="{x:Static d:Metrics+Agents.AsideWidth}"
+                  IsVisible="{Binding IsAgent}">
             <BoxView WidthRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" HorizontalOptions="Start"
                      Color="{DynamicResource Color.BorderColor}" />
             <VerticalStackLayout Padding="{x:Static d:Metrics+Agents.AsidePadding}"

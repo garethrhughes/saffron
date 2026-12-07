@@ -81,7 +81,7 @@
 
                 <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="button:New agent or skill"
                                  SemanticProperties.Description="{x:Static a:AgentsViewModel.NewItem}"
-                                 Command="{Binding NewAgentCommand}">
+                                 Command="{Binding NewDefinitionCommand}">
                     <Border Style="{StaticResource RowBox}" Padding="{x:Static d:Metrics+SidePanel.RowPadding}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+SidePanel.RowGap}">
                             <Path Grid.Column="0" c:Icon.Data="{x:Static c:IconPaths.NewDefinition}"
