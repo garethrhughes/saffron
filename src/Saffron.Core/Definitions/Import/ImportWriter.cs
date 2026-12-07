@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace Saffron.Core.Definitions.Import;
 
 /// <summary>What the writer does with one planned agent or skill (feature 0009, section 6).</summary>
@@ -20,9 +23,15 @@ internal enum ImportAction
 /// Writes imported definitions into a root (<c>.saffron/</c>) without following a link (feature 0009, section 6; AC-7):
 /// each file to a temporary name beside it and then moved into place, a skill as a temporary folder moved in whole.
 /// </summary>
-internal static class ImportWriter
+internal static partial class ImportWriter
 {
     private const string TemporaryPrefix = ".import-";
+
+    /// <summary>
+    /// The prefix an old copy that could not be put back is kept under: <see cref="SweepLeftovers"/> never removes it, and it
+    /// is no skill's name, so it is not listed (review of the 0001 fixes, item 6).
+    /// </summary>
+    private const string KeptPrefix = ".kept-";
 
     /// <summary>Whether <paramref name="root"/> and its <c>agents</c> and <c>skills</c> folders are no link (absent is fine).</summary>
     public static bool IsWritable(string root) =>
@@ -107,7 +116,11 @@ internal static class ImportWriter
     /// <paramref name="replacing"/> is its manifest hash, checked again after it is moved aside: otherwise it is put back
     /// and the write fails (infosec 3c, L-3).
     /// </summary>
-    public static async Task<string> WriteSkillAsync(string root, string name, IReadOnlyList<(string Path, byte[] Bytes)> files, string? replacing, CancellationToken cancellationToken)
+    /// <param name="logger">Told, by code only, when an old copy could not be put back.</param>
+    /// <param name="putBack">How the old copy is moved back; null is <see cref="Directory.Move"/> (a test's failure).</param>
+    public static async Task<string> WriteSkillAsync(
+        string root, string name, IReadOnlyList<(string Path, byte[] Bytes)> files, string? replacing, CancellationToken cancellationToken,
+        ILogger? logger = null, Action<string, string>? putBack = null)
     {
         string folder = Path.Combine(root, DefinitionStore.SkillsFolder);
         Directory.CreateDirectory(folder);
@@ -151,13 +164,13 @@ internal static class ImportWriter
             catch (Exception)
             {
                 // Review 0001, 3c n-5: under its temporary name the old copy would be swept by the next import. It goes back.
-                PutBack(old, target, temporary);
+                PutBack(old, target, temporary, logger, putBack);
                 throw;
             }
 
             if (found != replacing)
             {
-                PutBack(old, target, temporary);
+                PutBack(old, target, temporary, logger, putBack);
                 throw new IOException("The skill folder changed after it was looked at.");
             }
         }
@@ -168,7 +181,7 @@ internal static class ImportWriter
         }
         catch (Exception) when (old is not null)
         {
-            PutBack(old, target, temporary);
+            PutBack(old, target, temporary, logger, putBack);
             throw;
         }
 
@@ -181,11 +194,48 @@ internal static class ImportWriter
     }
 
     /// <summary>The skill's old folder, moved aside, back in its place; the new one written beside it removed.</summary>
-    private static void PutBack(string old, string target, string temporary)
+    /// <remarks>
+    /// Called while a first failure is being thrown, so it never throws itself (review of the 0001 fixes, item 6): an old
+    /// copy that cannot go back is kept under <see cref="KeptPrefix"/>, which no sweep removes, and the new one left
+    /// under the temporary prefix is swept by the next import.
+    /// </remarks>
+    private static void PutBack(string old, string target, string temporary, ILogger? logger, Action<string, string>? putBack)
     {
-        Directory.Move(old, target);
-        Directory.Delete(temporary, recursive: true);
+        try
+        {
+            (putBack ?? Directory.Move)(old, target);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            KeepAside(old, logger ?? NullLogger.Instance, failure.HResult);
+        }
+
+        try
+        {
+            Directory.Delete(temporary, recursive: true);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Under the temporary prefix: the next import's sweep removes it.
+        }
     }
+
+    private static void KeepAside(string old, ILogger logger, int code)
+    {
+        try
+        {
+            Directory.Move(old, Path.Combine(Path.GetDirectoryName(old)!, $"{KeptPrefix}{Guid.NewGuid():N}"));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Nothing more can be done for it here; the code logged is the put-back's.
+        }
+
+        OldCopyKept(logger, code);
+    }
+
+    [LoggerMessage(EventId = 1112, Level = LogLevel.Warning, Message = "A skill's old copy could not be put back after an import failed; it is kept aside: {Code}")]
+    private static partial void OldCopyKept(ILogger logger, int code);
 
     /// <summary>Removes what an import that stopped part way left behind: temporary files and folders, never followed.</summary>
     public static void SweepLeftovers(string root)

@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Definitions;
 using Saffron.Core.Definitions.Import;
@@ -260,5 +261,41 @@ public sealed class ClaudeImportPlannerTests : IDisposable
                 File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
         }
+    }
+
+    [Fact]
+    public async Task A_put_back_that_fails_keeps_the_old_copy_where_no_sweep_removes_it_and_the_first_failure_is_thrown()
+    {
+        // Review of the 0001 fixes, item 6 (infosec L-2): the put-back's own failure hid the first and left the old copy
+        // under the temporary prefix, which the next import's sweep deletes.
+        string target = Path.Combine(_root, "target");
+        Write("target/skills/ci-local/SKILL.md", "mine");
+        EventLogger logger = new();
+
+        IOException thrown = await Should.ThrowAsync<IOException>(() => ImportWriter.WriteSkillAsync(
+            target, "ci-local", [("SKILL.md", "theirs"u8.ToArray())], replacing: "not-its-hash", Token, logger,
+            putBack: (_, _) => throw new IOException("The put-back failed.")));
+        ImportWriter.SweepLeftovers(target);
+
+        thrown.Message.ShouldBe("The skill folder changed after it was looked at.");
+        string kept = Directory.GetDirectories(Path.Combine(target, "skills")).ShouldHaveSingleItem();
+        Path.GetFileName(kept).ShouldStartWith(".kept-");
+        File.ReadAllText(Path.Combine(kept, "SKILL.md")).ShouldBe("mine");
+        (int id, string message) = logger.Events.ShouldHaveSingleItem();
+        id.ShouldBe(1112);
+        message.ShouldNotContain(_root);
+    }
+
+    private sealed class EventLogger : ILogger
+    {
+        public List<(int Id, string Message)> Events { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Events.Add((eventId.Id, formatter(state, exception)));
     }
 }

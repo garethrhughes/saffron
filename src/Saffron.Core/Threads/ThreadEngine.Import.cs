@@ -241,7 +241,7 @@ internal sealed partial class ThreadEngine
 
                 string? replacing = planned.IsUpdate(skill.Name, skill: true) ? writtenHashes.GetValueOrDefault(ImportWriter.SkillTarget(root, skill.Name)) : null;
                 string hash = await ImportWriter.WriteSkillAsync(
-                    root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing, cancellationToken).ConfigureAwait(false);
+                    root, skill.Name, [.. skill.Files.Select(file => (file.Path, rewrite ? file.Rewritten : file.Plain))], replacing, cancellationToken, logger).ConfigureAwait(false);
                 ops.Add(new SetImportOrigin(source is null
                     ? new ImportOriginRecord(ImportWriter.SkillTarget(root, skill.Name), OriginSkill, skill.Source, skill.SourceHash, hash, rewrite, now)
                     : new ImportOriginRecord(
