@@ -16,12 +16,15 @@ public static partial class References
     /// <summary>The most parts a step reference has: the id and three fields.</summary>
     public const int MaxParts = 4;
 
-    /// <summary>A step id: as an agent's name, with underscores too (the plan's <c>brief_ok</c>).</summary>
-    [GeneratedRegex("^[a-z0-9][a-z0-9_-]{0,63}$", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// A step id: as an agent's name, with underscores too (the plan's <c>brief_ok</c>). It ends at <c>\z</c>: .NET's
+    /// <c>$</c> matches before a final line break (infosec I-B, third re-review of 4a).
+    /// </summary>
+    [GeneratedRegex("^[a-z0-9][a-z0-9_-]{0,63}\\z", RegexOptions.CultureInvariant)]
     public static partial Regex StepIdPattern();
 
-    /// <summary>A field or input name, as a returned field's (feature 0007, section 1.2).</summary>
-    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
+    /// <summary>A field or input name, as a returned field's (feature 0007, section 1.2). It ends at <c>\z</c>, as a step id does.</summary>
+    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}\\z", RegexOptions.CultureInvariant)]
     public static partial Regex FieldPattern();
 
     /// <summary>Ids a step may not take: the first part of the other kinds of reference.</summary>

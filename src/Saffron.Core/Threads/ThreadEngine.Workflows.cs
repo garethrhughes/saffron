@@ -523,7 +523,7 @@ internal sealed partial class ThreadEngine
                 shown.Add(returnedItem);
             }
 
-            handedOff = WriteHandOff(entry, workflow, returned, stepExecutionId, ops);
+            WriteHandOff(entry, workflow, returned, stepExecutionId, ops, out handedOff);
             turn.Approval = approval;
             entry.FinishedCalls = 0;
             entry.ReplyStarted = false;
@@ -586,22 +586,23 @@ internal sealed partial class ThreadEngine
     /// output kept, its header handed off, the <c>handoff</c> event and the cursor, and the thread pointed at the next step,
     /// whose context is applied as it begins. Under the thread's lock.
     /// </summary>
-    /// <returns>
-    /// The finishing step's header, handed off, for the caller to post once the write is stored; null when it has none. It
-    /// is not posted here: a refused write must never have shown it handed off (re-review of 4a's second round, N-1).
-    /// </returns>
-    private StepHeaderItem? WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, JsonElement returned, string stepExecutionId, List<WriteOp> ops)
+    /// <param name="handedOff">
+    /// The finishing step's header, handed off, which the caller must post; null when it has none. It is not posted here, so
+    /// each caller posts it as its own path posts rows: the next step's handoff once the write is stored (a refused write
+    /// must never have shown it handed off; re-review of 4a's second round, N-1), a stopping handoff with the rest of its end
+    /// (third re-review of 4a, Major). An out parameter, so that no caller can drop it without naming it.
+    /// </param>
+    private void WriteHandOff(ThreadEntry entry, ThreadWorkflow workflow, JsonElement returned, string stepExecutionId, List<WriteOp> ops, out StepHeaderItem? handedOff)
     {
         AgentBlock from = workflow.Running!;
         workflow.Outputs[from.StepId] = returned.Clone();
-        StepHeaderItem? handedOff = workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
+        handedOff = workflow.Header is StepHeaderItem header ? header with { Outcome = StepOutcome.HandedOff } : null;
         workflow.Header = handedOff;
         workflow.Cursor++;
         AgentBlock to = workflow.Running!;
         ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(new HandoffPayload(from.StepId, to.StepId), EventJson.Default.HandoffPayload), stepExecutionId)));
         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
         PrepareStep(entry, begins: true, ops);
-        return handedOff;
     }
 
     /// <summary>What a handoff changes in memory, as it was before, to put back when the store refuses it (review of 4a, item 5).</summary>

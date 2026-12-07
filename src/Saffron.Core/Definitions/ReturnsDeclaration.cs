@@ -43,7 +43,11 @@ public sealed partial record ReturnsDeclaration(IReadOnlyList<ReturnField> Field
     public static ReturnsDeclaration Default { get; } =
         new([new ReturnField("summary", ReturnFieldType.Text, "The step's one-line summary", [], [])]);
 
-    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// Ends at <c>\z</c>, not <c>$</c>, which matches before a final line break (infosec I-B, third re-review of 4a). A name
+    /// read here has already been refused for a line break by <see cref="FrontMatter.Text"/>, so no test reaches it.
+    /// </summary>
+    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex FieldNamePattern();
 
     /// <summary>Reads a <c>returns:</c> mapping. Throws <see cref="DefinitionFormatException"/> with the file's line.</summary>

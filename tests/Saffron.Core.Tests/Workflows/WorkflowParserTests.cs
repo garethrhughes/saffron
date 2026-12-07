@@ -203,6 +203,8 @@ public sealed class WorkflowParserTests
     [InlineData("name: A\nsteps:\n  - id: g\n    gate: { answers: [ok, ok] }\n", 4, "The answer ok")]
     [InlineData("name: A\ninputs:\n  brief: { from: task, default: x }\nsteps:\n  - agent: developer\n", 3, "both from and default")]
     [InlineData("name: |\n  two\n  lines\nsteps:\n  - agent: developer\n", 1, "name is more than one line.")]
+    [InlineData("name: A\nsteps:\n  - agent: developer\n    with: { \"abc\\n\": developer.summary }\n", 4, "The name abc\n in with is not")]
+    [InlineData("name: A\ninputs:\n  \"abc\\n\": { from: task }\nsteps:\n  - agent: developer\n", 3, "The input abc\n is not")]
     public void Each_problem_names_its_line(string text, int line, string reason)
     {
         DefinitionFormatException problem = Problem(text);

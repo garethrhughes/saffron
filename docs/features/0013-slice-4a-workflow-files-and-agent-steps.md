@@ -248,6 +248,11 @@ As built, after the review of 4a (accepted on record, ADR 0042):
   recovered at the next launch as one left working (failed, retryable). `WorkflowFrom`'s check that the copy holds every
   agent the workflow names covers every agent step (`AgentNames` walks every block), not only the running step's, so a
   handoff or `PrepareStep` never meets an agent the copy lacks.
+- **After the third re-review of 4a** (accepted on record, ADR 0042): the handoff at which the thread stops posts the
+  finishing step's header handed off (the second round had stopped it being posted there); `WriteHandOff` gives that header
+  through an `out` parameter, so each caller names it and posts it on its own path. A quit stops a turn whose task has ended
+  as well, without waiting on it (infosec I-A). Step ids, field and input names end their pattern at `\z`, since .NET's `$`
+  matches before a final line break (infosec I-B; agent, skill and workflow names already did).
 - **Accepted on record, not fixed** (second re-review, suggestion 2): a view that subscribes after a handoff closed the
   step's message in memory and before its refused write is followed by the step's failure does not show that message until
   it is opened again. The message is stored with the failure (N-5). Posting it to that view alone needs the snapshot's read
@@ -382,9 +387,13 @@ the outcome is the step's last `step_finished` before the next header: completed
 is the step follows it, whether or not the next step has begun (a pause, a quit or a block at the handoff stops the thread
 between the two, with the handoff written and no next `step_started`), and Done when none does; failed is Failed, anything
 else (interrupted, asked again) None; a run of the step started after its last end shows None (re-review of 4a, Major 1).
-Live, the step's returned block, the next step's header and the finishing step's header handed off are posted once the handoff's write is stored, in one batch with the composer, and only to a
-view whose snapshot was read before them; a view that subscribed while the write was on its way read them from the store
-(infosec N-1). The event log row of a `handoff` has the fields `from` and `to` only.
+Live, a handoff that begins the next step posts the step's returned block, the next step's header and the finishing step's
+header handed off once the handoff's write is stored, in one batch with the composer, and only to a view whose snapshot was
+read before them; a view that subscribed while the write was on its way read them from the store (infosec N-1). A handoff at
+which the thread stops instead (a pause, a quit or a block landing at it) posts the finishing step's header handed off with
+the rest of the step's end (its returned block, the thread's header and the composer), in that end's one batch, as that end
+posts all its rows: before its write, so a view open at the time is shown the thread as it is in memory even when the write
+is refused, as for any turn's end (third re-review of 4a, Major). The event log row of a `handoff` has the fields `from` and `to` only.
 
 ## 7. Tests (AC traceability)
 
@@ -409,6 +418,7 @@ fake provider. Guards: `tests/Saffron.Core.Tests/Threads/GrantedToolsTests`.
 | §3, failing closed | `WorkflowRunTests.A_workflow_thread_whose_workflow_file_content_is_gone_fails_closed_before_the_provider_starts`, `..._whose_agent_file_content_is_gone_...`, `..._whose_skill_file_content_is_gone_...`, `..._whose_workflow_copy_no_longer_parses_...`, `..._whose_agent_copy_no_longer_parses_...`, `..._whose_copy_now_uses_a_block_not_run_yet_...`, `..._whose_copy_lacks_an_agent_the_workflow_names_...`, `..._whose_copy_now_gives_a_step_thread_diff_...`, `..._whose_copy_lacks_an_agent_that_is_not_the_current_steps_...` (second re-review), `..._whose_copy_lacks_a_skill_an_agent_names_fails_closed_and_never_runs_the_agent_without_it`, `..._whose_cursor_is_damaged_...`, `..._whose_cursor_is_not_one_index_in_range_...` (below zero, not JSON, a longer path); `AgentThreadTests.A_thread_with_a_workflow_copy_is_never_loaded_as_the_assistant_infosec_M1`; `GrantedToolsTests.A_workflow_thread_whose_copy_cannot_be_read_is_granted_no_tools`, `..._whatever_agent_it_holds`, `A_workflow_thread_with_no_steps_agent_is_never_granted_the_assistants_tools` |
 | Review of 4a | `WorkflowRunTests.A_steps_skills_are_its_own_agents_only` (AC-5), `A_step_that_runs_again_shows_no_outcome_on_its_header_until_it_ends_live_and_read_back`, `A_step_that_completes_as_its_thread_is_deleted_is_never_recorded_as_the_workflows_end`, `A_handoff_the_store_refuses_fails_the_finishing_step_and_its_retry_runs_that_step_again`, `A_pause_that_lands_as_a_step_ends_hands_off_and_begins_nothing_until_a_message_begins_the_next_step`, `A_first_step_retried_after_a_restart_goes_on_to_hand_off_to_the_next`, `A_step_whose_session_is_lost_forgets_it_and_its_retry_is_sent_its_message_in_a_new_session`, `A_block_found_at_the_handoff_stops_the_thread_before_the_next_step_which_a_message_begins_once_it_is_cleared` (infosec I-3); `StepMessageTests.A_returned_string_with_fences_and_headings_cannot_close_its_block_or_add_a_value` (I-1), `The_whole_message_is_cut_at_256_KiB_with_a_note_inside_the_cap_and_the_last_value_still_fenced`, `A_task_over_256_KiB_is_cut_with_the_note` |
 | Second re-review of 4a | `WorkflowRunTests.A_workflow_thread_whose_copy_now_gives_a_step_thread_diff_fails_closed_before_the_provider_starts`, `A_workflow_thread_whose_copy_lacks_an_agent_that_is_not_the_current_steps_fails_closed_before_the_provider_starts` (item 1), `A_quit_after_a_turn_threw_past_its_end_stops_and_the_next_launch_recovers_the_thread_as_failed` (item 2), `A_refused_handoff_never_shows_a_view_open_before_it_the_finishing_step_handed_off` (item 4, N-1 leftover), `A_view_open_before_the_handoff_is_told_of_it_in_one_batch` (item 5); `StepMessageTests.A_task_that_leaves_anything_open_comes_after_every_value_so_a_forged_reply_stays_in_its_own_fence` (item 3, NF-1: `see:` and an open fence, a fence in a list item, a lone CR, a no-break space, `\v` and `\f` after a closer, `<!--`, `<pre>`, `<script>`) and the three cut tests in AC-6 |
+| Third re-review of 4a | `WorkflowRunTests.A_view_open_before_a_pause_lands_at_the_handoff_is_shown_the_step_handed_off`, `A_view_open_before_a_block_found_at_the_handoff_is_shown_the_step_handed_off` (Major); `ConditionParserTests.A_step_id_with_a_trailing_line_break_is_not_a_step_id`, `A_field_name_with_a_trailing_line_break_is_not_a_field_name`, and `WorkflowParserTests.Each_problem_names_its_line`'s quoted `"abc\n"` in `with:` and in `inputs:` (I-B) |
 | Re-review of 4a | `WorkflowRunTests.A_pause_that_lands_as_a_step_ends_...` and `A_block_found_at_the_handoff_...` (now read back in a view opened after the thread rests, and again after a restart: Handed off; Major 1), `The_next_step_runs_on_the_approval_its_handoff_check_made` (Major 2), `A_workflow_thread_whose_copy_throws_as_it_is_read_fails_closed_and_the_other_threads_load` (suggestion), `A_handoff_the_store_refuses_fails_the_finishing_step_and_its_retry_runs_that_step_again` (a view open at the refusal keeps one header and no returned block, and during the Retry shows no next step; N-1), `A_view_opened_as_the_handoff_is_written_shows_its_rows_once` (N-1's posting after the write), `A_handoff_whose_write_throws_as_the_store_closes_fails_the_finishing_step_as_a_refused_one` (N-4), `A_handoff_the_store_refuses_still_stores_the_message_it_closed` (N-5); `StepMessageTests.A_task_left_open_without_values_is_sent_as_it_is` (N-2; its other two tests were replaced in the second re-review), `A_value_that_is_only_backticks_is_fenced_by_a_longer_run`, `A_value_with_tildes_stays_inside_its_backtick_fence`, `A_value_with_a_long_backtick_run_cut_at_256_KiB_still_has_its_fence_closed` (infosec's gaps) |
 
 Each guard above was checked by removing it: the run-time check, the load's marking, `GrantedFor`'s two lines, the fresh
@@ -444,7 +454,12 @@ test saw Handed off, the one-batch test found it in a batch of its own), and the
 observable through a view: the composer posted apart from the rows (the coalescer joins posts made under one lock), so
 the one-batch test holds the rows and the header. The step
 session's removal from memory (`SessionOp`) is not observable in 4a (a step's session is read from memory only when the
-step begins, once per thread); its stored row's removal is tested.
+step begins, once per thread); its stored row's removal is tested. In the third re-review, both new handoff tests failed on 0ece245 ("should be [(developer, HandedOff)] but was
+[(developer, None)]"), and the four I-B cases failed with `$` (each name was accepted). Not observable, and so untested:
+the quit's `Stop` of a turn whose task has ended (its provider stream has already ended, and nothing the engine shows reads
+an ended turn's token; commented), and `ReturnsDeclaration`'s field-name pattern ending at `\z` (`FrontMatter.Text` refuses
+a name with a line break first). `ClaudeFormat`'s `disallowedTools` entry pattern keeps `$`: an entry with a trailing line
+break forbids the tool it names, which fails closed.
 
 UI (`tests/Saffron.UI.Tests/`), from deltas and the views bound as the list binds them: `WorkflowChoiceTests` (the menu and the
 chips) and `StepHeaderRowTests` (the header row and the event log's handoff row).

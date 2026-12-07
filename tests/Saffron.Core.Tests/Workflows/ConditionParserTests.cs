@@ -9,6 +9,19 @@ public sealed class ConditionParserTests
 {
     private static Reference Step(string id, params string[] fields) => new(ReferenceKind.Step, id, fields);
 
+    [Fact]
+    public void A_step_id_with_a_trailing_line_break_is_not_a_step_id()
+    {
+        // Infosec I-B, third re-review of 4a: .NET's $ matches before a final line break; the name patterns end at \z.
+        References.StepIdPattern().IsMatch("developer\n").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_field_name_with_a_trailing_line_break_is_not_a_field_name()
+    {
+        References.FieldPattern().IsMatch("summary\n").ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("reviewer.verdict == \"pass\"", CompareOp.Equal, LiteralKind.Text, "pass")]
     [InlineData("reviewer.verdict != \"block\"", CompareOp.NotEqual, LiteralKind.Text, "block")]

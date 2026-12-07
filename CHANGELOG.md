@@ -50,6 +50,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A paused step shows Handed off at once.** A workflow step paused or blocked just as it finished now reads Handed off in the open thread straight away, not only after the thread is opened again. An input or with: name ending in a line break is refused.
 - **Quitting never hangs behind a broken step.** A quit no longer waits for ever on a workflow step that ended in an error nothing expected; the thread shows as failed, with Retry, next time. A step that could not hand off no longer shows Handed off first.
 - **A step's row fits the thread.** A workflow step's Handed off, Done and Working end at the thread's right edge, as the returned fields below do, instead of running past it and being cut off by the window. A step stopped before the next began reads Handed off, not Done.
 - **A lost bridge ends the turn at once.** An agent's runtime that kept writing after Saffron's bridge went could finish its output before the turn failed; the loss is now seen before the next line. The timer fix of a permission request is held by tests, not reasoning.

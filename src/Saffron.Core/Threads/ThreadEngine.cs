@@ -294,11 +294,17 @@ internal sealed partial class ThreadEngine(
                 using (entry.Enter())
                 {
                     // A turn whose task ended without taking itself off the thread (it threw past its end) is not
-                    // running: waiting on it again would loop here for ever (re-review of 4a, item 2).
-                    if (entry.Turn is ActiveTurn { Completion.IsCompleted: false } turn)
+                    // running: waiting on it again would loop here for ever (re-review of 4a, item 2). It is stopped all
+                    // the same, without being waited on, so anything still tied to its cancellation is cancelled on quit
+                    // (infosec I-A). No test sees that: such a turn's provider stream has already ended, and nothing the
+                    // engine shows reads a turn's token once it has ended.
+                    if (entry.Turn is ActiveTurn turn)
                     {
                         turn.Stop(StopReason.Quit);
-                        stopping.Add(turn.Completion);
+                        if (!turn.Completion.IsCompleted)
+                        {
+                            stopping.Add(turn.Completion);
+                        }
                     }
                 }
             }
@@ -1632,7 +1638,13 @@ internal sealed partial class ThreadEngine(
                 // the next step, which a message begins.
                 if (end is Completed { Returned: JsonElement handed } && between is not null)
                 {
-                    WriteHandOff(entry, workflow, handed, stepExecutionId, ops);
+                    // Third re-review of 4a, Major: an open view is told the step handed off, with the rest of this end in
+                    // one batch, as this path posts every row (it shows memory even when the write is refused).
+                    WriteHandOff(entry, workflow, handed, stepExecutionId, ops, out StepHeaderItem? handedOff);
+                    if (handedOff is not null)
+                    {
+                        Post(entry, new ItemReplaced(handedOff));
+                    }
                 }
                 else
                 {

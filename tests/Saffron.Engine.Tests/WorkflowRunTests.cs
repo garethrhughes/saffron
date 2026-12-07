@@ -855,6 +855,46 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_view_open_before_a_pause_lands_at_the_handoff_is_shown_the_step_handed_off()
+    {
+        // Third re-review of 4a, Major: the stopping handoff told no open view of the finishing step's outcome.
+        await _fixture.StartAsync();
+        TaskCompletionSource<ThreadId> opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(EndsAfter(Built, async () => _ = Threads.PauseAsync(await opened.Task, CancellationToken.None)));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(open => open.Items.OfType<StepHeaderItem>().Any());
+        opened.SetResult(thread);
+
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.HandedOff)]);
+    }
+
+    [Fact]
+    public async Task A_view_open_before_a_block_found_at_the_handoff_is_shown_the_step_handed_off()
+    {
+        // Third re-review of 4a, Major: as above, for infosec I-3's block; the credential goes once the view is open.
+        await _fixture.StartAsync();
+        TaskCompletionSource opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built))
+            .Host(async (_, _) =>
+            {
+                await opened.Task;
+                await _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None);
+            })
+            .Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(open => open.Items.OfType<StepHeaderItem>().Any());
+        opened.SetResult();
+
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        view.Items.OfType<StepHeaderItem>().Select(header => (header.Step, header.Outcome)).ShouldBe([("developer", StepOutcome.HandedOff)]);
+    }
+
+    [Fact]
     public async Task A_step_that_completes_as_its_thread_is_deleted_is_never_recorded_as_the_workflows_end()
     {
         // Review of 4a, item 4: a step that completed and did not hand off is not the last step.
