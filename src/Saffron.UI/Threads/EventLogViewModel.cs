@@ -29,7 +29,10 @@ public sealed class EventLogRowViewModel(EventLogRow row)
         ? from.Value + WorkflowSentences.HandoffArrow + to.Value
         : string.Join(FieldSeparator, row.Fields.Select(field => $"{field.Name} {field.Value}"));
 
-    /// <summary>The engine's kind of a handoff between two workflow steps.</summary>
+    /// <summary>
+    /// The engine's kind of a handoff between two workflow steps. Contracts names no event kinds (the engine's constants are in
+    /// Core, which the UI may not reference), so the kind is written here once.
+    /// </summary>
     private const string HandoffKind = "handoff";
 }
 

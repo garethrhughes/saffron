@@ -299,7 +299,14 @@ A step header row (`StepHeaderItem`) is drawn before each workflow step's first 
 - the model in Geist Mono 11 px (`text-secondary`);
 - a 1 px `border-color` rule;
 - the outcome, from that step's `step_finished`: "Handed off" in `ok` with the check icon, "Done" for the last step,
-  "Failed" in `danger`, and nothing while it runs.
+  "Failed" in `danger`;
+- while the step runs, "● Working" as Main.dc.html draws the developer's running step: a 7 px dot and "Working" (12 px), 5
+  apart, in `warn`. The running step is the newest header of a thread whose state is Working, with no outcome yet.
+
+A header with no outcome in a thread that is not working (paused, stopped, waiting for an approval, or failed before the
+step's `step_finished` was written) shows nothing after its rule: the thread's own status and card say why it is not
+working (decided on record, review of 91a7195, item 1; ADR 0015). When a step's outcome becomes Handed off, Done or Failed,
+the thread announces "Step N, agent, outcome" to a screen reader. The header row is a level-2 heading.
 
 These values are read from Main.dc.html. A retry's second `step_started` (attempt 2) draws no second header. The returned
 block (3b) stays under the agent's message as it is.
@@ -347,9 +354,14 @@ chips) and `StepHeaderRowTests` (the header row and the event log's handoff row)
 | AC | UI tests |
 |---|---|
 | AC-1 | `WorkflowChoiceTests.Workflows_follow_the_agents_under_their_own_heading_by_their_name_project_first`, `A_chosen_workflow_starts_with_its_key_from_the_folder_it_was_chosen_in`, `Choosing_a_workflow_names_it_on_the_chip_and_the_model_chip_reads_per_step_with_no_choice`, `The_chosen_workflow_is_the_current_row_when_the_list_opens_again`, `Choosing_an_agent_after_a_workflow_gives_the_model_chip_back` |
+| AC-1, chosen again | `ChosenWorkflowRefreshTests.A_chosen_workflow_is_taken_afresh_when_the_list_is_read`, `A_chosen_workflow_that_is_gone_is_cleared_and_the_line_says_so`, `A_chosen_workflow_that_can_no_longer_run_is_cleared_with_its_reason`, `A_refused_workflow_start_keeps_the_text_and_names_the_workflow_not_an_agent` |
 | AC-2, AC-3 | `WorkflowChoiceTests.A_workflow_that_cannot_run_is_shown_disabled_with_its_one_line_reason`, `A_workflow_that_cannot_run_cannot_be_chosen` (the second guards the existing `CanChoose` check for a workflow row; it passed before the UI part) |
-| AC-8 | `StepHeaderRowTests.A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model`, `A_header_appended_live_changes_its_outcome_in_place`, `Headers_paged_in_from_older_items_are_drawn`, `The_row_draws_step_n_in_capitals_the_agent_the_model_and_a_rule`, `Step_n_is_10px_bold_tracked_secondary_the_agent_semibold_title_ink_the_model_mono_11_secondary`, `A_finished_step_says_so_in_ok_after_the_check` (Handed off, Done), `A_failed_step_says_failed_in_danger_after_the_cross`, `A_running_step_shows_no_outcome`, `The_drawn_row_follows_its_outcome_and_says_it_to_a_screen_reader` |
+| AC-8 | `StepHeaderRowTests.A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model`, `A_header_appended_live_changes_its_outcome_in_place`, `Headers_paged_in_from_older_items_are_drawn`, `The_row_draws_step_n_in_capitals_the_agent_the_model_and_a_rule`, `Step_n_is_10px_bold_tracked_secondary_the_agent_semibold_title_ink_the_model_mono_11_secondary`, `A_finished_step_says_so_in_ok_after_the_check` (Handed off, Done), `A_failed_step_says_failed_in_danger_after_the_cross`, `A_step_with_no_outcome_that_is_not_running_shows_nothing_after_the_rule`, `The_drawn_row_follows_its_outcome_and_says_it_to_a_screen_reader`; running: `A_running_step_says_working_in_warn_after_a_7px_dot_5_apart`, `Only_the_newest_header_of_a_working_thread_is_running`, `A_header_appended_live_runs_and_the_one_before_stops`, `A_step_with_no_outcome_in_a_thread_that_is_not_working_is_not_running` (Stopped, Failed, NeedsYou), `The_running_header_paged_in_from_older_items_runs`; announced: `A_steps_end_is_announced_with_its_number_agent_and_outcome`; geometry: `The_parts_are_10_apart_in_the_rows_padding`, `The_outcomes_icon_has_the_frames_size_stroke_and_gap`, `A_header_with_no_model_leaves_no_second_gap`; `The_header_is_a_heading_for_a_screen_reader` |
 | AC-11 | `StepHeaderRowTests.The_event_log_shows_a_handoff_as_its_two_step_ids`, `Another_kinds_from_and_to_fields_keep_their_names` |
+
+Each geometry value of the header (the 10 column and stack spacing, the 5 and 6 outcome gaps, the icons' 11/3 and 12/3, the
+row padding, Working's 5 gap, the rule's span, the heading level) and the running, announcing and re-matching logic was
+mutated in turn, and a test above went red each time.
 
 No frame draws the menu's Workflows section or a header row with its own fixture, so the geometry check does not cover them.
 The fixtures `workflow-steps` (a two-step thread) and `workflow-menu` (the new thread's agent list with three workflows, one
@@ -392,3 +404,7 @@ reference render.
   danger outcome ("Changes requested", the cross, `danger`). Until answered, Done is drawn as Handed off (11 px check at
   stroke 3, 5 before the word, `ok`) and Failed as the frame's danger outcome (12 px cross at stroke 3, 6 before the word,
   `danger`) (`TranscriptRowTemplate.Steps.cs`).
+- DQ-151 (to the designer): a workflow start refused, or a chosen workflow that can no longer run: "The workflow could not be
+  started: <reason>" (`WorkflowSentences.Refused`; an agent keeps "The agent could not be started: <reason>").
+- DQ-152 (to the designer): the chosen agent or workflow is no longer in the list when it is read again: "<title> is no
+  longer in this list." (`WorkflowSentences.Gone`).

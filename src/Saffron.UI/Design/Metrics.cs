@@ -687,6 +687,10 @@ public static class Metrics
         public const double CrossSize = 12;
         public const double CrossStroke = 3;
         public const double CrossGap = 6;
+
+        /// <summary>A running step (Main.dc.html line 150): a 7px dot in warn, 5 before "Working" in 12px warn.</summary>
+        public const double WorkingDot = 7;
+        public const double WorkingGap = 5;
     }
 
     /// <summary>The Retried divider (States, DQ-33): 8 between its parts, a 12px icon at stroke 2, a 1px rule, the note 4 under it and 20 in.</summary>

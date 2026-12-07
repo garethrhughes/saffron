@@ -520,7 +520,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             if (Equals(source, Source) && OpenMenu != ChipMenu.Agent)
             {
-                _agents = agents;
+                TakeList(agents);
                 Toggle(ChipMenu.Agent);
             }
         });
@@ -536,13 +536,45 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         IReadOnlyList<AgentChoice> agents = await Task.Run(() => _services.Threads.ListAgentsAsync(source, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
-            if (Equals(source, Source) && agents.FirstOrDefault(agent => agent.Kind == AgentChoiceKind.Agent && agent.Name == name && agent.Origin == origin && origin != AgentOrigin.BuiltIn) is { } chosen)
+            if (!Equals(source, Source))
             {
-                _agents = agents;
+                return;
+            }
+
+            TakeList(agents);
+            if (agents.FirstOrDefault(agent => agent.Kind == AgentChoiceKind.Agent && agent.Name == name && agent.Origin == origin && origin != AgentOrigin.BuiltIn) is { } chosen)
+            {
                 ChooseAgent(chosen);
             }
         });
     }
+
+    /// <summary>
+    /// Takes a list just read, and matches the chosen agent or workflow in it again by kind, key and folder (review of 91a7195,
+    /// item 2): the fresh row is kept; one that is gone or can no longer be chosen is let go, and the line under the chips says why.
+    /// </summary>
+    private void TakeList(IReadOnlyList<AgentChoice> agents)
+    {
+        _agents = agents;
+        if (ChosenAgent is not { } chosen)
+        {
+            return;
+        }
+
+        AgentChoice? fresh = agents.FirstOrDefault(agent => agent.Kind == chosen.Kind && agent.Key == chosen.Key && agent.Origin == chosen.Origin);
+        ChosenAgent = fresh is { CanChoose: true } ? fresh : null;
+        AgentProblem = fresh switch
+        {
+            null => WorkflowSentences.Gone(chosen.Title),
+            { Unavailable: { } reason } => RefusedSentence(chosen.Kind, reason),
+            _ => AgentProblem,
+        };
+        Composer.RefreshChips();
+    }
+
+    /// <summary>The line under the chips for a start that was refused, or a choice that can no longer run: it names a workflow as one.</summary>
+    private static string RefusedSentence(AgentChoiceKind kind, string reason) =>
+        kind == AgentChoiceKind.Workflow ? WorkflowSentences.Refused(reason) : AgentSentences.Refused(reason);
 
     /// <summary>Only an agent the list offers and can run is chosen, and only before the thread starts. The built-in is no choice.</summary>
     public void ChooseAgent(AgentChoice agent)
@@ -564,6 +596,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private ComposerChipView ShapeChip(ComposerChipView chip) => chip.Id switch
     {
         ComposerChipIds.Agent when chip.HasMenu => chip with { Label = ChosenAgent?.Title ?? chip.Label, Command = ToggleAgentMenuCommand },
+        // No Command: a workflow's steps each run their own agent's model, so there is nothing to choose here (section 5).
         ComposerChipIds.Model when ChosenAgent?.Kind == AgentChoiceKind.Workflow =>
             chip with { Label = WorkflowSentences.PerStep, IsLiteral = false, HasMenu = false, Command = null },
         ComposerChipIds.Model when ChosenAgent?.Model is string model => chip with { Label = model },
@@ -742,7 +775,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         else if (result is AgentRefused agentRefused)
         {
             // AC-7: nothing was created; the draft is kept and the line under the chips says what is wrong with the file.
-            _services.Ui.Post(() => AgentProblem = AgentSentences.Refused(agentRefused.Reason));
+            _services.Ui.Post(() => AgentProblem = RefusedSentence(agent?.Kind ?? AgentChoiceKind.Agent, agentRefused.Reason));
         }
         else if (result is ThreadRefused refused)
         {

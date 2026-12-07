@@ -159,3 +159,99 @@ public sealed class WorkflowChoiceTests : IDisposable
         form.Composer.Chips.Select(chip => (chip.Label, chip.HasMenu)).ShouldBe([("assistant", true), ("sonnet", true)]);
     }
 }
+
+/// <summary>Review of 91a7195, item 2: a chosen workflow is matched again each time the list is read, and a refused start says so.</summary>
+public sealed class ChosenWorkflowRefreshTests : IDisposable
+{
+    private static readonly ScratchpadSource Source = new();
+
+    private static readonly AgentChoice Assistant = new("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null);
+
+    private static readonly AgentChoice Feature = new("feature", "Plan, build, review", AgentOrigin.Project, null)
+    {
+        Kind = AgentChoiceKind.Workflow,
+        Key = "workflow:feature",
+        Title = "Feature cycle",
+    };
+
+    private readonly Harness _harness = new();
+
+    public ChosenWorkflowRefreshTests()
+    {
+        _harness.World.Threads.Agents = [Assistant, Feature];
+    }
+
+    public void Dispose() => _harness.Dispose();
+
+    private NewThreadViewModel Create()
+    {
+        NewThreadViewModel form = new(_harness.Services, _harness.World.Workspace, Source);
+        form.Apply(new NewThreadState(
+            Source, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), string.Empty,
+            new ComposerState(SendBlock.None, [new ComposerChip("agent", "assistant", IsLiteral: false, HasMenu: true), new ComposerChip("model", "sonnet", IsLiteral: true, HasMenu: true)]), 0));
+        form.ChooseAgent(Feature);
+        return form;
+    }
+
+    private async Task OpenAsync(NewThreadViewModel form)
+    {
+        await form.Composer.Chips[0].Command.ShouldNotBeNull().ShouldBeAssignableTo<CommunityToolkit.Mvvm.Input.IAsyncRelayCommand>()!.ExecuteAsync(null);
+        await _harness.Ui.Until(() => form.OpenMenu == ChipMenu.Agent);
+    }
+
+    [Fact]
+    public async Task A_chosen_workflow_is_taken_afresh_when_the_list_is_read()
+    {
+        using NewThreadViewModel form = Create();
+        AgentChoice renamed = new("feature", "Plan, build, review, ship", AgentOrigin.Project, null)
+        {
+            Kind = AgentChoiceKind.Workflow,
+            Key = "workflow:feature",
+            Title = "Feature cycle 2",
+        };
+        _harness.World.Threads.Agents = [Assistant, renamed];
+
+        await OpenAsync(form);
+
+        (form.ChosenAgent, form.Composer.Chips[0].Label, form.Menu.Shown.Single(item => item.IsCurrent).Label).ShouldBe((renamed, "Feature cycle 2", "Feature cycle 2"));
+    }
+
+    [Fact]
+    public async Task A_chosen_workflow_that_is_gone_is_cleared_and_the_line_says_so()
+    {
+        using NewThreadViewModel form = Create();
+        _harness.World.Threads.Agents = [Assistant];
+
+        await OpenAsync(form);
+
+        (form.ChosenAgent, form.StatusLine, form.StatusIsDanger, form.Composer.Chips[1].Label).ShouldBe((null, "Feature cycle is no longer in this list.", true, "sonnet"));
+    }
+
+    [Fact]
+    public async Task A_chosen_workflow_that_can_no_longer_run_is_cleared_with_its_reason()
+    {
+        using NewThreadViewModel form = Create();
+        _harness.World.Threads.Agents =
+        [
+            Assistant,
+            new AgentChoice("feature", null, AgentOrigin.Project, "feature.yml, line 3: steps: is missing") { Kind = AgentChoiceKind.Workflow, Key = "workflow:feature", Title = "Feature cycle" },
+        ];
+
+        await OpenAsync(form);
+
+        (form.ChosenAgent, form.StatusLine).ShouldBe((null, "The workflow could not be started: feature.yml, line 3: steps: is missing"));
+    }
+
+    [Fact]
+    public async Task A_refused_workflow_start_keeps_the_text_and_names_the_workflow_not_an_agent()
+    {
+        _harness.World.Threads.RefuseAgentsWith = "The workflow could not be loaded.";
+        using NewThreadViewModel form = Create();
+        form.Composer.Text = "keep me";
+
+        await form.Composer.SubmitAsync();
+        await _harness.Ui.Until(() => form.AgentProblem is not null);
+
+        (form.Composer.Text, form.StatusLine).ShouldBe(("keep me", "The workflow could not be started: The workflow could not be loaded."));
+    }
+}

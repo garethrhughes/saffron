@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Design.Generated;
 using Saffron.UI.Tests.Support;
@@ -115,7 +116,7 @@ public sealed class StepHeaderRowTests : IDisposable
         View view = Bound(new StepHeaderRow(Plan));
 
         All<Label>(view).Where(IsShown).Select(label => label.Text).ShouldBe(["STEP 1", "architect", "opus"]);
-        BoxView rule = All<BoxView>(view).Single();
+        BoxView rule = All<BoxView>(view).Single(box => DesignId.GetId(box) == TranscriptRowTemplate.StepRuleId);
         (rule.HeightRequest, rule.Color).ShouldBe((1, SaffronPalette.Dark.BorderColor));
     }
 
@@ -158,12 +159,141 @@ public sealed class StepHeaderRowTests : IDisposable
     }
 
     [Fact]
-    public void A_running_step_shows_no_outcome()
+    public void A_step_with_no_outcome_that_is_not_running_shows_nothing_after_the_rule()
     {
         View view = Bound(new StepHeaderRow(Plan));
 
         All<Microsoft.Maui.Controls.Shapes.Path>(view).Where(IsShown).ShouldBeEmpty();
-        All<Label>(view).Where(IsShown).Select(label => label.Text).ShouldNotContain(string.Empty);
+        All<Label>(view).Where(IsShown).Select(label => label.Text).ShouldBe(["STEP 1", "architect", "opus"]);
+        BoxView rule = All<BoxView>(view).Single(IsShown);
+        All<Border>(view).Where(IsShown).ShouldBeEmpty();
+        // The rule runs to the row's end: no column spacing is left for an outcome that is not there.
+        (DesignId.GetId(rule), Grid.GetColumnSpan(rule)).ShouldBe((TranscriptRowTemplate.StepRuleId, 2));
+    }
+
+    [Fact]
+    public void A_running_step_says_working_in_warn_after_a_7px_dot_5_apart()
+    {
+        StepHeaderRow row = new(Plan) { IsRunning = true };
+        View view = Bound(row);
+
+        Label working = LabelOf(view, "Working");
+        Border dot = All<Border>(view).Single(box => DesignId.GetId(box) == TranscriptRowTemplate.StepWorkingDotId);
+        (IsShown(working), working.FontSize, working.TextColor).ShouldBe((true, 12, SaffronPalette.Dark.Warn));
+        (IsShown(dot), dot.WidthRequest, dot.HeightRequest, dot.StrokeThickness, dot.BackgroundColor).ShouldBe((true, 7, 7, 0, SaffronPalette.Dark.Warn));
+        ((Microsoft.Maui.Controls.Shapes.RoundRectangle)dot.StrokeShape!).CornerRadius.ShouldBe(new CornerRadius(Metrics.FullyRounded));
+        ((HorizontalStackLayout)working.Parent).Spacing.ShouldBe(5);
+        All<Microsoft.Maui.Controls.Shapes.Path>(view).Where(IsShown).ShouldBeEmpty();
+        SemanticProperties.GetDescription(view).ShouldBe("Step 1, architect, opus, Working");
+    }
+
+    [Fact]
+    public void Only_the_newest_header_of_a_working_thread_is_running()
+    {
+        StepHeaderItem build = new(7, 2, "build", "developer", "sonnet");
+        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan, build);
+
+        thread.Rows.Rows.OfType<StepHeaderRow>().Select(row => row.IsRunning).ShouldBe([false, true]);
+    }
+
+    [Fact]
+    public void A_header_appended_live_runs_and_the_one_before_stops()
+    {
+        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan);
+
+        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.HandedOff }), new ItemsAppended([new StepHeaderItem(7, 2, "build", "developer", "sonnet")])));
+
+        thread.Rows.Rows.OfType<StepHeaderRow>().Select(row => row.IsRunning).ShouldBe([false, true]);
+    }
+
+    [Theory]
+    [InlineData(ThreadState.Stopped)]
+    [InlineData(ThreadState.Failed)]
+    [InlineData(ThreadState.NeedsYou)]
+    public void A_step_with_no_outcome_in_a_thread_that_is_not_working_is_not_running(ThreadState state)
+    {
+        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan);
+
+        thread.Apply(Batch(new HeaderChanged(Working with { State = state })));
+
+        thread.Rows.Rows.OfType<StepHeaderRow>().Single().IsRunning.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_running_header_paged_in_from_older_items_runs()
+    {
+        ThreadItem[] items =
+        [
+            new UserMessageItem(1, "Add a provider"),
+            Plan,
+            .. Enumerable.Range(3, ThreadViewModel.PageSize).Select(seq => (ThreadItem)new UserMessageItem(seq, $"m{seq}")),
+        ];
+        _harness.World.Threads.AddThread(Working, items, Free);
+        using ThreadViewModel thread = new(_harness.Services, Id);
+        thread.Activate();
+        await _harness.Ui.Until(() => thread.Rows.Count == ThreadViewModel.PageSize);
+
+        await thread.LoadOlderAsync();
+        await _harness.Ui.Until(() => thread.Rows.Count == items.Length);
+
+        thread.Rows[1].ShouldBeOfType<StepHeaderRow>().IsRunning.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_steps_end_is_announced_with_its_number_agent_and_outcome()
+    {
+        ThreadViewModel thread = Shown(new UserMessageItem(1, "Add a provider"), Plan);
+        List<string> said = [];
+        thread.Announced += said.Add;
+
+        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.HandedOff })));
+        thread.Apply(Batch(new ItemReplaced(Plan)));
+        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Failed })));
+        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Failed })));
+        thread.Apply(Batch(new ItemReplaced(Plan with { Outcome = StepOutcome.Done })));
+
+        said.ShouldBe(["Step 1, architect, Handed off", "Step 1, architect, Failed", "Step 1, architect, Done"]);
+    }
+
+    [Fact]
+    public void The_parts_are_10_apart_in_the_rows_padding()
+    {
+        View view = Bound(new StepHeaderRow(Plan));
+
+        Grid line = All<Grid>(view).Single();
+        HorizontalStackLayout names = (HorizontalStackLayout)LabelOf(view, "architect").Parent;
+        (((ContentView)view).Padding, line.ColumnSpacing, names.Spacing).ShouldBe((Metrics.Transcript.RowPadding, 10, 10));
+    }
+
+    [Theory]
+    [InlineData(StepOutcome.HandedOff, "Handed off", TranscriptRowTemplate.StepCheckId, 11, 3, 5)]
+    [InlineData(StepOutcome.Done, "Done", TranscriptRowTemplate.StepCheckId, 11, 3, 5)]
+    [InlineData(StepOutcome.Failed, "Failed", TranscriptRowTemplate.StepCrossId, 12, 3, 6)]
+    public void The_outcomes_icon_has_the_frames_size_stroke_and_gap(StepOutcome outcome, string words, string iconId, double size, double stroke, double gap)
+    {
+        View view = Bound(new StepHeaderRow(Plan with { Outcome = outcome }));
+
+        Microsoft.Maui.Controls.Shapes.Path icon = All<Microsoft.Maui.Controls.Shapes.Path>(view).Single(IsShown);
+        (DesignId.GetId(icon), Icon.GetSize(icon), Icon.GetStrokeWidth(icon), ((HorizontalStackLayout)LabelOf(view, words).Parent).Spacing)
+            .ShouldBe((iconId, size, stroke, gap));
+    }
+
+    [Fact]
+    public void A_header_with_no_model_leaves_no_second_gap()
+    {
+        View view = Bound(new StepHeaderRow(Plan with { Model = string.Empty }));
+
+        Label model = All<Label>(view).Single(label => label.Text.Length == 0 && label.Parent is HorizontalStackLayout { Spacing: 10 });
+        // A stack lays out only its visible children, and puts its spacing only between them.
+        (model.IsVisible, model.Parent).ShouldBe((false, LabelOf(view, "architect").Parent));
+    }
+
+    [Fact]
+    public void The_header_is_a_heading_for_a_screen_reader()
+    {
+        View view = Bound(new StepHeaderRow(Plan));
+
+        SemanticProperties.GetHeadingLevel(view).ShouldBe(SemanticHeadingLevel.Level2);
     }
 
     [Fact]

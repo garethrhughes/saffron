@@ -21,8 +21,19 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
 
     public bool HasModel => Model.Length > 0;
 
+    /// <summary>
+    /// True for the newest step's header while the thread is Working and the step has no outcome: the frame's "● Working"
+    /// (Main.dc.html, the developer's step). A step with no outcome in a thread that is not working shows nothing (section 6).
+    /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(HasOutcome), nameof(IsFailed), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(ShowsWorking), nameof(AccessibleName))]
+    public partial bool IsRunning { get; set; }
+
+    /// <summary>The dot and "Working" are drawn: the step runs and has not ended.</summary>
+    public bool ShowsWorking => IsRunning && Outcome == StepOutcome.None;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutcomeText), nameof(HasOutcome), nameof(IsFailed), nameof(ShowsWorking), nameof(AccessibleName))]
     public partial StepOutcome Outcome { get; private set; } = item.Outcome;
 
     /// <summary>"Handed off", "Done" or "Failed"; empty while the step runs.</summary>
@@ -33,8 +44,12 @@ public sealed partial class StepHeaderRow(StepHeaderItem item) : TranscriptRow(i
     /// <summary>Failed is drawn in <c>danger</c> after the cross; Handed off and Done in <c>ok</c> after the check.</summary>
     public bool IsFailed => Outcome == StepOutcome.Failed;
 
-    /// <summary>What a screen reader says for the row: "Step 1, architect, opus, Handed off".</summary>
-    public string AccessibleName => string.Join(", ", new[] { StepText, Agent, Model, OutcomeText }.Where(part => part.Length > 0));
+    /// <summary>What a screen reader says for the row: "Step 1, architect, opus, Handed off", or "…, Working" while it runs.</summary>
+    public string AccessibleName =>
+        string.Join(", ", new[] { StepText, Agent, Model, ShowsWorking ? RunSentences.Working : OutcomeText }.Where(part => part.Length > 0));
+
+    /// <summary>What is announced when the step ends: "Step 1, architect, Handed off" (review of 91a7195, item 4).</summary>
+    public string Announcement => string.Join(", ", StepText, Agent, OutcomeText);
 
     /// <summary>Takes the step's new outcome. True when it changed.</summary>
     public bool Update(StepHeaderItem now)
@@ -64,6 +79,15 @@ public static class WorkflowSentences
     public const string Done = "Done";
 
     public const string Failed = "Failed";
+
+    /// <summary>
+    /// The line under the chips when a chosen workflow could not be started, or can no longer be chosen. Placeholder,
+    /// designer question DQ-151.
+    /// </summary>
+    public static string Refused(string reason) => $"The workflow could not be started: {reason}";
+
+    /// <summary>The line under the chips when the chosen agent or workflow is no longer listed. Placeholder, designer question DQ-152.</summary>
+    public static string Gone(string title) => $"{title} is no longer in this list.";
 
     /// <summary>The event log's arrow between a handoff's two step ids.</summary>
     public const string HandoffArrow = " → ";

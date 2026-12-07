@@ -14,14 +14,19 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a step header's cross (Failed).</summary>
     public const string StepCrossId = "path:step-cross";
 
+    /// <summary>The design id of a running step's dot.</summary>
+    public const string StepWorkingDotId = "box:step-working";
+
     /// <summary>The design id of a step header's rule.</summary>
     public const string StepRuleId = "box:step-rule";
 
     /// <summary>
-    /// A workflow step's header (Main.dc.html lines 133 to 139; feature 0013, section 6): "STEP 1" 10px 700 tracked 0.08em in
+    /// A workflow step's header (Main.dc.html lines 133 to 151; feature 0013, section 6): "STEP 1" 10px 700 tracked 0.08em in
     /// <c>text-secondary</c>, the agent 13px 600 in <c>title-ink</c>, the model in Geist Mono 11 <c>text-secondary</c>, a 1px
-    /// <c>border-color</c> rule, then the outcome in 12px: Handed off and Done in <c>ok</c> after the check, Failed in
-    /// <c>danger</c> after the cross, nothing while the step runs. Parts 10 apart.
+    /// <c>border-color</c> rule, then in 12px: Handed off and Done in <c>ok</c> after the check, Failed in <c>danger</c> after
+    /// the cross, Working in <c>warn</c> after a 7px dot while the step runs, and nothing for a step with no outcome in a
+    /// thread that is not working. Parts 10 apart. The step, agent and model are one stack, so a missing model leaves no gap.
+    /// The row is a heading: a screen reader can move from step to step.
     /// </summary>
     private sealed class StepHeaderRowView : ContentView
     {
@@ -29,40 +34,59 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _agent = Words(TextStyles.BodySemibold, "Color.TitleInk");
         private readonly Label _model = Words(TextStyles.Mono11, "Color.TextSecondary");
         private readonly Label _outcome = Words(TextStyles.Caption, "Color.Ok");
+        private readonly Label _working = Words(TextStyles.Caption, "Color.Warn");
         private readonly Microsoft.Maui.Controls.Shapes.Path _check =
             TranscriptIcon(IconPaths.Check, Metrics.StepHeader.CheckSize, Metrics.StepHeader.CheckStroke, "Color.Ok");
         private readonly Microsoft.Maui.Controls.Shapes.Path _cross =
             TranscriptIcon(IconPaths.Cross, Metrics.StepHeader.CrossSize, Metrics.StepHeader.CrossStroke, "Color.Danger");
         private readonly HorizontalStackLayout _said;
+        private readonly HorizontalStackLayout _running;
+        private readonly BoxView _rule;
         private StepHeaderRow? _row;
+        private bool _listening;
 
         public StepHeaderRowView()
         {
             DesignId.SetId(_check, StepCheckId);
             DesignId.SetId(_cross, StepCrossId);
-            BoxView rule = new() { HeightRequest = Metrics.StepHeader.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
-            DesignId.SetId(rule, StepRuleId);
+            _rule = new() { HeightRequest = Metrics.StepHeader.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+            _rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            DesignId.SetId(_rule, StepRuleId);
             _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, _outcome } };
 
+            // A round Border, as the thread header's working dot: the GTK4 backend draws a BoxView's corner radius square.
+            Border dot = new()
+            {
+                WidthRequest = Metrics.StepHeader.WorkingDot,
+                HeightRequest = Metrics.StepHeader.WorkingDot,
+                StrokeThickness = 0,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = Metrics.FullyRounded },
+                VerticalOptions = LayoutOptions.Center,
+                InputTransparent = true,
+            };
+            dot.SetDynamicResource(BackgroundColorProperty, "Color.Warn");
+            DesignId.SetId(dot, StepWorkingDotId);
+            AutomationProperties.SetIsInAccessibleTree(dot, false);
+            _working.Text = RunSentences.Working;
+            _running = new HorizontalStackLayout
+            {
+                Spacing = Metrics.StepHeader.WorkingGap,
+                VerticalOptions = LayoutOptions.Center,
+                Children = { dot, _working },
+            };
+
+            HorizontalStackLayout names = new() { Spacing = Metrics.StepHeader.Gap, VerticalOptions = LayoutOptions.Center, Children = { _step, _agent, _model } };
             Grid line = new()
             {
                 ColumnSpacing = Metrics.StepHeader.Gap,
-                ColumnDefinitions =
-                [
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Auto),
-                ],
+                ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
             };
-            line.Add(_step, 0, 0);
-            line.Add(_agent, 1, 0);
-            line.Add(_model, 2, 0);
-            line.Add(rule, 3, 0);
-            line.Add(_said, 4, 0);
+            line.Add(names, 0, 0);
+            line.Add(_rule, 1, 0);
+            line.Add(_said, 2, 0);
+            line.Add(_running, 2, 0);
             AutomationProperties.SetIsInAccessibleTree(this, true);
+            SemanticProperties.SetHeadingLevel(this, SemanticHeadingLevel.Level2);
             Padding = Metrics.Transcript.RowPadding;
             Content = line;
         }
@@ -70,17 +94,9 @@ public sealed partial class TranscriptRowTemplate
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            if (_row is not null)
-            {
-                _row.PropertyChanged -= OnRowChanged;
-            }
-
+            Listen(false);
             _row = BindingContext as StepHeaderRow;
-            if (_row is not null)
-            {
-                _row.PropertyChanged += OnRowChanged;
-            }
-
+            Listen(true);
             _step.Text = _row?.StepLabel ?? string.Empty;
             _agent.Text = _row?.Agent ?? string.Empty;
             _model.Text = _row?.Model ?? string.Empty;
@@ -88,9 +104,37 @@ public sealed partial class TranscriptRowTemplate
             ShowOutcome();
         }
 
+        /// <summary>A pooled view that loses its handler stops listening to its row; one given a handler again listens again.</summary>
+        protected override void OnHandlerChanged()
+        {
+            base.OnHandlerChanged();
+            Listen(Handler is not null);
+            ShowOutcome();
+        }
+
+        /// <summary>Subscribes to the bound row's changes, or lets go of them; at most once either way.</summary>
+        private void Listen(bool on)
+        {
+            if (_row is null || on == _listening)
+            {
+                return;
+            }
+
+            if (on)
+            {
+                _row.PropertyChanged += OnRowChanged;
+            }
+            else
+            {
+                _row.PropertyChanged -= OnRowChanged;
+            }
+
+            _listening = on;
+        }
+
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(StepHeaderRow.Outcome))
+            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.IsRunning))
             {
                 ShowOutcome();
             }
@@ -100,7 +144,10 @@ public sealed partial class TranscriptRowTemplate
         {
             // Placeholder, designer question DQ-150: Done is drawn as Handed off, Failed as the frame's danger outcome.
             bool failed = _row?.IsFailed == true;
+            bool working = _row?.ShowsWorking == true;
             _said.IsVisible = _row?.HasOutcome == true;
+            _running.IsVisible = working;
+            Grid.SetColumnSpan(_rule, _said.IsVisible || working ? 1 : 2);
             _check.IsVisible = !failed;
             _cross.IsVisible = failed;
             _said.Spacing = failed ? Metrics.StepHeader.CrossGap : Metrics.StepHeader.CheckGap;

@@ -12,7 +12,7 @@ public static partial class Fixtures
     public const string WorkflowSteps = "workflow-steps";
     public const string WorkflowMenu = "workflow-menu";
 
-    /// <summary>Main's task run as two steps: the architect handed off, the developer's step failed.</summary>
+    /// <summary>Main's task run as two steps: the architect handed off, then the developer's step, the last, is done.</summary>
     private static IReadOnlyList<ThreadItem> WorkflowItems { get; } =
     [
         new UserMessageItem(1, "Put every model call behind one Provider interface, so Bedrock can be added later without touching core."),

@@ -82,7 +82,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Raised on the UI thread with a sentence for the screen reader: once when the approval card appears (feature 0003,
-    /// section 6.3), and when a sentence replaces the Changes panel's list (feature 0005, section 10.4).
+    /// section 6.3), when a sentence replaces the Changes panel's list (feature 0005, section 10.4), and when a workflow step
+    /// ends: "Step 1, architect, Handed off" (feature 0013, section 6).
     /// </summary>
     public event Action<string>? Announced;
 
@@ -280,6 +281,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Composer.Apply(reset.Snapshot.Composer);
                     _card = null;
                     _approval = null;
+                    _newestStep = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
@@ -345,6 +347,35 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         ShowActivity();
+        MarkRunningStep();
+    }
+
+    /// <summary>The newest step's header so far: only it can be the running step (feature 0013, section 6).</summary>
+    private StepHeaderRow? _newestStep;
+
+    /// <summary>Keeps <paramref name="row"/> as the newest step's header when it is newer than the one kept; the older one stops running.</summary>
+    private StepHeaderRow NewestStep(StepHeaderRow row)
+    {
+        if (_newestStep is null || row.Seq > _newestStep.Seq)
+        {
+            if (_newestStep is not null)
+            {
+                _newestStep.IsRunning = false;
+            }
+
+            _newestStep = row;
+        }
+
+        return row;
+    }
+
+    /// <summary>The newest step's header shows Working while the thread works; a step with no outcome otherwise shows nothing.</summary>
+    private void MarkRunningStep()
+    {
+        if (_newestStep is not null)
+        {
+            _newestStep.IsRunning = State == ThreadState.Working;
+        }
     }
 
     /// <summary>Thinking until the reply since the user's last message has text or a tool call, then Working (DQ-17).</summary>
@@ -563,6 +594,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _services.Ui.Post(() =>
         {
             InsertRows(0, [.. page.Items.SelectMany(RowsFor)]);
+            MarkRunningStep();
             if (page.Items.Count > 0)
             {
                 _oldestLoadedSeq = page.Items[0].Seq;
@@ -732,7 +764,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new AskedAgainRow(asked.Seq, RunSentences.ClockTime(asked.At, _services.Time.LocalTimeZone));
                 break;
             case StepHeaderItem step:
-                yield return new StepHeaderRow(step);
+                yield return NewestStep(new StepHeaderRow(step));
                 break;
             case ChangesNotRecordedItem notRecorded:
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
@@ -800,7 +832,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         // A step's outcome changes its header in place (feature 0013, section 6); the row's height does not change.
         if (item is StepHeaderItem step && Rows[last] is StepHeaderRow header)
         {
-            header.Update(step);
+            // Review of 91a7195, item 4: a step's end is said, as the approval card is.
+            if (header.Update(step) && step.Outcome != StepOutcome.None)
+            {
+                Announced?.Invoke(header.Announcement);
+            }
+
             return;
         }
 
