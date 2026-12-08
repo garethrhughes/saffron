@@ -108,7 +108,7 @@ and `.Agents.cs`, `scripts/fidelity/check-geometry.sh`.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | No network change; the Git import is as built |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
 
-**Result:** No PIA.
+**Result:** No PIA: the answers change sentences and layout only, and no data is stored, logged or sent anywhere new.
 
 ## Open Questions
 
