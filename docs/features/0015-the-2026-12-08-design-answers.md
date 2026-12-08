@@ -94,8 +94,10 @@ and `.Agents.cs`, `scripts/fidelity/check-geometry.sh`.
 - **AC-9** Given a step header row, then Handed off, Done, Failed and no outcome are drawn as `WorkflowRows`.
 - **AC-10** The ⋯ menu is 240 wide, the overlaid right panel is `surface`, and closing the panel returns focus as DQ-114.
 - **AC-11** Every sentence the delta writes appears in the app exactly as written, and no UI string names a slice.
-- **AC-12** `check-geometry.sh` passes for `SkillsDetails` and `WorkflowRows` rows (at real size), and for the re-rendered
-  `ThreadHeader`, `Details` and `Skills`, within 1 px (3 px on x and w for the text-sized header controls, DQ-111).
+- **AC-12** `check-geometry.sh` passes for the `WorkflowRows` rows (at real size) and the re-rendered `Skills`, within 1 px
+  (3 px on x and w for the text-sized header controls, DQ-111). `SkillsDetails`, `ThreadHeader` and `Details` are answer
+  sheets, not geometry specs (the delta names only `WorkflowRows` as one): their answers are checked by UI tests and by
+  the screens that carry them (amended 2026-12-08 after stream A's review).
 - **AC-13** Nothing new is logged: no path, file name, skill name or reason text.
 
 ## Privacy screening
@@ -118,6 +120,19 @@ Squirrel Notes designer note.
 ## Decisions
 
 Taken on the owner's behalf, accepted on record (ADR 0042); recorded by `decision-log` when the streams are done.
+
+- **DQ-148** uses the frame's wording, "Two of its agents carry different skills named {name}.", because the reason is
+  only ever shown after "The workflow couldn't be started:", which is where the frame draws it (stream B review).
+- **One disabled look for popover rows:** a row that can't be chosen dims its words to 55% (DQ-124's look) in every
+  popover; a line that isn't a choice ("Every agent here carries it.") is a note, not a disabled row.
+- **AC-12** is narrowed to the frames that are geometry specs (above).
+
+## Divergences
+
+- The skill name inside DQ-148's refusal sentence is plain text; the frame sets it in Geist Mono. The engine's reasons
+  are one string, and marking a literal inside one is not built.
+- Two sentences the delta doesn't write go to the designer: a skill file that exists but can't be read ("Saffron can't
+  open this file: it can't be read.") and one over 256 KiB ("Larger than 256 KiB: too large to open here.").
 
 ## Notes
 
