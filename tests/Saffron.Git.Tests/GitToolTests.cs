@@ -6,6 +6,9 @@ using Xunit;
 namespace Saffron.Git.Tests;
 
 /// <summary>Feature 0004, sections 3.4, 4.1 and 4.5 against real git (AC-2, AC-6, AC-7).</summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class GitToolTests : IDisposable
 {
     private readonly GitSandbox _sandbox = new();

@@ -11,6 +11,9 @@ using Xunit;
 namespace Saffron.Bridge.Tests;
 
 /// <summary>Feature 0003, section 2.4, "Endpoint": where the socket goes, and what the hub does with what it finds there.</summary>
+// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class HubEndpointTests : IDisposable
 {
     private static readonly StatxFileIdentityReader Files = new();

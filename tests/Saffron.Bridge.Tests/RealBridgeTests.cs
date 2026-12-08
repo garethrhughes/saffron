@@ -16,6 +16,9 @@ namespace Saffron.Bridge.Tests;
 /// Feature 0003, section 12: the real AOT bridge against the real hub, with the real peer, process and file readers.
 /// Every bridge is started in its own session, so its watchdog can only ever reach its own group.
 /// </summary>
+// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class RealBridgeTests : IAsyncLifetime
 {
     private const string Arguments = """{"tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"toolu_1"}""";

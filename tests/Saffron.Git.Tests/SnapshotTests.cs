@@ -8,6 +8,9 @@ namespace Saffron.Git.Tests;
 /// Feature 0005, section 3 against real git (AC-1, AC-4): a snapshot is a commit of the working folder in the thread's
 /// own store, and the user's repository and work tree are byte for byte what they were.
 /// </summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class SnapshotTests : IDisposable
 {
     private readonly GitSandbox _sandbox = new();

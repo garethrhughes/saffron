@@ -32,6 +32,9 @@ namespace Saffron.Bridge.Tests;
 /// CLI's login folder (the CLI reads it; this test never does) and <c>SAFFRON_LIVE_REPORT</c> a file for what each call
 /// returned. Skipped everywhere else, CI included.
 /// </summary>
+// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class LiveCommandTests : IAsyncLifetime
 {
     private static readonly string BridgePath = Path.Combine(AppContext.BaseDirectory, "bridge", "saffron-bridge");

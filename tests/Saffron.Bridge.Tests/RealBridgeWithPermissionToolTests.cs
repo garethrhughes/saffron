@@ -22,6 +22,9 @@ namespace Saffron.Bridge.Tests;
 /// <see cref="PermissionTool"/>, driven by the CLI's own recorded MCP messages (<c>bash-mcp-exchange.jsonl</c>, V2b-1). Each
 /// stream built these against fakes of the others; this is the one place all three meet without a CLI. Linux only.
 /// </summary>
+// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class RealBridgeWithPermissionToolTests : IAsyncLifetime
 {
     private static readonly string BridgePath = Path.Combine(AppContext.BaseDirectory, "bridge", "saffron-bridge");

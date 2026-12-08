@@ -9,6 +9,9 @@ namespace Saffron.Git.Tests;
 /// says about how a changed file is noticed. A call on a store reads neither the global nor the system configuration;
 /// the one global key kept on purpose, the user's ignore file, is read by Saffron's scan and handed over as a pair.
 /// </summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class UserConfigurationTests : IDisposable
 {
     private static readonly DateTime Earlier = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);

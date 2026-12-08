@@ -295,7 +295,18 @@ built (2026-12-08) `dotnet` and the cache are found, but the check still does no
 restore makes no progress until the 10-minute limit (a one-project restore with `-m:1 --disable-build-servers` finishes,
 which points at MSBuild's worker nodes, whose pipes are Unix sockets the filter refuses: unconfirmed), and NuGet's
 vulnerability audit needs the network (NU1900, a warning made an error). `node` finds no version: the home folder's
-`.tool-versions` stays hidden. AC-15's "passes" is open.
+`.tool-versions` stays hidden. **AC-15 passes (2026-12-08)**, with this repository's own settings changed, never the sandbox
+policy (decided on record: these are the repository's settings, not a security exception). The sandbox refuses Unix sockets,
+which MSBuild's build servers and worker nodes, `dotnet test`'s link to its test apps and `dotnet format`'s build host all
+use. So `check` restores and builds with `--disable-build-servers -m:1`, restores with `-p:NuGetAudit=false` (CI's restore
+keeps the audit), runs each test app directly with `-trait- Category=Host`, and checks whitespace with `dotnet format
+whitespace . --folder --exclude spikes` (the build already fails on style and analyzer warnings, `EnforceCodeStyleInBuild`;
+CI runs the full format). The tests marked `Category=Host` need what the sandbox withholds: a Unix socket (the bridge and
+hub, the peer reader), bwrap's namespaces and the network (the sandbox probes), or Saffron's real git, which refuses a git
+whose files are not root's, as they are not in the sandbox's user namespace (the Git and integrated engine tests); CI runs
+them. A repository `.tool-versions` names Node 24, as CI uses, then 25.8.0 for a machine without it. Run through the real
+`LinuxCommandSandbox` with the detected toolchain folders on a fresh copy of the tree: exit 0 in 123 s, 5,237 tests run in
+13 test apps, none failed, and the privacy guard's 73 pass.
 
 ## 7. `thread.diff`
 

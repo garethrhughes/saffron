@@ -9,6 +9,9 @@ namespace Saffron.Git.Tests;
 /// Feature 0005, section 4 against real git: the awkward trees. Saffron looks at every path before git is handed it
 /// (section 3.4, step 6), the bounds of O-8, and what a git that died leaves behind (Z2d-2).
 /// </summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class AwkwardTreeTests : IDisposable
 {
     private readonly GitSandbox _sandbox = new();

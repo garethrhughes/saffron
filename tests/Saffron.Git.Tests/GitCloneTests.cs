@@ -9,6 +9,9 @@ namespace Saffron.Git.Tests;
 /// Feature 0012, section 3 and AC-4: a skill's repository is cloned shallow, over https only, with no credential, no
 /// global or system config, no hook, no submodule and no link checked out; its arguments are here and only here.
 /// </summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class GitCloneTests : IDisposable
 {
     private const string Address = "https://github.com/owner/repo";

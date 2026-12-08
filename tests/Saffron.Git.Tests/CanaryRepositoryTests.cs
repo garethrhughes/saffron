@@ -9,6 +9,9 @@ namespace Saffron.Git.Tests;
 /// It makes the repository with one commit of what is planted, then a linked worktree on the named branch, and a file planted
 /// after it stays out of both.
 /// </summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class CanaryRepositoryTests : IDisposable
 {
     private readonly GitSandbox _sandbox = new();

@@ -6,6 +6,9 @@ using Xunit;
 namespace Saffron.Git.Tests;
 
 /// <summary>Feature 0004, section 3.1 (D-7): finding and pinning git, the version floor (R-051: older asks the user), and a change after the pin.</summary>
+// Needs the host: the real git, which Saffron refuses where its files are not root's, as in the sandbox's user namespace. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class GitPinTests : IDisposable
 {
     private static readonly byte[] Elf = [0x7F, (byte)'E', (byte)'L', (byte)'F'];

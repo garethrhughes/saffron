@@ -17,6 +17,9 @@ namespace Saffron.Bridge.Tests;
 /// Feature 0003, section 2.4 and AC-7: the real hub on a real socket in a temporary 0700 folder. A connection is
 /// refused, and nothing decided, for every check of the table; a claimed run forwards calls to its handler.
 /// </summary>
+// Needs the host: a Unix socket, which Saffron's command sandbox refuses. The sandboxed check in .saffron/commands.yml leaves it out
+// (-trait- Category=Host); CI runs it.
+[Trait("Category", "Host")]
 public sealed class HubTests : IAsyncLifetime
 {
     private static readonly StatxFileIdentityReader RealFiles = new();

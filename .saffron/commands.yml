@@ -5,4 +5,10 @@ build: dotnet build Saffron.slnx
 test: dotnet test --solution Saffron.slnx
 format: dotnet format Saffron.slnx --verify-no-changes
 privacy: node --test scripts/__tests__/privacy-screening.test.mjs
-check: dotnet restore Saffron.slnx --locked-mode && dotnet build Saffron.slnx --no-restore && dotnet test --solution Saffron.slnx --no-build && dotnet format Saffron.slnx --verify-no-changes --no-restore && node --test scripts/__tests__/privacy-screening.test.mjs
+# `check` is shaped for Saffron's sandbox (AC-15), which refuses Unix sockets and has no network. So: no MSBuild
+# build servers or worker nodes (their pipes are sockets); no NuGet audit on this restore (it needs the network;
+# CI's restore keeps the audit); each test app run directly, as `dotnet test` talks to them over a pipe, leaving out
+# the tests marked Category=Host (they need sockets, bwrap or root-owned git; CI runs them); and whitespace checked by
+# folder, as the full `dotnet format` loads the solution over a pipe (the build already fails on style and analyzer
+# warnings, EnforceCodeStyleInBuild; CI runs the full format). Node's version comes from the repository's .tool-versions.
+check: dotnet restore Saffron.slnx --locked-mode --disable-build-servers -m:1 -p:NuGetAudit=false && dotnet build Saffron.slnx --no-restore --disable-build-servers -m:1 && for p in tests/*.Tests; do dotnet "$p/bin/Debug/net11.0/${p#tests/}.dll" -noColor -trait- Category=Host || exit 1; done && dotnet format whitespace . --folder --exclude spikes --verify-no-changes && node --test scripts/__tests__/privacy-screening.test.mjs
