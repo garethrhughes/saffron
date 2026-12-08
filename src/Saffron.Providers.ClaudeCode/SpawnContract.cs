@@ -151,6 +151,15 @@ public static class SpawnContract
     /// </summary>
     public static string LoginDirectory(string home) => Path.Combine(home, ".claude");
 
+    /// <summary>
+    /// The CLI's login folders the head denies to commands and refuses as projects: under <paramref name="home"/> and, when the
+    /// app was started with another <c>HOME</c>, under the account's own home folder from the password file (infosec F-7).
+    /// </summary>
+    public static IReadOnlyList<string> LoginDirectories(string home, string? accountHome) =>
+        accountHome is null || string.Equals(Path.TrimEndingDirectorySeparator(accountHome), Path.TrimEndingDirectorySeparator(home), StringComparison.Ordinal)
+            ? [LoginDirectory(home)]
+            : [LoginDirectory(home), LoginDirectory(accountHome)];
+
     /// <summary>The pass-through variables that are set, read once through <paramref name="read"/>. The head calls this at start-up with the process environment.</summary>
     public static IReadOnlyDictionary<string, string> CapturePassThrough(Func<string, string?> read)
     {

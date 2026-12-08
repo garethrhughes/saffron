@@ -12,7 +12,7 @@ namespace Saffron.UI.Tests;
 /// </summary>
 public sealed class ToolchainFoldersTests
 {
-    private static ToolchainFoldersViewModel Make(FakeToolchains settings) => new(settings, new TestDispatcher());
+    private static ToolchainFoldersViewModel Make(IToolchainSettings settings) => new(settings, new TestDispatcher());
 
     [Fact]
     public async Task Opening_the_page_shows_each_folder_by_its_short_path_with_any_refusal()
@@ -104,6 +104,113 @@ public sealed class ToolchainFoldersTests
 
         page.HasToolchains.ShouldBeTrue();
         page.Toolchains!.Folders.Select(row => row.Shown).ShouldBe(["~/.dotnet"]);
+    }
+
+    [Fact]
+    public void The_sentence_says_keys_inside_a_listed_folder_are_hidden()
+    {
+        Make(new FakeToolchains()).Sentence.ShouldBe(
+            "Agent commands and workflow checks can read these folders in your home folder, but never change them. Keys and credentials Saffron knows inside a listed folder stay hidden, and a folder that holds keys, Saffron's own files or a project is refused.");
+    }
+
+    [Fact]
+    public async Task A_change_that_could_not_be_saved_says_so_and_keeps_the_list_shown()
+    {
+        using ScriptedToolchains settings = new();
+        ToolchainFoldersViewModel folders = Make(settings);
+        Task refresh = folders.RefreshAsync();
+        settings.Answer(new ToolchainList([new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null)], Detected: true));
+        await refresh;
+        folders.NewPath = "~/sdk";
+
+        Task add = folders.AddCommand.ExecuteAsync(null);
+        settings.Fail(new IOException("disk full"));
+        await add;
+
+        (folders.Problem, folders.NewPath).ShouldBe(("Couldn't save the list.", "~/sdk"));
+        folders.Folders.Select(row => row.Shown).ShouldBe(["~/.dotnet"]);
+    }
+
+    [Fact]
+    public async Task A_list_that_could_not_be_read_says_so()
+    {
+        using ScriptedToolchains settings = new();
+        ToolchainFoldersViewModel folders = Make(settings);
+
+        Task refresh = folders.RefreshAsync();
+        settings.Fail(new IOException("locked"));
+        await refresh;
+
+        folders.Problem.ShouldBe("Couldn't read the list.");
+    }
+
+    [Fact]
+    public async Task Only_the_latest_requests_answer_is_shown()
+    {
+        using ScriptedToolchains settings = new();
+        ToolchainFoldersViewModel folders = Make(settings);
+        Task first = folders.RefreshAsync();
+        Task second = folders.RefreshAsync();
+
+        // The later request answers first; the earlier one's answer, arriving after it, is stale.
+        settings.Answer(new ToolchainList([new ToolchainFolderRow("/home/u/.asdf", "~/.asdf", null)], Detected: false), index: 1);
+        await second;
+        settings.Answer(new ToolchainList([new ToolchainFolderRow("/home/u/.dotnet", "~/.dotnet", null)], Detected: true), index: 0);
+        await first;
+
+        folders.Folders.Select(row => row.Shown).ShouldBe(["~/.asdf"]);
+        folders.IsDetected.ShouldBeFalse();
+    }
+
+    /// <summary>Each call waits until the test answers it, by the order it was asked in.</summary>
+    private sealed class ScriptedToolchains : IToolchainSettings, IDisposable
+    {
+        private readonly List<TaskCompletionSource<ToolchainList>> _asked = [];
+        private readonly Lock _gate = new();
+        private readonly SemaphoreSlim _calls = new(0);
+
+        public void Dispose() => _calls.Dispose();
+
+        public Task<ToolchainList> ReadAsync(CancellationToken cancellationToken) => Asked();
+
+        public Task<ToolchainList> AddAsync(string path, CancellationToken cancellationToken) => Asked();
+
+        public Task<ToolchainList> RemoveAsync(string path, CancellationToken cancellationToken) => Asked();
+
+        /// <summary>Answers the call at <paramref name="index"/>, or the latest, once it has been asked.</summary>
+        public void Answer(ToolchainList list, int? index = null) => Call(index).SetResult(list);
+
+        public void Fail(Exception failure, int? index = null) => Call(index).SetException(failure);
+
+        private TaskCompletionSource<ToolchainList> Call(int? index)
+        {
+            int wanted = index ?? -1;
+            while (true)
+            {
+                lock (_gate)
+                {
+                    if (wanted < 0 ? _asked.Count > 0 && !_asked[^1].Task.IsCompleted : wanted < _asked.Count)
+                    {
+                        return wanted < 0 ? _asked[^1] : _asked[wanted];
+                    }
+                }
+
+                // A definite signal: the view model asks off the calling thread (ADR 0056).
+                _calls.Wait(TestContext.Current.CancellationToken);
+            }
+        }
+
+        private Task<ToolchainList> Asked()
+        {
+            TaskCompletionSource<ToolchainList> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_gate)
+            {
+                _asked.Add(asked);
+            }
+
+            _calls.Release();
+            return asked.Task;
+        }
     }
 
     private sealed class FakeToolchains(params ToolchainFolderRow[] rows) : IToolchainSettings

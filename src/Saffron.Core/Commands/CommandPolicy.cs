@@ -43,11 +43,12 @@ public static class CommandPolicy
 
     /// <summary>
     /// As above, with the toolchain folders the user listed in Saffron's settings, bound read-only (ADR 0059);
-    /// <paramref name="runtimeFolders"/>, the provider runtimes' own folders, are denied with the sandbox's deny list.
+    /// <paramref name="runtimeFolders"/>, the provider runtimes' own folders, are denied with the sandbox's deny list;
+    /// <paramref name="writableFolders"/>, the folders commands can write, and the working folder are never bound either.
     /// </summary>
     public static SandboxPolicy For(
         string workingDirectory, IReadOnlyList<string> readOnlyInside, string homeDirectory, string dataDirectory, string? gitDirectory, string? gitWorkTree,
-        IReadOnlyList<string> toolchains, IReadOnlyList<string>? runtimeFolders = null)
+        IReadOnlyList<string> toolchains, IReadOnlyList<string>? runtimeFolders = null, IReadOnlyList<string>? writableFolders = null)
     {
         ArgumentNullException.ThrowIfNull(toolchains);
         ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
@@ -86,7 +87,11 @@ public static class CommandPolicy
         return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment)
         {
             ReadOnlyAround = subfolder ? [tree] : [],
-            Toolchains = toolchains.Count == 0 ? null : new ToolchainRequest(homeDirectory, dataDirectory, [.. toolchains]) { RuntimeFolders = [.. runtimeFolders ?? []] },
+            Toolchains = toolchains.Count == 0 ? null : new ToolchainRequest(homeDirectory, dataDirectory, [.. toolchains])
+            {
+                RuntimeFolders = [.. runtimeFolders ?? []],
+                WritableFolders = [.. (writableFolders ?? []).Append(workingDirectory).Distinct(StringComparer.Ordinal)],
+            },
         };
     }
 

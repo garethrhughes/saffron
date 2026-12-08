@@ -97,6 +97,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
         List<SafeFileHandle> files = [];
+        List<SafeFileHandle> masks = [];
         try
         {
             foreach (SandboxFile file in resolved.Files)
@@ -104,11 +105,22 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 files.Add(SeccompProgram.Sealed("saffron-file", System.Text.Encoding.UTF8.GetBytes(file.Content)));
             }
 
-            return Started(resolved, toolchains.Binds, filter, nothing, files, program, arguments);
+            // Each credential file under a toolchain folder: an empty, sealed file of its own laid over it (bwrap closes each).
+            foreach (string _ in toolchains.MaskedFiles)
+            {
+                masks.Add(SeccompProgram.Sealed("saffron-mask", []));
+            }
+
+            ToolchainMounts mounts = new(
+                toolchains.Binds,
+                toolchains.MaskedFolders,
+                [.. toolchains.MaskedFiles.Select((path, index) => new MaskedFile(path, (int)masks[index].DangerousGetHandle()))],
+                toolchains.RuntimeDirectory);
+            return Started(resolved, mounts, filter, nothing, files, masks, program, arguments);
         }
         finally
         {
-            foreach (SafeFileHandle file in files)
+            foreach (SafeFileHandle file in files.Concat(masks))
             {
                 file.Dispose();
             }
@@ -142,7 +154,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     }
 
     private static BwrapProcess Started(
-        SandboxPolicy resolved, IReadOnlyList<ToolchainBind> toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, string program, IReadOnlyList<string> arguments)
+        SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program, IReadOnlyList<string> arguments)
     {
         ProcessStartInfo info = new(BwrapPath)
         {
@@ -153,7 +165,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             StandardInputHandle = nothing,
             WorkingDirectory = "/",
             KillOnParentExit = true,
-            InheritedHandles = [filter, .. files],
+            InheritedHandles = [filter, .. files, .. masks],
         };
         List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
         foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments))
@@ -202,8 +214,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return null;
     }
 
-    public ToolchainRefusal? CheckToolchain(string folder, string homeDirectory, string dataDirectory, IReadOnlyList<string> runtimeFolders) =>
-        ToolchainFolders.Check(folder, homeDirectory, dataDirectory, AccountHomeFolder.Value, runtimeFolders);
+    public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around) => ToolchainFolders.Check(folder, around, AccountHomeFolder.Value);
+
+    /// <summary>The account's home folder from the password file, when there is one: the head denies the runtime's login there too (infosec F-7).</summary>
+    public static string? AccountHome => AccountHomeFolder.Value;
 
     /// <summary>
     /// The policy as bwrap is to mount it (feature 0006, section 3.2; infosec F-1, F-2; review M1). The working folder and

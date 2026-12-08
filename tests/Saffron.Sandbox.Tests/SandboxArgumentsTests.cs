@@ -84,6 +84,23 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void Each_mask_is_laid_after_the_toolchain_binds_and_the_runtime_folder_is_made_private_before_the_working_folder()
+    {
+        ToolchainMounts mounts = new(
+            [new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet"), new ToolchainBind("/home/u/.cargo", "/home/u/.cargo")],
+            ["/home/u/.dotnet/corefx"],
+            [new MaskedFile("/home/u/.cargo/credentials.toml", 9)],
+            "/tmp/saffron-runtime");
+
+        IReadOnlyList<string> arguments = BwrapArguments.For(Worktree, 42, [], mounts, "/bin/bash", ["-c", "echo hi"]);
+
+        string.Join(' ', arguments).ShouldContain(
+            "--ro-bind /home/u/.cargo /home/u/.cargo --ro-bind /home/u/.dotnet /home/u/.dotnet --tmpfs /home/u/.dotnet/corefx "
+            + "--ro-bind-data 9 /home/u/.cargo/credentials.toml --perms 0700 --dir /tmp/saffron-runtime "
+            + "--bind /home/u/.local/share/saffron/worktrees/p/t ");
+    }
+
+    [Fact]
     public void The_seccomp_rules_are_exactly_these()
     {
         SeccompRules.Describe(SeccompRules.All).ShouldBe(

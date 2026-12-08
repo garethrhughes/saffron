@@ -106,6 +106,90 @@ public sealed class ToolchainProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task The_dotnet_certificate_stores_keys_under_a_listed_dotnet_folder_cannot_be_read()
+    {
+        string store = In(".dotnet/corefx/cryptography/x509stores/my");
+        Directory.CreateDirectory(store);
+        File.WriteAllText(Path.Combine(store, "key.pfx"), "pfxcanary\n");
+        File.WriteAllText(In(".dotnet/readme.txt"), "dotnetcanary\n");
+
+        CommandResult result = await ShAsync(
+            $"cat '{In(".dotnet/readme.txt")}'; cat '{Path.Combine(store, "key.pfx")}' 2>/dev/null; echo \"[$(ls -A '{In(".dotnet/corefx")}')]\"", In(".dotnet"));
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldContain("dotnetcanary");
+        result.Kept.ShouldNotContain("pfxcanary");
+        result.Kept.ShouldContain("[]");
+    }
+
+    [Fact]
+    public async Task A_listed_folder_inside_the_certificate_store_is_not_bound()
+    {
+        string store = In(".dotnet/corefx/cryptography/x509stores/my");
+        Directory.CreateDirectory(store);
+        File.WriteAllText(Path.Combine(store, "key.pfx"), "pfxcanary\n");
+
+        CommandResult result = await ShAsync($"cat '{Path.Combine(store, "key.pfx")}' 2>/dev/null; echo end", store);
+
+        result.Kept.ShouldNotContain("pfxcanary");
+        result.Kept.ShouldContain("end");
+    }
+
+    [Fact]
+    public async Task A_masked_credential_file_under_a_listed_folder_reads_empty_and_the_rest_of_the_folder_reads()
+    {
+        Directory.CreateDirectory(In(".cargo/bin"));
+        File.WriteAllText(In(".cargo/credentials.toml"), "cargocanary\n");
+        File.WriteAllText(In(".cargo/config.toml"), "configcanary\n");
+
+        CommandResult result = await ShAsync(
+            $"cat '{In(".cargo/config.toml")}'; cat '{In(".cargo/credentials.toml")}'; echo \"size=$(wc -c < '{In(".cargo/credentials.toml")}')\"", In(".cargo"));
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldContain("configcanary");
+        result.Kept.ShouldNotContain("cargocanary");
+        result.Kept.ShouldContain("size=0");
+    }
+
+    [Fact]
+    public async Task A_listed_folder_commands_can_write_is_not_bound()
+    {
+        string other = In("code/other-project");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "file.txt"), "projectcanary\n");
+        SandboxPolicy policy = CommandPolicy.For(
+            _rig.Work, [Path.Combine(_rig.Work, ".git")], Home, _rig.Data, Path.Combine(_rig.Work, ".git"), _rig.Work, [other], runtimeFolders: null, writableFolders: [other]);
+
+        CommandResult result = await _rig.Runner.RunAsync(
+            policy, $"cat '{Path.Combine(other, "file.txt")}' 2>/dev/null; echo end", _rig.Work, TimeSpan.FromSeconds(60), live: null, TestContext.Current.CancellationToken);
+
+        result.Kept.ShouldNotContain("projectcanary");
+        result.Kept.ShouldContain("end");
+    }
+
+    [Fact]
+    public async Task A_listed_folder_with_a_colon_in_its_path_is_not_bound()
+    {
+        Directory.CreateDirectory(In("odd:bin"));
+        File.WriteAllText(In("odd:bin/file.txt"), "coloncanary\n");
+
+        CommandResult result = await ShAsync($"cat '{In("odd:bin/file.txt")}' 2>/dev/null; echo \"$PATH\"", In("odd:bin"));
+
+        result.Kept.ShouldNotContain("coloncanary");
+        result.Kept.ShouldNotContain("odd:");
+    }
+
+    [Fact]
+    public async Task The_runtime_folder_is_one_only_the_command_may_enter_and_it_may_write_there()
+    {
+        CommandResult result = await ShAsync("stat -c 'mode=%a' \"$XDG_RUNTIME_DIR\" && touch \"$XDG_RUNTIME_DIR/x\" && echo runtime-ok", In(".tool"));
+
+        result.ExitCode.ShouldBe(0, result.Kept);
+        result.Kept.ShouldContain("mode=700");
+        result.Kept.ShouldContain("runtime-ok");
+    }
+
+    [Fact]
     public async Task There_is_still_no_network_with_a_folder_listed()
     {
         CommandResult result = await ShAsync("python3 -c \"import socket; socket.create_connection(('1.1.1.1',80),3)\"", In(".tool"));

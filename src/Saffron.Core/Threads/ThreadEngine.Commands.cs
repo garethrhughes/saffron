@@ -96,32 +96,40 @@ internal sealed partial class ThreadEngine
 
         // ADR 0059: the same folders for an agent's run tool call and a workflow's run step; only from the user's settings.
         SandboxPolicy policy = Commands.CommandPolicy.For(
-            workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree, Toolchains?.Current ?? [], Toolchains?.RuntimeFolders);
+            workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree, Toolchains?.Current ?? [], Toolchains?.RuntimeFolders, Toolchains?.WritableFolders);
 
         // R-054 option (b): a worktree's commands read the main repository's config only as the settings git needs.
         return kind == FolderKind.Worktree && commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;
     }
 
-    /// <summary>The self-test's own folder in the data folder, made here, so no thread's folder can fail it (review m3).</summary>
+    /// <summary>
+    /// The self-test's own folder in the data folder, made here, so no thread's folder can fail it (review m3). It runs with
+    /// the user's toolchain folders bound, as every command does (ADR 0059 review, infosec F-9), so what it must not see is
+    /// checked with them in place.
+    /// </summary>
     private SandboxPolicy SelfTestPolicy()
     {
         string folder = Path.Combine(paths.DataDirectory, SelfTestFolder);
         PrivateFiles.CreateDirectory(folder);
-        return Commands.CommandPolicy.For(folder, [], homeDirectory!, paths.DataDirectory, null, null);
+        return Commands.CommandPolicy.For(
+            folder, [], homeDirectory!, paths.DataDirectory, null, null, Toolchains?.Current ?? [], Toolchains?.RuntimeFolders, Toolchains?.WritableFolders);
     }
 
     /// <summary>
     /// What the self-test must not see: Saffron's database, and an entry of the home folder that exists and is not on the
-    /// way to the data folder (infosec F-8; the home folder's <c>.ssh</c> is not on every machine).
+    /// way to the data folder (infosec F-8; the home folder's <c>.ssh</c> is not on every machine), nor a listed toolchain
+    /// folder, inside one or holding one: those are shown on purpose.
     /// </summary>
     private List<string> SelfTestHidden()
     {
         List<string> hidden = [paths.DatabaseFile];
+        IReadOnlyList<string> listed = Toolchains?.Current ?? [];
         try
         {
             string data = Path.TrimEndingDirectorySeparator(paths.DataDirectory);
             if (Directory.EnumerateFileSystemEntries(homeDirectory!).FirstOrDefault(found =>
-                    !string.Equals(found, data, StringComparison.Ordinal) && !data.StartsWith(found + "/", StringComparison.Ordinal)) is string sample)
+                    !string.Equals(found, data, StringComparison.Ordinal) && !data.StartsWith(found + "/", StringComparison.Ordinal)
+                    && !listed.Any(folder => FolderPaths.IsInside(folder, found) || FolderPaths.IsInside(found, folder))) is string sample)
             {
                 hidden.Add(sample);
             }

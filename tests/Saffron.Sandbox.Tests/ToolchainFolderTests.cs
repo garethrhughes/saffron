@@ -181,10 +181,14 @@ public sealed class ToolchainFolderTests : IDisposable
 
         plan.Environment["DOTNET_CLI_HOME"].ShouldStartWith("/tmp/");
 
-        // The .NET runtime keeps its named mutexes' files in $XDG_RUNTIME_DIR, which must exist, else in $HOME/.dotnet, bound read-only.
-        plan.Environment["XDG_RUNTIME_DIR"].ShouldBe("/tmp");
+        // The .NET runtime keeps its named mutexes' files in $XDG_RUNTIME_DIR, which must exist, else in $HOME/.dotnet, bound
+        // read-only: a folder only the command's user may enter, in the sandbox's own /tmp, made by bwrap.
+        plan.Environment["XDG_RUNTIME_DIR"].ShouldBe(ToolchainFolders.RuntimeDirectory);
+        plan.RuntimeDirectory.ShouldBe(ToolchainFolders.RuntimeDirectory);
+        ToolchainFolders.RuntimeDirectory.ShouldStartWith("/tmp/");
         plan.Environment["NUGET_PACKAGES"].ShouldBe(In(".nuget/packages"));
         plan.Environment["DOTNET_ROOT"].ShouldBe(In(".dotnet"));
+        plan.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"].ShouldBe("false");
     }
 
     [Fact]
@@ -193,13 +197,191 @@ public sealed class ToolchainFolderTests : IDisposable
         ToolchainFolders.Plan(null, accountHome: null).ShouldBeSameAs(ToolchainPlan.None);
     }
 
+    /// <summary>
+    /// The provider runtime's own folder (the CLI's login and credentials, R-014) is not on this list: a vendor's folder name
+    /// is written only in its adapter, so the head passes it in as a runtime folder, for the home folder and the account's
+    /// own (<see cref="A_provider_runtimes_own_folder_and_a_folder_holding_it_are_refused"/>). Saffron's own folders are
+    /// added for every channel (<see cref="Each_channels_own_folder_in_home_and_data_folder_are_refused"/>).
+    /// </summary>
     [Fact]
-    public void The_deny_list_names_every_folder_ADR_0059_names()
+    public void The_deny_list_names_every_folder_ADR_0059_and_its_review_name()
     {
         ToolchainFolders.DeniedInHome.ShouldBe(
         [
             ".ssh", ".gnupg", ".aws", ".config", ".docker", ".kube", ".netrc", ".git-credentials", ".local/share/keyrings",
-            ".nuget/NuGet", ".npmrc", AppIdentity.GlobalFolderName,
+            ".nuget/NuGet", ".npmrc", ".azure", ".pki", ".password-store", ".mozilla", ".thunderbird", ".var/app", "snap",
+            ".microsoft", ".minikube", ".oci", ".vault-token",
         ]);
+    }
+
+    [Fact]
+    public void Each_channels_own_folder_in_home_and_data_folder_are_refused()
+    {
+        AppIdentity.KnownChannels.ShouldBe([AppIdentity.DefaultChannel, AppIdentity.DevChannel, .. AppIdentity.KnownChannels.Skip(2)]);
+        foreach (string channel in AppIdentity.KnownChannels)
+        {
+            Directory.CreateDirectory(In("." + channel));
+            Directory.CreateDirectory(In(".local/share/" + channel));
+            Check(In("." + channel)).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Denied, In("." + channel)));
+            Check(In(".local/share/" + channel)).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Denied, In(".local/share/" + channel)));
+        }
+    }
+
+    [Fact]
+    public void The_other_channels_data_folder_beside_this_ones_is_refused()
+    {
+        string other = In("xdg-data/" + AppIdentity.KnownChannels.First(channel => channel != AppIdentity.Channel));
+        Directory.CreateDirectory(other);
+
+        ToolchainFolders.Check(other, Home, In("xdg-data/" + AppIdentity.Channel)).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Denied, other));
+    }
+
+    [Theory]
+    [InlineData("a:b")]
+    [InlineData("tools:")]
+    public void A_folder_whose_path_holds_a_colon_is_refused(string name)
+    {
+        Directory.CreateDirectory(In(name));
+
+        Check(In(name)).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.BadPath));
+    }
+
+    [Fact]
+    public void A_step_on_the_way_that_leads_into_a_denied_folder_is_refused_even_when_the_end_resolves_outside_it()
+    {
+        // ~/a -> ~/.ssh and ~/.ssh/b -> ~/tools: ~/a/b resolves to ~/tools, outside the deny list, but is reached through ~/.ssh.
+        Directory.CreateDirectory(In("tools"));
+        File.CreateSymbolicLink(In("a"), In(".ssh"));
+        File.CreateSymbolicLink(In(".ssh/b"), In("tools"));
+
+        Check(In("a/b")).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Denied, In(".ssh")));
+    }
+
+    [Fact]
+    public void The_accounts_own_home_folder_and_its_deny_list_hold_when_it_differs_from_the_home_folder()
+    {
+        string account = In("code/account");
+        Directory.CreateDirectory(Path.Combine(account, ".ssh"));
+        Directory.CreateDirectory(Path.Combine(account, "tools"));
+
+        ToolchainFolders.Check(account, Home, Data, accountHome: account).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Home));
+        ToolchainFolders.Check(Path.Combine(account, ".ssh"), Home, Data, accountHome: account).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Denied, Path.Combine(account, ".ssh")));
+        ToolchainFolders.Check(Path.Combine(account, "tools"), Home, Data, accountHome: account).ShouldBeNull();
+    }
+
+    private ToolchainRefusal? CheckWritable(string folder, params string[] writable) =>
+        ToolchainFolders.Check(folder, new ToolchainRequest(Home, Data, []) { WritableFolders = writable }, accountHome: null);
+
+    [Fact]
+    public void A_folder_commands_can_write_or_one_inside_it_is_refused()
+    {
+        string project = In("code/project");
+        Directory.CreateDirectory(Path.Combine(project, "bin"));
+
+        CheckWritable(project, project).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Writable, project));
+        CheckWritable(Path.Combine(project, "bin"), project).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Writable, project));
+    }
+
+    [Fact]
+    public void A_link_into_a_folder_commands_can_write_is_refused()
+    {
+        string project = In("code/project");
+        Directory.CreateDirectory(project);
+        File.CreateSymbolicLink(In("tools"), project);
+
+        CheckWritable(In("tools"), project).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Writable, project));
+    }
+
+    [Fact]
+    public void A_folder_holding_one_commands_can_write_is_refused()
+    {
+        string project = In("code/project");
+        Directory.CreateDirectory(project);
+
+        CheckWritable(In("code"), project).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.HoldsWritable, project));
+    }
+
+    [Fact]
+    public void A_folder_beside_the_ones_commands_can_write_may_be_bound()
+    {
+        Directory.CreateDirectory(In("code/project"));
+
+        CheckWritable(In(".dotnet"), In("code/project")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_plan_leaves_out_a_folder_commands_can_write()
+    {
+        string project = In("code/project");
+        Directory.CreateDirectory(project);
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [project, In(".dotnet")]) { WritableFolders = [project] }, accountHome: null);
+
+        plan.Binds.ShouldBe([new ToolchainBind(In(".dotnet"), In(".dotnet"))]);
+        plan.Refused.ShouldBe(1);
+    }
+
+    [Fact]
+    public void The_masks_name_the_dotnet_certificate_store_and_the_credential_files_toolchain_folders_hold()
+    {
+        ToolchainFolders.MaskedInHome.ShouldBe(
+        [
+            ".dotnet/corefx", ".cargo/credentials", ".cargo/credentials.toml", ".gradle/gradle.properties", ".m2/settings.xml",
+            ".m2/settings-security.xml", ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json",
+            ".android/adbkey", ".android/debug.keystore",
+        ]);
+    }
+
+    [Fact]
+    public void A_masked_folder_under_a_listed_one_is_laid_over_empty_and_a_masked_file_with_an_empty_file()
+    {
+        Directory.CreateDirectory(In(".dotnet/corefx/cryptography/x509stores/my"));
+        Directory.CreateDirectory(In(".cargo/bin"));
+        File.WriteAllText(In(".cargo/credentials.toml"), "token\n");
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".dotnet"), In(".cargo")]), accountHome: null);
+
+        plan.MaskedFolders.ShouldBe([In(".dotnet/corefx")]);
+        plan.MaskedFiles.ShouldBe([In(".cargo/credentials.toml")]);
+    }
+
+    [Fact]
+    public void A_mask_is_laid_at_the_listed_path_when_the_folder_is_listed_through_a_link()
+    {
+        Directory.CreateDirectory(In(".dotnet/corefx"));
+        File.CreateSymbolicLink(In("dn"), In(".dotnet"));
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In("dn")]), accountHome: null);
+
+        plan.MaskedFolders.ShouldBe([In("dn/corefx")]);
+    }
+
+    [Fact]
+    public void A_mask_follows_the_folder_its_parent_resolves_to()
+    {
+        // ~/.dotnet -> ~/sdks/dotnet, listed as ~/sdks: the store is ~/sdks/dotnet/corefx.
+        Directory.CreateDirectory(In("sdks/dotnet/corefx"));
+        Directory.Delete(In(".dotnet"));
+        File.CreateSymbolicLink(In(".dotnet"), In("sdks/dotnet"));
+
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In("sdks")]), accountHome: null);
+
+        plan.MaskedFolders.ShouldBe([In("sdks/dotnet/corefx")]);
+    }
+
+    [Fact]
+    public void A_listed_folder_inside_a_masked_one_is_refused()
+    {
+        Directory.CreateDirectory(In(".dotnet/corefx/cryptography/x509stores"));
+
+        Check(In(".dotnet/corefx/cryptography/x509stores")).ShouldBe(new ToolchainRefusal(ToolchainRefusalKind.Denied, In(".dotnet/corefx")));
+    }
+
+    [Fact]
+    public void A_masked_path_that_is_not_there_lays_nothing()
+    {
+        ToolchainPlan plan = ToolchainFolders.Plan(new ToolchainRequest(Home, Data, [In(".dotnet")]), accountHome: null);
+
+        (plan.MaskedFolders.Count, plan.MaskedFiles.Count).ShouldBe((0, 0));
     }
 }

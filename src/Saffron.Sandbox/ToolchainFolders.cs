@@ -13,46 +13,89 @@ public sealed record ToolchainBind(string Source, string Target);
 public sealed record ToolchainPlan(IReadOnlyList<ToolchainBind> Binds, IReadOnlyList<string> SearchPath, IReadOnlyDictionary<string, string> Environment, int Refused)
 {
     public static ToolchainPlan None { get; } = new([], [], new Dictionary<string, string>(StringComparer.Ordinal), 0);
+
+    /// <summary>Folders under a bound one laid over with an empty one, at their path in the sandbox: a key store (<see cref="ToolchainFolders.MaskedInHome"/>).</summary>
+    public IReadOnlyList<string> MaskedFolders { get; init; } = [];
+
+    /// <summary>Files under a bound folder laid over with an empty, read-only one, at their path in the sandbox: a credential file.</summary>
+    public IReadOnlyList<string> MaskedFiles { get; init; } = [];
+
+    /// <summary>The folder <c>XDG_RUNTIME_DIR</c> names, made by bwrap for the command's user alone; null when nothing is bound.</summary>
+    public string? RuntimeDirectory { get; init; }
 }
 
 /// <summary>
 /// ADR 0059: the toolchain folders the user listed, bound read-only into every command, and the deny list that no listing
 /// can get past. A listed folder is checked by the path it was listed at, by the path it resolves to through its links,
 /// and by the resolution of every folder on the way to it, each time a command's mounts are built: it must be inside the
-/// home folder and not the home folder itself; it must not be, be inside, or lead into a denied folder, nor hold one
-/// (whether or not that one exists yet). A refused folder is left out; the command still runs without it.
+/// home folder and not the home folder itself, and its path must hold no colon; it must not be, be inside, or lead into a
+/// denied or masked folder, nor hold a denied one (whether or not that one exists yet); and it must not be, be inside, lead
+/// into or hold a folder commands can write (a project, a worktree, the Scratchpad). A refused folder is left out; the
+/// command still runs without it. Inside an allowed folder, each key store and credential file of <see cref="MaskedInHome"/>
+/// that is there is laid over with an empty one.
 /// </summary>
 [SupportedOSPlatform("linux")]
 public static class ToolchainFolders
 {
     /// <summary>
-    /// The deny list in the home folder (ADR 0059, point 3): credentials, keys and Saffron's own folder. It may grow by
-    /// record; it never shrinks without the owner. Saffron's data folder is denied as well, wherever it is, and so is each
-    /// provider runtime's own folder (its login and credentials, R-014), which the head names from the adapter: a vendor's
-    /// folder name is written only in its adapter (<c>VendorWordsTests</c>).
+    /// The deny list in the home folder (ADR 0059, point 3; infosec F-4): credentials, keys, browser and mail profiles,
+    /// sandboxed apps' own homes. It may grow by record; it never shrinks without the owner. Saffron's own folders are denied
+    /// as well, for every channel (<see cref="AppIdentity.KnownChannels"/>): the folder in home, the data folder in
+    /// <c>~/.local/share</c> and beside this build's data folder, wherever that is. So is each provider runtime's own folder
+    /// (its login and credentials, R-014), which the head names from the adapter: a vendor's folder name is written only in
+    /// its adapter (<c>VendorWordsTests</c>).
     /// </summary>
     public static IReadOnlyList<string> DeniedInHome { get; } =
     [
         ".ssh", ".gnupg", ".aws", ".config", ".docker", ".kube", ".netrc", ".git-credentials", ".local/share/keyrings",
-        ".nuget/NuGet", ".npmrc", AppIdentity.GlobalFolderName,
+        ".nuget/NuGet", ".npmrc", ".azure", ".pki", ".password-store", ".mozilla", ".thunderbird", ".var/app", "snap",
+        ".microsoft", ".minikube", ".oci", ".vault-token",
+    ];
+
+    /// <summary>
+    /// Key stores and credential files that toolchain folders hold (review of ADR 0059's build; infosec F-3): hidden even when
+    /// the folder holding them is listed (a folder laid over with an empty one, a file with an empty read-only file), and a
+    /// listed folder inside one is refused. <c>~/.dotnet/corefx</c> is the .NET certificate store, private keys included.
+    /// It may grow by record.
+    /// </summary>
+    public static IReadOnlyList<string> MaskedInHome { get; } =
+    [
+        ".dotnet/corefx", ".cargo/credentials", ".cargo/credentials.toml", ".gradle/gradle.properties", ".m2/settings.xml",
+        ".m2/settings-security.xml", ".terraform.d/credentials.tfrc.json", ".gem/credentials", ".pub-cache/credentials.json",
+        ".android/adbkey", ".android/debug.keystore",
     ];
 
     /// <summary>The writable scratch the tool home variables name: in the sandbox's own private <c>/tmp</c>.</summary>
     public const string ToolHome = "/tmp/saffron-tool-home";
+
+    /// <summary>
+    /// The folder <c>XDG_RUNTIME_DIR</c> names: in the sandbox's own <c>/tmp</c>, made by bwrap with mode 0700, as a runtime
+    /// folder must be. The .NET runtime keeps its named mutexes' files there, else under <c>$HOME/.dotnet</c>, which a listed
+    /// <c>~/.dotnet</c> makes read-only (found running this repository's check, AC-15).
+    /// </summary>
+    public const string RuntimeDirectory = "/tmp/saffron-runtime";
 
     /// <summary>Folders below a listed one whose programs go on PATH, in this order, where they exist.</summary>
     private static readonly string[] ProgramFolders = ["shims", "bin"];
 
     private const string NuGetPackages = ".nuget/packages";
     private const string DotnetProgram = "dotnet";
+    private const string DataHome = ".local/share";
 
     /// <summary>Null when <paramref name="folder"/> may be bound, else why not.</summary>
     /// <param name="accountHome">The account's home folder from the password file, when it differs from <paramref name="homeDirectory"/>: its deny list holds too.</param>
     /// <param name="runtimeFolders">The provider runtimes' own folders: denied as the deny list's are.</param>
     public static ToolchainRefusal? Check(string folder, string homeDirectory, string dataDirectory, string? accountHome = null, IReadOnlyList<string>? runtimeFolders = null) =>
-        Resolve(folder, homeDirectory, dataDirectory, accountHome, runtimeFolders ?? []).Refusal;
+        Check(folder, new ToolchainRequest(homeDirectory, dataDirectory, []) { RuntimeFolders = runtimeFolders ?? [] }, accountHome);
 
-    /// <summary>The binds, PATH entries and tool variables of <paramref name="request"/>; <see cref="ToolchainPlan.None"/> for none.</summary>
+    /// <summary>Null when <paramref name="folder"/> may be bound, else why not, checked against all of <paramref name="around"/> but its folders.</summary>
+    public static ToolchainRefusal? Check(string folder, ToolchainRequest around, string? accountHome)
+    {
+        ArgumentNullException.ThrowIfNull(around);
+        return Resolve(folder, around, accountHome).Refusal;
+    }
+
+    /// <summary>The binds, masks, PATH entries and tool variables of <paramref name="request"/>; <see cref="ToolchainPlan.None"/> for none.</summary>
     public static ToolchainPlan Plan(ToolchainRequest? request, string? accountHome)
     {
         if (request is null || request.Folders.Count == 0)
@@ -66,7 +109,7 @@ public static class ToolchainFolders
         int refused = 0;
         foreach (string folder in request.Folders.Distinct(StringComparer.Ordinal))
         {
-            (string? source, ToolchainRefusal? refusal) = Resolve(folder, request.HomeDirectory, request.DataDirectory, accountHome, request.RuntimeFolders);
+            (string? source, ToolchainRefusal? refusal) = Resolve(folder, request, accountHome);
             if (refusal is not null || source is null)
             {
                 refused++;
@@ -92,82 +135,170 @@ public static class ToolchainFolders
             }
         }
 
-        if (binds.Count > 0)
+        if (binds.Count == 0)
         {
-            // Point 4: the tool homes are writable scratch inside the sandbox; nothing a tool writes there outlives the command.
-            environment["DOTNET_CLI_HOME"] = ToolHome;
-
-            // The .NET runtime keeps its named mutexes' files under XDG_RUNTIME_DIR, which must exist, else under $HOME/.dotnet,
-            // which a listed ~/.dotnet makes read-only (found running this repository's check, AC-15). The command's own
-            // private /tmp: nothing of the host's runtime folder is there.
-            environment["XDG_RUNTIME_DIR"] = "/tmp";
-            environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
-            environment["DOTNET_NOLOGO"] = "1";
+            return new ToolchainPlan(binds, searchPath, environment, refused);
         }
 
-        return new ToolchainPlan(binds, searchPath, environment, refused);
+        // Point 4: the tool homes are writable scratch inside the sandbox; nothing a tool writes there outlives the command.
+        environment["DOTNET_CLI_HOME"] = ToolHome;
+        environment["XDG_RUNTIME_DIR"] = RuntimeDirectory;
+        environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        environment["DOTNET_NOLOGO"] = "1";
+
+        // The first run of a .NET SDK makes an HTTPS development certificate in the certificate store, which is laid over
+        // empty: it would make a new key in the sandbox for every command and throw it away.
+        environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
+        (List<string> maskedFolders, List<string> maskedFiles) = Masks(binds, Homes(request.HomeDirectory, accountHome));
+        return new ToolchainPlan(binds, searchPath, environment, refused)
+        {
+            MaskedFolders = maskedFolders,
+            MaskedFiles = maskedFiles,
+            RuntimeDirectory = RuntimeDirectory,
+        };
     }
 
     /// <summary>The folder resolved through its links, or why it is refused.</summary>
-    private static (string? Source, ToolchainRefusal? Refusal) Resolve(
-        string folder, string homeDirectory, string dataDirectory, string? accountHome, IReadOnlyList<string> runtimeFolders)
+    private static (string? Source, ToolchainRefusal? Refusal) Resolve(string folder, ToolchainRequest around, string? accountHome)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
-        ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
+        ArgumentException.ThrowIfNullOrEmpty(around.HomeDirectory);
+        ArgumentException.ThrowIfNullOrEmpty(around.DataDirectory);
+
+        // Infosec F-5: the folder's path goes on PATH, which a colon would split.
+        if (folder.Contains(':', StringComparison.Ordinal))
+        {
+            return (null, new ToolchainRefusal(ToolchainRefusalKind.BadPath));
+        }
+
         if (Lexical(folder) is not string listed || FolderPaths.Resolved(listed) is not string resolved || !Directory.Exists(resolved))
         {
             return (null, new ToolchainRefusal(ToolchainRefusalKind.NotFound));
         }
 
         resolved = Path.TrimEndingDirectorySeparator(resolved);
-        List<string> homes = [.. new[] { homeDirectory, accountHome }.OfType<string>().Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal)];
+        List<string> homes = Homes(around.HomeDirectory, accountHome);
         List<string> resolvedHomes = [.. homes.Select(home => FolderPaths.Resolved(home) ?? home).Select(Path.TrimEndingDirectorySeparator)];
         if (homes.Any(home => Same(listed, home)) || resolvedHomes.Any(home => Same(resolved, home)))
         {
             return (null, new ToolchainRefusal(ToolchainRefusalKind.Home));
         }
 
-        string home = Path.TrimEndingDirectorySeparator(homeDirectory);
-        string resolvedHome = resolvedHomes[0];
-        if (!Below(listed, home) || !Below(resolved, resolvedHome))
+        string home = homes[0];
+        if (!Below(listed, home) || !Below(resolved, resolvedHomes[0]))
         {
             return (null, new ToolchainRefusal(ToolchainRefusalKind.OutsideHome));
         }
 
         // Every way the folder is reached: as listed, as resolved, and each folder on the way to it, resolved.
         List<string> reached = [listed, resolved, .. Prefixes(listed, home).Select(FolderPaths.Resolved).OfType<string>().Select(Path.TrimEndingDirectorySeparator)];
-        List<(string Denied, IReadOnlyList<string> Forms)> deniedFolders = [.. Denied(homes, [dataDirectory, .. runtimeFolders])];
-        foreach ((string denied, IReadOnlyList<string> forms) in deniedFolders)
+        List<(string Path, IReadOnlyList<string> Forms)> denied = [.. WithForms(DeniedFolders(homes, around))];
+        List<(string Path, IReadOnlyList<string> Forms)> masked = [.. WithForms(homes.SelectMany(each => MaskedInHome.Select(name => Path.Combine(each, name))))];
+        if (FirstReaching(reached, [.. denied, .. masked]) is string into)
         {
-            if (reached.Any(path => forms.Any(form => BwrapArguments.IsInside(path, form))))
-            {
-                return (null, new ToolchainRefusal(ToolchainRefusalKind.Denied, denied));
-            }
+            return (null, new ToolchainRefusal(ToolchainRefusalKind.Denied, into));
         }
 
-        foreach ((string denied, IReadOnlyList<string> forms) in deniedFolders)
+        if (FirstHeld(listed, resolved, denied) is string held)
         {
-            if (forms.Any(form => BwrapArguments.IsInside(form, listed) || BwrapArguments.IsInside(form, resolved)))
-            {
-                return (null, new ToolchainRefusal(ToolchainRefusalKind.HoldsDenied, denied));
-            }
+            return (null, new ToolchainRefusal(ToolchainRefusalKind.HoldsDenied, held));
         }
 
-        return (resolved, null);
+        // Infosec F-2: a folder commands can write, bound read-only into every command, would let one thread's commands put
+        // a program on every other thread's PATH; one holding such a folder would show other repositories to every command.
+        List<(string Path, IReadOnlyList<string> Forms)> writable = [.. WithForms(around.WritableFolders)];
+        if (FirstReaching(reached, writable) is string writes)
+        {
+            return (null, new ToolchainRefusal(ToolchainRefusalKind.Writable, writes));
+        }
+
+        return FirstHeld(listed, resolved, writable) is string holds
+            ? (null, new ToolchainRefusal(ToolchainRefusalKind.HoldsWritable, holds))
+            : (resolved, null);
     }
 
-    /// <summary>Each denied folder by its lexical path, with that path and the path it resolves to now.</summary>
-    private static IEnumerable<(string Denied, IReadOnlyList<string> Forms)> Denied(IReadOnlyList<string> homes, IReadOnlyList<string> saffronAndRuntimeFolders)
+    /// <summary>The home folder and the account's own, when it differs; without trailing separators.</summary>
+    private static List<string> Homes(string homeDirectory, string? accountHome) =>
+        [.. new[] { homeDirectory, accountHome }.OfType<string>().Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Every folder no listing may reach: the deny list and each channel's own folders in each home folder, this build's
+    /// data folder and each channel's beside it, and the provider runtimes' own folders.
+    /// </summary>
+    private static IEnumerable<string> DeniedFolders(IReadOnlyList<string> homes, ToolchainRequest around)
     {
-        IEnumerable<string> lexical = homes.SelectMany(home => DeniedInHome.Select(name => Path.Combine(home, name)))
-            .Concat(saffronAndRuntimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator));
-        foreach (string denied in lexical)
+        string data = Path.TrimEndingDirectorySeparator(around.DataDirectory);
+        IEnumerable<string> inHomes = homes.SelectMany(home => DeniedInHome
+            .Concat(AppIdentity.KnownChannels.Select(channel => "." + channel))
+            .Concat(AppIdentity.KnownChannels.Select(channel => DataHome + "/" + channel))
+            .Select(name => Path.Combine(home, name)));
+        IEnumerable<string> besideData = Path.GetDirectoryName(data) is string parent ? AppIdentity.KnownChannels.Select(channel => Path.Combine(parent, channel)) : [];
+        return inHomes.Concat([data]).Concat(besideData).Concat(around.RuntimeFolders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator)).Distinct(StringComparer.Ordinal);
+    }
+
+    /// <summary>Each folder by its lexical path, with that path and the path it resolves to now.</summary>
+    private static IEnumerable<(string Path, IReadOnlyList<string> Forms)> WithForms(IEnumerable<string> folders)
+    {
+        foreach (string folder in folders.Where(folder => folder.Length > 0).Select(Path.TrimEndingDirectorySeparator))
         {
-            string? resolved = FolderPaths.Resolved(denied) is string found ? Path.TrimEndingDirectorySeparator(found) : null;
-            yield return (denied, resolved is null || resolved == denied ? [denied] : [denied, resolved]);
+            string? resolved = FolderPaths.Resolved(folder) is string found ? Path.TrimEndingDirectorySeparator(found) : null;
+            yield return (folder, resolved is null || resolved == folder ? [folder] : [folder, resolved]);
         }
     }
+
+    /// <summary>The first of <paramref name="folders"/> that one of <paramref name="reached"/> is, or is inside.</summary>
+    private static string? FirstReaching(IReadOnlyList<string> reached, IReadOnlyList<(string Path, IReadOnlyList<string> Forms)> folders) =>
+        folders.FirstOrDefault(folder => reached.Any(path => folder.Forms.Any(form => BwrapArguments.IsInside(path, form)))).Path;
+
+    /// <summary>The first of <paramref name="folders"/> that the listed folder holds, as listed or as resolved.</summary>
+    private static string? FirstHeld(string listed, string resolved, IReadOnlyList<(string Path, IReadOnlyList<string> Forms)> folders) =>
+        folders.FirstOrDefault(folder => folder.Forms.Any(form => BwrapArguments.IsInside(form, listed) || BwrapArguments.IsInside(form, resolved))).Path;
+
+    /// <summary>
+    /// Where each masked path that is there shows inside the bound folders, by its lexical path and the path it resolves to,
+    /// at the path the folder is bound at: folders and files apart, sorted. A masked entry that is itself a link is not laid
+    /// over: its target is, where a bound folder shows it, through the resolved form.
+    /// </summary>
+    private static (List<string> Folders, List<string> Files) Masks(IReadOnlyList<ToolchainBind> binds, IReadOnlyList<string> homes)
+    {
+        SortedSet<string> folders = new(StringComparer.Ordinal);
+        SortedSet<string> files = new(StringComparer.Ordinal);
+        foreach ((string _, IReadOnlyList<string> forms) in WithForms(homes.SelectMany(home => MaskedInHome.Select(name => Path.Combine(home, name)))))
+        {
+            foreach (ToolchainBind bind in binds)
+            {
+                foreach (string form in forms)
+                {
+                    if ((StrictlyBelow(form, bind.Source) ?? StrictlyBelow(form, bind.Target)) is not string relative)
+                    {
+                        continue;
+                    }
+
+                    string host = Path.Combine(bind.Source, relative);
+                    string shown = Path.Combine(bind.Target, relative);
+                    if (new FileInfo(host).LinkTarget is not null)
+                    {
+                        continue;
+                    }
+
+                    if (Directory.Exists(host))
+                    {
+                        folders.Add(shown);
+                    }
+                    else if (File.Exists(host))
+                    {
+                        files.Add(shown);
+                    }
+                }
+            }
+        }
+
+        return ([.. folders], [.. files]);
+    }
+
+    /// <summary>The path of <paramref name="path"/> below <paramref name="folder"/>, or null when it is not strictly below it.</summary>
+    private static string? StrictlyBelow(string path, string folder) =>
+        Below(path, folder) ? path[(folder.Length + 1)..] : null;
 
     /// <summary>Each folder from the one just below <paramref name="home"/> down to <paramref name="listed"/>'s parent.</summary>
     private static IEnumerable<string> Prefixes(string listed, string home)
@@ -181,9 +312,9 @@ public static class ToolchainFolders
         }
     }
 
-    /// <summary>A full path, without <c>.</c> or <c>..</c> steps or a trailing separator; null for anything else.</summary>
+    /// <summary>A full path, without <c>.</c> or <c>..</c> steps or a trailing separator, and without a colon; null for anything else.</summary>
     private static string? Lexical(string folder) =>
-        folder.Length > 0 && Path.IsPathFullyQualified(folder) && !folder.Contains('\0', StringComparison.Ordinal)
+        folder.Length > 0 && Path.IsPathFullyQualified(folder) && folder.IndexOfAny(['\0', ':']) < 0
             ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))
             : null;
 

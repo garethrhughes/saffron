@@ -12,6 +12,15 @@ public static class AppIdentity
     /// <summary>The channel a release is built on.</summary>
     public const string DefaultChannel = "saffron";
 
+    /// <summary>The channel any build that is not a release is on unless another is named (<c>Directory.Build.props</c>).</summary>
+    public const string DevChannel = "saffron-dev";
+
+    /// <summary>
+    /// The release and dev channels and this build's own, without repeats: what any of them keeps (its folder in the home
+    /// folder, its data folder) is never shown to an agent command (ADR 0059, infosec F-4).
+    /// </summary>
+    public static IReadOnlyList<string> KnownChannels { get; } = [.. new[] { DefaultChannel, DevChannel, Channel }.Distinct(StringComparer.Ordinal)];
+
     /// <summary><c>saffron</c>, or <c>saffron-</c> and one lower-case word.</summary>
     public const string Channel = AppChannel.Name;
 

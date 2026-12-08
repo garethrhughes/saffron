@@ -72,8 +72,8 @@ public interface ICommandSandbox
     /// Whether <paramref name="folder"/> may be bound read-only into commands (ADR 0059, point 3): null when it may, else
     /// why not. The same check the sandbox makes when it builds each command's mounts; the settings show its answer.
     /// </summary>
-    /// <param name="runtimeFolders">The provider runtimes' own folders, denied as well (<see cref="ToolchainRequest.RuntimeFolders"/>).</param>
-    ToolchainRefusal? CheckToolchain(string folder, string homeDirectory, string dataDirectory, IReadOnlyList<string> runtimeFolders);
+    /// <param name="around">What the folder is checked against: the home and data folders, the provider runtimes' own folders and the folders commands can write. Its <see cref="ToolchainRequest.Folders"/> are not read.</param>
+    ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around);
 }
 
 /// <summary>One sandboxed program, running.</summary>

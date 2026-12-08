@@ -21,6 +21,9 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
     private const string Task = "Make the tests pass";
     private const string Built = """{"summary":"Made it."}""";
 
+    /// <summary>Where Saffron keeps the list: its settings table (ADR 0059, point 1).</summary>
+    private const string SettingKey = "sandbox.toolchain_folders";
+
     private readonly EngineFixture _fixture;
 
     public ToolchainSettingsTests()
@@ -81,6 +84,15 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
     public async Task An_agents_run_call_is_given_the_same_folders()
     {
         await _fixture.StartAsync();
+
+        await RunAgentCommandAsync();
+
+        RunPolicy().Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf")]);
+    }
+
+    /// <summary>One agent turn that runs <c>true</c> through the run tool, allowed once; the self-test runs before it.</summary>
+    private async System.Threading.Tasks.Task RunAgentCommandAsync()
+    {
         TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
         PermissionRequest request = FakeAsk.Command("c1", "true").Request;
         FakeTurn turn = new FakeTurn().Session();
@@ -97,8 +109,6 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
             await reply.Task.WaitAsync(Token);
             await view.WaitForStateAsync(ThreadState.Done);
         }
-
-        RunPolicy().Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf")]);
     }
 
     [Fact]
@@ -170,6 +180,106 @@ public sealed class ToolchainSettingsTests : IAsyncDisposable
 
         RunPolicy().Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf")]);
         (await Settings.ReadAsync(Token)).Folders.Select(row => row.Path).ShouldBe([In(".dotnet"), In(".asdf")]);
+    }
+
+    [Fact]
+    public async Task A_command_is_told_the_folders_commands_can_write_the_projects_the_worktrees_and_the_scratchpad()
+    {
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "mine");
+        Directory.CreateDirectory(project);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), "check: exit 0\n");
+        WriteFlow("project.commands.check");
+
+        await RunFlowAsync(new ProjectSource(projectId), new Placement(WorkspaceKind.Checkout, null));
+
+        RunPolicy().Toolchains!.WritableFolders.ShouldBe([project, _fixture.Paths.WorktreeRoot, _fixture.Paths.ScratchRoot], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task The_settings_check_each_folder_against_the_folders_commands_can_write()
+    {
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "mine");
+        Directory.CreateDirectory(project);
+        await _fixture.Engine.Workspace.AddProjectAsync(project, Token);
+        _fixture.CommandSandbox.ToolchainChecks.Clear();
+
+        await Settings.ReadAsync(Token);
+
+        _fixture.CommandSandbox.ToolchainChecks.ShouldNotBeEmpty();
+        _fixture.CommandSandbox.ToolchainChecks.ShouldAllBe(check => check.Around.WritableFolders.Contains(project) && check.Around.RuntimeFolders.Contains(_fixture.RuntimeFolder));
+    }
+
+    [Fact]
+    public async Task An_unreadable_stored_list_is_an_empty_list_with_a_problem_not_the_detected_folders()
+    {
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+        _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('{SettingKey}', 'not json', 0)");
+        await _fixture.RestartAsync();
+
+        ToolchainList list = await Settings.ReadAsync(Token);
+        await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
+
+        list.Folders.ShouldBeEmpty();
+        list.Detected.ShouldBeFalse();
+        list.Problem.ShouldBe("Saffron couldn't read the saved list of folders, so commands see none of them. Add them again.");
+        RunPolicy().Toolchains.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_change_after_an_unreadable_list_is_saved_and_clears_the_problem()
+    {
+        await _fixture.StartAsync();
+        _fixture.Execute($"INSERT INTO setting (key, value_json, updated_at) VALUES ('{SettingKey}', '[1,2]', 0)");
+        await _fixture.RestartAsync();
+
+        ToolchainList list = await Settings.AddAsync("~/sdk", Token);
+
+        list.Folders.Select(row => row.Path).ShouldBe([In("sdk")]);
+        list.Problem.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_path_with_a_colon_is_not_added_and_says_why()
+    {
+        await _fixture.StartAsync();
+
+        ToolchainList list = await Settings.AddAsync("~/odd:bin", Token);
+
+        list.Problem.ShouldBe("A path with a colon (:) can't be listed: commands find programs by a list of folders split at colons.");
+        list.Folders.Select(row => row.Path).ShouldBe([In(".dotnet"), In(".asdf")]);
+    }
+
+    [Fact]
+    public async Task The_self_test_runs_with_the_listed_folders_and_never_probes_one_of_them_as_hidden()
+    {
+        // Only the listed folders in the home folder: none of them is an entry the self-test may expect to be hidden.
+        Directory.Delete(In("sdk"));
+        Directory.Delete(HomeRoot, recursive: true);
+        await _fixture.StartAsync();
+        Directory.EnumerateFileSystemEntries(_fixture.HomeDirectory).Order(StringComparer.Ordinal).ShouldBe([In(".asdf"), In(".dotnet")]);
+
+        await RunAgentCommandAsync();
+
+        SandboxPolicy selfTest = _fixture.CommandSandbox.Started.First(policy => policy.WorkingDirectory.EndsWith("sandbox-check", StringComparison.Ordinal));
+        selfTest.Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf")]);
+        _fixture.CommandSandbox.SelfTestHiddenPaths.ShouldBe([_fixture.Paths.DatabaseFile]);
+    }
+
+    [Fact]
+    public async Task The_self_test_still_probes_an_entry_of_the_home_folder_that_is_not_listed()
+    {
+        Directory.Delete(In("sdk"));
+        Directory.Delete(HomeRoot, recursive: true);
+        File.WriteAllText(In("notes.txt"), "x");
+        await _fixture.StartAsync();
+
+        await RunAgentCommandAsync();
+
+        _fixture.CommandSandbox.SelfTestHiddenPaths.ShouldBe([_fixture.Paths.DatabaseFile, In("notes.txt")]);
     }
 
     /// <summary>The run step's command, not the self-test's.</summary>

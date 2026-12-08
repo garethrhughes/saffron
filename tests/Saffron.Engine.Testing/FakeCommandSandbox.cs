@@ -63,6 +63,7 @@ public sealed class FakeCommandSandbox : ICommandSandbox
             if (selfTest)
             {
                 SelfTests++;
+                SelfTestHiddenPaths = [.. arguments.Skip(3)];
             }
         }
 
@@ -102,8 +103,21 @@ public sealed class FakeCommandSandbox : ICommandSandbox
     /// <summary>What <see cref="CheckToolchain"/> answers for a folder, by its path; a folder not here is allowed.</summary>
     public Dictionary<string, ToolchainRefusal> ToolchainRefusals { get; } = new(StringComparer.Ordinal);
 
-    public ToolchainRefusal? CheckToolchain(string folder, string homeDirectory, string dataDirectory, IReadOnlyList<string> runtimeFolders) =>
-        ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
+    /// <summary>Every folder <see cref="CheckToolchain"/> was asked about, with what it was checked against.</summary>
+    public List<(string Folder, ToolchainRequest Around)> ToolchainChecks { get; } = [];
+
+    /// <summary>The paths the last self-test was told must stay hidden.</summary>
+    public IReadOnlyList<string> SelfTestHiddenPaths { get; private set; } = [];
+
+    public ToolchainRefusal? CheckToolchain(string folder, ToolchainRequest around)
+    {
+        lock (_gate)
+        {
+            ToolchainChecks.Add((folder, around));
+        }
+
+        return ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
+    }
 
     private sealed class Running(Process process) : ISandboxProcess
     {

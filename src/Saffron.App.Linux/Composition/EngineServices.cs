@@ -116,7 +116,9 @@ public static class EngineServices
                 Notifier = provider.GetRequiredService<IUserNotifier>(),
                 Files = provider.GetRequiredService<IFileIdentityReader>(),
                 Git = git,
-                RuntimeFolders = [SpawnContract.LoginDirectory(home)],
+                // The CLI's login under HOME and, when the app was started with another HOME, under the password file's home
+                // folder too (ADR 0059 review, infosec F-7): never bound into a command, never a project.
+                RuntimeFolders = SpawnContract.LoginDirectories(home, Saffron.Sandbox.LinuxCommandSandbox.AccountHome),
 
                 // Every agent command runs in Saffron's own sandbox: bwrap and libseccomp (feature 0006; ADR 0038).
                 CommandSandbox = new Saffron.Sandbox.LinuxCommandSandbox(loggers.CreateLogger<Saffron.Sandbox.LinuxCommandSandbox>()),

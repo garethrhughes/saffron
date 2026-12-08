@@ -3,6 +3,15 @@ using Saffron.Core.Commands;
 
 namespace Saffron.Sandbox;
 
+/// <summary>A file laid over with an empty, read-only one: <paramref name="Path"/> in the sandbox, from the empty file at descriptor <paramref name="Fd"/>.</summary>
+public sealed record MaskedFile(string Path, int Fd);
+
+/// <summary>
+/// What the toolchain folders add to one command's mounts (ADR 0059): the read-only binds, the key stores laid over with
+/// an empty folder and the credential files with an empty file, and the 0700 folder <c>XDG_RUNTIME_DIR</c> names.
+/// </summary>
+public sealed record ToolchainMounts(IReadOnlyList<ToolchainBind> Binds, IReadOnlyList<string> MaskedFolders, IReadOnlyList<MaskedFile> MaskedFiles, string? RuntimeDirectory);
+
 /// <summary>
 /// The bwrap argument list of one command (proposal 0002, section 4; feature 0006, section 3.2; spike S10's
 /// <c>sandbox.py</c>). bwrap makes the namespaces and the mounts; Saffron writes no namespace or mount code. Pure: the
@@ -11,7 +20,8 @@ namespace Saffron.Sandbox;
 /// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback; the
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
-/// each toolchain folder the user listed bound read-only (ADR 0059); the working folder bound read-write; each read-only
+/// each toolchain folder the user listed bound read-only, its key stores and credential files laid over with empty ones, and
+/// the 0700 runtime folder made (ADR 0059); the working folder bound read-write; each read-only
 /// folder bound over it; the environment cleared and set from the
 /// policy, sorted by name; the filter from <paramref name="seccompFd"/>. Before the environment, each of the policy's files
 /// laid read-only over its path from its own descriptor.
@@ -27,9 +37,15 @@ public static class BwrapArguments
 
     /// <param name="toolchains">ADR 0059: each toolchain folder the deny list allowed, bound read-only at its own path after the hidden folders that hold it.</param>
     public static IReadOnlyList<string> For(
-        SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, IReadOnlyList<ToolchainBind> toolchains, string program, IReadOnlyList<string> arguments)
+        SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, IReadOnlyList<ToolchainBind> toolchains, string program, IReadOnlyList<string> arguments) =>
+        For(policy, seccompFd, fileFds, new ToolchainMounts(toolchains, [], [], null), program, arguments);
+
+    /// <param name="mounts">ADR 0059: the toolchain binds, the masks laid over what they must not show, and the private runtime folder.</param>
+    public static IReadOnlyList<string> For(
+        SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, ToolchainMounts mounts, string program, IReadOnlyList<string> arguments)
     {
-        ArgumentNullException.ThrowIfNull(toolchains);
+        ArgumentNullException.ThrowIfNull(mounts);
+        IReadOnlyList<ToolchainBind> toolchains = mounts.Binds;
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(fileFds);
         ArgumentNullException.ThrowIfNull(program);
@@ -63,6 +79,23 @@ public static class BwrapArguments
         foreach (ToolchainBind bind in toolchains.OrderBy(bind => bind.Target.Length).ThenBy(bind => bind.Target, StringComparer.Ordinal))
         {
             list.AddRange(["--ro-bind", bind.Source, bind.Target]);
+        }
+
+        // Over the binds, what they must not show: a key store emptied, a credential file laid over with an empty one.
+        foreach (string folder in mounts.MaskedFolders)
+        {
+            list.AddRange(["--tmpfs", folder]);
+        }
+
+        foreach (MaskedFile file in mounts.MaskedFiles)
+        {
+            list.AddRange(["--ro-bind-data", file.Fd.ToString(CultureInfo.InvariantCulture), file.Path]);
+        }
+
+        // XDG_RUNTIME_DIR's folder, for the command's user alone (--perms on --dir is in bwrap 0.5.0, Saffron's oldest).
+        if (mounts.RuntimeDirectory is string runtime)
+        {
+            list.AddRange(["--perms", "0700", "--dir", runtime]);
         }
 
         foreach (string folder in around)

@@ -44,6 +44,9 @@ public sealed class FakeWorld
     /// <summary>What each thread changed (feature 0005). Not joined to the others: a fixture or a test sets what it lists.</summary>
     public FakeChangesService Changes { get; } = new();
 
+    /// <summary>The folders commands can read (ADR 0059): one allowed and one refused, for the Providers page's placeholder card.</summary>
+    public FakeToolchainSettings Toolchains { get; } = new();
+
     public FixtureScreen Screen { get; set; } = FixtureScreen.Workspace;
 
     /// <summary>The reply every accepted turn streams. Null: a turn stays working until a test publishes.</summary>

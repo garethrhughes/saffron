@@ -652,4 +652,13 @@ public sealed class SpawnContractTests : IDisposable
         events.ShouldBe([new TurnFailed(RunErrorKind.RuntimeMissing, Retryable: false, RetryAfter: null, "runtime_missing")]);
         _fixture.PathSearches.ShouldBe(0);
     }
+
+    [Fact]
+    public void The_login_folders_are_the_home_folders_and_the_accounts_own_when_it_differs()
+    {
+        // ADR 0059, infosec F-7: the app may have been started with another HOME; the password file's home holds a login too.
+        SpawnContract.LoginDirectories("/home/u", "/home/u").ShouldBe(["/home/u/.claude"]);
+        SpawnContract.LoginDirectories("/home/u", null).ShouldBe(["/home/u/.claude"]);
+        SpawnContract.LoginDirectories("/tmp/other-home", "/home/u").ShouldBe(["/tmp/other-home/.claude", "/home/u/.claude"]);
+    }
 }

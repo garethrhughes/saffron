@@ -189,7 +189,11 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         options.Changes.Validate();
         _notices = new MachineNotices(store, time, options.AppArmorRestrictsUserNamespaces, options.AppArmorProfileFile, loggers.CreateLogger<MachineNotices>());
         Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, options.Paths.SnapshotRoot, loggers.CreateLogger<Changes.SnapshotRecorder>());
-        _toolchains = new Commands.ToolchainSettingsService(store, options.CommandSandbox, options.HomeDirectory, options.Paths.DataDirectory, options.RuntimeFolders, time);
+        // Infosec F-2: the folders commands can write, never bound read-only into every command: each project, the worktrees, the Scratchpad.
+        Projects.ProjectService projects = _projects;
+        _toolchains = new Commands.ToolchainSettingsService(
+            store, options.CommandSandbox, options.HomeDirectory, options.Paths.DataDirectory, options.RuntimeFolders,
+            () => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot], time);
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,

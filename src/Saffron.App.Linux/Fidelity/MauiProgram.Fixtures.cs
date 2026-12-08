@@ -82,6 +82,7 @@ public static partial class MauiProgram
         services.AddSingleton<IWorkspaceService>(world.Workspace);
         services.AddSingleton<IProviderSettings>(world.Providers);
         services.AddSingleton<IChangesService>(world.Changes);
+        services.AddSingleton<Saffron.Contracts.Sandbox.IToolchainSettings>(world.Toolchains);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
         added = true;
     }
@@ -128,5 +129,6 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Workspace);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Providers);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Changes);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Toolchains);
     }
 }

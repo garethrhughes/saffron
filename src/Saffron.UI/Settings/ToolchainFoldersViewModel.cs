@@ -31,7 +31,10 @@ public sealed partial class ToolchainFoldersViewModel(IToolchainSettings setting
     public string Title { get; } = "FOLDERS COMMANDS CAN READ";
 
     public string Sentence { get; } =
-        "Agent commands and workflow checks can read these folders in your home folder, but never change them. A folder that holds keys or Saffron's own files is refused.";
+        "Agent commands and workflow checks can read these folders in your home folder, but never change them. Keys and credentials Saffron knows inside a listed folder stay hidden, and a folder that holds keys, Saffron's own files or a project is refused.";
+
+    /// <summary>The request whose answer may be shown: an earlier one answering late is stale.</summary>
+    private int _latest;
 
     public string EmptyText { get; } = "No folders: commands find only the system's own tools.";
 
@@ -57,23 +60,54 @@ public sealed partial class ToolchainFoldersViewModel(IToolchainSettings setting
     public partial bool IsEmpty { get; private set; }
 
     /// <summary>Settings was opened: the list as it stands.</summary>
-    public Task RefreshAsync() => ApplyAsync(() => settings.ReadAsync(CancellationToken.None), added: null);
+    public Task RefreshAsync() => ApplyAsync(() => settings.ReadAsync(CancellationToken.None), added: null, CouldNotRead);
 
     /// <summary>Add: the typed path, kept in the field when it is not added, with the reason under it.</summary>
     [RelayCommand]
     private Task AddAsync()
     {
         string path = NewPath.Trim();
-        return path.Length == 0 ? Task.CompletedTask : ApplyAsync(() => settings.AddAsync(path, CancellationToken.None), added: path);
+        return path.Length == 0 ? Task.CompletedTask : ApplyAsync(() => settings.AddAsync(path, CancellationToken.None), added: path, CouldNotSave);
     }
 
-    private Task RemoveAsync(string path) => ApplyAsync(() => settings.RemoveAsync(path, CancellationToken.None), added: null);
+    private Task RemoveAsync(string path) => ApplyAsync(() => settings.RemoveAsync(path, CancellationToken.None), added: null, CouldNotSave);
 
-    private async Task ApplyAsync(Func<Task<ToolchainList>> ask, string? added)
+    private const string CouldNotRead = "Couldn't read the list.";
+
+    private const string CouldNotSave = "Couldn't save the list.";
+
+    /// <summary>
+    /// Asks the engine off the UI thread and shows its answer, unless a later request was made meanwhile. A failure keeps the
+    /// list as shown and says so in <see cref="Problem"/>.
+    /// </summary>
+    private async Task ApplyAsync(Func<Task<ToolchainList>> ask, string? added, string failed)
     {
-        ToolchainList list = await Task.Run(ask).ConfigureAwait(false);
+        int request = Interlocked.Increment(ref _latest);
+        ToolchainList list;
+        try
+        {
+            list = await Task.Run(ask).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            // The engine's own failure (a store that could not be written or read): nothing of it is shown but the sentence.
+            ui.Post(() =>
+            {
+                if (request == Volatile.Read(ref _latest))
+                {
+                    Problem = failed;
+                }
+            });
+            return;
+        }
+
         ui.Post(() =>
         {
+            if (request != Volatile.Read(ref _latest))
+            {
+                return;
+            }
+
             Folders.Clear();
             foreach (ToolchainFolderRow row in list.Folders)
             {
