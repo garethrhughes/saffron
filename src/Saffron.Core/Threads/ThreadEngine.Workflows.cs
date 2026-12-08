@@ -61,6 +61,9 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>A loop's rounds ran out and the cursor waits at its end (feature 0016, section 4).</summary>
     public bool Exhausted => Place.Kind == PlaceKind.Exhausted;
 
+    /// <summary>The gate the cursor is at, which waits for the user's answer (feature 0016, section 5); null anywhere else.</summary>
+    public GateBlock? Gate => Walker.GateAt(Frames);
+
     /// <summary>Whose agent and session a turn uses: the running step, or while none is, the step that ran last (AC-10).</summary>
     public AgentBlock Owner => Running ?? (AgentBlock)Walker.StepAt(LastRan ?? throw new InvalidOperationException("No step has run."))!;
 
@@ -80,6 +83,45 @@ internal sealed class ThreadWorkflow(WorkflowDefinition definition, IReadOnlyDic
     /// <summary>Where the walk goes after the running step completed with <paramref name="returned"/>. Changes nothing.</summary>
     public Walk AfterStep(JsonElement returned) =>
         Walker.Advance(Frames, new Completing(this, (Running ?? throw new InvalidOperationException("No step is running.")).StepId, returned));
+
+    /// <summary>Where the walk goes after the gate at the cursor was answered with <paramref name="output"/>. Changes nothing.</summary>
+    public Walk AfterGate(JsonElement output) =>
+        Walker.Advance(Frames, new Completing(this, (Gate ?? throw new InvalidOperationException("No gate waits.")).StepId, output));
+
+    /// <summary>
+    /// Takes the answer of the gate at the cursor: its output, and with <paramref name="walk"/> the steps it passed over and its
+    /// cursor. With no walk (Stop) the cursor stays at the gate.
+    /// </summary>
+    public void ApplyGate(Walk? walk, JsonElement output)
+    {
+        string gate = (Gate ?? throw new InvalidOperationException("No gate waits.")).StepId;
+        Outputs[gate] = output.Clone();
+        Skipped.Remove(gate);
+        if (walk is not null)
+        {
+            Apply(walk, returned: null);
+        }
+    }
+
+    /// <summary>
+    /// The agent the rounds card names (feature 0016, section 4; DQ-166): the agent of the first step the exhausted loop's
+    /// <c>until</c> names, or null when that is no agent step.
+    /// </summary>
+    public string? ExhaustedLoopAgent()
+    {
+        string? step = Walker.ExhaustedLoop(Frames) is LoopBlock loop ? FirstStep(loop.Until) : null;
+        return Definition.AllBlocks().OfType<AgentBlock>().FirstOrDefault(block => block.StepId == step)?.Agent;
+    }
+
+    private static string? FirstStep(Condition condition) => condition switch
+    {
+        CompareCondition compare when compare.Reference.Kind == ReferenceKind.Step => compare.Reference.Name,
+        InCondition contains when contains.Reference.Kind == ReferenceKind.Step => contains.Reference.Name,
+        SkippedCondition skipped => skipped.StepId,
+        AllCondition all => all.Conditions.Select(FirstStep).FirstOrDefault(found => found is not null),
+        AnyCondition any => any.Conditions.Select(FirstStep).FirstOrDefault(found => found is not null),
+        _ => null,
+    };
 
     /// <summary>
     /// Takes <paramref name="walk"/>: the running step's output when it completed with <paramref name="returned"/>, the
@@ -227,6 +269,7 @@ internal sealed partial class ThreadEngine
         return WorkflowFrom(copy, text, starting: true) switch
         {
             null => WorkflowNotLoaded,
+            { Start.Stop: WalkStop.Gate } => GateFirst,
             { Start.Stop: not WalkStop.Step } => NothingRuns,
             _ => null,
         };

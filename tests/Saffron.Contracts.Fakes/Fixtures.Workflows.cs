@@ -18,6 +18,12 @@ public static partial class Fixtures
     /// <summary>A step header in every state WorkflowRows draws, for the geometry check (DQ-150). Not a thread that could happen.</summary>
     public const string WorkflowRows = "workflow-rows";
 
+    /// <summary>A loop that used its rounds and asks the user (feature 0016, section 4; WsRounds): the rounds card.</summary>
+    public const string RoundsExhausted = "rounds-exhausted";
+
+    /// <summary>A gate that waits for the user's sign-off (feature 0016, section 5; ThreadCards, DQ-10): the sign-off card.</summary>
+    public const string GateWaiting = "gate-waiting";
+
     /// <summary>Main's task run as two steps: the architect handed off, then the developer's step, the last, is done.</summary>
     private static IReadOnlyList<ThreadItem> WorkflowItems { get; } =
     [
@@ -83,6 +89,45 @@ public static partial class Fixtures
         FakeWorld world = ActiveThread(time);
         world.Threads.AddThread(MainHeader(ThreadState.Working), WorkflowRowItems, new ComposerState(SendBlock.None, ReplyChips), ExampleEvents);
         world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.Working, ThreadStateReason.None), ProjectSaffron, 0));
+        return world;
+    }
+
+    /// <summary>WsRounds' thread: the steps of round 3, the reviewer's finding, then the rounds card.</summary>
+    private static IReadOnlyList<ThreadItem> RoundsItems { get; } =
+    [
+        new UserMessageItem(1, "Put every model call behind one Provider interface, so Bedrock can be added later without touching core."),
+        new StepHeaderItem(2, 1, "plan", "architect", "opus", StepOutcome.HandedOff),
+        new StepHeaderItem(7, 3, "review", "reviewer", "sonnet", StepOutcome.Done) { Round = 3 },
+        new AgentMessageItem(
+            9,
+            [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("Cancelling stops events reaching core, but AnthropicProvider leaves the request open underneath. It should abort it.")])],
+            IsStreaming: false, WasInterrupted: false, "sonnet"),
+    ];
+
+    private static FakeWorld WithRoundsExhausted(TimeProvider? time)
+    {
+        FakeWorld world = ActiveThread(time);
+        ThreadHeader header = MainHeader(ThreadState.NeedsYou) with { Reason = ThreadStateReason.RoundsExhausted };
+        world.Threads.AddThread(header, RoundsItems, new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, rounds: new RoundsCard(3, "reviewer"));
+        world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted), ProjectSaffron, 0));
+        return world;
+    }
+
+    /// <summary>ThreadCards' gate: the architect handed off to the gate "design review", which shows its plan and file.</summary>
+    private static FakeWorld WithGateWaiting(TimeProvider? time)
+    {
+        FakeWorld world = ActiveThread(time);
+        ThreadHeader header = MainHeader(ThreadState.NeedsYou) with { Reason = ThreadStateReason.Gate };
+        GateCard gate = new(
+            RequestSeq: 8,
+            "design review",
+            [
+                new ReturnedField("architect.plan", ReturnedValueKind.Text, ["Plan in four steps: a Provider interface, an Anthropic adapter, a registry and one contract suite."]),
+                new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"]),
+            ],
+            ["accept", "revise"]);
+        world.Threads.AddThread(header, WorkflowItems.Take(3), new ComposerState(SendBlock.AwaitingApproval, ReplyChips), ExampleEvents, gate: gate);
+        world.Workspace.Publish(new ThreadRowChanged(new ThreadRow(MainThread, "Model calls behind a Provider", ThreadState.NeedsYou, ThreadStateReason.Gate), ProjectSaffron, 0));
         return world;
     }
 

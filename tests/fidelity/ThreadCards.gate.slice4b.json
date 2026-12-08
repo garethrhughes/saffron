@@ -1,0 +1,10 @@
+{
+  "frame": "ThreadCards.dc.html",
+  "note": "Feature 0016, section 5 (DQ-10), on the gate-waiting fixture: the size of Approve, Request changes and Stop, and of the card's needs-you diamond (the sixth span:Needs you in the frame). ThreadCards draws the card in a two-column answer sheet, not in the transcript's column, so no x or y is compared. Left out by name: the frame's plan-row button and hint line (the gate's shown fields are drawn as the returned block draws them, and a path does not open yet; see feature 0016's stream B notes), and the card box, which has no design id: it is reviewed by eye against reference/ThreadCards.*.png.",
+  "elements": [
+    { "id": "button:Approve", "compare": ["w", "h"] },
+    { "id": "button:Request changes", "compare": ["w", "h"] },
+    { "id": "button:Stop", "compare": ["w", "h"] },
+    { "id": "span:question-needs-you", "reference": "span:Needs you#6", "compare": ["w", "h"] }
+  ]
+}

@@ -637,6 +637,16 @@ public static class Metrics
     /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
     /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
     /// </summary>
+    /// <summary>
+    /// A workflow's question cards (feature 0016): the rounds card (WsRounds) and the sign-off card (ThreadCards, DQ-10),
+    /// in the approval card's shape. Approve has a 1px clear border, drawn here as 1 more padding each side.
+    /// </summary>
+    public static class QuestionCard
+    {
+        public static readonly Thickness BorderedPadding =
+            new(ApprovalCard.RaisedPaddingHorizontal + ApprovalCard.RaisedBorder, ApprovalCard.RaisedPaddingVertical + ApprovalCard.RaisedBorder);
+    }
+
     public static class ApprovalCard
     {
         public const double Border = 1;

@@ -21,6 +21,9 @@
 #     refused: the agent chip's and the refusal cross's width and height (DQ-124, DQ-151); for ThreadMoreMenu
 #     tests/fidelity/ThreadMoreMenu.details.json on the thread-more-menu fixture, the ⋯ menu drawn open, against
 #     reference/Details.geometry.json (its two-row menu; ThreadHeader's has a Terminal row this build has not): 240 wide;
+#     for WsRounds tests/fidelity/WsRounds.slice4b.json on the rounds-exhausted fixture, the rounds card (feature 0016);
+#     for GateCard tests/fidelity/ThreadCards.gate.slice4b.json on the gate-waiting fixture, against
+#     reference/ThreadCards.geometry.json: the sign-off card's buttons and diamond, sizes only (DQ-10);
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -67,6 +70,8 @@ fixture_of() {
     WorkflowMenu) echo "workflow-menu" ;;
     WorkflowRefused) echo "workflow-refused" ;;
     ThreadMoreMenu) echo "thread-more-menu" ;;
+    WsRounds) echo "rounds-exhausted" ;;
+    GateCard) echo "gate-waiting" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -82,6 +87,8 @@ expectations_of() {
     ThreadReturned) echo "$REPO/tests/fidelity/$1.slice3b.json" ;;
     WorkflowRows|WorkflowMenu|WorkflowRefused) echo "$REPO/tests/fidelity/$1.slice4a.json" ;;
     ThreadMoreMenu) echo "$REPO/tests/fidelity/$1.details.json" ;;
+    WsRounds) echo "$REPO/tests/fidelity/$1.slice4b.json" ;;
+    GateCard) echo "$REPO/tests/fidelity/ThreadCards.gate.slice4b.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -94,6 +101,7 @@ reference_of() {
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
     ThreadMoreMenu) echo "$REPO/docs/design/reference/Details.geometry.json" ;;
+    GateCard) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
     *) echo "$REPO/docs/design/reference/$1.geometry.json" ;;
   esac
   return 0
@@ -108,7 +116,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

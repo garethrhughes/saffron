@@ -58,6 +58,9 @@ public enum ButtonVariant
     /// <summary>A small bordered toggle on a block's header row: the returned block's { } JSON (DQ-100, Details).</summary>
     SmallToggle,
 
+    /// <summary>A card's button with no fill and no border, in title ink: the sign-off card's Stop (ThreadCards, DQ-10).</summary>
+    CardGhost,
+
     /// <summary>A row of a <see cref="Popover"/> list. One that can't be chosen dims its own words (WorkflowRows, DQ-124).</summary>
     PopoverRow,
 }

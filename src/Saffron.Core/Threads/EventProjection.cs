@@ -153,6 +153,18 @@ public static class EventProjection
         return new ReturnedItem(seq, fields, IndentedOf(output));
     }
 
+    /// <summary>What a gate shows for one <c>show:</c> field (feature 0016, section 5).</summary>
+    public const string NoValue = "(none)";
+
+    /// <summary>
+    /// One field a gate shows (feature 0016, section 5), drawn as the returned block draws a field of <paramref name="type"/>;
+    /// a value that is not there, or is null, reads <see cref="NoValue"/>.
+    /// </summary>
+    public static ReturnedField ShownField(string name, string? type, JsonElement? value) =>
+        value is JsonElement given && given.ValueKind != JsonValueKind.Null
+            ? FieldOf(name, type, given, new Dictionary<string, string>(StringComparer.Ordinal))
+            : new ReturnedField(Name(name), ReturnedValueKind.Text, [NoValue]);
+
     private static ReturnedValueKind ValueKindOf(string? type) => type switch
     {
         "number" or "boolean" => ReturnedValueKind.Value,
@@ -356,6 +368,14 @@ public static class EventProjection
                 case EventKinds.Request:
                     // Never the command, the offer's words or the reason (feature 0003, section 5.2).
                     RequestPayload request = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.RequestPayload)!;
+                    if (request.Kind is string asked)
+                    {
+                        // Feature 0016, section 5: a gate's request names its step; nothing of what it shows.
+                        fields.Add(new EventLogField("kind", asked));
+                        fields.Add(new EventLogField("step", request.Step ?? string.Empty));
+                        break;
+                    }
+
                     fields.Add(new EventLogField("tool", request.Tool));
                     fields.Add(new EventLogField("rule", request.Rule));
                     fields.Add(new EventLogField("offer", request.Offer));

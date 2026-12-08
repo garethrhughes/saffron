@@ -48,6 +48,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// thread will keep the frames' longer text. While a request waits for the user, WsApproval's (feature 0003, section 6.2).
     /// </summary>
     public string Placeholder => IsNewThreadForm ? "What should the agent do?"
+        : IsGateNote ? RunSentences.GateNotePlaceholder
         : IsAwaitingApproval ? RunSentences.ApprovalNotePlaceholder
         : IsRetryNote ? RunSentences.RetryNotePlaceholder
         : "Reply to the agent";
@@ -65,6 +66,11 @@ public sealed partial class ComposerViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Placeholder))]
     public partial bool IsRetryNote { get; set; }
+
+    /// <summary>A gate waits and takes Request changes: sending is that answer with the text as its feedback (feature 0016, section 5).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Placeholder))]
+    public partial bool IsGateNote { get; set; }
 
     /// <summary>True while a usage limit has not reset: the note cannot be sent yet, as Retry cannot be pressed.</summary>
     [ObservableProperty]
@@ -182,7 +188,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool IsPlaceholderVisible => Text.Length == 0;
 
-    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval) && !IsSubmitting && !IsHeld && !IsInputLocked && !string.IsNullOrWhiteSpace(Text);
+    public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval or SendBlock.NotSaved) && !IsSubmitting && !IsHeld && !IsInputLocked && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>The one line above a blocked composer, or empty. A missing project's sentence (DQ-51) and the first-run card (DQ-15) say it instead.</summary>
     public string BlockSentence => IsProjectMissing || ShowsFirstRunCard ? string.Empty : RunSentences.ForBlock(Block, _providers.Words) ?? string.Empty;

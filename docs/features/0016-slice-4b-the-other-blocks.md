@@ -3,7 +3,8 @@
 **Date:** 2026-12-08
 **Status:** In build. Planned 2026-12-08; built through `create-feature` in four streams (§9). **Stream A is built**
 (2026-12-08: §1 conditions, §2 the cursor, §3 `if` and `skipped`, §4's engine part and the header's round; `loop` and `if`
-run; the review's BLOCK fixed the same day). Streams B, C and D are to come.
+run; the review's BLOCK fixed the same day). **Stream B is built** (2026-12-08: §4's rounds card and §5 `gate`, engine,
+contracts and UI; `gate` runs; geometry within 1 px on WsRounds and ThreadCards' gate card). Streams C and D are to come.
 **Source:** Manual: Gareth Hughes, 2026-12-08, "okay start 4b with create-feature". Scope from
 [ADR 0051](../decisions/0051-slice-4-in-three-parts.md) and [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md);
 decisions in [ADR 0058](../decisions/0058-slice-4bs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
@@ -161,6 +162,35 @@ The answer writes `decision`, then `step_finished { output: { decision, feedback
 `stop` also stops the thread (Stopped, reason none) after writing the gate's output. Another answer word is a raised
 button with the word (DQ-164). The notification follows the approval card's (DQ-40): no content from the thread.
 
+**As built (stream B).** The walk stops at a gate (`WalkStop.Gate`); a step whose walk reaches one hands off to it (its
+header reads Handed off, and a `handoff` event names the gate), and in the same command the gate's `step_started` (step,
+path, round, number; no agent or model, so it draws no step header) and its `request { kind: gate, step }` are written,
+the thread `needs_you` (`gate`). `IThreadService.AnswerGateAsync(thread, requestSeq, GateAnswer(decision, feedback))`
+answers it: ThreadBusy when the thread does not wait at that request or the gate does not list the word (Stop is always
+taken); Revise needs feedback (an `ArgumentException` otherwise). One command writes the `decision` (`kind: gate`,
+`outcome` the word, `by: user`, `note_chars` the feedback's length, no note), the gate's `step_finished` (output
+`{ decision, feedback }`, typed `one_of` and `text`, shown as a returned block) and the walk (conditions, skips, cursor),
+then the next step's turn, another gate, the loop's question, or the end. Stop leaves the cursor at the gate, Stopped; a
+later message goes to the step that ran last, and when its turn completes the gate asks again with a new `request`. A
+workflow whose first step to run is a gate is refused at start ("This workflow asks for your sign-off before any step has
+run.", placeholder). At a restart a thread at a gate keeps waiting, its card rebuilt from its last `request`. The log
+records only accept, revise, stop or other (event 1107). The sign-off card and the rounds card are
+`ThreadSnapshot.Gate` and `.Rounds`, with `GateCardChanged` and `RoundsCardChanged`; both send the approval card's
+notification (DQ-40: no thread content), withdrawn on the answer and on delete, not sent again at load.
+
+A store write refused by an answer, a Retry or a message now returns `SendBlock.NotSaved` (it threw before); memory is
+put back as it was. The card gives its buttons back with the sentence in its own line, and the composer says it above
+itself and can send again (DQ-172). The sign-off card: "Your sign-off: <id>", each `show:` field as the returned block
+draws it ("(none)" for null), Approve (filled, with the frame's clear border), Request changes (raised), other words
+(raised, the word; DQ-164), Stop (ghost), "The workflow is paused" at the right. Send at a gate is Request changes with
+the text; Request changes with an empty composer sends nothing and says so in the card (DQ-167). The rounds card: the
+title from fixed words and the agent name (DQ-166), the frame's sentence, One more round, Accept as it is, Stop.
+
+Not built in stream B: the collapsed "Rounds 1 and 2" row; a shown path opening as the plan row does (no seam opens a
+file from the thread yet); the frame's hint line under the gate's fields. At a rounds card the composer's Send is refused
+by the engine, as before stream B. The geometry check gains WsRounds (rounds-exhausted fixture) and GateCard
+(gate-waiting fixture, against ThreadCards; sizes only).
+
 ## 6. `run` and `.saffron/commands.yml`
 
 `commands.yml`: `{ <name>: <one-line command> }`, names by the step-id rule, at most 64 entries, each at most 4,096
@@ -241,8 +271,8 @@ Then infosec over the whole part, its findings fixed, and `decision-log`.
 |---|---|
 | AC-1 | `ConditionEvaluatorTests` (Core): every operator, nulls, skips, nesting, inputs, missing fields |
 | AC-2, AC-3, AC-11 | `WorkflowBlocksRunTests` (engine, real SQLite, fake provider): branch taken, else, skipped events, rounds, sessions per `context`, restart inside round 2, a 4a cursor |
-| AC-4 | `RoundsExhaustedTests`: each `on_exhausted`, each answer, Retry on `fail` |
-| AC-5 | `GateTests`: each answer, feedback sent to the next round's step, after a restart; UI: the card's view model |
+| AC-4 | `RoundsExhaustedTests`: each `on_exhausted`, each answer, Retry on `fail`, the card and its notification; UI: `QuestionCardTests` |
+| AC-5 | `GateTests`: each answer, feedback sent to the next round's step, after a restart; UI: `QuestionCardTests` (the card's view model) |
 | AC-6, AC-7 | `RunStepTests` with a fake `ICommandSandbox`: exit codes, ask/deny/always-allow, kill on stop; `CommandsFileTests` |
 | AC-8 | `ThreadDiffTests` against a real git repository in a temp folder |
 | AC-9 | `ReportStepTests`: content, name clash, refused path |
@@ -276,7 +306,10 @@ Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-test
 To the designer (placeholders until answered): DQ-164 gate answers other than the three; DQ-165 the Saffron root's label
 in the lists; DQ-166 the rounds card's title for a general condition; DQ-167 Request changes with an empty composer;
 DQ-168 the approval card's title for a run step; DQ-169 a run step's summary sentence; DQ-170 the run row in the thread; DQ-171 the
-error card's sentence when a loop's rounds ran out with `on_exhausted: fail` (no frame draws it).
+error card's sentence when a loop's rounds ran out with `on_exhausted: fail` (no frame draws it); DQ-172 what a card and
+the composer say when Saffron could not save an answer or a message; DQ-173 the refusal of a workflow whose first step is a
+gate; DQ-174 the composer's placeholder at a gate ("Say what should change"); DQ-175 what the rounds card's composer does
+(Send is refused there now), and whether the earlier rounds' collapsed row needs a summary of its own.
 
 ## Decisions
 

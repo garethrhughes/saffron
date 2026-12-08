@@ -229,6 +229,15 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>Open calls a fixed rule refused, by call id: their result is written <c>refused</c> (DQ-58).</summary>
     public HashSet<string> Refused { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The sign-off card while a workflow's gate waits for the user (feature 0016, section 5); null otherwise.</summary>
+    public GateCard? GateCard { get; set; }
+
+    /// <summary>The step execution id of the gate that waits, which its <c>step_finished</c> carries; null while none does.</summary>
+    public string? GateExecution { get; set; }
+
+    /// <summary>The system notification for a gate or a loop that asks the user (DQ-40), withdrawn when it is answered.</summary>
+    public string? QuestionNotification { get; set; }
+
     /// <summary>
     /// The folder the thread's last command ended in, inside its working folder (feature 0006, section 3.4): the next
     /// command starts there. Null at the start of each turn: a turn's first command starts in the working folder.

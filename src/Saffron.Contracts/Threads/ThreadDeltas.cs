@@ -31,6 +31,12 @@ public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;
 /// <summary>The approval card appeared, moved to the next waiting request, or went (null) because none waits (feature 0003, section 6.2).</summary>
 public sealed record ApprovalChanged(ApprovalCard? Card) : ThreadDelta;
 
+/// <summary>The rounds card appeared or went (null) (feature 0016, section 4).</summary>
+public sealed record RoundsCardChanged(RoundsCard? Card) : ThreadDelta;
+
+/// <summary>The sign-off card appeared, moved to another gate, or went (null) (feature 0016, section 5).</summary>
+public sealed record GateCardChanged(GateCard? Card) : ThreadDelta;
+
 /// <summary>The thread's last snapshot could not be written, or the next one was (feature 0005, section 6.3).</summary>
 public sealed record ChangesRecordingChanged(bool NotRecorded) : ThreadDelta;
 

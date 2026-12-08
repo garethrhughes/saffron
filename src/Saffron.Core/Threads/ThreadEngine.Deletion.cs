@@ -203,6 +203,7 @@ internal sealed partial class ThreadEngine
     private async Task DeleteCoreAsync(ThreadEntry entry, WorkspaceRemoval removal)
     {
         ActiveTurn? turn;
+        string? question;
         using (entry.Enter())
         {
             if (entry.Deleted)
@@ -212,7 +213,12 @@ internal sealed partial class ThreadEngine
 
             entry.Deleted = true;
             turn = entry.Turn;
+            question = entry.QuestionNotification;
+            entry.QuestionNotification = null;
         }
+
+        // Feature 0016: a gate's or a loop's notification goes with the thread.
+        Withdraw(question);
 
         // 1. The running turn. Its completion is the provider's own: every process it started is dead by then,
         // so nothing is still writing the files that are about to be removed.

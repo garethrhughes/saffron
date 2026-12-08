@@ -55,6 +55,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private readonly RelayCommand _deleteFromMenu;
     private FailureCardRow? _card;
     private ApprovalCardRow? _approval;
+    private QuestionCardRow? _question;
 
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
     public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
@@ -281,11 +282,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Composer.Apply(reset.Snapshot.Composer);
                     _card = null;
                     _approval = null;
+                    _question = null;
                     _newestStep = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
+                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync)
+                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync) : null);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
                     ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
@@ -337,6 +341,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     break;
                 case ApprovalChanged changed:
                     ShowApproval(changed.Card);
+                    break;
+                case RoundsCardChanged changed:
+                    if (changed.Card is not null || _question is RoundsCardRow)
+                    {
+                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync));
+                    }
+
+                    break;
+                case GateCardChanged changed:
+                    if (changed.Card is not null || _question is GateCardRow)
+                    {
+                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync));
+                    }
+
                     break;
                 case ThreadRemoved:
                     Removed?.Invoke();
@@ -669,6 +687,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return AnswerAsync(approval.Card.RequestSeq, ApprovalAnswer.Deny, text);
         }
 
+        if (_question is GateCardRow { TakesRevise: true } gate && gate.TryTakeAnswer(GateAnswers.Revise))
+        {
+            // Feature 0016, section 5: Send at a gate is Request changes with the text as the feedback.
+            return AnswerGateAsync(gate, GateAnswers.Revise, text);
+        }
+
         return _card is { OffersRetry: true } ? RetryAsync(text) : SendMessageAsync(text);
     }
 
@@ -689,6 +713,52 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             {
                 Composer.Text = string.Empty;
             }
+        });
+    }
+
+    /// <summary>
+    /// A button on a question card (feature 0016). Request changes needs the composer's text as its feedback (DQ-167);
+    /// another of a gate's words carries the text when there is any; a rounds answer carries none.
+    /// </summary>
+    private Task AnswerQuestionAsync(QuestionCardRow row, string word)
+    {
+        if (row is RoundsCardRow)
+        {
+            return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, RoundsCardRow.AnswerOf(word), CancellationToken.None), feedback: null);
+        }
+
+        if (word == GateAnswers.Revise && string.IsNullOrWhiteSpace(Composer.Text))
+        {
+            row.GiveBack(RunSentences.FeedbackNeeded);
+            return Task.CompletedTask;
+        }
+
+        return AnswerGateAsync((GateCardRow)row, word, word == GateAnswers.Stop || string.IsNullOrWhiteSpace(Composer.Text) ? null : Composer.Text);
+    }
+
+    private Task AnswerGateAsync(GateCardRow row, string word, string? feedback) =>
+        Answered(row, () => _services.Threads.AnswerGateAsync(Id, row.Card.RequestSeq, new GateAnswer(word, feedback), CancellationToken.None), feedback);
+
+    /// <summary>
+    /// Sends a card's answer off the UI thread. Taken: the feedback leaves the composer, unless the text changed meanwhile,
+    /// and the card goes when the engine says so. Not taken: the buttons come back with the reason in the card (DQ-172).
+    /// </summary>
+    private async Task Answered(QuestionCardRow row, Func<Task<SendBlock>> answer, string? feedback)
+    {
+        SendBlock block = await Task.Run(answer).ConfigureAwait(false);
+        _services.Ui.Post(() =>
+        {
+            if (block == SendBlock.None)
+            {
+                if (feedback is not null && Composer.Text == feedback)
+                {
+                    Composer.Text = string.Empty;
+                }
+
+                return;
+            }
+
+            row.GiveBack(block == SendBlock.ThreadBusy ? null : RunSentences.ForBlock(block, _services.Providers.Words));
         });
     }
 
@@ -961,7 +1031,33 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>How many rows at the end are cards, which every other row goes above.</summary>
-    private int CardRows => (_card is null ? 0 : 1) + (_approval is null ? 0 : 1);
+    private int CardRows => (_card is null ? 0 : 1) + (_approval is null ? 0 : 1) + (_question is null ? 0 : 1);
+
+    /// <summary>
+    /// Shows a workflow's question card (feature 0016: the rounds or the sign-off card) as the last row, in place of any
+    /// before it, or removes it when null. The screen reader is told once when one appears where none was.
+    /// </summary>
+    private void ShowQuestion(QuestionCardRow? row)
+    {
+        bool appears = _question is null && row is not null;
+        if (_question is not null)
+        {
+            RemoveCardRow(_question);
+        }
+
+        _question = row;
+        Composer.IsGateNote = row is GateCardRow { TakesRevise: true };
+        if (row is null)
+        {
+            return;
+        }
+
+        Rows.Add(row);
+        if (appears)
+        {
+            Announced?.Invoke(RunSentences.WorkflowWaiting);
+        }
+    }
 
     private void RemoveCardRow(TranscriptRow card)
     {

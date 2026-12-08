@@ -288,12 +288,12 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_workflow_with_a_block_not_run_yet_is_refused_and_nothing_is_made()
     {
         // Section 3: a stale menu cannot start what 4b runs.
-        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - id: ok\n    gate: { show: [developer.summary] }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "gated.yml"), "name: Gated\nsteps:\n  - agent: developer\n  - id: tests\n    run: dotnet test\n");
         await _fixture.StartAsync();
 
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, Scratchpad, "workflow:gated", Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a gate block, which this version of Saffron can't run yet.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldEndWith("line 4: Uses a run block, which this version of Saffron can't run yet.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Column("SELECT count(*) FROM thread_workflow").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();
@@ -643,7 +643,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     public async Task A_workflow_thread_whose_copy_now_uses_a_block_not_run_yet_fails_closed_before_the_provider_starts()
     {
         // Review of 4a, item 1: a copy that parses, with a block 4b runs.
-        byte[] gated = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: ok\n    gate: { show: [developer.summary] }\n");
+        byte[] gated = System.Text.Encoding.UTF8.GetBytes("name: Cycle\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: tests\n    run: dotnet test\n");
         ThreadId thread = await RunThenChangeTheCopyAsync($"UPDATE definition_content SET bytes = X'{Convert.ToHexString(gated)}' WHERE hash = (SELECT hash FROM thread_workflow)");
 
         await SendAndWaitForFailedAsync(thread);

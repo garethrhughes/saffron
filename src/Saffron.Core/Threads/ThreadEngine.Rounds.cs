@@ -89,6 +89,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         RoundsUndo undo;
         long firstSeq;
+        string? withdrawn;
         List<ThreadItem> shown = [];
         using (entry.Enter())
         {
@@ -111,6 +112,8 @@ internal sealed partial class ThreadEngine
 
             undo = new RoundsUndo(entry, workflow);
             firstSeq = entry.NextSeq;
+            withdrawn = entry.QuestionNotification;
+            entry.QuestionNotification = null;
             List<WriteOp> ops = [];
             if (caller == RoundsCaller.Answer)
             {
@@ -152,17 +155,7 @@ internal sealed partial class ThreadEngine
                 {
                     AppendWalk(entry, walk, stepExecutionId: null, ops);
                     ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                    if (walk.Stop == WalkStop.Fail)
-                    {
-                        shown.Add(FailRoundsExhausted(entry, stepExecutionId: null, ops));
-                    }
-
-                    (ThreadState to, ThreadStateReason reason) = walk.Stop switch
-                    {
-                        WalkStop.Ask => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
-                        WalkStop.Fail => (ThreadState.Failed, ThreadStateReason.None),
-                        _ => (ThreadState.Done, ThreadStateReason.None),
-                    };
+                    (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, stepExecutionId: null, ops, shown);
                     SetRestingState(entry, from, to, reason, ops);
                 }
             }
@@ -189,34 +182,20 @@ internal sealed partial class ThreadEngine
                 turn.Dispose();
             }
 
-            throw;
+            // Feature 0016, stream B: the caller is told the answer was not saved, as a block, not an exception.
+            return SendBlock.NotSaved;
         }
 
-        ThreadRow row;
+        // Shown once stored, in one batch; an observer that subscribed after the seqs were given out read the rows from the store.
+        ThreadRow row = ShowAnswered(entry, undo, shown, firstSeq, turn);
         bool failed;
         using (entry.Enter())
         {
-            // Shown once stored, in one batch; an observer that subscribed after the seqs were given out read the rows from the store.
-            List<ThreadDelta> changes = [];
-            if (undo.HadFailure || entry.Failure is not null)
-            {
-                changes.Add(new FailureChanged(entry.Failure));
-            }
-
-            changes.Add(new HeaderChanged(Header(entry)));
-            changes.Add(new ComposerChanged(Composer(entry)));
-            foreach (ThreadSubscription subscriber in entry.Subscribers)
-            {
-                subscriber.Post(shown.Count > 0 && subscriber.Watermark < firstSeq ? [new ItemsAppended(shown), .. changes] : changes);
-            }
-
             failed = entry.Failure is not null;
-            row = entry.Row;
-            if (turn is not null && !lifecycle.IsReady)
-            {
-                turn.Stop(StopReason.Pause);
-            }
         }
+
+        Withdraw(withdrawn);
+        NotifyQuestion(entry);
 
         // Logged once the store holds the move (review of stream A, nit).
         string word = RoundsWord(caller == RoundsCaller.Answer ? answer : RoundsAnswer.OneMoreRound);
@@ -236,13 +215,19 @@ internal sealed partial class ThreadEngine
         return SendBlock.None;
     }
 
-    /// <summary>What a move of a thread whose rounds ran out changes, as it was before, to put back when the store refuses it.</summary>
+    /// <summary>
+    /// What a move of a thread at rest at a workflow's question (a loop whose rounds ran out, or a gate) changes, as it was
+    /// before, to put back when the store refuses it.
+    /// </summary>
     private sealed class RoundsUndo(ThreadEntry entry, ThreadWorkflow workflow)
     {
         private readonly WorkflowMemory _memory = new(workflow);
         private readonly ThreadState _state = entry.State;
         private readonly ThreadStateReason _reason = entry.Reason;
         private readonly FailureCard? _failure = entry.Failure;
+        private readonly GateCard? _gate = entry.GateCard;
+        private readonly string? _gateExecution = entry.GateExecution;
+        private readonly string? _notification = entry.QuestionNotification;
 
         /// <summary>The thread had a card, which the stored move takes away.</summary>
         public bool HadFailure => _failure is not null;
@@ -253,6 +238,9 @@ internal sealed partial class ThreadEngine
             entry.State = _state;
             entry.Reason = _reason;
             entry.Failure = _failure;
+            entry.GateCard = _gate;
+            entry.GateExecution = _gateExecution;
+            entry.QuestionNotification = _notification;
             entry.Turn = null;
         }
     }

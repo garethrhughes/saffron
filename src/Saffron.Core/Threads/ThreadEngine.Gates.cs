@@ -1,0 +1,342 @@
+using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Definitions;
+using Saffron.Core.Providers;
+using Saffron.Core.Storage;
+using Saffron.Core.Workflows;
+
+namespace Saffron.Core.Threads;
+
+/// <summary>
+/// Feature 0016, section 5: a workflow's <c>gate</c>. The thread waits <c>needs_you</c> (<c>gate</c>) with a <c>request</c> and
+/// the sign-off card; each answer is a <c>decision</c>, the gate's output <c>{ decision, feedback }</c> on its
+/// <c>step_finished</c>, and the cursor's advance, in one command. Also the cards and the notification of a workflow's own
+/// questions (the gate and a loop's rounds, section 4).
+/// </summary>
+internal sealed partial class ThreadEngine
+{
+    /// <summary>A start refused because the first step its walk reaches is a gate (feature 0016, as built: no step has run to sign off).</summary>
+    private const string GateFirst = "This workflow asks for your sign-off before any step has run.";
+
+    /// <summary>The declared types of a gate's output, for its returned block.</summary>
+    private static readonly IReadOnlyDictionary<string, string> GateOutputTypes =
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["decision"] = "one_of", ["feedback"] = "text" };
+
+    public Task<SendBlock> AnswerGateAsync(ThreadId thread, long requestSeq, GateAnswer answer, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(answer.Decision);
+        if (answer.Decision == GateAnswers.Revise && string.IsNullOrWhiteSpace(answer.Feedback))
+        {
+            throw new ArgumentException("Request changes needs the user's feedback.", nameof(answer));
+        }
+
+        ThreadEntry? entry = catalog.Find(thread);
+        return entry is null
+            ? Task.FromResult(SendBlock.ThreadBusy)
+            : Task.Run(() => AnswerGateCoreAsync(entry, requestSeq, answer, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// The answer to the gate that waits (section 5): shown, logged and run only once the store holds its command; a command
+    /// the store refuses puts memory back as it was and returns <see cref="SendBlock.NotSaved"/>, as a rounds answer does.
+    /// </summary>
+    private async Task<SendBlock> AnswerGateCoreAsync(ThreadEntry entry, long requestSeq, GateAnswer answer, CancellationToken cancellationToken)
+    {
+        bool stops = answer.Decision == GateAnswers.Stop;
+
+        // Stop runs nothing, so the provider is not checked for it.
+        (RuntimeApproval? approval, SendBlock block) = stops ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
+        string? feedback = string.IsNullOrWhiteSpace(answer.Feedback) ? null : answer.Feedback;
+        ActiveTurn? turn = null;
+        string sent = string.Empty;
+        string stepExecutionId = string.Empty;
+        RunId runId = default;
+        ValueTask written;
+        RoundsUndo undo;
+        long firstSeq;
+        string? withdrawn;
+        List<ThreadItem> shown = [];
+        using (entry.Enter())
+        {
+            if (entry.Deleted || entry.Turn is not null || entry is not { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate, GateCard: GateCard card }
+                || card.RequestSeq != requestSeq || entry.Workflow is not { Gate: GateBlock gate } workflow
+                || !(stops || gate.Answers.Contains(answer.Decision, StringComparer.Ordinal)))
+            {
+                return SendBlock.ThreadBusy;
+            }
+
+            JsonElement output = GateOutput(answer.Decision, feedback);
+            Walk? walk = stops ? null : workflow.AfterGate(output);
+            if (walk is { Stop: WalkStop.Step } && block != SendBlock.None)
+            {
+                return block;
+            }
+
+            ThreadState from = entry.State;
+            undo = new RoundsUndo(entry, workflow);
+            firstSeq = entry.NextSeq;
+            string? gateExecution = entry.GateExecution;
+            withdrawn = entry.QuestionNotification;
+            List<WriteOp> ops = [];
+            DecisionPayload decision = new(
+                CallId: null, requestSeq, answer.Decision, Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: feedback?.Length ?? 0, Note: null, WorkflowDecisions.Gate);
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), gateExecution)));
+            StepFinishedPayload finished = new(StepOutcomes.Completed, output, GateOutputTypes, Step: gate.StepId);
+            StoredEvent gateEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), gateExecution);
+            ops.Add(new AppendEvent(gateEnd));
+            if (EventProjection.ReturnedOf(gateEnd.Seq, finished) is ReturnedItem returned)
+            {
+                shown.Add(returned);
+            }
+
+            // The card goes only once the store holds the answer (below).
+            entry.GateCard = null;
+            entry.GateExecution = null;
+            entry.QuestionNotification = null;
+            workflow.ApplyGate(walk, output);
+            if (walk is null)
+            {
+                // Stop: the gate's output is written and the thread stops at the gate; a later message goes to the step
+                // that ran last, and the gate asks again when its turn ends (as built).
+                SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+            }
+            else if (walk.Stop == WalkStop.Step)
+            {
+                turn = new ActiveTurn(new CancellationTokenSource()) { Approval = approval };
+                entry.Turn = turn;
+                entry.State = ThreadState.Working;
+                entry.Reason = ThreadStateReason.None;
+                PrepareStep(entry, begins: true, ops);
+                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                sent = workflow.Compose();
+                (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: sent.Length, walked: walk);
+                ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
+                shown.Add(workflow.Header!);
+            }
+            else
+            {
+                AppendWalk(entry, walk, gateExecution, ops);
+                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                (ThreadState to, ThreadStateReason reason) = RestAfterWalk(entry, workflow, walk, gateExecution, ops, shown);
+                SetRestingState(entry, from, to, reason, ops);
+            }
+
+            written = Queue(new WriteCommand(ops, Flush: true));
+        }
+
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+        {
+            StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            using (entry.Enter())
+            {
+                undo.Apply();
+                PrepareStep(entry, begins: false, ops: null);
+            }
+
+            if (turn is not null)
+            {
+                turn.MarkDone();
+                turn.Dispose();
+            }
+
+            return SendBlock.NotSaved;
+        }
+
+        ThreadRow row = ShowAnswered(entry, undo, shown, firstSeq, turn);
+        Withdraw(withdrawn);
+        NotifyQuestion(entry);
+
+        // Feature 0016, AC-12: which kind of answer only; never the word a workflow file gave, nor the feedback.
+        GateAnswered(logger, answer.Decision is GateAnswers.Accept or GateAnswers.Revise or GateAnswers.Stop ? answer.Decision : "other");
+        catalog.RowChanged(entry, row);
+        if (turn is not null)
+        {
+            ActiveTurn running = turn;
+            _ = Task.Run(() => RunTurnAsync(entry, running, sent, stepExecutionId, runId), CancellationToken.None);
+        }
+
+        return SendBlock.None;
+    }
+
+    /// <summary>
+    /// Shows a stored answer to a workflow's question, in one batch: the rows it wrote, the cards, the header and the composer.
+    /// An observer that subscribed after the seqs were given out read the rows from the store. Returns the thread's row.
+    /// </summary>
+    private ThreadRow ShowAnswered(ThreadEntry entry, RoundsUndo undo, List<ThreadItem> shown, long firstSeq, ActiveTurn? turn)
+    {
+        using (entry.Enter())
+        {
+            List<ThreadDelta> changes = [];
+            if (undo.HadFailure || entry.Failure is not null)
+            {
+                changes.Add(new FailureChanged(entry.Failure));
+            }
+
+            changes.Add(new RoundsCardChanged(RoundsCardOf(entry)));
+            changes.Add(new GateCardChanged(entry.GateCard));
+            changes.Add(new HeaderChanged(Header(entry)));
+            changes.Add(new ComposerChanged(Composer(entry)));
+            foreach (ThreadSubscription subscriber in entry.Subscribers)
+            {
+                subscriber.Post(shown.Count > 0 && subscriber.Watermark < firstSeq ? [new ItemsAppended(shown), .. changes] : changes);
+            }
+
+            if (turn is not null && !lifecycle.IsReady)
+            {
+                turn.Stop(StopReason.Pause);
+            }
+
+            return entry.Row;
+        }
+    }
+
+    /// <summary>
+    /// Where a walk that stopped anywhere but at a step leaves the thread, and the writes that go with it (feature 0016): a
+    /// loop that fails, one that asks, a gate that asks, or the end. Under the thread's lock.
+    /// </summary>
+    private (ThreadState State, ThreadStateReason Reason) RestAfterWalk(
+        ThreadEntry entry, ThreadWorkflow workflow, Walk walk, string? stepExecutionId, List<WriteOp> ops, List<ThreadItem> shown)
+    {
+        switch (walk.Stop)
+        {
+            case WalkStop.Fail:
+                shown.Add(FailRoundsExhausted(entry, stepExecutionId, ops));
+                return (ThreadState.Failed, ThreadStateReason.None);
+            case WalkStop.Ask:
+                return (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted);
+            case WalkStop.Gate:
+                EnterGate(entry, workflow, ops);
+                return (ThreadState.NeedsYou, ThreadStateReason.Gate);
+            default:
+                return (ThreadState.Done, ThreadStateReason.None);
+        }
+    }
+
+    /// <summary>
+    /// The gate at the cursor begins (section 5): its <c>step_started</c> (step, path, round, number; no agent or model) and
+    /// its <c>request { kind: gate, step }</c>, and its card. The caller sets the state. Under the thread's lock.
+    /// </summary>
+    private void EnterGate(ThreadEntry entry, ThreadWorkflow workflow, List<WriteOp> ops)
+    {
+        GateBlock gate = workflow.Gate ?? throw new InvalidOperationException("No gate is at the cursor.");
+        WorkflowPlace place = workflow.Place;
+        string execution = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        string run = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        StepStartedPayload started = new(
+            Agent: string.Empty, Model: string.Empty, run, Step: gate.StepId, Path: [.. workflow.Frames.Select(frame => frame.Index)], Round: place.Round, Number: place.Number,
+            Frames: ThreadWorkflow.Stored(workflow.Frames));
+        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepStarted, JsonSerializer.Serialize(started, EventJson.Default.StepStartedPayload), execution)));
+        StoredEvent request = NewEvent(entry, EventKinds.Request, JsonSerializer.Serialize(RequestPayload.ForGate(gate.StepId), EventJson.Default.RequestPayload), execution);
+        ops.Add(new AppendEvent(request));
+        entry.GateExecution = execution;
+        entry.GateCard = GateCardOf(workflow, gate, request.Seq);
+    }
+
+    /// <summary>
+    /// A thread that waited at a gate when the app stopped (section 5): its card again, from its last <c>request</c>. False when
+    /// there is none, and the thread is recovered as any other thread that needed the user.
+    /// </summary>
+    private async Task<bool> LoadGateAsync(ThreadEntry entry, CancellationToken cancellationToken)
+    {
+        if (entry.Workflow is not { Gate: GateBlock gate } workflow)
+        {
+            return false;
+        }
+
+        IReadOnlyList<StoredEvent> asked = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.Request], cancellationToken).ConfigureAwait(false);
+        if (asked.Count == 0 || ReadPayload(asked[0].PayloadJson, EventJson.Default.RequestPayload) is not { Kind: WorkflowDecisions.Gate } request || request.Step != gate.StepId)
+        {
+            return false;
+        }
+
+        entry.GateExecution = asked[0].StepExecutionId;
+        entry.GateCard = GateCardOf(workflow, gate, asked[0].Seq);
+        return true;
+    }
+
+    /// <summary>The sign-off card (section 5; DQ-10): each shown field as the returned block draws it, read from the outputs now.</summary>
+    private static GateCard GateCardOf(ThreadWorkflow workflow, GateBlock gate, long requestSeq) =>
+        new(requestSeq, gate.StepId, [.. gate.Show.Select(shown => EventProjection.ShownField(shown.ToString(), TypeOf(workflow, shown), workflow.Resolve(shown)))], gate.Answers);
+
+    /// <summary>The declared type of the field <paramref name="reference"/> names: from its agent's <c>returns:</c>, or a gate's own.</summary>
+    private static string? TypeOf(ThreadWorkflow workflow, Reference reference) =>
+        workflow.Definition.AllBlocks().FirstOrDefault(block => block.Id == reference.Name) switch
+        {
+            AgentBlock step when workflow.Agents.TryGetValue(step.Agent, out ThreadAgent? agent) =>
+                ReturnedJson.TypesOf(agent.Returns).GetValueOrDefault(string.Join('.', reference.Fields)),
+            GateBlock => GateOutputTypes.GetValueOrDefault(string.Join('.', reference.Fields)),
+            _ => null,
+        };
+
+    /// <summary>A gate's output: <c>{ "decision": word, "feedback": text or null }</c>. Confidential: never logged.</summary>
+    private static JsonElement GateOutput(string decision, string? feedback)
+    {
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("decision", decision);
+            if (feedback is null)
+            {
+                writer.WriteNull("feedback");
+            }
+            else
+            {
+                writer.WriteString("feedback", feedback);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        using JsonDocument document = JsonDocument.Parse(buffer.ToArray());
+        return document.RootElement.Clone();
+    }
+
+    /// <summary>The rounds card while the thread waits for a loop's answer (section 4; WsRounds), or null.</summary>
+    private static RoundsCard? RoundsCardOf(ThreadEntry entry) =>
+        entry is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted, Workflow: { Exhausted: true } workflow }
+            ? new RoundsCard(workflow.Place.Round ?? 0, workflow.ExhaustedLoopAgent())
+            : null;
+
+    /// <summary>
+    /// Sends the notification for a gate or a loop that waits for the user, once (DQ-40: it carries no content from the thread).
+    /// Called once the store holds the state.
+    /// </summary>
+    private void NotifyQuestion(ThreadEntry entry)
+    {
+        string id;
+        using (entry.Enter())
+        {
+            if (entry.Deleted || entry.State != ThreadState.NeedsYou || entry.Reason is not (ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted)
+                || entry.QuestionNotification is not null)
+            {
+                return;
+            }
+
+            id = entry.QuestionNotification = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
+        }
+
+        notifier.NeedsYou(new ThreadId(entry.Id), id);
+    }
+
+    private void Withdraw(string? notificationId)
+    {
+        if (notificationId is not null)
+        {
+            notifier.Withdraw(notificationId);
+        }
+    }
+
+    // Feature 0016, AC-12: accept, revise, stop or other; never a gate's own word, the feedback, a step id or a value.
+    [LoggerMessage(EventId = 1107, Level = LogLevel.Information, Message = "A workflow gate was answered: {Answer}")]
+    private static partial void GateAnswered(ILogger logger, string answer);
+}

@@ -80,11 +80,15 @@ public sealed class FakeThreadService : IThreadService
     }
 
     /// <param name="waiting">Approval cards, oldest first: the first is shown, the rest wait behind it (feature 0003, D-23).</param>
-    public void AddThread(ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null, FailureCard? failure = null, IReadOnlyList<ApprovalCard>? waiting = null)
+    /// <param name="rounds">The rounds card shown (feature 0016, section 4).</param>
+    /// <param name="gate">The sign-off card shown (feature 0016, section 5).</param>
+    public void AddThread(
+        ThreadHeader header, IEnumerable<ThreadItem> items, ComposerState composer, IEnumerable<EventLogRow>? events = null, FailureCard? failure = null,
+        IReadOnlyList<ApprovalCard>? waiting = null, RoundsCard? rounds = null, GateCard? gate = null)
     {
         lock (_gate)
         {
-            Record record = new(_gate, header, [.. items], composer, [.. events ?? []]) { Failure = failure };
+            Record record = new(_gate, header, [.. items], composer, [.. events ?? []]) { Failure = failure, Rounds = rounds, Gate = gate };
             record.Waiting.AddRange(waiting ?? []);
             record.Approval = record.Waiting.Count == 0 ? null : record.Waiting[0] with { MoreWaiting = record.Waiting.Count - 1 };
             _threads[header.Id] = record;
@@ -535,6 +539,11 @@ public sealed class FakeThreadService : IThreadService
         lock (_gate)
         {
             _sends.Add(new SendCall(thread, text));
+            if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
+            {
+                return Task.FromResult(refused);
+            }
+
             if (!_threads.TryGetValue(thread, out Record? record))
             {
                 return Task.FromResult(SendBlock.None);
@@ -625,15 +634,54 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>Every answer to a rounds-exhausted thread, in order (feature 0016, section 4).</summary>
     public IReadOnlyList<(ThreadId Thread, RoundsAnswer Answer)> RoundsAnswers => Snapshot(_roundsAnswers);
 
-    /// <summary>Records the answer; the card that asks for it is stream B's (feature 0016, section 4).</summary>
+    /// <summary>
+    /// What the next message or answer to a workflow's question returns (feature 0016, stream B), then None again: NotSaved
+    /// stands for a write the store refused. Nothing changes when it is not None.
+    /// </summary>
+    public SendBlock NextAnswerBlock { get; set; }
+
+    /// <summary>Records the answer and takes the rounds card away, unless <see cref="NextAnswerBlock"/> refuses it (feature 0016, section 4).</summary>
     public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             _roundsAnswers.Add((thread, answer));
+            if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
+            {
+                return Task.FromResult(refused);
+            }
         }
 
+        Publish(thread, new RoundsCardChanged(null));
         return Task.FromResult(SendBlock.None);
+    }
+
+    private readonly List<(ThreadId Thread, long RequestSeq, GateAnswer Answer)> _gateAnswers = [];
+
+    /// <summary>Every answer to a gate, in order (feature 0016, section 5).</summary>
+    public IReadOnlyList<(ThreadId Thread, long RequestSeq, GateAnswer Answer)> GateAnswers => Snapshot(_gateAnswers);
+
+    /// <summary>Records the answer and takes the sign-off card away, unless <see cref="NextAnswerBlock"/> refuses it (feature 0016, section 5).</summary>
+    public Task<SendBlock> AnswerGateAsync(ThreadId thread, long requestSeq, GateAnswer answer, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _gateAnswers.Add((thread, requestSeq, answer));
+            if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
+            {
+                return Task.FromResult(refused);
+            }
+        }
+
+        Publish(thread, new GateCardChanged(null));
+        return Task.FromResult(SendBlock.None);
+    }
+
+    private SendBlock TakeAnswerBlock()
+    {
+        SendBlock block = NextAnswerBlock;
+        NextAnswerBlock = SendBlock.None;
+        return block;
     }
 
     private readonly List<AnswerCall> _answers = [];
@@ -835,6 +883,12 @@ public sealed class FakeThreadService : IThreadService
         /// <summary>The card shown, which <see cref="ApprovalChanged"/> sets.</summary>
         public ApprovalCard? Approval { get; set; }
 
+        /// <summary>The rounds card shown (feature 0016, section 4).</summary>
+        public RoundsCard? Rounds { get; set; }
+
+        /// <summary>The sign-off card shown (feature 0016, section 5).</summary>
+        public GateCard? Gate { get; set; }
+
         /// <summary>Every request still waiting, oldest first; the head is the card shown.</summary>
         public List<ApprovalCard> Waiting { get; } = [];
 
@@ -850,7 +904,7 @@ public sealed class FakeThreadService : IThreadService
         public ThreadSnapshot Snapshot(int newestItems)
         {
             ThreadItem[] newest = [.. Items.TakeLast(newestItems)];
-            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure, Approval, ChangesNotRecorded);
+            return new ThreadSnapshot(Header, newest, newest.Length == 0 ? 0 : newest[0].Seq, Items.Count > newest.Length, Composer, Failure, Approval, ChangesNotRecorded, Rounds, Gate);
         }
 
         public void Apply(ThreadDelta delta)
@@ -865,6 +919,14 @@ public sealed class FakeThreadService : IThreadService
                     Failure = reset.Snapshot.Failure;
                     Approval = reset.Snapshot.Approval;
                     ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
+                    Rounds = reset.Snapshot.Rounds;
+                    Gate = reset.Snapshot.Gate;
+                    break;
+                case RoundsCardChanged changed:
+                    Rounds = changed.Card;
+                    break;
+                case GateCardChanged changed:
+                    Gate = changed.Card;
                     break;
                 case ChangesRecordingChanged changed:
                     ChangesNotRecorded = changed.NotRecorded;

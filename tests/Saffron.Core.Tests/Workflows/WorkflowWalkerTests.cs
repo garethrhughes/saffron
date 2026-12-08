@@ -264,6 +264,37 @@ public sealed class WorkflowWalkerTests
         walker.Place([new Frame(0, Round: 1)]).ShouldBeNull();
     }
 
+    [Fact]
+    public void A_walk_that_reaches_a_gate_stops_at_it_and_a_walk_from_the_gate_goes_on()
+    {
+        // Feature 0016, section 5: a gate is a step the user answers; the walker stops there and the runner asks.
+        WorkflowWalker walker = Walker("""
+            name: Gated
+            steps:
+              - loop:
+                  until: brief_ok.decision == "accept"
+                  max_rounds: 3
+                  steps:
+                    - agent: architect
+                    - id: brief_ok
+                      gate:
+                        show: [architect.plan]
+              - agent: developer
+            """);
+
+        Walk toGate = walker.Advance([new Frame(0, Round: 1), new Frame(0)], _values);
+        toGate.ShouldBe(new Walk([new Frame(0, Round: 1), new Frame(1)], [], WalkStop.Gate), WalkComparer.Instance);
+        walker.Place(toGate.Frames).ShouldBe(new WorkflowPlace(PlaceKind.Gate, "brief_ok", 2, 1));
+        walker.GateAt(toGate.Frames)!.StepId.ShouldBe("brief_ok");
+        walker.StepAt(toGate.Frames).ShouldBeNull();
+
+        _values.Set("brief_ok", """{"decision":"revise","feedback":"Shorter."}""");
+        walker.Advance(toGate.Frames, _values).Frames.ShouldBe([new Frame(0, Round: 2), new Frame(0)]);
+        _values.Set("brief_ok", """{"decision":"accept","feedback":null}""");
+        walker.Advance(toGate.Frames, _values).ShouldBe(
+            new Walk([new Frame(1)], [new ConditionEvaluated([new Frame(0)], WorkflowWalker.UntilKind, true, 1)], WalkStop.Step), WalkComparer.Instance);
+    }
+
     private static WorkflowWalker Walker(string yaml) => new(WorkflowParser.Parse(Yaml, "flow.yml", yaml));
 
     /// <summary>Returned JSON by step id, as the runner holds the latest of each.</summary>

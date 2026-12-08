@@ -1,0 +1,182 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Threads;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>How a question card's button is drawn (WsRounds; ThreadCards, DQ-10).</summary>
+public enum QuestionButtonLook
+{
+    /// <summary>The primary fill, padding 7 by 12, 13px semibold: the rounds card's One more round.</summary>
+    Primary,
+
+    /// <summary>The primary fill behind a 1px clear border, padding 6 by 12, 13px medium: the gate card's Approve.</summary>
+    PrimaryBordered,
+
+    /// <summary>The raised surface with a 1px border, padding 6 by 12, 13px medium.</summary>
+    Raised,
+
+    /// <summary>No fill and no border, title ink, padding 6 by 12, 13px medium: the gate card's Stop.</summary>
+    Ghost,
+}
+
+/// <summary>One button of a question card: the word its answer is written with, the label drawn, and its look.</summary>
+public sealed record QuestionButton(string Word, string Label, QuestionButtonLook Look, IAsyncRelayCommand Command);
+
+/// <summary>
+/// A card that asks the user how a workflow goes on (feature 0016): the rounds card (section 4) and the sign-off card
+/// (section 5). The last row of the transcript, like the approval card: no sequence number of its own. It takes one
+/// answer: once a button is pressed every button is disabled, and the pressed one spins, until the engine takes the card
+/// away. An answer the engine did not take gives the buttons back, with a line saying why (DQ-167, DQ-172).
+/// </summary>
+public abstract partial class QuestionCardRow : TranscriptRow
+{
+    private readonly Func<QuestionCardRow, string, Task> _answer;
+
+    /// <param name="answer">What a button does: the thread reads the composer, calls the engine, and says what it refused.</param>
+    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer)
+        : base(long.MaxValue)
+    {
+        _answer = answer;
+        IsPending = true;
+    }
+
+    public abstract string Title { get; }
+
+    /// <summary>The card is a group named by its title.</summary>
+    public string AccessibleName => Title;
+
+    /// <summary>The sentence under the title; empty when there is none.</summary>
+    public virtual string Body => string.Empty;
+
+    public bool HasBody => Body.Length > 0;
+
+    /// <summary>The fields shown, as the returned block draws them; empty when there are none.</summary>
+    public virtual IReadOnlyList<ReturnedFieldRow> Fields => [];
+
+    /// <summary>At the right of the buttons; empty when nothing is drawn there.</summary>
+    public virtual string FillerText => string.Empty;
+
+    /// <summary>The buttons, in the order drawn.</summary>
+    public IReadOnlyList<QuestionButton> Buttons { get; private set; } = [];
+
+    /// <summary>True until one answer has been sent, or since the engine refused the last one.</summary>
+    [ObservableProperty]
+    public partial bool IsPending { get; private set; }
+
+    /// <summary>The word of the answer sent, whose button spins until the card goes; null before.</summary>
+    [ObservableProperty]
+    public partial string? Pressed { get; private set; }
+
+    /// <summary>Why the last answer was not taken (DQ-167, DQ-172), in the card's own line; null when there is nothing to say.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProblem))]
+    public partial string? Problem { get; private set; }
+
+    public bool HasProblem => Problem is not null;
+
+    /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer is already on its way.</summary>
+    public bool TryTakeAnswer(string word)
+    {
+        if (!IsPending)
+        {
+            return false;
+        }
+
+        IsPending = false;
+        Pressed = word;
+        Problem = null;
+        return true;
+    }
+
+    /// <summary>The answer was not taken: the buttons come back, with <paramref name="problem"/> said in the card.</summary>
+    public void GiveBack(string? problem)
+    {
+        IsPending = true;
+        Pressed = null;
+        Problem = problem;
+    }
+
+    protected void SetButtons(IEnumerable<(string Word, string Label, QuestionButtonLook Look)> buttons) =>
+        Buttons = [.. buttons.Select(button => new QuestionButton(button.Word, button.Label, button.Look, Command(button.Word)))];
+
+    private AsyncRelayCommand Command(string word)
+    {
+        AsyncRelayCommand command = new(() => TryTakeAnswer(word) ? _answer(this, word) : Task.CompletedTask, () => IsPending);
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IsPending))
+            {
+                command.NotifyCanExecuteChanged();
+            }
+        };
+        return command;
+    }
+}
+
+/// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
+public sealed class RoundsCardRow : QuestionCardRow
+{
+    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer)
+        : base(answer)
+    {
+        Card = card;
+        SetButtons(
+        [
+            (nameof(RoundsAnswer.OneMoreRound), RunSentences.OneMoreRound, QuestionButtonLook.Primary),
+            (nameof(RoundsAnswer.Accept), RunSentences.AcceptAsItIs, QuestionButtonLook.Raised),
+            (nameof(RoundsAnswer.Stop), RunSentences.Stop, QuestionButtonLook.Raised),
+        ]);
+    }
+
+    public RoundsCard Card { get; }
+
+    public override string Title => RunSentences.RoundsTitle(Card.Rounds, Card.Agent);
+
+    public override string Body => RunSentences.RoundsBody;
+
+    /// <summary>The answer a button's word stands for.</summary>
+    public static RoundsAnswer AnswerOf(string word) => Enum.Parse<RoundsAnswer>(word);
+}
+
+/// <summary>
+/// The sign-off card (feature 0016, section 5; ThreadCards, DQ-10): "Your sign-off: " and the gate's id, each shown
+/// field, then Approve, Request changes, any other word the gate lists (DQ-164), and Stop, which every gate takes.
+/// </summary>
+public sealed class GateCardRow : QuestionCardRow
+{
+    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer)
+        : base(answer)
+    {
+        Card = card;
+        Fields = [.. card.Shown.Select(field => new ReturnedFieldRow(field))];
+        List<(string, string, QuestionButtonLook)> buttons = [];
+        if (card.Answers.Contains(GateAnswers.Accept, StringComparer.Ordinal))
+        {
+            buttons.Add((GateAnswers.Accept, RunSentences.Approve, QuestionButtonLook.PrimaryBordered));
+        }
+
+        if (card.Answers.Contains(GateAnswers.Revise, StringComparer.Ordinal))
+        {
+            buttons.Add((GateAnswers.Revise, RunSentences.RequestChanges, QuestionButtonLook.Raised));
+        }
+
+        // DQ-164 (placeholder): another word is a raised button with the word.
+        buttons.AddRange(card.Answers
+            .Where(word => word is not (GateAnswers.Accept or GateAnswers.Revise or GateAnswers.Stop))
+            .Select(word => (word, word, QuestionButtonLook.Raised)));
+        buttons.Add((GateAnswers.Stop, RunSentences.Stop, QuestionButtonLook.Ghost));
+        SetButtons(buttons);
+    }
+
+    public GateCard Card { get; }
+
+    public override string Title => RunSentences.GateTitle(Card.Step);
+
+    public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
+
+    public override string FillerText => RunSentences.WorkflowPaused;
+
+    /// <summary>True when Send from the composer is Request changes with its text.</summary>
+    public bool TakesRevise => Card.Answers.Contains(GateAnswers.Revise, StringComparer.Ordinal);
+}

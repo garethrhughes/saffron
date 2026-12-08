@@ -116,7 +116,11 @@ internal sealed partial class ThreadEngine(
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
             bool awaitsRounds = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.RoundsExhausted } && entry.Workflow is { Exhausted: true };
-            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds))
+
+            // Section 5: a gate waits for its answer across a restart too, with its card again.
+            bool awaitsGate = record is { State: ThreadState.NeedsYou, Reason: ThreadStateReason.Gate } && cutOff.Count == 0
+                && await LoadGateAsync(entry, cancellationToken).ConfigureAwait(false);
+            if (cutOff.Count > 0 || record.State is ThreadState.Working || (record.State is ThreadState.NeedsYou && !awaitsRounds && !awaitsGate))
             {
                 await RecoverAsync(entry, cutOff, cancellationToken).ConfigureAwait(false);
                 recovered++;
@@ -1621,6 +1625,10 @@ internal sealed partial class ThreadEngine(
                 walk = null;
             }
 
+            // Feature 0016, section 5: a turn that completes while the cursor waits at a gate (a message after the gate's Stop)
+            // ends with the gate asking again.
+            bool asksAgain = walk is null && between is null && end is Completed && entry.Workflow is { Running: null, Gate: not null };
+
             entry.DeniedTails.Clear();
             if (entry.Live is not null)
             {
@@ -1641,7 +1649,8 @@ internal sealed partial class ThreadEngine(
                 // Feature 0016, section 4: on_exhausted ask waits for the user's answer; fail fails the thread, retryably.
                 Workflows.WalkStop.Ask => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
                 Workflows.WalkStop.Fail => (ThreadState.Failed, ThreadStateReason.None),
-                _ => (to, reason),
+                Workflows.WalkStop.Gate => (ThreadState.NeedsYou, ThreadStateReason.Gate),
+                _ => asksAgain ? (ThreadState.NeedsYou, ThreadStateReason.Gate) : (to, reason),
             };
             if (end is Failed failed)
             {
@@ -1689,13 +1698,26 @@ internal sealed partial class ThreadEngine(
                 }
                 else
                 {
-                    MarkHeader(entry, end switch { Completed => StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
+                    // Feature 0016, section 5: a step that goes on to a gate hands off to it.
+                    bool toGate = walk is { Stop: Workflows.WalkStop.Gate };
+                    MarkHeader(entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
                     if (end is Completed { Returned: JsonElement output } && walk is not null)
                     {
                         // Feature 0016: the walk's conditions and skips and the cursor, in the same command as the step's end.
                         workflow.Apply(walk, output);
                         AppendWalk(entry, walk, stepExecutionId, ops);
+                        if (toGate)
+                        {
+                            HandoffPayload handoff = new(running.StepId, workflow.Gate!.StepId);
+                            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(handoff, EventJson.Default.HandoffPayload), stepExecutionId)));
+                        }
+
                         ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                        if (toGate)
+                        {
+                            EnterGate(entry, workflow, ops);
+                        }
+
                         if (walk.Stop == Workflows.WalkStop.Fail)
                         {
                             Post(entry, new ItemsAppended([FailRoundsExhausted(entry, stepExecutionId, ops)]));
@@ -1706,12 +1728,27 @@ internal sealed partial class ThreadEngine(
                 }
             }
 
+            if (asksAgain)
+            {
+                EnterGate(entry, entry.Workflow!, ops);
+            }
+
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
             ops.Add(new UpdateThreadState(entry.Id, to, reason, time.GetUtcNow()));
             entry.State = to;
             entry.Reason = reason;
             entry.Turn = null;
             OweAfterTurnSnapshot(entry, turn);
+            if (RoundsCardOf(entry) is RoundsCard rounds)
+            {
+                Post(entry, new RoundsCardChanged(rounds));
+            }
+
+            if (entry.GateCard is GateCard gateCard)
+            {
+                Post(entry, new GateCardChanged(gateCard));
+            }
+
             Post(entry, new HeaderChanged(Header(entry)));
             Post(entry, new ComposerChanged(Composer(entry)));
             row = entry.Row;
@@ -1751,7 +1788,11 @@ internal sealed partial class ThreadEngine(
             // The end of the turn could not be written. The thread shows as it is in memory; at the next start
             // the store still says working, and recovery ends it as failed and retryable.
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
+            return;
         }
+
+        // Feature 0016: a gate or a loop that asks, once the store holds it (DQ-40).
+        NotifyQuestion(entry);
     }
 
     /// <summary>
@@ -1779,6 +1820,8 @@ internal sealed partial class ThreadEngine(
         ComposerState composer;
         FailureCard? failure;
         ApprovalCard? approval;
+        RoundsCard? rounds;
+        GateCard? gate;
         HashSet<long> waiting;
         AgentMessageItem? live;
         long watermark;
@@ -1792,6 +1835,8 @@ internal sealed partial class ThreadEngine(
             composer = Composer(entry);
             failure = entry.Failure;
             approval = CardOf(entry);
+            rounds = RoundsCardOf(entry);
+            gate = entry.GateCard;
             waiting = [.. entry.Pending.Select(pending => pending.CallSeq)];
             live = entry.Live?.Snapshot();
 
@@ -1834,7 +1879,7 @@ internal sealed partial class ThreadEngine(
                     }
                 }
 
-                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded))]);
+                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded, rounds, gate))]);
                 subscription.MarkSent();
             }
             else

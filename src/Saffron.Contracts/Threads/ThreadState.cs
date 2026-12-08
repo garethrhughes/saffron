@@ -68,9 +68,11 @@ public enum RunErrorKind
 /// Why the composer cannot send right now. AwaitingApproval: a call waits for the user; SendAsync refuses with it,
 /// and the UI routes Send to AnswerAsync as a Deny with the text as the note (feature 0003, section 6.2).
 /// ProjectMissing, WorktreeFailed, BaseBranchGone and IsolationNotChecked: feature 0004, sections 2.5, 4.1 and 7.4.
+/// NotSaved: the store refused the write that would have taken the message or answer (feature 0016, stream B); nothing
+/// changed, and the same can be sent again.
 /// </summary>
 public enum SendBlock
 {
     None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted, AwaitingApproval,
-    ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked,
+    ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked, NotSaved,
 }

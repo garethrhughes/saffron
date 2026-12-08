@@ -50,6 +50,7 @@ public static class RunSentences
         SendBlock.WorktreeFailed => "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.",
         SendBlock.BaseBranchGone => "That base branch no longer exists. Choose another one.",
         SendBlock.IsolationNotChecked => $"Saffron hasn't yet checked that {words.Runtime} ignores a project's own settings. See Providers in Settings.",
+        SendBlock.NotSaved => NotSaved,
         _ => null,
     };
 
@@ -58,7 +59,56 @@ public static class RunSentences
     /// could not be made and a base that went are fixed in the form itself (feature 0004).
     /// </summary>
     public static bool BlockLeadsToProviders(SendBlock block) => block is not (SendBlock.None or SendBlock.ThreadBusy or SendBlock.AwaitingApproval
-        or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone);
+        or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.BaseBranchGone or SendBlock.NotSaved);
+
+    /// <summary>
+    /// Feature 0016, stream B. PLACEHOLDER (DQ-172): what the composer or a card says when Saffron could not save the
+    /// answer or the message, and nothing happened; the user can send it again.
+    /// </summary>
+    public const string NotSaved = "Saffron couldn't save that, so nothing happened. Try again.";
+
+    /// <summary>The rounds card's buttons (WsRounds). "Take over in the terminal" is not drawn until slice 7.</summary>
+    public const string OneMoreRound = "One more round";
+    public const string AcceptAsItIs = "Accept as it is";
+    public const string Stop = "Stop";
+
+    /// <summary>The rounds card's sentence (WsRounds).</summary>
+    public const string RoundsBody = "The workflow is set to ask you when rounds run out. Your choice applies to this thread only.";
+
+    private static readonly string[] CountWords = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+
+    /// <summary>
+    /// The rounds card's title, from fixed words and the agent's name only (WsRounds: "Three rounds used, and the reviewer
+    /// still has one finding"). PLACEHOLDER (DQ-166): the frame's ending is the reviewer's own summary, which a general
+    /// condition does not give.
+    /// </summary>
+    public static string RoundsTitle(int rounds, string? agent)
+    {
+        string count = rounds >= 0 && rounds < CountWords.Length ? CountWords[rounds] : rounds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string used = $"{count} {(rounds == 1 ? "round" : "rounds")} used";
+        return agent is null
+            ? $"{used}, and the loop's condition still isn't met"
+            : $"{used}, and the {agent} still hasn't met the loop's condition";
+    }
+
+    /// <summary>The sign-off card's title (ThreadCards, DQ-10): "Your sign-off: " and the gate's id.</summary>
+    public static string GateTitle(string step) => $"Your sign-off: {step}";
+
+    /// <summary>The sign-off card's buttons (ThreadCards, DQ-10).</summary>
+    public const string Approve = "Approve";
+    public const string RequestChanges = "Request changes";
+
+    /// <summary>What a screen reader is told once when a rounds or sign-off card appears (as the approval card's, section 6.3).</summary>
+    public const string WorkflowWaiting = "The workflow is waiting for you";
+
+    /// <summary>The filler at the end of the sign-off card's buttons (ThreadCards).</summary>
+    public const string WorkflowPaused = "The workflow is paused";
+
+    /// <summary>PLACEHOLDER (DQ-167): Request changes with nothing in the composer; nothing is sent.</summary>
+    public const string FeedbackNeeded = "Write what should change in the message box, then press Request changes.";
+
+    /// <summary>PLACEHOLDER (DQ-167): the composer's placeholder while a gate waits: sending is Request changes with the text.</summary>
+    public const string GateNotePlaceholder = "Say what should change";
 
     /// <summary>The sentence of an error row in a thread.</summary>
     public static string ForError(RunErrorKind kind, DateTimeOffset? retryAfter, ProviderWords words, TimeZoneInfo zone) => kind switch

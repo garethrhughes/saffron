@@ -148,7 +148,7 @@ public sealed partial class TranscriptRowTemplate
             return rule;
         }
 
-        private static Grid FieldView(ReturnedFieldRow field)
+        public static Grid FieldView(ReturnedFieldRow field)
         {
             Label name = new() { Text = field.Name, Margin = new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0) };
             name.SetDynamicResource(StyleProperty, TextStyles.Mono12);

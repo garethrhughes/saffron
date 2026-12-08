@@ -53,7 +53,12 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
             await view.WaitForAsync(rested => rested.Header is not null);
             view.Header!.Reason.ShouldBe(ThreadStateReason.RoundsExhausted);
             view.Composer!.Block.ShouldBe(SendBlock.AwaitingApproval);
+
+            // Feature 0016, stream B: the WsRounds card, titled from the agent of the step the condition names.
+            view.Rounds.ShouldBe(new RoundsCard(2, "reviewer"));
         }
+
+        _fixture.Notifier.Showing.Count.ShouldBe(1);
 
         _fixture.Column("SELECT json_extract(payload_json, '$.reason') FROM event WHERE kind = 'state_changed' ORDER BY seq DESC LIMIT 1").ShouldBe(["rounds_exhausted"]);
         _fixture.Column("SELECT cursor FROM thread_workflow").ShouldBe(["""{"frames":[{"i":0,"round":2},{"i":2}],"last_ran":[{"i":0,"round":2},{"i":1}]}"""]);
@@ -65,6 +70,21 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         await using ThreadView again = _fixture.Observe(thread);
         await again.WaitForAsync(rested => rested.Header is not null);
         again.Header!.State.ShouldBe(ThreadState.NeedsYou);
+        again.Rounds.ShouldBe(new RoundsCard(2, "reviewer"));
+    }
+
+    [Fact]
+    public async Task An_answer_takes_the_rounds_card_and_its_notification_away()
+    {
+        ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(rested => rested.Rounds is not null);
+
+        (await Threads.AnswerRoundsAsync(thread, RoundsAnswer.Stop, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(rested => rested.Header?.State == ThreadState.Stopped);
+
+        view.Rounds.ShouldBeNull();
+        _fixture.Notifier.Showing.ShouldBeEmpty();
     }
 
     [Fact]
@@ -187,7 +207,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         string cursor = Cursor();
         RefuseNext(EventKinds.Decision, failure);
 
-        await Should.ThrowAsync<Exception>(() => Threads.AnswerRoundsAsync(thread, answer, Token));
+        (await Threads.AnswerRoundsAsync(thread, answer, Token)).ShouldBe(SendBlock.NotSaved);
 
         await using (ThreadView view = _fixture.Observe(thread))
         {
@@ -211,7 +231,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         // Review of stream A, Major 1: before the fix, a Retry after the restart ran a round the user had declined.
         ThreadId thread = await ExhaustAsync("ask", ThreadState.NeedsYou);
         RefuseNext(EventKinds.Decision, failure: 0);
-        await Should.ThrowAsync<StoreWriteException>(() => Threads.AnswerRoundsAsync(thread, RoundsAnswer.Accept, Token));
+        (await Threads.AnswerRoundsAsync(thread, RoundsAnswer.Accept, Token)).ShouldBe(SendBlock.NotSaved);
 
         await _fixture.RestartAsync();
 
@@ -230,7 +250,7 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         ThreadId thread = await ExhaustAsync("fail", ThreadState.Failed);
         RefuseNext(EventKinds.StepStarted, failure: 0);
 
-        await Should.ThrowAsync<StoreWriteException>(() => Threads.RetryAsync(thread, note: null, Token));
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.NotSaved);
 
         await using (ThreadView view = _fixture.Observe(thread))
         {

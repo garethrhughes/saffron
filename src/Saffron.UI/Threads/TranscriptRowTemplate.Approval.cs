@@ -152,7 +152,7 @@ public sealed partial class TranscriptRowTemplate
         }
 
         /// <summary>Always allow and Deny (WsApproval line 100): 1px border, radius 8, the raised surface, padding 6 by 12.</summary>
-        private static ContentButton RaisedButton(string text, ActivityIndicator spinner)
+        public static ContentButton RaisedButton(string text, ActivityIndicator spinner)
         {
             Label label = new() { Text = text, VerticalOptions = LayoutOptions.Center };
             label.SetDynamicResource(StyleProperty, TextStyles.BodyMedium);

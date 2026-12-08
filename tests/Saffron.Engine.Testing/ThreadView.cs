@@ -42,6 +42,12 @@ public sealed class ThreadView : IAsyncDisposable
     /// <summary>The approval card while a call waits for the user (feature 0003, section 6.2).</summary>
     public ApprovalCard? Approval { get; private set; }
 
+    /// <summary>The rounds card shown, if any (feature 0016, section 4).</summary>
+    public RoundsCard? Rounds { get; private set; }
+
+    /// <summary>The sign-off card shown, if any (feature 0016, section 5).</summary>
+    public GateCard? Gate { get; private set; }
+
     public bool Removed { get; private set; }
 
     public bool Completed { get; private set; }
@@ -228,6 +234,8 @@ public sealed class ThreadView : IAsyncDisposable
                 Composer = reset.Snapshot.Composer;
                 Failure = reset.Snapshot.Failure;
                 Approval = reset.Snapshot.Approval;
+                Rounds = reset.Snapshot.Rounds;
+                Gate = reset.Snapshot.Gate;
                 HasOlder = reset.Snapshot.HasOlder;
                 _items.Clear();
                 _items.AddRange(reset.Snapshot.Items);
@@ -246,6 +254,12 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case HeaderChanged header:
                 Header = header.Header;
+                break;
+            case RoundsCardChanged rounds:
+                Rounds = rounds.Card;
+                break;
+            case GateCardChanged gate:
+                Gate = gate.Card;
                 break;
             case ComposerChanged composer:
                 Composer = composer.Composer;

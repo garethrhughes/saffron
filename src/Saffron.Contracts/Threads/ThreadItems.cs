@@ -150,6 +150,41 @@ public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny }
 /// </summary>
 public enum RoundsAnswer { OneMoreRound, Accept, Stop }
 
+/// <summary>
+/// What the rounds card shows while a workflow's loop has used its rounds and asks the user (feature 0016, section 4;
+/// WsRounds). A projection of the thread's state, not an item.
+/// </summary>
+/// <param name="Rounds">How many rounds the loop has run.</param>
+/// <param name="Agent">The agent of the step the loop's condition names first, for the title; null when it names no agent step.</param>
+public sealed record RoundsCard(int Rounds, string? Agent);
+
+/// <summary>The words a gate's answer is written with (feature 0016, section 5; ADR 0058, point 4). A gate may list others.</summary>
+public static class GateAnswers
+{
+    /// <summary>Approve.</summary>
+    public const string Accept = "accept";
+
+    /// <summary>Request changes: the composer's text is the feedback.</summary>
+    public const string Revise = "revise";
+
+    /// <summary>Stop: the gate's output is written and the thread stops.</summary>
+    public const string Stop = "stop";
+}
+
+/// <summary>The user's answer to a gate: one of its words, and the composer's text as feedback (required for <see cref="GateAnswers.Revise"/>).</summary>
+/// <param name="Feedback">The user's own words: confidential, never logged. Null for none.</param>
+public sealed record GateAnswer(string Decision, string? Feedback = null);
+
+/// <summary>
+/// What the sign-off card shows while a workflow's gate waits for the user (feature 0016, section 5; ThreadCards, DQ-10).
+/// A projection of the thread's state, not an item.
+/// </summary>
+/// <param name="RequestSeq">The gate's <c>request</c> event's seq; passed back with the answer.</param>
+/// <param name="Step">The gate's id, for the title "Your sign-off: &lt;id&gt;".</param>
+/// <param name="Shown">Each <c>show:</c> field, drawn as the returned block draws a field; a value that is not there reads "(none)".</param>
+/// <param name="Answers">The words the gate takes, in file order; <see cref="GateAnswers.Stop"/> is always taken, listed or not.</param>
+public sealed record GateCard(long RequestSeq, string Step, IReadOnlyList<ReturnedField> Shown, IReadOnlyList<string> Answers);
+
 /// <summary>NotPending: the request was already answered, stopped or expired; nothing changed.</summary>
 public enum AnswerResult { Accepted, NotPending }
 
@@ -157,8 +192,10 @@ public enum AnswerResult { Accepted, NotPending }
 /// <param name="Failure">The failure card while the thread is Failed; null otherwise.</param>
 /// <param name="Approval">The approval card while a call waits for the user; null otherwise.</param>
 /// <param name="ChangesNotRecorded">The thread's last snapshot could not be written (feature 0005, section 6.3): the Changes button says so.</param>
+/// <param name="Rounds">The rounds card while a loop's rounds ran out and the workflow asks (feature 0016, section 4); null otherwise.</param>
+/// <param name="Gate">The sign-off card while a gate waits (feature 0016, section 5); null otherwise.</param>
 public sealed record ThreadSnapshot(
     ThreadHeader Header, IReadOnlyList<ThreadItem> Items, long OldestLoadedSeq, bool HasOlder, ComposerState Composer, FailureCard? Failure = null,
-    ApprovalCard? Approval = null, bool ChangesNotRecorded = false);
+    ApprovalCard? Approval = null, bool ChangesNotRecorded = false, RoundsCard? Rounds = null, GateCard? Gate = null);
 
 public sealed record ThreadPage(IReadOnlyList<ThreadItem> Items, bool HasOlder);

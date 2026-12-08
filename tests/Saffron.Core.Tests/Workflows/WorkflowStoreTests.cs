@@ -83,14 +83,14 @@ public sealed class WorkflowStoreTests : IDisposable
     public async Task A_workflow_with_a_block_not_run_yet_is_listed_not_yet_with_its_line()
     {
         WriteAgent(_project, "developer");
-        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - id: ok\n    gate: { show: [developer.summary] }\n");
+        Write(_project, "workflows/gated.yml", "name: Gated\nsteps:\n  - agent: developer\n  - id: tests\n    run: dotnet test\n");
 
         WorkflowListing listing = (await _store.ListWorkflowsAsync(Both, Token)).Single();
         WorkflowLoad load = await _store.LoadWorkflowAsync(Both, "gated", Token);
 
         listing.State.ShouldBe(WorkflowListingState.NotYet);
         listing.Problem!.Line.ShouldBe(4);
-        listing.Problem.Reason.ShouldBe("Uses a gate block, which this version of Saffron can't run yet.");
+        listing.Problem.Reason.ShouldBe("Uses a run block, which this version of Saffron can't run yet.");
         load.Workflow.ShouldBeNull();
         load.NotYet.ShouldBeTrue();
     }

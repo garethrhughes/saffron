@@ -1,0 +1,10 @@
+{
+  "frame": "WsRounds.dc.html",
+  "note": "Feature 0016, section 4, on the rounds-exhausted fixture: x and size of One more round and Accept as it is, the size of Stop (the frame draws Take over in the terminal before it, which is not drawn until slice 7, so its x moves), and the card's needs-you diamond (the third span:Needs you in the frame). Every y is left out: the frame's collapsed rounds row, the architect's output and the workflow strip sit above the card, and this fixture has neither. Left out by name: the collapsed Rounds 1 and 2 row (not built, see feature 0016's stream B notes), the title, whose words differ (DQ-166), and the card box, which has no design id: it is reviewed by eye against reference/WsRounds.*.png.",
+  "elements": [
+    { "id": "button:One more round", "compare": ["x", "w", "h"] },
+    { "id": "button:Accept as it is", "compare": ["x", "w", "h"] },
+    { "id": "button:Stop", "compare": ["w", "h"] },
+    { "id": "span:question-needs-you", "reference": "span:Needs you#3", "compare": ["x", "w", "h"] }
+  ]
+}

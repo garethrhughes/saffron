@@ -1,0 +1,310 @@
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// A workflow's question cards (feature 0016, stream B): the rounds card (section 4, WsRounds; AC-4's card) and the
+/// sign-off card (section 5, ThreadCards DQ-10; AC-5's view-model part), and what the cards and the composer say when the
+/// engine did not save an answer (DQ-172).
+/// </summary>
+public sealed class QuestionCardTests : IDisposable
+{
+    private static readonly ThreadId Id = new("t1");
+    private static readonly ComposerState Waiting = new(SendBlock.AwaitingApproval, []);
+    private static readonly ThreadHeader Header = new(Id, "Build", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Gate, CanPause: true);
+    private static readonly ThreadItem[] Items = [new UserMessageItem(1, "Plan the provider interface.")];
+
+    private static readonly GateCard Gate = new(
+        RequestSeq: 9,
+        "brief_ok",
+        [
+            new ReturnedField("architect.plan", ReturnedValueKind.Text, ["Plan in four steps"]),
+            new ReturnedField("architect.files", ReturnedValueKind.Paths, ["docs/plans/provider-interface.md"]),
+            new ReturnedField("developer.summary", ReturnedValueKind.Text, ["(none)"], IsReturned: false),
+        ],
+        [GateAnswers.Accept, GateAnswers.Revise]);
+
+    private readonly Harness _harness = new();
+
+    public void Dispose() => _harness.Dispose();
+
+    private FakeThreadService Threads => _harness.World.Threads;
+
+    private ThreadViewModel Shown(RoundsCard? rounds = null, GateCard? gate = null)
+    {
+        Threads.AddThread(Header, Items, Waiting, rounds: rounds, gate: gate);
+        ThreadViewModel thread = new(_harness.Services, Id);
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(Header, Items, 1, HasOlder: false, Waiting, Rounds: rounds, Gate: gate))])));
+        return thread;
+    }
+
+    private T Card<T>(ThreadViewModel thread)
+        where T : QuestionCardRow => _harness.Ui.Run(() => thread.Rows[^1].ShouldBeOfType<T>());
+
+    private Task Press(QuestionCardRow card, string label) =>
+        _harness.Ui.RunAsync(() => card.Buttons.Single(button => button.Label == label).Command.ExecuteAsync(null));
+
+    [Fact]
+    public void The_rounds_card_says_how_many_rounds_were_used_and_which_agent_from_fixed_words()
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer"))));
+
+        card.Title.ShouldBe("Three rounds used, and the reviewer still hasn't met the loop's condition");
+        card.Body.ShouldBe("The workflow is set to ask you when rounds run out. Your choice applies to this thread only.");
+    }
+
+    [Fact]
+    public void A_rounds_card_with_no_agent_names_only_the_condition()
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(12, null))));
+
+        card.Title.ShouldBe("12 rounds used, and the loop's condition still isn't met");
+    }
+
+    [Fact]
+    public void The_rounds_card_offers_one_more_round_filled_then_accept_and_stop_and_no_terminal()
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer"))));
+
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe(
+        [
+            ("One more round", QuestionButtonLook.Primary),
+            ("Accept as it is", QuestionButtonLook.Raised),
+            ("Stop", QuestionButtonLook.Raised),
+        ]);
+        card.FillerText.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("One more round", RoundsAnswer.OneMoreRound)]
+    [InlineData("Accept as it is", RoundsAnswer.Accept)]
+    [InlineData("Stop", RoundsAnswer.Stop)]
+    public async Task Each_rounds_button_sends_its_answer(string label, RoundsAnswer answer)
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        RoundsCardRow card = Card<RoundsCardRow>(thread);
+
+        await Press(card, label);
+        await _harness.Ui.Until(() => Threads.RoundsAnswers.Count == 1);
+
+        Threads.RoundsAnswers.ShouldBe([(Id, answer)]);
+    }
+
+    [Fact]
+    public void A_pressed_button_disables_the_card_and_spins_until_the_engine_answers()
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer"))));
+
+        bool took = _harness.Ui.Run(() => card.TryTakeAnswer(nameof(RoundsAnswer.Accept)));
+
+        took.ShouldBeTrue();
+        _harness.Ui.Run(() => card.IsPending).ShouldBeFalse();
+        _harness.Ui.Run(() => card.Pressed).ShouldBe(nameof(RoundsAnswer.Accept));
+        _harness.Ui.Run(() => card.TryTakeAnswer(nameof(RoundsAnswer.Stop))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_rounds_answer_not_saved_gives_the_buttons_back_and_says_so_in_the_card()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(3, "reviewer")));
+        RoundsCardRow card = Card<RoundsCardRow>(thread);
+        Threads.NextAnswerBlock = SendBlock.NotSaved;
+
+        await Press(card, "One more round");
+        await _harness.Ui.Until(() => card.IsPending);
+
+        _harness.Ui.Run(() => card.Problem).ShouldBe(RunSentences.NotSaved);
+        _harness.Ui.Run(() => card.Pressed).ShouldBeNull();
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeSameAs(card);
+    }
+
+    [Fact]
+    public void The_sign_off_card_is_titled_with_the_gate_and_draws_each_field_as_the_returned_block_does()
+    {
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate)));
+
+        card.Title.ShouldBe("Your sign-off: brief_ok");
+        card.Fields.Select(field => (field.Name, field.Kind, string.Join('|', field.Lines))).ShouldBe(
+        [
+            ("architect.plan", ReturnedValueKind.Text, "Plan in four steps"),
+            ("architect.files", ReturnedValueKind.Paths, "docs/plans/provider-interface.md"),
+            ("developer.summary", ReturnedValueKind.Text, "(none)"),
+        ]);
+        card.FillerText.ShouldBe("The workflow is paused");
+    }
+
+    [Fact]
+    public void The_sign_off_card_offers_approve_filled_request_changes_raised_and_stop_as_a_ghost()
+    {
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate)));
+
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe(
+        [
+            ("Approve", QuestionButtonLook.PrimaryBordered),
+            ("Request changes", QuestionButtonLook.Raised),
+            ("Stop", QuestionButtonLook.Ghost),
+        ]);
+    }
+
+    [Fact]
+    public void A_gate_that_lists_other_words_draws_each_as_a_raised_button_with_the_word_and_always_stop()
+    {
+        GateCardRow card = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Answers = ["ship", "hold"] })));
+
+        card.Buttons.Select(button => (button.Word, button.Label, button.Look)).ShouldBe(
+        [
+            ("ship", "ship", QuestionButtonLook.Raised),
+            ("hold", "hold", QuestionButtonLook.Raised),
+            (GateAnswers.Stop, "Stop", QuestionButtonLook.Ghost),
+        ]);
+    }
+
+    [Fact]
+    public async Task Approve_sends_accept_for_the_shown_request_and_leaves_the_composer_as_it_is()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Composer.Text = string.Empty);
+        GateCardRow card = Card<GateCardRow>(thread);
+
+        await Press(card, "Approve");
+        await _harness.Ui.Until(() => Threads.GateAnswers.Count == 1);
+
+        Threads.GateAnswers.ShouldBe([(Id, 9L, new GateAnswer(GateAnswers.Accept, null))]);
+    }
+
+    [Fact]
+    public async Task Request_changes_sends_the_composers_text_as_the_feedback_and_clears_it()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Composer.Text = "Add a retry policy");
+
+        await Press(Card<GateCardRow>(thread), "Request changes");
+        await _harness.Ui.Until(() => thread.Composer.Text.Length == 0);
+
+        Threads.GateAnswers.ShouldBe([(Id, 9L, new GateAnswer(GateAnswers.Revise, "Add a retry policy"))]);
+    }
+
+    [Fact]
+    public async Task Request_changes_with_an_empty_composer_sends_nothing_and_says_what_to_do()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        GateCardRow card = Card<GateCardRow>(thread);
+
+        await Press(card, "Request changes");
+
+        Threads.GateAnswers.ShouldBeEmpty();
+        _harness.Ui.Run(() => card.Problem).ShouldBe(RunSentences.FeedbackNeeded);
+        _harness.Ui.Run(() => card.IsPending).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Send_at_a_gate_is_request_changes_with_the_text()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Composer.Text = "Split the registry out");
+
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldBe(RunSentences.GateNotePlaceholder);
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
+        await _harness.Ui.Until(() => thread.Composer.Text.Length == 0);
+
+        Threads.GateAnswers.ShouldBe([(Id, 9L, new GateAnswer(GateAnswers.Revise, "Split the registry out"))]);
+    }
+
+    [Fact]
+    public async Task Stop_sends_no_feedback_even_with_text_in_the_composer()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Composer.Text = "half a thought");
+
+        await Press(Card<GateCardRow>(thread), "Stop");
+        await _harness.Ui.Until(() => Threads.GateAnswers.Count == 1);
+
+        Threads.GateAnswers.ShouldBe([(Id, 9L, new GateAnswer(GateAnswers.Stop, null))]);
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("half a thought");
+    }
+
+    [Fact]
+    public async Task A_gate_answer_not_saved_keeps_the_feedback_and_says_so_in_the_card()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        _harness.Ui.Post(() => thread.Composer.Text = "Add a retry policy");
+        GateCardRow card = Card<GateCardRow>(thread);
+        Threads.NextAnswerBlock = SendBlock.NotSaved;
+
+        await Press(card, "Request changes");
+        await _harness.Ui.Until(() => card.IsPending);
+
+        _harness.Ui.Run(() => card.Problem).ShouldBe(RunSentences.NotSaved);
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("Add a retry policy");
+    }
+
+    [Fact]
+    public async Task A_card_answered_again_after_a_refusal_clears_its_line()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+        GateCardRow card = Card<GateCardRow>(thread);
+        await Press(card, "Request changes");
+
+        _harness.Ui.Run(() => card.TryTakeAnswer(GateAnswers.Accept)).ShouldBeTrue();
+
+        _harness.Ui.Run(() => card.Problem).ShouldBeNull();
+    }
+
+    [Fact]
+    public void The_cards_go_when_the_engine_takes_them_away()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(gate: Gate));
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new GateCardChanged(null)])));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<QuestionCardRow>().Any()).ShouldBeFalse();
+        _harness.Ui.Run(() => thread.Composer.Placeholder).ShouldNotBe(RunSentences.GateNotePlaceholder);
+    }
+
+    [Fact]
+    public void Items_that_arrive_while_a_card_shows_go_above_it()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown(rounds: new RoundsCard(2, "reviewer")));
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ItemsAppended([new UserMessageItem(5, "And another thing")])])));
+
+        _harness.Ui.Run(() => thread.Rows[^1]).ShouldBeOfType<RoundsCardRow>();
+    }
+
+    [Fact]
+    public void A_card_that_appears_is_announced_once()
+    {
+        List<string> said = [];
+        ThreadViewModel thread = _harness.Ui.Run(() => Shown());
+        _harness.Ui.Post(() => thread.Announced += said.Add);
+
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new GateCardChanged(Gate)])));
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new GateCardChanged(Gate with { RequestSeq = 12 })])));
+
+        said.ShouldBe([RunSentences.WorkflowWaiting]);
+    }
+
+    [Fact]
+    public async Task A_message_not_saved_says_so_above_the_composer_and_can_be_sent_again()
+    {
+        ThreadHeader idle = Header with { State = ThreadState.Done, Reason = ThreadStateReason.None };
+        Threads.AddThread(idle, Items, new ComposerState(SendBlock.None, []));
+        ThreadViewModel thread = new(_harness.Services, Id);
+        _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(idle, Items, 1, HasOlder: false, new ComposerState(SendBlock.None, [])))])));
+        Threads.NextAnswerBlock = SendBlock.NotSaved;
+        _harness.Ui.Post(() => thread.Composer.Text = "Carry on");
+
+        await _harness.Ui.RunAsync(() => thread.Composer.SubmitAsync());
+        await _harness.Ui.Until(() => thread.Composer.Block == SendBlock.NotSaved);
+
+        _harness.Ui.Run(() => thread.Composer.BlockSentence).ShouldBe(RunSentences.NotSaved);
+        _harness.Ui.Run(() => thread.Composer.Text).ShouldBe("Carry on");
+        _harness.Ui.Run(() => thread.Composer.CanSubmit).ShouldBeTrue();
+        _harness.Ui.Run(() => thread.Composer.OffersProviders).ShouldBeFalse();
+    }
+}

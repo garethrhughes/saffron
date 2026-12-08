@@ -23,15 +23,15 @@ public sealed class WorkflowSupportTests
         BlocksNotRun.Select(WorkflowSupport.Reason).ShouldBe(BlocksNotRun.Select(block => $"Uses a {block.Kind} block, which this version of Saffron can't run yet."));
 
     [Fact]
-    public void Loop_and_if_run_and_gate_run_and_report_do_not_yet()
+    public void Loop_if_and_gate_run_and_run_and_report_do_not_yet()
     {
-        // Feature 0016, stream A: loop and if become runnable; a workflow is choosable only when every block it uses runs.
+        // Feature 0016, streams A and B: loop, if and gate become runnable; a workflow is choosable only when every block it uses runs.
         AgentBlock step = new("developer", 3, "developer", [], StepContext.Fresh, null);
         WorkflowDefinition Of(params WorkflowBlock[] blocks) => new("flow", "Flow", null, [], blocks);
 
         WorkflowSupport.FirstNotRun(Of(new LoopBlock(null, 1, new SkippedCondition("developer"), 2, OnExhausted.Ask, [new IfBlock(null, 2, new SkippedCondition("developer"), [step], [])]))).ShouldBeNull();
         WorkflowBlock gate = new GateBlock("ok", 4, [], []);
-        WorkflowSupport.FirstNotRun(Of(new LoopBlock(null, 1, new SkippedCondition("developer"), 2, OnExhausted.Ask, [step, gate]))).ShouldBe(gate);
+        WorkflowSupport.FirstNotRun(Of(new LoopBlock(null, 1, new SkippedCondition("developer"), 2, OnExhausted.Ask, [step, gate]))).ShouldBeNull();
         WorkflowBlock run = new RunBlock("tests", 4, "dotnet test", []);
         WorkflowSupport.FirstNotRun(Of(new IfBlock(null, 1, new SkippedCondition("developer"), [step], [run]))).ShouldBe(run);
         WorkflowBlock report = new ReportBlock(null, 4, "all", "reports");

@@ -30,6 +30,9 @@ public enum WalkStop
 
     /// <summary>As <see cref="Ask"/>, with <c>on_exhausted: fail</c>.</summary>
     Fail,
+
+    /// <summary>At a gate, which the user answers (feature 0016, section 5).</summary>
+    Gate,
 }
 
 /// <summary>Something a walk wrote: a condition evaluated, or a step passed over.</summary>
@@ -55,6 +58,9 @@ public enum PlaceKind
 
     /// <summary>A loop's end, its rounds used: waiting for the user's answer, or failed until Retry.</summary>
     Exhausted,
+
+    /// <summary>A gate, waiting for the user's sign-off (feature 0016, section 5).</summary>
+    Gate,
 }
 
 /// <summary>What a cursor resolves to: the step's id and its number in file order (1-based), and the round of the innermost loop around it.</summary>
@@ -120,6 +126,13 @@ public sealed class WorkflowWalker
         return list[at[^1].Index];
     }
 
+    /// <summary>The gate at <paramref name="at"/>, or null when the cursor is anywhere else.</summary>
+    public GateBlock? GateAt(IReadOnlyList<Frame> at)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        return Place(at) is { Kind: PlaceKind.Gate } ? (GateBlock)ListAt(at, at.Count - 1)[at[^1].Index] : null;
+    }
+
     /// <summary>The exhausted loop the cursor is at the end of, or null.</summary>
     public LoopBlock? ExhaustedLoop(IReadOnlyList<Frame> at)
     {
@@ -169,7 +182,7 @@ public sealed class WorkflowWalker
                 }
 
                 WorkflowBlock step = list[frame.Index];
-                return IsStep(step) ? new WorkflowPlace(PlaceKind.Step, step.Id, Number(step), RoundOf(at)) : null;
+                return IsStep(step) ? new WorkflowPlace(step is GateBlock ? PlaceKind.Gate : PlaceKind.Step, step.Id, Number(step), RoundOf(at)) : null;
             }
 
             parent = list[frame.Index];
@@ -192,10 +205,10 @@ public sealed class WorkflowWalker
     /// <summary>From the workflow's first block to its first step to run.</summary>
     public Walk Start(IWorkflowValues values) => new Walking(this, [new Frame(0)], values).Settle();
 
-    /// <summary>After the step at <paramref name="at"/> ended: on to the next step to run, through any if or loop's end.</summary>
+    /// <summary>After the step or gate at <paramref name="at"/> ended: on to the next step to run, through any if or loop's end.</summary>
     public Walk Advance(IReadOnlyList<Frame> at, IWorkflowValues values)
     {
-        Walking walking = new(this, Resolved(at, PlaceKind.Step), values);
+        Walking walking = new(this, Place(at)?.Kind == PlaceKind.Gate ? Resolved(at, PlaceKind.Gate) : Resolved(at, PlaceKind.Step), values);
         walking.Next();
         return walking.Settle();
     }
@@ -288,6 +301,8 @@ public sealed class WorkflowWalker
                         case IfBlock branch:
                             Branch(branch, depth);
                             continue;
+                        case GateBlock:
+                            return Done(WalkStop.Gate);
                         default:
                             return Done(WalkStop.Step);
                     }

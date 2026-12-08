@@ -130,7 +130,11 @@ public interface IThreadService
     /// <summary>Writes Safety's <c>scripts:</c> line into the skill's <c>SKILL.md</c> (feature 0012, section 8).</summary>
     Task<DefinitionSaveResult> SetSkillScriptsAskAsync(ThreadSource place, DefinitionRef skill, bool ask, CancellationToken cancellationToken);
 
-    /// <summary>Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working.</summary>
+    /// <summary>
+    /// Returns <see cref="SendBlock.None"/> when accepted. Refused while the thread is working. A message that runs one more
+    /// round of a loop whose rounds ran out returns <see cref="SendBlock.NotSaved"/> when the store refuses it: nothing
+    /// changed, and it can be sent again (feature 0016, stream B).
+    /// </summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 
     /// <summary>Stops the running turn; the thread becomes Stopped with reason Paused. A later SendAsync continues it.</summary>
@@ -139,7 +143,8 @@ public interface IThreadService
     /// <summary>
     /// Continues a Failed thread whose error is retryable (feature 0002, section 5.3): resumes the stored session
     /// with <paramref name="note"/>, or a fixed text when there is none, or starts a new session with the last
-    /// user message when there is no session. Refused with ThreadBusy, or the provider's block, otherwise.
+    /// user message when there is no session. Refused with ThreadBusy, or the provider's block, otherwise. A Retry that runs
+    /// one more round of a loop returns <see cref="SendBlock.NotSaved"/> when the store refuses it: nothing changed.
     /// </summary>
     Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
 
@@ -154,9 +159,20 @@ public interface IThreadService
     /// Answers a workflow thread that needs the user because a loop's rounds ran out (feature 0016, section 4): One more
     /// round runs the loop again from its first step, Accept goes on after the loop, Stop stops the thread. The answer is a
     /// <c>decision</c> event. Refused with ThreadBusy when the thread is not waiting for it, or with the provider's block when
-    /// a step would run.
+    /// a step would run. <see cref="SendBlock.NotSaved"/> when the store refused the answer: nothing changed, and the thread
+    /// still waits for it.
     /// </summary>
     Task<SendBlock> AnswerRoundsAsync(ThreadId thread, RoundsAnswer answer, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Answers the gate whose <c>request</c> is <paramref name="requestSeq"/> (feature 0016, section 5): one of its words,
+    /// written as a <c>decision</c> and as the gate's output <c>{ decision, feedback }</c>; the workflow then goes on, or with
+    /// <see cref="GateAnswers.Stop"/> the thread stops. <see cref="GateAnswers.Revise"/> needs feedback. Refused with
+    /// ThreadBusy when the thread is not waiting at that gate or the gate does not take the word, with the provider's block
+    /// when a step would run, and with <see cref="SendBlock.NotSaved"/> when the store refused the answer: nothing changed,
+    /// and the gate still waits.
+    /// </summary>
+    Task<SendBlock> AnswerGateAsync(ThreadId thread, long requestSeq, GateAnswer answer, CancellationToken cancellationToken);
 
     /// <summary>Failed to Stopped with reason None; the failure card goes, the error row stays. Does nothing in any other state.</summary>
     Task StopAsync(ThreadId thread, CancellationToken cancellationToken);

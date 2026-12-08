@@ -139,7 +139,16 @@ public sealed record ToolResultPayload(string CallId, string Outcome, int Output
 /// <param name="Rule">The catching rule, <c>ask:every_command</c>.</param>
 /// <param name="Offer">What Always allow would store: <c>prefix</c>, <c>exact</c> or <c>none</c>.</param>
 /// <param name="OfferWords">The prefix's words, or null. Confidential, like the command: never logged.</param>
-public sealed record RequestPayload(string CallId, string Tool, string Reason, string Rule, string Offer, IReadOnlyList<string>? OfferWords);
+/// <param name="Kind">
+/// Null for a tool call's request. <c>gate</c> for a workflow's sign-off (feature 0016, section 5), which names its step in
+/// <paramref name="Step"/> and has no call, tool, rule or offer (each empty).
+/// </param>
+public sealed record RequestPayload(
+    string CallId, string Tool, string Reason, string Rule, string Offer, IReadOnlyList<string>? OfferWords, string? Kind = null, string? Step = null)
+{
+    /// <summary>A gate's request (feature 0016, section 5).</summary>
+    public static RequestPayload ForGate(string step) => new(string.Empty, string.Empty, WorkflowDecisions.Gate, string.Empty, string.Empty, OfferWords: null, WorkflowDecisions.Gate, step);
+}
 
 /// <summary>
 /// A <c>decision</c> (section 5.2): every answer the hub returns; its event's <c>ref_seq</c> is the call's seq. A workflow's
@@ -159,6 +168,10 @@ public sealed record DecisionPayload(string? CallId, long? RequestSeq, string Ou
 public static class WorkflowDecisions
 {
     public const string RoundsExhausted = "rounds_exhausted";
+
+    /// <summary>What a gate's request and decision answer (feature 0016, section 5); the decision's outcome is the answer's word.</summary>
+    public const string Gate = "gate";
+
     public const string OneMoreRound = "one_more_round";
     public const string Accept = "accept";
     public const string Stop = "stop";

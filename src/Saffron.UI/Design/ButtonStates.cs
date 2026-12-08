@@ -118,6 +118,7 @@ public static class ButtonStates
         new(ButtonVariant.MenuRow, "menu-row", Metrics.PopupMenu.RowRadius, ButtonKind.Transparent),
         new(ButtonVariant.Link, "link", Metrics.Link.FocusRadius, ButtonKind.Link),
         new(ButtonVariant.SmallToggle, "small-toggle", Metrics.ReturnedBlock.ToggleRadius, ButtonKind.Transparent),
+        new(ButtonVariant.CardGhost, "card-ghost", Metrics.ApprovalCard.RaisedRadius, ButtonKind.Transparent),
 
         // WorkflowRows (DQ-124): a row that can't be chosen draws its words at 55% itself, so the button stays opaque.
         new(ButtonVariant.PopoverRow, "popover-row", Metrics.Popover.RowRadius, ButtonKind.Transparent, DisabledOpacity: 1),
