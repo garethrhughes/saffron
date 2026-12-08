@@ -166,6 +166,7 @@
                       ColumnSpacing="{x:Static d:Metrics+NewThreadStates.LineGap}" IsVisible="{Binding HasStatusLine}">
                     <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="0" VerticalOptions="Center">
                         <Path Grid.Column="0" VerticalOptions="Start" IsVisible="{Binding StatusIsRefusal}"
+                              d:DesignId.Id="svg:refusal-cross"
                               Margin="{x:Static d:Metrics+NewThreadStates.RefusalCrossMargin}"
                               c:Icon.Data="{x:Static c:IconPaths.Cross}"
                               c:Icon.Size="{x:Static d:Metrics+NewThreadStates.RefusalCrossSize}"

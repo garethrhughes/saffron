@@ -89,13 +89,16 @@ internal sealed partial class ThreadEngine
                 if (load.Agent is not LoadedAgent loaded)
                 {
                     AgentRefusedLog(logger);
-                    return new AgentRefused(load.Problem?.ToString() ?? "The agent could not be loaded.");
+                    return new AgentRefused(RefusalOf(load));
                 }
 
                 return await StartWithAgentAsync(source, text, placement, loaded, cancellationToken).ConfigureAwait(false);
             },
             CancellationToken.None);
     }
+
+    /// <summary>Why an agent that didn't load can't start: its problem, or the designer's fallback (DQ-151).</summary>
+    internal static string RefusalOf(AgentLoad load) => load.Problem?.ToString() ?? "The agent couldn't be loaded.";
 
     public async Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken)
     {
@@ -110,7 +113,7 @@ internal sealed partial class ThreadEngine
                 AgentListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
                 _ => null,
             };
-            choices.Add(new AgentChoice(listing.Name, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable, listing.Model));
+            choices.Add(new AgentChoice(listing.Name, Cleaned(listing.Description), listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable, listing.Model));
         }
 
         // Feature 0013, section 5: the workflows after the agents, project first, then home.
@@ -126,17 +129,26 @@ internal sealed partial class ThreadEngine
         {
             // DQ-145, as WorkflowRows draws it.
             WorkflowListingState.Hidden => "Hidden: this project has a workflow of the same file name.",
-            WorkflowListingState.Problem or WorkflowListingState.NotYet => listing.Problem?.ToString() ?? "The file cannot be used.",
+            WorkflowListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
+
+            // DQ-146: a valid file this build can't run yet says only why; the file and line are for a real problem.
+            WorkflowListingState.NotYet => listing.Problem?.Reason ?? "The file cannot be used.",
             _ => null,
         };
-        return new AgentChoice(listing.File, listing.Description, listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable)
+        return new AgentChoice(listing.File, Cleaned(listing.Description), listing.Root == DefinitionRootKind.Project ? AgentOrigin.Project : AgentOrigin.EveryProject, unavailable)
         {
             Kind = AgentChoiceKind.Workflow,
             Key = WorkflowKeys.Prefix + listing.File,
-            Title = listing.Title ?? listing.File,
+            Title = Cleaned(listing.Title) ?? listing.File,
             StepAgents = unavailable is null ? listing.StepAgents : null,
         };
     }
+
+    /// <summary>
+    /// A title or description from a file, each hidden character drawn as U+FFFD: a row echoes it, and "… is no longer
+    /// available" echoes the title, so a direction mark never reorders a sentence (infosec N-1, feature 0015).
+    /// </summary>
+    private static string? Cleaned(string? text) => text is null ? null : Text.HiddenCharacters.Replace(text);
 
     /// <summary>The roots for a new thread in <paramref name="source"/>: the project's <c>.saffron/</c> first, then the home one (AC-1).</summary>
     private List<DefinitionRoot> Roots(ThreadSource source)

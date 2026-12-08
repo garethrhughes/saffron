@@ -1,0 +1,45 @@
+{
+  "frame": "WorkflowRows.dc.html",
+  "elements": [
+    {
+      "id": "div:option-Plan, build and review",
+      "reference": "div:Plan, build and reviewarchitect → developer → re",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-Release notes",
+      "reference": "div:Release notessower → reaper2 steps",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-Nightly triage",
+      "reference": "div:Nightly triageHidden: this project has a workflo",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-Diff review",
+      "reference": "div:Diff reviewA step uses thread.diff, which this v",
+      "compare": [
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "div:option-broken",
+      "reference": "div:broken.ymlbroken.yml, line 7: until needs a fiel",
+      "compare": [
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

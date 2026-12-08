@@ -80,6 +80,22 @@ public static class WorkflowSentences
     /// <summary>The arrow between a workflow row's agents, its second line (DQ-124): "architect → developer → reviewer".</summary>
     public const string StepArrow = " → ";
 
+    /// <summary>The most agents a workflow row's second line names before "+K more" (infosec L-2, feature 0015).</summary>
+    public const int ShownStepAgents = 6;
+
+    /// <summary>
+    /// A workflow row's second line (DQ-124): its steps' agents joined by arrows; past <see cref="ShownStepAgents"/>, the
+    /// first of them and "+K more", so a file of hundreds of steps never makes a row of thousands of characters (infosec
+    /// L-2). The row's "N steps" keeps the full count.
+    /// </summary>
+    public static string StepAgents(IReadOnlyList<string> agents)
+    {
+        ArgumentNullException.ThrowIfNull(agents);
+        return agents.Count <= ShownStepAgents
+            ? string.Join(StepArrow, agents)
+            : string.Join(StepArrow, agents.Take(ShownStepAgents)) + string.Create(CultureInfo.InvariantCulture, $" +{agents.Count - ShownStepAgents} more");
+    }
+
     public const string HandedOff = "Handed off";
 
     public const string Done = "Done";

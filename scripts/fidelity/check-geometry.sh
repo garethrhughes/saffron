@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fidelity layers 1 and 2 (ADR 0015) for what slices 1 to 2d build: launches the Linux head under Xvfb on the
+# Fidelity layers 1 and 2 (ADR 0015) for the frames below: launches the Linux head under Xvfb on the
 # in-memory fakes for each of the WsNew, Main, Providers, WsFailed and WsApproval frames in each of the three themes,
 # and for Main again at the minimum window (MainMinimum: 960 by 640, no frame), then compares
 #   - its element boxes with docs/design/reference/<Frame>.geometry.json (tests/fidelity/<Frame>.slice1.json for
@@ -14,7 +14,13 @@
 #     tests/fidelity/WsApproval.slice2b.json on the waiting-approval fixture; for Skills tests/fidelity/Skills.slice3e.json on
 #     the Skills fixture, a skill's page (feature 0011), lists the elements; for WorkflowRows
 #     tests/fidelity/WorkflowRows.slice4a.json on the workflow-rows fixture, the step header in each state: their height
-#     only, as the frame is an answer sheet whose rows sit at 760, not in the transcript's column (DQ-150);
+#     only, as the frame is an answer sheet whose rows sit at 760, not in the transcript's column (DQ-150); for
+#     WorkflowMenu tests/fidelity/WorkflowMenu.slice4a.json on the workflow-menu fixture, the agent chip's list drawn open,
+#     against reference/WorkflowRows.geometry.json: each Workflows row's width and height (DQ-124, AC-8); for
+#     WorkflowRefused tests/fidelity/WorkflowRefused.slice4a.json on the workflow-refused fixture, a chosen workflow's start
+#     refused: the agent chip's and the refusal cross's width and height (DQ-124, DQ-151); for ThreadMoreMenu
+#     tests/fidelity/ThreadMoreMenu.details.json on the thread-more-menu fixture, the ⋯ menu drawn open, against
+#     reference/Details.geometry.json (its two-row menu; ThreadHeader's has a Terminal row this build has not): 240 wide;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
 #     comes from its words, marked "textSized" (DQ-111)), and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
@@ -58,6 +64,9 @@ fixture_of() {
     WsApproval) echo "waiting-approval" ;;
     ThreadReturned) echo "thread-returned" ;;
     WorkflowRows) echo "workflow-rows" ;;
+    WorkflowMenu) echo "workflow-menu" ;;
+    WorkflowRefused) echo "workflow-refused" ;;
+    ThreadMoreMenu) echo "thread-more-menu" ;;
     *) echo "$1" ;;
   esac
   return 0
@@ -71,7 +80,8 @@ expectations_of() {
     Agents|AgentsMarkdown) echo "$REPO/tests/fidelity/$1.slice3d.json" ;;
     Skills) echo "$REPO/tests/fidelity/$1.slice3e.json" ;;
     ThreadReturned) echo "$REPO/tests/fidelity/$1.slice3b.json" ;;
-    WorkflowRows) echo "$REPO/tests/fidelity/$1.slice4a.json" ;;
+    WorkflowRows|WorkflowMenu|WorkflowRefused) echo "$REPO/tests/fidelity/$1.slice4a.json" ;;
+    ThreadMoreMenu) echo "$REPO/tests/fidelity/$1.details.json" ;;
     *) echo "$REPO/tests/fidelity/$1.slice1.json" ;;
   esac
   return 0
@@ -82,6 +92,8 @@ reference_of() {
   case "$1" in
     MainMinimum) echo "$REPO/tests/fidelity/MainMinimum.reference.json" ;;
     WsFailed) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
+    WorkflowMenu|WorkflowRefused) echo "$REPO/docs/design/reference/WorkflowRows.geometry.json" ;;
+    ThreadMoreMenu) echo "$REPO/docs/design/reference/Details.geometry.json" ;;
     *) echo "$REPO/docs/design/reference/$1.geometry.json" ;;
   esac
   return 0
@@ -96,7 +108,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"
@@ -142,6 +154,12 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
         STATUS=1
       fi
     done < "$OUT/known.tsv"
+
+    # The open ⋯ menu's shadow falls on the header buttons the colour check samples; Main samples them with it closed.
+    if [ "$FRAME" = "ThreadMoreMenu" ]; then
+      echo "$FRAME $THEME colours: not sampled (the open menu's shadow lies on the sampled header buttons; Main samples them)"
+      continue
+    fi
 
     if ! ffmpeg -loglevel error -y -i "$RUN/screen.png" -f rawvideo -pix_fmt rgb24 "$RUN/screen.rgb"; then
       echo "$FRAME $THEME colours: the capture could not be read"

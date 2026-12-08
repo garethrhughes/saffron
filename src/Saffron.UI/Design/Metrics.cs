@@ -372,6 +372,10 @@ public static class Metrics
         public const double MinWidth = 240;
         public const double MaxWidth = 360;
         public const double MaxHeight = 360;
+
+        /// <summary>The agent chip's list, as WorkflowRows draws it at its real size (DQ-124): 340, its rows 330.</summary>
+        public const double AgentListWidth = 340;
+
         public const double Radius = 10;
         public const double Border = 1;
         public const double Padding = 4;

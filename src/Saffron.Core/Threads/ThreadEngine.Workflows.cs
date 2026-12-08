@@ -134,14 +134,14 @@ internal sealed partial class ThreadEngine
         {
             // DQ-148: the skill is named where it is known; it always is here, but a copy refused for any other reason is not.
             return SkillNamedTwice(loaded) is string skill
-                ? $"Two of the workflow's agents carry different skills named {skill}."
-                : "Two of the workflow's agents carry different skills of the same name.";
+                ? $"Two of its agents carry different skills named {skill}."
+                : "Two of its agents carry different skills of the same name.";
         }
 
         return WorkflowFrom(copy, text) is null ? WorkflowNotLoaded : null;
     }
 
-    /// <summary>The first skill name two of the workflow's agents carry as different skills, or null (DQ-148).</summary>
+    /// <summary>The first skill name two of its agents carry as different skills, or null (DQ-148).</summary>
     private static string? SkillNamedTwice(LoadedWorkflow workflow)
     {
         Dictionary<string, string> seen = new(StringComparer.Ordinal);

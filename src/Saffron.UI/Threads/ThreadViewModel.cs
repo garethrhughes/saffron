@@ -430,7 +430,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     public PanelFocusReturn PanelFocusTarget { get; private set; } = PanelFocusReturn.WhereItWas;
 
-    /// <summary>The panel was closed from inside it, by its close button or Escape: the view moves focus to the target (DQ-114).</summary>
+    /// <summary>
+    /// The panel is closing from inside it, by its close button or Escape: the view moves focus to the target (DQ-114).
+    /// Raised while the panel is still open, so the view's other path, for a close with focus inside (the chord's), finds
+    /// focus already out and does not move it again (stream B review, finding 5).
+    /// </summary>
     public event Action<PanelFocusReturn>? PanelFocusReturns;
 
     /// <summary>
@@ -465,8 +469,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ClosePanel()
     {
-        ChangesPanel.IsOpen = false;
         PanelFocusReturns?.Invoke(PanelFocusTarget);
+        ChangesPanel.IsOpen = false;
     }
 
     /// <summary>
@@ -480,8 +484,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        ChangesPanel.IsOpen = false;
         PanelFocusReturns?.Invoke(PanelFocusTarget);
+        ChangesPanel.IsOpen = false;
         return true;
     }
 

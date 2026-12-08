@@ -124,7 +124,7 @@ public static class CompareCli
         output.WriteLine();
         int missing = result.Elements.Count(element => element.Verdict == Verdict.Missing);
         int misses = result.Elements.Count(element => element.Verdict == Verdict.Miss);
-        output.WriteLine($"{result.Passed} of {result.Elements.Count} boxes within {GeometryComparison.Tolerance} px; {misses} outside (defects), {missing} missing.");
+        output.WriteLine($"{result.Passed} of {result.Elements.Count} boxes within tolerance ({GeometryComparison.Tolerance} px; {GeometryComparison.TextSizedTolerance} px on x and w of text-sized controls); {misses} outside (defects), {missing} missing.");
     }
 
     private static string Format(Box? box) => box is { } value

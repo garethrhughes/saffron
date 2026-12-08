@@ -1,0 +1,22 @@
+{
+  "frame": "WorkflowRows.dc.html",
+  "elements": [
+    {
+      "id": "button:Plan, build and review",
+      "reference": "button:Plan, build and review",
+      "compare": [
+        "w",
+        "h"
+      ],
+      "textSized": true
+    },
+    {
+      "id": "svg:refusal-cross",
+      "reference": "svg:; margin-top: 3px",
+      "compare": [
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

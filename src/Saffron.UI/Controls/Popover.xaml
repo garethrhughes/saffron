@@ -13,6 +13,7 @@
     <ContentView.Resources>
         <DataTemplate x:Key="Option" x:DataType="c:PopoverItem">
             <c:ContentButton Variant="PopoverRow" SemanticProperties.Description="{Binding AccessibleName}"
+                             d:DesignId.Id="{Binding DesignId}"
                              c:Tooltip.Text="{Binding Tooltip}"
                              Command="{Binding Command}" IsEnabled="{Binding IsEnabled}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Popover.RowPadding}"
@@ -149,7 +150,7 @@
                         Radius="{x:Static c:Popover.ShadowBlur}" Opacity="1" />
             </Border.Shadow>
             <!-- The minimum width is on the layout: the backend's border sizes to its content (Saffron.Platform.Linux, gap 1). -->
-            <Grid RowDefinitions="Auto,*" RowSpacing="0" MinimumWidthRequest="{x:Static d:Metrics+Popover.ContentMinWidth}">
+            <Grid x:Name="SurfaceContent" RowDefinitions="Auto,*" RowSpacing="0" MinimumWidthRequest="{x:Static d:Metrics+Popover.ContentMinWidth}">
                 <Border Grid.Row="0" Margin="{x:Static d:Metrics+Popover.FilterMargin}" Padding="{x:Static d:Metrics+Popover.FilterPadding}"
                         StrokeThickness="{x:Static d:Metrics+Popover.FilterBorder}" Stroke="{DynamicResource Color.FocusRing}"
                         IsVisible="{Binding ShowsFilter}">

@@ -97,7 +97,7 @@ public sealed class WorkflowListingTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_workflow_with_a_block_not_run_yet_says_which_block_and_from_which_part()
+    public async Task A_workflow_with_a_block_not_run_yet_says_only_why_without_the_file_and_line()
     {
         await _fixture.StartAsync();
         WorkflowFiles.Agent(HomeRoot, "developer");
@@ -107,7 +107,60 @@ public sealed class WorkflowListingTests : IAsyncDisposable
 
         workflow.CanChoose.ShouldBeFalse();
         workflow.Title.ShouldBe("Gated");
-        workflow.Unavailable!.ShouldEndWith("line 4: Uses a gate block, which this version of Saffron can't run yet.");
+        // DQ-146: the row says why in the designer's words; the file and line are for a file with a real problem.
+        workflow.Unavailable.ShouldBe("Uses a gate block, which this version of Saffron can't run yet.");
+    }
+
+    [Fact]
+    public async Task An_agent_file_whose_name_is_not_a_name_is_listed_cleaned_and_unavailable_with_a_plain_reason()
+    {
+        // Infosec L-1: a direction mark in a file name would reorder the row; the name never reaches the row raw.
+        await _fixture.StartAsync();
+        WorkflowFiles.Agent(HomeRoot, "developer");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "agents", "evil\u202Etxt.md"), "---\nname: evil\ndescription: d\n---\nDo it.\n");
+
+        AgentChoice bad = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(choice => choice.Name.StartsWith("evil", StringComparison.Ordinal));
+
+        (bad.Title, bad.Unavailable).ShouldBe(("evil\uFFFDtxt", "evil\uFFFDtxt: The file name isn't lower-case letters, digits and hyphens."));
+    }
+
+    [Fact]
+    public async Task A_workflow_file_whose_name_is_not_a_name_is_listed_cleaned_and_unavailable_with_a_plain_reason()
+    {
+        // Infosec L-1.
+        await _fixture.StartAsync();
+        WorkflowFiles.Agent(HomeRoot, "developer");
+        WorkflowFiles.Workflow(HomeRoot, "Build\u202Eit", "Build", "developer");
+
+        AgentChoice bad = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(choice => choice.Kind == AgentChoiceKind.Workflow);
+
+        (bad.Title, bad.CanChoose, bad.Unavailable).ShouldBe(("Build\uFFFDit", false, "Build\uFFFDit: The file name isn't lower-case letters, digits and hyphens."));
+    }
+
+    [Fact]
+    public async Task A_long_file_name_that_is_not_a_name_is_cut_to_sixty_four_characters()
+    {
+        // Infosec L-1.
+        await _fixture.StartAsync();
+        WorkflowFiles.Agent(HomeRoot, "UPPER" + new string('x', 100));
+
+        AgentChoice bad = (await Threads.ListAgentsAsync(new ScratchpadSource(), Token)).Single(choice => choice.Name.StartsWith("UPPER", StringComparison.Ordinal));
+
+        bad.Title.ShouldBe("UPPER" + new string('x', 59));
+    }
+
+    [Fact]
+    public async Task A_workflows_title_and_the_descriptions_draw_hidden_characters_as_replacement_characters()
+    {
+        // Infosec N-1: the title is echoed in "… is no longer available", so a direction mark never reaches a row raw.
+        await _fixture.StartAsync();
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "agents", "developer.md"), "---\nname: developer\ndescription: Builds\u202Eit\n---\nDo it.\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "build.yml"), "name: Build\u202Eit\ndescription: Then\u202Ereview\nsteps:\n  - agent: developer\n");
+
+        IReadOnlyList<AgentChoice> choices = await Threads.ListAgentsAsync(new ScratchpadSource(), Token);
+
+        choices.Where(choice => choice.Name is "developer" or "build").Select(choice => (choice.Title, choice.Description)).ShouldBe(
+            [("developer", "Builds\uFFFDit"), ("Build\uFFFDit", "Then\uFFFDreview")]);
     }
 
     private async Task<string> AddProjectAsync()

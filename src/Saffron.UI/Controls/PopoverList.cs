@@ -22,6 +22,10 @@ public sealed partial class PopoverList : ObservableObject
     [ObservableProperty]
     public partial bool ShowsFilter { get; private set; }
 
+    /// <summary>The surface's width when the list has one of its own (the agent chip's, WorkflowRows); null sizes it to its rows.</summary>
+    [ObservableProperty]
+    public partial double? Width { get; private set; }
+
     [ObservableProperty]
     public partial string FilterText { get; set; } = string.Empty;
 
@@ -29,11 +33,12 @@ public sealed partial class PopoverList : ObservableObject
     public ObservableCollection<PopoverItem> Shown { get; } = [];
 
     /// <summary>Fills the list afresh: the filter is emptied.</summary>
-    public void Show(string title, IEnumerable<PopoverItem> items, bool alwaysFilter = false)
+    public void Show(string title, IEnumerable<PopoverItem> items, bool alwaysFilter = false, double? width = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         _all = [.. items];
         Title = title;
+        Width = width;
         ShowsFilter = alwaysFilter || _all.Count(item => item.IsOption) > FilterThreshold;
         if (FilterText.Length > 0)
         {

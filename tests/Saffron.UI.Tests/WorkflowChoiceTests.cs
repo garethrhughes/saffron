@@ -1,6 +1,7 @@
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -24,7 +25,7 @@ public sealed class WorkflowChoiceTests : IDisposable
         StepAgents = ["architect", "developer", "reviewer"],
     };
 
-    private static readonly AgentChoice NotYet = new("loop", null, AgentOrigin.Project, "loop.yml, line 4: Uses a loop block, which this version of Saffron can't run yet.")
+    private static readonly AgentChoice NotYet = new("loop", null, AgentOrigin.Project, "Uses a loop block, which this version of Saffron can't run yet.")
     {
         Kind = AgentChoiceKind.Workflow,
         Key = "workflow:loop",
@@ -100,6 +101,31 @@ public sealed class WorkflowChoiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_long_workflows_row_names_its_first_six_agents_then_how_many_more_and_keeps_the_full_count()
+    {
+        // Infosec L-2: a file with hundreds of steps must not make a row of thousands of characters.
+        AgentChoice longOne = Feature with { Key = "workflow:long", Title = "Long", StepAgents = [.. Enumerable.Range(1, 9).Select(step => $"a{step}")] };
+        _harness.World.Threads.Agents = [Assistant, longOne];
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        PopoverItem row = _harness.Ui.Run(() => Row(form, "Long"));
+        (row.Detail, row.AccessibleName).ShouldBe(("a1 → a2 → a3 → a4 → a5 → a6 +3 more", "Long, 9 steps. a1 → a2 → a3 → a4 → a5 → a6 +3 more"));
+    }
+
+    [Fact]
+    public async Task The_agent_chips_list_is_as_wide_as_WorkflowRows_draws_it()
+    {
+        // Stream B review, finding 2: the frame draws the list at its real size, 340 wide, its rows 330.
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        _harness.Ui.Run(() => form.Menu.Width).ShouldBe(Metrics.Popover.AgentListWidth);
+    }
+
+    [Fact]
     public async Task A_workflow_of_one_step_says_one_step()
     {
         using NewThreadViewModel form = Create();
@@ -119,8 +145,8 @@ public sealed class WorkflowChoiceTests : IDisposable
 
         // DQ-124: listed with the icon, dimmed and unavailable, its reason as the second line and its tooltip; no step count.
         (row.IsEnabled, row.IsDimmed, row.DetailIsWarning, row.Icon, row.Trailing).ShouldBe((false, true, false, IconPaths.Workflow, string.Empty));
-        row.Tooltip.ShouldBe("loop.yml, line 4: Uses a loop block, which this version of Saffron can't run yet.");
-        row.AccessibleName.ShouldBe("Review loop, unavailable. loop.yml, line 4: Uses a loop block, which this version of Saffron can't run yet.");
+        row.Tooltip.ShouldBe("Uses a loop block, which this version of Saffron can't run yet.");
+        row.AccessibleName.ShouldBe("Review loop, unavailable. Uses a loop block, which this version of Saffron can't run yet.");
     }
 
     [Fact]
@@ -149,6 +175,9 @@ public sealed class WorkflowChoiceTests : IDisposable
         // DQ-124 (WorkflowRows): the chip carries the workflow icon; "per step" is bordered, not a button, with its tooltip.
         _harness.Ui.Run(() => form.Composer.Chips.Select(chip => (chip.Icon, chip.IsFramed, chip.Tooltip)).ToList())
             .ShouldBe([(IconPaths.Workflow, false, string.Empty), (null, true, "Each step uses its agent's model")]);
+
+        // Stream B review, finding 8: a screen reader hears the tooltip's sentence as the static chip's hint.
+        _harness.Ui.Run(() => form.Composer.Chips.Select(chip => chip.AccessibleHint).ToList()).ShouldBe([string.Empty, "Each step uses its agent's model"]);
     }
 
     [Fact]

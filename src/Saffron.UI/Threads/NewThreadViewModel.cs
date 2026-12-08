@@ -330,7 +330,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        Menu.Show(TitleOf(menu), ItemsFor(menu), alwaysFilter: menu == ChipMenu.Base);
+        Menu.Show(TitleOf(menu), ItemsFor(menu), alwaysFilter: menu == ChipMenu.Base, width: menu == ChipMenu.Agent ? Metrics.Popover.AgentListWidth : null);
         OpenMenu = menu;
         _menuEscape ??= _services.Keyboard.Register(Escape, () =>
         {
@@ -501,7 +501,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         IReadOnlyList<string> agents = workflow.StepAgents ?? [];
         return PopoverItem.Workflow(
             workflow.Title, new RelayCommand(() => ChooseAgent(workflow)), isCurrent: ChosenAgent == workflow,
-            detail: string.Join(WorkflowSentences.StepArrow, agents), steps: WorkflowSentences.Steps(agents.Count), unavailable: workflow.Unavailable);
+            detail: WorkflowSentences.StepAgents(agents), steps: WorkflowSentences.Steps(agents.Count), unavailable: workflow.Unavailable);
     }
 
     private void ImportFromList()
@@ -619,7 +619,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             Icon = ChosenAgent?.Kind == AgentChoiceKind.Workflow ? IconPaths.Workflow : null,
         },
         ComposerChipIds.Model when ChosenAgent?.Kind == AgentChoiceKind.Workflow =>
-            chip with { Label = WorkflowSentences.PerStep, IsLiteral = true, HasMenu = false, Command = null, IsFramed = true, Tooltip = WorkflowSentences.PerStepTooltip },
+            chip with { Label = WorkflowSentences.PerStep, IsLiteral = true, HasMenu = false, Command = null, IsFramed = true, Tooltip = WorkflowSentences.PerStepTooltip, AccessibleHint = WorkflowSentences.PerStepTooltip },
         ComposerChipIds.Model when ChosenAgent?.Model is string model => chip with { Label = model },
         _ => chip,
     };

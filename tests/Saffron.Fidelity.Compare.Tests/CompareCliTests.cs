@@ -28,7 +28,7 @@ public sealed class CompareCliTests : IDisposable
         CompareCli.Run([reference, Dump("[]"), expectations], output).ShouldBe(1);
 
         output.ToString().ShouldNotContain("is not in the reference");
-        output.ToString().ShouldContain($"0 of {elements} boxes within 1 px");
+        output.ToString().ShouldContain($"0 of {elements} boxes within tolerance (1 px; 3 px on x and w of text-sized controls);");
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class CompareCliTests : IDisposable
         File.WriteAllText(expectations, """{ "frame": "Main.dc.html", "elements": [{ "id": "nav:Destinations" }] }""");
 
         CompareCli.Run([Reference, dump, expectations], output).ShouldBe(0);
-        output.ToString().ShouldContain("1 of 1 boxes within 1 px");
+        output.ToString().ShouldContain("1 of 1 boxes within tolerance (1 px; 3 px on x and w of text-sized controls);");
     }
 
     [Fact]

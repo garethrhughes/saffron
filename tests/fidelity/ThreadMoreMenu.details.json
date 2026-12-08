@@ -1,0 +1,13 @@
+{
+  "frame": "Details.dc.html",
+  "elements": [
+    {
+      "id": "menu:More",
+      "reference": "div:Events⌘ECtrl Shift EDelete thread…DelDel",
+      "compare": [
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

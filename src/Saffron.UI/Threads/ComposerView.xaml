@@ -54,7 +54,8 @@
                     d:DesignId.Id="{Binding DesignId}"
                     c:Tooltip.Text="{Binding Tooltip}"
                     AutomationProperties.IsInAccessibleTree="True"
-                    SemanticProperties.Description="{Binding Label}">
+                    SemanticProperties.Description="{Binding Label}"
+                    SemanticProperties.Hint="{Binding AccessibleHint}">
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.ChipRadius}" />
                 </Border.StrokeShape>

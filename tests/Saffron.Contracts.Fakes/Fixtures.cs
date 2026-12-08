@@ -105,10 +105,10 @@ public static partial class Fixtures
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
-        ThreadWithChanges, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
+        ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
         ChangesGitMissing, ChangesPanelFrame,
-        WorkflowSteps, WorkflowMenu, WorkflowRows,
+        WorkflowSteps, WorkflowMenu, WorkflowRefused, WorkflowRows,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -149,7 +149,7 @@ public static partial class Fixtures
             ThreadInWorktree => InWorktree(time),
             ProjectMissing => MissingProject(time),
             DeleteWorktreeThread => DeletingWorktree(time),
-            ThreadWithChanges => WithChanges(time),
+            ThreadWithChanges or ThreadMoreMenu => WithChanges(time),
             ChangesScratchpad => ScratchpadChanges(time),
             ChangesNothingYet => NothingRecordedYet(time),
             ChangesNoChanges => NoChanges(time),
@@ -164,6 +164,7 @@ public static partial class Fixtures
             ChangesPanelFrame => PanelFrame(time),
             WorkflowSteps => WithWorkflowSteps(time),
             WorkflowMenu => WithWorkflowMenu(time),
+            WorkflowRefused => WithWorkflowRefused(time),
             WorkflowRows => WithWorkflowRows(time),
             _ => null,
         };

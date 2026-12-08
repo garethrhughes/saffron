@@ -23,6 +23,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     public const int MaxSkillFiles = 200;
     public const int MaxSkillBytes = 4 * 1024 * 1024;
 
+    /// <summary>Why a file whose name is not a definition's name is listed and can't be chosen (infosec L-1, feature 0015).</summary>
+    public const string NotANameReason = "The file name isn't lower-case letters, digits and hyphens.";
+
+    /// <summary>The most characters of such a file's name shown: a name's own limit.</summary>
+    public const int ShownNameLength = 64;
+
     /// <summary>The most folder levels in a skill (infosec review of 3a, L-5).</summary>
     public const int MaxSkillDepth = 8;
 
@@ -40,6 +46,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             foreach (string file in AgentFiles(root))
             {
                 string name = Path.GetFileNameWithoutExtension(file);
+                if (NotAName(name) is DefinitionProblem notAName)
+                {
+                    listings.Add(new AgentListing(notAName.File, root.Kind, null, AgentListingState.Problem, notAName));
+                    continue;
+                }
+
                 if (!seen.Add(name))
                 {
                     listings.Add(new AgentListing(name, root.Kind, null, AgentListingState.Hidden, null));
@@ -108,6 +120,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             foreach (string file in WorkflowFiles(root))
             {
                 string name = Path.GetFileNameWithoutExtension(file);
+                if (NotAName(name) is DefinitionProblem notAName)
+                {
+                    listings.Add(new WorkflowListing(notAName.File, root.Kind, null, null, WorkflowListingState.Problem, notAName));
+                    continue;
+                }
+
                 if (!seen.Add(name))
                 {
                     listings.Add(new WorkflowListing(name, root.Kind, null, null, WorkflowListingState.Hidden, null));
@@ -166,6 +184,27 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
 
         return Hash(Encoding.UTF8.GetBytes(manifest.ToString()));
+    }
+
+    /// <summary>
+    /// Null for a file name that is a definition's name; otherwise the problem that lists it, under its name with each
+    /// hidden character drawn as U+FFFD and cut to <see cref="ShownNameLength"/> (infosec L-1, feature 0015): the name is
+    /// the folder owner's to choose, and the row and its reason show it.
+    /// </summary>
+    private static DefinitionProblem? NotAName(string name)
+    {
+        if (FrontMatter.NamePattern().IsMatch(name))
+        {
+            return null;
+        }
+
+        string shown = Text.HiddenCharacters.Replace(name);
+        if (shown.Length > ShownNameLength)
+        {
+            shown = shown[..(char.IsHighSurrogate(shown[ShownNameLength - 1]) ? ShownNameLength - 1 : ShownNameLength)];
+        }
+
+        return new DefinitionProblem(shown, null, NotANameReason);
     }
 
     private static List<string> AgentFiles(DefinitionRoot root)

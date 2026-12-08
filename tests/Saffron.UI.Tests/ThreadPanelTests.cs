@@ -132,6 +132,37 @@ public sealed class ThreadPanelTests
         harness.Ui.Post(() => thread.Dispose());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Focus_is_sent_back_while_the_panel_is_still_open_so_closing_it_moves_focus_once(bool byEscape)
+    {
+        // Stream B review, finding 5: the view moves focus out first; when the panel then closes, focus is no longer inside
+        // it, so the view's close-from-inside path (the chord's) finds nothing to move.
+        using Harness harness = new(Fixtures.Create(Fixtures.ThreadWithChanges)!);
+        using ThreadViewModel thread = Shown(harness);
+        List<bool> openWhenSent = [];
+        harness.Ui.Post(() => thread.PanelFocusReturns += _ => openWhenSent.Add(thread.IsPanelOpen));
+        harness.Ui.Post(() => thread.PanelOverlays = true);
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+
+        harness.Ui.Post(() =>
+        {
+            if (byEscape)
+            {
+                thread.LeavePanel();
+            }
+            else
+            {
+                thread.ClosePanelCommand.Execute(null);
+            }
+        });
+
+        harness.Ui.Run(() => (openWhenSent.ToList(), thread.IsPanelOpen)).ShouldSatisfyAllConditions(
+            result => result.Item1.ShouldBe([true]),
+            result => result.Item2.ShouldBeFalse());
+    }
+
     [Fact]
     public void Escape_inside_the_docked_panel_sends_no_focus_back_as_it_stays_open()
     {

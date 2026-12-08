@@ -90,6 +90,9 @@ public sealed class PopoverItem
 
     public bool HasDetail => Detail.Length > 0;
 
+    /// <summary>The row's element id for the geometry check (ADR 0015): "div:option-" and its words.</summary>
+    public string DesignId => "div:option-" + Label;
+
     public bool HasIcon => Icon is not null;
 
     public bool HasTrailing => Trailing.Length > 0;

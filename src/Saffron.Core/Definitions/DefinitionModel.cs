@@ -13,6 +13,9 @@ public sealed record DefinitionRoot(DefinitionRootKind Kind, string Path);
 /// <summary>Why a definition cannot be used: the file, the line when there is one, and one line of reason (AC-7).</summary>
 public sealed record DefinitionProblem(string File, int? Line, string Reason)
 {
+    /// <summary>The file, with each hidden character drawn as U+FFFD: a file name is the folder owner's to choose (infosec L-1, feature 0015).</summary>
+    public string File { get; init; } = Text.HiddenCharacters.Replace(File);
+
     /// <summary>
     /// Why, with each hidden character drawn as U+FFFD: a reason can echo the file's text (a model's name, a tool's), and a
     /// direction mark in it would reorder the sentence (review of the 0001 fixes, item 8; infosec L-4).

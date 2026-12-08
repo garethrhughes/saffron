@@ -97,6 +97,7 @@ public sealed partial class Popover : ContentView
         }
 
         Surface.BindingContext = list;
+        ApplyWidth();
         if (list is not null)
         {
             list.PropertyChanged += OnListPropertyChanged;
@@ -111,6 +112,22 @@ public sealed partial class Popover : ContentView
         if (args.PropertyName == nameof(PopoverList.ShowsFilter))
         {
             ApplyScrollHeight();
+        }
+        else if (args.PropertyName == nameof(PopoverList.Width))
+        {
+            ApplyWidth();
+            ApplyScrollHeight();
+        }
+    }
+
+    // A list with a width of its own (the agent chip's, WorkflowRows) is drawn at it; the width is on the layout inside,
+    // as the minimum is: the backend's border sizes to its content (Saffron.Platform.Linux, gap 1).
+    private void ApplyWidth()
+    {
+        double width = List?.Width is double surface ? surface - (2 * (Metrics.Popover.Border + Metrics.Popover.Padding)) : -1;
+        if (Math.Abs(SurfaceContent.WidthRequest - width) > double.Epsilon)
+        {
+            SurfaceContent.WidthRequest = width;
         }
     }
 

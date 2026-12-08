@@ -13,6 +13,9 @@ namespace Saffron.Contracts.Fakes;
 public static partial class Fixtures
 {
     public const string ThreadWithChanges = "thread-with-changes";
+
+    /// <summary>The same thread, its ⋯ menu drawn open for the geometry check (ThreadHeader and Details draw it at 240).</summary>
+    public const string ThreadMoreMenu = "thread-more-menu";
     public const string ChangesScratchpad = "changes-scratchpad";
     public const string ChangesNothingYet = "changes-nothing-yet";
     public const string ChangesNoChanges = "changes-no-changes";

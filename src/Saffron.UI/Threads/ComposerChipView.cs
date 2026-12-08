@@ -24,6 +24,9 @@ public sealed record ComposerChipView(string Id, string Label, bool IsLiteral, b
     /// <summary>The chip's tooltip; empty for none.</summary>
     public string Tooltip { get; init; } = string.Empty;
 
+    /// <summary>The chip's accessible hint, for a static chip whose tooltip says what it means ("per step"); empty for none.</summary>
+    public string AccessibleHint { get; init; } = string.Empty;
+
     /// <summary>The chip's accessible name: what it chooses, then the choice ("Agent, reviewer").</summary>
     public string AccessibleName => Id switch
     {

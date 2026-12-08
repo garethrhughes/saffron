@@ -9,8 +9,8 @@ public sealed class RefusedSentenceTests
 {
     [Fact]
     public void A_workflows_refusal_is_contracted_and_its_reason_starts_lower_case() =>
-        WorkflowSentences.Refused("Two of the workflow's agents carry different skills named notes.")
-            .ShouldBe("The workflow couldn't be started: two of the workflow's agents carry different skills named notes.");
+        WorkflowSentences.Refused("Two of its agents carry different skills named notes.")
+            .ShouldBe("The workflow couldn't be started: two of its agents carry different skills named notes.");
 
     [Fact]
     public void An_agents_refusal_matches_the_workflows() =>

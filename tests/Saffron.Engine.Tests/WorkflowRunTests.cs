@@ -357,7 +357,7 @@ public sealed class WorkflowRunTests : IAsyncDisposable
 
         StartThreadResult result = await Threads.StartAsync(new ProjectSource(projectId), Task, new Placement(WorkspaceKind.Checkout, null), "workflow:both", AgentOrigin.Project, Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Two of the workflow's agents carry different skills named notes.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("Two of its agents carry different skills named notes.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();
     }

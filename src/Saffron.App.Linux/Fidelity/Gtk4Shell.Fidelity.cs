@@ -95,6 +95,24 @@ public sealed partial class Gtk4Shell
                 workspace.ChangesPanel.IsOpen = true;
             }
 
+            // WorkflowRows' Workflows section is the agent chip's list, drawn open (AC-8, AC-12; stream B review, finding 2).
+            if (world is not null && options.FidelityFixture == Fixtures.WorkflowMenu && shell.Workspace is { } menuWorkspace)
+            {
+                WhenNewThread(menuWorkspace, form => form.ShowAgentsAgain());
+            }
+
+            // ThreadHeader's and Details' ⋯ menu, drawn open on the thread with changes.
+            if (world is not null && options.FidelityFixture == Fixtures.ThreadMoreMenu && shell.Workspace is { } menuThreadWorkspace)
+            {
+                WhenOpenThread(menuThreadWorkspace, thread => thread.ToggleMoreMenuCommand.Execute(null));
+            }
+
+            // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
+            if (world is not null && options.FidelityFixture == Fixtures.WorkflowRefused && shell.Workspace is { } refusedWorkspace)
+            {
+                WhenNewThread(refusedWorkspace, StartRefusedWorkflow);
+            }
+
             if (options.FidelityOutputDirectory is not { } directory)
             {
                 world?.Start();
@@ -103,6 +121,67 @@ public sealed partial class Gtk4Shell
 
             page.Dispatcher.DispatchDelayed(SettleTime, () => _ = DumpAsync(page, window, world, directory));
         });
+    }
+
+    private static void StartRefusedWorkflow(NewThreadViewModel form)
+    {
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName != nameof(NewThreadViewModel.OpenMenu) || form.OpenMenu != ChipMenu.Agent)
+            {
+                return;
+            }
+
+            form.PropertyChanged -= OnChanged;
+            form.Menu.Shown.First(item => item.Label == "Plan, build and review").Command?.Execute(null);
+            form.Composer.Text = "Put model calls behind a Provider";
+            _ = form.Composer.SubmitAsync();
+        }
+
+        form.PropertyChanged += OnChanged;
+        form.ShowAgentsAgain();
+    }
+
+    // The thread once the workspace shows it: the fixture selects it as the engine starts.
+    private static void WhenOpenThread(Saffron.UI.Workspace.WorkspaceViewModel workspace, Action<ThreadViewModel> action)
+    {
+        if (workspace.OpenThread is { } shown)
+        {
+            action(shown);
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(workspace.OpenThread) && workspace.OpenThread is { } thread)
+            {
+                workspace.PropertyChanged -= OnChanged;
+                action(thread);
+            }
+        }
+
+        workspace.PropertyChanged += OnChanged;
+    }
+
+    // The new-thread form once the workspace shows it: the fixture selects it as the engine starts.
+    private static void WhenNewThread(Saffron.UI.Workspace.WorkspaceViewModel workspace, Action<NewThreadViewModel> action)
+    {
+        if (workspace.NewThread is { } shown)
+        {
+            action(shown);
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(workspace.NewThread) && workspace.NewThread is { } form)
+            {
+                workspace.PropertyChanged -= OnChanged;
+                action(form);
+            }
+        }
+
+        workspace.PropertyChanged += OnChanged;
     }
 
     private static bool OpensChangesPanel(string fixture) =>
