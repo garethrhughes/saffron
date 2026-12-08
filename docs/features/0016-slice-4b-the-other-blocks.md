@@ -1,0 +1,237 @@
+# 0016 — Slice 4b: the other blocks
+
+**Date:** 2026-12-08
+**Status:** Draft. Planned 2026-12-08; built through `create-feature` in four streams (§9).
+**Source:** Manual: Gareth Hughes, 2026-12-08, "okay start 4b with create-feature". Scope from
+[ADR 0051](../decisions/0051-slice-4-in-three-parts.md) and [ADR 0052](../decisions/0052-review-before-commit-and-shipped-defaults.md);
+decisions in [ADR 0058](../decisions/0058-slice-4bs-decisions.md), accepted on record under [ADR 0042](../decisions/0042-what-comes-to-the-owner.md).
+**Related proposal:** [0001](../proposals/0001-architecture-plan.md) §11, [0003](../proposals/0003-review-before-commit.md) B and D
+**Builds on:** [feature 0013](0013-slice-4a-workflow-files-and-agent-steps.md) (4a: the parser, the copy, the runner for agent steps)
+
+## Summary
+
+The workflow runner runs every v1 block except `publish` and `call`: conditions over the latest returned JSON, `if` with
+the branch taken and `skipped` for the steps it passes over, `loop` with `until`, `max_rounds` and `on_exhausted`, the
+`gate` block and its sign-off card, the `run` block through Saffron's sandbox, `thread.diff`, and the `report` block.
+Saffron ships its own read-only root with a `developer`, a `reviewer` and a "Build with review" workflow.
+
+## Background / Motivation
+
+4a runs agent steps only, so a workflow with a review loop, a sign-off or a test command is listed as "not yet". The
+owner's Feature cycle (`~/.saffron/workflows/feature.yml`, written 2026-12-08 from `create-feature`) uses every block
+this part adds. 4c's exit, Feature cycle from brief to "ready to commit", needs them.
+
+## Scope
+
+**In scope**
+- §1 Conditions evaluated; §2 the cursor as a path; §3 `if` and `skipped`; §4 `loop`, rounds and the rounds-exhausted card
+  (WsRounds); §5 `gate` and its card (DQ-10); §6 `run` and `.saffron/commands.yml`; §7 `thread.diff`; §8 `report`;
+  §9 Saffron's own root and its shipped files.
+- The thread view: the step header's round, the gate and rounds cards, a row for a skipped step and for a run step.
+
+**Out of scope**
+- `publish` (slice 5), `call` (later), the steps-ran summary (slice 5, ADR 0058 point 10).
+- The workflow strip, the Stages view and the Feature cycle template (4c). "Take over in the terminal" (slice 7).
+- `limits:` enforcement, allow rules on a workflow or project.
+
+## Acceptance Criteria
+
+- **AC-1** A condition is evaluated against the latest execution of each step it names, by ADR 0058 point 2: `==`, `!=`,
+  `in`, the four orderings over numbers, `is skipped`, `all`, `any`, nested fields (`a.b.c`), `inputs.<name>`. Nothing is
+  evaluated as code. A step that never ran or was skipped gives `null`.
+- **AC-2** An `if` whose condition is true runs `steps`; false runs `else` when there is one. A `condition` event records
+  the block's path and the result (true or false), never a value. Each agent, gate and run step in the branch not taken,
+  at any depth, gets a `skipped` event with its id.
+- **AC-3** A `loop` runs its steps, then evaluates `until`; true leaves the loop, false starts the next round. Each step's
+  `step_started` carries `Round` (1-based). `context: fresh` (and `fresh_each_round: true`) starts a new session every
+  round; `continue` keeps the step's session across rounds.
+- **AC-4** At `max_rounds` with `until` false: `ask` sets the thread `needs_you` (`rounds_exhausted`) and shows the
+  WsRounds card: **One more round** runs one more round (and asks again if it ends false), **Accept as it is** goes on
+  after the loop, **Stop** stops the thread. `fail` fails the thread with code `rounds_exhausted`, retryable: Retry runs
+  one more round. `continue` goes on after the loop. No `max_rounds`: no cap.
+- **AC-5** A `gate` sets the thread `needs_you` (`gate`) and shows the sign-off card: "Your sign-off: <id>", each `show:`
+  field (a path opens as the plan row does), Approve, Request changes, Stop. Request changes sends the composer's text as
+  `feedback`. The gate's output `{ decision, feedback }` is on its `step_finished`; a later step given
+  `<gate>.feedback` is sent that text. Stop stops the thread. A gate answered after a restart works the same.
+- **AC-6** A `run` step runs its command (literal, or `project.commands.<name>` from the copy of the project's
+  `.saffron/commands.yml`) through `ICommandSandbox` in the working folder, asked for under the thread's permission mode
+  as an agent's command is. It completes with `{ exit_code, summary, output }` whatever the exit code; it fails
+  (retryable) only when the command cannot be started or the sandbox is unavailable. Stop or pause during a run kills it.
+- **AC-7** A workflow naming a project command is listed but cannot be chosen when the project has no such command, the
+  file does not parse, or the thread has no project; the reason names the command. Starting a thread copies the commands
+  file; editing it afterwards does not change that thread.
+- **AC-8** A step given `thread.diff` is sent the whole-thread diff, from the first snapshot to the tree at the step's
+  start; with no change, "(none)". A workflow using `thread.diff` is no longer "not yet".
+- **AC-9** A `report` writes `<save_to>/<yyyy-MM-dd>-<first 8 of the thread id>.md` in the working folder, listing each
+  step execution in order with its round, outcome and returned fields. It returns `{ path }`; `report_written` carries the
+  path. A `save_to` that is absolute or leaves the folder is a parse problem.
+- **AC-10** Saffron's own root is listed below home, read-only, with its shipped `developer`, `reviewer` and "Build with
+  review"; a project or home file of the same name hides the shipped one. Build with review runs on a project with a
+  `check` command: developer, check, reviewer, looping until the check passes and the reviewer passes.
+- **AC-11** The cursor survives a restart at any depth: a thread recovered inside a loop's round 2 retries the step it
+  was on, in round 2. A 4a thread's `{"path":[i]}` still loads and runs.
+- **AC-12** Nothing of a condition's values, a gate's feedback, a command, its output or a report's content is logged.
+- **AC-13** ADR 0051's exit for 4b: a developer and reviewer loop runs until the reviewer passes or asks when rounds run
+  out; a gate loops on Request changes; a test command's exit code decides an `if`; a report is written. Each is a test
+  against the fake provider and a scenario in `check-live.sh`.
+
+## 1. Conditions (Core)
+
+`ConditionEvaluator.Evaluate(Condition, IOutputs)` over 4a's tree (`Compare`, `In`, `IsSkipped`, `All`, `Any`).
+`IOutputs` resolves a ref to a `JsonElement?` from the outputs rebuilt at load (4a §4.1) plus skips, and inputs. Rules are
+ADR 0058 point 2. A field that is missing from the output, or a part of a path that is not an object, is `null`. A string
+compared with `>` is false. Pure and table-tested.
+
+## 2. The cursor
+
+`thread_workflow.cursor` becomes `{ "frames": [ { "i": n, "round": r?, "branch": "then"|"else"? } ... ], "last": [...]? }`.
+`{"path":[i]}` from 4a is read as one frame (no migration of data needed; a migration only if the column must change).
+The runner walks: after a step ends, advance in the innermost frame; at a frame's end, a loop evaluates `until`, an `if`
+pops. `last` stays the path of the last step that ran (4a §4.6). The cursor is written in the same command as the event
+that moved it. A cursor that does not resolve against the copy fails the thread closed as 4a's unreadable copy does.
+
+## 3. `if` and `skipped`
+
+Evaluated when the cursor reaches it: `condition { path, kind: "if", result }`, then `skipped { step, path }` for each
+step id in the branch not taken (written in the same command), then the branch's first step. A branch with no steps
+(false and no `else`) advances past the `if`.
+
+## 4. `loop` and the rounds card
+
+Rounds start at 1. After the last step of a round: `condition { path, kind: "until", result, round }`. False and below
+the cap: round + 1, first step. At the cap: `on_exhausted`. The `ask` card follows `WsRounds.dc.html`: title "<N> rounds
+used, and <the step whose field the condition names> still <its summary>" is the frame's sentence, written from fixed
+words and the step's agent name only (placeholder wording for the general case, DQ-166); "The workflow is set to ask you
+when rounds run out. Your choice applies to this thread only."; buttons One more round (filled), Accept as it is, Stop.
+"Take over in the terminal" is not drawn until slice 7. Earlier rounds collapse into one row "Rounds 1 and 2" (frame)
+that expands; the step header reads "Step N · round R" (frame). The answer is recorded as a `decision` event.
+
+## 5. `gate`
+
+A gate step writes `step_started` (with `Step`, `Path`, `Round`), then the thread goes `needs_you` with reason `gate` and
+a `request { kind: gate, step }`. The card is the approval card's shape (ThreadCards, DQ-10). Shown fields are read from
+the outputs (§1) and drawn as the returned block draws them (3b); a `null` is "(none)". Answers: Approve → `accept`,
+Request changes → `revise` (needs text in the composer; empty is refused with a placeholder line, DQ-167), Stop → `stop`.
+The answer writes `decision`, then `step_finished { output: { decision, feedback } }` and advances, in one command.
+`stop` also stops the thread (Stopped, reason none) after writing the gate's output. Another answer word is a raised
+button with the word (DQ-164). The notification follows the approval card's (DQ-40): no content from the thread.
+
+## 6. `run` and `.saffron/commands.yml`
+
+`commands.yml`: `{ <name>: <one-line command> }`, names by the step-id rule, at most 64 entries, each at most 4,096
+characters, 64 KiB in all; parsed in `Saffron.Yaml` through `IYamlReader`. Copied into the thread at start as a
+`thread_definition` row of a new kind `commands`. A literal `run:` needs no file.
+
+The step: `step_started`, then the command is checked as an agent's `run` tool call is (permission mode, always-allow,
+the folder policy); asked if needed (the approval card, title "<workflow> wants to run a command", DQ-168 placeholder);
+denied ends the step `failed` with `run_denied`, retryable. Run through `ICommandSandbox` with the same limits as an
+agent's command. Output is kept as the last 64 KiB (UTF-16 chars, no split pair). `summary`: "Exited <code>." or "Exited
+<code> after <n> s." (DQ-169 placeholder). The thread shows a run row: the command in Geist Mono and the exit, in the
+command tab's look (the terminal drawer's command tab is slice 7; the row is a placeholder, DQ-170).
+
+## 7. `thread.diff`
+
+From the thread's first snapshot to a snapshot taken at the step's start (4a already snapshots before each step's turn),
+through `Saffron.Git`'s existing diff, as unified text, under 4a §4.3's cuts. Binary files show as "Binary file changed".
+`WorkflowSupport` stops reporting `thread.diff` as not yet.
+
+## 8. `report`
+
+`save_to` is checked at parse (relative, no `..`, no rooted part). The file is written by the engine through the folder
+policy into the working folder; an existing file of that name gets `-2`, `-3`. Content: `# <workflow name>`, the date,
+then per execution `## <n>. <step> (round r)`, the agent or block kind, the outcome, and each returned field as 4a §4.3
+renders values (fenced). Output `{ path }`. A write the policy refuses fails the step (`report_refused`, retryable).
+
+## 9. Saffron's own root and the build
+
+**Root.** `DefinitionRootKind.Saffron`, path `AppContext.BaseDirectory/defaults/`, read-only (Save, Duplicate-in-place and
+Import never write there; Duplicate copies to home). Lists after home; the composer's menu and the Agents screen show it
+under its own heading "Saffron" (DQ-165). Shipped files live in `src/Saffron.Core/Defaults/` (or a content folder the
+heads copy) and are packaged in the `.deb`. The shipped `developer` and `reviewer` are short, generic agents with the
+role-table `returns:` (feature 0009 §2), no skills, and no vendor words. `build-with-review.yml`:
+
+```yaml
+name: Build with review
+description: A developer builds the task, the project's check command runs, and a reviewer reviews it, until both pass.
+steps:
+  - loop:
+      until:
+        all:
+          - check.exit_code == 0
+          - reviewer.verdict in ["pass", "pass_with_comments"]
+      max_rounds: 3
+      on_exhausted: ask
+      steps:
+        - id: developer
+          agent: developer
+          context: continue
+          with: { check: check.summary, check_output: check.output, findings: reviewer.findings }
+        - id: check
+          run: project.commands.check
+        - if: check.exit_code == 0
+          steps:
+            - id: reviewer
+              agent: reviewer
+              context: fresh
+              with: { request: thread.task, diff: thread.diff }
+  - report: { from: all, save_to: .saffron/reports/ }
+```
+
+Saffron's own repository gets `.saffron/commands.yml` with `check` (build and test, as the PR commands in AGENTS.md).
+
+**Streams**, each through developer (test first) → reviewer → fixes, committed to `main` when green:
+
+| Stream | Content |
+|---|---|
+| A | §1 conditions, §2 the cursor, §3 `if`/`skipped`, §4 `loop` in the engine (no card), the header's round |
+| B | §4's rounds card and §5 `gate`: engine, contracts and UI |
+| C | §6 `run` and `commands.yml`, §7 `thread.diff`, §8 `report` |
+| D | §9 the root, the shipped files, the live check scenarios; `WorkflowSupport` runs everything but `publish`, `call` |
+
+Then infosec over the whole part, its findings fixed, and `decision-log`.
+
+## 10. Tests (AC traceability)
+
+| AC | Tests |
+|---|---|
+| AC-1 | `ConditionEvaluatorTests` (Core): every operator, nulls, skips, nesting, inputs, missing fields |
+| AC-2, AC-3, AC-11 | `WorkflowBlocksRunTests` (engine, real SQLite, fake provider): branch taken, else, skipped events, rounds, sessions per `context`, restart inside round 2, a 4a cursor |
+| AC-4 | `RoundsExhaustedTests`: each `on_exhausted`, each answer, Retry on `fail` |
+| AC-5 | `GateTests`: each answer, feedback sent to the next round's step, after a restart; UI: the card's view model |
+| AC-6, AC-7 | `RunStepTests` with a fake `ICommandSandbox`: exit codes, ask/deny/always-allow, kill on stop; `CommandsFileTests` |
+| AC-8 | `ThreadDiffTests` against a real git repository in a temp folder |
+| AC-9 | `ReportStepTests`: content, name clash, refused path |
+| AC-10 | `SaffronRootTests`: listing, hiding, read-only; the shipped files load; Build with review runs to the end |
+| AC-12 | log-capture tests as 4a's |
+| AC-13 | the above, plus `check-live.sh` scenarios S4b-1 to S4b-4 |
+
+Tests wait on definite signals, never on time ([ADR 0056](../decisions/0056-tests-wait-on-definite-signals.md)).
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | A gate's feedback and a command's output are stored like returned JSON, in the existing database, deleted with the thread; nothing is logged |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | A step's agent is given the diff of its own working folder and earlier fields, which the same provider already reads |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | A report is a file the workflow writes into the user's own folder, at its request, as an agent's edit is |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Commands run in the sandbox as agents' commands do; nothing new is sent |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Nothing is inferred |
+
+**Result:** No PIA: gate, run and report data stays in the user's own database and folder, and nothing new leaves the machine. Data inventory: add the commands copy and the gate and run outputs to the thread rows.
+
+## Risks
+
+- A repository's `.saffron/commands.yml` names commands a home workflow runs. Mitigated: they run in the sandbox and are
+  asked for under the thread's permission mode, shown as they will run (ADR 0058 point 6). In Auto mode they run unasked,
+  as an agent's commands do.
+- A loop with no cap and no gate can run until stopped; each round is visible and Stop works.
+
+## Open Questions
+
+To the designer (placeholders until answered): DQ-164 gate answers other than the three; DQ-165 the Saffron root's label
+in the lists; DQ-166 the rounds card's title for a general condition; DQ-167 Request changes with an empty composer;
+DQ-168 the approval card's title for a run step; DQ-169 a run step's summary sentence; DQ-170 the run row in the thread.
+
+## Decisions
+
+ADR 0058, accepted on record (ADR 0042), 2026-12-08.

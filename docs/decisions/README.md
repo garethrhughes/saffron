@@ -59,5 +59,6 @@
 | [0055](0055-slice-4as-decisions.md) | Slice 4a's decisions: agent steps, what a step is sent, the handoff, failing closed | Accepted on record (ADR 0042); R-063 by the owner | 2026-12-07 |
 | [0056](0056-tests-wait-on-definite-signals.md) | Tests wait on definite signals: no delays, data-free engine hooks, shared wait helpers, tagged held processes | Accepted on record (ADR 0042) | 2026-12-08 |
 | [0057](0057-applying-the-2026-12-08-design-answers.md) | Applying the 2026-12-08 design answers: unopenable skill files, workflow rows, sentences, the geometry check | Accepted on record (ADR 0042) | 2026-12-08 |
+| [0058](0058-slice-4bs-decisions.md) | Slice 4b's decisions: conditions, loops, gates, run, report and Saffron's own root | Accepted on record (ADR 0042) | 2026-12-08 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
