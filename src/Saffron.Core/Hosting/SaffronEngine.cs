@@ -158,6 +158,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Git.IGitTool _git;
     private readonly Changes.ChangesService _changes;
     private readonly MachineNotices _notices;
+    private readonly Commands.ToolchainSettingsService _toolchains;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -188,6 +189,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         options.Changes.Validate();
         _notices = new MachineNotices(store, time, options.AppArmorRestrictsUserNamespaces, options.AppArmorProfileFile, loggers.CreateLogger<MachineNotices>());
         Changes.SnapshotRecorder recorder = new(_git, time, options.Changes, options.Paths.SnapshotRoot, loggers.CreateLogger<Changes.SnapshotRecorder>());
+        _toolchains = new Commands.ToolchainSettingsService(store, options.CommandSandbox, options.HomeDirectory, options.Paths.DataDirectory, options.RuntimeFolders, time);
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
@@ -196,6 +198,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             Signals = options.Signals,
             RunStepTimeout = options.RunStepTimeout,
+            Toolchains = _toolchains,
         };
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
@@ -206,6 +209,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     public IWorkspaceService Workspace => _workspace;
 
     public IProviderSettings Providers => _settings;
+
+    /// <summary>The toolchain folders agent commands may read, from the user's own settings (ADR 0059).</summary>
+    public Contracts.Sandbox.IToolchainSettings Toolchains => _toolchains;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
@@ -294,6 +300,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         // isolation canary makes its worktree with this git (section 7.1).
         await _settings.ResolveGitAsync(cancellationToken).ConfigureAwait(false);
         await _notices.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _toolchains.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         // The projects before the selection that may name one.

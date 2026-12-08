@@ -24,6 +24,12 @@ public sealed record SandboxPolicy(
     /// Saffron's made in the sandbox's own <c>/run</c>. A host file that is not there is left out.
     /// </summary>
     public IReadOnlyList<SandboxFile> Files { get; init; } = [];
+
+    /// <summary>
+    /// The toolchain folders from the user's own settings, bound read-only where the sandbox's deny list allows (ADR 0059);
+    /// null for none. Never from a project's file.
+    /// </summary>
+    public ToolchainRequest? Toolchains { get; init; }
 }
 
 /// <summary>A file a command sees, read-only, at <paramref name="Path"/> (absolute), holding <paramref name="Content"/>.</summary>
@@ -60,6 +66,13 @@ public interface ICommandSandbox
     /// control stream, or null when the text does not say. Reads only the sandbox's own fixed messages.
     /// </summary>
     string? ReasonFor(string controlText);
+
+    /// <summary>
+    /// Whether <paramref name="folder"/> may be bound read-only into commands (ADR 0059, point 3): null when it may, else
+    /// why not. The same check the sandbox makes when it builds each command's mounts; the settings show its answer.
+    /// </summary>
+    /// <param name="runtimeFolders">The provider runtimes' own folders, denied as well (<see cref="ToolchainRequest.RuntimeFolders"/>).</param>
+    ToolchainRefusal? CheckToolchain(string folder, string homeDirectory, string dataDirectory, IReadOnlyList<string> runtimeFolders);
 }
 
 /// <summary>One sandboxed program, running.</summary>

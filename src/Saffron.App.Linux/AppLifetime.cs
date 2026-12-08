@@ -120,7 +120,10 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             {
                 Clipboard = services.GetService<IClipboardWriter>(),
             },
-            new SettingsViewModel(providers, new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui, TimeProvider.System)));
+            new SettingsViewModel(
+                providers,
+                new GitLineViewModel(services.GetRequiredService<IProviderSettings>(), ui, TimeProvider.System),
+                services.GetService<Saffron.Contracts.Sandbox.IToolchainSettings>() is { } toolchains ? new ToolchainFoldersViewModel(toolchains, ui) : null));
     }
 
     [LoggerMessage(EventId = 2100, Level = LogLevel.Error, Message = "No engine is registered in this build; showing the start-up error")]

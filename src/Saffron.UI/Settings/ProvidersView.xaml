@@ -336,6 +336,69 @@
                         </VerticalStackLayout>
                         </Border>
                     </VerticalStackLayout>
+
+                    <!-- ADR 0059: the folders agent commands may read, read-only. A placeholder from existing controls until
+                         the designer answers DQ-182: the label, one sentence, each folder in Geist Mono with Remove and,
+                         under it, the sandbox's refusal in danger; then a field and Add. -->
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.ToolsGap}" IsVisible="{Binding HasToolchains}">
+                        <Label Text="{Binding Toolchains.Title}"
+                               Style="{StaticResource Text.GroupLabel}" TextColor="{DynamicResource Color.TextSecondary}"
+                               Margin="{x:Static d:Metrics+Providers.ToolsLabelMargin}" HorizontalOptions="Start" />
+                        <Border StrokeThickness="{x:Static d:Metrics+Providers.CardBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                BindingContext="{Binding Toolchains}" x:DataType="s:SettingsViewModel"
+                                SemanticProperties.Description="Folders commands can read">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Providers.CardRadius}" />
+                            </Border.StrokeShape>
+                            <VerticalStackLayout Padding="{x:Static d:Metrics+Providers.RowPadding}"
+                                                 Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
+                                                 x:DataType="s:ToolchainFoldersViewModel">
+                                <Label Text="{Binding Sentence}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" />
+                                <Label Text="{Binding DetectedText}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsDetected}" />
+                                <Label Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" IsVisible="{Binding IsEmpty}" />
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeBlockGap}"
+                                                     BindableLayout.ItemsSource="{Binding Folders}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="s:ToolchainFolderItem">
+                                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.RuntimeLineGap}">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.RowGap}">
+                                                    <Label Grid.Column="0" Text="{Binding Shown}" Style="{StaticResource Text.Mono12}"
+                                                           TextColor="{DynamicResource Color.TitleInk}" LineBreakMode="HeadTruncation"
+                                                           VerticalOptions="Center" />
+                                                    <Button Grid.Column="1" Text="Remove" Style="{StaticResource Control.TextButton}"
+                                                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}"
+                                                            Command="{Binding RemoveCommand}" VerticalOptions="Center"
+                                                            SemanticProperties.Description="{Binding Shown, StringFormat='Remove {0}'}" />
+                                                </Grid>
+                                                <Label Text="{Binding Refusal}" Style="{StaticResource Text.CaptionLoose}"
+                                                       TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasRefusal}" />
+                                            </VerticalStackLayout>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Providers.EntryGap}">
+                                    <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
+                                    <Grid Grid.Column="0" HeightRequest="{x:Static d:Metrics+Providers.FieldHeight}" VerticalOptions="Center">
+                                        <Entry Text="{Binding NewPath, Mode=TwoWay}" Placeholder="{Binding FieldHint}"
+                                               ReturnCommand="{Binding AddCommand}"
+                                               Style="{StaticResource Control.Field}"
+                                               TextColor="{DynamicResource Color.TitleInk}"
+                                               c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                               SemanticProperties.Description="Folder to add" />
+                                    </Grid>
+                                    <Button Grid.Column="1" Text="Add" Style="{StaticResource Control.TextButton}"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                                            Command="{Binding AddCommand}" VerticalOptions="Center" />
+                                </Grid>
+                                <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionLoose}"
+                                       TextColor="{DynamicResource Color.Danger}" IsVisible="{Binding HasProblem}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
                 </VerticalStackLayout>
             </VerticalStackLayout>
         </ScrollView>

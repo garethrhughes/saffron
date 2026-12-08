@@ -28,10 +28,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ProviderDirectory _directory;
 
     /// <param name="git">The Git line's view model; null draws no Git line.</param>
-    public SettingsViewModel(ProviderDirectory directory, GitLineViewModel? git = null)
+    /// <param name="toolchains">The toolchain folders commands may read (ADR 0059); null draws no list.</param>
+    public SettingsViewModel(ProviderDirectory directory, GitLineViewModel? git = null, ToolchainFoldersViewModel? toolchains = null)
     {
         _directory = directory;
         Git = git;
+        Toolchains = toolchains;
         RelayCommand<SettingsSection> select = new(section => Select(section!.Name));
         Sections = [.. new[] { "General", ProvidersSection, "Connections", "Projects", "Appearance", "Keyboard" }.Select(name => new SettingsSection(name, select))];
         Select(ProvidersSection);
@@ -57,6 +59,14 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool HasGit => Git is not null;
 
+    /// <summary>
+    /// The folders agent commands may read, read-only (ADR 0059): a placeholder under the Git card until the designer
+    /// answers DQ-182; null when the head gives none.
+    /// </summary>
+    public ToolchainFoldersViewModel? Toolchains { get; }
+
+    public bool HasToolchains => Toolchains is not null;
+
     /// <summary>The label above Git's card (ProvidersCard), upper case as the frame draws it.</summary>
     public string ToolsTitle { get; } = "TOOLS SAFFRON RUNS";
 
@@ -81,6 +91,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         ProviderId[] providers = [.. Cards.Select(card => card.Id)];
         IProviderSettings settings = _directory.Settings;
         Task git = Git?.RefreshAsync() ?? Task.CompletedTask;
+        Task toolchains = Toolchains?.RefreshAsync() ?? Task.CompletedTask;
         Task cards = Task.Run(async () =>
         {
             foreach (ProviderId provider in providers)
@@ -88,7 +99,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 await settings.RefreshAsync(provider, mayPrompt: false, CancellationToken.None).ConfigureAwait(false);
             }
         });
-        return Task.WhenAll(cards, git);
+        return Task.WhenAll(cards, git, toolchains);
     }
 
     public void Detach() => _directory.Changed -= OnCardsChanged;

@@ -11,7 +11,8 @@ namespace Saffron.Sandbox;
 /// In order: every namespace bwrap can make (user, pid, net, ipc, uts, cgroup) so there is no network but loopback; the
 /// sandbox ends with Saffron, and its program gets a session of its own; <c>/</c> read-only; a minimal <c>/dev</c>, the
 /// pid namespace's <c>/proc</c>; a private, empty <c>/tmp</c> and <c>/run</c>; each hidden folder replaced by an empty one;
-/// the working folder bound read-write; each read-only folder bound over it; the environment cleared and set from the
+/// each toolchain folder the user listed bound read-only (ADR 0059); the working folder bound read-write; each read-only
+/// folder bound over it; the environment cleared and set from the
 /// policy, sorted by name; the filter from <paramref name="seccompFd"/>. Before the environment, each of the policy's files
 /// laid read-only over its path from its own descriptor.
 /// </summary>
@@ -21,8 +22,14 @@ public static class BwrapArguments
         For(policy, seccompFd, [], program, arguments);
 
     /// <param name="fileFds">One descriptor for each of the policy's <see cref="SandboxPolicy.Files"/>, in order, holding its content.</param>
-    public static IReadOnlyList<string> For(SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, string program, IReadOnlyList<string> arguments)
+    public static IReadOnlyList<string> For(SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, string program, IReadOnlyList<string> arguments) =>
+        For(policy, seccompFd, fileFds, [], program, arguments);
+
+    /// <param name="toolchains">ADR 0059: each toolchain folder the deny list allowed, bound read-only at its own path after the hidden folders that hold it.</param>
+    public static IReadOnlyList<string> For(
+        SandboxPolicy policy, int seccompFd, IReadOnlyList<int> fileFds, IReadOnlyList<ToolchainBind> toolchains, string program, IReadOnlyList<string> arguments)
     {
+        ArgumentNullException.ThrowIfNull(toolchains);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(fileFds);
         ArgumentNullException.ThrowIfNull(program);
@@ -50,6 +57,12 @@ public static class BwrapArguments
         foreach (string folder in hidden.Where(folder => !IsInside(folder, work) && !around.Any(shown => IsInside(folder, shown) && !IsInside(work, folder))))
         {
             list.AddRange(["--tmpfs", folder]);
+        }
+
+        // ADR 0059: each toolchain folder, read-only at its own path, inside the hidden home folder that holds it; parents first.
+        foreach (ToolchainBind bind in toolchains.OrderBy(bind => bind.Target.Length).ThenBy(bind => bind.Target, StringComparer.Ordinal))
+        {
+            list.AddRange(["--ro-bind", bind.Source, bind.Target]);
         }
 
         foreach (string folder in around)

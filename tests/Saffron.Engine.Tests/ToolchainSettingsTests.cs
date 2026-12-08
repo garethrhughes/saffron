@@ -1,0 +1,209 @@
+using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Sandbox;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
+using Saffron.Core.Commands;
+using Saffron.Core.Providers;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Engine.Tests;
+
+/// <summary>
+/// ADR 0059 and feature 0016, AC-15: the toolchain folders come only from the user's own Saffron settings, detected when
+/// unset; every sandboxed command, an agent's <c>run</c> call and a workflow's <c>run</c> step alike, is given them; no
+/// project file can add one; a folder the sandbox refuses shows its reason. Against a real SQLite file, the fake provider and
+/// the stand-in sandbox (what the real one binds is tested in <c>Saffron.Sandbox.Tests</c>).
+/// </summary>
+public sealed class ToolchainSettingsTests : IAsyncDisposable
+{
+    private const string Task = "Make the tests pass";
+    private const string Built = """{"summary":"Made it."}""";
+
+    private readonly EngineFixture _fixture;
+
+    public ToolchainSettingsTests()
+    {
+        _fixture = new EngineFixture();
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        Directory.CreateDirectory(In(".dotnet"));
+        Directory.CreateDirectory(In(".asdf"));
+        Directory.CreateDirectory(In("sdk"));
+        WorkflowFiles.Agent(HomeRoot, "developer", "  summary: { type: text }\n");
+        WorkflowFiles.Agent(HomeRoot, "reviewer", "  summary: { type: text }\n");
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private IToolchainSettings Settings => _fixture.Engine.Toolchains;
+
+    private string HomeRoot => Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+
+    private string In(string relative) => Path.Combine(_fixture.HomeDirectory, relative);
+
+    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+
+    [Fact]
+    public async Task Unset_the_list_is_the_detected_defaults_that_exist_in_order()
+    {
+        await _fixture.StartAsync();
+
+        ToolchainList list = await Settings.ReadAsync(Token);
+
+        list.Detected.ShouldBeTrue();
+        list.Folders.Select(row => (row.Path, row.Shown)).ShouldBe([(In(".dotnet"), "~/.dotnet"), (In(".asdf"), "~/.asdf")]);
+    }
+
+    [Fact]
+    public async Task A_workflow_run_step_is_given_the_detected_folders()
+    {
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+
+        await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
+
+        RunPolicy().Toolchains.ShouldBe(new ToolchainRequest(_fixture.HomeDirectory, _fixture.Paths.DataDirectory, [In(".dotnet"), In(".asdf")]), new RequestComparer());
+    }
+
+    [Fact]
+    public async Task The_provider_runtimes_own_folder_is_denied_with_the_deny_list()
+    {
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+
+        await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
+
+        RunPolicy().Toolchains!.RuntimeFolders.ShouldBe([_fixture.RuntimeFolder]);
+    }
+
+    [Fact]
+    public async Task An_agents_run_call_is_given_the_same_folders()
+    {
+        await _fixture.StartAsync();
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PermissionRequest request = FakeAsk.Command("c1", "true").Request;
+        FakeTurn turn = new FakeTurn().Session();
+        turn.Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict));
+        turn.Host(async (host, cancellationToken) => reply.TrySetResult(await host.RunCommandAsync(request, timeout: null, cancellationToken)));
+        turn.Host(async (_, _) => await reply.Task);
+        turn.Emit(new ToolResult("c1", ToolOutcome.Succeeded, "done", OmittedBlocks: 0)).Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted());
+        _fixture.Provider.Enqueue(turn);
+        ThreadId thread = await _fixture.StartThreadAsync("Run it");
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await reply.Task.WaitAsync(Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        RunPolicy().Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf")]);
+    }
+
+    [Fact]
+    public async Task An_added_folder_is_kept_across_a_restart_and_given_to_the_next_command()
+    {
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+
+        ToolchainList added = await Settings.AddAsync("~/sdk", Token);
+        await _fixture.RestartAsync();
+        await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
+
+        added.Detected.ShouldBeFalse();
+        (await Settings.ReadAsync(Token)).Folders.Select(row => row.Path).ShouldBe([In(".dotnet"), In(".asdf"), In("sdk")]);
+        RunPolicy().Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf"), In("sdk")]);
+    }
+
+    [Fact]
+    public async Task With_every_folder_removed_a_command_is_given_none()
+    {
+        WriteFlow("exit 0");
+        await _fixture.StartAsync();
+
+        await Settings.RemoveAsync(In(".dotnet"), Token);
+        ToolchainList list = await Settings.RemoveAsync(In(".asdf"), Token);
+        await RunFlowAsync(new ScratchpadSource(), new Placement(WorkspaceKind.Scratchpad, null));
+
+        list.Folders.ShouldBeEmpty();
+        list.Detected.ShouldBeFalse();
+        RunPolicy().Toolchains.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_path_that_is_not_a_full_path_is_not_added_and_says_why()
+    {
+        await _fixture.StartAsync();
+
+        ToolchainList list = await Settings.AddAsync("sdk", Token);
+
+        list.Problem.ShouldBe("Type a full path, starting with / or ~/.");
+        list.Folders.Select(row => row.Path).ShouldBe([In(".dotnet"), In(".asdf")]);
+        list.Detected.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_folder_the_sandbox_refuses_shows_its_reason()
+    {
+        _fixture.CommandSandbox.ToolchainRefusals[In(".ssh")] = new ToolchainRefusal(ToolchainRefusalKind.Denied, In(".ssh"));
+        await _fixture.StartAsync();
+
+        ToolchainList list = await Settings.AddAsync(In(".ssh"), Token);
+
+        list.Folders.Single(row => row.Path == In(".ssh")).Refusal.ShouldBe("Refused: it is, or leads into, ~/.ssh, which commands never see.");
+        list.Folders.Single(row => row.Path == In(".dotnet")).Refusal.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_project_file_cannot_add_a_folder()
+    {
+        await _fixture.StartAsync();
+        string project = Path.Combine(_fixture.Root, "projects", "cloned");
+        Directory.CreateDirectory(project);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "commands.yml"), $"check: exit 0\ntoolchains: {In(".ssh")}\n");
+        WorkflowFiles.Write(Path.Combine(project, AppIdentity.ProjectFolderName, "settings.yml"), $"toolchains:\n  - {In(".ssh")}\n  - {In("sdk")}\n");
+        WriteFlow("project.commands.check");
+
+        await RunFlowAsync(new ProjectSource(projectId), new Placement(WorkspaceKind.Checkout, null));
+
+        RunPolicy().Toolchains!.Folders.ShouldBe([In(".dotnet"), In(".asdf")]);
+        (await Settings.ReadAsync(Token)).Folders.Select(row => row.Path).ShouldBe([In(".dotnet"), In(".asdf")]);
+    }
+
+    /// <summary>The run step's command, not the self-test's.</summary>
+    private SandboxPolicy RunPolicy() =>
+        _fixture.CommandSandbox.Started.Last(policy => !policy.WorkingDirectory.EndsWith("sandbox-check", StringComparison.Ordinal));
+
+    private async System.Threading.Tasks.Task RunFlowAsync(ThreadSource source, Placement placement)
+    {
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        StartThreadResult result = await _fixture.Engine.Threads.StartAsync(source, Task, placement, "workflow:flow", Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+    }
+
+    /// <summary>developer, then the run step <c>tests</c>, then reviewer.</summary>
+    private void WriteFlow(string command) =>
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), $$"""
+            name: Checked
+            steps:
+              - agent: developer
+              - id: tests
+                run: "{{command}}"
+              - agent: reviewer
+            """);
+
+    private sealed class RequestComparer : IEqualityComparer<ToolchainRequest?>
+    {
+        public bool Equals(ToolchainRequest? x, ToolchainRequest? y) =>
+            x is not null && y is not null && x.HomeDirectory == y.HomeDirectory && x.DataDirectory == y.DataDirectory && x.Folders.SequenceEqual(y.Folders);
+
+        public int GetHashCode(ToolchainRequest? obj) => 0;
+    }
+}

@@ -38,8 +38,18 @@ public static class CommandPolicy
     /// that is not a repository), whose git is then pinned to a folder in the data folder that never exists.
     /// </summary>
     public static SandboxPolicy For(
-        string workingDirectory, IReadOnlyList<string> readOnlyInside, string homeDirectory, string dataDirectory, string? gitDirectory, string? gitWorkTree)
+        string workingDirectory, IReadOnlyList<string> readOnlyInside, string homeDirectory, string dataDirectory, string? gitDirectory, string? gitWorkTree) =>
+        For(workingDirectory, readOnlyInside, homeDirectory, dataDirectory, gitDirectory, gitWorkTree, toolchains: []);
+
+    /// <summary>
+    /// As above, with the toolchain folders the user listed in Saffron's settings, bound read-only (ADR 0059);
+    /// <paramref name="runtimeFolders"/>, the provider runtimes' own folders, are denied with the sandbox's deny list.
+    /// </summary>
+    public static SandboxPolicy For(
+        string workingDirectory, IReadOnlyList<string> readOnlyInside, string homeDirectory, string dataDirectory, string? gitDirectory, string? gitWorkTree,
+        IReadOnlyList<string> toolchains, IReadOnlyList<string>? runtimeFolders = null)
     {
+        ArgumentNullException.ThrowIfNull(toolchains);
         ArgumentException.ThrowIfNullOrEmpty(workingDirectory);
         ArgumentNullException.ThrowIfNull(readOnlyInside);
         ArgumentException.ThrowIfNullOrEmpty(homeDirectory);
@@ -73,7 +83,11 @@ public static class CommandPolicy
         // A project in a subfolder of its repository: the rest of the work tree is shown read-only (review M4).
         bool subfolder = !string.Equals(Path.TrimEndingDirectorySeparator(tree), Path.TrimEndingDirectorySeparator(workingDirectory), StringComparison.Ordinal)
             && Diagnostics.FolderPaths.IsInside(workingDirectory, tree);
-        return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment) { ReadOnlyAround = subfolder ? [tree] : [] };
+        return new SandboxPolicy(workingDirectory, readOnlyInside, [homeDirectory, dataDirectory], environment)
+        {
+            ReadOnlyAround = subfolder ? [tree] : [],
+            Toolchains = toolchains.Count == 0 ? null : new ToolchainRequest(homeDirectory, dataDirectory, [.. toolchains]) { RuntimeFolders = [.. runtimeFolders ?? []] },
+        };
     }
 
     /// <summary>

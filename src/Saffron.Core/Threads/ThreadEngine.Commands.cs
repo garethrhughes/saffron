@@ -15,6 +15,9 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
+    /// <summary>The toolchain folders from the user's own settings, bound read-only into every command (ADR 0059); none when unset.</summary>
+    public Commands.ToolchainSettingsService? Toolchains { get; init; }
+
     private async ValueTask<CommandReply> RunCommandAsync(
         ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId, PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {
@@ -91,7 +94,9 @@ internal sealed partial class ThreadEngine
             readOnly.Add(Path.Combine(gitWorkTree, ".git"));
         }
 
-        SandboxPolicy policy = Commands.CommandPolicy.For(workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree);
+        // ADR 0059: the same folders for an agent's run tool call and a workflow's run step; only from the user's settings.
+        SandboxPolicy policy = Commands.CommandPolicy.For(
+            workingDirectory, readOnly, homeDirectory, paths.DataDirectory, gitDirectory, gitWorkTree, Toolchains?.Current ?? [], Toolchains?.RuntimeFolders);
 
         // R-054 option (b): a worktree's commands read the main repository's config only as the settings git needs.
         return kind == FolderKind.Worktree && commonDirectory is not null ? Commands.CommandPolicy.HidingRepositoryConfig(policy, commonDirectory) : policy;

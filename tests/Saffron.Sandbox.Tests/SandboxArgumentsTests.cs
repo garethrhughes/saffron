@@ -73,6 +73,17 @@ public sealed class SandboxArgumentsTests
     }
 
     [Fact]
+    public void Each_toolchain_folder_is_bound_read_only_parents_first_after_the_hidden_home_folder_and_before_the_working_folder()
+    {
+        IReadOnlyList<string> arguments = BwrapArguments.For(
+            Worktree, 42, [], [new ToolchainBind("/home/u/.dotnet", "/home/u/.dotnet"), new ToolchainBind("/opt/asdf", "/home/u/.asdf")], "/bin/bash", ["-c", "echo hi"]);
+
+        string.Join(' ', arguments).ShouldContain(
+            "--tmpfs /home/u --tmpfs /home/u/.local/share/saffron --ro-bind /opt/asdf /home/u/.asdf --ro-bind /home/u/.dotnet /home/u/.dotnet "
+            + "--bind /home/u/.local/share/saffron/worktrees/p/t ");
+    }
+
+    [Fact]
     public void The_seccomp_rules_are_exactly_these()
     {
         SeccompRules.Describe(SeccompRules.All).ShouldBe(

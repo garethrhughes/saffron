@@ -99,6 +99,12 @@ public sealed class FakeCommandSandbox : ICommandSandbox
 
     public string? ReasonFor(string controlText) => null;
 
+    /// <summary>What <see cref="CheckToolchain"/> answers for a folder, by its path; a folder not here is allowed.</summary>
+    public Dictionary<string, ToolchainRefusal> ToolchainRefusals { get; } = new(StringComparer.Ordinal);
+
+    public ToolchainRefusal? CheckToolchain(string folder, string homeDirectory, string dataDirectory, IReadOnlyList<string> runtimeFolders) =>
+        ToolchainRefusals.TryGetValue(folder, out ToolchainRefusal? refusal) ? refusal : null;
+
     private sealed class Running(Process process) : ISandboxProcess
     {
         /// <summary>The exit code once the process has ended and been reaped.</summary>

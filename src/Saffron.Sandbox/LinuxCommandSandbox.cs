@@ -85,6 +85,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(arguments);
         SandboxPolicy resolved = Resolve(policy, AccountHomeFolder.Value);
+
+        // ADR 0059: the listed toolchain folders, checked against the deny list now, as this command's mounts are built.
+        ToolchainPlan toolchains = ToolchainFolders.Plan(policy.Toolchains, AccountHomeFolder.Value);
+        if (toolchains.Refused > 0)
+        {
+            ToolchainsRefused(logger, toolchains.Refused);
+        }
+
+        resolved = WithToolchains(resolved, toolchains);
         using SafeFileHandle filter = SeccompProgram.Handle();
         using SafeFileHandle nothing = File.OpenHandle("/dev/null", FileMode.Open, FileAccess.Read);
         List<SafeFileHandle> files = [];
@@ -95,7 +104,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 files.Add(SeccompProgram.Sealed("saffron-file", System.Text.Encoding.UTF8.GetBytes(file.Content)));
             }
 
-            return Started(resolved, filter, nothing, files, program, arguments);
+            return Started(resolved, toolchains.Binds, filter, nothing, files, program, arguments);
         }
         finally
         {
@@ -106,8 +115,34 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
     }
 
+    /// <summary>
+    /// ADR 0059, point 4: PATH gains the toolchain folders' program folders ahead of the fixed one, and the tool variables
+    /// are added. Nothing changes when no folder is bound.
+    /// </summary>
+    internal static SandboxPolicy WithToolchains(SandboxPolicy policy, ToolchainPlan toolchains)
+    {
+        if (toolchains.Binds.Count == 0)
+        {
+            return policy;
+        }
+
+        Dictionary<string, string> environment = new(policy.Environment, StringComparer.Ordinal);
+        foreach ((string name, string value) in toolchains.Environment)
+        {
+            environment[name] = value;
+        }
+
+        if (toolchains.SearchPath.Count > 0)
+        {
+            string fixedPath = environment.TryGetValue("PATH", out string? path) ? path : CommandPolicy.SearchPath;
+            environment["PATH"] = string.Join(':', toolchains.SearchPath.Distinct(StringComparer.Ordinal).Append(fixedPath));
+        }
+
+        return policy with { Environment = environment };
+    }
+
     private static BwrapProcess Started(
-        SandboxPolicy resolved, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, string program, IReadOnlyList<string> arguments)
+        SandboxPolicy resolved, IReadOnlyList<ToolchainBind> toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, string program, IReadOnlyList<string> arguments)
     {
         ProcessStartInfo info = new(BwrapPath)
         {
@@ -121,7 +156,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             InheritedHandles = [filter, .. files],
         };
         List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
-        foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, program, arguments))
+        foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments))
         {
             info.ArgumentList.Add(argument);
         }
@@ -166,6 +201,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         return null;
     }
+
+    public ToolchainRefusal? CheckToolchain(string folder, string homeDirectory, string dataDirectory, IReadOnlyList<string> runtimeFolders) =>
+        ToolchainFolders.Check(folder, homeDirectory, dataDirectory, AccountHomeFolder.Value, runtimeFolders);
 
     /// <summary>
     /// The policy as bwrap is to mount it (feature 0006, section 3.2; infosec F-1, F-2; review M1). The working folder and
@@ -378,6 +416,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     [LoggerMessage(EventId = 7000, Level = LogLevel.Warning, Message = "Command sandbox unavailable: {Reason}")]
     private static partial void Unavailable(ILogger logger, string reason);
+
+    // The count only: never a path (ADR 0059; the settings say which, and why).
+    [LoggerMessage(EventId = 7001, Level = LogLevel.Warning, Message = "Toolchain folders left out of a command by the deny list: {Count}")]
+    private static partial void ToolchainsRefused(ILogger logger, int count);
 
     private sealed class BwrapProcess(Process process) : ISandboxProcess
     {
